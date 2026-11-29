@@ -349,6 +349,7 @@ async function command(cmd) {
       migrationTranscript: cmd.migrationTranscript || '', approval: cmd.approval,
       catalog: cmd.catalog === true, originFile: cmd.catalog === true ? '' : originFile(sessionId, cmd.originToken),
       openingTitle: cmd.openingTitle, goalControlVersion: cmd.goalControlVersion,
+      developerInstructions: cmd.developerInstructions,
       inputs: [], pendingInputs: new Map(), inFlightInputs: new Set(), busy: false, closed: false, cancelRequested: false, model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission || 'full-permission', mode: cmd.mode || 'agent' };
     sessions.set(sessionId, s);
     if (['pi', 'deepseek', 'amplifier-unified'].includes(harness)) {
