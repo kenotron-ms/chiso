@@ -487,7 +487,7 @@ export class MuxSDKChat extends LitElement {
     .text .md-pre[data-streaming] { border-bottom-color:var(--ui-accent); }
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
-    :is(.text, .bubble) a.md-chat-reference { box-sizing:border-box; display:inline-flex; align-items:center; vertical-align:middle; gap:var(--ui-space-3); max-width:100%; min-height:var(--ui-space-9); padding:0 var(--ui-space-4) 0 var(--ui-space-3); border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); color:var(--ui-accent); font-weight:650; text-decoration:underline; text-underline-offset:var(--ui-space-1); }
+    :is(.text, .bubble) a.md-chat-reference { box-sizing:border-box; display:inline-flex; align-items:center; vertical-align:middle; gap:var(--ui-space-3); max-width:100%; min-height:var(--ui-space-9); padding:0 var(--ui-space-4) 0 var(--ui-space-3); border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); color:var(--ui-accent); font-weight:650; text-decoration:none; }
     .md-chat-reference > :first-child { display:inline-flex; flex:none; }
     .md-chat-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge { display:inline-flex; vertical-align:middle; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); white-space:nowrap; }
