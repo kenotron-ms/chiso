@@ -61,6 +61,35 @@ function stageError(stage, status) {
   return error;
 }
 
+function reasoningEfforts(model, catalog) {
+  if (Array.isArray(model.reasoning)) return model.reasoning.filter(value => typeof value === 'string');
+  const fields = catalog.metadata?.configSchema?.fields || [];
+  const field = fields.find(row => row.id === 'reasoning_effort' &&
+    Object.entries(row.show_when || {}).every(([key, expected]) => {
+      const actual = ['model', 'default_model'].includes(key) ? model.id.toLowerCase() : '';
+      const value = String(expected).toLowerCase();
+      if (value.startsWith('not_contains:')) return !actual.includes(value.slice(13));
+      if (value.startsWith('contains:')) return actual.includes(value.slice(9));
+      if (value.startsWith('not_startswith:')) return !actual.startsWith(value.slice(15));
+      if (value.startsWith('startswith:')) return actual.startsWith(value.slice(11));
+      if (value.startsWith('matches:')) {
+        try { return new RegExp(value.slice(8), 'i').test(actual); }
+        catch { return false; }
+      }
+      return actual === value;
+    }));
+  return (field?.choices || []).map(choice => choice?.value ?? choice)
+    .filter(value => typeof value === 'string');
+}
+
+function checkedSelection(options, modelId, effort) {
+  const model = options.models.find(row => row.id === modelId);
+  if (!model) throw new Error('Unified provider or model is unavailable');
+  if (effort && !model.efforts.includes(effort))
+    throw new Error('Unified reasoning effort is unavailable for this model');
+  return { instance: options.provider, model: model.id, ...(effort ? { effort } : {}) };
+}
+
 export class UnifiedStream {
   constructor(session, emit) {
     this.session = session;
@@ -85,7 +114,7 @@ export class UnifiedStream {
       response = await fetch(this.connection.base + path, {
         method, redirect: 'manual', signal: AbortSignal.timeout(stage === 'message acceptance' ? 60000 : 15000),
         headers: { Authorization: `Bearer ${this.connection.token}`,
-          'X-Amplifier-Client': this.clientId, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch { throw stageError(stage, 0); }
@@ -111,10 +140,14 @@ export class UnifiedStream {
     if (!first && !this.session.nativeId) {
       // Read before create on every restart. If creation's response is lost,
       // inspect the stable native ID before deciding whether to retry.
+      const selection = this.session.model
+        ? checkedSelection(await this.readOptions(this.session.provider, {}), this.session.model, this.session.effort)
+        : undefined;
       try {
         await this.request('POST', '/api/actions', { id: `muxterm-create-${this.session.id}`,
           action: 'session.create', args: { id: this.nativeId, workspace: this.session.cwd,
             ...(this.session.bundle ? { bundle: this.session.bundle } : {}),
+            ...(selection ? { selection } : {}),
             ...(this.session.openingTitle ? { title: this.session.openingTitle } : {}), select: false } }, 'session creation');
       } catch (error) {
         try {
@@ -139,14 +172,55 @@ export class UnifiedStream {
     this.followPromise = this.follow(initialStream);
   }
 
-  options() {
-    return { model: '', effort: '', models: [], defaultModel: '' };
+  async action(action, args) {
+    const response = await this.request('POST', '/api/actions', {
+      id: randomUUID(), action, args,
+    }, action);
+    return response.result;
   }
 
-  select(cmd) {
-    if (cmd.model || cmd.effort || (cmd.mode && cmd.mode !== 'agent'))
-      throw new Error('Configure the Unified session in Unified; Muxterm has no linked model control yet');
-    return this.options();
+  configuration() {
+    return this.action('conversation.configuration', { sessionId: this.nativeId });
+  }
+
+  async options(requestedProvider = this.session.catalog ? this.session.provider : '') {
+    await this.ready;
+    return this.readOptions(requestedProvider, this.session.catalog ? {} : this.configuration());
+  }
+
+  async readOptions(requestedProvider, configurationResult) {
+    const [response, configuration] = await Promise.all([
+      this.request('GET', '/api/state', undefined, 'model catalog'),
+      configurationResult,
+    ]);
+    const setup = (response.state || response).setup || {};
+    const selection = configuration.pendingModelSelection || configuration.selection || {};
+    const providers = (setup.providers || [])
+      .filter(row => row.enabled !== false && row.config?.chat_enabled !== false)
+      .map(row => row.id);
+    const provider = requestedProvider && requestedProvider !== 'configured'
+      ? requestedProvider : selection.instance || '';
+    const catalog = providers.includes(provider) ? setup.providerCatalogs?.[provider] : undefined;
+    const models = (catalog?.models || []).map(row => ({
+      id: row.id, label: row.display_name || row.id,
+      efforts: reasoningEfforts(row, catalog),
+    }));
+    return { provider, providers, models, defaultModel: '',
+      model: selection.instance === provider ? selection.model || '' : '',
+      effort: selection.instance === provider ? selection.effort || '' : '',
+      configurationRevision: configuration.nextMessageRevision };
+  }
+
+  async select(cmd) {
+    if (cmd.mode && cmd.mode !== 'agent') throw new Error('Unified mode is managed by its bundle');
+    const options = await this.options(cmd.provider);
+    if (cmd.configurationRevision !== '' && cmd.configurationRevision !== undefined &&
+        cmd.configurationRevision !== String(options.configurationRevision))
+      throw new Error('Unified settings changed. Reload the options before selecting again.');
+    const selection = checkedSelection(options, cmd.model, cmd.effort);
+    await this.action('conversation.configure', { sessionId: this.nativeId,
+      expectedRevision: options.configurationRevision, selection });
+    return this.options(options.provider);
   }
 
   async title(cmd) {
@@ -166,6 +240,7 @@ export class UnifiedStream {
     await this.ready;
     if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
+    const configuration = input.kind === 'steer' ? null : await this.configuration();
     const path = this.inputPath(input.id);
     const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content };
     mkdirSync(this.inputDir, { recursive: true, mode: 0o700 });
@@ -181,7 +256,8 @@ export class UnifiedStream {
     }
     this.currentInputId = input.id;
     const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
-      id: input.id, action: 'conversation.send', args: { text: input.content },
+      id: input.id, action: 'conversation.send', args: { text: input.content,
+        ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
     }, 'message acceptance');
     if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
     this.acceptInput(input.id, input.content);

@@ -350,6 +350,7 @@ async function command(cmd) {
       catalog: cmd.catalog === true, originFile: cmd.catalog === true ? '' : originFile(sessionId, cmd.originToken),
       openingTitle: cmd.openingTitle, goalControlVersion: cmd.goalControlVersion,
       developerInstructions: cmd.developerInstructions,
+      provider: cmd.provider || '',
       inputs: [], pendingInputs: new Map(), inFlightInputs: new Set(), busy: false, closed: false, cancelRequested: false, model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission || 'full-permission', mode: cmd.mode || 'agent' };
     sessions.set(sessionId, s);
     if (['pi', 'deepseek', 'amplifier-unified'].includes(harness)) {
@@ -441,7 +442,7 @@ async function command(cmd) {
     throw new Error('Native goal controls unavailable for this adapter');
   }
   if (op === 'options') {
-    if (s.native) return await s.native.options();
+    if (s.native) return await s.native.options(cmd.provider || undefined);
     if (s.copilot) return s.copilot.options();
     if (s.acp) return s.acp.options();
     if (s.harness === 'codex') {
