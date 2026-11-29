@@ -66,6 +66,18 @@ const citationTranscript: ChatEvent[] = [
   {at:at(2),type:'assistant.delta',text:'The cited result appears here. citeturn912394view0turn272550view1\n\nCodex supplied reference IDs without source URLs.'},
   {at:at(3),type:'turn.completed',inputIds:['citation-1']},
 ];
+const referenceChatId = 'af2ea207df6a4bf1b92d2229372c20ef';
+const referenceWork = {
+  id:'2fed4b32e4e1496ea92bb9629a872cf2', reference:'Work #42',
+  title:'Review the field notes', status:'active', ownerSessionId:referenceChatId,
+};
+const referenceTranscript: ChatEvent[] = [
+  {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'reference-1',
+    text:'Read “Field notes” first.\nThen check Work #42 for the review.'},
+  {at:at(2),type:'assistant.delta',
+    text:'See “Field notes” for the draft.\n\nThe review is tracked in Work #42.\n\n“Unfiled notes” is still plain text.'},
+  {at:at(3),type:'turn.completed',inputIds:['reference-1']},
+];
 const goalify: ChatEvent[] = [
   ...transcript,
   {at:at(24),type:'input.accepted',kind:'user',source:'goalify',inputId:'goalify-1',text:'Refine goal with goalify'},
@@ -91,7 +103,7 @@ const settings = {
   ],
 };
 
-function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled' = 'default'): ApiFixture {
+function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references' = 'default'): ApiFixture {
   let historyRequests = 0;
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
   const chat: SDKChat = {
@@ -115,10 +127,17 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.started',goalState:'active',goalSummary:'The native harness acknowledged revision 1.'}}],
   };
-  const events = scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
+  const events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
-    if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) return fixtureJSON([chat]);
+    if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
+      return fixtureJSON(scenario === 'inline-references'
+        ? [chat, {...chat, id:referenceChatId, title:'Field notes'}]
+        : [chat]);
+    }
+    if (scenario === 'inline-references' && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
+      return fixtureJSON({work:[referenceWork]});
+    }
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-projects')) return fixtureJSON([{id:'project-1',name:'Component library',path:'/home/demo/muxterm'}]);
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-jobs')) return fixtureJSON([]);
     if (method === 'GET' && url.pathname.endsWith(`/api/sdk-chats/${id}/goal`)) {
@@ -196,6 +215,15 @@ export const PhoneCitationUnavailable: Story = {
   args:{sessionId:'storybook-chat-phone-citation'},
   parameters:{apiFixture:chatFixture('storybook-chat-phone-citation','ready','none','citation')},
   globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const InlineReferences: Story = {
+  args:{sessionId:'storybook-chat-inline-references'},
+  parameters:{apiFixture:chatFixture('storybook-chat-inline-references','ready','none','inline-references')},
+};
+export const PhoneInlineReferences: Story = {
+  args:{sessionId:'storybook-chat-phone-inline-references',compact:true},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  parameters:{apiFixture:chatFixture('storybook-chat-phone-inline-references','ready','none','inline-references')},
 };
 export const ScrollToBottom: Story = {
   args:{sessionId:'storybook-chat-scroll-bottom'},
