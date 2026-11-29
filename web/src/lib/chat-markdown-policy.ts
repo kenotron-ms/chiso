@@ -1,4 +1,6 @@
-import { html, type TemplateResult } from 'lit';
+import { html, nothing, type TemplateResult } from 'lit';
+import { Circle, CircleAlert, CircleCheck, CirclePause, CirclePlay, Clock, MessageSquare } from 'lucide';
+import { icon } from './icons.js';
 import { apiPath } from './base-path.js';
 import type { MdLinkPolicy } from './markdown-view.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
@@ -10,7 +12,16 @@ const CHAT_MENTION = /[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const CODEX_CITATION = /cite(turn\d+(?:search|view)\d+(?:turn\d+(?:search|view)\d+)*)/g;
 const WORK_MENTION = /Work #\d+|(?:Work\s+)?[0-9a-f]{32}/gi;
 
-export type WorkReference = { id: string; reference: string; title: string; remoteHost: string };
+export type WorkReference = { id: string; reference: string; title: string; remoteHost: string; status: string; ownerSessionId?: string };
+
+const workStatuses = {
+  open: {label: 'Open', icon: Circle},
+  active: {label: 'In progress', icon: CirclePlay},
+  blocked: {label: 'Blocked', icon: CircleAlert},
+  review: {label: 'In review', icon: Clock},
+  done: {label: 'Done', icon: CircleCheck},
+  cancelled: {label: 'Cancelled', icon: CirclePause},
+};
 
 function chatForSession(value: string): SDKChat | undefined {
   return sdkChats.chats.find(chat => chat.id.toLowerCase() === value.toLowerCase() || chat.nativeId?.toLowerCase() === value.toLowerCase());
@@ -116,7 +127,7 @@ export const chatMarkdownPolicy: MdLinkPolicy = {
 /** The server-provided index is the authority; unknown text is left untouched. */
 export function chatMarkdownPolicyForWork(
   items: readonly WorkReference[], sessionId: string, chatHost: string,
-  open: (item: WorkReference, trigger: HTMLElement) => void,
+  open: (item: WorkReference, trigger: HTMLElement, ownerOnly?: boolean) => void,
   showRawIds = false,
 ): MdLinkPolicy {
   const byReference = new Map<string, WorkReference>();
@@ -131,14 +142,27 @@ export function chatMarkdownPolicyForWork(
     if (chatHost) hash.set('host', chatHost);
     if ((item.remoteHost || '') !== chatHost) hash.set('workHost', item.remoteHost || '');
     const hostLabel = item.remoteHost ? ` on ${item.remoteHost}` : '';
-    return html`<a class="md-link md-work-link" href=${`#${hash}`} draggable="false"
-      title=${`Open ${item.reference}${hostLabel}: ${item.title}`}
-      aria-label=${`Open ${item.reference}${hostLabel} in Work pane: ${item.title}`}
-      @click=${(event: MouseEvent) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        open(item, event.currentTarget as HTMLElement);
-      }}><span class="md-work-reference">${item.reference}</span>${item.remoteHost ? html`<span class="md-work-host">${item.remoteHost}</span>` : ''}</a>`;
+    const status = workStatuses[item.status as keyof typeof workStatuses] || workStatuses.open;
+    const owner = sdkChats.chats.find(chat => chat.id === item.ownerSessionId &&
+      (chat.remoteHost || '') === item.remoteHost && !chat.archived);
+    const ownerHash = new URLSearchParams(hash);
+    ownerHash.set('workView', 'owner');
+    return html`<span class="md-work-badge">
+      <a class="md-work-link" href=${`#${hash}`} draggable="false"
+        title=${`Open ${item.reference}${hostLabel}: ${item.title} (${status.label})`}
+        aria-label=${`Open ${item.reference}${hostLabel} in Work pane: ${item.title}, ${status.label}`}
+        @click=${(event: MouseEvent) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          open(item, event.currentTarget as HTMLElement);
+        }}><span class="md-work-status" data-status=${item.status} aria-hidden="true">${icon(status.icon, {size:15})}</span><span class="md-work-reference">${item.reference}</span></a>
+      ${owner ? html`<a class="md-work-owner" href=${`#${ownerHash}`} draggable="false"
+        title=${`Open owner chat: ${owner.title}`} aria-label=${`Open owner chat for ${item.reference}: ${owner.title}`}
+        @click=${(event: MouseEvent) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          open(item, event.currentTarget as HTMLElement, true);
+        }}>${icon(MessageSquare, {size:15})}</a>` : nothing}</span>`;
   };
   const linkedText = (text: string, fallback: (text: string) => unknown): unknown => {
     const parts: unknown[] = [];
@@ -168,6 +192,7 @@ export function chatMarkdownPolicyForWork(
     }
     if (!raw.startsWith('#')) return undefined;
     const params = new URLSearchParams(raw.slice(1));
+    if (params.get('workView') === 'owner') return undefined;
     if ((params.has('chat') && params.get('chat') !== sessionId) || (params.has('host') && params.get('host') !== chatHost)) return undefined;
     const item = byReference.get((params.get('work') || '').toLowerCase());
     if (params.has('workHost') && params.get('workHost') !== item?.remoteHost) return undefined;

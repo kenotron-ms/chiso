@@ -120,7 +120,9 @@ export class MuxSDKChat extends LitElement {
   @state() private workReferences: WorkReference[] = [];
   private workReferenceScope = '';
   private workReferenceTimer?: number;
-  private cachedWorkPolicy?: { references: WorkReference[]; sessionId: string; host: string; showRawIds: boolean; policy: MdLinkPolicy };
+  private workReferencePoll?: number;
+  private workReferenceRequest?: AbortController;
+  private cachedWorkPolicies = new Map<boolean, { references: WorkReference[]; sessionId: string; host: string; policy: MdLinkPolicy }>();
   private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string};
   @state() private goalDocument?: GoalDocument;
   @state() private goalNotice = '';
@@ -487,11 +489,19 @@ export class MuxSDKChat extends LitElement {
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
     .text .md-chat-link { display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; padding:var(--ui-space-px) var(--ui-space-3); border:1px solid color-mix(in srgb,var(--ui-accent) 48%,transparent); border-radius:var(--ui-radius-md); background:color-mix(in srgb,var(--ui-accent) 12%,transparent); font-weight:600; text-decoration:none; overflow-wrap:anywhere; }
     .text .md-chat-link:hover { background:color-mix(in srgb,var(--ui-accent) 22%,transparent); text-decoration:underline; }
-    .text .md-work-link { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:var(--ui-space-2); min-width:0; max-width:100%; min-height:1.4em; padding:0 var(--ui-space-2); border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); font-weight:650; text-decoration:underline; text-underline-offset:3px; }
-    .text .md-work-link:hover { background:color-mix(in srgb,var(--ui-accent) 20%,transparent); }
-    .text .md-work-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
-    .text .md-work-reference { flex:none; white-space:nowrap; }
-    .text .md-work-host { min-width:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-weight:500; text-decoration:none; overflow-wrap:anywhere; }
+    :is(.text, .bubble) .md-work-badge { display:inline-flex; vertical-align:middle; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); white-space:nowrap; }
+    :is(.text, .bubble) .md-work-badge a { position:relative; display:inline-flex; align-items:center; min-height:32px; margin:0; color:var(--ui-accent); border-radius:inherit; }
+    :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
+    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:1; outline:2px solid var(--ui-accent); outline-offset:-2px; }
+    :is(.text, .bubble) .md-work-link { gap:6px; padding:0 8px 0 6px; font-weight:650; text-decoration:underline; text-underline-offset:2px; }
+    :is(.text, .bubble) .md-work-status { display:inline-grid; place-items:center; width:17px; height:17px; }
+    :is(.text, .bubble) .md-work-status[data-status="done"] { border-radius:50%; background:color-mix(in srgb,var(--ui-accent) 16%,transparent); }
+    :is(.text, .bubble) .md-work-owner { justify-content:center; min-width:34px; text-decoration:none; }
+    :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:8px; width:1px; background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
+    @media (pointer:coarse) {
+      :is(.text, .bubble) .md-work-badge a { min-height:44px; }
+      :is(.text, .bubble) .md-work-owner { min-width:44px; }
+    }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .work-digest-reference { flex:none; color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:2px; }
@@ -654,6 +664,10 @@ export class MuxSDKChat extends LitElement {
     });
     window.addEventListener('muxterm-voice-settings-applied', this.onVoiceSettingsApplied);
     this.connect();
+    this.queueWorkReferencesRefresh();
+    this.workReferencePoll = window.setInterval(() => {
+      if (!document.hidden) this.queueWorkReferencesRefresh();
+    }, 3000);
     void fetchVoiceStatus().then(status => {
       this.voiceAvailable = status.enabled && !status.restartRequired;
     });
@@ -663,6 +677,9 @@ export class MuxSDKChat extends LitElement {
     this.workDigestTimer = undefined;
     if (this.workReferenceTimer) window.clearTimeout(this.workReferenceTimer);
     this.workReferenceTimer = undefined;
+    window.clearInterval(this.workReferencePoll);
+    this.workReferenceRequest?.abort();
+    this.workReferenceRequest = undefined;
     window.removeEventListener('muxterm-goal-changed', this.onGoalChanged);
     window.removeEventListener('muxterm-goal-reconnected', this.onGoalReconnected);
     this.flushDraft();
@@ -749,6 +766,16 @@ export class MuxSDKChat extends LitElement {
   };
   override willUpdate(changed: Map<string, unknown>) {
     if (changed.has('sessionId')) { this.connect(); void this.loadScheduledJob(); }
+    if (changed.has('chat') || changed.has('sessionId')) {
+      const scope = this.chat?.id === this.sessionId ? `${this.sessionId}|${this.chat.remoteHost || ''}` : '';
+      if (scope !== this.workReferenceScope) {
+        this.workReferenceScope = scope;
+        this.workReferenceRequest?.abort();
+        this.workReferenceRequest = undefined;
+        this.workReferences = [];
+        if (scope) this.queueWorkReferencesRefresh();
+      }
+    }
     if (!this.sessionId && changed.has('initialSideDraft')) {
       this.draft = this.initialSideDraft;
       this.draftHasContent = !!this.draft.trim();
@@ -770,14 +797,6 @@ export class MuxSDKChat extends LitElement {
       const pending = this.pendingWorkNavigation;
       this.pendingWorkNavigation = undefined;
       if (pending.sessionId === this.sessionId) void this.navigateWork(pending.id, pending.host, pending.notice, pending.title);
-    }
-    if ((changed.has('chat') || changed.has('sessionId')) && this.chat?.id === this.sessionId) {
-      const scope = `${this.sessionId}|${this.chat.remoteHost || ''}`;
-      if (scope !== this.workReferenceScope) {
-        this.workReferenceScope = scope;
-        this.workReferences = [];
-        this.queueWorkReferencesRefresh();
-      }
     }
     const workDialog = this.renderRoot.querySelector<HTMLDialogElement>('.work-detail-dialog');
     if (workDialog && !workDialog.open) {
@@ -902,6 +921,9 @@ export class MuxSDKChat extends LitElement {
     if (action === 'file' && path) await utility?.showFile(path);
     else if (action === 'note' && noteId) await utility?.showNote(noteId);
     else if (action === 'tab' && (tab === 'files' || tab === 'changes' || tab === 'pages' || tab === 'notes' || tab === 'meetings' || tab === 'goal')) utility?.showPanel(tab === 'notes' ? 'pages' : tab);
+  }
+  showChatOnly(): void {
+    this.setPaneMode('chat');
   }
   async navigateWork(id: string, host?: string, notice?: string, title?: string, trigger?: HTMLElement): Promise<void> {
     if (!this.chat || this.chat.id !== this.sessionId) {
@@ -1400,18 +1422,24 @@ export class MuxSDKChat extends LitElement {
     }, 80);
   }
   private async refreshWorkReferences() {
-    if (!this.chat || this.chat.id !== this.sessionId) return;
+    if (!this.workReferenceScope || !this.chat || this.chat.id !== this.sessionId || this.workReferenceRequest) return;
+    const request = this.workReferenceRequest = new AbortController();
     const scope = this.workReferenceScope;
     const host = this.chat.remoteHost || '';
     try {
-      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-work')), {cache:'no-store'});
-      if (!response.ok) return;
-      const result = await response.json() as {work: {id:string;reference?:string;title:string}[]};
-      if (scope !== this.workReferenceScope) return;
-      this.workReferences = result.work.filter(item => !!item.reference).map(item => ({
-        id:item.id, reference:item.reference!, title:item.title, remoteHost:host,
-      }));
-    } catch { /* Chat text remains readable when Work is unavailable. */ }
+      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-work')), {cache:'no-store', signal:request.signal});
+      const result = response.ok ? await response.json() as {work: (Omit<WorkReference, 'remoteHost' | 'reference'> & {reference?:string})[]} : undefined;
+      if (request.signal.aborted || scope !== this.workReferenceScope) return;
+      const references = result?.work.flatMap(item => item.reference ? [{
+        id:item.id, reference:item.reference, title:item.title, remoteHost:host,
+        status:item.status, ownerSessionId:item.ownerSessionId,
+      }] : []) || [];
+      if (JSON.stringify(references) !== JSON.stringify(this.workReferences)) this.workReferences = references;
+    } catch {
+      if (!request.signal.aborted && scope === this.workReferenceScope && this.workReferences.length) this.workReferences = [];
+    } finally {
+      if (this.workReferenceRequest === request) this.workReferenceRequest = undefined;
+    }
   }
   private async refreshWorkDigest() {
     const epoch = this.historyEpoch;
@@ -1978,14 +2006,15 @@ export class MuxSDKChat extends LitElement {
   }
   private workMarkdownPolicy(showRawIds: boolean): MdLinkPolicy {
     const host = this.chat?.remoteHost || '';
-    const cached = this.cachedWorkPolicy;
-    if (cached?.references === this.workReferences && cached.sessionId === this.sessionId && cached.host === host && cached.showRawIds === showRawIds) return cached.policy;
-    const policy = chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host, (item, trigger) => this.openWorkItem(item.id, trigger, item.title, item.remoteHost || ''), showRawIds);
-    this.cachedWorkPolicy = {references:this.workReferences, sessionId:this.sessionId, host, showRawIds, policy};
+    const cached = this.cachedWorkPolicies.get(showRawIds);
+    if (cached?.references === this.workReferences && cached.sessionId === this.sessionId && cached.host === host) return cached.policy;
+    const policy = chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host, (item, trigger, ownerOnly) => this.openWorkItem(item.id, trigger, item.title, item.remoteHost, ownerOnly), showRawIds);
+    this.cachedWorkPolicies.set(showRawIds, {references:this.workReferences, sessionId:this.sessionId, host, policy});
     return policy;
   }
   private userBubble(block: Block) {
-    return html`<div class="bubble">${block.text}${block.attachments?.map(attachment => attachment.kind === 'image'
+    const text = this.workMarkdownPolicy(true).referenceCode?.(block.text) ?? block.text;
+    return html`<div class="bubble">${text}${block.attachments?.map(attachment => attachment.kind === 'image'
       ? html`<img src=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
       : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
   }
@@ -3122,9 +3151,9 @@ export class MuxSDKChat extends LitElement {
     this.setPaneMode('split');
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showPanel('goal'));
   }
-  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.chat?.remoteHost || '') {
-    const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger}});
-    if (this.dispatchEvent(event)) void this.navigateWork(id, host, undefined, title, trigger);
+  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.chat?.remoteHost || '', ownerOnly = false) {
+    const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger, ownerOnly}});
+    if (this.dispatchEvent(event) && !ownerOnly) void this.navigateWork(id, host, undefined, title, trigger);
   }
   private workHref(id: string): string {
     const hash = new URLSearchParams({chat:this.sessionId, work:id});
