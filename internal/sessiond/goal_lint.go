@@ -283,7 +283,8 @@ func GoalLintWarnings(goal string, unattended bool) []GoalFinding {
 // first thing an author learns from a lint that fires constantly is to stop
 // reading it.
 
-// goalPhrasesHumanWait: the loop halts on a person.
+// goalPhrasesHumanWait matches instructions to wait on a person. Naming
+// an approval requirement can also describe a terminal blocked exit.
 var goalPhrasesHumanWait = []string{
 	"wait for approval",
 	"wait for the user",
@@ -306,7 +307,12 @@ var goalPhrasesHumanWait = []string{
 	"stop and ask me",
 	"check with me",
 	"get my approval",
-	"human approval",
+	"wait for human approval",
+	"waiting for human approval",
+	"await human approval",
+	"wait for explicit human approval",
+	"waiting for explicit human approval",
+	"await explicit human approval",
 	"await approval",
 	"pause for review",
 }

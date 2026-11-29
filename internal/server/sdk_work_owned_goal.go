@@ -344,6 +344,7 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 	if strings.HasPrefix(eventID, "restart:") {
 		content = "Muxterm restarted during " + reserved.Reference + ". Read the Work record, its comments and this conversation before acting. Verify which actions already ran. If the filed checks passed, record the outcome and evidence in Work. Otherwise continue only the unfinished steps of the existing condition. Do not replay an external action whose outcome is uncertain. Record any external gate and leave Work incomplete."
 	}
+	content += workExecutionGuidance
 	payload, _ := json.Marshal(map[string]string{"clientRef": "work-continue:" + reserved.ID + ":" + eventID, "content": content})
 	sendCtx := context.WithValue(ctx, sdkWorkKickoffContextKey{}, reserved.ID)
 	sendCtx = context.WithValue(sendCtx, sdkWorkContinuationContextKey{}, eventID)

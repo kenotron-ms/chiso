@@ -1189,7 +1189,16 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if legacyAntigravity {
 		resumeModel, resumeEffort = "", ""
 	}
-	if _, err = h.call(ctx, "resume", map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}); err != nil {
+	resumeParams := map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}
+	if resumeHarness == "codex" {
+		h.mu.Lock()
+		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
+		h.mu.Unlock()
+		if isWorkOwner {
+			resumeParams["developerInstructions"] = nativeWorkInstructions
+		}
+	}
+	if _, err = h.call(ctx, "resume", resumeParams); err != nil {
 		if legacyAntigravity {
 			h.mu.Lock()
 			c.NativeID = legacyNativeID
@@ -2433,7 +2442,11 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	if _, err = h.call(ctx, "start", map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}); err != nil {
+	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
+	if c.Harness == "codex" && r.Context().Value(workStartIdleChatKey{}) == true {
+		startParams["developerInstructions"] = nativeWorkInstructions
+	}
+	if _, err = h.call(ctx, "start", startParams); err != nil {
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "error", Message: err.Error()})
 		http.Error(w, fmt.Sprintf("chat %s could not start: %v", c.ID, err), 502)
 		return

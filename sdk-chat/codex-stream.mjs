@@ -207,6 +207,7 @@ export class CodexStream {
     await this.runtime.ready;
     if (this.catalogOnly) return;
     const options = { cwd: this.session.cwd, additionalDirectories: this.session.sourceFolders, approvalPolicy: 'never', sandbox: this.sandboxName(), config: mcpConfig(this.session) };
+    if (this.session.developerInstructions) options.developerInstructions = this.session.developerInstructions;
     const result = await this.request(this.session.nativeId ? 'thread/resume' : 'thread/start',
       this.session.nativeId ? { threadId: this.session.nativeId, ...options } : options);
     this.session.nativeId = result.thread.id;

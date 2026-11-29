@@ -343,6 +343,10 @@ func (h *sdkChatHost) notifyWorkKickoffFailure(item sdkWorkItem) {
 	}
 }
 
+const workExecutionGuidance = "\n\nCarry every filed deliverable through verification and delivery. Check available tools and authorized alternatives before declaring a required check unavailable. When an operation takes longer than one tool response, keep its handle and inspect its actual outcome. If acknowledgement is lost, reconcile against durable evidence before retrying a mutation. For a recoverable failure, record what happened, try an authorized recovery, and continue independent work while waiting. If no authorized path can advance a required step, record the failed action, observed evidence, recovery attempted, and the precise next action or decision needed. Leave Work incomplete at a genuine authorization or credential gate."
+
+const nativeWorkInstructions = "For the assigned Work goal, use the Muxterm get_work_item tool with work_id=assigned and read the current record before executing. Confirm ownership, then update that item through update_work_item using its current expected_revision. Keep the exact filed condition. Once all required checks pass, record the concrete outcome and evidence together, finish the plan steps, and keep Work active unless review is expressly required. Muxterm closes documented Work when the matched goal finishes. When a required action is genuinely blocked, record status=blocked with blocked_reason, observed evidence, and next_action in Work. Complete authorized preparation first and leave the goal incomplete." + workExecutionGuidance
+
 func workKickoffPrompt(item *sdkWorkItem) string {
 	id, workerID, goalMode := item.ID, item.Dispatch.SessionID, item.Dispatch.GoalMode
 	prompt := "Muxterm selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". The filed Work condition has been installed as your native Chat Goal. Read the record with get_work_item. Confirm this chat owns the item before executing the plan. Use the Work plan as execution guidance and the goal as the completion contract. On the first turn, each meaningful milestone, blocker, replan, and completion, call update_work_item with expected_revision to move relevant step_updates and update summary, progress, next_action, and status together. A replan sends the full plan and a reason; keep completed steps. Each update response includes unread commentAttention: read and acknowledge any comments before review or done. Then carry out next_action, keep the Work record current, and report evidence or blockers in both the Work record and your goal."
@@ -353,7 +357,7 @@ func workKickoffPrompt(item *sdkWorkItem) string {
 		prompt += " Filed plan update protocol: " + item.PlanProtocol
 	}
 	if item.GraphID != "" {
-		prompt += "\n\nThe final integration item must account for the filed release checks."
+		prompt += "\n\nThe final integration item must account for all filed verification and delivery checks."
 	}
 	if goalMode == "muxterm-work" || (item.Dispatch.Configuration != nil &&
 		slices.Contains([]string{"codex", "copilot", "antigravity"}, item.Dispatch.Configuration.Harness)) {
@@ -361,7 +365,7 @@ func workKickoffPrompt(item *sdkWorkItem) string {
 	} else {
 		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references in the Work done update."
 	}
-	prompt += " If an external decision or credential is needed, record that specific gate and leave Work incomplete."
+	prompt += workExecutionGuidance
 	return prompt
 }
 
