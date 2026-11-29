@@ -35,9 +35,10 @@ const work = [
   { ...base, id:'welcome-email', title:'Write welcome email', brief:'Prepare the welcome note for new members.', status:'open', readiness:'draft', labels:['onboarding'] },
   { ...base, id:'goal-review', title:'Plan the member welcome pilot', brief:'Make the first invitation flow understandable and reliable for new members.', status:'open', readiness:'draft', goalCondition:'Finish when the invitation can be sent, accepted, and verified in a real browser on desktop and phone, with the result and any remaining gaps recorded in Work. If access or dependencies prevent verification, record the blocker and stop for a human decision.', goalRevision:1, goalApprovedRevision:0, labels:['onboarding','pilot'] },
   { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', labels:['onboarding'] },
-];
+].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control = {projectId, paused:false, parallelism:4, version:1, active:1};
 const fixture: ApiFixture = ({url,method,init}) => {
+  if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON(chats.find(chat => chat.id === url.pathname.split('/').at(-1)));
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
   if (url.pathname === `/api/sdk-projects/${projectId}/work-control`) {
@@ -54,28 +55,39 @@ const fixture: ApiFixture = ({url,method,init}) => {
 const meta = {
   title:'Screens/Work', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
-  render:() => {
+  args:{paused:false},
+  render:({paused}: {paused:boolean}) => {
     sdkChats.chats = chats;
     sdkChats.projects = [{id:projectId,name:'Member welcome',path:'/work/member-welcome'}];
-    control = {projectId, paused:false, parallelism:4, version:1, active:1};
+    control = {projectId, paused, parallelism:8, version:1, active:3};
     return html`<div style="height:100vh"><mux-chat-coordination .sessionId=${intake} .projectId=${projectId}></mux-chat-coordination></div>`;
   },
-} satisfies Meta;
+} satisfies Meta<{paused:boolean}>;
 export default meta;
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<{paused:boolean}>;
 
-const openDetail = (title:string):NonNullable<Story['play']> => async ({canvasElement}) => {
+const activate = (selector:string, text?:string):NonNullable<Story['play']> => async ({canvasElement}) => {
   const view = canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination');
   for (let attempt=0; attempt<80; attempt++) {
     await view?.updateComplete;
-    const button = [...(view?.shadowRoot?.querySelectorAll('mux-ui-button') || [])].find(element => element.textContent?.includes(title));
+    const button = [...(view?.shadowRoot?.querySelectorAll<HTMLElement>(selector) || [])].find(element => !text || element.textContent?.includes(text));
     if (button) { button.click(); await view?.updateComplete; return; }
     await new Promise(resolve => setTimeout(resolve,25));
   }
-  throw new Error(`Work item ${title} did not appear`);
+  throw new Error(`Work control ${text || selector} did not appear`);
 };
 
-export const Inbox: Story = {};
+const openDetail = (title:string) => activate('.row-detail', title);
+const showAll = activate('.filter', 'All');
+const openScheduler = activate('.capacity');
+
+export const Inbox: Story = {play:showAll};
+export const SchedulerOpen: Story = {play:async context => {
+  await showAll(context);
+  await openScheduler(context);
+}};
+export const SchedulerPaused: Story = {args:{paused:true}, play:showAll};
+export const SchedulerPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openScheduler};
 export const InboxPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Detail: Story = {play:openDetail('Build invitation flow')};
 export const DetailPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Build invitation flow')};
