@@ -2,6 +2,8 @@
 
 Pick a small, familiar project, like planning a workshop or organizing research notes. A clear first request helps you see what an agent can do before handing it more work.
 
+For a complete example with pictures, follow [Create and open your first file](create-a-file.html).
+
 ## Choose a project and agent
 
 1. Open **New chat** from the sidebar.
@@ -20,3 +22,5 @@ Pick a small, familiar project, like planning a workshop or organizing research 
 - **Reopen a conversation** from the sidebar to pick up where you left off. Use **New chat** in the same project when you want a separate conversation for a different task.
 
 Once you have a plan, [hand off a task and follow the result](work.md).
+
+On a Mac, you can also [test a page with your agent](browser.md).

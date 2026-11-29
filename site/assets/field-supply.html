@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field Supply · Outdoor catalog</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4e9;color:#243a2b;font:16px/1.48 -apple-system,BlinkMacSystemFont,Arial,sans-serif}header{background:#244333;color:#fff;padding:15px max(5%,calc((100% - 900px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}header strong{font:700 25px Georgia,serif}header small{white-space:nowrap}main{width:min(90%,900px);margin:26px auto 60px}h1,h2,h3,p{margin:0 0 9px}h1{font:700 clamp(30px,5vw,50px)/1.08 Georgia,serif}h2{font:700 23px Georgia,serif}h3{font-size:17px}form{display:flex;gap:6px;margin:18px 0}input,button{font:inherit;border-radius:6px;padding:8px 12px}input{min-width:0;flex:1;border:1px solid #a7afa1;background:white}button{cursor:pointer;border:1px solid #31533e;background:#31533e;color:white}button.secondary{color:#31533e;background:#fffdf6}button:focus-visible,input:focus-visible{outline:3px solid #bd6c22;outline-offset:2px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,236px),1fr));gap:12px}article,section.panel{padding:18px;background:#fffdf6;border:1px solid #d4d8c9;border-radius:10px}article>small{color:#677966}article p{color:#475948}.price{font-weight:700;color:#243a2b}.bar{display:flex;gap:12px;align-items:center;justify-content:space-between;margin:15px 0}.bar p{margin:0}section.panel{margin:12px 0}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #d4d8c9;padding:7px 3px}blockquote{margin:8px 0;padding:7px 12px;border:1px solid #d4d8c9;border-radius:5px}blockquote p{margin:0}.note{font-size:13px;color:#687564}
+
+body{background:#f3f4ef;color:#1d3032;font-family:Arial,sans-serif}
+header{background:#183e43;display:grid;grid-template-columns:auto minmax(200px,760px) auto;gap:clamp(16px,3vw,50px);padding:16px max(4%,calc((100% - 1360px)/2));align-items:center}
+header strong{font:bold 26px/1 Georgia,serif;letter-spacing:-1.4px;white-space:nowrap}
+header small{font-size:12px;color:#d3e4df}
+header form{margin:0;gap:0}header input{border:none;border-radius:6px 0 0 6px;padding:12px}header button{background:#e8c966;color:#213532;border:none;border-radius:0 6px 6px 0;font-weight:bold}
+nav{background:white;border-bottom:1px solid #c8d2c9;padding:0 max(4%,calc((100% - 1360px)/2));display:flex;gap:18px;overflow:auto}
+nav button{background:none;color:#315351;border:0;border-bottom:3px solid transparent;border-radius:0;font-size:14px;padding:12px 2px;white-space:nowrap}nav [aria-pressed=true]{border-color:#26756c;font-weight:bold}
+main{width:min(92%,1360px);margin:26px auto 50px}h1{font:700 clamp(30px,4vw,50px)/1.05 Georgia,serif;letter-spacing:-1.8px}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px;align-items:stretch}
+article{display:flex;flex-direction:column;align-items:stretch;background:white;border:1px solid #d6dcd6;border-radius:9px;padding:14px}
+.product-photo{width:100%;height:155px;object-fit:contain;background:#fafaf7;border-radius:5px;margin-bottom:12px}
+article h2{font:700 20px/1.15 Arial,sans-serif;margin:4px 0 6px;letter-spacing:-.6px}article p{font-size:14px}
+article .rating{color:#936119;font-size:13px;margin-bottom:8px}article .price{margin-top:auto;font-size:14px}article .price b{font-size:27px}
+article button.secondary{background:#e3efe8;border-color:#b7d0c2;font-size:14px;font-weight:650;margin-top:6px}
+.bar{border-bottom:1px solid #cbd5ce;padding-bottom:12px;font-size:14px}.panel{scroll-margin:12px}details{font-size:12px;color:#52655e}details a{color:inherit}
+@media(max-width:700px){header{grid-template-columns:1fr auto;gap:12px;padding:14px 4%}header form{grid-column:1/-1;grid-row:2}nav{gap:13px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}article{padding:10px}.product-photo{height:110px}article h2{font-size:17px}main{margin-top:19px}section.panel{padding:10px}th,td{font-size:12px}}
+</style></head><body><header><strong>Field Supply</strong><form role="search"><input type="search" aria-label="Search catalog" placeholder="Search Field Supply"><button>Search</button></form><small>Demo marketplace</small></header>
+<nav aria-label="Shop by department"><button data-q="">All gear</button><button data-q="binoculars">Binoculars</button><button data-q="packs">Packs</button><button data-q="notebooks">Notebooks</button></nav>
+<main><h1>Outdoor marketplace</h1>
+<div class="bar"><p role="status" id="status"></p><button class="secondary" id="compare" type="button">Compare prices</button></div>
+<div id="comparison"></div><div class="grid" id="products"></div><section class="panel" id="detail" hidden aria-label="Product research"></section><p class="note">Sample prices in USD. Products, sellers, and buyer reviews are fictional. Photos illustrate the sample products.</p><details><summary>Product photo credits</summary><ul><li><a href="https://commons.wikimedia.org/wiki/File:15x70-binoculars.jpg">15x70-binoculars.jpg</a> · Originally uploaded by Skatebiker (Transferred by Cloudbound) · <a href="https://commons.wikimedia.org/wiki/File:15x70-binoculars.jpg">Public domain</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Vortex_Diamonback_roof_prism_binoculars.jpg">Vortex Diamonback roof prism binoculars.jpg</a> · pxhere.com · <a href="http://creativecommons.org/publicdomain/zero/1.0/deed.en">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Leitz_Trinovid_8x20_compact_binoculars_1.jpg">Leitz Trinovid 8x20 compact binoculars 1.jpg</a> · zaphad1 · <a href="https://creativecommons.org/licenses/by/2.0">CC BY 2.0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Wenger_backpack.jpg">Wenger backpack.jpg</a> · Sir Tragedy · <a href="http://creativecommons.org/publicdomain/zero/1.0/deed.en">CC0</a></li><li><a href="https://commons.wikimedia.org/wiki/File:Woman_writing_on_a_notebook_with_a_pen.jpg">Woman writing on a notebook with a pen.jpg</a> · Kristin Hardwick · <a href="http://creativecommons.org/publicdomain/zero/1.0/deed.en">CC0</a></li></ul></details></main>
+<script>
+const catalog=[
+ {name:'Trailglass 8×32',kind:'Binoculars',about:'Compact general-purpose field binoculars.',offers:[['Cedar Outfitters',64,12],['Meadow Optics',69,0],['Ridge & River',66,5]],reviews:[['4/5','Sharp image on a dry morning.'],['2/5','The lenses fogged up after ten minutes of drizzle.']]},
+ {name:'Rainfinch 8×32',kind:'Binoculars',about:'Sealed barrels with textured grips.',offers:[['Ridge & River',73,4],['Cedar Outfitters',75,5]],reviews:[['5/5','Stayed clear through an hour of steady rain.'],['4/5','Easy to grip with wet gloves, though the neck strap feels thin.']]},
+ {name:'Mosswing 10×25',kind:'Binoculars',about:'Folding pocket binoculars for travel.',offers:[['Meadow Optics',55,5],['Cedar Outfitters',58,4]],reviews:[['5/5','Fits in a jacket pocket and weighs very little.'],['2/5','The focus wheel slipped under my wet gloves.']]},
+ {name:'Alder Day Pack',kind:'Packs',about:'A small roll-top bag for day walks.',offers:[['Cedar Outfitters',46,4]],reviews:[['4/5','Comfortable straps on a short hike.']]},
+ {name:'Reedbed Field Book',kind:'Notebooks',about:'Pocket notebook with ruled observation pages.',offers:[['Ridge & River',12,3]],reviews:[['5/5','The pages held pencil marks well on a damp day.']]}
+];
+const el=id=>document.getElementById(id);
+const total=o=>o[1]+o[2];
+const best=item=>[...item.offers].sort((a,b)=>total(a)-total(b))[0];
+let matches=catalog;
+function showReviews(item){
+ const panel=el('detail'); panel.innerHTML='<h2>'+item.name+'</h2><h3>Seller offers</h3><table><thead><tr><th>Seller</th><th>Item</th><th>Ship</th><th>Total</th></tr></thead><tbody>'+item.offers.map(o=>'<tr><td>'+o[0]+'</td><td>$'+o[1]+'</td><td>$'+o[2]+'</td><td>$'+total(o)+'</td></tr>').join('')+'</tbody></table><h3 style="margin-top:16px">Buyer reviews</h3>'+item.reviews.map(r=>'<blockquote><strong>'+r[0]+'</strong><p>'+r[1]+'</p></blockquote>').join('');
+ const back=document.createElement('button');back.type='button';back.className='secondary';back.textContent='Back to results';
+ back.onclick=()=>{panel.hidden=true;const trigger=[...el('products').querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Offers and reviews for '+item.name);trigger?.focus()};
+ panel.append(back);panel.hidden=false;panel.scrollIntoView({block:'start'});
+}
+function search(q){
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.q===q.toLowerCase())));
+ const terms=q.toLowerCase().trim().split(/\s+/); matches=catalog.filter(i=>terms.every(t=>(i.name+' '+i.kind+' '+i.about).toLowerCase().includes(t)));
+ el('status').textContent=matches.length+' products'+(q?' matching “'+q+'”':'');el('comparison').replaceChildren();el('detail').hidden=true;el('compare').disabled=!matches.length; if(!matches.length)el('status').textContent+=' — try binoculars, packs, or notebooks.';
+ el('products').replaceChildren(...matches.map(i=>{
+ const a=document.createElement('article');const asset=i.name.split(' ')[0].toLowerCase();const rating=i.reviews.reduce((n,r)=>n+Number(r[0][0]),0)/i.reviews.length;a.innerHTML='<img class="product-photo" src="field-photos/'+asset+'.webp" alt=""><small>'+i.kind+'</small><h2>'+i.name+'</h2><p class="rating">★ '+rating.toFixed(1)+' / 5 · '+i.reviews.length+' reviews</p><p>'+i.about+'</p><p class="price">From <b>$'+Math.min(...i.offers.map(o=>o[1]))+'</b></p>';
+ const b=document.createElement('button');b.className='secondary';b.textContent='Offers & reviews';b.setAttribute('aria-label','Offers and reviews for '+i.name);b.onclick=()=>showReviews(i);a.append(b);return a;}));
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();search(document.querySelector('input').value.trim())};
+el('compare').onclick=()=>{el('comparison').innerHTML='<section class="panel"><h2>Lowest delivered prices</h2><table><thead><tr><th>Product</th><th>Seller</th><th>Item + ship</th><th>Total</th></tr></thead><tbody>'+[...matches].sort((a,b)=>total(best(a))-total(best(b))).map(i=>{const o=best(i);return '<tr><td>'+i.name+'</td><td>'+o[0]+'</td><td>$'+o[1]+' + $'+o[2]+'</td><td>$'+total(o)+'</td></tr>'}).join('')+'</tbody></table></section>';el('comparison').scrollIntoView({block:'start'})};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelector('input').value=b.dataset.q;search(b.dataset.q)});
+search('');
+</script></body></html>

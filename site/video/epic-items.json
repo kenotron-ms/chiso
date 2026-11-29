@@ -1,0 +1,43 @@
+[
+  {
+    "number": 12,
+    "title": "Prepare neighborhood bird species notes",
+    "needs": []
+  },
+  {
+    "number": 10,
+    "title": "Draft the bird walk route",
+    "needs": []
+  },
+  {
+    "number": 11,
+    "title": "Lay out the printable route card",
+    "needs": [
+      10
+    ]
+  },
+  {
+    "number": 13,
+    "title": "Create the printable observation sheet",
+    "needs": [
+      12
+    ]
+  },
+  {
+    "number": 14,
+    "title": "Prepare the printable leader briefing",
+    "needs": [
+      10,
+      12
+    ]
+  },
+  {
+    "number": 15,
+    "title": "Assemble and verify the printable bird walk kit",
+    "needs": [
+      11,
+      13,
+      14
+    ]
+  }
+]
