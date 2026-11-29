@@ -6,11 +6,16 @@ import type { MdLinkPolicy } from './markdown-view.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
 
 const RASTER_IMAGE = /\.(?:png|jpe?g|gif|webp|avif)$/i;
-const CHAT_HASH = /^#chat=([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f-]{27,})(?:&host=[^&#]+)?$/i;
-const CHAT_MENTION = /[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[“"][^”"]{1,160}[”"]/gi;
+const CHAT_ID = /[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+const EXACT_CHAT_ID = new RegExp(`^(?:${CHAT_ID.source})$`, 'i');
+const CHAT_MENTION = new RegExp(
+  `(?:https?://[^\\s<>"']*#chat=|chat:|#chat=)(?:${CHAT_ID.source})(?:&host=[^\\s&#<>"'\\])]+)?|${CHAT_ID.source}|“[^”\\n]{1,160}”|"[^"\\n]{1,160}"`, 'gi',
+);
 // Codex app-server exposes these IDs in message text without a URL mapping.
 const CODEX_CITATION = /cite(turn\d+(?:search|view)\d+(?:turn\d+(?:search|view)\d+)*)/g;
 const WORK_MENTION = /Work #\d+|(?:Work\s+)?[0-9a-f]{32}/gi;
+
+export type ChatReferenceBindings = Map<string, { id: string; host: string }>;
 
 export type WorkReference = { id: string; reference: string; title: string; remoteHost: string; status: string; ownerSessionId?: string };
 
@@ -23,21 +28,30 @@ const workStatuses = {
   cancelled: {label: 'Cancelled', icon: CirclePause},
 };
 
-function chatForSession(value: string): SDKChat | undefined {
-  return sdkChats.chats.find(chat => chat.id.toLowerCase() === value.toLowerCase() || chat.nativeId?.toLowerCase() === value.toLowerCase());
+function uniqueChat(matches: SDKChat[]): SDKChat | undefined {
+  if (matches.length !== 1) return undefined;
+  const chat = matches[0];
+  if (sdkChats.chats.some(other => other !== chat && other.id === chat.id) || chat.archived || (chat.remoteHost && !sdkChats.remoteHosts.some(host =>
+    host.id === chat.remoteHost && host.state === 'connected'))) return undefined;
+  return chat;
+}
+
+function chatForSession(value: string, host?: string): SDKChat | undefined {
+  const id = value.toLowerCase();
+  return uniqueChat(sdkChats.chats.filter(chat => (host === undefined || (chat.remoteHost || '') === host)
+    && (chat.id.toLowerCase() === id || chat.nativeId?.toLowerCase() === id)));
 }
 
 function chatReference(value: string): SDKChat | undefined {
-  const direct = chatForSession(value);
-  if (direct) return direct;
+  if (/^(?:https?:|chat:|#chat=)/i.test(value)) return chatFromHref(value);
+  if (EXACT_CHAT_ID.test(value)) return chatForSession(value);
   const title = value.replace(/^[“"]|[”"]$/g, '');
-  const matches = sdkChats.chats.filter(chat => chat.title === title && title !== 'New chat');
-  return matches.length === 1 ? matches[0] : undefined;
+  return title === 'New chat' ? undefined : uniqueChat(sdkChats.chats.filter(chat => chat.title === title));
 }
 
 function chatFromHref(href: string): SDKChat | undefined {
   const raw = href.trim();
-  if (raw.startsWith('chat:')) return chatForSession(raw.slice(5));
+  if (/^chat:/i.test(raw)) return EXACT_CHAT_ID.test(raw.slice(5)) ? chatForSession(raw.slice(5)) : undefined;
   let hash = raw;
   if (!raw.startsWith('#')) {
     try {
@@ -46,58 +60,68 @@ function chatFromHref(href: string): SDKChat | undefined {
       hash = url.hash;
     } catch { return undefined; }
   }
-  const id = CHAT_HASH.exec(hash)?.[1];
-  return id ? chatForSession(id) : undefined;
+  const params = new URLSearchParams(hash.slice(1));
+  if (!hash.startsWith('#') || params.getAll('chat').length !== 1 || params.getAll('host').length > 1
+    || [...params.keys()].some(key => key !== 'chat' && key !== 'host')) return undefined;
+  const id = params.get('chat') ?? '';
+  return EXACT_CHAT_ID.test(id) ? chatForSession(id, params.get('host') ?? '') : undefined;
 }
 
-function chatLink(chat: SDKChat, label: string): TemplateResult {
-  return html`<a class="md-link md-chat-link" href=${`#chat=${encodeURIComponent(chat.id)}${chat.remoteHost ? `&host=${encodeURIComponent(chat.remoteHost)}` : ''}`}
-    draggable="false"
-    title=${`Open chat: ${chat.title}`} aria-label=${`Open chat: ${chat.title}`}
+function chatLink(chat: SDKChat): TemplateResult {
+  const host = chat.remoteHost || '';
+  const hash = new URLSearchParams({ chat: chat.id, host });
+  const label = `Open chat: ${chat.title}${host ? ` on ${host}` : ''}`;
+  return html`<a class="md-chat-reference" href=${`#${hash}`} draggable="false"
+    title=${label} aria-label=${label}
     @click=${(event: MouseEvent) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       (event.currentTarget as HTMLElement).dispatchEvent(new CustomEvent('chat-open', {
-        detail: { sessionId: chat.id }, bubbles: true, composed: true,
+        detail: { sessionId: chat.id, host }, bubbles: true, composed: true,
       }));
-    }}><span aria-hidden="true">↗</span> ${label}</a>`;
+    }}><span aria-hidden="true">${icon(MessageSquare, {size:15})}</span><span class="md-chat-title">${chat.title}</span></a>`;
 }
 
-function linkedChatMentions(text: string): unknown {
+function linkedChatMentions(text: string, bindings?: ChatReferenceBindings, onBind?: () => void): unknown {
   const parts: unknown[] = [];
-  const titles = sdkChats.chats.map(chat => chat.title)
-    .filter(title => title.length >= 12 && title !== 'New chat' && sdkChats.chats.filter(chat => chat.title === title).length === 1)
-    .sort((a, b) => b.length - a.length)
-    .map(title => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const mentions = new RegExp(`${CHAT_MENTION.source}${titles.length ? `|${titles.join('|')}` : ''}`, 'gi');
   let end = 0;
-  for (const match of text.matchAll(mentions)) {
-    const chat = chatReference(match[0]);
-    if (!chat || match.index === undefined) continue;
-    if (!/^[“"]/.test(match[0]) && (/[\p{L}\p{N}]/u.test(text[match.index - 1] ?? '') || /[\p{L}\p{N}]/u.test(text[match.index + match[0].length] ?? ''))) continue;
-    if (match.index > end) parts.push(text.slice(end, match.index));
-    parts.push(chatLink(chat, match[0]));
-    end = match.index + match[0].length;
+  for (const match of text.matchAll(CHAT_MENTION)) {
+    const start = match.index;
+    const stop = start + match[0].length;
+    if (/[\p{L}\p{N}_/?=#:.-]/u.test(text[start - 1] ?? '') || /[\p{L}\p{N}_/&#-]/u.test(text[stop] ?? '')) continue;
+    const value = match[0];
+    const identity = bindings?.get(value);
+    const chat = identity
+      ? uniqueChat(sdkChats.chats.filter(item => item.id === identity.id && (item.remoteHost || '') === identity.host))
+      : chatReference(value);
+    if (chat && !identity && bindings) {
+      bindings.set(value, { id: chat.id, host: chat.remoteHost || '' });
+      onBind?.();
+    }
+    if (!chat) continue;
+    if (start > end) parts.push(text.slice(end, start));
+    parts.push(chatLink(chat));
+    end = stop;
   }
   if (!parts.length) return text;
   if (end < text.length) parts.push(text.slice(end));
   return parts;
 }
 
-function linkedChatReferences(text: string): unknown {
+function linkedChatReferences(text: string, bindings?: ChatReferenceBindings, onBind?: () => void): unknown {
   const parts: unknown[] = [];
   let end = 0;
   for (const match of text.matchAll(CODEX_CITATION)) {
     if (match.index === undefined) continue;
-    if (match.index > end) parts.push(linkedChatMentions(text.slice(end, match.index)));
+    if (match.index > end) parts.push(linkedChatMentions(text.slice(end, match.index), bindings, onBind));
     const references = match[1].split('');
     parts.push(html`<span class="citation-unavailable" role="note"
       title=${`Codex did not provide source links for ${references.join(', ')}`}
       aria-label=${`${references.length} source link${references.length === 1 ? '' : 's'} unavailable`}>[${references.length === 1 ? 'source' : `${references.length} sources`} unavailable]</span>`);
     end = match.index + match[0].length;
   }
-  if (!parts.length) return linkedChatMentions(text);
-  if (end < text.length) parts.push(linkedChatMentions(text.slice(end)));
+  if (!parts.length) return linkedChatMentions(text, bindings, onBind);
+  if (end < text.length) parts.push(linkedChatMentions(text.slice(end), bindings, onBind));
   return parts;
 }
 
@@ -117,11 +141,11 @@ export const chatMarkdownPolicy: MdLinkPolicy = {
   diagrams: true,
   image: localImage,
   remoteImages: true,
-  reference: (href, label) => {
+  reference: href => {
     const chat = chatFromHref(href);
-    return chat ? chatLink(chat, label || chat.title) : null;
+    return chat ? chatLink(chat) : null;
   },
-  referenceText: linkedChatReferences,
+  referenceText: text => linkedChatReferences(text),
 };
 
 /** The server-provided index is the authority; unknown text is left untouched. */
@@ -129,7 +153,9 @@ export function chatMarkdownPolicyForWork(
   items: readonly WorkReference[], sessionId: string, chatHost: string,
   open: (item: WorkReference, trigger: HTMLElement, ownerOnly?: boolean) => void,
   showRawIds = false,
-): MdLinkPolicy {
+  bindings?: ChatReferenceBindings,
+  onBind?: () => void,
+): MdLinkPolicy & { sentText(text: string): unknown } {
   const byReference = new Map<string, WorkReference>();
   const counts = new Map<string, number>();
   for (const item of items) {
@@ -200,8 +226,9 @@ export function chatMarkdownPolicyForWork(
   };
   return {
     ...chatMarkdownPolicy,
-    referenceText: text => linkedText(text, linkedChatReferences),
+    referenceText: text => linkedText(text, chunk => linkedChatReferences(chunk, bindings, onBind)),
     referenceCode: text => linkedText(text, chunk => chunk),
+    sentText: text => linkedText(text, chunk => linkedChatMentions(chunk, bindings, onBind)),
     reference: (href, label) => {
       const work = workFromHref(href);
       if (work) return showRawIds && label.toLowerCase().includes(work.id.toLowerCase()) ? null : workLink(work);

@@ -109,7 +109,7 @@ function chatFromHash(): string | null {
   const id = params.get('chat');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
   const host = params.get('host');
-  if (host) rememberChatHost(id, host);
+  if (host !== null) rememberChatHost(id, host);
   return id;
 }
 function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean} | null {
@@ -2466,8 +2466,9 @@ export class MuxApp extends LitElement {
   }
 
   private _onChatOpen = (e: Event): void => {
-    const detail = (e as CustomEvent<{ sessionId: string }>).detail;
+    const detail = (e as CustomEvent<{ sessionId: string; host?: string }>).detail;
     if (!detail?.sessionId) return;
+    if (detail.host !== undefined) rememberChatHost(detail.sessionId, detail.host);
     this._selectMainSurface(detail.sessionId);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
