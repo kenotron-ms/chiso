@@ -214,6 +214,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 			ItemID         string    `json:"itemId"`
 			Name           string    `json:"name"`
 			ToolID         string    `json:"toolId"`
+			InputID        string    `json:"inputId"`
 			ChildSessionID string    `json:"childSessionId"`
 			Kind           string    `json:"kind"`
 			Failed         bool      `json:"failed"`
@@ -260,16 +261,18 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 		// interim and final assistant text. Tool arguments and output stay lazy.
 		if header.Type == "tool.started" || header.Type == "tool.completed" {
 			flushAssistant()
-			if header.Type == "tool.started" {
+			if header.Type == "tool.started" && header.InputID == "" {
 				events = append(events, json.RawMessage(`{"type":"assistant.interim"}`))
 			}
 			activity, _ := json.Marshal(struct {
-				Type   string `json:"type"`
-				Name   string `json:"name"`
-				ToolID string `json:"toolId"`
-				Kind   string `json:"kind"`
-				Failed bool   `json:"failed"`
-			}{"work.activity", header.Name, header.ToolID, strings.TrimPrefix(header.Type, "tool."), header.Failed})
+				Type    string `json:"type"`
+				Name    string `json:"name"`
+				ToolID  string `json:"toolId"`
+				InputID string `json:"inputId,omitempty"`
+				ItemID  string `json:"itemId,omitempty"`
+				Kind    string `json:"kind"`
+				Failed  bool   `json:"failed"`
+			}{"work.activity", header.Name, header.ToolID, header.InputID, header.ItemID, strings.TrimPrefix(header.Type, "tool."), header.Failed})
 			events = append(events, activity)
 			continue
 		}

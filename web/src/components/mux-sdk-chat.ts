@@ -1618,7 +1618,8 @@ export class MuxSDKChat extends LitElement {
   }
   private onEvent(event: SDKEvent) {
     if (event.type === 'thinking.delta') return;
-    const orderedAssistantText = this.chat?.harness === 'opencode';
+    const unified = this.chat?.harness === 'amplifier-unified';
+    const orderedAssistantText = unified || this.chat?.harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
     if (!this.replaying && this.agentEvents && (event.type.startsWith('delegate.') || event.type === 'tool.started' || event.type === 'tool.completed'))
       this.agentEvents = [...this.agentEvents, event];
@@ -1742,14 +1743,44 @@ export class MuxSDKChat extends LitElement {
     }
     else if (event.type === 'assistant.delta') {
       markStart(this.currentTurn);
-      const last = blocks[blocks.length - 1];
       const messageId = orderedAssistantText ? event.itemId : undefined;
+      const index = unified && messageId
+        ? blocks.findLastIndex(block => block.kind === 'assistant' && block.turn === this.currentTurn && block.id === messageId)
+        : blocks.length - 1;
+      const last = blocks[index];
       if (last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice' && !last.done && last.id === messageId)
-        blocks[blocks.length - 1] = { ...last, text:last.text + (event.text || ''), at:event.at || last.at };
+        blocks[index] = { ...last, text:last.text + (event.text || ''), at:event.at || last.at };
       else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'assistant', channel:'task', id:messageId, at:event.at, text:event.text || '' });
     } else if (event.type === 'assistant.interim' && !orderedAssistantText) {
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
+    } else if (event.inputId && event.toolId &&
+        (event.type === 'work.activity' || event.type === 'tool.started' || event.type === 'tool.completed')) {
+      const anchor = blocks.find(block => block.kind === 'user' && block.id === event.inputId);
+      if (anchor) {
+        const index = blocks.findIndex(block => block.kind === 'tool' && block.id === event.toolId && block.turn === anchor.turn);
+        const previous = blocks[index];
+        const completed = event.type === 'tool.completed' || event.kind === 'completed';
+        const tool: Block = {
+          ...previous, key:previous?.key ?? ++this.nextBlockKey, kind:'tool', turn:anchor.turn, id:event.toolId,
+          name:event.name || previous?.name || 'Tool', text:completed ? (event.failed ? 'Failed' : 'Completed') : 'Running',
+          done:completed, failed:event.failed, lightweight:event.type === 'work.activity',
+          input:completed ? previous?.input : event.raw,
+          output:completed ? event.raw : undefined,
+        };
+        if (index >= 0) blocks[index] = tool;
+        else {
+          // Recovered activity can arrive after its turn has already been journaled.
+          const preceding = event.itemId ? blocks.find(block =>
+            block.kind === 'assistant' && block.turn === anchor.turn && block.id === event.itemId) : undefined;
+          const anchorIndex = blocks.indexOf(preceding || anchor);
+          const after = blocks.findIndex((block, position) => position > anchorIndex &&
+            (block.turn > anchor.turn || block.turn === anchor.turn && block.kind === 'assistant'));
+          const position = after < 0 ? blocks.length : after;
+          blocks.splice(position, 0, tool);
+          if (anchor.turn < this.currentTurn) this.turnStart++;
+        }
+      }
     } else if (event.type === 'work.activity') {
       const last = blocks.at(-1);
       if (orderedAssistantText && event.kind === 'completed' && last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice')
@@ -2262,7 +2293,7 @@ export class MuxSDKChat extends LitElement {
     const query = this.toolField(fields, 'query', 'q', 'pattern', 'url');
     const failed = this.toolFailed(block);
     if (kind === 'shell') return `${block.done ? failed ? 'Failed' : 'Ran' : 'Running'} ${command || 'a command'}`;
-    if (kind === 'read') return `${block.done ? 'Read' : 'Reading'} ${file || 'a file'}`;
+    if (kind === 'read') return `${block.done ? failed ? 'Could not read' : 'Read' : 'Reading'} ${file || 'a file'}`;
     if (kind === 'search') return `${block.done ? 'Searched' : 'Searching'} for ${query || 'matches'}${file ? ` in ${file}` : ''}`;
     if (kind === 'web') return `${block.done ? failed ? 'Web search failed' : 'Searched the web' : 'Searching the web'}${query ? ` for ${query}` : ''}`;
     if (kind === 'edit') return `${block.done ? 'Edited' : 'Editing'} ${file || 'a file'}`;
@@ -2390,24 +2421,28 @@ export class MuxSDKChat extends LitElement {
     const work = new Map<number, Block[]>();
     const latestInput = new Map<number, number>();
     const latestActiveUser = new Map<number, number>();
-    const orderedAssistantText = this.chat?.harness === 'opencode';
+    const unified = this.chat?.harness === 'amplifier-unified';
+    const orderedAssistantText = unified || this.chat?.harness === 'opencode';
     // Text leading into tool activity belongs beside that activity. Text
     // after the last tool boundary remains in the transcript as the reply.
     const activityBoundary = new Map<number, number>();
+    const activityOrder = new Map<number, number>();
     const runningTools = new Set<number>();
     if (orderedAssistantText) {
-      for (const block of this.blocks) {
+      for (const [index, block] of this.blocks.entries()) {
+        const order = unified ? index : block.key;
+        activityOrder.set(block.key, order);
         if (block.kind === 'tool') {
-          activityBoundary.set(block.turn, block.key);
+          activityBoundary.set(block.turn, order);
           if (!block.done) runningTools.add(block.turn);
         } else if (block.kind === 'assistant' && block.toolBoundary) {
-          activityBoundary.set(block.turn, block.key);
+          activityBoundary.set(block.turn, order);
         }
       }
     }
     const isWork = (block: Block) =>
       (orderedAssistantText && block.kind === 'assistant' && block.channel !== 'voice' &&
-        (block.key <= (activityBoundary.get(block.turn) ?? -1) ||
+        ((activityOrder.get(block.key) ?? block.key) <= (activityBoundary.get(block.turn) ?? -1) ||
           (!this.turnFinished.has(block.turn) && runningTools.has(block.turn)))) ||
       block.kind === 'commentary' || block.kind === 'tool' || block.kind === 'progress' || block.kind === 'interjection' || block.kind === 'voice-input' || block.kind === 'voice-output' || block.kind === 'question' || block.kind === 'delegate';
     for (const block of visibleBlocks) {
