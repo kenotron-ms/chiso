@@ -136,3 +136,47 @@ h2{font-size:clamp(41px,5vw,74px);line-height:1.04;letter-spacing:-.065em;font-w
   margin: 24px auto;
   border-radius: 10px;
 }
+
+.hero.shell{display:block;padding-block:32px 54px;width:min(96%,1540px)}
+.hero-copy{display:flex;align-items:center;justify-content:space-between;max-width:none;margin:0 0 24px;gap:18px}
+.hero-copy h1{font-size:clamp(32px,4vw,66px);margin:0;letter-spacing:-.06em}
+.workspace-recording{width:100%;display:block;aspect-ratio:16/9;background:#222a2e;border-radius:12px;box-shadow:0 18px 54px #41322222}
+@media(max-width:750px){.hero-copy{display:block}.hero-actions{margin-top:15px}}
+
+:root {font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+.workspace-recording {background:#fbf4ed}
+body:has(.showcase){background:#faf7f1;color:#322f2b}
+body:has(.showcase) .site-header{height:64px}
+.hero.shell:has([data-scroll-film]){display:grid;grid-template-columns:minmax(225px,.65fr) minmax(0,1.65fr);gap:clamp(20px,4vw,64px);align-items:center;width:min(94%,1360px);padding-block:clamp(24px,5vh,64px)}
+.hero:has([data-scroll-film]) .hero-copy{display:block;margin:0}
+.hero:has([data-scroll-film]) h1{font-size:clamp(37px,4.3vw,64px);letter-spacing:-.064em;line-height:1.02}
+.hero-intro,.scene-copy p{font-size:clamp(16px,1.3vw,19px);line-height:1.5;color:#58544f;max-width:43ch}
+.hero-intro{margin:18px 0 22px}
+.hero:has([data-scroll-film]) .workspace-recording{width:min(100%,103svh);justify-self:center}
+.showcase{width:min(94%,1290px);margin:auto;padding:36px 0 72px}
+.showcase-heading{font-size:clamp(30px,3vw,50px);letter-spacing:-.05em;margin:0 0 24px}
+.scene-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.feature-scene,.backdrop-scene{min-width:0;scroll-margin:20px;border-radius:18px;overflow:hidden;background:#ece7dd;padding:clamp(20px,3vw,44px);display:flex;flex-direction:column;gap:24px}
+.feature-scene.wide,.backdrop-scene{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);align-items:center;gap:clamp(20px,4vw,62px)}
+.feature-scene.reverse{grid-template-columns:minmax(0,1.3fr) minmax(0,.7fr);background:#dee9de}
+.reverse .scene-copy{order:2}
+.scene-copy h3{font-size:clamp(26px,3.2vw,50px);line-height:1.06;letter-spacing:-.055em;margin:0;text-wrap:balance}
+.scene-copy p{margin:13px 0 0}
+.scene-screen{min-width:0;margin-top:auto}
+.scene-screen video,.skin-window img{display:block;width:100%;height:auto;aspect-ratio:1440/1020;object-fit:contain;background:#fbf5ed;border-radius:10px;box-shadow:0 10px 24px #43332318}
+#files{background:#e6eced}#browser{background:#e9e3ed}.phone-scene{background:#e5dfd5;display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,.6fr);align-items:center;gap:16px}
+.phone-scene video{aspect-ratio:390/944}.phone-scene .scene-screen{margin:auto}
+.backdrop-scene{background:#e3eddd}.backdrop-scene[data-skin="moon-keep"]{background:#eee3f3}.backdrop-scene[data-skin="arcade"]{background:#f3e0cf}
+.skin-choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.skin-choices button{font:inherit;font-size:14px;font-weight:600;color:#39342f;border-radius:99px;background:#fff9;border:1px solid #53473352;padding:9px 13px;cursor:pointer}
+.skin-choices button[aria-pressed=true]{background:#36342f;color:white}
+.skin-window img{aspect-ratio:auto}
+@media(max-width:800px){.scene-grid{gap:16px}.phone-scene{display:flex}.phone-scene .scene-screen{width:min(100%,210px)}}
+@media(max-width:650px){.hero.shell:has([data-scroll-film]){grid-template-columns:1fr;gap:16px;padding-block:20px}.hero:has([data-scroll-film]) h1{font-size:38px}.hero-intro{margin:10px 0}.hero:has([data-scroll-film]) .hero-actions{margin:10px 0 0}.showcase{padding:24px 0 48px}.scene-grid,.feature-scene.wide,.backdrop-scene,.feature-scene.reverse{grid-template-columns:1fr}.reverse .scene-copy{order:0}.feature-scene,.backdrop-scene{gap:18px}.phone-scene{display:grid;grid-template-columns:1fr .8fr}.phone-scene .scene-screen{width:100%}}
+#chat.feature-scene{background:#302b31;color:#fff8f0}
+#chat .scene-copy p{color:#e6d8df}
+#chat video{aspect-ratio:86/63;background:#292629}
+@media(max-width:650px){#chat video{aspect-ratio:1;object-fit:cover}}
+#browser{grid-column:1/-1}#browser .scene-screen{width:100%;margin-inline:auto}
+#browser video{aspect-ratio:1350/960}
+@media(min-width:801px){.phone-scene{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(180px,.55fr)}.phone-scene .scene-screen{width:min(100%,220px)}}

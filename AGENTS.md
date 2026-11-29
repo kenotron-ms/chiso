@@ -227,3 +227,7 @@ These are NOT tests. They are type and lint checks:
 ### Existing test files
 
 There are existing `*_test.go` and `*.test.ts` files in the repo. Do not delete them (too disruptive), but do not add new ones. If a test file breaks because of your changes, fix the test to match the new behavior — do not write new tests to "cover" your change.
+
+## Public site and docs styling
+
+Do not use rounded filled callouts or selected navigation rows with a heavy accent stripe on the left. In the docs sidebar, show the current page with underlined, heavier link text. Give examples a uniform border when they need a container.

@@ -18,6 +18,8 @@ Start with one task. For a larger project, give each independent piece a clear d
 2. Read the brief and check what the worker will treat as done. Ask your chat to revise anything unclear.
 3. Select **Approve & start** when you’re ready. Use **Approve only** to review now and start later.
 
+For a larger request, see [Break down a project](linked-work.md).
+
 If an item stays ready without starting, check whether the project is paused, a prerequisite is unfinished, or an agent needs setup.
 
 ## Check the result
