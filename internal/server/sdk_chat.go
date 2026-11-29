@@ -1303,7 +1303,7 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		if c.Harness == "amplifier" {
 			operation = "settings"
 		}
-		result, err := h.call(ctx, operation, map[string]any{"sessionId": id})
+		result, err := h.call(ctx, operation, map[string]any{"sessionId": id, "provider": r.URL.Query().Get("provider")})
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
@@ -1313,10 +1313,10 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		if c.Model != "" {
+		if c.Harness != "amplifier-unified" && c.Model != "" {
 			settings["model"] = c.Model
 		}
-		if c.Effort != "" {
+		if c.Harness != "amplifier-unified" && c.Effort != "" {
 			settings["effort"] = c.Effort
 		}
 		settings["permission"] = sdkPermission(c)
@@ -1417,22 +1417,22 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Bundle == "" {
+	if c.Harness != "amplifier-unified" && req.Bundle == "" {
 		req.Bundle = current.Bundle
 	}
 	if req.Provider == "" {
 		req.Provider = current.Provider
 	}
 	if _, ok := fields["model"]; !ok {
-		req.Model = c.Model
-		if req.Model == "" {
-			req.Model = current.Model
+		req.Model = current.Model
+		if c.Harness != "amplifier-unified" && c.Model != "" {
+			req.Model = c.Model
 		}
 	}
 	if _, ok := fields["effort"]; !ok {
-		req.Effort = c.Effort
-		if req.Effort == "" {
-			req.Effort = current.Effort
+		req.Effort = current.Effort
+		if c.Harness != "amplifier-unified" && c.Effort != "" {
+			req.Effort = c.Effort
 		}
 	}
 	if c.Harness == "amplifier" {
@@ -1457,12 +1457,12 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if !found && c.Harness != "amplifier" {
+		if !found && c.Harness != "amplifier" && c.Harness != "amplifier-unified" {
 			http.Error(w, "unavailable model", 422)
 			return
 		}
 	}
-	result, err := h.call(ctx, "select", map[string]any{"sessionId": id, "bundle": req.Bundle, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "permission": permission, "mode": mode})
+	result, err := h.call(ctx, "select", map[string]any{"sessionId": id, "bundle": req.Bundle, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "permission": permission, "mode": mode, "configurationRevision": fields["configurationRevision"]})
 	if err != nil {
 		http.Error(w, err.Error(), 422)
 		return
@@ -1473,7 +1473,10 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
-	c.Bundle, c.Provider, c.Model, c.Effort = selected.Bundle, selected.Provider, selected.Model, selected.Effort
+	if c.Harness != "amplifier-unified" {
+		c.Bundle = selected.Bundle
+	}
+	c.Provider, c.Model, c.Effort = selected.Provider, selected.Model, selected.Effort
 	c.Permission, c.Mode = permission, mode
 	if c.Harness == "amplifier" {
 		// Record what the sidecar actually activated, which can differ from the
@@ -2221,16 +2224,16 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			req.Provider = "configured"
 		}
 	}
-	if req.Provider != "openai" && req.Provider != "anthropic" && req.Provider != "github" && req.Provider != "configured" && !(req.Harness == "amplifier" && strings.HasPrefix(req.Provider, "provider-")) {
+	if req.Harness != "amplifier-unified" && req.Provider != "openai" && req.Provider != "anthropic" && req.Provider != "github" && req.Provider != "configured" && !(req.Harness == "amplifier" && strings.HasPrefix(req.Provider, "provider-")) {
 		http.Error(w, "unsupported provider", 400)
 		return
 	}
-	if (req.Provider == "openai" && req.Harness == "claude") ||
+	if req.Harness != "amplifier-unified" && ((req.Provider == "openai" && req.Harness == "claude") ||
 		(req.Provider == "anthropic" && req.Harness == "codex") ||
 		(req.Provider == "github" && req.Harness != "copilot") ||
 		(req.Harness == "copilot" && req.Provider != "github") ||
 		(req.Provider == "configured" && req.Harness != "amplifier" && !isSDKConfiguredHarness(req.Harness)) ||
-		(isSDKConfiguredHarness(req.Harness) && req.Provider != "configured") {
+		(isSDKConfiguredHarness(req.Harness) && req.Provider != "configured")) {
 		http.Error(w, "provider does not match harness", 400)
 		return
 	}

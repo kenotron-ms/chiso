@@ -547,7 +547,7 @@ export class MuxNewChat extends LitElement {
     this.catalogLoading = true;
     this.catalogError = '';
     this.catalog = previous;
-    const params = new URLSearchParams({ harness:this.harness, projectPath:path, bundle:this.bundle, provider:this.harness === 'amplifier' ? this.provider === 'configured' ? '' : this.provider : '' });
+    const params = new URLSearchParams({ harness:this.harness, projectPath:path, bundle:this.bundle, provider:['amplifier', 'amplifier-unified'].includes(this.harness) && this.provider !== 'configured' ? this.provider : '' });
     try {
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)));
       if (!response.ok) throw new Error((await response.text()).trim());
@@ -557,7 +557,7 @@ export class MuxNewChat extends LitElement {
       this.catalogHarness = `${this.remoteHost}:${this.harness}`;
       this.catalogPath = path;
       this.bundle = catalog.bundle || '';
-      this.provider = this.harness === 'amplifier' ? catalog.provider || 'configured' : this.provider;
+      this.provider = ['amplifier', 'amplifier-unified'].includes(this.harness) ? catalog.provider || 'configured' : this.provider;
       this.model = catalog.model || '';
       this.effort = catalog.effort || '';
       this.customModel = false;
@@ -573,6 +573,9 @@ export class MuxNewChat extends LitElement {
         this.catalogError = error instanceof Error ? error.message : String(error);
       }
     } finally { if (version === this.catalogVersion) this.catalogLoading = false; }
+  }
+  private get unifiedChoiceIncomplete() {
+    return this.harness === 'amplifier-unified' && this.provider !== 'configured' && !this.model;
   }
   private onModelChange(value: string) {
     this.customModel = value === '__custom__';
@@ -591,23 +594,25 @@ export class MuxNewChat extends LitElement {
     </mux-ui-choice-picker>`;
   }
   private renderModelPicker(models: ModelOption[], selectedModel: ModelOption | undefined, efforts: string[]) {
+    const unified = this.harness === 'amplifier-unified';
+    const providerChoices = unified || this.harness === 'amplifier';
     const effortIndex = Math.max(0, efforts.indexOf(this.effort || selectedModel?.defaultEffort || efforts[0]));
     const modelLabel = selectedModel?.label || this.model || (this.catalog?.defaultModel ? `Default (${this.catalog.defaultModel})` : 'Model');
     const providerDescription = this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent';
     return html`<mux-ui-choice-picker class="chat-picker settings-picker" label="Provider, model and thinking" .summary=${`${modelLabel}${this.effort ? ` · ${this.effort}` : ''}`} placement="above" panel-align="right">
-      <mux-ui-choice-section heading="Provider" .description=${this.harness === 'amplifier' ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`}>
-        ${this.harness === 'amplifier' ? (this.catalog?.providers || []).map(value => this.pickerChoice(providerLabel(value), '', this.provider === value, () => { this.provider = value; void this.loadCatalog(); })) : nothing}
+      <mux-ui-choice-section heading="Provider" .description=${providerChoices ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`}>
+        ${providerChoices ? (this.catalog?.providers || []).map(value => this.pickerChoice(providerLabel(value), '', this.provider === value, () => { this.provider = value; void this.loadCatalog(); })) : nothing}
       </mux-ui-choice-section>
       <mux-ui-choice-section heading="Model" separated>
         <mux-ui-choice-list>
-          ${this.harness !== 'amplifier' ? this.pickerChoice(this.catalog?.defaultModel ? `Harness default (${this.catalog.defaultModel})` : 'Harness default', '', !this.customModel && !this.model, () => this.onModelChange('')) : nothing}
+          ${this.harness !== 'amplifier' ? this.pickerChoice(this.catalog?.defaultModel ? `Harness default (${this.catalog.defaultModel})` : 'Harness default', '', !this.customModel && !this.model, () => { if (unified) { this.provider = 'configured'; void this.loadCatalog(); } this.onModelChange(''); }) : nothing}
           ${this.model && !selectedModel && !this.customModel ? this.pickerChoice(this.model, '', true, () => this.onModelChange(this.model)) : nothing}
           ${models.map(item => this.pickerChoice(item.label, item.id, !this.customModel && this.model === item.id, () => this.onModelChange(item.id)))}
-          ${this.pickerChoice('Other model ID…', '', this.customModel, () => this.onModelChange('__custom__'))}
+          ${unified ? nothing : this.pickerChoice('Other model ID…', '', this.customModel, () => this.onModelChange('__custom__'))}
         </mux-ui-choice-list>
         ${this.customModel ? html`<mux-ui-text-field class="custom-model" aria-label="Model ID" placeholder="Model ID" .value=${this.model} @input=${(event:Event) => { this.model = (event.target as MuxUITextField).value; }}></mux-ui-text-field>` : nothing}
       </mux-ui-choice-section>
-      ${efforts.length > 1 ? html`<mux-ui-choice-section separated><mux-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.effort = efforts[(event.target as MuxUIRangeField).value]; }}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
+      ${unified && efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.effort = value; }))}</mux-ui-choice-section>` : efforts.length > 1 ? html`<mux-ui-choice-section separated><mux-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.effort = efforts[(event.target as MuxUIRangeField).value]; }}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
       ${this.catalogLoading ? html`<mux-ui-feedback kind="loading" density="compact">Loading models…</mux-ui-feedback>` : nothing}
     </mux-ui-choice-picker>`;
   }
@@ -680,7 +685,7 @@ export class MuxNewChat extends LitElement {
   }
   private async send() {
     const prompt = this.flushPrompt().trim();
-    if ((!prompt && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
+    if ((!prompt && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
     this.busy = true; this.error = '';
     try {
       await this.updateComplete;
@@ -738,7 +743,7 @@ export class MuxNewChat extends LitElement {
           ${this.harness === 'amplifier' && this.catalog ? this.renderBundlePicker() : nothing}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}
           ${this.catalogLoading ? html`<span class="loading-models" role="status">Loading models…</span>` : nothing}
-          <mux-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</mux-ui-button>
+          <mux-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</mux-ui-button>
         </div>
 
         ${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}

@@ -14,7 +14,7 @@ import '../ui/range-field.js';
 
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string };
 type ModeOption = { name: string; description?: string; source?: string };
-type Settings = { model: string; effort: string; models: ModelOption[]; bundle?: string; provider?: string; bundles?: string[]; providers?: string[]; permission: string; mode: string; permissions: string[]; modes: string[]; modeOptions?: ModeOption[] };
+type Settings = { model: string; effort: string; models: ModelOption[]; bundle?: string; provider?: string; bundles?: string[]; providers?: string[]; permission: string; mode: string; permissions: string[]; modes: string[]; modeOptions?: ModeOption[]; configurationRevision?: number };
 const permissionLabels: Record<string, string> = { 'read-only':'Read only', 'workspace-write':'Workspace write', 'full-permission':'Full access' };
 const permissionHints: Record<string, string> = { 'read-only':'Inspect and plan without writing files', 'workspace-write':'Edit files in this workspace', 'full-permission':'Access the full environment' };
 // Amplifier mode names are file stems (plan, careful, explore), so they arrive
@@ -54,11 +54,11 @@ export class MuxSDKChatSettings extends LitElement {
     }
   }
   private pending(value: boolean) { this.dispatchEvent(new CustomEvent('settings-pending', { detail:value, bubbles:true, composed:true })); }
-  private async load(sessionId: string) {
+  private async load(sessionId: string, provider = '') {
     const version = ++this.requestVersion;
     this.loading = true; this.error = '';
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(sessionId)}/settings`)));
+      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(sessionId)}/settings${provider ? `?${new URLSearchParams({ provider })}` : ''}`)));
       if (!response.ok) throw new Error(await response.text());
       const settings = await response.json() as Settings;
       if (this.sessionId === sessionId && this.requestVersion === version) this.settings = settings;
@@ -69,7 +69,7 @@ export class MuxSDKChatSettings extends LitElement {
     if (this.loading || this.turnBusy || !this.settings) return;
     this.loading = true; this.error = ''; this.pending(true);
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/settings`)), { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(change) });
+      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/settings`)), { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ...change, ...(this.settings.configurationRevision !== undefined ? { configurationRevision:String(this.settings.configurationRevision) } : {}) }) });
       if (!response.ok) throw new Error(await response.text());
       this.settings = await response.json() as Settings;
       this.dispatchEvent(new CustomEvent('settings-changed', { detail:this.settings, bubbles:true, composed:true }));
@@ -94,16 +94,35 @@ export class MuxSDKChatSettings extends LitElement {
   private choice(name: string, hint: string, selected: boolean, available: boolean, action: () => void) {
     return html`<mux-ui-choice-item .label=${name} .description=${available ? hint : 'Unavailable for this harness'} ?selected=${selected} ?disabled=${!available || this.loading || this.turnBusy} @click=${action}></mux-ui-choice-item>`;
   }
+  private renderUnified(settings: Settings) {
+    const model = settings.models.find(row => row.id === settings.model);
+    const providerAvailable = (settings.providers || []).includes(settings.provider || '');
+    const unavailable = (settings.provider && !providerAvailable) || (settings.model && !model);
+    const summary = [model?.label || settings.model || 'Unified model', settings.effort].filter(Boolean).join(' · ');
+    return html`<mux-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${summary} placement="above" appearance="plain" panel-align="right">
+      <mux-ui-choice-section heading="Provider">
+        ${(settings.providers || []).map(value => this.choice(providerLabel(value), '', settings.provider === value, true, () => void this.load(this.sessionId, value)))}
+      </mux-ui-choice-section>
+      <mux-ui-choice-section heading="Model" separated>
+        <mux-ui-choice-list>
+          ${settings.models.map(row => this.choice(row.label, row.id, settings.model === row.id, true, () => void this.select({ provider:settings.provider || '', model:row.id, effort:'' })))}
+          ${!settings.models.length ? html`<mux-ui-feedback kind="empty" density="compact">${providerAvailable ? 'No available models for this provider.' : 'Choose an available provider.'}</mux-ui-feedback>` : nothing}
+        </mux-ui-choice-list>
+      </mux-ui-choice-section>
+      ${model?.efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>
+        ${['', ...model.efforts].map(value => this.choice(value || 'Default', '', settings.effort === value, true, () => void this.select({ provider:settings.provider || '', model:model.id, effort:value })))}
+      </mux-ui-choice-section>` : nothing}
+      ${unavailable ? html`<mux-ui-feedback kind="error" density="compact">The saved Unified choice is unavailable.</mux-ui-feedback>` : nothing}
+      ${this.error ? html`<mux-ui-feedback kind="error" density="compact">${this.error}<mux-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</mux-ui-button></mux-ui-feedback>` : nothing}
+    </mux-ui-choice-picker>`;
+  }
   override render() {
     const s = this.settings;
     if (!s && this.deferLoad && !this.loading && !this.error) {
       return html`<mux-ui-button variant="quiet" size="small" @click=${() => void this.load(this.sessionId)}>Load chat controls</mux-ui-button>`;
     }
     if (!s) return html`<mux-ui-feedback class="load-feedback" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading controls…'}${this.error ? html`<mux-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Retry</mux-ui-button>` : nothing}</mux-ui-feedback>`;
-    if (this.harness === 'amplifier-unified') return html`
-      <mux-ui-choice-picker class="picker" label="Amplifier Unified controls" summary="Controls in Unified" placement="above" appearance="plain" panel-align="left">
-        <div class="group">Access, approvals, provider, and model are managed in Amplifier Unified.</div>
-      </mux-ui-choice-picker>`;
+    if (this.harness === 'amplifier-unified') return this.renderUnified(s);
     const model = s.models.find(item => item.id === s.model);
     const models = model ? s.models : s.model ? [{ id:s.model, label:s.model, efforts:[] }, ...s.models] : s.models;
     const efforts = model?.efforts || [];
