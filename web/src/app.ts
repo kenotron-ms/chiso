@@ -1662,7 +1662,12 @@ export class MuxApp extends LitElement {
           <div class="overlay-body">${this._renderSettings()}</div>
         </mux-ui-dialog>
       ` : ''}
-      ${this._paletteProjectPanel ? html`<dialog class="palette-project-panel" aria-label=${`Project ${this._paletteProjectPanel.name}`} @cancel=${(event: Event) => { event.preventDefault(); this._closePaletteProjectPanel(); }}><mux-sdk-utility project-mode .sessionId=${`project:${this._paletteProjectPanel.id}`} .projectId=${this._paletteProjectPanel.id} .projectPath=${this._paletteProjectPanel.path} .remoteHost=${this._paletteProjectPanel.remoteHost||''} @close=${this._closePaletteProjectPanel}></mux-sdk-utility></dialog>` : ''}
+      ${this._paletteProjectPanel ? html`<dialog class="palette-project-panel" aria-label=${`Project ${this._paletteProjectPanel.name}`} @chat-open=${(event: Event) => {
+        event.preventDefault();
+        this._paletteProjectPanel = null;
+        this._paletteProjectReturnFocus = null;
+        this._onChatOpen(event);
+      }} @cancel=${(event: Event) => { event.preventDefault(); this._closePaletteProjectPanel(); }}><mux-sdk-utility project-mode .sessionId=${`project:${this._paletteProjectPanel.id}`} .projectId=${this._paletteProjectPanel.id} .projectPath=${this._paletteProjectPanel.path} .remoteHost=${this._paletteProjectPanel.remoteHost||''} @close=${this._closePaletteProjectPanel}></mux-sdk-utility></dialog>` : ''}
       <mux-global-palette .open=${this._paletteOpen} .scope=${this._paletteScope} @palette-dismiss=${this._onPaletteDismiss} @palette-select=${this._onPaletteSelect}></mux-global-palette>
       ${this._showReconnectOverlay
         ? html`<mux-reconnect-overlay

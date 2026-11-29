@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { chatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
-import { sdkChats } from '../lib/sdk-chats.js';
+import { sdkChats, type SDKChat } from '../lib/sdk-chats.js';
 import { parseMarkdown } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
 import '../ui/button.js';
@@ -83,6 +83,7 @@ export class MuxChatCoordination extends LitElement {
   @state() private dependencyReferences: Record<string,WorkItem> = {};
   private loadingDependencies = new Set<string>();
   @state() private control?: WorkControl;
+  @state() private pendingControl?: {paused?: boolean; parallelism?: number};
   @state() private workTab: 'local' | 'github' = 'local';
   @state() private filter: 'open' | 'all' | 'finished' = 'open';
   @state() private labelFilter = '';
@@ -104,7 +105,7 @@ export class MuxChatCoordination extends LitElement {
   private refreshKey = 0;
 
   static styles = css`
-    :host { display:block; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
+    :host { display:block; container-type:inline-size; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
     * { box-sizing:border-box; }
 
     .wrap { max-width:var(--ui-chat-content-width); margin:0 auto; padding:var(--ui-space-9) var(--ui-space-9) var(--ui-space-13); }
@@ -117,42 +118,46 @@ export class MuxChatCoordination extends LitElement {
     .project { display:flex; align-items:center; gap:var(--ui-space-4); margin-top:var(--ui-space-4); color:var(--ui-text-muted); font-size:var(--ui-text-md); }
     .icon { flex:none; }
     .top .icon { color:var(--ui-accent); }
-    .controls { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-6); margin:var(--ui-space-7) 0 var(--ui-space-8); }
-    .controls-main { display:flex; align-items:center; gap:var(--ui-space-5); }
-    .play { flex:none; }
-    .active-count { color:var(--ui-text-muted); font-size:var(--ui-text-md); }
-    .parallel { display:flex; align-items:center; color:var(--ui-text-muted); }
-    .parallel mux-ui-range-field { width:var(--ui-work-parallel-width); }
-
-    .filters { display:flex; align-items:center; gap:var(--ui-space-7); margin:var(--ui-space-7) 0 0; color:var(--ui-text-muted); font-size:var(--ui-text-md); }
+    .top > div:first-child { min-width:0; }
+    .project-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .controls { display:flex; flex:none; align-items:center; border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); }
+    .play { color:var(--ui-accent); }
+    .play::part(button) { border:0; }
+    .capacity { anchor-name:--work-capacity; display:flex; align-items:center; gap:var(--ui-space-3); min-height:var(--ui-control-md); padding-inline:var(--ui-space-4); border:0; border-inline-start:1px solid var(--ui-border); background:none; color:inherit; font:inherit; font-size:var(--ui-text-sm); cursor:pointer; white-space:nowrap; }
+    @media (pointer:coarse) { .capacity { min-height:var(--ui-control-lg); } }
+    .capacity:hover { background:var(--ui-surface-hover); }
+    .capacity:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
+    .capacity:has(+ :popover-open) .icon { transform:rotate(180deg); }
+    .parallel { position:fixed; position-anchor:--work-capacity; inset:auto; top:calc(anchor(bottom) + var(--ui-space-2)); right:anchor(right); margin:0; width:min(calc(var(--ui-work-parallel-width) + var(--ui-control-md)), calc(100vw - 2 * var(--ui-space-7))); padding:var(--ui-space-4); border:1px solid var(--ui-border-strong); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
+    .parallel p { padding:0 var(--ui-space-5) var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
+    .work-tabs,.filters { display:flex; align-items:center; gap:var(--ui-space-4); border-bottom:1px solid var(--ui-border); }
+    .work-tabs { margin-top:var(--ui-space-6); }
+    .work-tabs mux-ui-button { border-bottom:2px solid transparent; }
+    .work-tabs mux-ui-button:not([selected])::part(button) { color:var(--ui-text-muted); }
+    .work-tabs mux-ui-button[selected] { border-bottom-color:var(--ui-accent); }
+    .filters { gap:var(--ui-space-2); padding-block:var(--ui-space-3); }
     .filter::part(button) { padding-inline:var(--ui-space-3); }
-    .filter[selected] { color:var(--ui-text); font-weight:700; }
-    .label-filter { margin-left:auto; max-width:var(--ui-work-filter-width); }
-    .attention { padding:var(--ui-space-8); margin:var(--ui-space-7) 0 var(--ui-space-9); border-radius:var(--ui-radius-xl); background:color-mix(in srgb, var(--ui-warning) 11%, var(--ui-surface-raised)); }
-    .attention-item + .attention-item { margin-top:var(--ui-space-7); }
-    .attention .kind { display:flex; align-items:center; gap:var(--ui-space-4); color:var(--ui-warning); font-size:var(--ui-text-md); font-weight:700; }
-    .attention .kind.review { color:var(--ui-accent); }
-    .attention .kind.blocked { color:var(--ui-danger); }
-    .attention mux-ui-button,.row mux-ui-button { max-width:100%; }
-    .attention mux-ui-button::part(button),.row mux-ui-button::part(button) { justify-content:flex-start; flex-wrap:wrap; padding:0; min-height:0; white-space:normal; text-align:left; }
-    .attention mux-ui-button:hover,.row mux-ui-button:hover { color:var(--ui-accent); }
-    .attention h3 { flex:1 1 12rem; min-width:0; margin-top:var(--ui-space-3); font-size:var(--ui-text-lg); overflow-wrap:anywhere; }
-    .attention p,.row p { margin-top:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-md); overflow-wrap:anywhere; }
-    .group { margin-top:var(--ui-space-8); }
+    .filter::part(button) { color:var(--ui-text-muted); }
+    .filter[selected]::part(button) { color:var(--ui-accent); }
+    .label-filter { min-width:0; margin-left:auto; max-width:min(45%, var(--ui-work-filter-width)); }
+    .group { margin-top:var(--ui-space-5); }
     .group-head { display:block; width:100%; }
-    .group-head::part(button) { display:flex; justify-content:flex-start; gap:var(--ui-space-4); min-height:0; padding:0; white-space:normal; font-size:var(--ui-text-lg); font-weight:700; }
-    .group-head .count { margin-left:auto; color:var(--ui-text-muted); font-size:var(--ui-text-xs); font-weight:500; }
-    .group-head .chevron { color:var(--ui-text-muted); transform:rotate(0); transition:transform .15s ease; }
+    .group-head::part(button) { display:flex; justify-content:flex-start; gap:var(--ui-space-3); padding-inline:0; font-size:var(--ui-text-lg); font-weight:700; }
+    .group-head .count { margin-left:auto; color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-weight:500; }
+    .group-head .chevron { color:var(--ui-text-muted); }
     .group-head:not([expanded]) .chevron { transform:rotate(-90deg); }
-    .group-body { padding-top:var(--ui-space-3); }
-    .row { padding:var(--ui-space-5) var(--ui-space-4) var(--ui-space-5) var(--ui-space-8); border-radius:var(--ui-radius-lg); }
+    .row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--ui-space-2); border-top:1px solid var(--ui-border); padding-block:var(--ui-space-5); }
     .row:hover { background:var(--ui-surface-hover); }
-    .row .kind { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-md); font-weight:650; }
-    .row .kind.working { color:var(--ui-accent); }
-    .row .kind.waiting { color:var(--ui-warning); }
-    .row .kind.blocked { color:var(--ui-danger); }
-    .row .kind.ready { color:var(--ui-success); }
-    .row strong { display:block; flex:1 1 12rem; min-width:0; margin-top:var(--ui-space-2); font-size:var(--ui-text-lg); font-weight:650; overflow-wrap:anywhere; }
+    .row-detail { display:block; grid-column:1; min-width:0; }
+    .row-detail::part(button) { display:block; width:100%; padding:0; min-height:0; font-size:inherit; text-align:start; white-space:normal; }
+    .row-main { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; column-gap:var(--ui-space-5); }
+    .row-ref { white-space:nowrap; color:var(--ui-accent); font-weight:650; }
+    .row-title,.row-preview,.row-meta { overflow-wrap:anywhere; }
+    .row-title { font-weight:650; }
+    .row-preview,.row-meta { grid-column:2; display:block; margin-top:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    .row-preview,.row-meta { font-weight:400; }
+    .row-meta { font-size:var(--ui-text-xs); }
+    .row-owner .icon { color:var(--ui-accent); }
     .work-reference { display:inline-flex; flex:none; width:max-content; max-width:100%; align-items:center; white-space:nowrap; border-radius:var(--ui-radius-sm); padding:0 var(--ui-space-2); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); color:var(--ui-accent); font-size:var(--ui-text-sm); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
     .work-dependency-reference { overflow-wrap:anywhere; }
     .work-links { display:grid; gap:var(--ui-space-4); margin:0; padding:0; list-style:none; }
@@ -160,9 +165,6 @@ export class MuxChatCoordination extends LitElement {
     .work-links li span { font-size:85%; }
     .work-reference-detail { margin-bottom:var(--ui-space-3); }
     .work-reference-host { margin-left:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-sm); overflow-wrap:anywhere; }
-    .row .work-reference { margin-top:var(--ui-space-2); }
-    .attention .work-reference { margin-top:var(--ui-space-3); }
-    .row .meta { margin-top:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .empty { padding:var(--ui-space-8) 0; color:var(--ui-text-muted); }
     .empty strong { display:block; color:var(--ui-text); }
     .back { display:block; width:max-content; margin-bottom:var(--ui-space-7); color:var(--ui-text); }
@@ -220,10 +222,6 @@ export class MuxChatCoordination extends LitElement {
     .facts .icon { width:var(--ui-icon-sm); height:var(--ui-icon-sm); }
     a { color:var(--ui-accent); text-decoration:underline; text-underline-offset:var(--ui-space-2); }
     a[href^='#chat='],.work-dependency-reference { -webkit-user-select:none; user-select:none; }
-    .tags { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); margin-top:var(--ui-space-4); }
-    .row .card-label::part(button), .attention .card-label::part(button) {
-      padding:var(--ui-space-2) var(--ui-space-4);
-    }
     .tag { display:inline-flex; border-radius:var(--ui-radius-md); padding:var(--ui-space-2) var(--ui-space-5); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-md); font-weight:600; }
     .timeline { position:relative; list-style:none; margin:var(--ui-space-6) 0 0; padding:0; }
     .timeline:before { content:''; position:absolute; left:var(--ui-space-5); top:var(--ui-space-6); bottom:var(--ui-space-8); width:var(--ui-space-px); background:var(--ui-border); }
@@ -269,7 +267,13 @@ export class MuxChatCoordination extends LitElement {
     .error { margin:var(--ui-space-5) 0; color:var(--ui-danger); }
     :focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-2); }
     @container (max-width:700px) { .detail-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); border-bottom:0; gap:var(--ui-space-2); } .detail-tab::part(button) { border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); } .detail-tab[tab-selected]::part(button) { border-color:var(--ui-accent); box-shadow:none; } }
-    @media(max-width:560px) { .wrap { padding:var(--ui-space-8) var(--ui-space-7) var(--ui-control-lg); } .controls { align-items:flex-start; } .parallel { width:100%; justify-content:flex-start; } .parallel mux-ui-range-field { width:100%; } .label-filter { max-width:var(--ui-work-filter-width); } .detail-tab::part(button) { padding-inline:var(--ui-space-2); } }
+    @media(max-width:560px) { .wrap { padding:var(--ui-space-8) var(--ui-space-7) var(--ui-control-lg); } .detail-tab::part(button) { padding-inline:var(--ui-space-2); } }
+    @container (max-width:340px) {
+      .wrap:not(.detail-wrap) { padding-inline:var(--ui-space-5); }
+      .top { gap:var(--ui-space-3); }
+      .project { gap:var(--ui-space-2); }
+      .row-main { column-gap:var(--ui-space-3); }
+    }
     @media(prefers-reduced-motion:reduce) { .group-head .chevron { transition:none; } }
   `;
 
@@ -282,6 +286,7 @@ export class MuxChatCoordination extends LitElement {
     if (this.poll) window.clearInterval(this.poll);
     this.refreshKey++;
     this.loading = false;
+    this.pendingControl = undefined;
     super.disconnectedCallback();
   }
   protected override updated(changed: PropertyValues<this>) {
@@ -291,6 +296,7 @@ export class MuxChatCoordination extends LitElement {
       this.work = [];
       this.detail = undefined;
       this.control = undefined;
+      this.pendingControl = undefined;
       this.labelFilter = '';
       this.githubRepo = localStorage.getItem(`work-github-repo:${this.projectId}`) ?? '';
       this.githubIssues = undefined;
@@ -429,7 +435,7 @@ export class MuxChatCoordination extends LitElement {
         ]);
         if (key !== this.refreshKey) return;
         this.work = items.work;
-        this.control = control;
+        if (!this.control || control.version >= this.control.version) this.control = control;
         if (this.detail) {
           const detail = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(this.detail.id)}`);
           if (key !== this.refreshKey) return;
@@ -443,10 +449,29 @@ export class MuxChatCoordination extends LitElement {
   }
   private async changeControl(changes: {paused?: boolean; parallelism?: number}) {
     if (!this.projectId || !this.control) return;
+    const busy = !!this.pendingControl;
+    this.pendingControl = {...this.pendingControl, ...changes};
+    if (busy) return;
+
+    const key = this.refreshKey;
     try {
-      this.control = await this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(this.projectId)}/work-control`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...changes, expectedVersion: this.control.version}) });
-      this.error = '';
-    } catch (error) { this.error = String(error); void this.refresh(); }
+      while (key === this.refreshKey && this.pendingControl && this.control) {
+        const pending: {paused?: boolean; parallelism?: number} = this.pendingControl;
+        const saved: WorkControl = await this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(this.projectId)}/work-control`, {
+          method: 'PATCH', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({...pending, expectedVersion: this.control.version}),
+        });
+        if (key !== this.refreshKey) return;
+        if (saved.version >= this.control.version) this.control = saved;
+        if (this.pendingControl === pending) this.pendingControl = undefined;
+        this.error = '';
+      }
+    } catch (error) {
+      if (key !== this.refreshKey) return;
+      this.pendingControl = undefined;
+      this.error = String(error);
+      void this.refresh();
+    }
   }
   private async changeHarness(item: WorkItem, harness: string) {
     if (this.harnessSaving || item.harness === harness) return;
@@ -555,9 +580,6 @@ export class MuxChatCoordination extends LitElement {
   }
   private kickoffProgress(item: WorkItem) {
     return item.dispatch?.state === 'starting' && item.status === 'open' ? 'Muxterm is checking that the selected chat received the kickoff.' : '';
-  }
-  private summary(item: WorkItem) {
-    return this.kickoffProgress(item) || item.blockedReason || item.nextAction || item.progress || item.brief || 'Open to see the details.';
   }
   private detailKey(item: WorkItem) { return `muxterm:work-detail-tab:${this.remoteHost || 'local'}:${this.projectId || item.projectIds?.[0] || 'all'}:${item.id}`; }
   private defaultTab(item: WorkItem): DetailTab { return item.status === 'active' || item.status === 'blocked' ? 'plan' : item.status === 'review' ? 'activity' : 'description'; }
@@ -676,18 +698,101 @@ export class MuxChatCoordination extends LitElement {
       </section>` : nothing}
     `;
   }
-  private controls() { const control = this.control; return html`<div class="controls"><div class="controls-main"><mux-ui-button class="play" icon-only variant="secondary" ?disabled=${!control} accessible-label=${control?.paused ? 'Continue project work' : 'Pause project work'} title=${control?.paused ? 'Continue project work' : 'Pause project work'} @click=${() => void this.changeControl({paused: !control?.paused})}>${icon(control?.paused ? 'play' : 'pause')}</mux-ui-button><span class="active-count">${control?.active ?? 0} in motion${control?.paused ? ' · paused' : ''}</span></div><div class="parallel"><mux-ui-range-field label="Parallel" accessible-label="Parallel work in this project" .min=${1} .max=${8} .value=${control?.parallelism ?? 4} .valueLabels=${["1 at once", "2 at once", "3 at once", "4 at once", "5 at once", "6 at once", "7 at once", "8 at once"]} ?disabled=${!control} @change=${(event: Event) => void this.changeControl({parallelism: (event.target as MuxUIRangeField).value})}></mux-ui-range-field></div></div>`; }
-  private cardLabels(item: WorkItem) {
-    return item.labels?.length ? html`<div class="tags">${item.labels.map(label => html`
-      <mux-ui-button class="card-label" variant="secondary" size="small" ?selected=${this.labelFilter === label}
-        @click=${() => { this.labelFilter = this.labelFilter === label ? '' : label; }}>${label}</mux-ui-button>
-    `)}</div>` : nothing;
+  private controls() {
+    const control = this.control;
+    if (!control) return nothing;
+    const paused = this.pendingControl?.paused ?? control.paused;
+    const parallelism = this.pendingControl?.parallelism ?? control.parallelism;
+    const action = paused ? 'Resume project work' : 'Pause project work';
+    return html`<div class="controls" role="group" aria-label="Project work scheduler">
+      <mux-ui-button class="play" icon-only variant="quiet" accessible-label=${action} title=${action}
+        @click=${() => void this.changeControl({paused: !paused})}>${icon(paused ? 'play' : 'pause')}</mux-ui-button>
+      <button class="capacity" type="button" popovertarget="parallel-work"
+        aria-label=${`Parallel work, ${control.active} of ${parallelism} running${paused ? ', paused' : ''}`}>
+        ${control.active} of ${parallelism} running ${icon('chevron')}
+      </button>
+      <div class="parallel" id="parallel-work" popover
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          (event.currentTarget as HTMLElement).hidePopover();
+          this.renderRoot.querySelector<HTMLButtonElement>('.capacity')?.focus();
+        }}
+        @toggle=${(event: ToggleEvent) => {
+          if (event.newState === 'open') (event.target as HTMLElement).querySelector('mux-ui-range-field')?.focus();
+        }}>
+        <mux-ui-range-field label="Parallel work" .min=${1} .max=${8} .value=${parallelism} unit=" at once"
+          min-label="1" max-label="8" @change=${(event: Event) => void this.changeControl({parallelism: (event.target as MuxUIRangeField).value})}>
+        </mux-ui-range-field>
+        <p>Changes apply to new starts.</p>
+      </div>
+    </div>`;
   }
+
+  private async openOwner(id: string, trigger: HTMLElement) {
+    const link = new CustomEvent('work-reference-open', {
+      bubbles:true, composed:true, cancelable:true, detail:{id, host:this.remoteHost, trigger, ownerOnly:true},
+    });
+    if (!this.dispatchEvent(link)) return;
+    const key = this.refreshKey;
+    try {
+      const item = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(id)}`);
+      if (key !== this.refreshKey) return;
+      const ownerId = item.ownerSessionId;
+      const owner = ownerId ? await this.request<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`) : undefined;
+      if (key !== this.refreshKey) return;
+      if (!owner || owner.archived) {
+        void this.refresh();
+        this.error = 'The current owner chat is unavailable.';
+        return;
+      }
+      const open = new CustomEvent('chat-open', {
+        bubbles:true, composed:true, cancelable:true, detail:{sessionId:owner.id, host:this.remoteHost},
+      });
+      if (this.dispatchEvent(open)) {
+        location.hash = `chat=${encodeURIComponent(owner.id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`;
+      }
+    } catch (error) {
+      if (key === this.refreshKey) this.error = String(error);
+    }
+  }
+
+  private row(item: WorkItem, group: string) {
+    const reference = item.reference || 'Work item';
+    const preview = this.kickoffProgress(item) || item.blockedReason || item.nextAction || item.progress || item.outcome;
+    const status = this.status(item);
+    const state = ['In motion', 'Ready to start', 'Finished'].includes(status) || (group === 'waiting' && status === 'Waiting for other work') ? '' : status;
+    const project = item.projectIds?.some(id => id !== this.projectId) ? this.workProjectName(item) : '';
+    const metadata = [state, project].filter(Boolean).join(' · ');
+    const owner = item.ownerSessionId && sdkChats.chats.find(chat =>
+      chat.id === item.ownerSessionId && (chat.remoteHost || '') === this.remoteHost && !chat.archived);
+    return html`<div class="row">
+      <mux-ui-button class="row-detail" variant="quiet" accessible-label=${`Open ${reference}: ${item.title}`} @click=${() => this.openDetail(item)}>
+        <span class="row-main">
+          <span class="row-ref">${reference}</span><span class="row-title">${item.title}</span>
+          ${preview ? html`<span class="row-preview">${preview}</span>` : nothing}
+          ${metadata ? html`<span class="row-meta">${metadata}</span>` : nothing}
+        </span>
+      </mux-ui-button>
+      ${owner ? html`<mux-ui-button class="row-owner" icon-only variant="quiet"
+        accessible-label=${`Open owner chat for ${reference}: ${owner.title}`} title=${`Open ${owner.title}`}
+        @click=${(event: Event) => void this.openOwner(item.id, event.currentTarget as HTMLElement)}>${icon('chat')}</mux-ui-button>` : nothing}
+    </div>`;
+  }
+
   private group(title: string, key: string, items: WorkItem[]) {
     if (!items.length) return nothing;
     const open = !this.collapsed[key];
-    return html`<section class="group"><mux-ui-button class="group-head" variant="quiet" expandable ?expanded=${open} @click=${() => { this.collapsed = {...this.collapsed, [key]: open}; }}><span class="chevron">${icon('chevron')}</span>${title}<span class="count">${items.length}</span></mux-ui-button>${open ? html`<div class="group-body">${items.map(item => html`<div class="row"><span class=${`kind ${item.status === 'blocked' ? 'blocked' : item.waitingOn?.length ? 'waiting' : key === 'motion' ? 'working' : key === 'ready' ? 'ready' : ''}`}>${icon(this.statusIcon(item))}${this.status(item)}</span><mux-ui-button variant="quiet" accessible-label=${`Open ${item.reference || 'Work item'}: ${item.title}`} @click=${() => this.openDetail(item)}>${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}<strong>${item.title}</strong></mux-ui-button><p>${this.summary(item)}</p>${this.cardLabels(item)}${item.ownerSessionId ? html`<div class="meta">With ${this.chatLink(item.ownerSessionId)}</div>` : nothing}</div>`)}</div>` : nothing}</section>`;
+    return html`<section class="group">
+      <mux-ui-button class="group-head" variant="quiet" expandable ?expanded=${open}
+        @click=${() => { this.collapsed = {...this.collapsed, [key]: open}; }}>
+        <span class="chevron">${icon('chevron')}</span>${title}<span class="count">${items.length}</span>
+      </mux-ui-button>
+      ${open ? items.map(item => this.row(item, key)) : nothing}
+    </section>`;
   }
+
   private list() {
     const labels = [...new Set(this.work.flatMap(item => item.labels || []))].sort();
     const selected = this.work.filter(item => (!this.labelFilter || item.labels?.includes(this.labelFilter)) && (this.filter === 'all' || (this.filter === 'finished' ? item.status === 'done' || item.status === 'cancelled' : item.status !== 'done' && item.status !== 'cancelled')));
@@ -697,7 +802,7 @@ export class MuxChatCoordination extends LitElement {
     const ready = other.filter(item => item.status === 'open' && item.readiness === 'ready' && this.goalReady(item) && !item.waitingOn?.length && !item.ownerSessionId && !item.dispatch);
     const waiting = other.filter(item => !motion.includes(item) && !ready.includes(item) && item.status !== 'done' && item.status !== 'cancelled');
     const finished = other.filter(item => item.status === 'done' || item.status === 'cancelled');
-    return html`<nav class="filters" aria-label="Work filter">${(['open','all','finished'] as const).map(filter => html`<mux-ui-button class="filter" variant="quiet" size="small" ?selected=${this.filter === filter} @click=${() => { this.filter = filter; }}>${filter === 'open' ? 'Open' : filter === 'all' ? 'All' : 'Finished'}</mux-ui-button>`)}${labels.length ? html`<mux-ui-select class="label-filter" size="small" aria-label="Filter by label" .value=${this.labelFilter} .options=${[{value:"",label:"All labels"},...labels.map(label => ({value:label,label}))]} @change=${(event: Event) => { this.labelFilter = (event.target as MuxUISelect).value; }}></mux-ui-select>` : nothing}</nav>${this.controls()}${attention.length ? html`<section class="attention" aria-label="Needs your attention">${attention.map(item => html`<div class="attention-item"><span class=${`kind ${item.status === 'review' ? 'review' : item.status === 'blocked' ? 'blocked' : ''}`}>${icon(this.statusIcon(item))}${this.status(item)}</span><mux-ui-button variant="quiet" accessible-label=${`Open ${item.reference || 'Work item'}: ${item.title}`} @click=${() => this.openDetail(item)}>${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}<h3>${item.title}</h3></mux-ui-button><p>${this.summary(item)}</p>${this.cardLabels(item)}</div>`)}</section>` : nothing}${this.group('In motion','motion',motion)}${this.group('Ready to start','ready',ready)}${this.group('Waiting & blocked','waiting',waiting)}${this.group('Finished','finished',finished)}${!selected.length ? html`<div class="empty"><strong>${this.work.length ? 'Nothing in this view' : 'No work here yet'}</strong><p>${this.work.length ? 'Try another filter.' : 'Ask a chat to capture an item for this project.'}</p></div>` : nothing}`;
+    return html`<nav class="filters" aria-label="Work filter">${(['open','all','finished'] as const).map(filter => html`<mux-ui-button class="filter" variant="quiet" size="small" ?selected=${this.filter === filter} @click=${() => { this.filter = filter; }}>${filter === 'open' ? 'Open' : filter === 'all' ? 'All' : 'Finished'}</mux-ui-button>`)}${labels.length ? html`<mux-ui-select class="label-filter" size="small" aria-label="Filter by label" .value=${this.labelFilter} .options=${[{value:"",label:"All labels"},...labels.map(label => ({value:label,label}))]} @change=${(event: Event) => { this.labelFilter = (event.target as MuxUISelect).value; }}></mux-ui-select>` : nothing}</nav>${this.group('Needs your attention','attention',attention)}${this.group('In motion','motion',motion)}${this.group('Ready to start','ready',ready)}${this.group('Waiting & blocked','waiting',waiting)}${this.group('Finished','finished',finished)}${!selected.length ? html`<div class="empty"><strong>${this.work.length ? 'Nothing in this view' : 'No work here yet'}</strong><p>${this.work.length ? 'Try another filter.' : 'Ask a chat to capture an item for this project.'}</p></div>` : nothing}`;
   }
   @state() private completionItem?: WorkItem;
   @state() private completionError = '';
@@ -1050,7 +1155,7 @@ export class MuxChatCoordination extends LitElement {
 
   private workNavigation() {
     if (this.remoteHost) return this.list();
-    return html`<nav class="filters" aria-label="Work views">
+    return html`<nav class="work-tabs" aria-label="Work views">
       <mux-ui-button variant="quiet" ?selected=${this.workTab === 'local'} @click=${() => { this.workTab = 'local'; }}>Local work</mux-ui-button>
       <mux-ui-button variant="quiet" ?selected=${this.workTab === 'github'} @click=${() => { this.workTab = 'github'; }}>GitHub issues</mux-ui-button>
     </nav>
@@ -1058,6 +1163,7 @@ export class MuxChatCoordination extends LitElement {
   }
 
   override render() {
-    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}><div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}${this.projectName()}</div>`}</div></div>${!this.projectId && !this.detail ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.projectId ? this.workNavigation() : nothing}</div>`;
+    const project = this.projectName();
+    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}><div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}<span class="project-name" title=${project}>${project}</span></div>`}</div>${this.detail ? nothing : this.controls()}</div>${!this.projectId && !this.detail ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.projectId ? this.workNavigation() : nothing}</div>`;
   }
 }
