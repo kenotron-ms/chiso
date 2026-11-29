@@ -140,7 +140,9 @@ one `update_work_item` call with the current `expected_revision` to change one
 or more `step_updates` alongside Work status, summary, progress, and next
 action. The response includes the current record and owner unread-comment
 attention. Report on claim, meaningful milestones, blockers, replans, and
-completion; read and acknowledge comments before review or done. Replanning
+completion. Review comments for required follow-up. Routine unread comments
+stay in Activity and preserve the owner’s read cursor when Work closes.
+Replanning
 sends the full plan and `plan_reason`; changing `plan_protocol` also requires
 that explicit replan. New steps start pending and can advance through
 `step_updates` in the same call. Activity retains attributed before/after steps. Done or

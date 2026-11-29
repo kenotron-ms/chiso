@@ -272,7 +272,7 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-work/"+url.PathEscape(id)+"/comments/unread", nil)
 			return workToolResult(args, result, err)
 		})
-	srv.Register("acknowledge_work_comments", "After reading Work comments, advance the current owner's durable cursor through a specific comment ID. A later comment remains unread and will block review/done until acknowledged. client_ref makes retries idempotent.",
+	srv.Register("acknowledge_work_comments", "After reading Work comments, advance the current owner's durable cursor through a specific comment ID. A later comment remains unread until acknowledged. client_ref makes retries idempotent.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp, "through_comment_id": stringProp}), "required": []string{"work_id", "client_ref", "through_comment_id"}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "work_id")
