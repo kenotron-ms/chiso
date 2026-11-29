@@ -112,11 +112,11 @@ function chatFromHash(): string | null {
   if (host) rememberChatHost(id, host);
   return id;
 }
-function workLinkFromHash(chatId: string): {id:string; host:string} | null {
+function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean} | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('work');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
-  return {id, host:params.get('workHost') ?? chatHost(chatId)};
+  return {id, host:params.get('workHost') ?? chatHost(chatId), ownerOnly:params.get('workView') === 'owner'};
 }
 
 function setChatHash(id: string | null, replace = false): void {
@@ -2410,18 +2410,18 @@ export class MuxApp extends LitElement {
     if (!link) return;
     await this.updateComplete;
     const source = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
-    if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true);
+    if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true, link.ownerOnly);
   }
 
   private _workNavigation?: AbortController;
 
-  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:MuxSDKChat; trigger?:HTMLElement}>): void => {
+  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:MuxSDKChat; trigger?:HTMLElement; ownerOnly?:boolean}>): void => {
     event.preventDefault();
-    const {id, host, source, trigger} = event.detail;
-    void this._navigateWork(id, host, source, trigger);
+    const {id, host, source, trigger, ownerOnly} = event.detail;
+    void this._navigateWork(id, host, source, trigger, false, ownerOnly);
   };
 
-  private async _navigateWork(id: string, host: string, source: MuxSDKChat, trigger?: HTMLElement, fromHash = false): Promise<void> {
+  private async _navigateWork(id: string, host: string, source: MuxSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false): Promise<void> {
     this._workNavigation?.abort();
     const navigation = this._workNavigation = new AbortController();
     const sourceId = source.sessionId;
@@ -2436,32 +2436,33 @@ export class MuxApp extends LitElement {
     try {
       item = await read(`/api/sdk-work/${encodeURIComponent(id)}`);
     } catch {
-      if (current()) await source.navigateWork(id, host, undefined, undefined, trigger);
+      if (current() && !ownerOnly) await source.navigateWork(id, host, undefined, undefined, trigger);
       return;
     }
     if (!current()) return;
     const ownerId = item.ownerSessionId;
     const sourceHost = chatHost(sourceId);
     let notice: string | undefined;
-    if (ownerId && (ownerId !== sourceId || host !== sourceHost)) {
+    if (ownerId && (ownerOnly || ownerId !== sourceId || host !== sourceHost)) {
       const owner = await read<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`).catch(() => undefined);
       if (!current()) return;
       if (owner?.id === ownerId && !owner.archived) {
         rememberChatHost(ownerId, host);
-        this._selectMainSurface(ownerId, fromHash ? 'none' : 'push', true);
+        this._selectMainSurface(ownerId, fromHash ? (ownerOnly ? 'replace' : 'none') : 'push', !ownerOnly);
         this._jobEditorChatId = '';
         this._newChatForJob = false;
         this._closeDrawer();
         await this.updateComplete;
         const destination = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
         if (destination?.sessionId === ownerId && !navigation.signal.aborted) {
-          await destination.navigateWork(item.id, host, undefined, item.title);
+          if (ownerOnly) destination.showChatOnly();
+          else await destination.navigateWork(item.id, host, undefined, item.title);
         }
         return;
       }
       notice = 'The owning chat is unavailable. Showing this Work item here.';
     }
-    await source.navigateWork(item.id, host, notice, item.title, trigger);
+    if (!ownerOnly) await source.navigateWork(item.id, host, notice, item.title, trigger);
   }
 
   private _onChatOpen = (e: Event): void => {
