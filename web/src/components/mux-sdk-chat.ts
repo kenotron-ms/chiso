@@ -490,17 +490,17 @@ export class MuxSDKChat extends LitElement {
     .text .md-chat-link { display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; padding:var(--ui-space-px) var(--ui-space-3); border:1px solid color-mix(in srgb,var(--ui-accent) 48%,transparent); border-radius:var(--ui-radius-md); background:color-mix(in srgb,var(--ui-accent) 12%,transparent); font-weight:600; text-decoration:none; overflow-wrap:anywhere; }
     .text .md-chat-link:hover { background:color-mix(in srgb,var(--ui-accent) 22%,transparent); text-decoration:underline; }
     :is(.text, .bubble) .md-work-badge { display:inline-flex; vertical-align:middle; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); white-space:nowrap; }
-    :is(.text, .bubble) .md-work-badge a { position:relative; display:inline-flex; align-items:center; min-height:32px; margin:0; color:var(--ui-accent); border-radius:inherit; }
+    :is(.text, .bubble) .md-work-badge a { position:relative; display:inline-flex; align-items:center; min-height:var(--ui-space-9); margin:0; color:var(--ui-accent); border-radius:inherit; }
     :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:1; outline:2px solid var(--ui-accent); outline-offset:-2px; }
-    :is(.text, .bubble) .md-work-link { gap:6px; padding:0 8px 0 6px; font-weight:650; text-decoration:underline; text-underline-offset:2px; }
-    :is(.text, .bubble) .md-work-status { display:inline-grid; place-items:center; width:17px; height:17px; }
+    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
+    :is(.text, .bubble) .md-work-link { gap:var(--ui-space-3); padding:0 var(--ui-space-4) 0 var(--ui-space-3); font-weight:650; text-decoration:underline; text-underline-offset:var(--ui-space-1); }
+    :is(.text, .bubble) .md-work-status { display:inline-grid; place-items:center; width:calc(var(--ui-icon-sm) + var(--ui-space-px)); height:calc(var(--ui-icon-sm) + var(--ui-space-px)); }
     :is(.text, .bubble) .md-work-status[data-status="done"] { border-radius:50%; background:color-mix(in srgb,var(--ui-accent) 16%,transparent); }
-    :is(.text, .bubble) .md-work-owner { justify-content:center; min-width:34px; text-decoration:none; }
-    :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:8px; width:1px; background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
+    :is(.text, .bubble) .md-work-owner { justify-content:center; min-width:calc(var(--ui-space-9) + var(--ui-space-1)); text-decoration:none; }
+    :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-4); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     @media (pointer:coarse) {
-      :is(.text, .bubble) .md-work-badge a { min-height:44px; }
-      :is(.text, .bubble) .md-work-owner { min-width:44px; }
+      :is(.text, .bubble) .md-work-badge a { min-height:var(--ui-control-lg); }
+      :is(.text, .bubble) .md-work-owner { min-width:var(--ui-control-lg); }
     }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
