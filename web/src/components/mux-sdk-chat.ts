@@ -3,8 +3,8 @@ import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { MarkdownStream } from '../lib/markdown-stream.js';
-import { renderSegments, type MdLinkPolicy } from '../lib/markdown-view.js';
-import { chatMarkdownPolicyForWork, type WorkReference } from '../lib/chat-markdown-policy.js';
+import { renderSegments } from '../lib/markdown-view.js';
+import { chatMarkdownPolicyForWork, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
@@ -58,7 +58,7 @@ type SDKEvent = { at?: string; complete?: boolean; childSessionId?: string; pare
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { key: number; turn: number; kind: 'user' | 'interjection' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; at?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { key: number; turn: number; kind: 'user' | 'interjection' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 type DigestWork = { id:string; reference?:string; title:string; status:string; readiness?:string; needsHuman?:boolean; blockedReason?:string; progress?:string; nextAction?:string; outcome?:string; ownerSessionId?:string; updatedAt?:string; dispatch?:{state:string;detail?:string;sessionId?:string} };
 type DigestEntry = { workId:string; text:string; at:string; count:number; work?:DigestWork; error?:boolean };
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
@@ -122,7 +122,7 @@ export class MuxSDKChat extends LitElement {
   private workReferenceTimer?: number;
   private workReferencePoll?: number;
   private workReferenceRequest?: AbortController;
-  private cachedWorkPolicies = new Map<boolean, { references: WorkReference[]; sessionId: string; host: string; policy: MdLinkPolicy }>();
+  private chatReferenceBindings = new Map<number, ChatReferenceBindings>();
   private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string};
   @state() private goalDocument?: GoalDocument;
   @state() private goalNotice = '';
@@ -487,19 +487,20 @@ export class MuxSDKChat extends LitElement {
     .text .md-pre[data-streaming] { border-bottom-color:var(--ui-accent); }
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
-    .text .md-chat-link { display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; padding:var(--ui-space-px) var(--ui-space-3); border:1px solid color-mix(in srgb,var(--ui-accent) 48%,transparent); border-radius:var(--ui-radius-md); background:color-mix(in srgb,var(--ui-accent) 12%,transparent); font-weight:600; text-decoration:none; overflow-wrap:anywhere; }
-    .text .md-chat-link:hover { background:color-mix(in srgb,var(--ui-accent) 22%,transparent); text-decoration:underline; }
+    :is(.text, .bubble) a.md-chat-reference { box-sizing:border-box; display:inline-flex; align-items:center; vertical-align:middle; gap:var(--ui-space-3); max-width:100%; min-height:var(--ui-space-9); padding:0 var(--ui-space-4) 0 var(--ui-space-3); border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); color:var(--ui-accent); font-weight:650; text-decoration:underline; text-underline-offset:var(--ui-space-1); }
+    .md-chat-reference > :first-child { display:inline-flex; flex:none; }
+    .md-chat-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge { display:inline-flex; vertical-align:middle; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge a { position:relative; display:inline-flex; align-items:center; min-height:var(--ui-space-9); margin:0; color:var(--ui-accent); border-radius:inherit; }
-    :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
+    :is(.text, .bubble) .md-work-badge a:hover, :is(.text, .bubble) a.md-chat-reference:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
+    :is(.text, .bubble) .md-work-badge a:focus-visible, :is(.text, .bubble) a.md-chat-reference:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
     :is(.text, .bubble) .md-work-link { gap:var(--ui-space-3); padding:0 var(--ui-space-4) 0 var(--ui-space-3); font-weight:650; text-decoration:underline; text-underline-offset:var(--ui-space-1); }
     :is(.text, .bubble) .md-work-status { display:inline-grid; place-items:center; width:calc(var(--ui-icon-sm) + var(--ui-space-px)); height:calc(var(--ui-icon-sm) + var(--ui-space-px)); }
     :is(.text, .bubble) .md-work-status[data-status="done"] { border-radius:50%; background:color-mix(in srgb,var(--ui-accent) 16%,transparent); }
     :is(.text, .bubble) .md-work-owner { justify-content:center; min-width:calc(var(--ui-space-9) + var(--ui-space-1)); text-decoration:none; }
     :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-4); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     @media (pointer:coarse) {
-      :is(.text, .bubble) .md-work-badge a { min-height:var(--ui-control-lg); }
+      :is(.text, .bubble) .md-work-badge a, :is(.text, .bubble) a.md-chat-reference { min-height:var(--ui-control-lg); }
       :is(.text, .bubble) .md-work-owner { min-width:var(--ui-control-lg); }
     }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
@@ -1270,7 +1271,7 @@ export class MuxSDKChat extends LitElement {
     if (!this.activeSession) return;
     const pending = new Set(this.pendingInputs.values());
     const blocks = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key))
-      .slice(-80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, text:block.text, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
+      .slice(-80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
     if (!blocks.length) return;
     const chat = this.chat?.id === this.activeSession ? this.chat : undefined;
     let encoded = JSON.stringify({ blocks, chat });
@@ -1294,7 +1295,7 @@ export class MuxSDKChat extends LitElement {
     if (this.workDigestTimer) window.clearTimeout(this.workDigestTimer);
     this.workDigestTimer = undefined;
     this.workDigest = new Map();
-    this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
+    this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.chatReferenceBindings.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
     this.turnStarted.clear(); this.turnFinished.clear(); this.currentTurn = 0;
     this.nextBlockKey = 0; this.turnStart = 0; this.completedInputAnchors.clear(); this.pendingInputs.clear(); this.rowsCache = undefined;
   }
@@ -1751,7 +1752,7 @@ export class MuxSDKChat extends LitElement {
           const last = blocks[blocks.length - 1];
           if (last?.kind === 'assistant') blocks[blocks.length - 1] = { ...last, done:true };
           markStart(this.currentTurn);
-          blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'interjection', at:event.at, text:event.text || '' });
+          blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'interjection', id:event.inputId, at:event.at, text:event.text || '' });
         } else {
           // The harness can stream a fast reply before its send receipt arrives.
           const anchor = event.inputId ? this.completedInputAnchors.get(event.inputId) : undefined;
@@ -1778,7 +1779,7 @@ export class MuxSDKChat extends LitElement {
       const last = blocks[index];
       if (last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice' && !last.done && last.id === messageId)
         blocks[index] = { ...last, text:last.text + (event.text || ''), at:event.at || last.at };
-      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'assistant', channel:'task', id:messageId, at:event.at, text:event.text || '' });
+      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'assistant', channel:'task', id:messageId, at:event.at, firstDeltaAt:event.at, text:event.text || '' });
     } else if (event.type === 'assistant.interim' && !orderedAssistantText) {
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
@@ -1952,7 +1953,7 @@ export class MuxSDKChat extends LitElement {
     const showRawIds = this.blocks.some(input => input.turn === block.turn &&
       (input.kind === 'user' || input.kind === 'interjection') &&
       /(?:^|[.!?]\s+)(?:please\s+)?(?:show|give|include|provide|print|display|return|list|what (?:is|are))\b[^.!?\n]{0,80}\b(?:raw|canonical|internal)\s+(?:work(?: item)?\s+)?ids?\b/i.test(input.text));
-    const policy = this.workMarkdownPolicy(showRawIds);
+    const policy = this.workMarkdownPolicy(showRawIds, block);
     const markerStart = 'visualize';
     const markerEnd = '';
     const pieces: unknown[] = [];
@@ -2004,16 +2005,32 @@ export class MuxSDKChat extends LitElement {
     pieces.push(markdownPart(block.text.slice(position)));
     return html`${pieces}`;
   }
-  private workMarkdownPolicy(showRawIds: boolean): MdLinkPolicy {
+  private workMarkdownPolicy(showRawIds: boolean, block: Block) {
     const host = this.chat?.remoteHost || '';
-    const cached = this.cachedWorkPolicies.get(showRawIds);
-    if (cached?.references === this.workReferences && cached.sessionId === this.sessionId && cached.host === host) return cached.policy;
-    const policy = chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host, (item, trigger, ownerOnly) => this.openWorkItem(item.id, trigger, item.title, item.remoteHost, ownerOnly), showRawIds);
-    this.cachedWorkPolicies.set(showRawIds, {references:this.workReferences, sessionId:this.sessionId, host, policy});
-    return policy;
+    const messageId = block.id || block.firstDeltaAt || block.at;
+    const storageKey = this.sessionId && messageId && (['user', 'assistant', 'interjection', 'commentary'].includes(block.kind))
+      ? `muxterm-chat-references:v1:${JSON.stringify([host, this.sessionId, block.kind, messageId])}`
+      : '';
+    let bindings = this.chatReferenceBindings.get(block.key);
+    if (!bindings) {
+      bindings = new Map();
+      this.chatReferenceBindings.set(block.key, bindings);
+    }
+    if (storageKey) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) || '[]') as Array<[string, { id: string; host: string }]>;
+        for (const [reference, identity] of saved) bindings.set(reference, identity);
+      } catch { /* Keep bindings available in memory when storage is unavailable. */ }
+    }
+    return chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host,
+      (item, trigger, ownerOnly) => this.openWorkItem(item.id, trigger, item.title, item.remoteHost, ownerOnly),
+      showRawIds, bindings, storageKey ? () => {
+        try { localStorage.setItem(storageKey, JSON.stringify([...bindings])); }
+        catch { /* Keep bindings available in memory when storage is unavailable. */ }
+      } : undefined);
   }
   private userBubble(block: Block) {
-    const text = this.workMarkdownPolicy(true).referenceCode?.(block.text) ?? block.text;
+    const text = this.workMarkdownPolicy(true, block).sentText(block.text);
     return html`<div class="bubble">${text}${block.attachments?.map(attachment => attachment.kind === 'image'
       ? html`<img src=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
       : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
