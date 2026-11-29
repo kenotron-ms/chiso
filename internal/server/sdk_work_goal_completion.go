@@ -29,37 +29,62 @@ func (h *sdkChatHost) bindWorkGoalResultLocked(item *sdkWorkItem, update *sdkWor
 	}
 }
 
-func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDocument, *sdkWorkUpdate) {
-	if item == nil || (item.Status != "active" && item.Status != "review") || item.Readiness != "ready" ||
-		item.HeldByHuman || item.NeedsHuman || item.BlockedReason != "" || item.ReviewerSessionID != "" ||
-		item.GoalReplacement != nil || !workGoalDispatchAuthorized(item) ||
-		(item.Dispatch != nil && item.Dispatch.State != "claimed" && item.Dispatch.State != "sent") ||
-		len(h.workWaitingOnLocked(item)) != 0 || !workPlanComplete(item.Plan) ||
-		workCommentAttention(item, item.OwnerSessionID) != nil {
-		return nil, goalDocument{}, nil
+// workGoalResultLocked checks the local evidence and authority needed before
+// consulting the harness for the current goal result.
+func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDocument, *sdkWorkUpdate, string) {
+	switch {
+	case item == nil || (item.Status != "active" && item.Status != "review"):
+		return nil, goalDocument{}, nil, ""
+	case item.HeldByHuman || item.Readiness == "held":
+		return nil, goalDocument{}, nil, "Release the Work hold to allow automatic completion."
+	case item.NeedsHuman || item.BlockedReason != "":
+		return nil, goalDocument{}, nil, "Resolve the recorded Work blocker or human decision."
+	case item.Status == "review" || item.ReviewerSessionID != "":
+		return nil, goalDocument{}, nil, "Complete the required Work review."
+	case item.GoalReplacement != nil:
+		return nil, goalDocument{}, nil, "Resolve the pending Work goal replacement."
+	case item.Readiness != "ready" || !workGoalDispatchAuthorized(item):
+		return nil, goalDocument{}, nil, "Authorize the current filed Work goal."
+	case item.Dispatch != nil && item.Dispatch.State != "claimed" && item.Dispatch.State != "sent":
+		return nil, goalDocument{}, nil, "Resolve the worker dispatch before closing Work."
+	case len(h.workWaitingOnLocked(item)) != 0:
+		return nil, goalDocument{}, nil, "Finish the prerequisite Work."
+	case !workPlanComplete(item.Plan):
+		return nil, goalDocument{}, nil, "Finish or skip the remaining Work plan steps."
 	}
 	chat := h.chats[item.OwnerSessionID]
-	if chat == nil || chat.Archived || chat.LastTurnOutcome == "cancelled" || (chat.State != "ready" && chat.State != "uncertain") {
-		return nil, goalDocument{}, nil
+	if chat == nil || chat.Archived {
+		return nil, goalDocument{}, nil, "Restore the assigned worker chat to verify its goal."
+	}
+	if chat.LastTurnOutcome == "cancelled" {
+		return nil, goalDocument{}, nil, "Verify the goal after the cancelled worker turn."
+	}
+	if chat.State != "ready" && chat.State != "uncertain" {
+		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	goal, err := h.goals.update(*chat, nil)
-	if err != nil || goal.HumanPaused || goal.AgentPauseRevision != 0 ||
-		goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision ||
+	if err != nil {
+		return nil, goalDocument{}, nil, "Check the worker goal ledger. The current goal could not be read."
+	}
+	if goal.HumanPaused || goal.AgentPauseRevision != 0 {
+		return nil, goalDocument{}, nil, "Resume the paused worker goal when authorized."
+	}
+	if goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision ||
 		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || !workGoalMatches(item, chat.ID, goal) {
-		return nil, goalDocument{}, nil
+		return nil, goalDocument{}, nil, "Confirm the worker has the current authorized Work goal."
 	}
 	acknowledgedAt := latestAcknowledgedWorkGoalControl(goal)
 	for _, receipt := range goal.Receipts {
 		if receipt.Revision == goal.RequestedRevision && (receipt.Status == "dispatching" || receipt.Status == "uncertain") &&
 			!receipt.At.Before(acknowledgedAt) {
-			return nil, goalDocument{}, nil
+			return nil, goalDocument{}, nil, "Resolve the unconfirmed worker goal control."
 		}
 	}
 	for i := len(item.Updates) - 1; i >= 0; i-- {
 		update := &item.Updates[i]
 		if update.ResultWorkGoalRevision == item.GoalRevision && update.ResultChatGoalRevision == goal.RequestedRevision &&
 			update.Actor.SessionID == chat.ID && update.Outcome == item.Outcome {
-			return chat, goal, update
+			return chat, goal, update, ""
 		}
 		// These changes invalidate earlier delivery evidence.
 		if update.Outcome != "" || update.OwnerSessionID != nil || update.Acceptance != nil || update.Brief != nil ||
@@ -71,7 +96,7 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 			break
 		}
 	}
-	return nil, goalDocument{}, nil
+	return nil, goalDocument{}, nil, "Record an outcome and verification evidence for the current Work and chat goal revisions."
 }
 
 func latestAcknowledgedWorkGoalControl(goal goalDocument) time.Time {
@@ -110,7 +135,7 @@ func (s *Server) reconcileWorkGoalCompletion(ctx context.Context) {
 	h.mu.Lock()
 	ids := make([]string, 0)
 	for id, item := range h.workItems {
-		if _, _, report := h.workGoalResultLocked(item); report != nil {
+		if _, _, report, _ := h.workGoalResultLocked(item); report != nil {
 			ids = append(ids, id)
 		}
 	}
@@ -127,7 +152,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	h := s.sdkChats
 	h.mu.Lock()
 	item := h.workItems[id]
-	chat, goal, report := h.workGoalResultLocked(item)
+	chat, goal, report, _ := h.workGoalResultLocked(item)
 	if report == nil {
 		h.mu.Unlock()
 		return
@@ -175,7 +200,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	}
 	h.mu.Lock()
 	item = h.workItems[id]
-	chat, current, report := h.workGoalResultLocked(item)
+	chat, current, report, _ := h.workGoalResultLocked(item)
 	if report == nil || report.ID != reportID || item.Revision != workRevision || chat.NativeID != chatCopy.NativeID ||
 		chat.LastTurnEventID != chatCopy.LastTurnEventID || !chat.TurnStartedAt.Equal(chatCopy.TurnStartedAt) ||
 		current.ControlVersion != goal.ControlVersion ||

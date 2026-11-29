@@ -97,6 +97,7 @@ type sdkWorkItem struct {
 	CommentNotice      *sdkWorkCommentNotice    `json:"commentNotice,omitempty"`
 	CommentBoundary    *sdkWorkCommentNotice    `json:"commentBoundary,omitempty"`
 	CommentAttention   *sdkWorkCommentAttention `json:"commentAttention,omitempty"`
+	CompletionGate     string                   `json:"completionGate,omitempty"`
 }
 
 type sdkWorkUpdate struct {
@@ -899,6 +900,9 @@ func (s *Server) handleSDKWorkItem(w http.ResponseWriter, r *http.Request) {
 		copy.ProjectIDs = slices.Clone(h.workProjectIDsLocked(item))
 		copy.WaitingOn = h.workWaitingOnLocked(item)
 		copy.GraphLinks = h.workGraphLinksLocked(item)
+		if item.GoalObservation != nil && (item.GoalObservation.State == "complete" || item.GoalObservation.State == "achieved") {
+			_, _, _, copy.CompletionGate = h.workGoalResultLocked(item)
+		}
 	}
 	h.mu.Unlock()
 	if errors.Is(resolveErr, errAmbiguousWorkReference) {
@@ -1171,7 +1175,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		if actor.Kind == "chat" && actor.SessionID == item.OwnerSessionID {
 			if attention := workCommentAttention(item, actor.SessionID); attention != nil {
 				h.mu.Unlock()
-				writeSDKJSON(w, http.StatusConflict, map[string]any{"error": "Work changed with unread comments; read and acknowledge them before retrying", "commentAttention": attention, "retry": "Call read_work_comments, then acknowledge_work_comments with through_comment_id; retry this update with a new client_ref and current expected_revision."})
+				writeSDKJSON(w, http.StatusConflict, map[string]any{"error": "Work changed; refresh and review the current Work details before retrying", "commentAttention": attention, "retry": "Retry the update with the current expected_revision after reviewing the changes."})
 				return
 			}
 		}
@@ -1465,13 +1469,6 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		h.mu.Unlock()
 		http.Error(w, "work dependencies must be done before work can start or complete", 409)
 		return
-	}
-	if completion == nil && (req.Status == "review" || req.Status == "done") && copy.OwnerSessionID != "" {
-		if attention := workCommentAttention(item, copy.OwnerSessionID); attention != nil {
-			h.mu.Unlock()
-			writeSDKJSON(w, http.StatusConflict, map[string]any{"error": "unread Work comments; read and acknowledge them before completing", "commentAttention": attention, "retry": "Call read_work_comments, then acknowledge_work_comments with through_comment_id; retry this update with a new client_ref."})
-			return
-		}
 	}
 	if req.Status == "done" && copy.GraphID != "" && item.Status != "done" &&
 		((completion == nil && strings.TrimSpace(req.Outcome) == "") || len(req.Evidence) == 0) {
