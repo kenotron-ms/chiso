@@ -440,6 +440,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			c.UserTurns++
 		}
 	case "tool.started":
+		if c.Harness == "amplifier-unified" && event.InputID != "" {
+			break // A snapshot can backfill activity for a turn that has already finished.
+		}
 		c.LastActivity = "Running tool: " + event.Name
 		// Text before a tool call is interim narration. Keep the status
 		// message aligned with the latest assistant reply after that tool.
@@ -3077,6 +3080,18 @@ func (s *Server) handleSDKChatEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
+	}
+	if chat.Harness == "amplifier-unified" && chat.NativeID != "" {
+		// Opening a saved Unified chat observes its existing native session.
+		// Begin streaming the local journal first so history remains usable
+		// while Unified is slow or unreachable.
+		go func() {
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancel()
+			if err := h.resume(ctx, &chat); err != nil && ctx.Err() == nil {
+				log.Printf("observe Unified chat %s: %v", chat.ID, err)
+			}
+		}()
 	}
 	cursor := end
 	for {

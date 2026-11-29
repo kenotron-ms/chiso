@@ -101,6 +101,7 @@ export class UnifiedStream {
     this.inputDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
+    this.emittedToolEvents = new Set();
     this.lastRevision = -1;
     this.stopRequested = false;
     this.controller = null;
@@ -319,8 +320,10 @@ export class UnifiedStream {
       this.lastRevision = frame.revision;
     }
     this.lastRow = row;
+    const messages = row.messages || [];
+    const toolsAfterMessages = this.toolsAfterMessages(row, messages);
     let replyCommitted = !this.currentInputId;
-    for (const message of row.messages || []) {
+    for (const message of messages) {
       if (message.role === 'user') {
         const inputId = message.inputId || message.id;
         if (this.acceptInput(inputId, message.text ?? '')) this.currentInputId = inputId;
@@ -330,6 +333,7 @@ export class UnifiedStream {
       } else if (message.role === 'assistant' && message.inputId === this.currentInputId) {
         replyCommitted = true;
       }
+      for (const tool of toolsAfterMessages.get(message.id) || []) this.emitTool(tool);
     }
     if (row.streaming && row.streamingId) this.emitAssistant(row.streamingId, row.streaming);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
@@ -351,6 +355,57 @@ export class UnifiedStream {
         id: `unified:turn:${this.currentInputId}:${stopped ? 'cancelled' : 'completed'}`,
         inputIds: this.currentInputId ? [this.currentInputId] : [] });
       this.stopRequested = false;
+    }
+  }
+
+  toolsAfterMessages(row, messages) {
+    const users = new Map();
+    const replies = new Map();
+    let latestInput;
+    for (const message of messages) {
+      if (message.role === 'user') {
+        latestInput = message.inputId || message.id;
+        users.set(message.id, latestInput);
+      } else if (message.role === 'assistant' && message.text) {
+        const inputId = message.inputId || latestInput;
+        if (!replies.has(inputId)) replies.set(inputId, []);
+        replies.get(inputId).push(message);
+      }
+    }
+    const turns = new Map((row.execution?.turns || []).map(turn => [turn.id, turn.anchorMessageId]));
+    const rootSessions = new Set([row.id, row.runtimeSessionId || row.id]);
+    const tools = new Map();
+    for (const node of row.execution?.nodes || []) {
+      // Descendant tools belong to their own native sessions.
+      if (node.kind !== 'tool' || !node.toolCallId || !rootSessions.has(node.sessionId)) continue;
+      const anchor = turns.get(node.turnId);
+      const inputId = users.get(anchor);
+      if (!inputId) continue;
+      const preceding = replies.get(inputId)?.findLast(message => message.createdAt <= node.startedAt);
+      const messageId = preceding?.id || anchor;
+      const itemId = preceding ? `unified:${preceding.streamId || preceding.id}` : undefined;
+      if (!tools.has(messageId)) tools.set(messageId, []);
+      tools.get(messageId).push({ inputId, itemId, node });
+    }
+    return tools;
+  }
+
+  emitTool({ inputId, itemId, node }) {
+    const toolId = 'unified:tool:' + createHash('sha256')
+      .update(JSON.stringify([this.nativeId, inputId, node.toolCallId])).digest('hex');
+    const name = node.tool || node.label || 'Tool';
+    const outcomes = { completed: false, error: true, interrupted: true, cancelled: true };
+    const emit = (type, details) => {
+      const id = `${toolId}:${type}`;
+      if (this.emittedToolEvents.has(id)) return;
+      this.emittedToolEvents.add(id);
+      this.emit(this.session.id, `tool.${type}`, { id, toolId, inputId, itemId, name, ...details });
+    };
+    // Use the host's bounded, redacted projection. Full inspection data is
+    // governed separately by Unified and does not belong in the journal.
+    emit('started', { raw: node.inputSummary || node.inputPreview });
+    if (Object.hasOwn(outcomes, node.phase)) {
+      emit('completed', { failed: outcomes[node.phase], raw: node.outcomeSummary });
     }
   }
 
