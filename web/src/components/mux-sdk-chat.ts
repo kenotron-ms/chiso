@@ -551,14 +551,12 @@ export class MuxSDKChat extends LitElement {
     .recovery-row mux-ui-button { flex:none; }
     .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
-    .activity-row { position:relative; display:flex; justify-content:flex-end; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
-    .activity { max-width:100%; }
-    .activity summary { display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-sm); box-sizing:border-box; padding:0 var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-xs); list-style:none; }
-    .activity summary::-webkit-details-marker { display:none; }
-    .activity summary:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+    .activity-row { anchor-name:--chat-activity; display:flex; justify-content:flex-end; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
+    .activity-trigger { max-width:100%; font:inherit; display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-sm); box-sizing:border-box; padding:0 var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-xs); }
+    .activity-trigger:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .activity-chip-part { display:flex; align-items:center; gap:var(--ui-space-2); font-variant-numeric:tabular-nums; }
     .activity-chip-part + .activity-chip-part { border-inline-start:1px solid var(--ui-border); padding-inline-start:var(--ui-space-2); }
-    .activity-panel { position:absolute; z-index:var(--ui-z-local); box-sizing:border-box; inline-size:min(18rem,100%); inset-inline-end:0; bottom:calc(100% + var(--ui-space-2)); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
+    .activity-panel { position:fixed; position-anchor:--chat-activity; inset:auto; bottom:calc(anchor(top) + var(--ui-space-2)); right:anchor(right); margin:0; box-sizing:border-box; inline-size:min(18rem,anchor-size(width)); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
     .activity-panel dl { display:grid; grid-template-columns:1fr auto; gap:var(--ui-space-2); margin:var(--ui-space-2) 0 0; }
     .activity-panel dt,.activity-panel p { color:var(--ui-text-muted); }
     .activity-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
@@ -2874,20 +2872,23 @@ export class MuxSDKChat extends LitElement {
       : this.chat?.harness === 'claude' ? 'Pending until completion'
       : this.chat?.harness === 'codex' ? 'Awaiting usage' : 'Unavailable';
     const cost = typeof usage === 'object' ? usage.estimatedCostUsd : undefined;
-    return html`<div class="activity-row"><details class="activity" @keydown=${(event: KeyboardEvent) => {
+    return keyed(this.sessionId, html`<div class="activity-row" @keydown=${(event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      const details = event.currentTarget as HTMLDetailsElement;
-      if (!details.open) return;
+      const row = event.currentTarget as HTMLElement;
+      const panel = row.querySelector<HTMLElement>('.activity-panel:popover-open');
+      if (!panel) return;
+      event.preventDefault();
       event.stopPropagation();
-      details.open = false;
-      details.querySelector('summary')?.focus();
+      panel.hidePopover();
+      row.querySelector<HTMLButtonElement>('.activity-trigger')?.focus();
     }}>
-      <summary aria-label="Activity" ?data-working=${this.busy}>
+      <button class="activity-trigger" type="button" popovertarget="chat-activity"
+        aria-label="Activity" ?data-working=${this.busy}>
         ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:13})}${elapsed}</span>` : nothing}
         ${goal ? html`<span class="activity-chip-part">${icon(Target,{size:13})}${goal.label === 'Active' ? 'Goal active' : goal.label}</span>` : nothing}
         ${icon(ChevronDown,{size:12})}
-      </summary>
-      <div class="activity-panel">
+      </button>
+      <div class="activity-panel" id="chat-activity" popover="auto">
         ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
           <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
           <dt>Tokens</dt><dd>${tokens}</dd>
@@ -2895,13 +2896,12 @@ export class MuxSDKChat extends LitElement {
         </dl></section>` : nothing}
         ${goal ? html`<section aria-label="Goal"><strong>Goal</strong><span class="activity-goal-status">${goal.label}</span><p title=${goal.preview}>${goal.preview}</p>
           <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {
-            const details = (event.currentTarget as HTMLElement).closest('details');
-            if (details) details.open = false;
+            (event.currentTarget as HTMLElement).closest<HTMLElement>('.activity-panel')?.hidePopover();
             this.openGoalTab();
           }}>Open Goal</mux-ui-button>
         </section>` : nothing}
       </div>
-    </details></div>`;
+    </div>`);
   }
   private async refineGoal(condition:string) {
     if (this.goalifyPending || this.busy || this.commandPending || !this.activeSession) return;

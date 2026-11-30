@@ -65,11 +65,11 @@ const captures = [
   { file: 'new-chat-attachment-phone.png', id: 'screens-new-chat--phone-attachment', width: 390, height: 844, ready: 'mux-new-chat mux-ui-attachment[state="ready"]' },
   { file: 'new-chat-attachment-error.png', id: 'screens-new-chat--attachment-upload-failed', width: 1200, height: 800, ready: 'mux-new-chat mux-ui-attachment[state="error"]' },
   { file: 'chat-desktop.png', id: 'screens-chat--conversation', width: 1200, height: 800, ready: 'mux-sdk-chat' },
-  { file: 'chat-activity-running.png', id: 'screens-chat--activity-running', width: 1200, height: 800, ready: 'mux-sdk-chat .activity summary[data-working]' },
-  { file: 'chat-activity-open.png', id: 'screens-chat--activity-open', width: 1200, height: 800, ready: 'mux-sdk-chat .activity[open] .activity-panel [role=timer]' },
-  { file: 'chat-activity-pending.png', id: 'screens-chat--activity-pending', width: 1200, height: 800, ready: 'mux-sdk-chat .activity[open] .activity-panel [role=timer]' },
-  { file: 'chat-activity-between-turns.png', id: 'screens-chat--activity-between-turns', width: 1200, height: 800, ready: 'mux-sdk-chat .activity[open] .activity-goal-status' },
-  { file: 'chat-activity-phone.png', id: 'screens-chat--phone-activity-open', width: 390, height: 844, ready: 'mux-sdk-chat .activity[open] .activity-panel [role=timer]' },
+  { file: 'chat-activity-running.png', id: 'screens-chat--activity-running', width: 1200, height: 800, ready: 'mux-sdk-chat .activity-trigger[data-working]' },
+  { file: 'chat-activity-open.png', id: 'screens-chat--activity-open', width: 1200, height: 800, ready: 'mux-sdk-chat .activity-panel:popover-open [role=timer]' },
+  { file: 'chat-activity-pending.png', id: 'screens-chat--activity-pending', width: 1200, height: 800, ready: 'mux-sdk-chat .activity-panel:popover-open [role=timer]' },
+  { file: 'chat-activity-between-turns.png', id: 'screens-chat--activity-between-turns', width: 1200, height: 800, ready: 'mux-sdk-chat .activity-panel:popover-open .activity-goal-status' },
+  { file: 'chat-activity-phone.png', id: 'screens-chat--phone-activity-open', width: 390, height: 844, ready: 'mux-sdk-chat .activity-panel:popover-open [role=timer]' },
   { file: 'chat-scroll-bottom.png', id: 'screens-chat--scroll-to-bottom', width: 1200, height: 700, ready: 'mux-ui-button.scroll-bottom' },
   { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.recovery-row' },
   { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.recovery-row' },
@@ -117,9 +117,41 @@ const captures = [
   { file: 'page-chart-phone.png', id: 'composites-page-visualization--phone', width: 390, height: 844, ready: 'mux-blocknote-page .page-widget', readyText: 'Requests handled' },
 ];
 
+async function verifyActivityDismissal(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/iframe.html?id=screens-chat--activity-dismissal&viewMode=story`);
+    const trigger = page.getByRole('button', { name: 'Activity', exact: true });
+    const panel = page.locator('.activity-panel:popover-open');
+    const composer = page.locator('.composer textarea');
+    const openGoal = panel.getByRole('button', { name: 'Open Goal' });
+    await page.locator('.activity-trigger[data-working]').waitFor();
+    await trigger.click();
+    await panel.waitFor();
+    await composer.click();
+    await panel.waitFor({ state: 'hidden' });
+    await trigger.click();
+    await panel.waitFor();
+    await openGoal.focus();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    if (!(await trigger.evaluate(element => element.getRootNode().activeElement === element))) {
+      throw new Error('Escape did not restore focus to Activity');
+    }
+    await trigger.click();
+    await openGoal.click();
+    await panel.waitFor({ state: 'hidden' });
+    await page.getByRole('tabpanel', { name: 'Goal', exact: true }).waitFor();
+    console.log('Activity dismissal: outside click, Escape and focus, Open Goal passed');
+  } finally {
+    await page.close();
+  }
+}
+
 await mkdir(outputDir, { recursive: true });
 const browser = await chromium.launch({ headless: true, ...(chromePath ? { executablePath: chromePath } : {}) });
 try {
+  await verifyActivityDismissal(browser);
   for (const capture of captures) {
     const page = await browser.newPage({ viewport: { width: capture.width, height: capture.height }, deviceScaleFactor: 1, hasTouch: capture.width <= 430 });
     try {
