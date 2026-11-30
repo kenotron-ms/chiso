@@ -553,7 +553,7 @@ export class MuxSDKChat extends LitElement {
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     .activity-row { position:relative; display:flex; justify-content:flex-end; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .activity { max-width:100%; }
-    .activity summary { display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-md); box-sizing:border-box; padding:0 var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); list-style:none; }
+    .activity summary { display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-sm); box-sizing:border-box; padding:0 var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-xs); list-style:none; }
     .activity summary::-webkit-details-marker { display:none; }
     .activity summary:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .activity-chip-part { display:flex; align-items:center; gap:var(--ui-space-2); font-variant-numeric:tabular-nums; }
@@ -2883,9 +2883,9 @@ export class MuxSDKChat extends LitElement {
       details.querySelector('summary')?.focus();
     }}>
       <summary aria-label="Activity" ?data-working=${this.busy}>
-        ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:15})}${elapsed}</span>` : nothing}
-        ${goal ? html`<span class="activity-chip-part">${icon(Target,{size:15})}${goal.label === 'Active' ? 'Goal active' : goal.label}</span>` : nothing}
-        ${icon(ChevronDown,{size:14})}
+        ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:13})}${elapsed}</span>` : nothing}
+        ${goal ? html`<span class="activity-chip-part">${icon(Target,{size:13})}${goal.label === 'Active' ? 'Goal active' : goal.label}</span>` : nothing}
+        ${icon(ChevronDown,{size:12})}
       </summary>
       <div class="activity-panel">
         ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
