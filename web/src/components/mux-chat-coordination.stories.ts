@@ -39,6 +39,10 @@ const work = [
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control = {projectId, paused:false, parallelism:4, version:1, active:1};
 const fixture: ApiFixture = ({url,method,init}) => {
+  if (url.pathname === `/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId') === 'build-invites') {
+    return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'active',humanPaused:false,receipts:[]});
+  }
+  if (url.pathname.endsWith('/goal')) return fixtureJSON({error:'No matching goal'},409);
   if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON(chats.find(chat => chat.id === url.pathname.split('/').at(-1)));
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
@@ -92,6 +96,19 @@ export const SchedulerPhone: Story = {globals:{viewport:{value:'phone390',isRota
 export const InboxPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Detail: Story = {play:openDetail('Build invitation flow')};
 export const DetailPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Build invitation flow')};
+export const DetailActionsOpen: Story = {play:async context => {
+  await openDetail('Build invitation flow')(context);
+  await activate('.work-actions-trigger')(context);
+}};
+export const DetailActionsPhone: Story = {
+  args:{narrow:true},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  play:DetailActionsOpen.play,
+};
+export const DetailActionsWithoutGoal: Story = {play:async context => {
+  await openDetail('Choose a launch date')(context);
+  await activate('.work-actions-trigger')(context);
+}};
 export const FreshDetail: Story = {play:openDetail('Draft welcome checklist')};
 export const UnavailableHarnessDetail: Story = {play:openDetail('Prepare launch notes')};
 export const UnavailableHarnessDetailPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Prepare launch notes')};
