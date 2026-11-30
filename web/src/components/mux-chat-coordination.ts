@@ -27,13 +27,13 @@ type WorkChatGoal = { requestedRevision:number; appliedRevision:number; controlV
 type GitHubWorkSource = {id:number; owner:string; repo:string; number:number};
 type WorkItem = { githubSource?: GitHubWorkSource; githubResultUrl?: string; id: string; reference?: string; title: string; brief: string; harness?: string; source?: string; status: string; readiness?: string; heldByHuman?: boolean; needsHuman?: boolean; progress?: string; nextAction?: string; outcome?: string; createdBy: WorkActor; ownerSessionId: string; reviewerSessionId?: string; acceptanceCriteria?: string; goalCondition?: string; goalRevision?: number; goalFiledRevision?: number; goalReplacement?: { clientRef:string; condition:string; workRevision:number; controlVersion:number }; goalObservation?: { eventId:string; state:string; summary?:string; at:string }; goalApprovedRevision?: number; blockedReason?: string; completionGate?: string; plan?: WorkStep[]; planRevision?: number; planProtocol?: string; dependsOn: string[]; waitingOn: string[]; graphId?: string; graphIntegrationId?: string; graphLinks?: string[]; labels: string[]; dispatch?: WorkDispatch; commentReadBy?: Record<string,string>; commentNotice?: {ownerSessionId:string; anchorId:string; state:string}; commentBoundary?: {ownerSessionId:string; anchorId:string; state:string}; revision: number; sessionIds: string[]; projectIds: string[]; updatedAt: string; createdAt: string; updates?: WorkUpdate[] };
 type WorkControl = { projectId: string; paused: boolean; parallelism: number; version: number; active: number };
-type DetailTab = 'description' | 'people' | 'plan' | 'activity';
-const detailTabs: { id: DetailTab; label: string; icon: 'description' | 'ownership' | 'plan' | 'clock' }[] = [
-  { id: 'description', label: 'Description', icon: 'description' },
-  { id: 'people', label: 'Ownership', icon: 'ownership' },
-  { id: 'plan', label: 'Plan', icon: 'plan' },
-  { id: 'activity', label: 'Activity', icon: 'clock' },
-];
+const detailTabs = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'plan', label: 'Plan' },
+  { id: 'sessions', label: 'Sessions' },
+  { id: 'activity', label: 'Activity' },
+] as const;
+type DetailTab = typeof detailTabs[number]['id'];
 const workHarnesses = ['codex', 'claude', 'copilot', 'amplifier', 'amplifier-unified', 'pi', 'opencode', 'deepseek', 'antigravity'];
 
 function activityPreview(value: string): string {
@@ -47,11 +47,9 @@ function activityPreview(value: string): string {
   return characters.slice(0, 157).join('').replace(/\s+\S*$/, '').trimEnd() + '…';
 }
 
-const icon = (name: 'work' | 'folder' | 'play' | 'pause' | 'chevron' | 'back' | 'clock' | 'check' | 'chat' | 'wait' | 'alert' | 'flag' | 'description' | 'ownership' | 'plan') => {
+const icon = (name: 'work' | 'folder' | 'play' | 'pause' | 'chevron' | 'back' | 'clock' | 'check' | 'chat' | 'wait' | 'alert' | 'flag' | 'github') => {
   const paths = {
-    description: svg`<path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v5h4M8 12h8M8 16h8"/>`,
-    ownership: svg`<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2H3Zm13-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1h-3"/>`,
-    plan: svg`<path d="M10 6h11M10 12h11M10 18h11M3 6h2M3 12h2M3 18h2"/>`,
+    github: svg`<path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.64.35-1.09.64-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82a9.6 9.6 0 0 1 2.5.34c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/>`,
     work: svg`<path d="M13 5h8M13 12h8M13 19h8m-18-2 2 2 4-4"/><rect x="3" y="4" width="6" height="6" rx="1"/>`,
     folder: svg`<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"/>`,
     play: svg`<path d="M6 4.5a1 1 0 0 1 1.5-.86l12 7a1.6 1.6 0 0 1 0 2.72l-12 7A1 1 0 0 1 6 19.5z"/>`,
@@ -94,7 +92,7 @@ export class MuxChatCoordination extends LitElement {
   @state() private commentSending = false;
   @state() private ackSending = false;
   @state() private harnessSaving = false;
-  @state() private selectedTab: DetailTab = 'description';
+  @state() private selectedTab: DetailTab = 'overview';
   private selectedTabKey = '';
   private commentRef = '';
   private commentRefBody = '';
@@ -110,7 +108,6 @@ export class MuxChatCoordination extends LitElement {
 
     .wrap { max-width:var(--ui-chat-content-width); margin:0 auto; padding:var(--ui-space-9) var(--ui-space-9) var(--ui-space-13); }
     .detail-wrap { max-width:var(--ui-work-wrap-width); }
-    .detail-view { max-width:var(--ui-work-detail-width); }
     h2,h3,p { margin:0; }
     h2 { font-size:var(--ui-text-3xl); line-height:1.15; letter-spacing:-.035em; }
     h3 { font-size:var(--ui-text-md); line-height:1.35; }
@@ -163,35 +160,39 @@ export class MuxChatCoordination extends LitElement {
     .work-links { display:grid; gap:var(--ui-space-4); margin:0; padding:0; list-style:none; }
     .work-links li { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--ui-space-2) var(--ui-space-5); }
     .work-links li span { font-size:85%; }
-    .work-reference-detail { margin-bottom:var(--ui-space-3); }
     .work-reference-host { margin-left:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-sm); overflow-wrap:anywhere; }
     .empty { padding:var(--ui-space-8) 0; color:var(--ui-text-muted); }
     .empty strong { display:block; color:var(--ui-text); }
-    .back { display:block; width:max-content; margin-bottom:var(--ui-space-7); color:var(--ui-text); }
-    .back:hover { color:var(--ui-accent); }
-    .detail-project { margin:0 0 var(--ui-space-8); }
-    .status { display:flex; align-items:center; gap:var(--ui-space-3); width:max-content; margin-bottom:var(--ui-space-4); color:var(--ui-accent); font-size:var(--ui-text-md); font-weight:700; }
+    .detail-header,.detail-identity { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2) var(--ui-space-5); min-width:0; }
+    .detail-header { margin-bottom:var(--ui-space-7); }
+    .back::part(button) { padding-inline:0; }
+    .detail-project { margin:0 0 0 auto; min-width:0; }
+    .detail-owner { display:inline-flex; align-items:center; padding:var(--ui-space-3) 0 var(--ui-space-3) var(--ui-space-3); }
+    .detail-identity { margin-bottom:var(--ui-space-4); }
+    .status { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-accent); font-size:var(--ui-text-md); font-weight:700; }
     .status.waiting { color:var(--ui-warning); }
     .status.blocked { color:var(--ui-danger); }
     .status.done { color:var(--ui-success); }
-    .detail-view { min-width:0; container-type:inline-size; }
-    .detail-view h2 { overflow-wrap:anywhere; }
-    .detail-tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--ui-space-2); margin-top:var(--ui-space-8); border-bottom:1px solid var(--ui-border); }
-    .detail-tab { display:flex; min-width:0; }
-    .detail-tab::part(button) { display:flex; align-items:center; justify-content:center; gap:var(--ui-space-3); min-width:0; min-height:var(--ui-control-lg); padding:var(--ui-space-3) var(--ui-space-4); border:1px solid transparent; border-bottom:0; border-radius:var(--ui-radius-md) var(--ui-radius-md) 0 0; background:transparent; color:var(--ui-text-muted); font:600 var(--ui-text-sm)/1.25 var(--ui-font-sans); text-align:center; white-space:normal; }
-    .detail-tab:hover::part(button) { color:var(--ui-text); background:var(--ui-surface-hover); }
-    .detail-tab[tab-selected]::part(button) { color:var(--ui-text); background:var(--ui-surface-raised); border-color:var(--ui-border); box-shadow:0 1px 0 var(--ui-surface-raised); }
-    .detail-tab-label { min-width:0; overflow-wrap:anywhere; }
-    .detail-tab-count { flex:none; display:inline-grid; place-items:center; min-width:1.5em; padding:0 var(--ui-space-2); border-radius:var(--ui-radius-pill); background:var(--ui-surface-hover); font-size:var(--ui-text-xs); }
+    .detail-view { min-width:0; max-width:var(--ui-work-detail-width); overflow-wrap:anywhere; }
+    .detail-view h2 { font-size:var(--ui-text-2xl); line-height:1.25; }
+    .detail-tabs { display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
+    .detail-tab::part(button) { min-height:var(--ui-control-lg); padding-inline:var(--ui-space-4); border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ui-text-muted); font:600 var(--ui-text-sm)/1.25 var(--ui-font-sans); white-space:nowrap; }
+    .detail-tab:first-child::part(button) { padding-inline-start:0; }
+    .detail-tab[tab-selected]::part(button) { color:var(--ui-accent); border-bottom-color:var(--ui-accent); }
+    .overview > * + * { margin-top:var(--ui-space-6); padding-top:var(--ui-space-6); border-top:1px solid var(--ui-border); }
+    .overview > :first-child { margin-top:0; }
+    .overview > .section p { color:var(--ui-text); }
+    .github-row,.github-actions { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); }
+    .github-row h3 { display:flex; align-items:center; flex:none; gap:var(--ui-space-3); margin:0; }
+    .github-row a { min-width:0; text-align:end; }
+    #work-github-publish::part(button) { color:var(--ui-accent); padding-inline-end:0; }
+    .overview:has(.github-panel) #work-github-publish .icon { transform:rotate(180deg); }
+    .github-panel { display:grid; gap:var(--ui-space-4); margin-top:var(--ui-space-3); padding:var(--ui-space-5); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); }
+    .github-actions { padding-top:var(--ui-space-4); border-top:1px solid var(--ui-border); }
     .detail-panel { min-width:0; padding-top:var(--ui-space-7); }
     .detail-panel > .plan:first-child,.detail-panel > .next:first-child,.detail-panel > .section:first-child { margin-top:0; }
     .detail-panel:focus { outline:none; }
     .detail-panel:focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-2); }
-    .next-brief { margin-top:var(--ui-space-6); padding:var(--ui-space-5) var(--ui-space-7); border-left:3px solid var(--ui-accent); background:color-mix(in srgb,var(--ui-accent) 7%,var(--ui-surface-raised)); border-radius:0 var(--ui-radius-md) var(--ui-radius-md) 0; }
-    .next-brief.blocked { border-color:var(--ui-danger); background:color-mix(in srgb,var(--ui-danger) 7%,var(--ui-surface-raised)); }
-    .next-brief strong { display:block; color:var(--ui-accent); font-size:var(--ui-text-sm); }
-    .next-brief.blocked strong { color:var(--ui-danger); }
-    .next-brief p { margin-top:var(--ui-space-1); overflow-wrap:anywhere; }
     .next { margin-top:var(--ui-space-9); padding:var(--ui-space-7) var(--ui-space-8); border-radius:var(--ui-radius-xl); background:color-mix(in srgb,var(--ui-accent) 9%,var(--ui-surface-raised)); }
     .next h3 { color:var(--ui-accent); }
     .next.blocked { background:color-mix(in srgb,var(--ui-danger) 8%,var(--ui-surface-raised)); }
@@ -266,10 +267,11 @@ export class MuxChatCoordination extends LitElement {
     @media (max-width:390px) { .comment-attention mux-ui-button, .comment-form > mux-ui-button { width:100%; justify-self:stretch; } }
     .error { margin:var(--ui-space-5) 0; color:var(--ui-danger); }
     :focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-2); }
-    @container (max-width:700px) { .detail-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); border-bottom:0; gap:var(--ui-space-2); } .detail-tab::part(button) { border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); } .detail-tab[tab-selected]::part(button) { border-color:var(--ui-accent); box-shadow:none; } }
     @media(max-width:560px) { .wrap { padding:var(--ui-space-8) var(--ui-space-7) var(--ui-control-lg); } .detail-tab::part(button) { padding-inline:var(--ui-space-2); } }
     @container (max-width:340px) {
       .wrap:not(.detail-wrap) { padding-inline:var(--ui-space-5); }
+      .detail-wrap { padding-inline:var(--ui-space-6); }
+      .detail-tab::part(button) { padding-inline:var(--ui-space-2); }
       .top { gap:var(--ui-space-3); }
       .project { gap:var(--ui-space-2); }
       .row-main { column-gap:var(--ui-space-3); }
@@ -398,7 +400,7 @@ export class MuxChatCoordination extends LitElement {
     const draft = this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
     return html`<section class="section" aria-labelledby="work-chat-goal">
       <h3 id="work-chat-goal">Chat goal</h3>
-      <p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>
+      ${pending || uncertain || paused || goal.document.state !== (item.status === 'done' ? 'complete' : item.status) ? html`<p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>` : nothing}
       <mux-ui-button variant="secondary" size="small" ?disabled=${pending || this.goalSending || !!draft || (paused && !applied)}
         @click=${() => void this.controlWorkChatGoal(paused ? 'resume' : 'pause')}>${paused ? 'Resume goal' : 'Pause goal'}</mux-ui-button>
       ${paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
@@ -550,7 +552,7 @@ export class MuxChatCoordination extends LitElement {
     return names.join(', ') || 'No project';
   }
   private sessionTitle(id: string) { return sdkChats.chats.find(chat => chat.id === id && (chat.remoteHost || '') === this.remoteHost)?.title || id.slice(0, 8); }
-  private chatLink(id: string) { return html`<a href=${`#chat=${encodeURIComponent(id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`} title=${`Open ${this.sessionTitle(id)}`}>${this.sessionTitle(id)}</a>`; }
+  private chatLink(id: string, iconOnly = false) { return html`<a class=${iconOnly ? 'detail-owner' : nothing} aria-label=${iconOnly ? `Open ${this.sessionTitle(id)}` : nothing} href=${`#chat=${encodeURIComponent(id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`} title=${`Open ${this.sessionTitle(id)}`}>${iconOnly ? icon('chat') : this.sessionTitle(id)}</a>`; }
   private actor(actor?: WorkActor) { return actor?.kind === 'chat' && actor.sessionId ? this.chatLink(actor.sessionId) : actor?.kind === 'remote-chat' && actor.sessionId ? `Remote chat ${actor.sessionId.slice(0, 8)}` : actor?.kind === 'human' ? 'You' : 'Muxterm'; }
   private date(value: string) { return new Date(value).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}); }
   private goalReady(item: WorkItem) { return !!item.goalCondition && !!item.goalRevision && (item.goalFiledRevision === item.goalRevision || item.goalApprovedRevision === item.goalRevision); }
@@ -582,15 +584,15 @@ export class MuxChatCoordination extends LitElement {
     return item.dispatch?.state === 'starting' && item.status === 'open' ? 'Muxterm is checking that the selected chat received the kickoff.' : '';
   }
   private detailKey(item: WorkItem) { return `muxterm:work-detail-tab:${this.remoteHost || 'local'}:${this.projectId || item.projectIds?.[0] || 'all'}:${item.id}`; }
-  private defaultTab(item: WorkItem): DetailTab { return item.status === 'active' || item.status === 'blocked' ? 'plan' : item.status === 'review' ? 'activity' : 'description'; }
   private restoreTab(item: WorkItem) {
     const key = this.detailKey(item);
     if (key === this.selectedTabKey) return;
     this.selectedTabKey = key;
     try {
-      const saved = localStorage.getItem(key);
-      this.selectedTab = detailTabs.some(tab => tab.id === saved) ? saved as DetailTab : this.defaultTab(item);
-    } catch { this.selectedTab = this.defaultTab(item); }
+      const stored = localStorage.getItem(key);
+      const saved = stored === 'people' || stored === 'ownership' ? 'sessions' : stored === 'description' ? 'overview' : stored;
+      this.selectedTab = detailTabs.find(tab => tab.id === saved)?.id ?? 'overview';
+    } catch { this.selectedTab = 'overview'; }
   }
   private selectTab(tab: DetailTab) {
     this.selectedTab = tab;
@@ -611,6 +613,8 @@ export class MuxChatCoordination extends LitElement {
     this.navigationNotice = notice;
     this.error = '';
     if (this.detail?.id !== item.id) {
+      this.githubPublishOpen = false;
+      this.githubPublishError = '';
       this.completionItem = undefined;
       this.commentDraft = '';
       this.commentPriority = 'normal';
@@ -683,7 +687,7 @@ export class MuxChatCoordination extends LitElement {
     const related = (item.graphLinks || []).filter(id => !item.dependsOn?.includes(id) && id !== item.graphIntegrationId);
     const integration = item.graphIntegrationId && item.graphIntegrationId !== item.id ? item.graphIntegrationId : '';
     return html`
-      <section class="section"><h3>Prerequisites</h3>
+      <section class="section"><h3>Dependencies</h3>
         ${item.dependsOn?.length ? html`<ul class="work-links">${item.dependsOn.map(id => {
           const target = this.work.find(row => row.id === id) || this.dependencyReferences[id];
           const state = item.waitingOn?.includes(id) ? target?.status === 'blocked' ? 'Blocked' : target?.status === 'cancelled' ? 'Cancelled' : 'Awaiting completion' : 'Done';
@@ -935,19 +939,27 @@ export class MuxChatCoordination extends LitElement {
     const updates = [...(item.updates || [])].reverse();
     const unreadCount = item.ownerSessionId ? this.unreadComments(item).length : 0;
     const state = this.status(item);
+    const observedGoal = item.goalObservation;
+    const goalDiffers = observedGoal?.state !== (item.status === 'done' ? 'complete' : item.status);
     const stateClass = item.status === 'blocked' ? 'blocked' : item.status === 'done' ? 'done' : item.waitingOn?.length ? 'waiting' : '';
-    const move = this.kickoffProgress(item) || item.nextAction || item.blockedReason || '';
-    const movePreview = activityPreview(move);
-    const inMotion = item.status === 'active' || item.status === 'blocked' || (item.status === 'open' && (!!item.ownerSessionId || !!this.kickoffProgress(item)));
+    const move = this.kickoffProgress(item) || (item.status === 'blocked' ? item.blockedReason : '') || item.nextAction || item.blockedReason;
     const tab = this.selectedTab;
+    const owner = item.ownerSessionId;
+    const project = this.workProjectName(item);
     return html`<article class="detail-view">
-      ${this.projectId ? html`<mux-ui-button class="back" variant="quiet" size="small" @click=${() => { this.detail = undefined; }}>${icon('back')}Back to work</mux-ui-button>` : nothing}<div class="project detail-project">${icon('folder')}${this.workProjectName(item)}</div>
-      <div class=${`status ${stateClass}`}>${icon(this.statusIcon(item))}${state}</div>
-      ${item.reference ? html`<span class="work-reference work-reference-detail">${item.reference}</span>${this.remoteHost ? html`<span class="work-reference-host">on ${this.remoteHost}</span>` : nothing}` : nothing}
+      <header class="detail-header">
+        ${this.projectId ? html`<mux-ui-button class="back" variant="quiet" size="small" accessible-label="Back to work" @click=${() => { this.detail = undefined; this.githubPublishOpen = false; }}>${icon('back')}Work</mux-ui-button>` : nothing}
+        <div class="project detail-project"><span class="project-name" title=${project}>${project}</span></div>
+        ${owner ? this.chatLink(owner, true) : nothing}
+      </header>
+      <div class="detail-identity">
+        ${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}
+        <div class=${`status ${stateClass}`}>${icon(this.statusIcon(item))}${state}</div>
+        ${this.remoteHost ? html`<span class="work-reference-host">on ${this.remoteHost}</span>` : nothing}
+      </div>
       <h2>${item.title}</h2>
       ${this.graphProgress(item)}
       ${this.navigationNotice ? html`<p role="status">${this.navigationNotice}</p>` : nothing}
-      ${inMotion && move ? html`<div class=${`next-brief ${item.status === 'blocked' ? 'blocked' : ''}`}><strong>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</strong><p>${movePreview}</p>${unreadCount ? html`<mux-ui-button variant="quiet" size="small" @click=${() => this.selectTab('activity')}>Read ${unreadCount} unread ${unreadCount === 1 ? 'comment' : 'comments'}</mux-ui-button>` : nothing}</div>` : nothing}
       ${this.completionItem?.id === item.id && item.status !== 'done' && item.status !== 'cancelled' ? this.completionForm(this.completionItem)
         : item.status !== 'done' && item.status !== 'cancelled' ? html`
           <mux-ui-button variant="secondary" ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${() => {
@@ -962,7 +974,7 @@ export class MuxChatCoordination extends LitElement {
         ` : nothing}
       ${item.completionGate ? html`<p><strong>Automatic completion</strong> · ${item.completionGate}</p>` : nothing}
       <div class="detail-tabs" role="tablist" aria-label="Work item details">
-        ${detailTabs.map(entry => html`<mux-ui-button id=${`work-tab-${entry.id}`} class="detail-tab" variant="quiet" control-role="tab" controls="work-detail-panel" ?tab-selected=${tab === entry.id} ?tab-stop=${tab === entry.id} @click=${() => this.selectTab(entry.id)} @keydown=${(event: KeyboardEvent) => this.onDetailTabKeydown(event, entry.id)}>${icon(entry.icon)}<span class="detail-tab-label">${entry.label}</span>${entry.id === 'plan' && planSteps.length ? html`<span class="detail-tab-count" aria-label=${`${planSteps.length} steps`}>${planSteps.length}</span>` : entry.id === 'activity' && (unreadCount || updates.length) ? html`<span class="detail-tab-count" aria-label=${unreadCount ? `${unreadCount} unread comments` : `${updates.length} updates`}>${unreadCount || updates.length}</span>` : nothing}</mux-ui-button>`)}
+        ${detailTabs.map(entry => html`<mux-ui-button id=${`work-tab-${entry.id}`} class="detail-tab" variant="quiet" control-role="tab" controls="work-detail-panel" ?tab-selected=${tab === entry.id} ?tab-stop=${tab === entry.id} @click=${() => this.selectTab(entry.id)} @keydown=${(event: KeyboardEvent) => this.onDetailTabKeydown(event, entry.id)}>${entry.label}</mux-ui-button>`)}
       </div>
       <div id="work-detail-panel" class="detail-panel" role="tabpanel" aria-labelledby=${`work-tab-${tab}`} tabindex="0">
       ${tab === 'plan' && !this.completionItem && !item.graphId && item.status !== 'done' && item.status !== 'cancelled' ? html`
@@ -970,21 +982,29 @@ export class MuxChatCoordination extends LitElement {
           this.completionItem = item;
           this.completionError = '';
         }}>Review checklist before closing</mux-ui-button>` : nothing}
-      ${tab === 'description' ? html`
-        ${item.goalObservation ? html`<p>Last observed chat goal: ${item.goalObservation.state}${item.goalObservation.summary ? html` · ${item.goalObservation.summary}` : nothing}</p>` : nothing}
-        ${this.renderWorkChatGoal(item)}
-        ${this.githubPublication(item)}
-        <mux-work-goal-review .item=${item} .remoteHost=${this.remoteHost} @work-goal-updated=${(event:CustomEvent<WorkItem>) => { this.detail=event.detail; void this.refresh(); }}></mux-work-goal-review>
-        ${item.outcome ? html`<section class="section"><h3>Outcome</h3><p>${item.outcome}</p></section>` : nothing}
-        ${item.source ? html`<section class="section"><h3>Origin</h3><p>${item.source}</p></section>` : nothing}
-      ` : tab === 'people' ? html`
-        <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<mux-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness}))]} ?disabled=${this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as MuxUISelect).value)}></mux-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
-        <section class="section"><h3>People</h3><p><strong>Owner:</strong> ${item.ownerSessionId ? this.chatLink(item.ownerSessionId) : 'Unassigned'}</p><p><strong>Reviewer:</strong> ${item.reviewerSessionId ? this.chatLink(item.reviewerSessionId) : 'None assigned'}</p><p><strong>Created by:</strong> ${this.actor(item.createdBy)}</p>${item.sessionIds?.length ? html`<p><strong>Linked chats:</strong> ${item.sessionIds.map((id, index) => html`${index ? ', ' : ''}${this.chatLink(id)}`)}</p>` : nothing}</section>
+      ${tab === 'overview' ? html`
+        <div class="overview">
+          ${item.status !== 'done' && (move || unreadCount) ? html`<section class="section">
+            ${move ? html`<h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p>` : nothing}
+            ${unreadCount ? html`<mux-ui-button variant="quiet" size="small" @click=${() => this.selectTab('activity')}>Read ${unreadCount} unread ${unreadCount === 1 ? 'comment' : 'comments'}</mux-ui-button>` : nothing}
+          </section>` : nothing}
+          ${item.outcome ? html`<section class="section"><h3>Outcome</h3><p>${item.outcome}</p></section>` : nothing}
+          ${this.githubPublication(item)}
+          <mux-work-goal-review compact .item=${item} .remoteHost=${this.remoteHost} @work-goal-updated=${(event:CustomEvent<WorkItem>) => { this.detail=event.detail; void this.refresh(); }}></mux-work-goal-review>
+          ${observedGoal && (goalDiffers || observedGoal.summary) ? html`<p>
+            ${goalDiffers ? `Last observed chat goal: ${observedGoal.state}` : nothing}${goalDiffers && observedGoal.summary ? ' · ' : nothing}${observedGoal.summary}
+          </p>` : nothing}
+          ${this.renderWorkChatGoal(item)}
+          ${item.source ? html`<section class="section"><h3>Origin</h3><p>${item.source}</p></section>` : nothing}
+        </div>
+      ` : tab === 'sessions' ? html`
+        <section class="section"><h3>Sessions</h3><p><strong>Creator:</strong> ${this.actor(item.createdBy)}</p><p><strong>Owner:</strong> ${owner ? this.chatLink(owner) : 'Unassigned'}</p><p><strong>Reviewer:</strong> ${item.reviewerSessionId ? this.chatLink(item.reviewerSessionId) : 'None assigned'}</p>${item.sessionIds?.length ? html`<p><strong>Linked chats:</strong> ${item.sessionIds.map((id, index) => html`${index ? ', ' : ''}${this.chatLink(id)}`)}</p>` : nothing}</section>
         ${this.dependencies(item)}
+        <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<mux-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness}))]} ?disabled=${this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as MuxUISelect).value)}></mux-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
         ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Muxterm-owned Work goal' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
         ${item.labels?.length ? html`<section class="section"><h3>Labels</h3><div class="tags">${item.labels.map(label => html`<span class="tag">${label}</span>`)}</div></section>` : nothing}
       ` : tab === 'plan' ? html`
-        ${move && (!inMotion || movePreview !== move) ? html`<section class=${`next ${item.status === 'blocked' ? 'blocked' : ''}`}><h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p></section>` : nothing}
+        ${move && item.status !== 'done' ? html`<section class=${`next ${item.status === 'blocked' ? 'blocked' : ''}`}><h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p></section>` : nothing}
         ${planSteps.length ? html`<section class="plan" aria-labelledby="work-plan-title"><div class="plan-head"><h3 id="work-plan-title">Plan</h3><span class="plan-count">${doneCount} of ${countableSteps.length} steps done${skippedCount ? ` · ${skippedCount} skipped` : ''}${planSteps.some(step => step.status === 'blocked') ? ' · blocked' : ''}</span></div>${countableSteps.length ? html`<progress aria-label="Work plan steps done" .value=${doneCount} .max=${countableSteps.length}></progress>` : nothing}<ol class="plan-list">${planSteps.map(step => html`<li><span class=${`step-state ${step.status}`}>${step.status === 'in_progress' ? 'In progress' : step.status.charAt(0).toUpperCase() + step.status.slice(1)}</span><span class="step-title">${step.title}</span></li>`)}</ol></section>` : html`<section class="section"><h3>Plan</h3><p>No steps filed yet.</p></section>`}
         ${item.progress ? html`<section class="section"><h3>Where things stand</h3><p>${item.progress}</p></section>` : nothing}
         ${item.planProtocol ? html`<section class="section"><h3>Update protocol</h3><p>${item.planProtocol}</p></section>` : nothing}
@@ -995,6 +1015,7 @@ export class MuxChatCoordination extends LitElement {
       </div>
     </article>`;
   }
+  @state() private githubPublishOpen = false;
   @state() private githubPublishing = false;
   @state() private githubPublishError = '';
   @state() private githubPublishFor = '';
@@ -1017,7 +1038,14 @@ export class MuxChatCoordination extends LitElement {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({owner, repo, assignee}),
       });
-      if (this.detail?.id === item.id) this.detail = updated;
+      if (this.detail?.id === item.id) {
+        this.detail = updated;
+        if (!result) {
+          this.githubPublishOpen = false;
+          await this.updateComplete;
+          this.renderRoot.querySelector<HTMLElement>('.github-issue-link')?.focus();
+        }
+      }
       void this.refresh();
     } catch (error) {
       this.githubPublishError = (error as Error).message;
@@ -1026,25 +1054,49 @@ export class MuxChatCoordination extends LitElement {
     }
   }
 
+  private toggleGitHubPublication(open: boolean) {
+    this.githubPublishOpen = open;
+    this.githubPublishError = '';
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(open ? '.github-publish-repo' : '#work-github-publish')?.focus());
+  }
+
   private githubPublication(item: WorkItem) {
     if (this.remoteHost) return nothing;
     const source = item.githubSource;
-    return html`<section class="section github-sync" aria-label="GitHub publication">
-      <h3>GitHub</h3>
+    return html`<section aria-label="GitHub publication">
+      <div class="github-row">
+        <h3>${icon('github')} GitHub issue</h3>
+        ${source ? html`<a class="github-issue-link" target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`}>${source.owner}/${source.repo}#${source.number}</a>`
+          : html`<mux-ui-button id="work-github-publish" variant="quiet" expandable ?expanded=${this.githubPublishOpen} controls="work-github-form" ?disabled=${this.githubPublishing} @click=${() => this.toggleGitHubPublication(!this.githubPublishOpen)}>Publish… ${icon('chevron')}</mux-ui-button>`}
+      </div>
       ${source ? html`
-        <p><a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`}>${source.owner}/${source.repo}#${source.number}</a></p>
         ${item.githubResultUrl ? html`<p><a target="_blank" rel="noopener noreferrer" href=${item.githubResultUrl}>View published result</a></p>`
           : item.status === 'done' ? html`<mux-ui-button variant="secondary" ?disabled=${this.githubPublishing}
               @click=${() => void this.publishGitHub(item, true)}>Publish result</mux-ui-button>` : nothing}
-      ` : html`
-        <form @submit=${(event:SubmitEvent) => { event.preventDefault(); void this.publishGitHub(item, false); }}>
-          <mux-ui-text-field class="github-publish-repo" label="GitHub repository" placeholder="owner/repo" .value=${this.githubRepo} ?disabled=${this.githubPublishing}></mux-ui-text-field>
+      ` : this.githubPublishOpen ? html`
+        <form id="work-github-form" class="github-panel" aria-label="Publish to GitHub"
+          @submit=${(event:SubmitEvent) => { event.preventDefault(); void this.publishGitHub(item, false); }}
+          @keydown=${(event:KeyboardEvent) => {
+            if (event.key === 'Escape' && !this.githubPublishing) {
+              event.stopPropagation();
+              this.toggleGitHubPublication(false);
+            } else if (event.key === 'Enter' && event.target instanceof HTMLElement && event.target.matches('mux-ui-text-field')) {
+              event.preventDefault();
+              void this.publishGitHub(item, false);
+            }
+          }}>
+          <h3>Publish to GitHub</h3>
+          <mux-ui-text-field class="github-publish-repo" label="Repository" placeholder="owner/repo" .value=${this.githubRepo} ?disabled=${this.githubPublishing}></mux-ui-text-field>
           <mux-ui-text-field class="github-publish-assignee" label="Assignee (optional)" placeholder="GitHub username" ?disabled=${this.githubPublishing}></mux-ui-text-field>
-          <mux-ui-button variant="secondary" type="submit" ?disabled=${this.githubPublishing}
-            @click=${(event:Event) => { event.preventDefault(); void this.publishGitHub(item, false); }}>Publish issue</mux-ui-button>
+          ${this.githubPublishFor === item.id && this.githubPublishError ? html`<p role="alert">${this.githubPublishError}</p>` : nothing}
+          <div class="github-actions">
+            <mux-ui-button variant="secondary" ?disabled=${this.githubPublishing} @click=${() => this.toggleGitHubPublication(false)}>Cancel</mux-ui-button>
+            <mux-ui-button variant="primary" type="submit" ?disabled=${this.githubPublishing}
+              @click=${(event:Event) => { event.preventDefault(); void this.publishGitHub(item, false); }}>${this.githubPublishing ? 'Publishing…' : 'Publish issue'}</mux-ui-button>
+          </div>
         </form>
-      `}
-      ${this.githubPublishFor === item.id && this.githubPublishError ? html`<p role="alert">${this.githubPublishError}</p>` : nothing}
+      ` : nothing}
+      ${source && this.githubPublishFor === item.id && this.githubPublishError ? html`<p role="alert">${this.githubPublishError}</p>` : nothing}
     </section>`;
   }
 
