@@ -11,7 +11,7 @@ import (
 // authentication path. Goal mutations have separate controls.
 func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.remoteAgentChatRequest(r) {
+		if s.remoteAgentChatRequest(r) || s.localContinuationMCPRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
