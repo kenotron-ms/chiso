@@ -23,8 +23,8 @@ func markdownRevision(content []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func markdownWritePath(rel string) bool {
-	if !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
+func utilityMutationPath(rel string) bool {
+	if rel == "." || !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
 		return false
 	}
 	for _, component := range strings.Split(rel, string(filepath.Separator)) {
@@ -32,14 +32,18 @@ func markdownWritePath(rel string) bool {
 			return false
 		}
 	}
-	kind, _ := publicationKindFor(rel)
-	return kind == kindMarkdown
+	return true
 }
 
-func (s *Server) handleSDKUtilityMarkdown(w http.ResponseWriter, r *http.Request) {
+func utilityTextWritePath(rel string) bool {
+	kind, _ := publicationKindFor(rel)
+	return utilityMutationPath(rel) && (kind == kindMarkdown || kind == kindText)
+}
+
+func (s *Server) utilityWriteRoot(w http.ResponseWriter, r *http.Request) *os.Root {
 	if r.Header.Get("X-Muxterm-Origin") != "" || r.Header.Get("X-Muxterm-Remote-Origin-Chat") != "" || !humanBrowserRequest(r) {
-		http.Error(w, "Markdown authoring requires an authorized browser", http.StatusForbidden)
-		return
+		http.Error(w, "File editing requires an authorized browser", http.StatusForbidden)
+		return nil
 	}
 	resolveRoot := s.sdkUtilityRoot
 	if strings.HasPrefix(r.URL.Path, "/api/sdk-projects/") {
@@ -48,16 +52,62 @@ func (s *Server) handleSDKUtilityMarkdown(w http.ResponseWriter, r *http.Request
 	root, _, ok := resolveRoot(r)
 	if !ok {
 		http.Error(w, "Project folder unavailable", http.StatusNotFound)
+		return nil
+	}
+	return root
+}
+
+func (s *Server) handleSDKUtilityMarkdown(w http.ResponseWriter, r *http.Request) {
+	root := s.utilityWriteRoot(w, r)
+	if root != nil {
+		defer root.Close()
+		serveUtilityMarkdown(w, r, root)
+	}
+}
+
+func (s *Server) handleSDKUtilityCreate(w http.ResponseWriter, r *http.Request) {
+	root := s.utilityWriteRoot(w, r)
+	if root == nil {
 		return
 	}
 	defer root.Close()
-	serveUtilityMarkdown(w, r, root)
+	rel, ok := utilityRelative(r)
+	kind := r.URL.Query().Get("kind")
+	if !ok || !utilityMutationPath(rel) || (kind != "file" && kind != "folder") {
+		http.Error(w, "Choose a valid path inside the project", http.StatusBadRequest)
+		return
+	}
+	dir, err := markdownDirectory(root, filepath.Dir(rel))
+	if err != nil {
+		http.Error(w, "Choose an existing project folder without symbolic links", http.StatusBadRequest)
+		return
+	}
+	defer dir.Close()
+	name, fd := filepath.Base(rel), int(dir.Fd())
+	if kind == "folder" {
+		err = unix.Mkdirat(fd, name, 0755)
+	} else {
+		var created int
+		created, err = unix.Openat(fd, name, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_CLOEXEC, 0644)
+		if err == nil {
+			_ = unix.Close(created)
+		}
+	}
+	if errors.Is(err, os.ErrExist) {
+		http.Error(w, "This name already exists", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not create an entry in this folder", http.StatusForbidden)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
 }
 
 func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root) {
 	rel, ok := utilityRelative(r)
-	if !ok || !markdownWritePath(rel) {
-		http.Error(w, "Choose a Markdown path inside the project", http.StatusBadRequest)
+	if !ok || !utilityTextWritePath(rel) {
+		http.Error(w, "Choose a supported text path inside the project", http.StatusBadRequest)
 		return
 	}
 	var req struct {
@@ -65,12 +115,12 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*publicationMaxBytes+1024))
 	if decoder.Decode(&req) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || req.Text == nil {
-		http.Error(w, "Invalid Markdown request", http.StatusBadRequest)
+		http.Error(w, "Invalid text file request", http.StatusBadRequest)
 		return
 	}
 	data := []byte(*req.Text)
 	if len(data) > publicationMaxBytes || !isProbablyUTF8Text(data) {
-		http.Error(w, "Markdown must be UTF-8 text up to 8 MB", http.StatusBadRequest)
+		http.Error(w, "File contents must be UTF-8 text up to 8 MB", http.StatusBadRequest)
 		return
 	}
 
@@ -107,7 +157,7 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		http.Error(w, "Could not prepare Markdown save", http.StatusInternalServerError)
+		http.Error(w, "Could not prepare file save", http.StatusInternalServerError)
 		return
 	}
 	temp := ".muxterm-markdown-" + hex.EncodeToString(nonce[:])
@@ -129,7 +179,7 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 	}
 	closeErr := file.Close()
 	if err != nil || closeErr != nil {
-		http.Error(w, "Could not write Markdown. Your draft can be retried.", http.StatusInternalServerError)
+		http.Error(w, "Could not write the file. Your draft can be retried.", http.StatusInternalServerError)
 		return
 	}
 	if creating {
@@ -147,7 +197,7 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 		err = unix.Renameat(fd, temp, fd, name)
 	}
 	if err != nil {
-		http.Error(w, "Could not publish the saved Markdown file", http.StatusInternalServerError)
+		http.Error(w, "Could not publish the saved file", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
