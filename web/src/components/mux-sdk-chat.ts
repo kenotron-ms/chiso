@@ -99,7 +99,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   return undefined;
 }
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, ChevronDown, ChevronRight, Copy, Ellipsis, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -163,6 +163,8 @@ export class MuxSDKChat extends LitElement {
   @state() private actionPending = false;
   @state() private copiedKey = 0;
   @state() private busy = false;
+  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number } | 'unavailable';
+  private activityGeneration?: string;
   @state() private stopping = false;
   @state() private drawerOpen = false;
   private workDigest = new Map<string, DigestEntry>();
@@ -549,15 +551,21 @@ export class MuxSDKChat extends LitElement {
     .recovery-row mux-ui-button { flex:none; }
     .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
-    .goal-status { box-sizing:border-box; display:block; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
-    .goal-status::part(button) { justify-content:flex-start; gap:var(--ui-space-3); min-height:var(--ui-control-md); padding:var(--ui-space-2) var(--ui-space-4); background:var(--ui-surface-raised); text-align:left; }
-    .goal-status-icon { display:grid; place-items:center; flex:none; color:var(--ui-accent); }
-    .goal-status-label { flex:none; font-size:var(--ui-text-sm); font-weight:650; }
-    .goal-status-condition { min-width:0; overflow:hidden; color:var(--ui-text-muted); font-size:var(--ui-text-sm); text-overflow:ellipsis; white-space:nowrap; }
-    .goal-status-chevron { display:grid; place-items:center; flex:none; margin-left:auto; color:var(--ui-text-muted); }
-    .goal-status[data-tone="warning"] .goal-status-icon { color:var(--ui-warning); }
-    .goal-status[data-tone="success"] .goal-status-icon { color:var(--ui-success); }
-    .goal-status[data-tone="danger"] .goal-status-icon { color:var(--ui-danger); }
+    .activity-row { position:relative; display:flex; justify-content:flex-end; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
+    .activity { max-width:100%; }
+    .activity summary { display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-md); box-sizing:border-box; padding:0 var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); list-style:none; }
+    .activity summary::-webkit-details-marker { display:none; }
+    .activity summary:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+    .activity-chip-part { display:flex; align-items:center; gap:var(--ui-space-2); font-variant-numeric:tabular-nums; }
+    .activity-chip-part + .activity-chip-part { border-inline-start:1px solid var(--ui-border); padding-inline-start:var(--ui-space-2); }
+    .activity-panel { position:absolute; z-index:var(--ui-z-local); box-sizing:border-box; inline-size:min(18rem,100%); inset-inline-end:0; bottom:calc(100% + var(--ui-space-2)); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
+    .activity-panel dl { display:grid; grid-template-columns:1fr auto; gap:var(--ui-space-2); margin:var(--ui-space-2) 0 0; }
+    .activity-panel dt,.activity-panel p { color:var(--ui-text-muted); }
+    .activity-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
+    .activity-panel section + section { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-3); padding-top:var(--ui-space-3); }
+    .activity-goal-status { float:inline-end; color:var(--ui-text-muted); }
+    .activity-panel p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:var(--ui-space-2) 0; }
+    .activity-panel mux-ui-button::part(button) { color:var(--ui-accent); padding-inline:0; }
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
     .goal-refinement-choice span { flex:1; min-width:0; }
@@ -1072,6 +1080,7 @@ export class MuxSDKChat extends LitElement {
       detailsLoaded: this.detailsLoaded, detailsError: this.detailsError, detailsDeferred: this.detailsDeferred, streamCursor: this.streamCursor,
       currentTurn: this.currentTurn, nextBlockKey: this.nextBlockKey, turnStart: this.turnStart,
       turnStarted: new Map(this.turnStarted), turnFinished: new Map(this.turnFinished),
+      activityGeneration: this.activityGeneration, activityUsage: this.activityUsage,
       completedInputAnchors: new Map(this.completedInputAnchors), pendingInputs: new Map(this.pendingInputs),
       parsers: new Map(this.parsers), rowHeights: new Map(this.rowHeights),
       workExpanded: new Set(this.workExpanded), workCollapsedWhileWorking: new Set(this.workCollapsedWhileWorking),
@@ -1292,6 +1301,7 @@ export class MuxSDKChat extends LitElement {
     this.workDigest = new Map();
     this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.chatReferenceBindings.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
     this.turnStarted.clear(); this.turnFinished.clear(); this.currentTurn = 0;
+    this.activityUsage = undefined; this.activityGeneration = undefined;
     this.nextBlockKey = 0; this.turnStart = 0; this.completedInputAnchors.clear(); this.pendingInputs.clear(); this.rowsCache = undefined;
   }
   private async loadRecent(id: string, epoch: number, signal: AbortSignal) {
@@ -1645,6 +1655,17 @@ export class MuxSDKChat extends LitElement {
     const unified = this.chat?.harness === 'amplifier-unified';
     const orderedAssistantText = unified || this.chat?.harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
+    if (event.type === 'usage.observed') {
+      if (this.busy && event.kind === 'turn-total' && event.generationId && event.generationId === this.activityGeneration) {
+        const usage = event.raw as Exclude<typeof this.activityUsage, 'unavailable'> & { unavailable?: boolean };
+        const previous = this.activityUsage;
+        if (usage?.unavailable && !previous) this.activityUsage = 'unavailable';
+        else if (usage && Number.isSafeInteger(usage.inputTokens) && Number.isSafeInteger(usage.outputTokens) &&
+            usage.inputTokens >= (typeof previous === 'object' ? previous.inputTokens : 0) &&
+            usage.outputTokens >= (typeof previous === 'object' ? previous.outputTokens : 0)) this.activityUsage = usage;
+      }
+      return;
+    }
     if (!this.replaying && this.agentEvents && (event.type.startsWith('delegate.') || event.type === 'tool.started' || event.type === 'tool.completed'))
       this.agentEvents = [...this.agentEvents, event];
     if (['input.accepted', 'assistant.delta', 'commentary.delta', 'tool.started', 'tool.completed', 'delegate.spawned', 'delegate.completed', 'delegate.message', 'delegate.step', 'turn.completed', 'turn.cancelled', 'turn.continued', 'error'].includes(event.type)) {
@@ -1700,6 +1721,10 @@ export class MuxSDKChat extends LitElement {
       if (index >= 0) blocks[index] = { ...blocks[index], done:true, text:event.type === 'question.resolved' ? event.message || 'Question closed' : 'Answered' };
     }
     else if (event.type === 'turn.started') {
+      if (!this.busy || this.activityGeneration !== event.generationId) {
+        this.activityGeneration = event.generationId;
+        this.activityUsage = undefined;
+      }
       this.busy = true;
       markStart(this.currentTurn);
       if (!blocks.some(block => block.turn === this.currentTurn && block.kind === 'progress')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'progress', text:'Working…', at:event.at });
@@ -2802,9 +2827,9 @@ export class MuxSDKChat extends LitElement {
     return this.goalDocument?.receipts.findLast(receipt =>
       ['pause', 'resume', 'set', 'approve', 'start', 'clear'].includes(receipt.action));
   }
-  private goalStatus() {
+  private activityGoal() {
     const condition = this.currentGoalText();
-    if (!condition) return nothing;
+    if (!condition) return undefined;
     const record = this.goalDocument;
     const control = this.latestGoalControl();
     const uncertain = control?.status === 'uncertain';
@@ -2822,9 +2847,6 @@ export class MuxSDKChat extends LitElement {
       : record?.state === 'uncertain' || record?.state === 'error' ? 'Goal needs review'
       : record?.state === 'ended' ? 'Goal ended'
       : record?.state === 'paused' ? 'Goal paused' : 'Goal set';
-    const tone = uncertain ? 'danger' : record?.humanPaused || ['paused','blocked','ended','stalled','cancelled','usage_limited','budget_limited','cap_hit'].includes(record?.state || '') ? 'warning'
-      : ['complete','completed','achieved'].includes(record?.state || '') ? 'success'
-      : ['uncertain','error'].includes(record?.state || '') ? 'danger' : 'default';
     const goalState = record?.state || '';
     const observation = record?.observations?.findLast(item =>
       (item.event.type === 'goal.progress' || item.event.type === 'goal.snapshot') &&
@@ -2839,9 +2861,47 @@ export class MuxSDKChat extends LitElement {
       (chat?.goalState === goalState ? chat.goalSummary || chat.goalReason ||
         (terminal && !laterTurn && record?.requestedRevision === record?.appliedRevision ? chat.lastOutput : '') : '') || '';
     const preview = (summary || condition).replace(/^\s*#{1,6}\s*/gm, '').replace(/\s+/g, ' ').trim();
-    return html`<mux-ui-button class="goal-status" variant="secondary" data-tone=${tone} tooltip=${summary ? `${label}: ${summary}\n\n${condition}` : condition} accessible-label=${`${label}: ${preview} (open Goal tab)`} @click=${this.openGoalTab}>
-      <span class="goal-status-icon" aria-hidden="true">${icon(Target,{size:15})}</span><span class="goal-status-label">${label}</span><span class="goal-status-condition" aria-hidden="true">${preview}</span><span class="goal-status-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span>
-    </mux-ui-button>`;
+    return { label: label === 'Pursuing goal' ? 'Active' : label, preview };
+  }
+  private activity() {
+    const goal = this.activityGoal();
+    if (!this.busy && !goal) return nothing;
+    const started = this.turnStarted.get(this.currentTurn);
+    const elapsed = started === undefined ? 'Working' : this.workDuration(started, Date.now());
+    const usage = this.activityUsage;
+    const tokens = typeof usage === 'object' ? (usage.inputTokens + usage.outputTokens).toLocaleString()
+      : usage === 'unavailable' ? 'Unavailable'
+      : this.chat?.harness === 'claude' ? 'Pending until completion'
+      : this.chat?.harness === 'codex' ? 'Awaiting usage' : 'Unavailable';
+    const cost = typeof usage === 'object' ? usage.estimatedCostUsd : undefined;
+    return html`<div class="activity-row"><details class="activity" @keydown=${(event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const details = event.currentTarget as HTMLDetailsElement;
+      if (!details.open) return;
+      event.stopPropagation();
+      details.open = false;
+      details.querySelector('summary')?.focus();
+    }}>
+      <summary aria-label="Activity" ?data-working=${this.busy}>
+        ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:15})}${elapsed}</span>` : nothing}
+        ${goal ? html`<span class="activity-chip-part">${icon(Target,{size:15})}${goal.label === 'Active' ? 'Goal active' : goal.label}</span>` : nothing}
+        ${icon(ChevronDown,{size:14})}
+      </summary>
+      <div class="activity-panel">
+        ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
+          <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
+          <dt>Tokens</dt><dd>${tokens}</dd>
+          <dt>${cost === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost === undefined ? 'Unavailable' : cost === 0 ? '$0.00' : cost < 0.0001 ? '<$0.0001' : `$${cost.toFixed(4)}`}</dd>
+        </dl></section>` : nothing}
+        ${goal ? html`<section aria-label="Goal"><strong>Goal</strong><span class="activity-goal-status">${goal.label}</span><p title=${goal.preview}>${goal.preview}</p>
+          <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {
+            const details = (event.currentTarget as HTMLElement).closest('details');
+            if (details) details.open = false;
+            this.openGoalTab();
+          }}>Open Goal</mux-ui-button>
+        </section>` : nothing}
+      </div>
+    </details></div>`;
   }
   private async refineGoal(condition:string) {
     if (this.goalifyPending || this.busy || this.commandPending || !this.activeSession) return;
@@ -3260,7 +3320,7 @@ export class MuxSDKChat extends LitElement {
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><mux-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</mux-ui-button></div>` : nothing}<div class="composer-wrap">
       ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<mux-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</mux-ui-feedback>` : nothing}
       ${this.recoveryRequired ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><mux-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</mux-ui-button></div>` : nothing}
-      ${sideStart ? nothing : this.goalStatus()}
+      ${sideStart ? nothing : this.activity()}
       ${this.commandNotice ? html`<mux-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</mux-ui-feedback>` : nothing}
       ${this.goalNotice ? html`<mux-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</mux-ui-feedback>` : nothing}
       ${slashSuggestions.length ? html`<mux-ui-listbox class="slash-menu" id="chat-slash-menu" label="Chat commands" presentation="suggestions" .reference=${this.composerEl}>${slashSuggestions.map((suggestion,index) => html`<mux-ui-listbox-option id=${`chat-slash-option-${index}`} .label=${suggestion.label} .description=${suggestion.description} layout="inline" ?selected=${index === this.slashSelection} ?active=${index === this.slashSelection} @mousedown=${(event:MouseEvent) => event.preventDefault()} @click=${() => this.selectSlashSuggestion(suggestion.insert)}></mux-ui-listbox-option>`)}</mux-ui-listbox>` : nothing}
