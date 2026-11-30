@@ -29,7 +29,7 @@ export class MuxMemory extends LitElement {
     li { border-bottom:1px solid var(--ui-border); }
     .source { display:flex; align-items:center; gap:var(--ui-space-3); width:100%; min-height:var(--ui-control-lg); color:inherit; background:none; border:0; text-align:start; font:inherit; cursor:pointer; }
     mux-ui-button.source::part(button) { justify-content:space-between; min-height:var(--ui-control-lg); }
-    .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .name { text-align:start; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .source span { flex:1; }
     a.source { box-sizing:border-box; padding-inline:var(--ui-space-3); text-decoration:none; }
     .details { padding:var(--ui-space-4); }

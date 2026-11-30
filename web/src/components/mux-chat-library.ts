@@ -22,6 +22,9 @@ export class MuxChatLibrary extends LitElement {
 
   static override styles = css`
     :host { display:flex; }
+    @media (min-width: 768px) {
+      mux-ui-dialog::part(surface) { margin:var(--ui-nav-height) var(--ui-space-4) auto auto; }
+    }
     section { padding:var(--ui-space-5); }
     .heading { display:flex; justify-content:space-between; align-items:center; }
     .description { color:var(--ui-text-muted); margin:0 0 var(--ui-space-3); }
