@@ -439,6 +439,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/artifact/raw", protect(http.HandlerFunc(s.handleArtifactRaw)))
 	s.mux.Handle("POST /api/sdk-chats", protect(http.HandlerFunc(s.handleSDKChats)))
 	s.mux.Handle("GET /api/sdk-projects", protect(http.HandlerFunc(s.handleSDKProjects)))
+	s.mux.Handle("GET /api/sdk-projects/{id}/memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
+	s.mux.Handle("PUT /api/sdk-projects/{id}/memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/utility/{kind}", protect(http.HandlerFunc(s.handleSDKProjectUtilityRead)))
 	s.mux.Handle("POST /api/sdk-projects/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
 	s.mux.Handle("PUT /api/sdk-projects/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
