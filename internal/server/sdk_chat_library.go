@@ -141,7 +141,7 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 		if id != ownProjectMemory {
 			candidates = append(candidates, candidate{h.installedMemory(), "installed", id, "/api/sdk-memory/" + id})
 		} else if project != "" {
-			store := h.projectMemory()
+			store := h.memoryStore()
 			heads, err := store.Heads(project)
 			if err != nil {
 				http.Error(w, "project memory could not be read", http.StatusInternalServerError)
@@ -149,7 +149,9 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 			}
 			keys := make([]string, 0, len(heads))
 			for key := range heads {
-				keys = append(keys, key)
+				if !projectmemory.ReservedBundle(key) {
+					keys = append(keys, key)
+				}
 			}
 			slices.Sort(keys)
 			for _, key := range keys {

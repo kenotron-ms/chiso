@@ -5,6 +5,7 @@ import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import '../ui/button.js';
 import '../ui/screen-header.js';
+import './mux-project-memory-settings.js';
 
 export type MemorySource = { id:string; title:string; formatVersion:string; revision:number; pages?: {path:string; title:string}[] };
 
@@ -12,6 +13,8 @@ export type MemorySource = { id:string; title:string; formatVersion:string; revi
 export class MuxMemory extends LitElement {
   @property({type:Boolean}) project = false;
   @property() projectId = '';
+  @property() sessionId = '';
+  @state() private settingsOpen = false;
   @property() remoteHost = '';
   @state() private sources: MemorySource[] = [];
   @state() private selected = '';
@@ -82,6 +85,10 @@ export class MuxMemory extends LitElement {
   }
 
   protected override render() {
+    if (this.project && this.settingsOpen) return html`
+      <section><mux-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = false; void this.load(); }}>Back to project memory</mux-ui-button></section>
+      <mux-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></mux-project-memory-settings>
+    `;
     const selected = this.sources.find(source => source.id === this.selected);
     const pages = this.sources.flatMap(source => (source.pages ?? []).map(page => ({source,page})));
     return html`
@@ -89,7 +96,9 @@ export class MuxMemory extends LitElement {
       <section aria-busy=${String(this.pending)}>
         <div class="heading">
           <h2>${this.project ? 'Project memory' : 'Installed sources'}</h2>
-          ${this.project ? nothing : html`
+          ${this.project ? this.projectId && !this.remoteHost ? html`
+            <mux-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = true; }}>Capture settings</mux-ui-button>
+          ` : nothing : html`
             <mux-ui-button size="small" ?disabled=${this.pending} @click=${() => this.renderRoot.querySelector('input')?.click()}>${icon(Plus,{size:16})} Add source</mux-ui-button>
             <input type="file" accept=".zip,application/zip" @change=${this.addSource}>
           `}

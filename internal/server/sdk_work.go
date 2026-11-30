@@ -30,6 +30,7 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	MemoryCapture      *sdkMemoryCapture        `json:"memoryCapture,omitempty"`
 	GraphID            string                   `json:"graphId,omitempty"`
 	GraphIntegrationID string                   `json:"graphIntegrationId,omitempty"`
 	GraphLinks         []string                 `json:"graphLinks,omitempty"`
@@ -514,6 +515,7 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 	if h.updateUntil.Load() > time.Now().UnixNano() {
 		return errors.New("Muxterm is preparing an automatic update; retry the Work change shortly")
 	}
+	h.stampWorkMemoryLocked(item)
 	data, err := json.Marshal(item)
 	if err != nil {
 		return err

@@ -23,56 +23,59 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/muxterm/internal/amplifierchat"
+	"github.com/kenotron-ms/muxterm/internal/projectmemory"
 	sdkchat "github.com/kenotron-ms/muxterm/sdk-chat"
 )
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
 type sdkChat struct {
-	LibrarySources      *[]string `json:"librarySources,omitempty"`
-	ID                  string    `json:"id"`
-	SideParentID        string    `json:"sideParentId,omitempty"`
-	WorkspaceID         string    `json:"workspaceId,omitempty"`
-	TerminalWorkspaceID string    `json:"terminalWorkspaceId,omitempty"`
-	ProjectPath         string    `json:"projectPath"`
-	SourceFolders       []string  `json:"sourceFolders,omitempty"`
-	Title               string    `json:"title"`
-	TitleSource         string    `json:"titleSource,omitempty"`
-	TitleCheckedTurn    int       `json:"titleCheckedTurn,omitempty"`
-	UserTurns           int       `json:"userTurns,omitempty"`
-	Harness             string    `json:"harness"`
-	RuntimeFlavor       string    `json:"runtimeFlavor,omitempty"`
-	LegacyNativeID      string    `json:"legacyNativeId,omitempty"`
-	MigrationPending    bool      `json:"migrationPending,omitempty"`
-	Approval            string    `json:"approval,omitempty"`
-	Goal                string    `json:"goal,omitempty"`
-	GoalState           string    `json:"goalState,omitempty"`
-	GoalReason          string    `json:"goalReason,omitempty"`
-	GoalSummary         string    `json:"goalSummary,omitempty"`
-	Bundle              string    `json:"bundle,omitempty"`
-	Provider            string    `json:"provider,omitempty"`
-	Model               string    `json:"model,omitempty"`
-	Effort              string    `json:"effort,omitempty"`
-	Permission          string    `json:"permission,omitempty"`
-	Mode                string    `json:"mode,omitempty"`
-	NativeID            string    `json:"nativeId,omitempty"`
-	State               string    `json:"state"`
-	UpdateRecoveryUnix  int64     `json:"updateRecoveryUnix,omitempty"`
-	UpdateRecoveryGoal  bool      `json:"updateRecoveryGoal,omitempty"`
-	Archived            bool      `json:"archived,omitempty"`
-	Pinned              bool      `json:"pinned,omitempty"`
-	WorkMode            string    `json:"workMode,omitempty"`
-	CreatedAt           time.Time `json:"createdAt"`
-	UpdatedAt           time.Time `json:"updatedAt,omitempty"`
-	TurnStartedAt       time.Time `json:"turnStartedAt,omitempty"`
-	LastTurnSeconds     int       `json:"lastTurnSeconds,omitempty"`
-	LastTurnOutcome     string    `json:"lastTurnOutcome,omitempty"`
-	LastTurnEventID     string    `json:"lastTurnEventId,omitempty"`
-	LastActivity        string    `json:"lastActivity,omitempty"`
-	LastOutput          string    `json:"lastOutput,omitempty"`
-	HasVoiceHistory     bool      `json:"hasVoiceHistory,omitempty"`
-	VoiceHandoff        bool      `json:"voiceHandoff,omitempty"`
-	BranchContext       string    `json:"-"`
-	BranchPending       bool      `json:"branchPending,omitempty"`
+	ID                  string     `json:"id"`
+	SideParentID        string     `json:"sideParentId,omitempty"`
+	WorkspaceID         string     `json:"workspaceId,omitempty"`
+	TerminalWorkspaceID string     `json:"terminalWorkspaceId,omitempty"`
+	ProjectPath         string     `json:"projectPath"`
+	SourceFolders       []string   `json:"sourceFolders,omitempty"`
+	Title               string     `json:"title"`
+	TitleSource         string     `json:"titleSource,omitempty"`
+	TitleCheckedTurn    int        `json:"titleCheckedTurn,omitempty"`
+	UserTurns           int        `json:"userTurns,omitempty"`
+	Harness             string     `json:"harness"`
+	RuntimeFlavor       string     `json:"runtimeFlavor,omitempty"`
+	LegacyNativeID      string     `json:"legacyNativeId,omitempty"`
+	MigrationPending    bool       `json:"migrationPending,omitempty"`
+	Approval            string     `json:"approval,omitempty"`
+	Goal                string     `json:"goal,omitempty"`
+	GoalState           string     `json:"goalState,omitempty"`
+	GoalReason          string     `json:"goalReason,omitempty"`
+	GoalSummary         string     `json:"goalSummary,omitempty"`
+	Bundle              string     `json:"bundle,omitempty"`
+	Provider            string     `json:"provider,omitempty"`
+	Model               string     `json:"model,omitempty"`
+	Effort              string     `json:"effort,omitempty"`
+	Permission          string     `json:"permission,omitempty"`
+	Mode                string     `json:"mode,omitempty"`
+	NativeID            string     `json:"nativeId,omitempty"`
+	State               string     `json:"state"`
+	UpdateRecoveryUnix  int64      `json:"updateRecoveryUnix,omitempty"`
+	UpdateRecoveryGoal  bool       `json:"updateRecoveryGoal,omitempty"`
+	Archived            bool       `json:"archived,omitempty"`
+	Pinned              bool       `json:"pinned,omitempty"`
+	WorkMode            string     `json:"workMode,omitempty"`
+	MemoryExcluded      bool       `json:"memoryExcluded,omitempty"`
+	MemoryChangedAt     *time.Time `json:"memoryChangedAt,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt,omitempty"`
+	TurnStartedAt       time.Time  `json:"turnStartedAt,omitempty"`
+	LastTurnSeconds     int        `json:"lastTurnSeconds,omitempty"`
+	LastTurnOutcome     string     `json:"lastTurnOutcome,omitempty"`
+	LastTurnEventID     string     `json:"lastTurnEventId,omitempty"`
+	LastActivity        string     `json:"lastActivity,omitempty"`
+	LastOutput          string     `json:"lastOutput,omitempty"`
+	HasVoiceHistory     bool       `json:"hasVoiceHistory,omitempty"`
+	VoiceHandoff        bool       `json:"voiceHandoff,omitempty"`
+	BranchContext       string     `json:"-"`
+	BranchPending       bool       `json:"branchPending,omitempty"`
+	LibrarySources      *[]string  `json:"librarySources,omitempty"`
 
 	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
 	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
@@ -91,6 +94,7 @@ type sdkProject struct {
 	WorkControlVersion int       `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
+	MemoryCapture       *sdkMemoryCapture      `json:"memoryCapture,omitempty"`
 	ID                  string                 `json:"id,omitempty"`
 	SessionID           string                 `json:"sessionId"`
 	Harness             string                 `json:"harness,omitempty"`
@@ -199,6 +203,7 @@ type sdkChatHost struct {
 	ampMu            sync.Mutex
 	chats            map[string]*sdkChat
 	projects         map[string]*sdkProject
+	memoryPolicies   map[string]projectmemory.CaptureSettings
 	streams          map[string]map[chan sdkEvent]struct{}
 	subscriptions    map[string]*sdkChatSubscription
 	inboxStreams     map[string]map[chan struct{}]struct{}
@@ -292,8 +297,11 @@ func newSDKChatHost() *sdkChatHost {
 			}
 		}
 	}
+	h.loadMemoryPolicies()
 	h.loadWorkItems()
 	h.recoverPendingDeliveries()
+	h.goalDispatch.wg.Add(1)
+	go h.runMemoryCapture()
 	return h
 }
 func sdkID() string { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -391,6 +399,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		return
 	}
 	event.Harness = c.Harness
+	event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
