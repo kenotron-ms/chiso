@@ -2,13 +2,17 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/kenotron-ms/muxterm/internal/projectmemory"
 )
@@ -23,12 +27,12 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 	host.mu.Lock()
 	exists := host.projects[project] != nil
 	host.mu.Unlock()
-	if !exists || !projectmemory.ValidIdentity(bundle) {
+	if !exists || !projectmemory.ValidIdentity(bundle) || projectmemory.ReservedBundle(bundle) {
 		http.NotFound(w, r)
 		return
 	}
 
-	store := projectmemory.NewStore(filepath.Join(host.dir, "project-memory"))
+	store := host.memoryStore()
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPut {
 		expected, err := strconv.ParseUint(r.URL.Query().Get("expected"), 10, 64)
@@ -82,6 +86,10 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "memory revision could not be read", http.StatusInternalServerError)
 		return
 	}
+	if r.Method == http.MethodHead {
+		w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
+		return
+	}
 	var archive bytes.Buffer
 	if err := snapshot.WriteZIP(&archive); err != nil {
 		http.Error(w, "memory revision could not be exported", http.StatusInternalServerError)
@@ -91,4 +99,167 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", bundle+".zip"))
 	w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
 	_, _ = w.Write(archive.Bytes())
+}
+
+func (s *Server) handleSDKProjectCaptureSettings(w http.ResponseWriter, r *http.Request) {
+	if !humanBrowserRequest(r) {
+		http.Error(w, "project memory requires a human browser", http.StatusForbidden)
+		return
+	}
+	project := r.PathValue("id")
+	host := s.sdkChats
+	store := host.memoryStore()
+	var settings projectmemory.CaptureSettings
+	if r.Method == http.MethodPut {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&settings); err != nil || decoder.Decode(new(any)) != io.EOF {
+			http.Error(w, "invalid capture settings", http.StatusBadRequest)
+			return
+		}
+		if err := settings.Validate(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.projects[project] == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	var err error
+	if r.Method == http.MethodPut {
+		settings, err = store.SaveCaptureSettings(project, settings)
+		if err == nil {
+			host.setMemoryPolicyLocked(project, settings)
+		}
+	} else {
+		settings, err = store.ReadCaptureSettings(project, 0)
+	}
+	switch {
+	case errors.Is(err, projectmemory.ErrConflict):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		http.Error(w, "capture settings could not be accessed", http.StatusInternalServerError)
+	default:
+		writeSDKJSON(w, http.StatusOK, settings)
+	}
+}
+
+func (s *Server) handleSDKChatMemorySettings(w http.ResponseWriter, r *http.Request) {
+	if !humanBrowserRequest(r) {
+		http.Error(w, "chat memory settings require a human browser", http.StatusForbidden)
+		return
+	}
+	var request struct {
+		Excluded *bool `json:"excluded"`
+	}
+	if r.Method == http.MethodPatch {
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil || request.Excluded == nil || decoder.Decode(new(any)) != io.EOF {
+			http.Error(w, "invalid chat memory settings", http.StatusBadRequest)
+			return
+		}
+	}
+
+	host := s.sdkChats
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	chat := host.chats[r.PathValue("id")]
+	if chat == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if request.Excluded != nil && *request.Excluded != chat.MemoryExcluded {
+		next := *chat
+		next.MemoryExcluded = *request.Excluded
+		changedAt := time.Now().UTC()
+		next.MemoryChangedAt = &changedAt
+		if err := host.saveLocked(&next); err != nil {
+			http.Error(w, "chat memory settings could not be saved", http.StatusInternalServerError)
+			return
+		}
+		chat.MemoryExcluded = next.MemoryExcluded
+		chat.MemoryChangedAt = next.MemoryChangedAt
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeSDKJSON(w, http.StatusOK, map[string]bool{"excluded": chat.MemoryExcluded})
+}
+
+// sdkMemoryCapture records the project and consent in effect when the source
+// was committed. The worker must also check current access before publishing.
+type sdkMemoryCapture struct {
+	ProjectID    string    `json:"projectId"`
+	LensRevision uint64    `json:"lensRevision"`
+	SourceID     string    `json:"sourceId"`
+	AdmittedAt   time.Time `json:"admittedAt"`
+}
+
+func (h *sdkChatHost) memoryStore() projectmemory.Store {
+	return projectmemory.NewStore(filepath.Join(h.dir, "project-memory"))
+}
+
+func (h *sdkChatHost) loadMemoryPolicies() {
+	store := h.memoryStore()
+	for project := range h.projects {
+		settings, err := store.ReadCaptureSettings(project, 0)
+		if err != nil {
+			log.Printf("read project capture settings %s: %v", project, err)
+			continue
+		}
+		h.setMemoryPolicyLocked(project, settings)
+	}
+}
+
+func (h *sdkChatHost) setMemoryPolicyLocked(project string, settings projectmemory.CaptureSettings) {
+	if !settings.Enabled {
+		delete(h.memoryPolicies, project)
+		return
+	}
+	if h.memoryPolicies == nil {
+		h.memoryPolicies = make(map[string]projectmemory.CaptureSettings)
+	}
+	h.memoryPolicies[project] = settings
+}
+
+func (h *sdkChatHost) chatMemoryCaptureLocked(chat *sdkChat, event sdkEvent) *sdkMemoryCapture {
+	if event.Type != "turn.completed" || event.Failed || event.ContinuationContext ||
+		chat.MemoryExcluded || chat.VoiceHandoff || h.projects[chat.WorkspaceID] == nil {
+		return nil
+	}
+	if revision := h.memoryPolicies[chat.WorkspaceID].Revision; revision != 0 {
+		return &sdkMemoryCapture{ProjectID: chat.WorkspaceID, LensRevision: revision, SourceID: event.ID, AdmittedAt: time.Now().UTC()}
+	}
+	return nil
+}
+
+// Stamp only the transition to done, and only if the same update records
+// evidence and an outcome. Multi-project Work has no unambiguous destination.
+func (h *sdkChatHost) stampWorkMemoryLocked(item *sdkWorkItem) {
+	previous := h.workItems[item.ID]
+	if item.Status != "done" {
+		item.MemoryCapture = nil
+		return
+	}
+	if previous == nil || previous.Status == "done" || len(item.ProjectIDs) != 1 || len(item.Updates) == 0 {
+		return
+	}
+	update := item.Updates[len(item.Updates)-1]
+	if len(update.Evidence) == 0 || strings.TrimSpace(update.Outcome) == "" {
+		return
+	}
+	project := item.ProjectIDs[0]
+	if h.projects[project] == nil {
+		return
+	}
+	if owner := h.chats[item.OwnerSessionID]; owner != nil && (owner.MemoryExcluded || owner.WorkspaceID != project) {
+		return
+	}
+	if revision := h.memoryPolicies[project].Revision; revision != 0 {
+		item.MemoryCapture = &sdkMemoryCapture{ProjectID: project, LensRevision: revision, SourceID: update.ID, AdmittedAt: time.Now().UTC()}
+	}
 }
