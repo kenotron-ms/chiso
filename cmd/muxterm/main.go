@@ -935,7 +935,10 @@ func runMCPCommand(cfg Config) error {
 	// browser relay uses, injected here rather than imported there: the
 	// choice of transport belongs to the binary that assembles the process
 	// (see remote_transport.go and internal/server/remotes.go:42).
-	rt := newSSHRemoteTransport()
+	var rt mcp.MachineTransport
+	if os.Getenv("MUXTERM_CHAT_MCP_LOCAL_ONLY") != "1" {
+		rt = newSSHRemoteTransport()
+	}
 	srv, closer := mcp.NewStdioServer(rt)
 	defer closer() //nolint:errcheck
 

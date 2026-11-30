@@ -4,6 +4,7 @@ import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { attachMuxtermMcp } from './unified-mcp.mjs';
 import { instanceDataHome } from './instance-xdg.mjs';
 
 const capabilities = { approvals: false, transcript_read: false, interrupt: true,
@@ -40,7 +41,7 @@ function connection() {
   try { token = readFileSync(tokenFile, 'utf8').trim(); }
   catch { throw new Error('Unified control token is unavailable. Reconnect in AI settings.'); }
   if (!token) throw new Error('Unified control token is empty. Reconnect in AI settings.');
-  return { base: url.origin, token };
+  return { base: url.origin, token, sessionMcp: settings.sessionMcp === true };
 }
 
 function stageError(stage, status) {
@@ -91,7 +92,7 @@ function checkedSelection(options, modelId, effort) {
 }
 
 export class UnifiedStream {
-  constructor(session, emit) {
+  constructor(session, emit, { mountMcp = true } = {}) {
     this.session = session;
     this.emit = emit;
     this.closed = false;
@@ -106,7 +107,7 @@ export class UnifiedStream {
     this.stopRequested = false;
     this.controller = null;
     this.connection = connection();
-    this.ready = this.initialize();
+    this.ready = this.initialize(mountMcp);
   }
 
   async request(method, path, body, stage, allowMissing = false) {
@@ -128,7 +129,7 @@ export class UnifiedStream {
     return result;
   }
 
-  async initialize() {
+  async initialize(mountMcp) {
     if (this.session.catalog) return;
     const attached = await this.request('POST', '/api/clients/attach', {
       clientId: this.clientId, kind: 'native', protocolVersion: 1, includeState: false,
@@ -164,6 +165,10 @@ export class UnifiedStream {
     if (first.protocolVersion !== 1)
       throw new Error('Unified session protocol changed; update the Unified adapter');
     if (first.session?.id !== this.nativeId) throw new Error('Unified returned a different session');
+    if (mountMcp && this.connection.sessionMcp) {
+      this.mcp = await attachMuxtermMcp(this.connection, this.session, this.nativeId);
+    }
+    if (this.closed) return;
     const initialStream = await this.openEventStream();
     if (this.closed) { initialStream.controller.abort(); return; }
     this.session.nativeId = this.nativeId;
@@ -263,6 +268,9 @@ export class UnifiedStream {
 
   async send(input) {
     await this.ready;
+    if (this.mcp && !this.mcp.attached) {
+      throw new Error('Unified lost the MCP attachment for this chat. Reopen the chat before sending.');
+    }
     if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = input.kind === 'steer' ? null : await this.configuration();
@@ -525,6 +533,7 @@ export class UnifiedStream {
     this.controller?.abort();
     await this.ready.catch(() => {});
     await this.followPromise?.catch(() => {});
+    await this.mcp?.close();
     // Closing a Muxterm view never stops Unified execution.
   }
 }

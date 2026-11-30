@@ -2,6 +2,7 @@ import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTy
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { live } from 'lit/directives/live.js';
 import { PALETTES } from '../lib/theme.js';
 import { APP_THEMES, BACKDROPS, appThemeScheme, backdropImage, type AppThemeId, type AppThemeMode, type BackdropId } from '../lib/app-appearance.js';
 import '../ui/button.js';
@@ -53,7 +54,7 @@ type AntigravityLoginStatus = { state: 'idle' | 'starting' | 'awaiting_code' | '
 type AgentVersion = { harness: string; installed: boolean; version?: string; latestVersion?: string; installMethod?: string; updateAvailable: boolean; checkedAt?: string };
 type AgentRuntime = { harness: string; scope: 'shared' | 'amplifier'; state: 'running' | 'stopped' | 'not-started'; activeChats: number; activeChatsExact?: boolean };
 type RuntimeConfirmation = { harness: string; name: string; scope: string; activeChats: number; activeChatsExact: boolean };
-type UnifiedConnection = { mode: 'local' | 'existing'; url: string; installed: boolean; installSupported: boolean; tokenConfigured: boolean; connected: boolean; message?: string };
+type UnifiedConnection = { mode: 'local' | 'existing'; url: string; installed: boolean; installSupported: boolean; tokenConfigured: boolean; connected: boolean; sessionMcp?: boolean; sessionMcpLocal?: boolean; message?: string };
 
 const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
@@ -1684,6 +1685,13 @@ export class MuxSettingsSurface extends LitElement {
           <p>Remote hosts require HTTPS. The project path must exist on the Unified host. Muxterm stores the token privately and does not show it again.</p>
           <div class="agent-card-actions"><mux-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !this._unifiedURL.trim()} @click=${() => void this._saveUnified()}>${this._unifiedBusy ? 'Saving…' : 'Save connection'}</mux-ui-button></div>
         `}
+        ${savedChoiceShown && status?.sessionMcpLocal ? html`
+          <mux-ui-switch layout="row" label="Muxterm tools in Amplifier chats"
+            description="Requires a Unified bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
+            .checked=${live(status.sessionMcp ?? false)}
+            ?disabled=${this._unifiedBusy || !status.tokenConfigured}
+            @change=${(event: CustomEvent<{checked:boolean}>) => void this._setUnifiedSessionMcp(event.detail.checked)}></mux-ui-switch>
+        ` : nothing}
         ${this._unifiedError ? html`<mux-ui-feedback kind="error" density="compact">${this._unifiedError}</mux-ui-feedback>` : nothing}
         ${this._unifiedMessage ? html`<mux-ui-feedback kind="success" density="compact">${this._unifiedMessage}</mux-ui-feedback>` : nothing}
         <div class="agent-card-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</mux-ui-button><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</mux-ui-button></div>
@@ -1711,6 +1719,21 @@ export class MuxSettingsSurface extends LitElement {
     try { this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection')); }
     catch (error) { this._unifiedError = error instanceof Error ? error.message : 'Could not read Unified settings'; }
     void this._loadAgentAvailability();
+  }
+
+  private async _setUnifiedSessionMcp(enabled: boolean) {
+    const status = this._unified;
+    if (!status?.sessionMcpLocal || !status.tokenConfigured || this._unifiedBusy) return;
+    this._unifiedBusy = true;
+    this._unifiedError = '';
+    this._unifiedMessage = '';
+    try {
+      this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection', 'PUT', {
+        mode: status.mode, url: status.url, sessionMcp: enabled,
+      }));
+    } catch (error) {
+      this._unifiedError = error instanceof Error ? error.message : 'Could not save the Amplifier tool setting';
+    } finally { this._unifiedBusy = false; }
   }
 
   private async _saveUnified(): Promise<void> {

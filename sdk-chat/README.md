@@ -177,6 +177,16 @@ token; Muxterm stores the token in a private file and never returns it to the
 browser. Plain HTTP is accepted only for loopback hosts. The chosen Muxterm
 project path must also exist on a remote Unified host.
 
+For a compatible loopback connection, enable **Muxterm tools in Amplifier
+chats** under Settings → AI → Amplifier. Muxterm attaches its tools when
+a chat opens or resumes through Unified's authenticated ACP WebSocket. The Unified bundle needs
+a version of `amplifier-module-tool-mcp` that supports ephemeral HTTP servers.
+The bridge presents the existing Muxterm connector under `muxterm_session`,
+with a private credential for that chat and access to its local Muxterm
+instance. Existing MCP configuration remains under Unified's control. The Unified worker needs to run in the same network
+namespace as Muxterm. Connections to remote Unified origins retain the usual
+chat controls and do not get this MCP attachment.
+
 Muxterm maintains the embedded adapter against Unified's published client
 contract. It rejects unsupported protocol versions explicitly.
 

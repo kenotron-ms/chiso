@@ -26,8 +26,9 @@ import (
 const unifiedLocalURL = "http://127.0.0.1:8941"
 
 type unifiedConnectionSettings struct {
-	Mode string `json:"mode"` // local or existing
-	URL  string `json:"url,omitempty"`
+	Mode       string `json:"mode"` // local or existing
+	URL        string `json:"url,omitempty"`
+	SessionMCP bool   `json:"sessionMcp,omitempty"`
 }
 
 type unifiedConnectionStatus struct {
@@ -37,6 +38,8 @@ type unifiedConnectionStatus struct {
 	InstallSupported bool   `json:"installSupported"`
 	TokenConfigured  bool   `json:"tokenConfigured"`
 	Connected        bool   `json:"connected"`
+	SessionMCP       bool   `json:"sessionMcp"`
+	SessionMCPLocal  bool   `json:"sessionMcpLocal"`
 	Message          string `json:"message,omitempty"`
 }
 
@@ -84,10 +87,18 @@ func validateUnifiedURL(value string) (string, error) {
 		(u.Scheme != "http" && u.Scheme != "https") {
 		return "", errors.New("Enter a Unified HTTP or HTTPS origin without a path, query, or credentials")
 	}
-	if u.Scheme == "http" && u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" && u.Hostname() != "::1" {
+	if u.Scheme == "http" && !unifiedLoopback(u) {
 		return "", errors.New("Use HTTPS for a Unified host outside this computer")
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+func unifiedLoopback(address *url.URL) bool {
+	switch strings.ToLower(address.Hostname()) {
+	case "127.0.0.1", "localhost", "::1":
+		return true
+	}
+	return false
 }
 
 func unifiedConnection() (string, string, error) {
@@ -153,6 +164,10 @@ func unifiedStatus() unifiedConnectionStatus {
 	if status.Mode == "local" {
 		status.URL = unifiedLocalURL
 	}
+	if address, parseErr := url.Parse(status.URL); parseErr == nil {
+		status.SessionMCPLocal = unifiedLoopback(address)
+	}
+	status.SessionMCP = status.SessionMCPLocal && settings.SessionMCP
 	_, executableErr := unifiedExecutable()
 	status.Installed = executableErr == nil
 	if err != nil {
@@ -179,9 +194,10 @@ func (s *Server) handleUnifiedConnectionGet(w http.ResponseWriter, _ *http.Reque
 
 func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Mode  string `json:"mode"`
-		URL   string `json:"url"`
-		Token string `json:"token"`
+		Mode       string `json:"mode"`
+		URL        string `json:"url"`
+		Token      string `json:"token"`
+		SessionMCP *bool  `json:"sessionMcp"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&input) != nil ||
 		(input.Mode != "local" && input.Mode != "existing") {
@@ -199,9 +215,22 @@ func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Reque
 	}
 	unifiedSettingsMu.Lock()
 	defer unifiedSettingsMu.Unlock()
+	previous, previousErr := readUnifiedSettings()
+	sameHost := previousErr == nil && previous.Mode == settings.Mode && previous.URL == settings.URL
+	if input.SessionMCP != nil {
+		settings.SessionMCP = *input.SessionMCP
+	} else if sameHost {
+		settings.SessionMCP = previous.SessionMCP
+	}
+	if settings.Mode == "existing" && settings.SessionMCP {
+		address, _ := url.Parse(settings.URL) // Validated above.
+		if !unifiedLoopback(address) {
+			http.Error(w, "Session tools require a loopback Unified host", http.StatusBadRequest)
+			return
+		}
+	}
 	if input.Mode == "existing" && strings.TrimSpace(input.Token) == "" {
-		previous, err := readUnifiedSettings()
-		if err != nil || previous.Mode != "existing" || previous.URL != settings.URL || !secretfile.New(unifiedTokenFile()).Present() {
+		if !sameHost || !secretfile.New(unifiedTokenFile()).Present() {
 			http.Error(w, "Enter the existing host's control token", http.StatusBadRequest)
 			return
 		}
