@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import type { SDKChat } from '../lib/sdk-chats.js';
-import type { ContinuationCatalog } from './mux-chat-continuation.js';
+import type { CONTINUATION_HARNESSES, ContinuationCatalog } from './mux-chat-continuation.js';
 import './mux-chat-continuation.js';
 
-interface Args { catalog?: ContinuationCatalog; error: string; blocked: boolean; switching: boolean }
+interface Args { destination: (typeof CONTINUATION_HARNESSES)[number]; catalog?: ContinuationCatalog; error: string; blocked: boolean; switching: boolean }
 const chat: SDKChat = {
   id:'continuation-story', projectPath:'/workspace/release', title:'Prepare the next release',
   harness:'codex', nativeId:'source-thread', state:'ready', createdAt:'2026-11-30T08:00:00Z',
@@ -18,8 +18,9 @@ const catalog: ContinuationCatalog = {
 };
 const meta = {
   title:'Chat/Continue with another harness',
-  args:{catalog, error:'', blocked:false, switching:false},
-  render:(args:Args) => html`<mux-chat-continuation .chat=${chat} .catalog=${args.catalog}
+  args:{destination:'opencode', catalog, error:'', blocked:false, switching:false},
+  render:(args:Args) => html`<mux-chat-continuation .chat=${chat} .catalog=${args.catalog} .selectedDestination=${args.destination}
+    .destinations=${['opencode','claude','amplifier-unified']}
     .error=${args.error} .blocked=${args.blocked} .switching=${args.switching}></mux-chat-continuation>`,
 } satisfies Meta<Args>;
 export default meta;
@@ -28,3 +29,9 @@ export const ChooseModel: Story = {};
 export const Switching: Story = {args:{switching:true}};
 export const GoalRestriction: Story = {args:{catalog:undefined, blocked:true}};
 export const DestinationFailure: Story = {args:{error:'Could not prepare OpenCode. Try again or choose a different model.'}};
+
+export const AmplifierProvider: Story = {args:{
+  destination:'amplifier-unified',
+  catalog:{provider:'openai', providers:['openai','anthropic'], model:'gpt-6.2-sol', effort:'',
+    models:[{id:'gpt-6.2-sol',label:'GPT-6.2-Sol',efforts:['low','medium','high'],defaultEffort:'low'}]},
+}};

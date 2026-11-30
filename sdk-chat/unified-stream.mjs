@@ -96,7 +96,7 @@ export class UnifiedStream {
     this.emit = emit;
     this.closed = false;
     this.clientId = `muxterm-${session.id}`;
-    this.nativeId = session.nativeId || nativeSessionId(session.id);
+    this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
     this.currentInputId = '';
     this.inputDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
@@ -145,7 +145,7 @@ export class UnifiedStream {
         ? checkedSelection(await this.readOptions(this.session.provider, {}), this.session.model, this.session.effort)
         : undefined;
       try {
-        await this.request('POST', '/api/actions', { id: `muxterm-create-${this.session.id}`,
+        await this.request('POST', '/api/actions', { id: `muxterm-create-${this.nativeId}`,
           action: 'session.create', args: { id: this.nativeId, workspace: this.session.cwd,
             ...(this.session.bundle ? { bundle: this.session.bundle } : {}),
             ...(selection ? { selection } : {}),
@@ -239,13 +239,37 @@ export class UnifiedStream {
     return { name: this.lastRow?.title || '', source: 'native' };
   }
 
+  async prepareContinuationAttachment(history) {
+    await this.ready;
+    const name = 'Previous Muxterm conversation.json';
+    let error;
+    try {
+      await this.action('attachment.add', { sessionId: this.nativeId, name,
+        base64: Buffer.from(JSON.stringify({ description: 'Historical conversation for reference', messages: history })).toString('base64') });
+    } catch (failure) { error = failure; }
+    const snapshot = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`, undefined, 'session read');
+    const attachment = snapshot.session?.draftAttachments?.find(item => item.name === name);
+    if (!attachment?.id) throw error || new Error('Amplifier did not retain the conversation attachment');
+    return attachment.id;
+  }
+
+  async verifyContinuationBoundary() {
+    await this.ready;
+    const snapshot = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`, undefined, 'session read');
+    if (!['idle', 'stopped'].includes(snapshot.session?.status) || snapshot.session?.approvals?.some(item => item.status === 'pending') ||
+        snapshot.session?.questions?.some(item => item.status === 'pending'))
+      throw new Error('Finish the Amplifier turn and any pending approvals before switching');
+  }
+
   async send(input) {
     await this.ready;
     if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = input.kind === 'steer' ? null : await this.configuration();
     const path = this.inputPath(input.id);
-    const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content };
+    const attachment = this.session.continuationAttachment;
+    const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content,
+      ...(attachment ? { continuationContext: true } : {}) };
     mkdirSync(this.inputDir, { recursive: true, mode: 0o700 });
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
@@ -260,6 +284,7 @@ export class UnifiedStream {
     this.currentInputId = input.id;
     const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
       id: input.id, action: 'conversation.send', args: { text: input.content,
+        ...(attachment ? { attachmentIds: [attachment] } : {}),
         ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
     }, 'message acceptance');
     if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
@@ -303,6 +328,7 @@ export class UnifiedStream {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+    if (metadata.continuationContext) this.session.continuationAttachment = '';
     this.emittedInputs.add(inputId);
     this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata });
     return true;

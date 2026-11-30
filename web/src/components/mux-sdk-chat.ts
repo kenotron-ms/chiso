@@ -9,7 +9,7 @@ import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
-import './mux-chat-continuation.js';
+import { CONTINUATION_HARNESSES } from './mux-chat-continuation.js';
 import { apiPath } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import { fetchVoiceStatus } from '../lib/voice-settings.js';
@@ -854,7 +854,7 @@ export class MuxSDKChat extends LitElement {
   }
   private get canContinueWithHarness() {
     const chat = this.chat;
-    return chat && !chat.remoteHost && !chat.archived && (chat.harness === 'codex' || chat.harness === 'opencode');
+    return chat && !chat.remoteHost && !chat.archived && CONTINUATION_HARNESSES.some(harness => harness === chat.harness);
   }
 
   private finishContinuation(event: CustomEvent<SDKChat>) {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ const sdkChatContinuationBudget = 48 << 10
 
 // continuationHistory projects completed human/assistant exchanges for the new
 // runtime. The display transcript remains the authoritative, unbounded history.
-func (h *sdkChatHost) continuationHistory(id string) ([]sdkChatContinuationMessage, string, error) {
+func (h *sdkChatHost) continuationHistory(id, stopAfter string) ([]sdkChatContinuationMessage, string, error) {
 	file, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err != nil {
 		return nil, "", err
@@ -67,7 +68,7 @@ func (h *sdkChatHost) continuationHistory(id string) ([]sdkChatContinuationMessa
 			}
 		case "assistant.delta":
 			if len(users) > 0 && answer.Len() < sdkChatContinuationBudget {
-				answer.WriteString(continuationText(event.Text))
+				answer.WriteString(event.Text[:min(len(event.Text), sdkChatContinuationBudget-answer.Len())])
 				answerAt = event.At
 			}
 		case "turn.completed":
@@ -88,6 +89,12 @@ func (h *sdkChatHost) continuationHistory(id string) ([]sdkChatContinuationMessa
 			answer.Reset()
 			answerAt = time.Time{}
 		}
+		if stopAfter != "" && event.ID == stopAfter {
+			break
+		}
+	}
+	if stopAfter != "" && through != stopAfter {
+		return nil, "", fmt.Errorf("saved continuation boundary is unavailable")
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, "", err
@@ -99,7 +106,15 @@ func (h *sdkChatHost) continuationHistory(id string) ([]sdkChatContinuationMessa
 	return history, through, nil
 }
 
+// Omit recognized credential forms from the transferable copy; the journal
+// and its visible transcript are left intact.
+var continuationCredentials = regexp.MustCompile(
+	`(?is)-----BEGIN [^\n-]*PRIVATE KEY-----.*?-----END [^\n-]*PRIVATE KEY-----` +
+		`|(?i:\b(?:authorization\s*:\s*(?:bearer|basic)|(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|client[_ -]?secret)\s*[:=])\s*["']?[^\s"'&,;]{6,})` +
+		`|\b(?:gh[pousr]_[a-zA-Z0-9_]{20,}|github_pat_[a-zA-Z0-9_]{20,}|sk-(?:ant-|proj-)?[a-zA-Z0-9_-]{20,}|AKIA[A-Z0-9]{16}|xox[baprs]-[a-zA-Z0-9-]{16,})\b`)
+
 func continuationText(text string) string {
+	text = continuationCredentials.ReplaceAllString(text, "[Credential omitted]")
 	const messageBudget = sdkChatContinuationBudget / 4
 	if len(text) <= messageBudget {
 		return text
@@ -125,11 +140,11 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Harness, ExpectedHarness, ExpectedNativeID, Model, Effort string
+		Harness, ExpectedHarness, ExpectedNativeID, Provider, Model, Effort string
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req) != nil ||
 		!sdkContinuationPair(req.ExpectedHarness, req.Harness) {
-		http.Error(w, "Choose Codex or OpenCode as a different destination.", http.StatusBadRequest)
+		http.Error(w, "Choose a different supported destination harness.", http.StatusBadRequest)
 		return
 	}
 
@@ -193,7 +208,7 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Wait for pending chat input to finish before switching.", http.StatusConflict)
 		return
 	}
-	history, through, err := h.continuationHistory(id)
+	history, through, err := h.continuationHistory(id, "")
 	if err != nil || len(history) == 0 {
 		http.Error(w, "No completed conversation history is available for continuation.", http.StatusConflict)
 		return
@@ -203,23 +218,30 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 	// authoritative result. A retry must match the original native pointer.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
 	defer cancel()
+	if !s.eligibleNewChatHarness(ctx, req.Harness) {
+		http.Error(w, "The destination harness is unavailable. Check AI Settings.", http.StatusUnprocessableEntity)
+		return
+	}
 	prepared, err := h.call(ctx, "prepare-continuation", map[string]any{
 		"sessionId": id, "harness": req.Harness, "cwd": source.ProjectPath,
 		"sourceFolders": source.SourceFolders, "originToken": h.chatOriginToken(id),
-		"history": history, "model": req.Model, "effort": req.Effort,
+		"history": history, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "title": source.Title,
 		"permission": sdkPermission(&source), "mode": sdkMode(&source),
 	})
 	if err != nil {
 		http.Error(w, "Couldn't prepare the destination. "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	var target struct{ NativeID, Model, Effort string }
+	var target struct{ NativeID, Provider, Model, Effort, ContinuationAttachment string }
 	if json.Unmarshal(prepared, &target) != nil || target.NativeID == "" || target.Model == "" {
 		http.Error(w, "The destination did not return a native session and model.", http.StatusBadGateway)
 		return
 	}
 
-	if _, err := h.call(ctx, "close", map[string]any{"sessionId": id, "expectedHarness": source.Harness}); err != nil {
+	if _, err := h.call(ctx, "close", map[string]any{
+		"sessionId": id, "expectedHarness": source.Harness, "expectedNativeId": source.NativeID,
+		"cwd": source.ProjectPath, "sourceFolders": source.SourceFolders, "permission": sdkPermission(&source),
+	}); err != nil {
 		http.Error(w, "Couldn't detach the source harness. "+err.Error(), http.StatusConflict)
 		return
 	}
@@ -231,12 +253,13 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		Model: source.Model, Effort: source.Effort, EndedAt: time.Now().UTC(),
 	})
 	updated.Harness, updated.NativeID = req.Harness, target.NativeID
-	updated.Provider = "openai"
-	if req.Harness == "opencode" {
-		updated.Provider = "configured"
+	updated.Provider = map[string]string{"codex": "openai", "opencode": "configured", "claude": "anthropic"}[req.Harness]
+	if req.Harness == "amplifier-unified" {
+		updated.Provider = target.Provider
 	}
 	updated.Model, updated.Effort = target.Model, target.Effort
 	updated.NativeContextThrough = through
+	updated.ContinuationAttachment = target.ContinuationAttachment
 	if err := h.saveLocked(&updated); err != nil {
 		h.mu.Unlock()
 		http.Error(w, "Couldn't save the switch. The source can be reopened.", http.StatusInternalServerError)
@@ -252,5 +275,9 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 }
 
 func sdkContinuationPair(source, target string) bool {
-	return (source == "codex" && target == "opencode") || (source == "opencode" && target == "codex")
+	return source != target && sdkContinuationHarness(source) && sdkContinuationHarness(target)
+}
+
+func sdkContinuationHarness(harness string) bool {
+	return harness == "codex" || harness == "opencode" || harness == "claude" || harness == "amplifier-unified"
 }

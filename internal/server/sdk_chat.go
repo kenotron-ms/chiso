@@ -73,8 +73,9 @@ type sdkChat struct {
 	BranchContext       string    `json:"-"`
 	BranchPending       bool      `json:"branchPending,omitempty"`
 
-	PriorNativeSegments  []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
-	NativeContextThrough string                 `json:"nativeContextThrough,omitempty"`
+	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
+	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
+	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
 }
 type sdkProject struct {
 	ID                 string   `json:"id"`
@@ -88,44 +89,45 @@ type sdkProject struct {
 	WorkControlVersion int      `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
-	ID                 string                 `json:"id,omitempty"`
-	SessionID          string                 `json:"sessionId"`
-	Harness            string                 `json:"harness,omitempty"`
-	At                 time.Time              `json:"at,omitempty"`
-	Type               string                 `json:"type"`
-	NativeID           string                 `json:"nativeId,omitempty"`
-	InputID            string                 `json:"inputId,omitempty"`
-	ItemID             string                 `json:"itemId,omitempty"`
-	InputIDs           []string               `json:"inputIds,omitempty"`
-	GenerationID       string                 `json:"generationId,omitempty"`
-	Delivery           string                 `json:"delivery,omitempty"`
-	Persisted          *bool                  `json:"persisted,omitempty"`
-	Kind               string                 `json:"kind,omitempty"`
-	Source             string                 `json:"source,omitempty"`
-	Origin             *sdkEventOrigin        `json:"origin,omitempty"`
-	Cumulative         bool                   `json:"cumulative,omitempty"`
-	Text               string                 `json:"text,omitempty"`
-	Name               string                 `json:"name,omitempty"`
-	ToolID             string                 `json:"toolId,omitempty"`
-	ChildSessionID     string                 `json:"childSessionId,omitempty"`
-	ParentSessionID    string                 `json:"parentSessionId,omitempty"`
-	Agent              string                 `json:"agent,omitempty"`
-	Message            string                 `json:"message,omitempty"`
-	CancelReason       string                 `json:"cancelReason,omitempty"`
-	Model              string                 `json:"model,omitempty"`
-	Provider           string                 `json:"provider,omitempty"`
-	Bundle             string                 `json:"bundle,omitempty"`
-	Raw                json.RawMessage        `json:"raw,omitempty"`
-	GoalState          string                 `json:"goalState,omitempty"`
-	Goal               *string                `json:"goal,omitempty"`
-	GoalReason         string                 `json:"goalReason,omitempty"`
-	GoalSummary        string                 `json:"goalSummary,omitempty"`
-	GoalControlVersion *int                   `json:"goalControlVersion,omitempty"`
-	Topic              string                 `json:"topic,omitempty"`
-	WorkID             string                 `json:"workId,omitempty"`
-	Failed             bool                   `json:"failed,omitempty"`
-	Complete           bool                   `json:"complete,omitempty"`
-	Attachments        []sdkDisplayAttachment `json:"attachments,omitempty"`
+	ID                  string                 `json:"id,omitempty"`
+	SessionID           string                 `json:"sessionId"`
+	Harness             string                 `json:"harness,omitempty"`
+	ContinuationContext bool                   `json:"continuationContext,omitempty"`
+	At                  time.Time              `json:"at,omitempty"`
+	Type                string                 `json:"type"`
+	NativeID            string                 `json:"nativeId,omitempty"`
+	InputID             string                 `json:"inputId,omitempty"`
+	ItemID              string                 `json:"itemId,omitempty"`
+	InputIDs            []string               `json:"inputIds,omitempty"`
+	GenerationID        string                 `json:"generationId,omitempty"`
+	Delivery            string                 `json:"delivery,omitempty"`
+	Persisted           *bool                  `json:"persisted,omitempty"`
+	Kind                string                 `json:"kind,omitempty"`
+	Source              string                 `json:"source,omitempty"`
+	Origin              *sdkEventOrigin        `json:"origin,omitempty"`
+	Cumulative          bool                   `json:"cumulative,omitempty"`
+	Text                string                 `json:"text,omitempty"`
+	Name                string                 `json:"name,omitempty"`
+	ToolID              string                 `json:"toolId,omitempty"`
+	ChildSessionID      string                 `json:"childSessionId,omitempty"`
+	ParentSessionID     string                 `json:"parentSessionId,omitempty"`
+	Agent               string                 `json:"agent,omitempty"`
+	Message             string                 `json:"message,omitempty"`
+	CancelReason        string                 `json:"cancelReason,omitempty"`
+	Model               string                 `json:"model,omitempty"`
+	Provider            string                 `json:"provider,omitempty"`
+	Bundle              string                 `json:"bundle,omitempty"`
+	Raw                 json.RawMessage        `json:"raw,omitempty"`
+	GoalState           string                 `json:"goalState,omitempty"`
+	Goal                *string                `json:"goal,omitempty"`
+	GoalReason          string                 `json:"goalReason,omitempty"`
+	GoalSummary         string                 `json:"goalSummary,omitempty"`
+	GoalControlVersion  *int                   `json:"goalControlVersion,omitempty"`
+	Topic               string                 `json:"topic,omitempty"`
+	WorkID              string                 `json:"workId,omitempty"`
+	Failed              bool                   `json:"failed,omitempty"`
+	Complete            bool                   `json:"complete,omitempty"`
+	Attachments         []sdkDisplayAttachment `json:"attachments,omitempty"`
 }
 type sdkEventOrigin struct {
 	Type         string `json:"type"`
@@ -426,6 +428,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		c.State = "working"
 		c.TurnStartedAt = event.At
 	case "input.accepted":
+		if event.ContinuationContext && c.Harness == "amplifier-unified" {
+			c.ContinuationAttachment = ""
+		}
 		delete(h.workInterrupted, c.ID)
 		if c.MigrationPending && c.Harness == "antigravity" {
 			c.MigrationPending = false
@@ -1153,7 +1158,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	h.mu.Lock()
 	live := h.chats[c.ID]
 	if live != nil && live != c &&
-		((c.Harness == "codex" || c.Harness == "opencode") && (live.Harness != c.Harness || live.NativeID != c.NativeID)) {
+		(sdkContinuationHarness(c.Harness) && (live.Harness != c.Harness || live.NativeID != c.NativeID)) {
 		*c = *live
 	}
 	h.mu.Unlock()
@@ -1206,6 +1211,16 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		resumeModel, resumeEffort = "", ""
 	}
 	resumeParams := map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}
+	if resumeHarness == "amplifier-unified" && c.ContinuationAttachment != "" {
+		resumeParams["continuationAttachment"] = c.ContinuationAttachment
+	}
+	if resumeHarness == "claude" && c.NativeContextThrough != "" {
+		history, _, err := h.continuationHistory(c.ID, c.NativeContextThrough)
+		if err != nil {
+			return fmt.Errorf("restore Claude continuation context: %w", err)
+		}
+		resumeParams["claudeContinuationHistory"] = history
+	}
 	if resumeHarness == "codex" {
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)

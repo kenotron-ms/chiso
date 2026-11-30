@@ -8,8 +8,9 @@ import '../ui/dialog.js';
 import '../ui/feedback.js';
 import '../ui/select.js';
 
-type Destination = 'codex' | 'opencode';
-export type ContinuationCatalog = { model: string; effort: string; models: { id: string; label: string; efforts: string[]; defaultEffort: string }[] };
+export const CONTINUATION_HARNESSES = ['codex', 'opencode', 'claude', 'amplifier-unified'] as const;
+type Destination = (typeof CONTINUATION_HARNESSES)[number];
+export type ContinuationCatalog = { model: string; effort: string; provider?: string; providers?: string[]; models: { id: string; label: string; efforts: string[]; defaultEffort: string }[] };
 
 @customElement('mux-chat-continuation')
 export class MuxChatContinuation extends LitElement {
@@ -19,6 +20,9 @@ export class MuxChatContinuation extends LitElement {
   @property({ type: Boolean }) blocked = false;
   @property({ type: Boolean }) switching = false;
   @state() private loading = false;
+  @state() private destinations: Destination[] = [];
+  @state() private selectedDestination?: Destination;
+  @state() private provider = '';
   @state() private model = '';
   @state() private effort = '';
   private source?: SDKChat;
@@ -33,7 +37,9 @@ export class MuxChatContinuation extends LitElement {
     footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--ui-space-2); }
   `;
 
-  private get destination(): Destination { return this.chat.harness === 'codex' ? 'opencode' : 'codex'; }
+  private get destination(): Destination {
+    return this.selectedDestination || (this.chat.harness === 'codex' ? 'opencode' : 'codex');
+  }
   private get endpoint() { return apiPath(`/api/sdk-chats/${encodeURIComponent(this.chat.id)}`); }
 
   protected override updated(changed: PropertyValues<this>) {
@@ -48,8 +54,10 @@ export class MuxChatContinuation extends LitElement {
       const options = await fetch(apiPath('/api/sdk-chat-start-options'), {cache:'no-store'});
       if (!options.ok) throw new Error('Could not check available harnesses.');
       const choices = await options.json() as { harness: string }[];
-      if (!choices.some(choice => choice.harness === this.destination))
-        throw new Error(`${sdkHarnessLabel(this.destination)} is unavailable on this machine. Check AI Settings and retry.`);
+      this.destinations = CONTINUATION_HARNESSES.filter(harness => harness !== this.chat.harness &&
+        choices.some(choice => choice.harness === harness));
+      this.selectedDestination = this.destinations[0];
+      if (!this.selectedDestination) throw new Error('No other compatible harness is available. Check AI Settings and retry.');
       const source = await fetch(this.endpoint, {cache:'no-store'});
       if (!source.ok) throw new Error('Could not read the current chat.');
       this.source = await source.json() as SDKChat;
@@ -59,16 +67,40 @@ export class MuxChatContinuation extends LitElement {
     finally { this.loading = false; }
   }
 
-  private async loadCatalog(model = '') {
-    if (!this.source) return;
-    const params = new URLSearchParams({harness:this.destination, projectPath:this.source.projectPath, model});
-    const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`), {cache:'no-store'});
-    if (!response.ok) throw new Error((await response.text()).trim() || 'Could not load destination models.');
-    const catalog = await response.json() as ContinuationCatalog;
+  private async loadCatalog(model = '', provider = this.provider) {
+    const source = this.source;
+    if (!source) return;
+    const read = async (provider: string) => {
+      const params = new URLSearchParams({harness:this.destination, projectPath:source.projectPath, model, provider});
+      const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`), {cache:'no-store'});
+      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not load destination models.');
+      return await response.json() as ContinuationCatalog;
+    };
+    let catalog = await read(provider);
+    if (this.destination === 'amplifier-unified' && !provider && catalog.providers?.length)
+      catalog = await read(catalog.providers[0]);
     if (!catalog.models.length) throw new Error('The destination returned no available models.');
+    this.provider = catalog.provider || provider;
     this.catalog = catalog;
     this.model = catalog.models.some(option => option.id === catalog.model) ? catalog.model : catalog.models[0].id;
     this.effort = '';
+  }
+
+  private async chooseDestination(destination: Destination) {
+    this.selectedDestination = destination;
+    this.provider = '';
+    this.catalog = undefined;
+    await this.changeCatalog();
+  }
+
+  private async changeCatalog(model = '', provider = this.provider) {
+    this.loading = true;
+    this.error = '';
+    try { await this.loadCatalog(model, provider); }
+    catch (error) {
+      this.catalog = undefined;
+      this.error = (error as Error).message;
+    } finally { this.loading = false; }
   }
 
   private async chooseModel(model: string) {
@@ -77,13 +109,7 @@ export class MuxChatContinuation extends LitElement {
       this.effort = '';
       return;
     }
-    this.loading = true;
-    this.error = '';
-    try { await this.loadCatalog(model); }
-    catch (error) {
-      this.catalog = undefined;
-      this.error = (error as Error).message;
-    } finally { this.loading = false; }
+    await this.changeCatalog(model);
   }
 
   private async apply() {
@@ -95,7 +121,7 @@ export class MuxChatContinuation extends LitElement {
       const response = await fetch(`${this.endpoint}/continue`, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({harness:this.destination, expectedHarness:source.harness,
-          expectedNativeId:source.nativeId, model:this.model, effort:this.effort}),
+          expectedNativeId:source.nativeId, provider:this.provider, model:this.model, effort:this.effort}),
       });
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not switch harness.');
       this.complete(await response.json() as SDKChat);
@@ -135,7 +161,14 @@ export class MuxChatContinuation extends LitElement {
         <p>Your chat and workspace stay in place. ${sdkHarnessLabel(this.destination)} receives recent messages as context for your next turn.</p>
         ${this.blocked ? html`<mux-ui-feedback kind="info" appearance="panel">Finish the current turn and resolve any active goal before switching.</mux-ui-feedback>` : nothing}
         ${this.loading ? html`<mux-ui-feedback kind="loading">Loading destination models…</mux-ui-feedback>` : nothing}
+        ${this.destinations.length ? html`<mux-ui-select label="Destination" aria-label="Destination" .value=${this.destination}
+          .options=${this.destinations.map(harness => ({value:harness,label:sdkHarnessLabel(harness)}))}
+          ?disabled=${!enabled} @change=${(event: Event) => void this.chooseDestination((event.target as MuxUISelect).value as Destination)}></mux-ui-select>` : nothing}
         ${this.catalog ? html`
+          ${this.destination === 'amplifier-unified' && this.catalog.providers?.length ? html`
+            <mux-ui-select label="Provider" aria-label="Provider" .value=${this.provider}
+              .options=${this.catalog.providers.map(value => ({value,label:value}))} ?disabled=${!enabled}
+              @change=${(event: Event) => void this.changeCatalog('', (event.target as MuxUISelect).value)}></mux-ui-select>` : nothing}
           <mux-ui-select label="Model" aria-label="Model" .value=${model} .options=${this.catalog.models.map(option => ({value:option.id,label:option.label}))}
             ?disabled=${!enabled} @change=${(event: Event) => void this.chooseModel((event.target as MuxUISelect).value)}></mux-ui-select>
           ${selected?.efforts.length ? html`<mux-ui-select label="Effort" aria-label="Effort" .value=${this.effort}
