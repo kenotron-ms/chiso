@@ -208,3 +208,25 @@ func sameFiles(left, right *Bundle) bool {
 	}
 	return true
 }
+
+// Remove uninstalls a bundle if its reviewed head is still current. The caller
+// serializes removal with writes to the same store.
+func (store Store) Remove(scope, bundle string, expected uint64) error {
+	directory, err := store.directory(scope, bundle)
+	if err != nil {
+		return err
+	}
+	head, err := latest(directory)
+	if err != nil {
+		return err
+	}
+	if expected == 0 || head != expected {
+		return ErrConflict
+	}
+	staging, err := os.MkdirTemp(filepath.Dir(directory), ".removed-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	return os.Rename(directory, filepath.Join(staging, "bundle"))
+}

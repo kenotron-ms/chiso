@@ -50,6 +50,25 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		s.writeMemoryInventory(w, store, scope, r.PathValue("id") != "")
 		return
 	}
+	if r.Method == http.MethodDelete {
+		expected, err := strconv.ParseUint(r.URL.Query().Get("expected"), 10, 64)
+		if err != nil || expected == 0 {
+			http.Error(w, "expected revision required", http.StatusBadRequest)
+			return
+		}
+		host.mu.Lock()
+		err = store.Remove(scope, bundle, expected)
+		host.mu.Unlock()
+		switch {
+		case errors.Is(err, projectmemory.ErrConflict):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, "source could not be removed", http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
 	if r.Method == http.MethodPut {
 		expected, err := strconv.ParseUint(r.URL.Query().Get("expected"), 10, 64)
 		if err != nil {
@@ -61,7 +80,12 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "archive could not be read within size limit", http.StatusBadRequest)
 			return
 		}
-		snapshot, err := projectmemory.ReadZIP(bytes.NewReader(body), int64(len(body)))
+		var snapshot *projectmemory.Bundle
+		if digest := r.URL.Query().Get("digest"); digest != "" {
+			snapshot, err = projectmemory.ReadPinnedArchive(body, digest)
+		} else {
+			snapshot, err = projectmemory.ReadZIP(bytes.NewReader(body), int64(len(body)))
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -102,7 +126,7 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "memory revision could not be read", http.StatusInternalServerError)
 		return
 	}
-	if r.Method == http.MethodHead {
+	if r.Method == http.MethodHead && len(r.URL.Query()["select"]) == 0 {
 		w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
 		return
 	}
@@ -122,15 +146,29 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
-	var archive bytes.Buffer
-	if err := snapshot.WriteZIP(&archive); err != nil {
+	if pages := r.URL.Query()["select"]; len(pages) != 0 {
+		if r.PathValue("id") == "" || requested == 0 {
+			http.Error(w, "selected export requires a pinned project revision", http.StatusBadRequest)
+			return
+		}
+		snapshot, err = snapshot.SelectPages(pages)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	archive, digest, err := snapshot.Archive()
+	if err != nil {
 		http.Error(w, "memory revision could not be exported", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("X-Muxterm-Memory-Digest", digest)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", bundle+".zip"))
 	w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
-	_, _ = w.Write(archive.Bytes())
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(archive)
+	}
 }
 
 type sdkMemoryPage struct {
@@ -144,6 +182,41 @@ type sdkMemorySource struct {
 	Title    string          `json:"title"`
 	Version  string          `json:"formatVersion"`
 	Revision uint64          `json:"revision"`
+}
+
+func (s *Server) handleSDKMemoryPreview(w http.ResponseWriter, r *http.Request) {
+	if !humanBrowserRequest(r) {
+		http.Error(w, "memory preview requires a human browser", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, projectmemory.MaxZIPBytes))
+	if err != nil {
+		http.Error(w, "archive could not be read within size limit", http.StatusBadRequest)
+		return
+	}
+	snapshot, err := projectmemory.ReadZIP(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	index := snapshot.Index()
+	preview := sdkMemorySource{Title: index.Title, Version: index.Version, Pages: memoryPages(snapshot)}
+	writeSDKJSON(w, http.StatusOK, struct {
+		sdkMemorySource
+		Digest string `json:"digest"`
+	}{preview, projectmemory.ArchiveDigest(body)})
+}
+
+func memoryPages(snapshot *projectmemory.Bundle) []sdkMemoryPage {
+	var pages []sdkMemoryPage
+	_ = snapshot.WriteFiles(func(name string, _ []byte) error {
+		if page, ok := snapshot.Page(name); ok {
+			pages = append(pages, sdkMemoryPage{Path: name, Title: page.Title})
+		}
+		return nil
+	})
+	return pages
 }
 
 func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory.Store, scope string, includePages bool) {
@@ -165,12 +238,7 @@ func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory
 		index := snapshot.Index()
 		source := sdkMemorySource{ID: id, Title: index.Title, Version: index.Version, Revision: revision}
 		if includePages {
-			_ = snapshot.WriteFiles(func(name string, _ []byte) error {
-				if page, ok := snapshot.Page(name); ok {
-					source.Pages = append(source.Pages, sdkMemoryPage{Path: name, Title: page.Title})
-				}
-				return nil
-			})
+			source.Pages = memoryPages(snapshot)
 		}
 		sources = append(sources, source)
 	}
