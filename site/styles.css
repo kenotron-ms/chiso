@@ -175,8 +175,9 @@ body:has(.showcase) .site-header{height:64px}
 @media(max-width:650px){.hero.shell:has([data-scroll-film]){grid-template-columns:1fr;gap:16px;padding-block:20px}.hero:has([data-scroll-film]) h1{font-size:38px}.hero-intro{margin:10px 0}.hero:has([data-scroll-film]) .hero-actions{margin:10px 0 0}.showcase{padding:24px 0 48px}.scene-grid,.feature-scene.wide,.backdrop-scene,.feature-scene.reverse{grid-template-columns:1fr}.reverse .scene-copy{order:0}.feature-scene,.backdrop-scene{gap:18px}.phone-scene{display:grid;grid-template-columns:1fr .8fr}.phone-scene .scene-screen{width:100%}}
 #chat.feature-scene{background:#302b31;color:#fff8f0}
 #chat .scene-copy p{color:#e6d8df}
-#chat video{aspect-ratio:86/63;background:#292629}
-@media(max-width:650px){#chat video{aspect-ratio:1;object-fit:cover}}
+#chat video{aspect-ratio:800/566;background:#191e23}
+#chat .scene-screen{margin:0}
+#chat figcaption{margin-top:10px;color:#e6d8df;font-size:14px;line-height:1.45}
 #browser{grid-column:1/-1}#browser .scene-screen{width:100%;margin-inline:auto}
 #browser video{aspect-ratio:1350/960}
 @media(min-width:801px){.phone-scene{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(180px,.55fr)}.phone-scene .scene-screen{width:min(100%,220px)}}
