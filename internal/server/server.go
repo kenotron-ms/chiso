@@ -201,6 +201,8 @@ func New(cfg Config) *Server {
 	s.agentVersions = &codingAgentVersionCache{}
 	s.sdkChats.goals.onChange = s.hub.BroadcastGoalChanged
 	s.sdkJobs = newSDKJobs(s.sdkChats)
+	s.sdkChats.goalDispatch.wg.Add(1)
+	go s.sdkChats.runMemoryCapture()
 	s.connections = newServiceConnections()
 	s.localToken = cfg.LocalToken
 	s.connectionSetups = newConnectionSetupRegistry()
@@ -453,6 +455,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/sdk-projects/{id}/memory", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("PUT /api/sdk-projects/{id}/memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
+	s.mux.Handle("GET /api/sdk-projects/{id}/memory-dream", protect(http.HandlerFunc(s.handleSDKMemoryDream)))
+	s.mux.Handle("POST /api/sdk-projects/{id}/memory-dream", protect(http.HandlerFunc(s.handleSDKMemoryDream)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/memory-settings", protect(http.HandlerFunc(s.handleSDKProjectCaptureSettings)))
 	s.mux.Handle("PUT /api/sdk-projects/{id}/memory-settings", protect(http.HandlerFunc(s.handleSDKProjectCaptureSettings)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/utility/{kind}", protect(http.HandlerFunc(s.handleSDKProjectUtilityRead)))

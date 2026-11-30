@@ -174,7 +174,14 @@ func (bundle *Bundle) WriteFiles(write func(string, []byte) error) error {
 
 // WriteZIP writes the snapshot as a portable archive.
 func (bundle *Bundle) WriteZIP(destination io.Writer) error {
+	return bundle.writeZIP(destination, "")
+}
+
+func (bundle *Bundle) writeZIP(destination io.Writer, comment string) error {
 	archive := zip.NewWriter(destination)
+	if err := archive.SetComment(comment); err != nil {
+		return err
+	}
 	err := bundle.WriteFiles(func(name string, data []byte) error {
 		entry, err := archive.Create(name)
 		if err != nil {
