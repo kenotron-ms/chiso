@@ -72,6 +72,9 @@ type sdkChat struct {
 	VoiceHandoff        bool      `json:"voiceHandoff,omitempty"`
 	BranchContext       string    `json:"-"`
 	BranchPending       bool      `json:"branchPending,omitempty"`
+
+	PriorNativeSegments  []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
+	NativeContextThrough string                 `json:"nativeContextThrough,omitempty"`
 }
 type sdkProject struct {
 	ID                 string   `json:"id"`
@@ -87,6 +90,7 @@ type sdkProject struct {
 type sdkEvent struct {
 	ID                 string                 `json:"id,omitempty"`
 	SessionID          string                 `json:"sessionId"`
+	Harness            string                 `json:"harness,omitempty"`
 	At                 time.Time              `json:"at,omitempty"`
 	Type               string                 `json:"type"`
 	NativeID           string                 `json:"nativeId,omitempty"`
@@ -381,6 +385,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.mu.Unlock()
 		return
 	}
+	event.Harness = c.Harness
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
@@ -1141,10 +1146,18 @@ func (h *sdkChatHost) antigravityMigrationTranscript(id string) (string, error) 
 }
 
 func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
+	lock := h.migrationLock(c.ID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	h.mu.Lock()
+	live := h.chats[c.ID]
+	if live != nil && live != c &&
+		((c.Harness == "codex" || c.Harness == "opencode") && (live.Harness != c.Harness || live.NativeID != c.NativeID)) {
+		*c = *live
+	}
+	h.mu.Unlock()
 	if c.Harness == "antigravity" || c.Harness == "antigravity-sdk" {
-		lock := h.migrationLock(c.ID)
-		lock.Lock()
-		defer lock.Unlock()
 		original := c
 		h.mu.Lock()
 		if live := h.chats[c.ID]; live != nil {
@@ -1294,6 +1307,11 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		http.NotFound(w, r)
 		return
+	}
+	if r.Method == http.MethodPatch {
+		lock := h.adapterLock(id)
+		lock.Lock()
+		defer lock.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
@@ -2059,7 +2077,11 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider)
+	model := ""
+	if harness == "opencode" {
+		model = r.URL.Query().Get("model")
+	}
+	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, model)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -2071,7 +2093,7 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 
 // sdkChatCatalog uses the same runtime discovery for New chat and side chat.
 // Non-Codex discovery sessions are temporary and never enter the chat journal.
-func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider string) (json.RawMessage, error) {
+func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
 	args := map[string]any{"harness": harness, "cwd": cwd}
 	if harness == "codex" {
 		return s.sdkChats.call(ctx, "catalog", args)
@@ -2080,6 +2102,7 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 	args["sessionId"] = id
 	args["approval"] = "never"
 	args["catalog"] = true
+	args["model"] = model
 	args["bundle"] = bundle
 	args["provider"] = amplifierProviderModule(harness, provider)
 	if _, err := s.sdkChats.call(ctx, "start", args); err != nil {
@@ -2340,7 +2363,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if req.SideParentID != "" && sideRequestedConfig {
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
-		catalogBytes, catalogErr := s.sdkChatCatalog(ctx, req.Harness, req.ProjectPath, req.Bundle, req.Provider)
+		catalogBytes, catalogErr := s.sdkChatCatalog(ctx, req.Harness, req.ProjectPath, req.Bundle, req.Provider, "")
 		cancel()
 		if catalogErr != nil {
 			http.Error(w, "side chat choice unavailable: "+catalogErr.Error(), 422)

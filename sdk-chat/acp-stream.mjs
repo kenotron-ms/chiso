@@ -1,7 +1,9 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { readFileSync, accessSync, statSync, existsSync, constants } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
@@ -31,6 +33,75 @@ function opencodeEnvironment(mcpServers) {
   }) };
 }
 
+function openCodeCommand() {
+  const installed = join(homedir(), '.opencode', 'bin', 'opencode');
+  return process.env[profiles.opencode.env] || (existsSync(installed) ? installed : profiles.opencode.command);
+}
+
+const execOpenCode = promisify(execFile);
+
+function openCodeHistoryID(prefix, time) {
+  const ordered = (BigInt(time) << 12n).toString(16).padStart(12, '0');
+  return `${prefix}_${ordered}${randomUUID().replaceAll('-', '').slice(0, 14)}`;
+}
+
+// Seed through ACP so OpenCode owns the project identity, version and settings
+// included by its native export. Import only historical conversation text.
+export async function prepareOpenCodeContinuation(session, history) {
+  const seed = new ACPStream(session, () => {});
+  try {
+    await seed.ready;
+    const selection = seed.options();
+    session.model ||= selection.model;
+    session.effort ||= selection.effort;
+    if (!selection.models.some(model => model.id === session.model) ||
+        selection.model !== session.model || selection.effort !== session.effort)
+      throw new Error('Choose an available OpenCode model and effort');
+  }
+  finally { await seed.close(); }
+  const command = openCodeCommand();
+  const options = { cwd: session.cwd, env: opencodeEnvironment(seed.mcpServers),
+    timeout: 25_000, maxBuffer: 2 << 20 };
+  // Keep CLI errors generic because providers may put configuration details in stderr.
+  const run = async args => {
+    try { return (await execOpenCode(command, args, options)).stdout; }
+    catch { throw new Error(`OpenCode session ${args[1]} failed`); }
+  };
+  const exported = JSON.parse(await run(['session', 'export', '--standalone', session.nativeId]));
+  if (exported.info?.id !== session.nativeId || !Array.isArray(exported.messages) || exported.messages.some(message => ['user', 'assistant'].includes(message.type)))
+    throw new Error('OpenCode export did not return an empty destination session');
+  const [providerID, ...modelParts] = session.model.split('/');
+  const modelID = modelParts.join('/');
+  if (!providerID || !modelID) throw new Error('OpenCode continuation requires a provider-qualified model');
+  const model = { providerID, id: modelID, variant: session.effort || 'default' };
+  const current = Date.now();
+  const messages = history.map(({ role, text, at }, index) => {
+    const idTime = current - history.length + index;
+    const id = openCodeHistoryID('msg', idTime);
+    const created = Date.parse(at) || idTime;
+    if (role === 'user') return { id, time: { created }, type: role, text, files: [] };
+    return { id, time: { created, completed: created }, type: role, agent: 'build', model,
+      content: [{ type: 'text', text }], finish: 'stop', rawFinish: 'stop', cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } };
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'muxterm-opencode-continuation-'));
+  try {
+    const file = join(dir, 'history.json');
+    await writeFile(file, JSON.stringify({ info: exported.info, messages }), { mode: 0o600 });
+    // The v2 importer rejects an existing ID even when the seed is empty.
+    await run(['session', 'delete', '--standalone', session.nativeId]);
+    await run(['session', 'import', '--standalone', '--directory', session.cwd, file]);
+    const imported = JSON.parse(await run(['session', 'export', '--standalone', session.nativeId]));
+    if (imported.info?.id !== session.nativeId ||
+        !messages.every(message => imported.messages?.some(item => item.id === message.id)))
+      throw new Error('OpenCode did not retain the imported conversation');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+
+  const resumed = new ACPStream({ ...session }, () => {});
+  try { await resumed.ready; }
+  finally { await resumed.close(); }
+}
+
 class ACPRuntime {
   constructor(harness, key, session, mcpServers) {
     this.harness = harness;
@@ -42,7 +113,7 @@ class ACPRuntime {
     this.stderr = '';
     const profile = profiles[harness];
     const launch = harness === 'antigravity' ? antigravityLaunch() : null;
-    const command = launch?.command || process.env[profile.env] || profile.command;
+    const command = harness === 'opencode' ? openCodeCommand() : launch?.command || process.env[profile.env] || profile.command;
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
       env: harness === 'opencode' && !session.catalog ? opencodeEnvironment(mcpServers)
@@ -109,7 +180,7 @@ class ACPRuntime {
 function runtime(harness, session, mcpServers) {
   // OpenCode attaches MCP servers to every session in one ACP process's
   // directory. Keep each chat in its own process so origin tokens cannot leak.
-  const key = harness === 'opencode' || harness === 'antigravity' ? `${harness}:${session.id}` : harness;
+  const key = harness === 'opencode' || harness === 'antigravity' ? `${harness}:${session.runtimeKey || session.id}` : harness;
   let current = runtimes.get(key);
   if (!current || current.exitError) { current = new ACPRuntime(harness, key, session, mcpServers); runtimes.set(key, current); }
   return current;

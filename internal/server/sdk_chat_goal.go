@@ -146,6 +146,13 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		// Work continuation can enter the adapter.
 		h.workSendMu.Lock()
 		defer h.workSendMu.Unlock()
+		h.mu.Lock()
+		changed := current.Harness != chat.Harness
+		h.mu.Unlock()
+		if changed {
+			http.Error(w, "The chat harness changed. Refresh before controlling its goal.", http.StatusConflict)
+			return
+		}
 	}
 	if workOwned && slices.Contains([]string{"set", "approve"}, req.Action) {
 		http.Error(w, "Muxterm-owned Work goal conditions are filed on the Work record", http.StatusConflict)

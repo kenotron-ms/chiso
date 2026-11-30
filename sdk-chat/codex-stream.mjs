@@ -216,6 +216,7 @@ export class CodexStream {
     await this.runtime.ready;
     if (this.catalogOnly) return;
     const options = { cwd: this.session.cwd, additionalDirectories: this.session.sourceFolders, approvalPolicy: 'never', sandbox: this.sandboxName(), config: mcpConfig(this.session) };
+    if (this.session.continuationHistory?.length) options.persistExtendedHistory = true;
     if (this.session.developerInstructions) options.developerInstructions = this.session.developerInstructions;
     const fresh = !this.session.nativeId;
     this.tokenBaseline = fresh
@@ -225,6 +226,14 @@ export class CodexStream {
       this.session.nativeId ? { threadId: this.session.nativeId, ...options } : options);
     this.session.nativeId = result.thread.id;
     this.runtime.register(this, result.thread.id);
+    if (fresh && this.session.continuationHistory?.length) {
+      const items = this.session.continuationHistory.map(({ role, text }) => ({
+        type: 'message',
+        role,
+        content: [{ type: role === 'assistant' ? 'output_text' : 'input_text', text }],
+      }));
+      await this.request('thread/inject_items', { threadId: result.thread.id, items });
+    }
     this.session.model ||= result.thread.model || '';
     this.threadModel = result.model;
     this.modelProvider = result.modelProvider;

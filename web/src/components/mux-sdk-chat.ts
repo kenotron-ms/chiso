@@ -9,6 +9,7 @@ import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
+import './mux-chat-continuation.js';
 import { apiPath } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import { fetchVoiceStatus } from '../lib/voice-settings.js';
@@ -54,7 +55,7 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
@@ -173,6 +174,7 @@ export class MuxSDKChat extends LitElement {
   @state() private mobileWorkDetail = false;
   @state() private openWorkTitle = '';
   @state() private chatMenuOpen = false;
+  @state() private continuationOpen = false;
   @state() private movingChat = false;
   @state() private renameChatOpen = false;
   @state() private renameChatDraft = '';
@@ -850,6 +852,23 @@ export class MuxSDKChat extends LitElement {
     try { await action(); this.chatActionError = ''; }
     catch (error) { this.chatActionError = error instanceof Error ? error.message : String(error); }
   }
+  private get canContinueWithHarness() {
+    const chat = this.chat;
+    return chat && !chat.remoteHost && !chat.archived && (chat.harness === 'codex' || chat.harness === 'opencode');
+  }
+
+  private finishContinuation(event: CustomEvent<SDKChat>) {
+    if (event.detail.id !== this.sessionId) return;
+    this.chat = event.detail;
+    this.closeContinuation();
+    void sdkChats.refresh();
+  }
+
+  private closeContinuation() {
+    this.continuationOpen = false;
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.chat-menu-trigger')?.focus());
+  }
+
   private chatActionsMenu() {
     const chat = this.chat;
     if (!chat || !this.chatMenuOpen) return nothing;
@@ -862,6 +881,10 @@ export class MuxSDKChat extends LitElement {
         <mux-ui-menu-item @click=${() => void this.runChatAction(() => sdkChats.setPinned(chat.id, !chat.pinned))}>${icon(chat.pinned ? PinOff : Pin,{size:14})} ${chat.pinned ? 'Unpin chat' : 'Pin chat'}</mux-ui-menu-item>
         <mux-ui-menu-item @click=${() => { this.closeChatMenu(); this.renameChatDraft = chat.title; this.renameChatOpen = true; void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.chat-rename-field')?.focus()); }}>${icon(Pencil,{size:14})} Rename chat</mux-ui-menu-item>
         <mux-ui-menu-item @click=${() => { this.movingChat = true; }}>Move to project…</mux-ui-menu-item>
+        ${this.canContinueWithHarness ? html`<mux-ui-menu-item @click=${() => {
+          this.closeChatMenu();
+          this.continuationOpen = true;
+        }}>Continue with another harness…</mux-ui-menu-item>` : nothing}
         <mux-ui-menu-item @click=${() => { this.closeChatMenu(); void this.runChatAction(() => sdkChats.setArchived(chat.id, !chat.archived)); }}>${icon(chat.archived ? ArchiveRestore : Archive,{size:14})} ${chat.archived ? 'Restore chat' : 'Archive chat'}</mux-ui-menu-item>
       `}
     </mux-ui-menu>`;
@@ -1035,7 +1058,7 @@ export class MuxSDKChat extends LitElement {
     this.rowHeights.clear(); this.visibleStart = 0; this.visibleEnd = 0;
     this.selectedAgent = ''; this.parentScrollTop = 0; this.agentEvents = null; this.agentHistoryError = '';
     this.recoveryPending = false; this.recoveryError = ''; this.recoveryErrorDetail = '';
-    this.error = ''; this.settingsPending = false; this.showScrollBottom = false;
+    this.error = ''; this.continuationOpen = false; this.settingsPending = false; this.showScrollBottom = false;
     const retained = retainedChatViews.get(this.sessionId);
     if (retained) {
       retainedChatViews.delete(this.sessionId);
@@ -1650,8 +1673,9 @@ export class MuxSDKChat extends LitElement {
   }
   private onEvent(event: SDKEvent) {
     if (event.type === 'thinking.delta') return;
-    const unified = this.chat?.harness === 'amplifier-unified';
-    const orderedAssistantText = unified || this.chat?.harness === 'opencode';
+    const harness = event.harness || this.chat?.priorNativeSegments?.[0]?.harness || this.chat?.harness;
+    const unified = harness === 'amplifier-unified';
+    const orderedAssistantText = unified || harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
     if (event.type === 'usage.observed') {
       if (this.busy && event.kind === 'turn-total' && event.generationId && event.generationId === this.activityGeneration) {
@@ -1944,6 +1968,7 @@ export class MuxSDKChat extends LitElement {
         });
       }
     }
+    else if (event.type === 'session.harness.changed') { if (!this.replaying) void sdkChats.refresh(); }
     else if (event.type === 'session.renamed') { if (!this.replaying) void sdkChats.refresh(); }
     else if (event.type === 'error' || event.type === 'session.uncertain') { this.turnFinished.set(this.currentTurn, eventTime); this.workExpanded.delete(this.currentTurn); this.workCollapsedWhileWorking.delete(this.currentTurn); if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' }); this.turnStart = blocks.length; this.currentTurn++; this.busy = false; if (event.type === 'session.uncertain') this.recoveryRequired = true; if (!this.replaying) void sdkChats.refresh(); }
     if (event.type === 'input.accepted' && event.source !== 'voice' && event.source !== 'recovery') {
@@ -2971,6 +2996,7 @@ export class MuxSDKChat extends LitElement {
     }
   }
   private async send() {
+    if (this.continuationOpen) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
     const content = originalDraft.trim();
@@ -3307,10 +3333,13 @@ export class MuxSDKChat extends LitElement {
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
       <div slot="actions" class="topbar-actions">
       ${this.compact ? html`<mux-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</mux-ui-button>` : nothing}
-      ${this.compact ? html`<div class="chat-actions-wrap"><mux-ui-button class="chat-menu-trigger" icon-only size="large" variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</mux-ui-button>${this.chatActionsMenu()}</div>` : nothing}
+      ${(this.compact || this.canContinueWithHarness) ? html`<div class="chat-actions-wrap"><mux-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</mux-ui-button>${this.chatActionsMenu()}</div>` : nothing}
       <div class="pane-controls"><mux-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</mux-ui-button></div></div>
     </mux-ui-screen-header>
     ${this.chatActionError ? html`<mux-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</mux-ui-feedback>` : nothing}
+    ${this.continuationOpen && this.chat ? html`<mux-chat-continuation .chat=${this.chat}
+      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
+      @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></mux-chat-continuation>` : nothing}
     ${this.renameChatOpen ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><mux-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as MuxUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></mux-ui-text-field><div class="chat-action-dialog-actions"><mux-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</mux-ui-button></div></div></mux-ui-dialog>` : nothing}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat">
       ${this.agentHistoryError ? html`<mux-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}
@@ -3330,7 +3359,7 @@ export class MuxSDKChat extends LitElement {
       ${this.selectedAgent ? html`<div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls"><span class="agent-notice">${this.agentNotice}</span>${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
       ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<mux-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></mux-ui-attachment>`)}</div>` : nothing}
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
-      <div class="composer-controls">${sideStart ? html`<mux-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; }}></mux-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}<mux-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
+      <div class="composer-controls">${sideStart ? html`<mux-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; }}></mux-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<mux-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
 
     </div></div></div>
       ${this.drawerOpen ? keyed(this.sessionId, this.mobileWorkDetail

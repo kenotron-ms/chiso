@@ -1,0 +1,30 @@
+import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { html } from 'lit';
+import type { SDKChat } from '../lib/sdk-chats.js';
+import type { ContinuationCatalog } from './mux-chat-continuation.js';
+import './mux-chat-continuation.js';
+
+interface Args { catalog?: ContinuationCatalog; error: string; blocked: boolean; switching: boolean }
+const chat: SDKChat = {
+  id:'continuation-story', projectPath:'/workspace/release', title:'Prepare the next release',
+  harness:'codex', nativeId:'source-thread', state:'ready', createdAt:'2026-11-30T08:00:00Z',
+};
+const catalog: ContinuationCatalog = {
+  model:'opencode/nemotron-3.5-lightning-free', effort:'',
+  models:[
+    {id:'opencode/nemotron-3.5-lightning-free', label:'Nemotron 3.5 Lightning', efforts:[], defaultEffort:''},
+    {id:'opencode/big-pickle', label:'Big Pickle', efforts:['low','high'], defaultEffort:'low'},
+  ],
+};
+const meta = {
+  title:'Chat/Continue with another harness',
+  args:{catalog, error:'', blocked:false, switching:false},
+  render:(args:Args) => html`<mux-chat-continuation .chat=${chat} .catalog=${args.catalog}
+    .error=${args.error} .blocked=${args.blocked} .switching=${args.switching}></mux-chat-continuation>`,
+} satisfies Meta<Args>;
+export default meta;
+type Story = StoryObj<Args>;
+export const ChooseModel: Story = {};
+export const Switching: Story = {args:{switching:true}};
+export const GoalRestriction: Story = {args:{catalog:undefined, blocked:true}};
+export const DestinationFailure: Story = {args:{error:'Could not prepare OpenCode. Try again or choose a different model.'}};
