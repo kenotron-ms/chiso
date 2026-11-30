@@ -141,6 +141,10 @@ export class MuxSDKUtility extends LitElement {
   @property() projectPath = '';
   @property() goalText = '';
   @property() goalState = '';
+  @property() goalLabel = 'No goal set';
+  @property() goalSummary = '';
+  @property({ attribute:false }) goalTransitions: {at:string;label:string}[] = [];
+  @property({ attribute:false }) goalHistory: {revision:number;condition:string;at:string}[] = [];
   @property({ type:Boolean }) goalHumanPaused = false;
   @property({ type:Boolean }) goalControlPending = false;
   @property({ type:Boolean }) goalClearSupported = true;
@@ -506,13 +510,13 @@ export class MuxSDKUtility extends LitElement {
   }
   @state() private workHost?: string;
 
-  async showWorkItem(id: string, host?: string, notice?: string): Promise<void> {
+  async showWorkItem(id: string, host?: string, notice?: string, goalRevision?: number): Promise<void> {
     this.workHost = host;
     this.showPanel('coordination');
     await this.updateComplete;
     const work = this.querySelector<import('./mux-chat-coordination.js').MuxChatCoordination>('mux-chat-coordination');
     await work?.updateComplete;
-    work?.showWorkItem(id, notice);
+    work?.showWorkItem(id, notice, goalRevision);
   }
   setVoiceLevels(levels: readonly number[]): void {
     this.querySelector<MuxVoiceCompanion>('mux-voice-companion')?.setLevels(levels);
@@ -560,7 +564,7 @@ export class MuxSDKUtility extends LitElement {
     const label = paused || blocked ? 'Resume' : finished ? 'Reset' : 'Pause';
     const glyph = paused || blocked ? Play : finished ? RotateCcw : Pause;
     return html`<div class="viewer goal-viewer">
-      <div class="goal-toolbar"><div class="goal-toolbar-title"><strong>Goal</strong><span>${paused ? 'Paused' : blocked ? 'Blocked' : limited ? 'Limit reached' : finished ? ['achieved','complete','completed'].includes(this.goalState) ? 'Achieved' : 'Needs review' : this.goalText ? 'Current condition' : 'No active goal'}</span></div>
+      <div class="goal-toolbar"><div class="goal-toolbar-title"><strong>${this.goalLabel}</strong></div>
         ${this.goalText ? html`<div class="goal-toolbar-actions" role="group" aria-label="Goal actions">
           <mux-ui-button size="small" variant="secondary" ?busy=${this.goalRefinePending} ?disabled=${this.goalRefineDisabled || this.goalRefinePending || this.goalControlPending} @click=${() => this.dispatchEvent(new CustomEvent('goal-refine',{bubbles:true,composed:true}))}>${icon(Sparkles,{size:14})} Refine with AI</mux-ui-button>
           <mux-ui-button size="small" variant="secondary" ?disabled=${this.goalControlPending} @click=${() => this.dispatchEvent(new CustomEvent('goal-control',{detail:{action},bubbles:true,composed:true}))}>${icon(glyph,{size:14})} ${label}</mux-ui-button>
@@ -568,7 +572,16 @@ export class MuxSDKUtility extends LitElement {
         </div>` : nothing}
       </div>
       ${this.goalFeedback ? html`<mux-ui-feedback class="goal-feedback" .kind=${this.goalFeedbackError ? 'error' : 'info'} density="compact">${this.goalFeedback}</mux-ui-feedback>` : nothing}
-      <div class="viewer-body"><article class="document-view" aria-label="Goal text">${this.goalText ? renderSegments(parseMarkdown(this.goalText)) : html`<p>No goal is set. Use <code>/goal</code> in chat to add one.</p>`}</article></div>
+      <div class="viewer-body"><article class="document-view" aria-label="Goal details">
+        ${this.goalSummary ? html`<p class="goal-summary">${this.goalSummary}</p>` : nothing}
+        ${this.goalText ? renderSegments(parseMarkdown(this.goalText)) : html`<p>Use <code>/goal</code> in chat to add a goal.</p>`}
+        ${this.goalTransitions.length ? html`<details><summary>Goal history</summary><ul>
+          ${this.goalTransitions.map(item => html`<li>${item.label} <time datetime=${item.at}>${new Date(item.at).toLocaleString()}</time></li>`)}
+        </ul></details>` : nothing}
+        ${this.goalHistory.length > 1 ? html`<details><summary>Previous revisions</summary>
+          ${this.goalHistory.slice(0,-1).reverse().map(item => html`<section><h4>Revision ${item.revision}</h4>${renderSegments(parseMarkdown(item.condition))}</section>`)}
+        </details>` : nothing}
+      </article></div>
     </div>`;
   }
   private browserSend(message: Record<string, unknown>) { window.__muxtermDesktopBrowser?.send(message); }
@@ -1472,7 +1485,7 @@ export class MuxSDKUtility extends LitElement {
     mux-sdk-utility .goal-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ui-space-3) var(--ui-space-5); padding:var(--ui-space-4) var(--ui-space-6); }
     mux-sdk-utility .goal-toolbar-title { display:flex; align-items:baseline; gap:var(--ui-space-3); min-width:0; }
     mux-sdk-utility .goal-toolbar-title strong { font:650 var(--ui-text-sm) var(--ui-font-sans); }
-    mux-sdk-utility .goal-toolbar-title span { color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-sans); }
+    mux-sdk-utility .goal-viewer time { color:var(--ui-text-muted); }
     mux-sdk-utility .goal-toolbar-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); }
     mux-sdk-utility mux-ui-feedback.goal-feedback { margin:var(--ui-space-3) var(--ui-space-6) 0; }
     mux-sdk-utility .viewer-header { display:flex; align-items:center; gap:var(--ui-space-4); flex:none; min-height:var(--ui-utility-file-header-height); box-sizing:border-box; padding:var(--ui-space-1) var(--ui-space-4) var(--ui-space-1) var(--ui-space-6); background:transparent; }

@@ -615,7 +615,7 @@ export class MuxChatCoordination extends LitElement {
   }
   @state() private navigationNotice = '';
 
-  private openDetail(item: WorkItem, notice = '') {
+  private openDetail(item: WorkItem, notice = '', goalRevision?: number) {
     this.navigationNotice = notice;
     this.error = '';
     if (this.detail?.id !== item.id) {
@@ -632,17 +632,19 @@ export class MuxChatCoordination extends LitElement {
     }
     this.detail = item;
     this.restoreTab(item);
+    if (goalRevision) this.selectedTab = 'overview';
+    if (goalRevision && goalRevision !== item.goalRevision) this.navigationNotice = `Goal revision ${goalRevision} has been superseded. Showing the current revision.`;
     this.loadDependencyReferences([...(item.dependsOn || []), ...(item.graphLinks || [])]);
     void this.refresh();
   }
-  showWorkItem(id: string, notice?: string) { void this.openDependency(id, notice); }
-  private async openDependency(id: string, notice?: string) {
+  showWorkItem(id: string, notice?: string, goalRevision?: number) { void this.openDependency(id, notice, goalRevision); }
+  private async openDependency(id: string, notice?: string, goalRevision?: number) {
     const found = this.work.find(item => item.id === id);
-    if (found) { this.openDetail(found, notice); return; }
+    if (found && !goalRevision) { this.openDetail(found, notice); return; }
     const key = this.refreshKey;
     try {
       const item = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(id)}`);
-      if (key === this.refreshKey) this.openDetail(item, notice);
+      if (key === this.refreshKey) this.openDetail(item, notice, goalRevision);
     } catch (error) { if (key === this.refreshKey) this.error = String(error); }
   }
   private loadDependencyReferences(ids: string[]) {

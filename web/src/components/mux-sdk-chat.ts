@@ -55,13 +55,21 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
 type Block = { key: number; turn: number; kind: 'user' | 'interjection' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
-type DigestWork = { id:string; reference?:string; title:string; status:string; readiness?:string; needsHuman?:boolean; blockedReason?:string; progress?:string; nextAction?:string; outcome?:string; ownerSessionId?:string; updatedAt?:string; dispatch?:{state:string;detail?:string;sessionId?:string} };
-type DigestEntry = { workId:string; text:string; at:string; count:number; work?:DigestWork; error?:boolean };
+const goalStateLabels: Readonly<Record<string, string>> = {
+  active:'Goal active', continuing:'Goal active', paused:'Goal paused',
+  complete:'Goal achieved', completed:'Goal achieved', achieved:'Goal achieved',
+  blocked:'Goal blocked', stalled:'Goal stalled', usage_limited:'Goal limit reached',
+  budget_limited:'Goal limit reached', cap_hit:'Goal limit reached',
+  uncertain:'Goal needs review', error:'Goal needs review',
+  cancelled:'Goal cancelled', ended:'Goal ended', cleared:'Goal cleared',
+};
+type DigestWork = { id:string; reference?:string; title:string; status:string; readiness?:string; revision?:number; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number; needsHuman?:boolean; blockedReason?:string; progress?:string; nextAction?:string; outcome?:string; ownerSessionId?:string; updatedAt?:string; dispatch?:{state:string;detail?:string;sessionId?:string} };
+type DigestEntry = { workId:string; text:string; at:string; count:number; proposedRevision?:number; work?:DigestWork; error?:boolean };
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
@@ -100,7 +108,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   return undefined;
 }
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -124,7 +132,7 @@ export class MuxSDKChat extends LitElement {
   private workReferencePoll?: number;
   private workReferenceRequest?: AbortController;
   private chatReferenceBindings = new Map<number, ChatReferenceBindings>();
-  private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string};
+  private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string; goalRevision?:number};
   @state() private goalDocument?: GoalDocument;
   @state() private goalNotice = '';
   @state() private commandNotice = '';
@@ -357,6 +365,12 @@ export class MuxSDKChat extends LitElement {
     .work-digest-count { display:inline-flex; align-items:center; gap:var(--ui-space-3); flex:none; color:var(--ui-text); font-size:var(--ui-text-sm); font-weight:650; }
     .work-digest-count::before { content:''; width:var(--ui-space-3); height:var(--ui-space-3); border-radius:50%; background:var(--ui-warning); }
     .work-digest-row { display:grid; grid-template-columns:var(--ui-space-1) minmax(0,1fr) auto; align-items:center; gap:var(--ui-space-5); box-sizing:border-box; width:100%; min-width:0; min-height:var(--ui-row-touch); padding:var(--ui-space-5) var(--ui-space-6); border-top:1px solid var(--ui-border); color:inherit; text-align:left; text-decoration:none; font:inherit; }
+    .work-digest-row[data-tone][data-goal-review] .work-digest-status { color:var(--ui-text-muted); }
+    .work-digest-row[data-goal-review] .work-digest-action { color:var(--ui-accent); }
+    @media(max-width:560px) {
+      .work-digest-row[data-goal-review] .work-digest-action { grid-column:2; }
+      .work-digest-row[data-goal-review] .work-digest-action-text { display:inline; }
+    }
     .work-digest-row:hover { background:var(--ui-surface-hover); }
     .work-digest-row:focus-visible { outline:2px solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); position:relative; z-index:var(--ui-z-local); }
     .work-digest-marker { width:var(--ui-space-1); height:var(--ui-space-8); border-radius:var(--ui-radius-pill); background:var(--ui-accent); }
@@ -563,8 +577,11 @@ export class MuxSDKChat extends LitElement {
     .activity-panel dt,.activity-panel p { color:var(--ui-text-muted); }
     .activity-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
     .activity-panel section + section { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-3); padding-top:var(--ui-space-3); }
-    .activity-goal-status { float:inline-end; color:var(--ui-text-muted); }
-    .activity-panel p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin:var(--ui-space-2) 0; }
+    .activity-goal-status { display:block; }
+    .activity-goal-icon { display:inline-flex; }
+    .activity-goal-icon[data-tone="success"] { color:var(--ui-success); }
+    .activity-goal-icon[data-tone="attention"] { color:var(--ui-warning); }
+    .activity-panel p { overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--ui-space-2) 0; }
     .activity-panel mux-ui-button::part(button) { color:var(--ui-accent); padding-inline:0; }
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
@@ -800,7 +817,7 @@ export class MuxSDKChat extends LitElement {
     if (changed.has('chat') && this.pendingWorkNavigation && this.chat?.id === this.sessionId) {
       const pending = this.pendingWorkNavigation;
       this.pendingWorkNavigation = undefined;
-      if (pending.sessionId === this.sessionId) void this.navigateWork(pending.id, pending.host, pending.notice, pending.title);
+      if (pending.sessionId === this.sessionId) void this.navigateWork(pending.id, pending.host, pending.notice, pending.title, undefined, pending.goalRevision);
     }
     const workDialog = this.renderRoot.querySelector<HTMLDialogElement>('.work-detail-dialog');
     if (workDialog && !workDialog.open) {
@@ -950,9 +967,9 @@ export class MuxSDKChat extends LitElement {
   showChatOnly(): void {
     this.setPaneMode('chat');
   }
-  async navigateWork(id: string, host?: string, notice?: string, title?: string, trigger?: HTMLElement): Promise<void> {
+  async navigateWork(id: string, host?: string, notice?: string, title?: string, trigger?: HTMLElement, goalRevision?: number): Promise<void> {
     if (!this.chat || this.chat.id !== this.sessionId) {
-      this.pendingWorkNavigation = {sessionId:this.sessionId, id, host, notice, title};
+      this.pendingWorkNavigation = {sessionId:this.sessionId, id, host, notice, title, goalRevision};
       return;
     }
     this.workReturnFocus = this.compact ? trigger : undefined;
@@ -960,7 +977,7 @@ export class MuxSDKChat extends LitElement {
     this.openWorkTitle = title || this.workDigest.get(id)?.work?.title || 'Work item';
     this.setPaneMode('split');
     await this.updateComplete;
-    await this.renderRoot.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showWorkItem(id, host, notice);
+    await this.renderRoot.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showWorkItem(id, host, notice, goalRevision);
   }
   private stageFileReference(event: CustomEvent<{ path: string; selected?: string }>) {
     this.stopDictation();
@@ -1471,7 +1488,8 @@ export class MuxSDKChat extends LitElement {
   private async refreshWorkDigest() {
     const epoch = this.historyEpoch;
     const host = this.chat?.remoteHost || '';
-    const ids = [...this.workDigest.keys()];
+    const requested = this.workDigest;
+    const ids = [...requested.keys()];
     const results = await Promise.allSettled(ids.map(async id => {
       const response = await fetch(apiPath(remoteChatPath(host, `/api/sdk-work/${encodeURIComponent(id)}`)), { cache:'no-store' });
       if (!response.ok) throw new Error(`Work ${id} unavailable (${response.status})`);
@@ -1481,8 +1499,9 @@ export class MuxSDKChat extends LitElement {
     const next = new Map(this.workDigest);
     ids.forEach((id, index) => {
       const entry = next.get(id);
-      if (!entry) return;
+      if (!entry || (entry.proposedRevision ?? 0) > (requested.get(id)?.proposedRevision ?? 0)) return;
       const result = results[index];
+      if (result.status === 'fulfilled' && (entry.work?.revision ?? 0) > (result.value.revision ?? 0)) return;
       next.set(id, result.status === 'fulfilled' ? {...entry, work:result.value, error:false} : {...entry, error:true});
     });
     this.workDigest = next;
@@ -1938,14 +1957,25 @@ export class MuxSDKChat extends LitElement {
         if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
         const next = new Map(this.workDigest);
         const previous = next.get(event.workId);
-        next.set(event.workId, { workId:event.workId, text:event.text || 'Work needs attention.', at:event.at || '', count:(previous?.count || 0) + 1, work:previous?.work });
+        next.set(event.workId, { workId:event.workId, text:event.text || 'Work needs attention.', at:event.at || '', count:(previous?.count || 0) + 1, work:previous?.work, proposedRevision:previous?.proposedRevision });
         this.workDigest = next;
         if (!this.replaying) this.queueWorkDigestRefresh();
       } else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:event.text || 'Work needs attention.', at:event.at });
     }
     else if (event.type === 'work.goal.proposed' && event.workId) {
-      if (!this.replaying) this.queueWorkReferencesRefresh();
-      blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:event.text || 'Work goal ready for review', workId:event.workId, at:event.at });
+      if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
+      const next = new Map(this.workDigest);
+      const previous = next.get(event.workId);
+      const proposedRevision = Math.max(previous?.proposedRevision ?? 0, event.workGoalRevision ?? 0);
+      next.set(event.workId, { workId:event.workId, text:'', at:event.at || '', count:0, ...previous, proposedRevision });
+      this.workDigest = next;
+      if (!this.replaying) {
+        this.queueWorkReferencesRefresh();
+        this.queueWorkDigestRefresh();
+      }
+    }
+    else if (event.type === 'work.updated' && event.workId && !this.replaying) {
+      this.queueWorkDigestRefresh();
     }
     else if (event.type === 'goal.progress') {
       if (this.chat) this.chat = { ...this.chat, goalState: event.goalState, goalReason: event.goalReason, goalSummary: event.goalSummary };
@@ -2794,15 +2824,29 @@ export class MuxSDKChat extends LitElement {
     const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (this.chat?.remoteHost || ''))?.title || owner.slice(0, 8) : '';
     return {tone:'progress',label:'In progress',action:'Open Work item',title,description:clip(`${worker ? `Worker: ${worker}${detail ? ' · ' : ''}` : ''}${detail || (entry.error ? 'Details unavailable; open the Work record.' : 'Work claimed.')}`)};
   }
+  private pendingWorkGoal(entry: DigestEntry) {
+    const work = entry.work;
+    return !entry.error && entry.proposedRevision !== undefined && !!work?.goalRevision &&
+      work.goalRevision >= entry.proposedRevision && work.status === 'open' && work.readiness === 'draft' &&
+      !work.ownerSessionId && !work.dispatch &&
+      work.goalRevision !== work.goalFiledRevision && work.goalRevision !== work.goalApprovedRevision;
+  }
   private workDigestView() {
-    const entries = [...this.workDigest.values()].map(entry => ({entry,state:this.digestState(entry)}));
+    const entries = [...this.workDigest.values()].flatMap(entry => {
+      if (this.pendingWorkGoal(entry)) return [{entry, goalRevision:entry.work?.goalRevision, state:{
+        tone:'attention', label:'Goal ready for review', action:'Review goal',
+        title:entry.work!.title, description:`Revision ${entry.work!.goalRevision}`,
+      }}];
+      return entry.count ? [{entry, goalRevision:undefined, state:this.digestState(entry)}] : [];
+    });
+    if (!entries.length) return nothing;
     // Concept B places completed outcomes ahead of active work after inspection rows.
     const sortAt = (value:string) => Date.parse(value) || 0;
     entries.sort((a,b) => (a.state.tone === 'attention' ? 0 : a.state.tone === 'done' ? 1 : 2) - (b.state.tone === 'attention' ? 0 : b.state.tone === 'done' ? 1 : 2) || sortAt(b.entry.at) - sortAt(a.entry.at));
     const attention = entries.filter(row => row.state.tone === 'attention').length;
-    const updates = entries.reduce((total,row) => total + row.entry.count, 0);
+    const updates = entries.reduce((total,row) => total + row.entry.count + Number(this.pendingWorkGoal(row.entry)), 0);
     return html`<section class="work-digest" aria-label="Work from this chat"><header class="work-digest-head"><h2>Work from this chat</h2><div class="work-digest-summary"><p>${entries.length} item${entries.length === 1 ? '' : 's'} · ${updates} update${updates === 1 ? '' : 's'}</p>${attention ? html`<span class="work-digest-count">${attention} need${attention === 1 ? 's' : ''} attention</span>` : nothing}</div></header>
-      ${entries.map(({entry,state}) => html`<a class="work-digest-row" href=${this.workHref(entry.workId)} data-tone=${state.tone} data-work-id=${entry.workId} aria-label=${`${entry.work?.reference || 'Work item'}: ${state.label}: ${state.title}. ${state.action}`} @click=${(event:MouseEvent) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(entry.workId, event.currentTarget as HTMLElement); }}>
+      ${entries.map(({entry,state,goalRevision}) => html`<a class="work-digest-row" href=${this.workHref(entry.workId, goalRevision)} ?data-goal-review=${!!goalRevision} data-tone=${state.tone} data-work-id=${entry.workId} aria-label=${`${entry.work?.reference || 'Work item'}: ${state.label}: ${state.title}. ${state.action}`} @click=${(event:MouseEvent) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(entry.workId, event.currentTarget as HTMLElement, state.title, undefined, false, goalRevision); }}>
         <span class="work-digest-marker" aria-hidden="true"></span>
         <span class="work-digest-copy"><span class="work-digest-meta">${entry.work?.reference ? html`<span class="work-digest-reference">${entry.work.reference}</span>` : nothing}<span class="work-digest-status">${state.label}</span>${entry.at ? html`<time datetime=${entry.at}>${new Date(entry.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>` : nothing}</span><span class="work-digest-title">${state.title}</span><span class="work-digest-description">${state.description}</span></span>
         <span class="work-digest-action" aria-hidden="true"><span class="work-digest-action-text">${state.action}</span>${icon(ChevronRight, {size:16})}</span>
@@ -2852,39 +2896,34 @@ export class MuxSDKChat extends LitElement {
   }
   private activityGoal() {
     const condition = this.currentGoalText();
-    if (!condition) return undefined;
     const record = this.goalDocument;
     const control = this.latestGoalControl();
     const uncertain = control?.status === 'uncertain';
+    const failed = control?.status === 'failed' || control?.status === 'unsupported';
+    if (!condition && !uncertain && !failed && control?.status !== 'dispatching') return undefined;
+    const goalState = record?.state || this.chat?.goalState || '';
     const label = control?.status === 'dispatching'
-      ? control.action === 'pause' ? 'Pausing goal…' : control.action === 'resume' ? 'Resuming goal…' : 'Applying goal change…'
+      ? control.action === 'pause' ? 'Pausing goal…'
+        : control.action === 'resume' ? 'Resuming goal…'
+        : control.action === 'clear' ? 'Clearing goal…' : 'Applying goal change…'
       : uncertain ? 'Goal delivery uncertain'
+      : failed ? control?.status === 'unsupported' ? 'Goal change unsupported' : 'Goal change failed'
       : record?.humanPaused ? 'Goal paused'
       : record && record.requestedRevision > record.appliedRevision ? 'Goal change requested'
-      : record?.state === 'active' || record?.state === 'continuing' ? 'Pursuing goal'
-      : record?.state === 'complete' || record?.state === 'completed' || record?.state === 'achieved' ? 'Goal achieved'
-      : record?.state === 'blocked' ? 'Goal blocked'
-      : ['usage_limited','budget_limited','cap_hit'].includes(record?.state || '') ? 'Goal limit reached'
-      : record?.state === 'stalled' ? 'Goal stalled'
-      : record?.state === 'cancelled' ? 'Goal cancelled'
-      : record?.state === 'uncertain' || record?.state === 'error' ? 'Goal needs review'
-      : record?.state === 'ended' ? 'Goal ended'
-      : record?.state === 'paused' ? 'Goal paused' : 'Goal set';
-    const goalState = record?.state || '';
-    const observation = record?.observations?.findLast(item =>
+      : goalStateLabels[goalState] || 'Goal set';
+    const revisionAt = record?.revisions.at(-1)?.at;
+    const observation = record?.observations.findLast(item =>
       (item.event.type === 'goal.progress' || item.event.type === 'goal.snapshot') &&
-      item.event.goalState === goalState && (item.event.goalSummary || item.event.goalReason));
-    const chat = this.chat;
-    const lastGoalObservation = record?.observations?.findLastIndex(item =>
-      item.event.type === 'goal.progress' || item.event.type === 'goal.snapshot') ?? -1;
-    const laterTurn = lastGoalObservation >= 0 && record?.observations?.slice(lastGoalObservation + 1)
-      .some(item => item.event.type === 'turn.started');
-    const terminal = ['blocked','complete','completed','achieved','stalled','cap_hit','cancelled','error','ended','uncertain','usage_limited','budget_limited'].includes(goalState);
-    const summary = observation?.event.goalSummary || observation?.event.goalReason ||
-      (chat?.goalState === goalState ? chat.goalSummary || chat.goalReason ||
-        (terminal && !laterTurn && record?.requestedRevision === record?.appliedRevision ? chat.lastOutput : '') : '') || '';
+      item.event.goalState === goalState && (!revisionAt || Date.parse(item.at) >= Date.parse(revisionAt)) &&
+      (item.event.goalSummary || item.event.goalReason));
+    const summary = (uncertain || failed ? control?.detail : '') ||
+      observation?.event.goalSummary || observation?.event.goalReason ||
+      (!revisionAt ? this.chat?.goalSummary || this.chat?.goalReason : '') || '';
     const preview = (summary || condition).replace(/^\s*#{1,6}\s*/gm, '').replace(/\s+/g, ' ').trim();
-    return { label: label === 'Pursuing goal' ? 'Active' : label, preview };
+    const achieved = label === 'Goal achieved';
+    const attention = uncertain || failed || ['blocked','stalled','cap_hit','error','uncertain','usage_limited','budget_limited'].includes(goalState);
+    return { label, preview, summary, glyph:achieved ? Check : attention ? CircleAlert : Target,
+      tone:achieved ? 'success' : attention ? 'attention' : 'neutral', action:achieved ? 'View outcome' : 'Open Goal' };
   }
   private activity() {
     const goal = this.activityGoal();
@@ -2910,7 +2949,7 @@ export class MuxSDKChat extends LitElement {
       <button class="activity-trigger" type="button" popovertarget="chat-activity"
         aria-label="Activity" ?data-working=${this.busy}>
         ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:13})}${elapsed}</span>` : nothing}
-        ${goal ? html`<span class="activity-chip-part">${icon(Target,{size:13})}${goal.label === 'Active' ? 'Goal active' : goal.label}</span>` : nothing}
+        ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone}>${icon(goal.glyph,{size:13})}</span>${goal.label}</span>` : nothing}
         ${icon(ChevronDown,{size:12})}
       </button>
       <div class="activity-panel" id="chat-activity" popover="auto">
@@ -2919,11 +2958,11 @@ export class MuxSDKChat extends LitElement {
           <dt>Tokens</dt><dd>${tokens}</dd>
           <dt>${cost === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost === undefined ? 'Unavailable' : cost === 0 ? '$0.00' : cost < 0.0001 ? '<$0.0001' : `$${cost.toFixed(4)}`}</dd>
         </dl></section>` : nothing}
-        ${goal ? html`<section aria-label="Goal"><strong>Goal</strong><span class="activity-goal-status">${goal.label}</span><p title=${goal.preview}>${goal.preview}</p>
+        ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {
             (event.currentTarget as HTMLElement).closest<HTMLElement>('.activity-panel')?.hidePopover();
             this.openGoalTab();
-          }}>Open Goal</mux-ui-button>
+          }}>${goal.action}</mux-ui-button>
         </section>` : nothing}
       </div>
     </div>`);
@@ -3241,7 +3280,7 @@ export class MuxSDKChat extends LitElement {
     const latestControl = record?.receipts.findLast(receipt => ['set','approve','start','resume','clear'].includes(receipt.action));
     // The ledger accepts a clear before the harness reports its new state.
     // Keep the old condition available if native delivery later becomes uncertain.
-    if (latestControl?.action === 'clear' && latestControl.status !== 'uncertain' && latestControl.status !== 'unsupported') return '';
+    if (latestControl?.action === 'clear' && latestControl.status === 'acknowledged') return '';
     if (record?.state === 'cleared' && (!latestControl || latestControl.action === 'clear')) return '';
     return record?.revisions.at(-1)?.condition || this.chat?.goal || '';
   }
@@ -3249,12 +3288,13 @@ export class MuxSDKChat extends LitElement {
     this.setPaneMode('split');
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showPanel('goal'));
   }
-  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.chat?.remoteHost || '', ownerOnly = false) {
-    const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger, ownerOnly}});
-    if (this.dispatchEvent(event) && !ownerOnly) void this.navigateWork(id, host, undefined, title, trigger);
+  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.chat?.remoteHost || '', ownerOnly = false, goalRevision?: number) {
+    const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger, ownerOnly, goalRevision}});
+    if (this.dispatchEvent(event) && !ownerOnly) void this.navigateWork(id, host, undefined, title, trigger, goalRevision);
   }
-  private workHref(id: string): string {
+  private workHref(id: string, goalRevision?: number): string {
     const hash = new URLSearchParams({chat:this.sessionId, work:id});
+    if (goalRevision) hash.set('workGoalRevision', String(goalRevision));
     if (this.chat?.remoteHost) hash.set('host', this.chat.remoteHost);
     return `#${hash}`;
   }
@@ -3310,13 +3350,16 @@ export class MuxSDKChat extends LitElement {
       ${expanded ? html`<div class="lane-report-detail input-message-detail" id=${detailId}>${this.markdown(block, block.key, true)}</div>` : nothing}</article>`;
   }
   private utilityContent() {
-    const control = this.latestGoalControl();
-    const controlFeedback = control?.status === 'uncertain'
-      ? `Goal delivery uncertain. ${control.detail || 'Review the current goal before retrying.'}` : '';
+    const goal = this.activityGoal();
+    const transitions: {at:string; label:string}[] = [];
+    for (const {at, event} of this.goalDocument?.observations ?? []) {
+      const label = goalStateLabels[event.goalState || ''];
+      if (label && transitions.at(-1)?.label !== label) transitions.push({at,label});
+    }
     return html`<mux-sdk-utility .sessionId=${this.sessionId} .projectId=${this.chat?.workspaceId || ''} .voiceEntries=${this.voiceEntries} .voiceState=${this.voiceState} .voiceStartedAt=${this.voiceStartedAt} .voiceAvailable=${this.voiceAvailable} .voiceCanStart=${!this.voiceStartPending && !this.settingsPending && !this.dictationActive && !this.chat?.branchPending && (!sdkVoiceCall.active || sdkVoiceCall.active.chatId === this.sessionId)} .voiceError=${this.voiceError} @voice-toggle=${() => void this.toggleVoice()} .remoteHost=${this.chat?.remoteHost || ''} .projectPath=${this.chat?.projectPath || ''} @work-reference-open=${(event: CustomEvent<{id:string; host:string; trigger:HTMLElement; ownerOnly?:boolean}>) => {
       event.preventDefault();
       this.openWorkItem(event.detail.id, event.detail.trigger, undefined, event.detail.host, event.detail.ownerOnly);
-    }} .goalText=${this.currentGoalText()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '') || controlFeedback} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed || !!controlFeedback} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></mux-sdk-utility>`;
+    }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></mux-sdk-utility>`;
   }
   override render() {
     const agents = this.agents();

@@ -125,6 +125,7 @@ type sdkEvent struct {
 	GoalControlVersion  *int                   `json:"goalControlVersion,omitempty"`
 	Topic               string                 `json:"topic,omitempty"`
 	WorkID              string                 `json:"workId,omitempty"`
+	WorkGoalRevision    int                    `json:"workGoalRevision,omitempty"`
 	Failed              bool                   `json:"failed,omitempty"`
 	Complete            bool                   `json:"complete,omitempty"`
 	Attachments         []sdkDisplayAttachment `json:"attachments,omitempty"`

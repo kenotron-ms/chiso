@@ -112,11 +112,11 @@ function chatFromHash(): string | null {
   if (host !== null) rememberChatHost(id, host);
   return id;
 }
-function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean} | null {
+function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean; goalRevision?:number} | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('work');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
-  return {id, host:params.get('workHost') ?? chatHost(chatId), ownerOnly:params.get('workView') === 'owner'};
+  return {id, host:params.get('workHost') ?? chatHost(chatId), ownerOnly:params.get('workView') === 'owner', goalRevision:Number(params.get('workGoalRevision')) || undefined};
 }
 
 function setChatHash(id: string | null, replace = false): void {
@@ -2415,18 +2415,18 @@ export class MuxApp extends LitElement {
     if (!link) return;
     await this.updateComplete;
     const source = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
-    if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true, link.ownerOnly);
+    if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true, link.ownerOnly, link.goalRevision);
   }
 
   private _workNavigation?: AbortController;
 
-  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:MuxSDKChat; trigger?:HTMLElement; ownerOnly?:boolean}>): void => {
+  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:MuxSDKChat; trigger?:HTMLElement; ownerOnly?:boolean; goalRevision?:number}>): void => {
     event.preventDefault();
-    const {id, host, source, trigger, ownerOnly} = event.detail;
-    void this._navigateWork(id, host, source, trigger, false, ownerOnly);
+    const {id, host, source, trigger, ownerOnly, goalRevision} = event.detail;
+    void this._navigateWork(id, host, source, trigger, false, ownerOnly, goalRevision);
   };
 
-  private async _navigateWork(id: string, host: string, source: MuxSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false): Promise<void> {
+  private async _navigateWork(id: string, host: string, source: MuxSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false, goalRevision?: number): Promise<void> {
     this._workNavigation?.abort();
     const navigation = this._workNavigation = new AbortController();
     const sourceId = source.sessionId;
@@ -2441,7 +2441,7 @@ export class MuxApp extends LitElement {
     try {
       item = await read(`/api/sdk-work/${encodeURIComponent(id)}`);
     } catch {
-      if (current() && !ownerOnly) await source.navigateWork(id, host, undefined, undefined, trigger);
+      if (current() && !ownerOnly) await source.navigateWork(id, host, undefined, undefined, trigger, goalRevision);
       return;
     }
     if (!current()) return;
@@ -2461,13 +2461,13 @@ export class MuxApp extends LitElement {
         const destination = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
         if (destination?.sessionId === ownerId && !navigation.signal.aborted) {
           if (ownerOnly) destination.showChatOnly();
-          else await destination.navigateWork(item.id, host, undefined, item.title);
+          else await destination.navigateWork(item.id, host, undefined, item.title, undefined, goalRevision);
         }
         return;
       }
       notice = 'The owning chat is unavailable. Showing this Work item here.';
     }
-    if (!ownerOnly) await source.navigateWork(item.id, host, notice, item.title, trigger);
+    if (!ownerOnly) await source.navigateWork(item.id, host, notice, item.title, trigger, goalRevision);
   }
 
   private _onChatOpen = (e: Event): void => {
