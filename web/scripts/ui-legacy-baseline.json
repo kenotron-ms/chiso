@@ -24,7 +24,7 @@
     "nativeControls": 0
   },
   "components/mux-chat-library.ts": { "nativeControls": 1 },
-  "components/mux-memory.ts": { "nativeControls": 1 },
+  "components/mux-memory.ts": { "nativeControls": 17 },
   "components/mux-chat-coordination.ts": { "nativeControls": 2 },
   "components/mux-chat-list.ts": {
     "legacyTokens": 0,
