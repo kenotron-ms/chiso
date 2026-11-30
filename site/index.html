@@ -78,7 +78,32 @@
 <article id="epic" class="feature-scene wide reverse">
    <div class="scene-copy"><h3>Hand off a whole project</h3><p>See which tasks can start together and which depend on an earlier result.</p></div>
    <div class="scene-screen"><video data-scroll-film playsinline muted controls preload="none" poster="assets/scene-Epic.webp?v=steady" aria-label="Hand off a whole project"><source src="assets/scene-Epic.mp4?v=steady" type="video/mp4"></video></div>
- </article><article id="review" class="feature-scene ">
+ </article>
+<article id="github-handoff" class="feature-scene github-handoff" aria-labelledby="github-handoff-title">
+  <div class="scene-copy">
+    <h3 id="github-handoff-title">Hand off Work through a GitHub issue</h3>
+    <p>With access to the same repository through GitHub Connections, one teammate can publish a Work item and optionally assign it. The other can bring that issue into their own Work project and use their own supported agent setup.</p>
+  </div>
+  <ol class="handoff-steps" role="list" aria-label="The same demo issue from publication to local Work">
+    <li>
+      <h4>Publish issue</h4>
+      <img src="assets/github-handoff-publish.webp" width="390" height="334" loading="lazy" alt="Work shows the GitHub repository field, optional assignee field, and Publish issue button.">
+      <p>The first teammate chooses the repository and publishes the Work item as issue <strong>#5</strong> with the <code>muxterm:work</code> label.</p>
+    </li>
+    <li>
+      <h4>Sync the repository</h4>
+      <img src="assets/github-handoff-sync.webp" width="390" height="350" loading="lazy" alt="In GitHub issues, the sync button names the repository. Issue #5 is listed under Available with a Start work button.">
+      <p>The second teammate opens <strong>GitHub issues</strong> in Work and selects <strong>Sync from</strong> for that repository. Open issues with the label appear under <strong>Available</strong> if unassigned or <strong>Assigned to you</strong> if assigned to a connected account.</p>
+    </li>
+    <li>
+      <h4>Start work</h4>
+      <img src="assets/github-handoff-local.webp" width="390" height="343" loading="lazy" alt="The receiving project shows local Work #7 with a GitHub link back to issue #5.">
+      <p>Choosing <strong>Start work</strong> on #5 brings it into the local project. The new Work item links back to the same GitHub issue.</p>
+    </li>
+  </ol>
+  <a class="text-link" href="docs/linked-work.html#bring-in-github-issues">Learn how to bring in GitHub issues</a>
+</article>
+<article id="review" class="feature-scene ">
    <div class="scene-copy"><h3>Steer the next revision</h3><p>Open the plan beside the conversation and leave your worker a comment.</p></div>
    <div class="scene-screen"><video data-scroll-film playsinline muted controls preload="none" poster="assets/scene-Work.webp?v=steady" aria-label="Steer the next revision"><source src="assets/scene-Work.mp4?v=steady" type="video/mp4"></video></div>
  </article><article id="files" class="feature-scene ">
