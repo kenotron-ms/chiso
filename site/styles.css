@@ -181,3 +181,14 @@ body:has(.showcase) .site-header{height:64px}
 #browser{grid-column:1/-1}#browser .scene-screen{width:100%;margin-inline:auto}
 #browser video{aspect-ratio:1350/960}
 @media(min-width:801px){.phone-scene{grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(180px,.55fr)}.phone-scene .scene-screen{width:min(100%,220px)}}
+
+.github-handoff{grid-column:1/-1;background:#e6eced}
+.github-handoff .scene-copy{max-width:66ch}
+.handoff-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2vw,28px);list-style:none;padding:0;margin:0;counter-reset:handoff}
+.handoff-steps li{counter-increment:handoff;min-width:0}
+.handoff-steps h4{margin:0 0 10px;font-size:18px}
+.handoff-steps h4::before{content:counter(handoff) ". ";color:#52676c}
+.handoff-steps img{display:block;width:100%;height:auto;aspect-ratio:390/350;object-fit:contain;object-position:top;background:#1c2127;border-radius:10px}
+.handoff-steps p{margin:10px 0 0;font-size:15px}
+.github-handoff .text-link{align-self:flex-start}
+@media(max-width:760px){.handoff-steps{grid-template-columns:1fr;gap:24px}.handoff-steps img{max-width:390px;aspect-ratio:auto}}
