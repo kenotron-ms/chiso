@@ -1,16 +1,20 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import '../ui/switch.js';
+import '../ui/text-area.js';
+import '../ui/button.js';
 import { apiPath } from '../lib/base-path.js';
 
 type CaptureSettings = { enabled: boolean; lens: string; revision: number };
 type ChatSettings = { excluded: boolean };
 
 async function memorySettings<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  const response = await fetch(apiPath(path), {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const request: RequestInit = { method };
+  if (body) {
+    request.headers = { 'Content-Type': 'application/json' };
+    request.body = JSON.stringify(body);
+  }
+  const response = await fetch(apiPath(path), request);
   if (response.status === 409) throw new Error('Settings changed elsewhere. Reload before saving.');
   if (!response.ok) throw new Error('Could not access memory settings. Try again.');
   return response.json() as Promise<T>;
@@ -20,18 +24,12 @@ async function memorySettings<T>(path: string, method = 'GET', body?: object): P
 export class MuxProjectMemorySettings extends LitElement {
   static styles = css`
     :host { display: block; overflow: auto; height: 100%; }
-    section { max-width: 44rem; margin: 0 auto; padding: 1rem; }
-    h2 { margin-top: 0; font-size: 1rem; }
-    label { display: block; margin-bottom: .75rem; }
-    textarea {
-      display: block; box-sizing: border-box; width: 100%; resize: vertical;
-      min-height: 14rem; margin-top: .4rem; padding: .6rem;
-      color: inherit; background: transparent; border: 1px solid var(--border, currentColor);
-      border-radius: .35rem; font: inherit; line-height: 1.5;
-    }
-    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-    .chat { margin-top: 1.25rem; }
-    .heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+    section { padding: var(--ui-space-6); }
+    h2 { margin-top: 0; font-size: var(--ui-text-xl); }
+    .fields { display: grid; gap: var(--ui-space-5); justify-items: start; }
+    mux-ui-text-area { justify-self: stretch; }
+    .chat { margin-top: var(--ui-space-7); }
+    .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ui-space-5); }
     a { color: inherit; }
   `;
 
@@ -102,29 +100,35 @@ export class MuxProjectMemorySettings extends LitElement {
         <mux-ui-button size="small" variant="secondary" ?disabled=${this.pending}
           @click=${() => void this.load()}>Reload settings</mux-ui-button>` : nothing}
       ${!settings && this.pending ? html`<p role="status">Loading settings…</p>` : nothing}
-      ${settings ? html`<fieldset ?disabled=${this.pending}>
-        <label><input type="checkbox" .checked=${settings.enabled}
-          @change=${(event: Event) => { this.settings = {...settings, enabled: (event.target as HTMLInputElement).checked}; }}>
-          Capture from completed sessions</label>
-        <label>Lens (Markdown)
-          <span>List one phrase per bullet under Keep and Skip. Choose a type under Page type.</span>
-          <textarea spellcheck="false" .value=${settings.lens}
-            @input=${(event: Event) => { this.settings = {...settings, lens: (event.target as HTMLTextAreaElement).value}; }}></textarea>
-        </label>
+      ${settings ? html`<div class="fields">
+        <mux-ui-switch label="Capture from completed sessions" .checked=${settings.enabled} ?disabled=${this.pending}
+          @change=${(event: CustomEvent<{ checked: boolean }>) => {
+            this.settings = {...settings, enabled: event.detail.checked};
+          }}></mux-ui-switch>
+        <mux-ui-text-area label="Lens (Markdown)" .rows=${10} .value=${settings.lens} ?disabled=${this.pending}
+          description="List one phrase per bullet under Keep and Skip. Choose a type under Page type."
+          @input=${(event: Event) => {
+            this.settings = {...settings, lens: (event.currentTarget as HTMLElement & {value: string}).value};
+          }}></mux-ui-text-area>
         <mux-ui-button size="small" ?disabled=${this.pending || !settings.lens.trim()}
           @click=${() => void this.saveSettings(async () => {
             this.settings = await memorySettings<CaptureSettings>(this.projectURL, 'PUT', settings);
           })}>Save project settings</mux-ui-button>
-      </fieldset>` : nothing}
-      ${chat ? html`<label class="chat"><input type="checkbox" .checked=${chat.excluded} ?disabled=${this.pending}
-        @change=${(event: Event) => {
-          const input = event.target as HTMLInputElement;
-          const excluded = input.checked;
-          input.checked = chat.excluded;
+      </div>` : nothing}
+      ${chat ? html`<mux-ui-switch class="chat" label="Do not remember this chat" .checked=${chat.excluded}
+        ?disabled=${this.pending}
+        @change=${(event: CustomEvent<{checked: boolean}>) => {
+          const control = event.currentTarget as HTMLElement & {checked: boolean};
+          const excluded = event.detail.checked;
           void this.saveSettings(async () => {
-            this.chat = await memorySettings<ChatSettings>(this.chatURL, 'PATCH', { excluded });
+            try {
+              this.chat = await memorySettings<ChatSettings>(this.chatURL, 'PATCH', { excluded });
+            } catch (error) {
+              control.checked = chat.excluded;
+              throw error;
+            }
           });
-        }}> Do not remember this chat</label>` : nothing}
+        }}></mux-ui-switch>` : nothing}
       <p role="status">${this.notice}</p>
     </section>`;
   }
