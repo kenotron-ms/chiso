@@ -18,7 +18,7 @@ import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/theme-choice.js';
 import { FONT_FAMILIES } from '../lib/fonts.js';
-import type { ResolvedConfig } from '../lib/config.js';
+import { newChatDefaultHarness, type ResolvedConfig } from '../lib/config.js';
 import { sdkChats, sdkHarnessLabel, SDK_HARNESSES } from '../lib/sdk-chats.js';
 import { apiPath } from '../lib/base-path.js';
 import { appIconImage } from '../lib/pwa-icon.js';
@@ -103,7 +103,6 @@ const SETUP_AGENTS = [
   { harness:'opencode', name:'OpenCode 2 · ACP', description:'Open source coding agent', install:'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path', update:'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path', start:'"$HOME/.opencode/bin/opencode"', docs:'https://opencode.ai/docs/' },
   { harness:'pi', name:'Pi · ACP', description:'Lightweight coding agent', install:'npm install -g @earendil-works/pi-coding-agent pi-acp', update:'npm install -g @earendil-works/pi-coding-agent@latest pi-acp@latest', start:'pi', docs:'https://github.com/svkozak/pi-acp' },
   { harness:'deepseek', name:'DeepSeek Harness · ACP', description:'DeepSeek coding agent', install:'npm install -g @deepseek-ai/dsh', update:'npm install -g @deepseek-ai/dsh@latest', start:'dsh', docs:'https://github.com/deepseek-ai/deepseek-harness' },
-  { harness:'amplifier', name:'Amplifier', description:'Microsoft agent with bundles and provider choice', install:'uv tool install git+https://github.com/microsoft/amplifier', update:'uv tool upgrade amplifier', start:'amplifier', docs:'https://github.com/microsoft/amplifier/blob/main/docs/USER_ONBOARDING.md' },
 ] as const;
 
 /**
@@ -1388,7 +1387,7 @@ export class MuxSettingsSurface extends LitElement {
     const canForceRestart = !!runtime && (runtime.state === 'running' || active > 0);
     return html`<div class="agent-runtime">
       <div class="agent-runtime-heading"><span>Chat runtime</span><mux-ui-status-badge appearance="plain" tone=${!changing && runtime?.state === 'running' ? 'success' : 'neutral'} dot>${state}</mux-ui-status-badge></div>
-      <p>${shared ? 'Restart and Stop affect all SDK and ACP chats in Muxterm. Amplifier stays separate.' : 'Restart and Stop affect Amplifier chats only.'} ${harness === 'amplifier-unified' ? 'The Unified host keeps running.' : ''} Idle chats resume when the runtime starts again.</p>
+      <p>${shared ? 'Restart and Stop affect all SDK and ACP chats in Muxterm. The legacy Amplifier runtime stays separate.' : 'Restart and Stop affect legacy Amplifier chats only.'} ${harness === 'amplifier-unified' ? 'The Unified host keeps running.' : ''} Idle chats resume when the runtime starts again.</p>
       ${active ? html`<p>${runtime?.activeChatsExact === false ? `At least ${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported; the exact count could not be confirmed.` : `${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported.`} Ordinary Restart and Stop stay disabled while these turns are active. Force restart marks interrupted accepted input uncertain and never replays it.</p>` : nothing}
       <div class="agent-runtime-actions">
         <mux-ui-button size="small" variant="secondary" accessible-label=${`Restart ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0} @click=${() => void this._runRuntimeAction(harness, 'restart')}>Restart</mux-ui-button>
@@ -1632,7 +1631,7 @@ export class MuxSettingsSurface extends LitElement {
 
   private _renderAI() {
     const eligible = SDK_HARNESSES.filter(harness => this._readyAgents?.has(harness));
-    const saved = this.config?.ai.defaultHarness;
+    const saved = this.config && newChatDefaultHarness(this.config.ai.defaultHarness);
     const effective = eligible.find(harness => harness === saved) || eligible[0] || '';
     return html`
       <p class="section-title">New chats</p>
@@ -1666,9 +1665,9 @@ export class MuxSettingsSurface extends LitElement {
     const savedChoiceShown = status?.mode === this._unifiedMode &&
       (this._unifiedMode === 'local' || this._unifiedURL.trim() === status.url && !this._unifiedToken);
     const available = this._readyAgents?.has('amplifier-unified') ?? false;
-    const label = this._agentRuntimes.get('amplifier-unified')?.state === 'stopped' && ready ? 'Runtime stopped' : available ? 'Ready for new chats' : status === null ? this._unifiedError ? 'Status unavailable' : 'Checking' : status.connected ? 'Connected' : ready ? 'Configured' : 'Set up';
+    const label = this._agentRuntimes.get('amplifier-unified')?.state === 'stopped' && ready ? 'Runtime stopped' : available ? 'Ready for new chats' : status === null ? this._unifiedError ? 'Status unavailable' : 'Checking' : status.connected ? 'Connected' : status.tokenConfigured && this._readyAgents ? 'Check connection' : ready ? 'Configured' : 'Set up';
     return html`<details class="agent-card ai-harness">
-      <summary><span class="agent-identity"><span class="agent-title">Amplifier Unified</span><span class="agent-description">Unified host · separate from Amplifier CLI</span></span><mux-ui-status-badge appearance="plain" tone=${available ? 'success' : 'neutral'} dot>${label}</mux-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
+      <summary><span class="agent-identity"><span class="agent-title">Amplifier</span><span class="agent-description">Powered by the Unified host</span></span><mux-ui-status-badge appearance="plain" tone=${available ? 'success' : 'neutral'} dot>${label}</mux-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
       <div class="agent-body">
         <p>Unified runs its own service and keeps its own sessions. Install it here or connect an existing host to start new chats; it can update independently of Muxterm.</p>
         <mux-ui-radio-group aria-label="Unified location" name="unified-location" .value=${this._unifiedMode}
@@ -1688,7 +1687,8 @@ export class MuxSettingsSurface extends LitElement {
         ${this._unifiedError ? html`<mux-ui-feedback kind="error" density="compact">${this._unifiedError}</mux-ui-feedback>` : nothing}
         ${this._unifiedMessage ? html`<mux-ui-feedback kind="success" density="compact">${this._unifiedMessage}</mux-ui-feedback>` : nothing}
         <div class="agent-card-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</mux-ui-button><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</mux-ui-button></div>
-        ${this._renderRuntimeControls('amplifier-unified', 'Amplifier Unified', ready)}
+        <p>Amplifier supports chats. For scheduled Work, choose an agent with Work goal support.</p>
+        ${this._renderRuntimeControls('amplifier-unified', 'Amplifier', ready)}
       </div>
     </details>`;
   }

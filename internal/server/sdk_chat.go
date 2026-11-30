@@ -1916,7 +1916,6 @@ func (s *Server) handleSDKChatStartOptions(w http.ResponseWriter, r *http.Reques
 		{Harness: "codex", Provider: "openai"},
 		{Harness: "claude", Provider: "anthropic"},
 		{Harness: "copilot", Provider: "github"},
-		{Harness: "amplifier", Provider: "configured"},
 		{Harness: "amplifier-unified", Provider: "configured"},
 		{Harness: "pi", Provider: "configured"},
 		{Harness: "opencode", Provider: "configured"},
@@ -1999,19 +1998,44 @@ func (s *Server) eligibleNewChatHarness(parent context.Context, harness string) 
 	case "antigravity":
 		return antigravityAvailable()
 	case "amplifier-unified":
-		return unifiedConnectionAvailable()
+		return unifiedConnectionAvailable(ctx)
 	case "pi", "deepseek":
 		return true // Their SDK adapters are bundled with the shared runtime.
 	}
 	return false
 }
 
-// Discover choices before creating a chat. Temporary sessions are closed before
-// returning, so changing harnesses in the composer leaves no chat behind.
+func newChatHarness(harness string) string {
+	if harness == "amplifier" {
+		return "amplifier-unified"
+	}
+	return harness
+}
+
+func newChatHarnessError(harness string) string {
+	if harness == "amplifier-unified" {
+		return "Amplifier is unavailable for new chats. Check its host connection in AI Settings."
+	}
+	return "harness is unavailable for a new chat"
+}
+
+// Discover choices before creating a chat, without leaving a chat behind.
 func (s *Server) handleSDKChatCatalog(w http.ResponseWriter, r *http.Request) {
+	s.serveSDKChatCatalog(w, r, false)
+}
+
+func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, legacyWork bool) {
 	harness := r.URL.Query().Get("harness")
+	bundle, provider := r.URL.Query().Get("bundle"), r.URL.Query().Get("provider")
+	if harness == "amplifier" && !legacyWork {
+		if bundle != "" || provider != "" && provider != "configured" {
+			http.Error(w, "Choose Amplifier provider and model settings again in New Chat.", http.StatusUnprocessableEntity)
+			return
+		}
+		harness = newChatHarness(harness)
+	}
 	if !s.eligibleNewChatHarness(r.Context(), harness) {
-		http.Error(w, "harness is unavailable for a new chat", http.StatusUnprocessableEntity)
+		http.Error(w, newChatHarnessError(harness), http.StatusUnprocessableEntity)
 		return
 	}
 	cwd := r.URL.Query().Get("projectPath")
@@ -2035,7 +2059,7 @@ func (s *Server) handleSDKChatCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	result, err := s.sdkChatCatalog(ctx, harness, cwd, r.URL.Query().Get("bundle"), r.URL.Query().Get("provider"))
+	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -2141,6 +2165,13 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	var sideContext string
 	var sideSourceFolders []string
 	sideRequestedConfig := req.SideConfig || req.Harness != "" || req.Provider != "" || req.Bundle != "" || req.Model != "" || req.Effort != ""
+	if req.Harness == "amplifier" && r.Context().Value(workStartChatIDKey{}) == nil {
+		if req.Bundle != "" || req.Model != "" || req.Effort != "" || req.Provider != "" && req.Provider != "configured" {
+			http.Error(w, "Choose Amplifier provider and model settings again in New Chat.", http.StatusUnprocessableEntity)
+			return
+		}
+		req.Harness = newChatHarness(req.Harness)
+	}
 	if req.SideParentID != "" {
 		h.mu.Lock()
 		parentRecord := h.chats[req.SideParentID]
@@ -2149,7 +2180,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			parent = *parentRecord
 			req.WorkspaceID, req.ProjectPath = parent.WorkspaceID, parent.ProjectPath
 			if req.Harness == "" {
-				req.Harness = parent.Harness
+				req.Harness = newChatHarness(parent.Harness)
 			}
 			if req.Harness == parent.Harness && !req.SideConfig {
 				if req.Provider == "" {
@@ -2190,7 +2221,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.eligibleNewChatHarness(r.Context(), req.Harness) {
-		http.Error(w, "harness is unavailable for a new chat", http.StatusUnprocessableEntity)
+		http.Error(w, newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
 		return
 	}
 	if strings.TrimSpace(req.Prompt) == "" && strings.TrimSpace(req.Goal) == "" && len(req.Attachments) == 0 {
@@ -2349,7 +2380,8 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if req.Model == "" {
+		unifiedDefault := req.Harness == "amplifier-unified" && req.Provider == "configured" && req.Model == ""
+		if req.Model == "" && !unifiedDefault {
 			req.Model = catalog.Model
 			if req.Model == "" {
 				req.Model = catalog.DefaultModel
@@ -2357,7 +2389,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		}
 		var modelEfforts []string
 		defaultEffort := ""
-		knownModel := req.Model == "" && len(catalog.Models) == 0
+		knownModel := unifiedDefault || req.Model == "" && len(catalog.Models) == 0
 		for _, model := range catalog.Models {
 			if model.ID == req.Model {
 				knownModel = true
@@ -2375,7 +2407,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unavailable side chat model", 422)
 			return
 		}
-		if req.Effort == "" {
+		if req.Effort == "" && req.Harness != "amplifier-unified" {
 			req.Effort = defaultEffort
 			if req.Effort == "" && (req.Model == catalog.Model || req.Model == catalog.DefaultModel) {
 				req.Effort = catalog.Effort

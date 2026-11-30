@@ -105,9 +105,27 @@ func unifiedConnection() (string, string, error) {
 	return settings.URL, unifiedTokenFile(), nil
 }
 
-func unifiedConnectionAvailable() bool {
-	_, tokenFile, err := unifiedConnection()
-	return err == nil && secretfile.New(tokenFile).Present()
+func unifiedConnectionAvailable(ctx context.Context) bool {
+	base, tokenFile, err := unifiedConnection()
+	if err != nil {
+		return false
+	}
+	token, err := secretfile.New(tokenFile).Load()
+	if err != nil || token == "" {
+		return false
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/state", nil)
+	if err != nil {
+		return false
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return response.StatusCode == http.StatusOK
 }
 
 func unifiedExecutable() (string, error) {

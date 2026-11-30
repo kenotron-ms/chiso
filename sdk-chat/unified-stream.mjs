@@ -194,14 +194,16 @@ export class UnifiedStream {
       this.request('GET', '/api/state', undefined, 'model catalog'),
       configurationResult,
     ]);
-    const setup = (response.state || response).setup || {};
+    const state = response.state || response;
+    const setup = state.setup || {};
     const selection = configuration.pendingModelSelection || configuration.selection || {};
-    const providers = (setup.providers || [])
-      .filter(row => row.enabled !== false && row.config?.chat_enabled !== false)
-      .map(row => row.id);
+    const enabledProviders = (setup.providers || [])
+      .filter(row => row.enabled !== false && row.config?.chat_enabled !== false);
+    const providers = enabledProviders.map(row => row.id);
     const provider = requestedProvider && requestedProvider !== 'configured'
       ? requestedProvider : selection.instance || '';
-    const catalog = providers.includes(provider) ? setup.providerCatalogs?.[provider] : undefined;
+    const providerRow = enabledProviders.find(row => row.id === provider);
+    const catalog = providerRow && (state.modelCatalogs?.[providerRow.sharedCatalogKey] || setup.providerCatalogs?.[provider]);
     const models = (catalog?.models || []).map(row => ({
       id: row.id, label: row.display_name || row.id,
       efforts: reasoningEfforts(row, catalog),

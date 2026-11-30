@@ -1,11 +1,11 @@
 import { apiPath } from './base-path.js';
 import { remotesStore } from './remotes-store.js';
 import { chatHost, projectHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './remote-chat-routes.js';
-export const SDK_HARNESSES = ['codex', 'claude', 'copilot', 'amplifier', 'amplifier-unified', 'pi', 'opencode', 'deepseek', 'antigravity'] as const;
+export const SDK_HARNESSES = ['codex', 'claude', 'copilot', 'amplifier-unified', 'pi', 'opencode', 'deepseek', 'antigravity'] as const;
 // Old chat records keep their original harness ID until they are migrated or archived.
-export type SDKHarnessName = typeof SDK_HARNESSES[number] | 'gemini' | 'antigravity-sdk';
+export type SDKHarnessName = typeof SDK_HARNESSES[number] | 'amplifier' | 'gemini' | 'antigravity-sdk';
 export function sdkHarnessLabel(harness: SDKHarnessName): string {
-  return { codex:'Codex', claude:'Claude Code', copilot:'GitHub Copilot', amplifier:'Amplifier', 'amplifier-unified':'Amplifier Unified', pi:'Pi', opencode:'OpenCode', deepseek:'DeepSeek Harness', gemini:'Gemini CLI', antigravity:'Antigravity', 'antigravity-sdk':'Antigravity SDK (legacy)' }[harness];
+  return { codex:'Codex', claude:'Claude Code', copilot:'GitHub Copilot', amplifier:'Amplifier (legacy)', 'amplifier-unified':'Amplifier', pi:'Pi', opencode:'OpenCode', deepseek:'DeepSeek Harness', gemini:'Gemini CLI', antigravity:'Antigravity', 'antigravity-sdk':'Antigravity SDK (legacy)' }[harness];
 }
 export interface SDKChat { id: string; sideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; state: string; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
 export interface SDKProject { id: string; remoteHost?: string; name: string; path: string; managedFolder?: boolean; sourceFolders?: string[]; pinned?: boolean }

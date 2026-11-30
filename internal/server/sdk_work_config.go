@@ -73,7 +73,7 @@ func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle
 	}
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/sdk-chats/catalog?"+query.Encode(), nil)
 	response := httptest.NewRecorder()
-	s.handleSDKChatCatalog(response, request)
+	s.serveSDKChatCatalog(response, request, harness == "amplifier")
 	if response.Code != http.StatusOK {
 		return workCatalog{}, errors.New(strings.TrimSpace(response.Body.String()))
 	}
@@ -142,9 +142,16 @@ func (s *Server) workDefaultHarness() string {
 }
 
 func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPath string) (sdkWorkConfiguration, error) {
+	if chosen == "amplifier-unified" {
+		return sdkWorkConfiguration{}, errors.New("Amplifier supports chats. Choose a different agent to run scheduled Work.")
+	}
 	options, err := s.workHarnessOptions(ctx)
 	if err != nil {
 		return sdkWorkConfiguration{}, err
+	}
+	// Legacy Work retains its filed harness and its existing native goal path.
+	if chosen == "amplifier" && supportsWorkGoalControl(chosen) && s.eligibleNewChatHarness(ctx, chosen) {
+		options = append(options, workHarnessOption{Harness: chosen, Provider: "configured"})
 	}
 	index := slices.IndexFunc(options, func(option workHarnessOption) bool { return option.Harness == chosen })
 	if index < 0 {

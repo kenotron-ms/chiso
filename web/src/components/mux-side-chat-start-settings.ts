@@ -15,7 +15,7 @@ import '../ui/range-field.js';
 export type SideChatSelection = { harness: SDKHarnessName; provider: string; bundle: string; model: string; effort: string };
 type StartOption = { harness: SDKHarnessName; provider: string };
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string };
-type Catalog = { model: string; effort: string; defaultModel?: string; models: ModelOption[]; bundle?: string; provider?: string; bundles?: string[]; providers?: string[] };
+type Catalog = { model: string; effort: string; defaultModel?: string; models: ModelOption[]; provider?: string; providers?: string[] };
 const storageKey = (parentId: string, tabId: string) => `muxterm-side-chat-selection:v1:${parentId}:${tabId}`;
 const providerLabel = (value: string) => ({ openai:'OpenAI', anthropic:'Anthropic', github:'GitHub', configured:'Configured', 'provider-openai':'OpenAI', 'provider-anthropic':'Anthropic' })[value] || value.replace(/^provider-/, '');
 
@@ -76,16 +76,22 @@ export class MuxSideChatStartSettings extends LitElement {
       if (!parentResponse.ok) throw new Error((await parentResponse.text()).trim() || 'Main chat unavailable');
       if (!optionsResponse.ok) throw new Error((await optionsResponse.text()).trim() || 'Available agents could not be loaded');
       const parent = await parentResponse.json() as SDKChat;
-      const options = await optionsResponse.json() as StartOption[];
+      const options = (await optionsResponse.json() as StartOption[]).filter(option => option.harness !== 'amplifier');
       if (!this.isConnected || version !== this.requestVersion) return;
       if (!options.length) throw new Error('No supported agents are available on this host');
       this.parent = parent;
       this.options = options;
       const saved = this.savedSelection();
-      const choice = options.find(option => option.harness === saved?.harness && option.provider === saved.provider)
-        || options.find(option => option.harness === parent.harness && option.provider === parent.provider)
+      const preferred = saved || parent;
+      const harness = preferred.harness === 'amplifier' ? 'amplifier-unified' : preferred.harness;
+      const choice = options.find(option => option.harness === harness)
+        || options.find(option => option.harness === parent.harness)
         || options[0];
-      await this.loadCatalog({ harness:choice.harness, provider:choice.provider, bundle:saved?.harness === choice.harness && saved.provider === choice.provider ? saved.bundle : parent.harness === choice.harness ? parent.bundle || '' : '', model:saved?.harness === choice.harness && saved.provider === choice.provider ? saved.model : parent.harness === choice.harness ? parent.model || '' : '', effort:saved?.harness === choice.harness && saved.provider === choice.provider ? saved.effort : parent.harness === choice.harness ? parent.effort || '' : '' }, version);
+      const settings = preferred.harness === choice.harness ? preferred : parent.harness === choice.harness ? parent : undefined;
+      await this.loadCatalog({
+        harness:choice.harness, provider:settings?.provider || choice.provider,
+        bundle:'', model:settings?.model || '', effort:settings?.effort || '',
+      }, version);
     } catch (error) {
       if (this.isConnected && version === this.requestVersion) { this.loadedKey = ''; this.error = error instanceof Error ? error.message : String(error); this.loading = false; this.announce(null); }
     }
@@ -93,22 +99,22 @@ export class MuxSideChatStartSettings extends LitElement {
   private async loadCatalog(requested: SideChatSelection, version = ++this.requestVersion) {
     this.loading = true; this.error = ''; this.announce(null);
     try {
-      const params = new URLSearchParams({ harness:requested.harness, projectPath:this.parent?.projectPath || '', bundle:requested.bundle, provider:requested.harness === 'amplifier' ? requested.provider === 'configured' ? '' : requested.provider : '' });
+      const params = new URLSearchParams({ harness:requested.harness, projectPath:this.parent?.projectPath || '', provider:requested.harness === 'amplifier-unified' && requested.provider !== 'configured' ? requested.provider : '' });
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)));
       if (!response.ok) throw new Error((await response.text()).trim() || 'Model catalog unavailable');
       const catalog = await response.json() as Catalog;
       if (!this.isConnected || version !== this.requestVersion) return;
-      const bundle = requested.harness === 'amplifier' && catalog.bundles?.includes(requested.bundle) ? requested.bundle : catalog.bundle || '';
-      const provider = requested.harness === 'amplifier' && catalog.providers?.includes(requested.provider) ? requested.provider : requested.harness === 'amplifier' ? catalog.provider || requested.provider : requested.provider;
+      const unified = requested.harness === 'amplifier-unified';
+      const provider = unified ? catalog.provider || 'configured' : requested.provider;
       const candidate = catalog.models.find(item => item.id === requested.model);
-      const model = candidate ? requested.model : catalog.model || catalog.defaultModel || '';
+      const model = candidate ? requested.model : unified && provider === 'configured' ? '' : catalog.model || catalog.defaultModel || '';
       const modelOption = catalog.models.find(item => item.id === model);
       const efforts = modelOption?.efforts || [];
-      const effort = efforts.includes(requested.effort) ? requested.effort : modelOption?.defaultEffort || (efforts.includes(catalog.effort) ? catalog.effort : efforts[0] || '');
+      const effort = efforts.includes(requested.effort) ? requested.effort : unified ? '' : modelOption?.defaultEffort || (efforts.includes(catalog.effort) ? catalog.effort : efforts[0] || '');
       this.catalog = catalog;
-      this.selection = { harness:requested.harness, provider, bundle, model, effort };
+      this.selection = { harness:requested.harness, provider, bundle:'', model, effort };
       this.persist(this.selection);
-      this.announce(this.selection);
+      this.announce(unified && provider !== 'configured' && !model ? null : this.selection);
       this.loading = false;
     } catch (error) {
       if (this.isConnected && version === this.requestVersion) { this.error = error instanceof Error ? error.message : String(error); this.loading = false; this.announce(null); }
@@ -116,7 +122,7 @@ export class MuxSideChatStartSettings extends LitElement {
   }
   private chooseModel(item: ModelOption) {
     if (!this.selection) return;
-    const effort = item.efforts.includes(this.selection.effort) ? this.selection.effort : item.defaultEffort || item.efforts[0] || '';
+    const effort = item.efforts.includes(this.selection.effort) ? this.selection.effort : this.selection.harness === 'amplifier-unified' ? '' : item.defaultEffort || item.efforts[0] || '';
     this.selection = { ...this.selection, model:item.id, effort };
     this.persist(this.selection); this.announce(this.selection);
   }
@@ -139,14 +145,16 @@ export class MuxSideChatStartSettings extends LitElement {
         </mux-ui-choice-list></mux-ui-choice-section>
       </mux-ui-choice-picker>
       <mux-ui-choice-picker class="picker model-picker" label="Side chat model and thinking" .summary=${`${selectedModel?.label || selection.model || catalog.defaultModel || 'Default'}${selection.effort ? ` · ${selection.effort}` : ''}`} placement="above" appearance="plain" panel-align="right">
-        <mux-ui-choice-section heading="Provider" .description=${selection.harness === 'amplifier' ? '' : providerLabel(selection.provider)}>
-          ${selection.harness === 'amplifier' ? (catalog.providers || []).map(provider => html`<mux-ui-choice-item .label=${providerLabel(provider)} ?selected=${selection.provider === provider} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, provider, model:'', effort:'' })}></mux-ui-choice-item>`) : nothing}
+        <mux-ui-choice-section heading="Provider" .description=${selection.harness === 'amplifier-unified' ? '' : providerLabel(selection.provider)}>
+          ${selection.harness === 'amplifier-unified' ? (catalog.providers || []).map(provider => html`<mux-ui-choice-item .label=${providerLabel(provider)} ?selected=${selection.provider === provider} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, provider, model:'', effort:'' })}></mux-ui-choice-item>`) : nothing}
         </mux-ui-choice-section>
-        ${selection.harness === 'amplifier' ? html`<mux-ui-choice-section heading="Bundle" separated>${(catalog.bundles || []).map(bundle => html`<mux-ui-choice-item .label=${bundle} ?selected=${selection.bundle === bundle} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, bundle, model:'', effort:'' })}></mux-ui-choice-item>`)}</mux-ui-choice-section>` : nothing}
         <mux-ui-choice-section heading="Model" separated><mux-ui-choice-list>
+          ${selection.harness === 'amplifier-unified' ? html`<mux-ui-choice-item label="Harness default" ?selected=${!selection.model && selection.provider === 'configured'} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, provider:'configured', model:'', effort:'' })}></mux-ui-choice-item>` : nothing}
           ${catalog.models.map(item => html`<mux-ui-choice-item .label=${item.label} .description=${item.id} ?selected=${selection.model === item.id} ?disabled=${this.loading} @click=${() => this.chooseModel(item)}></mux-ui-choice-item>`)}
         </mux-ui-choice-list></mux-ui-choice-section>
-        ${efforts.length > 1 ? html`<mux-ui-choice-section heading="Thinking" separated><mux-ui-range-field label="Thinking" accessible-label="Side chat thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading} @change=${(event:Event) => this.chooseEffort(efforts[(event.target as MuxUIRangeField).value])}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
+        ${selection.harness === 'amplifier-unified' && efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>
+          ${['', ...efforts].map(effort => html`<mux-ui-choice-item .label=${effort || 'Default'} ?selected=${selection.effort === effort} ?disabled=${this.loading} @click=${() => this.chooseEffort(effort)}></mux-ui-choice-item>`)}
+        </mux-ui-choice-section>` : efforts.length > 1 ? html`<mux-ui-choice-section heading="Thinking" separated><mux-ui-range-field label="Thinking" accessible-label="Side chat thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading} @change=${(event:Event) => this.chooseEffort(efforts[(event.target as MuxUIRangeField).value])}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
         ${this.error ? html`<mux-ui-feedback kind="error" density="compact">${this.error}</mux-ui-feedback>` : nothing}
       </mux-ui-choice-picker>
     `;
