@@ -167,7 +167,7 @@ export class MuxChatCoordination extends LitElement {
     .detail-header { margin-bottom:var(--ui-space-7); }
     .back::part(button) { padding-inline:0; }
     .detail-project { margin:0 0 0 auto; min-width:0; }
-    .detail-owner { display:inline-flex; align-items:center; padding:var(--ui-space-3); margin-inline-end:calc(-1 * var(--ui-space-3)); }
+    .detail-owner { display:inline-flex; align-items:center; padding:var(--ui-space-3) 0 var(--ui-space-3) var(--ui-space-3); }
     .detail-identity { margin-bottom:var(--ui-space-4); }
     .status { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-accent); font-size:var(--ui-text-md); font-weight:700; }
     .status.waiting { color:var(--ui-warning); }
