@@ -21,17 +21,17 @@ export class MuxMemory extends LitElement {
 
   static override styles = css`
     :host { display:flex; flex-direction:column; height:100%; min-height:0; min-width:0; overflow:auto; }
-    section { box-sizing:border-box; width:100%; max-width:64rem; margin-inline:auto; padding:var(--ui-space-6); }
+    section { box-sizing:border-box; width:100%; max-width:var(--ui-page-content-width); margin-inline:auto; padding:var(--ui-space-6); }
     h2 { margin:0 0 var(--ui-space-4); font-size:var(--ui-text-lg); }
     .heading { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-3); margin-bottom:var(--ui-space-3); }
     .heading h2 { margin:0; }
     ul { margin:0; padding:0; list-style:none; }
     li { border-bottom:1px solid var(--ui-border); }
-    .source { display:flex; align-items:center; gap:var(--ui-space-3); width:100%; min-height:44px; color:inherit; background:none; border:0; text-align:start; font:inherit; cursor:pointer; }
-    .source[aria-pressed=true] { background:var(--ui-surface-raised); }
+    .source { display:flex; align-items:center; gap:var(--ui-space-3); width:100%; min-height:var(--ui-control-lg); color:inherit; background:none; border:0; text-align:start; font:inherit; cursor:pointer; }
+    mux-ui-button.source::part(button) { justify-content:space-between; min-height:var(--ui-control-lg); }
     .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .source span { flex:1; }
-    a.source { box-sizing:border-box; padding-inline:6px; text-decoration:none; }
+    a.source { box-sizing:border-box; padding-inline:var(--ui-space-3); text-decoration:none; }
     .details { padding:var(--ui-space-4); }
     p { color:var(--ui-text-muted); }
     a { color:inherit; }
@@ -103,9 +103,9 @@ export class MuxMemory extends LitElement {
               ${icon(FileText,{size:16})}<span class="name" title=${page.title || page.path}>${page.title || page.path}</span>
             </a></li>
           `) : this.sources.map(source => html`
-            <li><button type="button" class="source" aria-pressed=${String(source.id === this.selected)} @click=${() => { this.selected = source.id; }}>
+            <li><mux-ui-button class="source" variant="quiet" full-width toggle .pressed=${source.id === this.selected} @click=${() => { this.selected = source.id; }}>
               <span class="name" title=${source.title || source.id}>${source.title || source.id}</span>${icon(BookOpen,{size:16})}
-            </button></li>
+            </mux-ui-button></li>
           `)}
         </ul>
         ${selected ? html`<div class="details">

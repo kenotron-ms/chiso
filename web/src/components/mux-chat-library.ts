@@ -28,7 +28,7 @@ export class MuxChatLibrary extends LitElement {
     h2 { margin:0; font-size:var(--ui-text-lg); }
     ul { list-style:none; padding:0; margin:0; }
     li { border-bottom:1px solid var(--ui-border); }
-    label { display:flex; align-items:center; min-height:44px; gap:var(--ui-space-3); cursor:pointer; }
+    label { display:flex; align-items:center; min-height:var(--ui-control-lg); gap:var(--ui-space-3); cursor:pointer; }
     label span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-2); margin-top:var(--ui-space-4); }
   `;
