@@ -13,7 +13,7 @@ import { icon } from './lib/icons.js';
 import { ChevronLeft, ChevronRight, Mic, MonitorX, PanelLeft, Plus, Square, X } from 'lucide';
 import { MuxSocket, buildWsUrl, type ReconnectState } from './ws.js';
 import { terminalRegistry, configureTerminals } from './lib/terminal-registry.js';
-import { parseResolvedConfig, patchConfig, configToGoJSON, type ResolvedConfig } from './lib/config.js';
+import { parseResolvedConfig, patchConfig, configToGoJSON, newChatDefaultHarness, type ResolvedConfig } from './lib/config.js';
 import { makeKeyHandler, installAppShortcuts, installHomeToggle, type UIActions } from './lib/keybindings.js';
 import { applyThemeTokens, applyChromeTokens, resolvePalette } from './lib/theme.js';
 import { applyAppAppearance } from './lib/app-appearance.js';
@@ -1558,7 +1558,7 @@ export class MuxApp extends LitElement {
               </div>
               `}
           ${this._sdkChatId ? this._sdkChatId === 'new' ? keyed(this._newChatKey, html`
-            <mux-new-chat .initialHarness=${store.config.ai.defaultHarness} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></mux-new-chat>`) : this._sdkChatId === 'jobs' ? html`
+            <mux-new-chat .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></mux-new-chat>`) : this._sdkChatId === 'jobs' ? html`
             <mux-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></mux-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <mux-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></mux-connections>` : this._sdkChatId === 'skills' ? html`
             <mux-skills></mux-skills>` : html`

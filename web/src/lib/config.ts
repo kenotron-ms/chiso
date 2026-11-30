@@ -84,7 +84,7 @@ export interface ResolvedConfig {
     /** Live workspace preview density. 'off' also stops all preview traffic. */
     preview: 'full' | 'compact' | 'off';
   };
-  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity' };
+  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity' };
   keys: {
     nextSession: string;
     split: string;
@@ -197,9 +197,14 @@ function previewMode(v: unknown, def: ResolvedConfig['sidebar']['preview']): Res
   return v === 'full' || v === 'compact' || v === 'off' ? v : def;
 }
 
+// Resolve only the chat preference. Work still uses the saved worker default
+// when a filed item has no explicit harness.
+export function newChatDefaultHarness(saved: ResolvedConfig['ai']['defaultHarness']) {
+  return saved === 'amplifier' ? 'amplifier-unified' : saved;
+}
+
 function defaultHarness(v: unknown): ResolvedConfig['ai']['defaultHarness'] {
-  if (v === 'amplifier') return 'amplifier-unified';
-  return v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier-unified'
+  return v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier' || v === 'amplifier-unified'
     || v === 'pi' || v === 'opencode' || v === 'deepseek' || v === 'antigravity'
     ? v : DEFAULT_RESOLVED_CONFIG.ai.defaultHarness;
 }

@@ -18,7 +18,7 @@ import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/theme-choice.js';
 import { FONT_FAMILIES } from '../lib/fonts.js';
-import type { ResolvedConfig } from '../lib/config.js';
+import { newChatDefaultHarness, type ResolvedConfig } from '../lib/config.js';
 import { sdkChats, sdkHarnessLabel, SDK_HARNESSES } from '../lib/sdk-chats.js';
 import { apiPath } from '../lib/base-path.js';
 import { appIconImage } from '../lib/pwa-icon.js';
@@ -1631,7 +1631,7 @@ export class MuxSettingsSurface extends LitElement {
 
   private _renderAI() {
     const eligible = SDK_HARNESSES.filter(harness => this._readyAgents?.has(harness));
-    const saved = this.config?.ai.defaultHarness;
+    const saved = this.config && newChatDefaultHarness(this.config.ai.defaultHarness);
     const effective = eligible.find(harness => harness === saved) || eligible[0] || '';
     return html`
       <p class="section-title">New chats</p>
