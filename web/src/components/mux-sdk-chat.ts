@@ -2916,7 +2916,7 @@ export class MuxSDKChat extends LitElement {
       (item.event.type === 'goal.progress' || item.event.type === 'goal.snapshot') &&
       item.event.goalState === goalState && (!revisionAt || Date.parse(item.at) >= Date.parse(revisionAt)) &&
       (item.event.goalSummary || item.event.goalReason));
-    const summary = (uncertain || failed ? control?.detail : '') ||
+    const summary = (uncertain ? 'The chat runtime did not confirm the goal change.' : failed ? control?.detail : '') ||
       observation?.event.goalSummary || observation?.event.goalReason ||
       (!revisionAt ? this.chat?.goalSummary || this.chat?.goalReason : '') || '';
     const preview = (summary || condition).replace(/^\s*#{1,6}\s*/gm, '').replace(/\s+/g, ' ').trim();
