@@ -39,9 +39,16 @@ export function ensureMonacoStyles(root: Node, stylesheet: string): void {
   styledRoots.add(root);
 }
 
-/** Chat Files' read-only source surface. Models are scoped by chat and path. */
+/** Chat Files' source surface. Models are scoped by chat and path. */
 export class MuxMonacoSource extends HTMLElement {
   private sourceText = '';
+  private allowEditing = false;
+
+  set editable(value: boolean) {
+    this.allowEditing = value;
+    this.editor?.updateOptions({ readOnly: !value, domReadOnly: !value });
+  }
+  get editable(): boolean { return this.allowEditing; }
   private filePath = '';
   private chatId = '';
   private monaco: Runtime | null = null;
@@ -75,8 +82,8 @@ export class MuxMonacoSource extends HTMLElement {
       this.model = monaco.editor.createModel(this.sourceText, undefined, this.modelURI(monaco));
       this.editor = monaco.editor.create(host, {
         model: this.model,
-        readOnly: true,
-        domReadOnly: true,
+        readOnly: !this.allowEditing,
+        domReadOnly: !this.allowEditing,
         automaticLayout: true,
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
@@ -87,6 +94,16 @@ export class MuxMonacoSource extends HTMLElement {
         renderLineHighlight: 'none',
         accessibilitySupport: 'auto',
       });
+      this.editor.onDidChangeModelContent(() => {
+        if (!this.allowEditing || !this.model) return;
+        const value = this.model.getValue(monaco.editor.EndOfLinePreference.TextDefined, true);
+        if (value === this.sourceText) return;
+        this.sourceText = value;
+        this.dispatchEvent(new CustomEvent('source-change', { detail: value }));
+      });
+      this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+        if (this.allowEditing) this.dispatchEvent(new Event('source-save'));
+      }, '!editorReadonly');
       this.themeObserver = new MutationObserver(() => this.syncTheme());
       this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-app-mode'] });
       this.syncTheme();
@@ -120,7 +137,7 @@ export class MuxMonacoSource extends HTMLElement {
       this.model?.dispose();
       this.model = monaco.editor.createModel(this.sourceText, undefined, uri);
       this.editor.setModel(this.model);
-    } else if (this.model.getValue() !== this.sourceText) {
+    } else if (this.model.getValue(monaco.editor.EndOfLinePreference.TextDefined, true) !== this.sourceText) {
       this.model.setValue(this.sourceText);
     }
   }
