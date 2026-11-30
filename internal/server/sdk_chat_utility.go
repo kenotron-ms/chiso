@@ -210,6 +210,20 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 		http.Error(w, "Search query must be 2–128 characters", http.StatusBadRequest)
 		return
 	}
+	scope, ok := utilityRelative(r)
+	if !ok || filepath.Clean(scope) != scope {
+		http.Error(w, "Invalid search folder", http.StatusBadRequest)
+		return
+	}
+	if scope != "." {
+		scopedRoot, err := root.OpenRoot(scope)
+		if err != nil {
+			http.Error(w, "Search folder unavailable", http.StatusNotFound)
+			return
+		}
+		defer scopedRoot.Close()
+		root = scopedRoot
+	}
 	type result struct {
 		Path string `json:"path"`
 		Name string `json:"name"`
@@ -273,7 +287,7 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 				continue
 			}
 			if info.Mode().IsRegular() && strings.Contains(strings.ToLower(path), query) {
-				results = append(results, result{Path: path, Name: name, Size: info.Size()})
+				results = append(results, result{Path: filepath.ToSlash(filepath.Join(scope, path)), Name: name, Size: info.Size()})
 			}
 		}
 	}
@@ -310,6 +324,12 @@ func (s *Server) sdkUtilityFile(w http.ResponseWriter, r *http.Request, raw bool
 
 func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw bool) {
 	rel, ok := utilityRelative(r)
+	if ok && raw && r.URL.Query().Get("archive") == "zip" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		serveUtilityFolderDownload(w, r, root, rel)
+		return
+	}
 	if !ok || rel == "." {
 		http.Error(w, "Path leaves the project folder", 400)
 		return
@@ -377,7 +397,7 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 			result.TooLarge = true
 		} else if isProbablyUTF8Text(bytes) {
 			result.Text = string(bytes)
-			if kind == kindMarkdown && markdownWritePath(rel) {
+			if utilityTextWritePath(rel) {
 				result.Revision = markdownRevision(bytes)
 			}
 		} else {

@@ -50,7 +50,7 @@ function utilityFixture(id: string, emptyPages = false): ApiFixture {
       if (id.endsWith('-file-error') || (id.endsWith('-file-recovery') && fileRequests++ === 0)) return fixtureJSON({error:'File unavailable'},503);
       const artifact = artifacts[path];
       if (!artifact) return fixtureJSON({error:'File not found'},404);
-      return fixtureJSON({path,name:path.split('/').pop(),size:artifact.text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text:artifact.text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false,revision:id.includes('-markdown-') && artifact.kind === 'markdown' ? 'story-revision' : undefined});
+      return fixtureJSON({path,name:path.split('/').pop(),size:artifact.text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text:artifact.text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false,revision:(id.includes('-markdown-') && artifact.kind === 'markdown') || (id.endsWith('-text-edit') && path === 'src/app.ts') ? 'story-revision' : undefined});
     }
     if (method === 'GET' && url.pathname === `${base}raw`) {
       if (id.endsWith('-raw-error') || (id.endsWith('-raw-recovery') && rawRequests++ === 0)) return fixtureJSON({error:'Preview unavailable'},503);
@@ -103,6 +103,35 @@ export const PhoneFileBrowse: Story = {
   args:{sessionId:sessionId('phone-browse')},parameters:{apiFixture:utilityFixture(sessionId('phone-browse'))},
   globals:{viewport:{value:'phone390',isRotated:false}},
   play:async ({canvasElement}) => { target(canvasElement)?.showPanel('files'); },
+};
+export const FolderActions: Story = {
+  args:{sessionId:sessionId('folder-actions')},
+  parameters:{apiFixture:utilityFixture(sessionId('folder-actions'))},
+  play:async ({canvasElement}) => {
+    const utility = target(canvasElement);
+    utility?.showPanel('files');
+    for (let frame = 0; frame < 60; frame++) {
+      const folder = utility?.querySelector('mux-ui-rail-row[data-path="docs"]');
+      if (folder) {
+        folder.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:50, clientY:140}));
+        await utility?.updateComplete;
+        return;
+      }
+      await new Promise(requestAnimationFrame);
+    }
+    throw new Error('Folder row did not load');
+  },
+};
+export const PhoneFolderActions: Story = {
+  ...FolderActions,
+  args:{sessionId:sessionId('phone-folder-actions')},
+  parameters:{apiFixture:utilityFixture(sessionId('phone-folder-actions'))},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const EditableText: Story = {
+  args:{sessionId:sessionId('text-edit')},
+  parameters:{apiFixture:utilityFixture(sessionId('text-edit'))},
+  play:async ({canvasElement}) => { await target(canvasElement)?.showFile('src/app.ts'); },
 };
 export const Goal: Story = {
   args:{sessionId:sessionId('goal'),goalState:'active',goalText:'# Goal\n\nCatalog every shared control, then stop after browser review.\n\n- Check the chat and utility layouts.\n- Record any remaining gaps.'},
