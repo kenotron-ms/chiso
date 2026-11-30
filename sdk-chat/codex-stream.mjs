@@ -6,6 +6,15 @@ import { randomUUID } from 'node:crypto';
 import { agentCommand } from './agent-command.mjs';
 import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 
+const tokenFields = ['inputTokens', 'cachedInputTokens', 'outputTokens'];
+
+// Standard text token prices per million: https://developers.openai.com/api/docs/models/gpt-5.4-mini
+function estimateCost(model, usage) {
+  if (!['gpt-5.4-mini', 'gpt-5.4-mini-2026-03-17'].includes(model) || usage.cacheWriteInputTokens !== 0) return undefined;
+  const { inputTokens, cachedInputTokens, outputTokens } = usage;
+  return ((inputTokens - cachedInputTokens) * 0.75 + cachedInputTokens * 0.075 + outputTokens * 4.5) / 1_000_000;
+}
+
 function toolDetails(item) {
   if (item.type === 'commandExecution') return {
     name: 'Command', input: { command: item.command, cwd: item.cwd },
@@ -208,11 +217,28 @@ export class CodexStream {
     if (this.catalogOnly) return;
     const options = { cwd: this.session.cwd, additionalDirectories: this.session.sourceFolders, approvalPolicy: 'never', sandbox: this.sandboxName(), config: mcpConfig(this.session) };
     if (this.session.developerInstructions) options.developerInstructions = this.session.developerInstructions;
+    const fresh = !this.session.nativeId;
+    this.tokenBaseline = fresh
+      ? { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0 }
+      : undefined;
     const result = await this.request(this.session.nativeId ? 'thread/resume' : 'thread/start',
       this.session.nativeId ? { threadId: this.session.nativeId, ...options } : options);
     this.session.nativeId = result.thread.id;
     this.runtime.register(this, result.thread.id);
     this.session.model ||= result.thread.model || '';
+    this.threadModel = result.model;
+    this.modelProvider = result.modelProvider;
+    if (result.modelProvider === 'openai' && !result.serviceTier && !process.env.OPENAI_BASE_URL) {
+      try {
+        const [account, settings] = await Promise.all([
+          this.request('account/read', { refreshToken: false }),
+          this.request('config/read', { cwd: this.session.cwd, includeLayers: false }),
+        ]);
+        const config = settings.config;
+        this.standardOpenai = account.account?.type === 'apiKey' && config &&
+          !config.openai_base_url && !config.service_tier && !config.model_providers?.openai;
+      } catch { /* Billing is unknown when the runtime cannot identify the account or route. */ }
+    }
     this.session.effort ||= result.thread.reasoningEffort || '';
     this.emit(this.session.id, 'session.started', { nativeId: result.thread.id,
       capabilities: { approvals: false, transcript_read: false, interrupt: true,
@@ -355,6 +381,7 @@ export class CodexStream {
       this.turnId = null;
       this.session.busy = false;
     }
+    this.tokenBaseline = turn.tokenTotal;
     const completed = turn.completed;
     this.emit(this.session.id, this.cancelRequested || completed.status === 'interrupted' ? 'turn.cancelled'
       : completed.status === 'completed' ? 'turn.completed' : 'error',
@@ -423,6 +450,35 @@ export class CodexStream {
         generationId: p.turnId,
         kind: 'thread-total',
         raw: { inputTokens, outputTokens, cachedInputTokens },
+      });
+      if (turn?.id !== p.turnId) return;
+      const total = p.tokenUsage.total;
+      if (!tokenFields.every(field => Number.isSafeInteger(total[field]) && total[field] >= 0)) return;
+      const previous = turn.tokenTotal;
+      if (previous && tokenFields.some(field => total[field] < previous[field])) return;
+      if (!previous) {
+        const baseline = this.tokenBaseline;
+        const last = p.tokenUsage.last;
+        // An unmatched first request can include a late update from an earlier turn.
+        turn.tokenBaseline = baseline && last && tokenFields.every(field =>
+          Number.isSafeInteger(last[field]) && last[field] >= 0 && total[field] - baseline[field] === last[field])
+          ? baseline : undefined;
+      }
+      turn.tokenTotal = total;
+      const baseline = turn.tokenBaseline;
+      const model = turn.model || this.session.model || this.threadModel;
+      const attribution = { generationId: p.turnId, kind: 'turn-total', model, provider: this.modelProvider };
+      if (!baseline) {
+        if (!previous) this.emit(this.session.id, 'usage.observed', { ...attribution, raw: { unavailable: true } });
+        return;
+      }
+      const usage = Object.fromEntries(tokenFields.map(field => [field, total[field] - baseline[field]]));
+      if (usage.cachedInputTokens > usage.inputTokens) return;
+      if (Number.isSafeInteger(total.cacheWriteInputTokens) && Number.isSafeInteger(baseline.cacheWriteInputTokens))
+        usage.cacheWriteInputTokens = total.cacheWriteInputTokens - baseline.cacheWriteInputTokens;
+      this.emit(this.session.id, 'usage.observed', {
+        ...attribution,
+        raw: { ...usage, estimatedCostUsd: this.standardOpenai ? estimateCost(model, usage) : undefined },
       });
       return;
     }

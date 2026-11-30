@@ -8,7 +8,7 @@ import './title-bar.js';
 
 type ChatEvent = {
   at:string; type:string; text?:string; kind?:string; source?:string;
-  inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
+  generationId?:string; inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
   toolId?:string; name?:string; raw?:unknown; summary?:boolean;
   agent?:string; childSessionId?:string; parentSessionId?:string;
   cancelReason?:'user'|'agent'|'question_dismissed';
@@ -127,7 +127,16 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.started',goalState:'active',goalSummary:'The native harness acknowledged revision 1.'}}],
   };
-  const events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
+  let events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
+  if (id.includes('activity') && state === 'working') {
+    const now = Date.now();
+    events = [...transcript,
+      {at:new Date(now - 18_000).toISOString(),type:'turn.started',generationId:'activity-turn'},
+      {at:new Date(now - 17_000).toISOString(),type:'input.accepted',kind:'user',source:'browser',inputId:'activity-input',text:'Verify the staging release.'},
+      {at:new Date(now - 5_000).toISOString(),type:'commentary.delta',itemId:'activity-comment',text:'The Linux build passed. I’m checking the remaining release assets.',complete:true},
+      ...(id.endsWith('-pending') ? [] : [{at:new Date(now - 2_000).toISOString(),type:'usage.observed',kind:'turn-total',generationId:'activity-turn',raw:{inputTokens:18120,outputTokens:280,estimatedCostUsd:0.0149}}]),
+    ];
+  }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -173,6 +182,61 @@ const meta = {
 } satisfies Meta<ChatArgs>;
 export default meta;
 type Story = StoryObj<ChatArgs>;
+
+export const ActivityRunning: Story = {
+  args:{sessionId:'storybook-chat-activity-running'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-running','working')},
+  play:({canvasElement}) => showActivity(canvasElement),
+};
+
+async function showActivity(canvasElement: HTMLElement, open = false) {
+  await sdkChats.refresh();
+  const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (chat?.shadowRoot?.textContent?.includes('The Linux build passed.')) {
+      await showRunningTurn({canvasElement});
+      await chat.updateComplete;
+      const trigger = chat.shadowRoot.querySelector<HTMLElement>('summary[aria-label="Activity"]');
+      if (!trigger) throw new Error('Activity chip did not render');
+      if (open) trigger.click();
+      return;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 50));
+  }
+  throw new Error('Activity chip did not render');
+}
+
+export const ActivityOpen: Story = {
+  args:{sessionId:'storybook-chat-activity-open'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-open','working','active')},
+  play:({canvasElement}) => showActivity(canvasElement, true),
+};
+
+export const ActivityPending: Story = {
+  args:{sessionId:'storybook-chat-activity-pending'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-pending','working')},
+  play:({canvasElement}) => showActivity(canvasElement, true),
+};
+
+export const ActivityBetweenTurns: Story = {
+  args:{sessionId:'storybook-chat-activity-between-turns'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-between-turns','ready','active')},
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const trigger = chat?.shadowRoot?.querySelector<HTMLElement>('summary[aria-label="Activity"]');
+      if (trigger) { trigger.click(); return; }
+      await new Promise(resolve => window.setTimeout(resolve, 50));
+    }
+    throw new Error('Goal activity did not render');
+  },
+};
+
+export const PhoneActivityOpen: Story = {
+  ...ActivityOpen,
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
 
 export const Conversation: Story = {};
 export const OpenCodeUserStop: Story = {

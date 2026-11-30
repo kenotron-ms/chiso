@@ -276,7 +276,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 			events = append(events, activity)
 			continue
 		}
-		if !sdkMessageHistoryEvent(header.Type) {
+		if !sdkMessageHistoryEvent(header.Type) || (header.Type == "usage.observed" && header.Kind != "turn-total") {
 			continue
 		}
 		if header.Type == "assistant.delta" {
@@ -296,7 +296,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 
 func sdkMessageHistoryEvent(eventType string) bool {
 	switch eventType {
-	case "input.accepted", "assistant.delta", "commentary.delta", "voice.input.delta", "voice.input.done", "voice.output.delta", "voice.output.done", "voice.session.error", "question.requested", "question.suggested", "question.answered", "question.resolved", "task.cancel.requested", "turn.started", "turn.completed", "turn.cancelled", "turn.continued", "error", "session.uncertain", "goal.progress", "session.renamed", "delegate.spawned", "delegate.completed", "operator.lane.status", "operator.lane.report", "work.goal.proposed", "work.attention":
+	case "input.accepted", "assistant.delta", "commentary.delta", "voice.input.delta", "voice.input.done", "voice.output.delta", "voice.output.done", "voice.session.error", "question.requested", "question.suggested", "question.answered", "question.resolved", "task.cancel.requested", "turn.started", "turn.completed", "turn.cancelled", "turn.continued", "usage.observed", "error", "session.uncertain", "goal.progress", "session.renamed", "delegate.spawned", "delegate.completed", "operator.lane.status", "operator.lane.report", "work.goal.proposed", "work.attention":
 		return true
 	default:
 		return false
