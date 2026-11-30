@@ -7,7 +7,7 @@ import './mux-sdk-chat.js';
 import './title-bar.js';
 
 type ChatEvent = {
-  at:string; type:string; text?:string; kind?:string; source?:string;
+  at:string; type:string; workId?:string; workGoalRevision?:number; text?:string; kind?:string; source?:string;
   generationId?:string; inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
   toolId?:string; name?:string; raw?:unknown; summary?:boolean;
   agent?:string; childSessionId?:string; parentSessionId?:string;
@@ -103,7 +103,7 @@ const settings = {
   ],
 };
 
-function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references' = 'default'): ApiFixture {
+function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared'|'paused'|'blocked'|'uncertain'|'achieved' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references' = 'default'): ApiFixture {
   let historyRequests = 0;
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
   const chat: SDKChat = {
@@ -117,7 +117,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     controlVersion:goalState === 'none' ? 0 : 3,
     requestedRevision:goalState === 'none' ? 0 : 1,
     appliedRevision:goalState === 'none' ? 0 : 1,
-    humanPaused:false, state:goalState === 'none' ? 'not-set' : goalState === 'cleared' ? 'cleared' : 'active',
+    humanPaused:false, state:goalState === 'none' ? 'not-set' : goalState === 'proposal' ? 'active' : goalState,
     gap:'',
     revisions:goalState === 'none' ? [] : [{revision:1,condition:'Catalog every shared control, then stop after browser review.',provenance:'human',at:at(1)}],
     receipts:goalState === 'none' ? [] : [
@@ -125,7 +125,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       ...(goalState === 'proposal' ? [{id:'goal-proposal',action:'propose',revision:2,actor:'agent',status:'recorded',objective:'Review and replace remaining chat one-offs.',at:at(3)}] : []),
       ...(goalState === 'cleared' ? [{id:'goal-clear',action:'clear',revision:1,actor:'human',status:'acknowledged',at:at(3)}] : []),
     ],
-    observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.started',goalState:'active',goalSummary:'The native harness acknowledged revision 1.'}}],
+    observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
   let events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
   if (id.includes('activity') && state === 'working') {
@@ -137,6 +137,13 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       ...(id.endsWith('-pending') ? [] : [{at:new Date(now - 2_000).toISOString(),type:'usage.observed',kind:'turn-total',generationId:'activity-turn',raw:{inputTokens:18120,outputTokens:280,estimatedCostUsd:0.0149}}]),
     ];
   }
+  const review = id.includes('-work-review');
+  const proposedWork = {...referenceWork, status:'open', ownerSessionId:undefined, readiness:id.endsWith('-resolved') ? 'ready' : 'draft',
+    revision:5, goalRevision:3, goalFiledRevision:id.endsWith('-resolved') ? 3 : 0};
+  if (review) events = [...events,
+    {at:at(28),type:'work.goal.proposed',workId:proposedWork.id,workGoalRevision:3},
+    {at:at(29),type:'work.goal.proposed',workId:proposedWork.id,workGoalRevision:2},
+  ];
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -144,6 +151,8 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
         ? [chat, {...chat, id:referenceChatId, title:'Field notes'}]
         : [chat]);
     }
+    if (review && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) return fixtureJSON({work:[proposedWork]});
+    if (review && method === 'GET' && url.pathname.endsWith(`/api/sdk-work/${proposedWork.id}`)) return fixtureJSON(proposedWork);
     if (scenario === 'inline-references' && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
       return fixtureJSON({work:[referenceWork]});
     }
@@ -614,4 +623,28 @@ export const PhoneGoalTab: Story = {
   globals:{viewport:{value:'phone390',isRotated:false}},
   parameters:{apiFixture:chatFixture('storybook-chat-phone-goal','ready','active')},
   play:openGoalTab,
+};
+
+function goalLifecycleStory(state:'paused'|'blocked'|'uncertain'|'achieved'): Story {
+  const id = `storybook-chat-activity-${state}`;
+  return {
+    ...ActivityBetweenTurns,
+    args:{sessionId:id},
+    parameters:{apiFixture:chatFixture(id,'ready',state)},
+  };
+}
+
+export const ActivityGoalPaused = goalLifecycleStory('paused');
+export const ActivityGoalBlocked = goalLifecycleStory('blocked');
+export const ActivityGoalUncertain = goalLifecycleStory('uncertain');
+export const ActivityGoalAchieved = goalLifecycleStory('achieved');
+
+export const WorkGoalReviewPending: Story = {
+  args:{sessionId:'storybook-chat-work-review-pending'},
+  parameters:{apiFixture:chatFixture('storybook-chat-work-review-pending')},
+};
+
+export const WorkGoalReviewResolved: Story = {
+  args:{sessionId:'storybook-chat-work-review-resolved'},
+  parameters:{apiFixture:chatFixture('storybook-chat-work-review-resolved')},
 };

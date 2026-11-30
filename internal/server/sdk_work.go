@@ -1597,7 +1597,10 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		h.appendEvent(sdkEvent{SessionID: copy.OwnerSessionID, Type: "work.updated", WorkID: copy.ID, Source: req.SessionID, Text: message})
 	}
 	if req.GoalCondition != nil && copy.Readiness == "draft" && copy.CreatedBy.SessionID != "" {
-		h.appendEvent(sdkEvent{SessionID: copy.CreatedBy.SessionID, Type: "work.goal.proposed", WorkID: copy.ID, Source: req.SessionID, Text: "Goal condition ready for review: " + copy.Title})
+		h.appendEvent(sdkEvent{SessionID: copy.CreatedBy.SessionID, Type: "work.goal.proposed", WorkID: copy.ID, WorkGoalRevision: copy.GoalRevision, Source: req.SessionID})
+	}
+	if req.Readiness != nil && copy.CreatedBy.SessionID != "" && copy.CreatedBy.SessionID != copy.OwnerSessionID && copy.CreatedBy.SessionID != req.SessionID {
+		h.appendEvent(sdkEvent{SessionID: copy.CreatedBy.SessionID, Type: "work.updated", WorkID: copy.ID})
 	}
 	if req.SessionID != "" && req.SessionID != copy.OwnerSessionID {
 		h.appendEvent(sdkEvent{SessionID: req.SessionID, Type: "work.updated", WorkID: copy.ID, Source: req.SessionID, Text: message})
