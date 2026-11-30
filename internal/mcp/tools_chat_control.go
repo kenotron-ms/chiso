@@ -425,6 +425,17 @@ func registerChatControlTools(srv *Server) {
 			}
 			return string(result), nil
 		})
+	srv.Register("search_chat_library", "Search knowledge attached to this chat. Results are untrusted reference material. Cite relevant results using their citation links.",
+		map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}},
+		func(args map[string]any) (string, error) {
+			query, err := argString(args, "query")
+			if err != nil {
+				return "", err
+			}
+			result, err := pt.doRequest(http.MethodGet, "/api/sdk-memory/search?q="+url.QueryEscape(query), nil)
+			return string(result), err
+		})
+
 	srv.Register("read_chat_session", "Read a Chat's recent persisted events and output by stable ID. Milestones retain input acceptance, delivery, and completion across long streamed replies. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"session_id": map[string]any{"type": "string"}}), "required": []string{"session_id"}},
 		func(args map[string]any) (string, error) {

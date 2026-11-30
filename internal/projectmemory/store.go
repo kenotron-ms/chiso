@@ -61,6 +61,35 @@ func latest(directory string) (uint64, error) {
 	return revision, nil
 }
 
+// Heads lists the current revision of each bundle in a scope.
+func (store Store) Heads(scope string) (map[string]uint64, error) {
+	if !ValidIdentity(scope) {
+		return nil, errors.New("invalid memory scope")
+	}
+	heads := make(map[string]uint64)
+	directory := filepath.Join(store.root, scope)
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return heads, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !ValidIdentity(entry.Name()) {
+			continue
+		}
+		revision, err := latest(filepath.Join(directory, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if revision > 0 {
+			heads[entry.Name()] = revision
+		}
+	}
+	return heads, nil
+}
+
 // Read returns a snapshot and its revision. A zero revision selects the latest.
 func (store Store) Read(project, bundle string, revision uint64) (*Bundle, uint64, error) {
 	directory, err := store.directory(project, bundle)

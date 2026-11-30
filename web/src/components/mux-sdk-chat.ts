@@ -24,6 +24,7 @@ import { nativeTextareaSizing, syncTextareaSizing } from '../lib/textarea-sizing
 import { chatCommandSuggestions, parseChatCommand, type ChatCommandInvocation } from '../lib/chat-commands.js';
 import { laneIcon } from '../lib/lane-icon.js';
 import './mux-sdk-utility.js';
+import './mux-chat-library.js';
 import './mux-chat-visualization.js';
 import type { MuxSDKUtility } from './mux-sdk-utility.js';
 import type { MuxUITextField } from '../ui/text-field.js';
@@ -3376,6 +3377,7 @@ export class MuxSDKChat extends LitElement {
       <div slot="actions" class="topbar-actions">
       ${this.compact ? html`<mux-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</mux-ui-button>` : nothing}
       ${(this.compact || this.canContinueWithHarness) ? html`<div class="chat-actions-wrap"><mux-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</mux-ui-button>${this.chatActionsMenu()}</div>` : nothing}
+      ${this.chat && !this.chat.remoteHost ? html`<mux-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></mux-chat-library>` : nothing}
       <div class="pane-controls"><mux-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</mux-ui-button></div></div>
     </mux-ui-screen-header>
     ${this.chatActionError ? html`<mux-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</mux-ui-feedback>` : nothing}

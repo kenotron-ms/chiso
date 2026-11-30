@@ -28,6 +28,7 @@ import (
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
 type sdkChat struct {
+	LibrarySources      *[]string `json:"librarySources,omitempty"`
 	ID                  string    `json:"id"`
 	SideParentID        string    `json:"sideParentId,omitempty"`
 	WorkspaceID         string    `json:"workspaceId,omitempty"`
@@ -78,15 +79,16 @@ type sdkChat struct {
 	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
 }
 type sdkProject struct {
-	ID                 string   `json:"id"`
-	Name               string   `json:"name"`
-	Path               string   `json:"path"`
-	ManagedFolder      bool     `json:"managedFolder,omitempty"`
-	SourceFolders      []string `json:"sourceFolders,omitempty"`
-	Pinned             bool     `json:"pinned,omitempty"`
-	WorkPaused         bool     `json:"workPaused,omitempty"`
-	WorkParallelism    int      `json:"workParallelism,omitempty"`
-	WorkControlVersion int      `json:"workControlVersion,omitempty"`
+	LibraryDefaults    *[]string `json:"libraryDefaults,omitempty"`
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	Path               string    `json:"path"`
+	ManagedFolder      bool      `json:"managedFolder,omitempty"`
+	SourceFolders      []string  `json:"sourceFolders,omitempty"`
+	Pinned             bool      `json:"pinned,omitempty"`
+	WorkPaused         bool      `json:"workPaused,omitempty"`
+	WorkParallelism    int       `json:"workParallelism,omitempty"`
+	WorkControlVersion int       `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
 	ID                  string                 `json:"id,omitempty"`
@@ -1756,10 +1758,11 @@ func (s *Server) handleSDKProject(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if r.Method == http.MethodPatch {
 		var req struct {
-			Name          *string   `json:"name"`
-			Path          *string   `json:"path"`
-			SourceFolders *[]string `json:"sourceFolders"`
-			Pinned        *bool     `json:"pinned"`
+			Name            *string   `json:"name"`
+			Path            *string   `json:"path"`
+			SourceFolders   *[]string `json:"sourceFolders"`
+			LibraryDefaults *[]string `json:"libraryDefaults"`
+			Pinned          *bool     `json:"pinned"`
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) != nil {
 			http.Error(w, "invalid JSON", 400)
@@ -1791,6 +1794,23 @@ func (s *Server) handleSDKProject(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if req.LibraryDefaults != nil {
+			if !humanBrowserRequest(r) {
+				h.mu.Unlock()
+				http.Error(w, "library defaults require a human browser", http.StatusForbidden)
+				return
+			}
+			valid, err := h.validateLibrarySourcesLocked(*req.LibraryDefaults, true)
+			if err != nil || !valid {
+				h.mu.Unlock()
+				if err != nil {
+					http.Error(w, "library could not be read", http.StatusInternalServerError)
+				} else {
+					http.Error(w, "invalid library source", http.StatusBadRequest)
+				}
+				return
+			}
+		}
 		previous := *p
 		primary := p.Path
 		if req.Path != nil {
@@ -1815,6 +1835,9 @@ func (s *Server) handleSDKProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Pinned != nil {
 			p.Pinned = *req.Pinned
+		}
+		if req.LibraryDefaults != nil {
+			p.LibraryDefaults = req.LibraryDefaults
 		}
 		err = h.saveProjectsLocked()
 		if err != nil {

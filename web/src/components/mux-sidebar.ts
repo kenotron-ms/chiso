@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { CalendarClock, ChevronLeft, ChevronRight, Plus, Puzzle, Search, Settings, SquareTerminal } from 'lucide';
+import { BookOpen, CalendarClock, ChevronLeft, ChevronRight, Plus, Puzzle, Search, Settings, SquareTerminal } from 'lucide';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { scrollEdgeFadeStyles, syncScrollEdgeFade } from '../lib/scroll-edge-fade.js';
 import { icon } from '../lib/icons.js';
@@ -167,6 +167,7 @@ export class MuxSidebar extends LitElement {
   @property({ type: Boolean }) terminalActive = false;
   @property({ type: Boolean }) jobsActive = false;
   @property({ type: Boolean }) connectionsActive = false;
+  @property({ type: Boolean }) memoryActive = false;
   @property({ type: Boolean }) skillsActive = false;
   @property({ type: String }) selectedSDKChat = '';
   /** The phone drawer has a title bar of its own above this component. */
@@ -240,6 +241,7 @@ export class MuxSidebar extends LitElement {
     const navActions = [
       { label: 'Terminal', icon: SquareTerminal, active: this.terminalActive, event: 'terminal-open' },
       { label: 'Jobs', icon: CalendarClock, active: this.jobsActive, event: 'jobs-open' },
+      { label: 'Memory', icon: BookOpen, active: this.memoryActive, event: 'memory-open' },
       { label: 'Skills', icon: Puzzle, active: this.skillsActive, event: 'skills-open' },
     ];
     const nav = html`<nav class="nav-actions" aria-label="Sidebar actions">

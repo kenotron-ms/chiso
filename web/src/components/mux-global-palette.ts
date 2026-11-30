@@ -13,7 +13,7 @@ export type PaletteTarget =
   | { kind:'project'; project:SDKProject }
   | { kind:'file'; project:SDKProject; path:string; chat?:SDKChat }
   | { kind:'work'; id:string; title:string; project:SDKProject; chat?:SDKChat }
-  | { kind:'action'; action:'new-chat'|'new-workspace'|'terminal'|'jobs'|'connections'|'skills' };
+  | { kind:'action'; action:'new-chat'|'new-workspace'|'terminal'|'jobs'|'connections'|'skills'|'memory' };
 
 type Row = { key:string; title:string; context:string; kind:string; target:PaletteTarget; score:number; glyph:typeof Search };
 type FileResult = { path:string; name:string };
@@ -24,6 +24,7 @@ const ACTIONS: Row[] = [
   {key:'action:new-workspace',title:'New terminal workspace',context:'Create a workspace',kind:'Action',target:{kind:'action',action:'new-workspace'},score:0,glyph:Plus},
   {key:'action:terminal',title:'Terminal',context:'Open terminal',kind:'Place',target:{kind:'action',action:'terminal'},score:0,glyph:Terminal},
   {key:'action:jobs',title:'Jobs',context:'Open jobs',kind:'Place',target:{kind:'action',action:'jobs'},score:0,glyph:ListTodo},
+  {key:'action:memory',title:'Memory',context:'Open installed sources',kind:'Place',target:{kind:'action',action:'memory'},score:0,glyph:Folder},
   {key:'action:skills',title:'Skills',context:'Open skills',kind:'Place',target:{kind:'action',action:'skills'},score:0,glyph:Folder},
 ];
 
