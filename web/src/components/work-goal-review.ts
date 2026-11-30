@@ -15,6 +15,7 @@ export type WorkGoalReviewItem = { id:string; title:string; brief?:string; accep
 @customElement('mux-work-goal-review')
 export class MuxWorkGoalReview extends LitElement {
   @property({attribute:false}) item?: WorkGoalReviewItem;
+  @property({type:Boolean, reflect:true}) compact = false;
   @property() workId = '';
   @property() remoteHost = '';
   @state() private current?: WorkGoalReviewItem;
@@ -47,6 +48,16 @@ export class MuxWorkGoalReview extends LitElement {
     .brief { font-size:var(--ui-text-lg); }
     .criteria { margin-top:var(--ui-space-6); padding-top:var(--ui-space-6); border-top:1px solid var(--ui-border); }
     .criteria h4 { margin-bottom:var(--ui-space-3); }
+    :host([compact]) .brief-panel { padding:0; border:0; background:none; }
+    :host([compact]) .brief-panel .head { margin-bottom:var(--ui-space-3); }
+    :host([compact]) .brief > :last-child { margin-bottom:0; }
+    .goal-details { min-width:0; border-top:1px solid var(--ui-border); }
+    .goal-details > summary { display:flex; justify-content:space-between; align-items:center; gap:var(--ui-space-4); min-height:var(--ui-control-lg); font-weight:650; cursor:pointer; list-style:none; }
+    .goal-details > summary::-webkit-details-marker { display:none; }
+    .goal-details > summary::after { content:''; flex:none; width:.45em; height:.45em; margin-inline-end:var(--ui-space-2); border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg); }
+    .goal-details[open] > summary::after { transform:rotate(225deg); }
+    .goal-details > .sheet { padding-top:var(--ui-space-3); }
+    .goal-details .criteria { margin:0; padding:0; border:0; }
     .preview-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(160px,1fr); gap:var(--ui-space-5); }
     .preview { display:block; min-width:0; overflow:hidden; border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); color:var(--ui-text); text-decoration:none; }
     .preview span { display:block; padding:var(--ui-space-3) var(--ui-space-5); background:var(--ui-surface-hover); font-size:var(--ui-text-sm); }
@@ -141,8 +152,8 @@ export class MuxWorkGoalReview extends LitElement {
     const drafts=(item.updates || []).filter(update => !!update.goalCondition && update.goalRevision !== item.goalRevision).reverse();
     const preview=item.designPreview;
     const changeLink=item.createdBy?.sessionId ? `#chat=${encodeURIComponent(item.createdBy.sessionId)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}` : '';
-    return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
-      <section class="panel" aria-labelledby="brief-heading"><div class="head"><h3 id="brief-heading">What will change</h3><span class="meta">Work brief</span></div><div class="copy brief">${this.markdown(item.brief || 'No brief yet.')}</div>${item.acceptanceCriteria ? html`<div class="criteria"><h4>How we will know it worked</h4><div class="copy">${this.markdown(item.acceptanceCriteria)}</div></div>` : nothing}</section>
+    const criteria = item.acceptanceCriteria ? html`<div class="criteria"><h4>How we will know it worked</h4><div class="copy">${this.markdown(item.acceptanceCriteria)}</div></div>` : nothing;
+    const goalSections = html`
       ${preview ? html`<section class="panel" aria-labelledby="preview-heading"><div class="head"><h3 id="preview-heading">Proposed experience</h3><span class="meta">Design ${preview.version}</span></div>
         ${previewReady ? html`<div class="preview-grid">${preview.desktopImageUrl ? html`<a class="preview" href=${preview.desktopImageUrl} target="_blank" rel="noopener noreferrer"><span>Desktop preview</span><img src=${preview.desktopImageUrl} alt="Proposed desktop experience" loading="lazy"></a>` : nothing}${preview.phoneImageUrl ? html`<a class="preview phone" href=${preview.phoneImageUrl} target="_blank" rel="noopener noreferrer"><span>Phone preview</span><img src=${preview.phoneImageUrl} alt="Proposed phone experience" loading="lazy"></a>` : nothing}</div><a class="preview-link" href=${preview.artifactUrl} target="_blank" rel="noopener noreferrer">Open full design</a>` : html`<p class="missing" role="status">The attached design preview needs a valid artifact link and screenshots for each affected screen.</p>`}
       </section>` : nothing}
@@ -156,6 +167,18 @@ export class MuxWorkGoalReview extends LitElement {
         </section>
       </section>` : nothing}
       ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Muxterm schedule the work.'}</p></div>${canAct ? html`<div class="actions">${changeLink ? html`<a href=${changeLink}>Ask for changes</a>` : nothing}<mux-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</mux-ui-button></div>` : nothing}</section>` : nothing}
+    `;
+    return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
+      <section class="panel brief-panel" aria-labelledby="brief-heading">
+        <div class="head"><h3 id="brief-heading">${this.compact ? item.status === 'done' ? 'What changed' : 'Description' : 'What will change'}</h3>${this.compact ? nothing : html`<span class="meta">Work brief</span>`}</div>
+        <div class="copy brief">${this.markdown(item.brief || 'No brief yet.')}</div>
+        ${this.compact ? nothing : criteria}
+      </section>
+      ${this.compact
+        ? item.goalCondition || item.acceptanceCriteria || preview || item.status === 'open' || held
+          ? html`<details class="goal-details" ?open=${canAct}><summary>Goal and acceptance criteria</summary><div class="sheet">${criteria}${goalSections}</div></details>`
+          : nothing
+        : goalSections}
       ${this.error ? html`<p class="error" role="alert">${this.error} <mux-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</mux-ui-button></p>` : nothing}
     </div>`;
   }

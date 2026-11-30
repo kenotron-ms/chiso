@@ -21,7 +21,7 @@ const base = { createdBy:{kind:'chat',sessionId:intake}, reviewerSessionId:'', s
 const work = [
   { ...base, id:'invite-copy', title:'Review invitation wording', brief:'Check the welcome invitation before the pilot goes out.', status:'review', readiness:'ready', progress:'Copy and examples are ready to inspect.', labels:['onboarding','pilot'], updates:[{id:'review-update',at:now,actor:{kind:'chat',sessionId:builder},status:'review',text:'Drafted two versions and shared the preview.',evidence:['Preview in worker chat']}] },
   { ...base, id:'launch-date', title:'Choose a launch date', brief:'The invitation schedule needs a date.', status:'blocked', readiness:'ready', needsHuman:true, blockedReason:'Choose which week the pilot should begin.', labels:['pilot'] },
-  { ...base, id:'build-invites', title:'Build invitation flow', brief:'Let members accept an invitation and finish their welcome.', status:'active', readiness:'ready', ownerSessionId:builder, progress:'The first browser flow is running.', nextAction:'Verify the invite link on mobile.', dependsOn:['signup'], labels:['onboarding','frontend'], dispatch:{clientRef:'storybook-build-dispatch',sessionId:builder,state:'sent',selectionReason:'Reused the worker from completed prerequisite Build signup form.',contextWorkId:'signup',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}}, updates:[
+  { ...base, id:'build-invites', title:'Build invitation flow', brief:'Let members accept an invitation and finish their welcome.', status:'active', readiness:'ready', ownerSessionId:builder, reviewerSessionId:reviewer, progress:'The first browser flow is running.', nextAction:'Verify the invite link on mobile.', dependsOn:['signup'], labels:['onboarding','frontend'], dispatch:{clientRef:'storybook-build-dispatch',sessionId:builder,state:'sent',selectionReason:'Reused the worker from completed prerequisite Build signup form.',contextWorkId:'signup',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}}, updates:[
     {id:'build-update',at:'2026-11-18T18:10:00Z',actor:{kind:'chat',sessionId:builder},status:'active',text:'Started the invitation flow.'},
     {id:'legacy-update',at:'2026-11-18T18:20:00Z',actor:{kind:'chat',sessionId:builder},text:'The invitation form is wired to the project service, but an existing pilot account still uses the earlier email template. I am checking the template migration before I ask for review. The desktop browser path passed; the phone path is still waiting for the test account to be refreshed.'},
     {id:'review-followup',at:now,actor:{kind:'chat',sessionId:builder},summary:'Review found an older email template; I’m updating existing pilot accounts.',text:'**Review finding:** New invitations use the updated email, but existing pilot accounts still have the older template.\n\n- Updated the invitation form and checked the desktop flow.\n- Updating the existing accounts before rerunning the phone flow.\n- Next: verify both flows in the browser, then request review.',evidence:['Desktop browser run in worker chat']},
@@ -34,7 +34,8 @@ const work = [
   { ...base, id:'opencode-worker', title:'Implement the welcome page', brief:'Build and verify the welcome page.', harness:'opencode', status:'active', readiness:'ready', ownerSessionId:openCodeWorker, labels:['onboarding'], dispatch:{clientRef:'storybook-opencode-dispatch',sessionId:openCodeWorker,state:'claimed',choiceSource:'item',goalMode:'muxterm-work',selectionReason:'Created a fresh worker; no eligible completed prerequisite worker has compatible, goal-free task context.',configuration:{harness:'opencode',provider:'configured',bundle:'',model:'opencode/tidepool-alpha-free',effort:'default'}} },
   { ...base, id:'welcome-email', title:'Write welcome email', brief:'Prepare the welcome note for new members.', status:'open', readiness:'draft', labels:['onboarding'] },
   { ...base, id:'goal-review', title:'Plan the member welcome pilot', brief:'Make the first invitation flow understandable and reliable for new members.', status:'open', readiness:'draft', goalCondition:'Finish when the invitation can be sent, accepted, and verified in a real browser on desktop and phone, with the result and any remaining gaps recorded in Work. If access or dependencies prevent verification, record the blocker and stop for a human decision.', goalRevision:1, goalApprovedRevision:0, labels:['onboarding','pilot'] },
-  { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', labels:['onboarding'] },
+  { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', goalCondition:'Verify signup in a **real browser**.', acceptanceCriteria:'- Desktop signup works.\n- Mobile signup works.', labels:['onboarding'] },
+  { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control = {projectId, paused:false, parallelism:4, version:1, active:1};
 const fixture: ApiFixture = ({url,method,init}) => {
@@ -55,16 +56,16 @@ const fixture: ApiFixture = ({url,method,init}) => {
 const meta = {
   title:'Screens/Work', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
-  args:{paused:false},
-  render:({paused}: {paused:boolean}) => {
+  args:{paused:false,narrow:false},
+  render:({paused,narrow}: {paused:boolean;narrow:boolean}) => {
     sdkChats.chats = chats;
     sdkChats.projects = [{id:projectId,name:'Member welcome',path:'/work/member-welcome'}];
     control = {projectId, paused, parallelism:8, version:1, active:3};
-    return html`<div style="height:100vh"><mux-chat-coordination .sessionId=${intake} .projectId=${projectId}></mux-chat-coordination></div>`;
+    return html`<div style=${narrow ? "height:100vh;max-width:320px" : "height:100vh"}><mux-chat-coordination .sessionId=${intake} .projectId=${projectId}></mux-chat-coordination></div>`;
   },
-} satisfies Meta<{paused:boolean}>;
+} satisfies Meta<{paused:boolean;narrow:boolean}>;
 export default meta;
-type Story = StoryObj<{paused:boolean}>;
+type Story = StoryObj<{paused:boolean;narrow:boolean}>;
 
 const activate = (selector:string, text?:string):NonNullable<Story['play']> => async ({canvasElement}) => {
   const view = canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination');
@@ -97,8 +98,30 @@ export const UnavailableHarnessDetailPhone: Story = {globals:{viewport:{value:'p
 export const OpenCodeDetail: Story = {play:openDetail('Implement the welcome page')};
 export const ActivityExpanded: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);
+  await activate('#work-tab-activity')(context);
   const view = context.canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination');
   view?.shadowRoot?.querySelector<HTMLDetailsElement>('.activity-full')?.setAttribute('open', '');
 }};
 export const GoalReview: Story = {play:openDetail('Plan the member welcome pilot')};
 export const GoalReviewPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Plan the member welcome pilot')};
+
+const finishedOverview: NonNullable<Story['play']> = async context => {
+  await showAll(context);
+  await openDetail('Build signup form')(context);
+  await activate('#work-tab-overview')(context);
+};
+export const FinishedOverview: Story = {play:finishedOverview};
+export const PublicationOpen: Story = {play:async context => {
+  await finishedOverview(context);
+  await activate('#work-github-publish')(context);
+}};
+export const PublicationLinked: Story = {play:async context => {
+  await showAll(context);
+  await openDetail('Roll out signup improvements')(context);
+  await activate('#work-tab-overview')(context);
+}};
+export const SessionsWithDependencies: Story = {play:async context => {
+  await openDetail('Build invitation flow')(context);
+  await activate('#work-tab-sessions')(context);
+}};
+export const NarrowDetail: Story = {args:{narrow:true},play:finishedOverview};
