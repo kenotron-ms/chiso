@@ -50,7 +50,7 @@ function utilityFixture(id: string, emptyPages = false): ApiFixture {
       if (id.endsWith('-file-error') || (id.endsWith('-file-recovery') && fileRequests++ === 0)) return fixtureJSON({error:'File unavailable'},503);
       const artifact = artifacts[path];
       if (!artifact) return fixtureJSON({error:'File not found'},404);
-      return fixtureJSON({path,name:path.split('/').pop(),size:artifact.text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text:artifact.text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false});
+      return fixtureJSON({path,name:path.split('/').pop(),size:artifact.text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text:artifact.text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false,revision:id.includes('-markdown-') && artifact.kind === 'markdown' ? 'story-revision' : undefined});
     }
     if (method === 'GET' && url.pathname === `${base}raw`) {
       if (id.endsWith('-raw-error') || (id.endsWith('-raw-recovery') && rawRequests++ === 0)) return fixtureJSON({error:'Preview unavailable'},503);
@@ -128,6 +128,36 @@ export const FileTreeRecovery: Story = {
 export const FilePreview: Story = {
   args:{sessionId:sessionId('preview')},parameters:{apiFixture:utilityFixture(sessionId('preview'))},
   play:async ({canvasElement}) => { await target(canvasElement)?.showFile('README.md'); },
+};
+export const MarkdownPreview: Story = {
+  args:{sessionId:sessionId('markdown-preview')},
+  parameters:{apiFixture:utilityFixture(sessionId('markdown-preview'))},
+  play:FilePreview.play,
+};
+export const MarkdownEdit: Story = {
+  args:{sessionId:sessionId('markdown-edit')},
+  parameters:{apiFixture:utilityFixture(sessionId('markdown-edit'))},
+  play:async ({canvasElement}) => {
+    const utility = target(canvasElement);
+    await utility?.showFile('README.md');
+    await utility?.updateComplete;
+    utility?.querySelector<MuxUIButton>('.markdown-actions mux-ui-button')?.click();
+    await utility?.updateComplete;
+  },
+};
+export const MarkdownUnsavedPreview: Story = {
+  args:{sessionId:sessionId('markdown-draft')},
+  parameters:{apiFixture:utilityFixture(sessionId('markdown-draft'))},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  play:async context => {
+    await MarkdownEdit.play?.(context);
+    const utility = target(context.canvasElement);
+    utility?.querySelector('mux-monaco-source')?.dispatchEvent(new CustomEvent('source-change', {
+      detail:'# Design review notes\n\n- Review the updated Files panel at phone width.',
+    }));
+    utility?.querySelector<MuxUIButton>('.markdown-actions mux-ui-button')?.click();
+    await utility?.updateComplete;
+  },
 };
 export const FileUnavailable: Story = {
   args:{sessionId:sessionId('file-error')},parameters:{apiFixture:utilityFixture(sessionId('file-error'))},

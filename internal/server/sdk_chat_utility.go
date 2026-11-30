@@ -24,6 +24,7 @@ type artifactResponse struct {
 	Kind        string `json:"kind"`     // markdown | text | image | download
 	ContentType string `json:"contentType"`
 	Text        string `json:"text"`
+	Revision    string `json:"revision,omitempty"`
 	// TooLarge means no text was returned because the file is beyond the read
 	// bound. It is normally known before a read; a bounded read that catches a
 	// file growing after its stat reports the same metadata-only response.
@@ -165,8 +166,7 @@ func (s *Server) handleSDKUtilitySearch(w http.ResponseWriter, r *http.Request) 
 	serveUtilitySearch(w, r, root)
 }
 
-// Search a registered project's files even when it has no chat yet.
-func (s *Server) handleSDKProjectUtilityRead(w http.ResponseWriter, r *http.Request) {
+func (s *Server) sdkProjectUtilityRoot(r *http.Request) (*os.Root, string, bool) {
 	s.sdkChats.mu.Lock()
 	project := s.sdkChats.projects[r.PathValue("id")]
 	path := ""
@@ -175,11 +175,16 @@ func (s *Server) handleSDKProjectUtilityRead(w http.ResponseWriter, r *http.Requ
 	}
 	s.sdkChats.mu.Unlock()
 	if path == "" {
-		http.Error(w, "Project folder unavailable", http.StatusNotFound)
-		return
+		return nil, "", false
 	}
 	root, err := os.OpenRoot(path)
-	if err != nil {
+	return root, path, err == nil
+}
+
+// Read a registered project's files even when it has no chat yet.
+func (s *Server) handleSDKProjectUtilityRead(w http.ResponseWriter, r *http.Request) {
+	root, path, ok := s.sdkProjectUtilityRoot(r)
+	if !ok {
 		http.Error(w, "Project folder unavailable", http.StatusNotFound)
 		return
 	}
@@ -372,6 +377,9 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 			result.TooLarge = true
 		} else if isProbablyUTF8Text(bytes) {
 			result.Text = string(bytes)
+			if kind == kindMarkdown && markdownWritePath(rel) {
+				result.Revision = markdownRevision(bytes)
+			}
 		} else {
 			result.Binary = true
 		}

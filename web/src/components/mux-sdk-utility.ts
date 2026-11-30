@@ -42,8 +42,18 @@ import type { FeedbackKind } from '../ui/feedback.js';
 type Artifact = {
   path: string; name: string; size: number; modified: number;
   kind: 'markdown' | 'text' | 'image' | 'download'; contentType: string;
-  text: string; tooLarge: boolean; maxBytes: number; binary: boolean;
+  text: string; tooLarge: boolean; maxBytes: number; binary: boolean; revision?: string;
 };
+
+type MarkdownDraft = { text: string; revision: string };
+const markdownDrafts = new Map<string, MarkdownDraft>();
+const markdownSaves = new Set<string>();
+
+window.addEventListener('beforeunload', (event: BeforeUnloadEvent) => {
+  if (!markdownDrafts.size) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
 
 type Entry = { name: string; dir: boolean; size: number; modified: number };
 type Listing = { root: string; path: string; entries: Entry[]; truncated: boolean };
@@ -179,6 +189,8 @@ export class MuxSDKUtility extends LitElement {
   private fileSort: 'name' | 'recent' | 'size' = 'name';
   private filesRailOpen = true;
   private fileMode: 'preview' | 'source' = 'preview';
+  private markdownErrors = new Map<string, string>();
+  private newMarkdown?: { name: string; error: string; saving: boolean };
   private fileMenuOpen = false;
   private fileActionNotice = '';
   private fileActionTimer?: number;
@@ -547,10 +559,9 @@ export class MuxSDKUtility extends LitElement {
       ${this.voiceAvailable ? html`<mux-ui-action-tile label="Voice" description="Talk with the voice companion" @click=${() => this.chooseTool('voice')}><span slot="icon">${icon(AudioLines,{size:18})}</span></mux-ui-action-tile>` : nothing}
       <mux-ui-action-tile label="Goal" description="Read and control the current goal" @click=${() => this.chooseTool('goal')}><span slot="icon">${icon(Target,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Meta" description="Inspect turn timing, token usage and tool calls" @click=${() => this.chooseTool('meta')}><span slot="icon">${icon(Activity,{size:18})}</span></mux-ui-action-tile>
-      <mux-ui-action-tile label="Files" description="Browse and preview project files" @click=${() => this.chooseTool('files')}><span slot="icon">${icon(Folder,{size:18})}</span></mux-ui-action-tile>
+      <mux-ui-action-tile label="Files" description="Browse project files and edit Markdown" @click=${() => this.chooseTool('files')}><span slot="icon">${icon(Folder,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></mux-ui-action-tile>
-      <mux-ui-action-tile label="Notes" description="Browse and edit notes for this chat" @click=${() => this.chooseTool('pages')}><span slot="icon">${icon(NotebookPen,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Meetings" description="Record or invite someone to a call" @click=${() => this.chooseTool('meetings')}><span slot="icon">${icon(AudioLines,{size:18})}</span></mux-ui-action-tile>
       ${window.__muxtermDesktopBrowser ? html`<mux-ui-action-tile label="Browser" description="Open a page in the Mac app" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></mux-ui-action-tile>` : nothing}
     </div></div></section>`;
@@ -963,20 +974,151 @@ export class MuxSDKUtility extends LitElement {
         || window.getSelection()?.toString().trim().slice(0, 600) || '',
     } }));
   }
-  private sourceView(source: string): TemplateResult {
-    return html`<mux-monaco-source .scope=${this.sessionId} .path=${this.selected} .source=${source} aria-label=${`Source of ${this.artifact?.name || this.selected}`}></mux-monaco-source>`;
+  private get markdownEnabled(): boolean {
+    return !this.terminalMode && Boolean(this.sessionId || this.projectId);
+  }
+  private markdownURL(path = this.selected): string {
+    return this.endpoint('markdown', path);
+  }
+  private get markdownDraft(): MarkdownDraft | undefined {
+    return this.markdownEnabled && this.selected ? markdownDrafts.get(this.markdownURL()) : undefined;
+  }
+  private changeMarkdown(text: string) {
+    const revision = this.markdownDraft?.revision || this.artifact?.revision;
+    if (!revision) return;
+    const key = this.markdownURL();
+    if (!markdownSaves.has(key) && revision === this.artifact?.revision && text === this.artifact.text) {
+      markdownDrafts.delete(key);
+      this.markdownErrors.delete(key);
+    } else {
+      markdownDrafts.set(key, {text, revision});
+    }
+    this.paintAll();
+  }
+  private async writeMarkdown(url: string, text: string, revision?: string): Promise<string> {
+    const headers = new Headers({'Content-Type':'application/json'});
+    if (revision) headers.set('If-Match', revision);
+    const response = await fetch(url, {method:revision ? 'PUT' : 'POST', headers, body:JSON.stringify({text})});
+    if (!response.ok) throw new Error((await response.text()).trim() || `Could not save Markdown (${response.status})`);
+    return (await response.json() as {revision:string}).revision;
+  }
+  private async saveMarkdown() {
+    const draft = this.markdownDraft;
+    const path = this.selected;
+    const url = this.markdownURL(path);
+    if (!draft || draft.revision !== this.artifact?.revision || markdownSaves.has(url)) return;
+    markdownSaves.add(url);
+    this.markdownErrors.delete(url);
+    this.paintAll();
+    try {
+      const revision = await this.writeMarkdown(url, draft.text, draft.revision);
+      const current = markdownDrafts.get(url);
+      if (current === draft || current?.text === draft.text) markdownDrafts.delete(url);
+      else if (current) markdownDrafts.set(url, {...current, revision});
+      if (this.markdownURL(path) === url) {
+        this.fileSnapshots.delete(path);
+        if (this.selected === path) await this.loadFile(path, true);
+      }
+    } catch (error) {
+      this.markdownErrors.set(url, error instanceof Error ? error.message : 'Could not save. Try again.');
+    } finally {
+      markdownSaves.delete(url);
+      this.paintAll();
+    }
+  }
+  private async createMarkdown() {
+    const dialog = this.newMarkdown;
+    if (!dialog || dialog.saving) return;
+    const path = dialog.name.trim();
+    if (!/\.(md|markdown|mdown|mkd|mdx)$/i.test(path)) {
+      dialog.error = 'Enter a path ending in .md or another Markdown extension.';
+      this.paintAll();
+      return;
+    }
+    const url = this.markdownURL(path);
+    dialog.saving = true;
+    dialog.error = '';
+    this.paintAll();
+    try {
+      await this.writeMarkdown(url, '');
+      this.newMarkdown = undefined;
+      if (this.markdownURL(path) !== url) return;
+      this.fileModes.set(path, 'source');
+      await this.loadDirectory(path.split('/').slice(0, -1).join('/') || '.', true);
+      if (this.markdownURL(path) === url) await this.revealFile(path);
+    } catch (error) {
+      dialog.error = error instanceof Error ? error.message : 'Could not create file. Try again.';
+    } finally {
+      dialog.saving = false;
+      this.paintAll();
+    }
+  }
+  private markdownCreateDialog() {
+    const dialog = this.newMarkdown;
+    if (!dialog) return nothing;
+    const close = () => { if (!dialog.saving) { this.newMarkdown = undefined; this.paintAll(); } };
+    return html`<mux-ui-dialog open size="compact" presentation="adaptive" label="New Markdown file" @dismiss=${close}>
+      <div class="page-delete-dialog markdown-create">
+        <h2>New Markdown file</h2>
+        <mux-ui-text-field label="Path in project" required placeholder="notes.md" .value=${dialog.name}
+          .error=${dialog.error} ?disabled=${dialog.saving}
+          @input=${(event: Event) => { dialog.name = (event.target as MuxUITextField).liveValue; }}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key !== 'Enter' || event.isComposing) return;
+            event.preventDefault();
+            void this.createMarkdown();
+          }}></mux-ui-text-field>
+        <div class="page-delete-actions">
+          <mux-ui-button variant="secondary" ?disabled=${dialog.saving} @click=${close}>Cancel</mux-ui-button>
+          <mux-ui-button ?disabled=${dialog.saving} @click=${() => void this.createMarkdown()}>${dialog.saving ? 'Creating…' : 'Create file'}</mux-ui-button>
+        </div>
+      </div>
+    </mux-ui-dialog>`;
+  }
+  private markdownToolbar() {
+    const draft = this.markdownDraft;
+    if (!this.markdownEnabled || (!this.artifact?.revision && !draft)) return nothing;
+    const key = this.markdownURL();
+    const saving = markdownSaves.has(key);
+    const error = this.markdownErrors.get(key);
+    const stale = draft && draft.revision !== this.artifact?.revision;
+    return html`<div class="markdown-toolbar">
+      <div class="markdown-actions">
+        <mux-ui-button size="small" variant="secondary" @click=${() => this.toggleFileMode()}>${this.fileMode === 'source' ? 'Preview' : 'Edit source'}</mux-ui-button>
+        <mux-ui-button size="small" ?disabled=${!draft || saving || !!stale} @click=${() => void this.saveMarkdown()}>${saving ? 'Saving…' : 'Save'}</mux-ui-button>
+        <span role="status">${draft ? this.fileMode === 'preview' ? 'Previewing unsaved draft' : 'Unsaved draft' : 'Saved file'}</span>
+      </div>
+      ${error || stale ? html`<mux-ui-feedback kind="warning" density="compact">${stale ? 'The file changed on disk. Copy your draft before reopening the saved file.' : error}
+        <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => this.setFileMode('source')}>View draft</mux-ui-button>
+        <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => {
+          if (!window.confirm('Discard this draft and reopen the saved file?')) return;
+          markdownDrafts.delete(key);
+          this.markdownErrors.delete(key);
+          void this.loadFile(this.selected, true);
+        }}>Discard draft</mux-ui-button>
+      </mux-ui-feedback>` : nothing}
+    </div>`;
+  }
+  private sourceView(source: string, editable = false): TemplateResult {
+    return html`<mux-monaco-source .scope=${this.sessionId || this.projectId} .path=${this.selected} .source=${source} .editable=${editable}
+      aria-label=${`Source of ${this.artifact?.name || this.selected}`}
+      @source-change=${(event: CustomEvent<string>) => this.changeMarkdown(event.detail)}
+      @source-save=${() => void this.saveMarkdown()}></mux-monaco-source>`;
   }
   private fileFeedback(kind: FeedbackKind, message: string, retry = false): TemplateResult {
     return html`<mux-ui-feedback class="file-empty" .kind=${kind} align="center">${message}${retry ? html`<mux-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.openFile(this.selected,true)}>Retry</mux-ui-button>` : nothing}</mux-ui-feedback>`;
   }
   private fileBody(): TemplateResult {
     const file = this.artifact;
+    const draft = this.markdownDraft;
+    if (draft && this.fileMode === 'source') return this.sourceView(draft.text, true);
+    if (draft) return html`<mux-markdown-document .source=${draft.text} .name=${this.selected}></mux-markdown-document>`;
     if (!file) return this.fileFeedback(this.fileError ? 'error' : this.selected ? 'loading' : 'empty', this.fileError || (this.selected ? 'Opening file…' : 'Choose a file to preview it here.'), !!this.fileError);
     if (file.tooLarge) return this.fileFeedback('warning', 'This file is too large to preview. Download it to inspect the full contents.');
     const extension = file.name.toLowerCase().split('.').pop();
     if (this.fileMode === 'source') {
       if ((extension === 'html' || extension === 'htm' || extension === 'svg') && this.fileError && !this.localSource) return this.fileFeedback('error', this.fileError, true);
-      return this.sourceView(extension === 'html' || extension === 'htm' || extension === 'svg' ? this.localSource : file.text);
+      return this.sourceView(extension === 'html' || extension === 'htm' || extension === 'svg' ? this.localSource : file.text, this.markdownEnabled && !!file.revision);
     }
     if (extension === 'pdf') return this.pdfBytes ? html`<mux-sdk-pdf-preview .bytes=${this.pdfBytes}></mux-sdk-pdf-preview>` : this.fileFeedback(this.fileError ? 'error' : 'loading', this.fileError || 'Loading PDF preview…', !!this.fileError);
     if (extension === 'html' || extension === 'htm' || extension === 'svg') {
@@ -1090,7 +1232,7 @@ export class MuxSDKUtility extends LitElement {
       ${this.selected ? html`<mux-ui-breadcrumb label="Open file path" .items=${pathItems} @breadcrumb-navigate=${(event:CustomEvent<{id:string}>) => void this.navigateFileBreadcrumb(event.detail.id)}></mux-ui-breadcrumb>` : nothing}
       <div class="file-header-actions">
         ${file && !this.terminalMode ? html`<mux-ui-button class="file-ask-button" icon-only size="small" variant="quiet" tone="muted" accessible-label="Ask about file" tooltip="Ask about file" @click=${() => this.askAboutFile()}>${icon(MessageCircleQuestionMark,{size:15})}</mux-ui-button>` : nothing}
-        ${hasAlternateView ? html`<mux-ui-button class="file-action-button" size="small" variant="secondary" accessible-label=${this.fileMode === 'preview' ? 'View source' : 'View preview'} @click=${() => this.toggleFileMode()}>${icon(Code2,{size:14})}<span>${this.fileMode === 'preview' ? 'View source' : 'View preview'}</span></mux-ui-button>` : nothing}
+        ${hasAlternateView && !(this.markdownEnabled && file?.revision) ? html`<mux-ui-button class="file-action-button" size="small" variant="secondary" accessible-label=${this.fileMode === 'preview' ? 'View source' : 'View preview'} @click=${() => this.toggleFileMode()}>${icon(Code2,{size:14})}<span>${this.fileMode === 'preview' ? 'View source' : 'View preview'}</span></mux-ui-button>` : nothing}
         ${!this.terminalMode ? html`<mux-ui-button icon-only size="small" variant="quiet" tone="muted" toggle .pressed=${this.filesRailOpen} accessible-label=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} tooltip=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} @click=${() => { this.filesRailOpen = !this.filesRailOpen; this.fileMenuOpen = false; this.paintAll(); }}>${icon(Folder,{size:15})}</mux-ui-button>` : nothing}
         ${file ? html`<div class="file-open-wrap">
           <mux-ui-button class="file-open-button" size="small" variant="secondary" accessible-label="Open file options" tooltip="Open file options" haspopup="menu" .expanded=${this.fileMenuOpen} @click=${() => { this.fileMenuOpen = !this.fileMenuOpen; this.paintAll(); }}>${icon(ExternalLink,{size:14})}<span>Open</span>${icon(ChevronDown,{size:13})}</mux-ui-button>
@@ -1144,12 +1286,15 @@ export class MuxSDKUtility extends LitElement {
       ${!this.terminalMode && !mobile && (this.selected || !this.filesRailOpen) ? this.fileHeader(projectName, segments, file, hasAlternateView) : nothing}
       <div class="viewer">
         ${this.terminalMode ? this.fileHeader(projectName, segments, file, hasAlternateView) : nothing}
+        ${this.selected ? this.markdownToolbar() : nothing}
         <div class="viewer-body">${this.selected ? this.fileBody() : html`<mux-ui-empty-state heading="Explore this project"><span slot="icon">${icon(FolderOpen,{size:24})}</span>Choose a file from the explorer or search by name across the project.<mux-ui-button slot="action" variant="secondary" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})} Quick Open <kbd>Ctrl P</kbd></mux-ui-button></mux-ui-empty-state>`}</div>
-        ${file ? html`<div class="file-status"><span>${fileLanguage(file.name)}</span>${!file.binary && !file.tooLarge && file.text ? html`<span>${file.text.split('\n').length} lines</span>` : nothing}<span class="status-spacer"></span><span class="file-action-notice" role="status">${this.fileActionNotice}</span><span>${readableSize(file.size)}</span><span>Read only</span></div>` : nothing}
+        ${file ? html`<div class="file-status"><span>${fileLanguage(file.name)}</span>${!file.binary && !file.tooLarge && file.text ? html`<span>${file.text.split('\n').length} lines</span>` : nothing}<span class="status-spacer"></span><span class="file-action-notice" role="status">${this.fileActionNotice}</span><span>${readableSize(file.size)}</span><span>${this.markdownEnabled && file.revision ? 'Markdown' : 'Read only'}</span></div>` : nothing}
       </div>
       ${this.filesRailOpen && !mobile ? html`<mux-ui-pane-divider class="vertical-resizer" role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0" @pointerdown=${(event: PointerEvent) => this.startRailResize(event,'files')} @pointermove=${(event: PointerEvent) => this.moveRailResize(event)} @pointerup=${(event: PointerEvent) => this.endRailResize(event)} @lostpointercapture=${(event: PointerEvent) => this.endRailResize(event)} @keydown=${(event: KeyboardEvent) => this.keyRailResize(event,'files')}></mux-ui-pane-divider>` : nothing}
       ${this.filesRailOpen || mobile ? html`<div class="browser">
         <div class="browser-heading"><div class="explorer-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Quick open file" tooltip="Quick Open · Ctrl+P" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Refresh file tree" tooltip="Refresh file tree" @click=${() => void this.refreshTree()}>${icon(RefreshCw,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Collapse folders" tooltip="Collapse folders" @click=${() => { this.expandedDirs = new Set(['.']); this.paintAll(); }}>${icon(ChevronsDownUp,{size:15})}</mux-ui-button></div></div>
+        ${this.markdownEnabled ? html`<mux-ui-button size="small" variant="secondary" @click=${() => { this.newMarkdown = {name:'', error:'', saving:false}; this.paintAll(); }}>${icon(Plus,{size:15})}New Markdown file</mux-ui-button>` : nothing}
+        ${!this.terminalMode && this.sessionId && !this.projectMode ? html`<mux-ui-button size="small" variant="quiet" @click=${() => this.chooseTool('pages')}>${icon(NotebookPen,{size:15})}Legacy notes</mux-ui-button>` : nothing}
         <div class="browser-tools"><mux-ui-text-field size="small" type="search" aria-label="Filter visible files" placeholder="Filter files…" .value=${this.fileQuery} @input=${(event: InputEvent) => { this.fileQuery = (event.target as MuxUITextField).value; this.paintAll(); }}></mux-ui-text-field><mux-ui-select size="small" aria-label="Sort files" .value=${this.fileSort} .options=${[{value:'name',label:'Name'},{value:'recent',label:'Recent'},{value:'size',label:'Size'}]} @change=${(event: Event) => { this.fileSort = (event.target as MuxUISelect).value as typeof this.fileSort; this.paintAll(); }}></mux-ui-select></div>
         ${this.touched.length ? html`<div class="touched-files"><h3>Changed files <span>${this.touched.length}</span></h3>${this.touched.map(path => html`<mux-ui-rail-row reserve-chevron label=${path} tooltip=${path} @click=${() => void this.revealFile(path)}><span slot="icon">${icon(fileGlyph(path),{size:14})}</span></mux-ui-rail-row>`)}</div>` : nothing}
         <div class="file-list" role="tree" aria-label=${this.terminalMode ? 'Home files' : 'Project files'} @keydown=${(event: KeyboardEvent) => this.onTreeKey(event)}>
@@ -1160,6 +1305,7 @@ export class MuxSDKUtility extends LitElement {
         ${this.selected ? html`<mux-ui-button variant="secondary" size="small" @click=${() => this.backToMobileFiles()}>${icon(Folder,{size:16})}Browse files</mux-ui-button>` : nothing}
         <mux-ui-button variant="secondary" size="small" accessible-label="Quick open file" @click=${() => this.showQuickOpen()}>${icon(Search,{size:16})}Quick Open</mux-ui-button>
       </div>` : nothing}
+      ${this.markdownCreateDialog()}
       ${mobile && this.fileMenuOpen && file ? this.mobileFileActions(file, hasAlternateView) : nothing}
     </section>`;
   }
@@ -1497,6 +1643,10 @@ export class MuxSDKUtility extends LitElement {
     mux-sdk-utility .status-spacer { flex:1; }
     mux-sdk-utility .viewer-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; }
     mux-sdk-utility mux-ui-feedback.file-empty { margin:auto; max-width:var(--ui-empty-state-width); }
+    mux-sdk-utility .markdown-toolbar { flex:none; padding:var(--ui-space-2) var(--ui-space-4); border-bottom:1px solid var(--ui-shell-divider); }
+    mux-sdk-utility .markdown-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2); }
+    mux-sdk-utility .markdown-actions [role=status] { color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    mux-sdk-utility .markdown-create mux-ui-text-field { margin:var(--ui-space-4) 0; }
     mux-sdk-utility mux-monaco-source { display:block; flex:1; min-height:0; min-width:0; }
     mux-sdk-utility mux-monaco-source .monaco-host { width:100%; height:100%; }
     mux-sdk-utility .file-status { display:flex; align-items:center; gap:var(--ui-space-6); flex:none; min-height:var(--ui-utility-status-height); padding:0 var(--ui-space-5); border-top:1px solid var(--ui-border); background:var(--ui-surface-raised); color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-sans); }
