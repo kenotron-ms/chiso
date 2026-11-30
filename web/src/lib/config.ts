@@ -84,7 +84,7 @@ export interface ResolvedConfig {
     /** Live workspace preview density. 'off' also stops all preview traffic. */
     preview: 'full' | 'compact' | 'off';
   };
-  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity' };
+  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity' };
   keys: {
     nextSession: string;
     split: string;
@@ -198,7 +198,8 @@ function previewMode(v: unknown, def: ResolvedConfig['sidebar']['preview']): Res
 }
 
 function defaultHarness(v: unknown): ResolvedConfig['ai']['defaultHarness'] {
-  return v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier' || v === 'amplifier-unified'
+  if (v === 'amplifier') return 'amplifier-unified';
+  return v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier-unified'
     || v === 'pi' || v === 'opencode' || v === 'deepseek' || v === 'antigravity'
     ? v : DEFAULT_RESOLVED_CONFIG.ai.defaultHarness;
 }

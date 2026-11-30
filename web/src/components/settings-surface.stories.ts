@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
-import { DEFAULT_RESOLVED_CONFIG, type ResolvedConfig } from '../lib/config.js';
+import { DEFAULT_RESOLVED_CONFIG, parseResolvedConfig, type ResolvedConfig } from '../lib/config.js';
 import { APP_THEMES, BACKDROPS } from '../lib/app-appearance.js';
 import { isLightTheme } from '../lib/theme.js';
 import { DEFAULT_VOICE_STATUS, type VoiceStatus } from '../lib/voice-settings.js';
@@ -236,7 +236,7 @@ function onConfigChange(event: Event): void {
     (event as CustomEvent<{ config: ResolvedConfig }>).detail.config;
 }
 
-interface SettingsArgs { section: SettingsSection }
+interface SettingsArgs { section: SettingsSection; config?: ResolvedConfig }
 
 function storyConfig(globals: Record<string, unknown>): ResolvedConfig {
   const app = APP_THEMES.find(theme => theme.id === globals['appTheme'])?.id ?? 'neutral';
@@ -249,7 +249,7 @@ function storyConfig(globals: Record<string, unknown>): ResolvedConfig {
 const renderPhonePage = (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`<div style="height:100dvh;display:flex;background:var(--ui-surface-base)">
   <mux-settings-surface
     page-mode
-    .config=${storyConfig(context.globals)}
+    .config=${args.config ?? storyConfig(context.globals)}
     .openSection=${args.section}
     serverAddr="muxterm.example.test"
     @config-change=${onConfigChange}
@@ -268,7 +268,7 @@ const meta = {
     <mux-ui-dialog open size="wide" label="Settings">
       <div style="flex:1;min-height:0;overflow:hidden">
         <mux-settings-surface
-          .config=${storyConfig(context.globals)}
+          .config=${args.config ?? storyConfig(context.globals)}
           .openSection=${args.section}
           serverAddr="muxterm.example.test"
           @config-change=${onConfigChange}
@@ -411,10 +411,25 @@ export const RemotesPageMode: Story = {
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`<div style="height:100vh;min-height:500px">
     <mux-settings-surface
       page-mode
-      .config=${storyConfig(context.globals)}
+      .config=${args.config ?? storyConfig(context.globals)}
       .openSection=${args.section}
       serverAddr="muxterm.example.test"
       @config-change=${onConfigChange}
     ></mux-settings-surface>
   </div>`,
+};
+
+export const AIAmplifier: Story = {
+  args:{ section:'ai', config:parseResolvedConfig({ai:{default_harness:'amplifier'}}) },
+  parameters:{
+    apiFixture: ((request: Parameters<ApiFixture>[0]) => {
+      if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-chat-start-options')) {
+        return fixtureJSON([{harness:'amplifier-unified',provider:'configured'}]);
+      }
+      if (request.method === 'GET' && request.url.pathname.endsWith('/api/ai/unified/connection')) {
+        return fixtureJSON({mode:'existing',url:'https://unified.example',installed:false,installSupported:true,tokenConfigured:true,connected:true});
+      }
+      return fixtureForVoice(DEFAULT_VOICE_STATUS)(request);
+    }) satisfies ApiFixture,
+  },
 };

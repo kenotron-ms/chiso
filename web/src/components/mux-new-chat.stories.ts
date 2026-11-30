@@ -17,10 +17,18 @@ const fixture: ApiFixture = ({ url, method, init }) => {
       { harness:'claude', provider:'anthropic' },
       { harness:'copilot', provider:'configured' },
       { harness:'pi', provider:'openai' },
+      { harness:'amplifier-unified', provider:'configured' },
     ]);
   }
   if (method === 'GET' && url.pathname.endsWith('/api/sdk-chat-catalog')) {
     const harness = url.searchParams.get('harness');
+    if (harness === 'amplifier-unified') {
+      const provider = url.searchParams.get('provider') || 'configured';
+      return fixtureJSON({
+        provider, providers:['openai','anthropic'], model:'', effort:'', defaultModel:'gpt-6-sol',
+        models:[{ id:'gpt-6-sol', label:'GPT-6 Sol', efforts:['low','medium','high'], defaultEffort:'medium' }],
+      });
+    }
     const model = harness === 'claude' ? 'claude-sonnet' : harness === 'copilot' ? 'claude-sonnet-5.5' : 'gpt-6-sol';
     return fixtureJSON({
       model:'', effort:'', defaultModel:model,
@@ -68,7 +76,7 @@ const meta = {
   args: { project:'', prompt:'', harness:'codex' as SDKHarnessName, compact:false },
   argTypes: {
     project: { control:'select', options:['', 'atlas', 'research'] },
-    harness: { control:'select', options:['codex', 'claude', 'copilot', 'pi'] },
+    harness: { control:'select', options:['codex', 'claude', 'copilot', 'pi', 'amplifier-unified'] },
   },
   render: (args: NewChatArgs) => html`<mux-new-chat
     .initialProject=${args.project}
@@ -165,3 +173,20 @@ export const CatalogError: Story = {
       ? new Response('The model catalog is temporarily unavailable.',{status:503}) : fixture(request)) satisfies ApiFixture,
   },
 };
+
+export const Amplifier: Story = {
+  args:{ project:'atlas', harness:'amplifier-unified' },
+  play:async ({canvasElement}) => {
+    const picker = () => canvasElement.querySelector('mux-new-chat')?.shadowRoot?.querySelector('mux-ui-choice-picker.agent-picker');
+    for (let attempt=0; attempt<30; attempt++) {
+      const summary = picker()?.shadowRoot?.querySelector<HTMLElement>('summary');
+      if (summary?.textContent?.includes('Amplifier')) {
+        summary.click();
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve,50));
+    }
+    throw new Error('Amplifier is missing from the agent picker');
+  },
+};
+export const PhoneAmplifier: Story = { ...Amplifier, globals:{viewport:{value:'phone390',isRotated:false}} };
