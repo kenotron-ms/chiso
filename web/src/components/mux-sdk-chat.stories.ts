@@ -196,7 +196,7 @@ async function showActivity(canvasElement: HTMLElement, open = false) {
     if (chat?.shadowRoot?.textContent?.includes('The Linux build passed.')) {
       await showRunningTurn({canvasElement});
       await chat.updateComplete;
-      const trigger = chat.shadowRoot.querySelector<HTMLElement>('summary[aria-label="Activity"]');
+      const trigger = chat.shadowRoot.querySelector<HTMLElement>('.activity-trigger');
       if (!trigger) throw new Error('Activity chip did not render');
       if (open) trigger.click();
       return;
@@ -212,6 +212,12 @@ export const ActivityOpen: Story = {
   play:({canvasElement}) => showActivity(canvasElement, true),
 };
 
+export const ActivityDismissal: Story = {
+  args:{sessionId:'storybook-chat-activity-dismissal'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-dismissal','working','active')},
+  play:({canvasElement}) => showActivity(canvasElement),
+};
+
 export const ActivityPending: Story = {
   args:{sessionId:'storybook-chat-activity-pending'},
   parameters:{apiFixture:chatFixture('storybook-chat-activity-pending','working')},
@@ -225,7 +231,7 @@ export const ActivityBetweenTurns: Story = {
     await sdkChats.refresh();
     const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
     for (let attempt = 0; attempt < 60; attempt++) {
-      const trigger = chat?.shadowRoot?.querySelector<HTMLElement>('summary[aria-label="Activity"]');
+      const trigger = chat?.shadowRoot?.querySelector<HTMLElement>('.activity-trigger');
       if (trigger) { trigger.click(); return; }
       await new Promise(resolve => window.setTimeout(resolve, 50));
     }
