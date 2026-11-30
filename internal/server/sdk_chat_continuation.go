@@ -134,9 +134,30 @@ func continuationExchangeSize(messages []sdkChatContinuationMessage) int {
 	return size
 }
 
+func (s *Server) localContinuationMCPRequest(r *http.Request) bool {
+	return r.Header.Get("X-Muxterm-Origin") == "" && r.Header.Get("X-Muxterm-Remote-Chat") == "" &&
+		strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && strings.HasSuffix(r.URL.Path, "/continue") &&
+		s.agentChatRequest(r)
+}
+
 func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Request) {
-	if !humanBrowserRequest(r) {
-		http.Error(w, "Only a signed-in browser can switch this chat's harness.", http.StatusForbidden)
+	localMCP := s.localContinuationMCPRequest(r)
+	if !humanBrowserRequest(r) && !localMCP {
+		http.Error(w, "Switch harnesses from a signed-in browser or the authenticated local Muxterm MCP client.", http.StatusForbidden)
+		return
+	}
+	if r.Method == http.MethodGet {
+		h := s.sdkChats
+		h.mu.Lock()
+		chat := h.chats[r.PathValue("id")]
+		if chat == nil {
+			h.mu.Unlock()
+			http.NotFound(w, r)
+			return
+		}
+		snapshot := *chat
+		h.mu.Unlock()
+		writeSDKJSON(w, http.StatusOK, snapshot)
 		return
 	}
 	var req struct {

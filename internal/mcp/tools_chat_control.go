@@ -167,6 +167,16 @@ func registerChatControlTools(srv *Server) {
 			}
 			return jsonText(map[string]any{"machine": machine, "page": page, "total": result.Total, "chats": chats}), nil
 		})
+	srv.Register("continue_chat_with_harness", "Switch an idle local Chat to Codex, OpenCode, Amplifier, or Claude Code while preserving its stable ID, workspace, URL, and transcript. The next real input runs on the destination. Active goals, active Work, and pending input are refused. Available to the authenticated local operator MCP client.", map[string]any{
+		"type": "object", "required": []string{"session_id", "harness"},
+		"properties": map[string]any{
+			"session_id": map[string]any{"type": "string"},
+			"harness":    map[string]any{"type": "string", "enum": []string{"codex", "opencode", "amplifier-unified", "claude"}},
+			"provider":   map[string]any{"type": "string", "description": "Required for Amplifier; provider instance ID"},
+			"model":      map[string]any{"type": "string", "description": "Required for Amplifier; other harnesses can use their defaults"},
+			"effort":     map[string]any{"type": "string", "description": "Reasoning effort compatible with the destination model"},
+		},
+	}, pt.continueChatWithHarness)
 	srv.Register("archive_chat", "Archive exactly one Chat by stable session ID through the same server action as the UI. Preserves its transcript and returns the archived Chat. A repeat call returns its current archived state; working chats and active Work owners are refused. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"session_id": map[string]any{"type": "string", "description": "stable Chat session ID"}}), "required": []string{"session_id"}},
 		func(args map[string]any) (string, error) {
@@ -523,4 +533,53 @@ func registerChatControlTools(srv *Server) {
 				"goal_state": chat.GoalState, "goal_reason": chat.GoalReason, "goal_summary": chat.GoalSummary,
 				"recent_output": recent.RecentOutput, "milestones": recent.Milestones}), nil
 		})
+}
+
+func (pt *publishTools) continueChatWithHarness(args map[string]any) (string, error) {
+	id, err := argString(args, "session_id")
+	if err != nil {
+		return "", err
+	}
+	harness, err := argString(args, "harness")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(id) == "" {
+		return "", fmt.Errorf("session_id must not be empty")
+	}
+	body := map[string]string{"harness": harness}
+	for _, key := range []string{"provider", "model", "effort"} {
+		value, _, err := argStringOptional(args, key)
+		if err != nil {
+			return "", err
+		}
+		body[key] = value
+	}
+	path := "/api/sdk-chats/" + url.PathEscape(id) + "/continue"
+	read := func() ([]byte, error) { return pt.doRequest(http.MethodGet, path, nil) }
+	data, err := read()
+	if err != nil {
+		return "", err
+	}
+	var source struct{ ID, Harness, NativeID string }
+	if err := json.Unmarshal(data, &source); err != nil || source.ID != id {
+		return "", fmt.Errorf("could not confirm source chat identity")
+	}
+	if source.Harness == harness {
+		return string(data), nil
+	}
+	body["expectedHarness"], body["expectedNativeId"] = source.Harness, source.NativeID
+	result, err := pt.doRequest(http.MethodPost, path, []byte(jsonText(body)))
+	if err == nil {
+		return string(result), nil
+	}
+	// Read the durable pointer in case the response was lost after commit.
+	if after, readErr := read(); readErr == nil {
+		var current struct{ ID, Harness, NativeID string }
+		if json.Unmarshal(after, &current) == nil && current.ID == id &&
+			current.Harness == harness && current.NativeID != source.NativeID {
+			return string(after), nil
+		}
+	}
+	return "", err
 }
