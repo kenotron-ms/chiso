@@ -181,7 +181,7 @@ func fetchConnectedGitHubArchive(ctx context.Context, target *url.URL, limit int
 	endpoint := url.URL{Path: "repos/" + parts[0] + "/" + parts[1] + "/contents/" + parts[3], RawQuery: url.Values{"ref": {parts[2]}}.Encode()}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gh, "api", "--hostname", "github.com", "--method", "GET", "-H", "Accept: application/vnd.github.raw+json", endpoint.String())
+	cmd := exec.CommandContext(ctx, gh, "api", "--hostname", "github.com", "--method", "GET", "-H", "Accept: application/vnd.github.raw", endpoint.String())
 	cmd.Env = githubEnvironment()
 	output, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
