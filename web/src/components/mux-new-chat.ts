@@ -32,7 +32,10 @@ type ProviderName = 'openai' | 'anthropic' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string };
 type ChatCatalog = { model: string; effort: string; defaultModel?: string; models: ModelOption[]; provider?: string; providers?: string[] };
-const providerLabel = (value: string) => value === 'provider-openai' ? 'OpenAI' : value === 'provider-anthropic' ? 'Anthropic' : value.replace(/^provider-/, '');
+const providerLabel = (value: string) => {
+  const provider = value.replace(/^provider-/, '');
+  return { openai:'OpenAI', anthropic:'Anthropic' }[provider] || provider;
+};
 type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; uploading: boolean; error?: string };
 
 @customElement('mux-new-chat')

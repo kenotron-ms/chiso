@@ -2165,6 +2165,13 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	var sideContext string
 	var sideSourceFolders []string
 	sideRequestedConfig := req.SideConfig || req.Harness != "" || req.Provider != "" || req.Bundle != "" || req.Model != "" || req.Effort != ""
+	if req.Harness == "amplifier" && r.Context().Value(workStartChatIDKey{}) == nil {
+		if req.Bundle != "" || req.Model != "" || req.Effort != "" || req.Provider != "" && req.Provider != "configured" {
+			http.Error(w, "Choose Amplifier provider and model settings again in New Chat.", http.StatusUnprocessableEntity)
+			return
+		}
+		req.Harness = newChatHarness(req.Harness)
+	}
 	if req.SideParentID != "" {
 		h.mu.Lock()
 		parentRecord := h.chats[req.SideParentID]
@@ -2212,14 +2219,6 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if req.SideParentID == "" && req.SideConfig {
 		http.Error(w, "sideConfig is only for side chats", 400)
 		return
-	}
-	if req.Harness == "amplifier" && r.Context().Value(workStartChatIDKey{}) == nil {
-		if sideRequestedConfig && (req.Bundle != "" || req.Model != "" || req.Effort != "" || req.Provider != "" && req.Provider != "configured") {
-			http.Error(w, "Choose Amplifier provider and model settings again in New Chat.", http.StatusUnprocessableEntity)
-			return
-		}
-		req.Harness = newChatHarness(req.Harness)
-		req.Provider, req.Bundle, req.Model, req.Effort = "", "", "", ""
 	}
 	if !s.eligibleNewChatHarness(r.Context(), req.Harness) {
 		http.Error(w, newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
