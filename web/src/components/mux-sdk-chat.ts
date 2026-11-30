@@ -3021,7 +3021,6 @@ export class MuxSDKChat extends LitElement {
         if (generation !== this.commandGeneration || sessionId !== this.activeSession) return;
         this.goalDocument = record;
         this.commandFailed = false;
-        this.commandNotice = command.action === 'clear' ? 'Goal cleared.' : '';
       }
       if (generation === this.commandGeneration && sessionId === this.activeSession && originalDraft !== undefined && this.flushDraft() === originalDraft) this.setDraft('');
       if (generation === this.commandGeneration && sessionId === this.activeSession) void this.scrollToBottom();
