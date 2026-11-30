@@ -172,7 +172,7 @@ export class MuxChatCoordination extends LitElement {
     .work-actions-trigger,.work-actions-menu button { font:inherit; color:var(--ui-text); background:none; cursor:pointer; }
     .work-actions-trigger { anchor-name:--work-actions-anchor; display:inline-flex; align-items:center; gap:var(--ui-space-2); margin-inline-start:auto; padding-inline:var(--ui-space-3); min-height:var(--ui-control-md); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); font-size:var(--ui-text-sm); }
     .work-actions-trigger:has(+ :popover-open) .icon { transform:rotate(180deg); }
-    .work-actions-menu { position-anchor:--work-actions-anchor; position:fixed; inset:auto; top:anchor(bottom); right:anchor(right); margin:var(--ui-space-2) 0 0; padding:var(--ui-space-2); min-width:var(--ui-menu-min-width); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); box-shadow:var(--ui-shadow-control); }
+    .work-actions-menu { position-anchor:--work-actions-anchor; position:fixed; inset:auto; top:anchor(--work-actions-tabs bottom); right:anchor(right); margin:var(--ui-space-2) 0 0; padding:var(--ui-space-2); min-width:var(--ui-menu-min-width); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); box-shadow:var(--ui-shadow-control); }
     .work-actions-menu button { display:flex; width:100%; align-items:center; gap:var(--ui-space-3); padding-inline:var(--ui-space-3); min-height:var(--ui-control-lg); border:0; border-radius:var(--ui-radius-sm); text-align:start; }
     .work-actions-menu button:disabled { opacity:.5; cursor:default; }
     .work-actions-trigger:hover,.work-actions-menu button:enabled:hover { background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
@@ -183,7 +183,7 @@ export class MuxChatCoordination extends LitElement {
     .status.done { color:var(--ui-success); }
     .detail-view { min-width:0; max-width:var(--ui-work-detail-width); overflow-wrap:anywhere; }
     .detail-view h2 { font-size:var(--ui-text-2xl); line-height:1.25; }
-    .detail-tabs { display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
+    .detail-tabs { anchor-name:--work-actions-tabs; display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
     .detail-tab::part(button) { min-height:var(--ui-control-lg); padding-inline:var(--ui-space-4); border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ui-text-muted); font:600 var(--ui-text-sm)/1.25 var(--ui-font-sans); white-space:nowrap; }
     .detail-tab:first-child::part(button) { padding-inline-start:0; }
     .detail-tab[tab-selected]::part(button) { color:var(--ui-accent); border-bottom-color:var(--ui-accent); }
