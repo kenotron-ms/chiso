@@ -81,7 +81,7 @@ export class MuxUIDialog extends LitElement {
 
   protected override updated(): void {
     const dialog = this._dialog;
-    if (!dialog) return;
+    if (!dialog?.isConnected) return;
     if (this.open && !dialog.open) dialog.showModal();
     if (!this.open && dialog.open) dialog.close();
   }

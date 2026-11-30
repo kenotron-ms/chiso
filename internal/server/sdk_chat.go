@@ -72,6 +72,10 @@ type sdkChat struct {
 	VoiceHandoff        bool      `json:"voiceHandoff,omitempty"`
 	BranchContext       string    `json:"-"`
 	BranchPending       bool      `json:"branchPending,omitempty"`
+
+	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
+	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
+	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
 }
 type sdkProject struct {
 	ID                 string   `json:"id"`
@@ -85,43 +89,45 @@ type sdkProject struct {
 	WorkControlVersion int      `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
-	ID                 string                 `json:"id,omitempty"`
-	SessionID          string                 `json:"sessionId"`
-	At                 time.Time              `json:"at,omitempty"`
-	Type               string                 `json:"type"`
-	NativeID           string                 `json:"nativeId,omitempty"`
-	InputID            string                 `json:"inputId,omitempty"`
-	ItemID             string                 `json:"itemId,omitempty"`
-	InputIDs           []string               `json:"inputIds,omitempty"`
-	GenerationID       string                 `json:"generationId,omitempty"`
-	Delivery           string                 `json:"delivery,omitempty"`
-	Persisted          *bool                  `json:"persisted,omitempty"`
-	Kind               string                 `json:"kind,omitempty"`
-	Source             string                 `json:"source,omitempty"`
-	Origin             *sdkEventOrigin        `json:"origin,omitempty"`
-	Cumulative         bool                   `json:"cumulative,omitempty"`
-	Text               string                 `json:"text,omitempty"`
-	Name               string                 `json:"name,omitempty"`
-	ToolID             string                 `json:"toolId,omitempty"`
-	ChildSessionID     string                 `json:"childSessionId,omitempty"`
-	ParentSessionID    string                 `json:"parentSessionId,omitempty"`
-	Agent              string                 `json:"agent,omitempty"`
-	Message            string                 `json:"message,omitempty"`
-	CancelReason       string                 `json:"cancelReason,omitempty"`
-	Model              string                 `json:"model,omitempty"`
-	Provider           string                 `json:"provider,omitempty"`
-	Bundle             string                 `json:"bundle,omitempty"`
-	Raw                json.RawMessage        `json:"raw,omitempty"`
-	GoalState          string                 `json:"goalState,omitempty"`
-	Goal               *string                `json:"goal,omitempty"`
-	GoalReason         string                 `json:"goalReason,omitempty"`
-	GoalSummary        string                 `json:"goalSummary,omitempty"`
-	GoalControlVersion *int                   `json:"goalControlVersion,omitempty"`
-	Topic              string                 `json:"topic,omitempty"`
-	WorkID             string                 `json:"workId,omitempty"`
-	Failed             bool                   `json:"failed,omitempty"`
-	Complete           bool                   `json:"complete,omitempty"`
-	Attachments        []sdkDisplayAttachment `json:"attachments,omitempty"`
+	ID                  string                 `json:"id,omitempty"`
+	SessionID           string                 `json:"sessionId"`
+	Harness             string                 `json:"harness,omitempty"`
+	ContinuationContext bool                   `json:"continuationContext,omitempty"`
+	At                  time.Time              `json:"at,omitempty"`
+	Type                string                 `json:"type"`
+	NativeID            string                 `json:"nativeId,omitempty"`
+	InputID             string                 `json:"inputId,omitempty"`
+	ItemID              string                 `json:"itemId,omitempty"`
+	InputIDs            []string               `json:"inputIds,omitempty"`
+	GenerationID        string                 `json:"generationId,omitempty"`
+	Delivery            string                 `json:"delivery,omitempty"`
+	Persisted           *bool                  `json:"persisted,omitempty"`
+	Kind                string                 `json:"kind,omitempty"`
+	Source              string                 `json:"source,omitempty"`
+	Origin              *sdkEventOrigin        `json:"origin,omitempty"`
+	Cumulative          bool                   `json:"cumulative,omitempty"`
+	Text                string                 `json:"text,omitempty"`
+	Name                string                 `json:"name,omitempty"`
+	ToolID              string                 `json:"toolId,omitempty"`
+	ChildSessionID      string                 `json:"childSessionId,omitempty"`
+	ParentSessionID     string                 `json:"parentSessionId,omitempty"`
+	Agent               string                 `json:"agent,omitempty"`
+	Message             string                 `json:"message,omitempty"`
+	CancelReason        string                 `json:"cancelReason,omitempty"`
+	Model               string                 `json:"model,omitempty"`
+	Provider            string                 `json:"provider,omitempty"`
+	Bundle              string                 `json:"bundle,omitempty"`
+	Raw                 json.RawMessage        `json:"raw,omitempty"`
+	GoalState           string                 `json:"goalState,omitempty"`
+	Goal                *string                `json:"goal,omitempty"`
+	GoalReason          string                 `json:"goalReason,omitempty"`
+	GoalSummary         string                 `json:"goalSummary,omitempty"`
+	GoalControlVersion  *int                   `json:"goalControlVersion,omitempty"`
+	Topic               string                 `json:"topic,omitempty"`
+	WorkID              string                 `json:"workId,omitempty"`
+	Failed              bool                   `json:"failed,omitempty"`
+	Complete            bool                   `json:"complete,omitempty"`
+	Attachments         []sdkDisplayAttachment `json:"attachments,omitempty"`
 }
 type sdkEventOrigin struct {
 	Type         string `json:"type"`
@@ -381,6 +387,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.mu.Unlock()
 		return
 	}
+	event.Harness = c.Harness
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
@@ -421,6 +428,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		c.State = "working"
 		c.TurnStartedAt = event.At
 	case "input.accepted":
+		if event.ContinuationContext && c.Harness == "amplifier-unified" {
+			c.ContinuationAttachment = ""
+		}
 		delete(h.workInterrupted, c.ID)
 		if c.MigrationPending && c.Harness == "antigravity" {
 			c.MigrationPending = false
@@ -1141,10 +1151,18 @@ func (h *sdkChatHost) antigravityMigrationTranscript(id string) (string, error) 
 }
 
 func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
+	lock := h.migrationLock(c.ID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	h.mu.Lock()
+	live := h.chats[c.ID]
+	if live != nil && live != c &&
+		(sdkContinuationHarness(c.Harness) && (live.Harness != c.Harness || live.NativeID != c.NativeID)) {
+		*c = *live
+	}
+	h.mu.Unlock()
 	if c.Harness == "antigravity" || c.Harness == "antigravity-sdk" {
-		lock := h.migrationLock(c.ID)
-		lock.Lock()
-		defer lock.Unlock()
 		original := c
 		h.mu.Lock()
 		if live := h.chats[c.ID]; live != nil {
@@ -1193,6 +1211,16 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		resumeModel, resumeEffort = "", ""
 	}
 	resumeParams := map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}
+	if resumeHarness == "amplifier-unified" && c.ContinuationAttachment != "" {
+		resumeParams["continuationAttachment"] = c.ContinuationAttachment
+	}
+	if resumeHarness == "claude" && c.NativeContextThrough != "" {
+		history, _, err := h.continuationHistory(c.ID, c.NativeContextThrough)
+		if err != nil {
+			return fmt.Errorf("restore Claude continuation context: %w", err)
+		}
+		resumeParams["claudeContinuationHistory"] = history
+	}
 	if resumeHarness == "codex" {
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
@@ -1294,6 +1322,11 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		http.NotFound(w, r)
 		return
+	}
+	if r.Method == http.MethodPatch {
+		lock := h.adapterLock(id)
+		lock.Lock()
+		defer lock.Unlock()
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
@@ -2059,7 +2092,11 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider)
+	model := ""
+	if harness == "opencode" {
+		model = r.URL.Query().Get("model")
+	}
+	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, model)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -2071,7 +2108,7 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 
 // sdkChatCatalog uses the same runtime discovery for New chat and side chat.
 // Non-Codex discovery sessions are temporary and never enter the chat journal.
-func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider string) (json.RawMessage, error) {
+func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
 	args := map[string]any{"harness": harness, "cwd": cwd}
 	if harness == "codex" {
 		return s.sdkChats.call(ctx, "catalog", args)
@@ -2080,6 +2117,7 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 	args["sessionId"] = id
 	args["approval"] = "never"
 	args["catalog"] = true
+	args["model"] = model
 	args["bundle"] = bundle
 	args["provider"] = amplifierProviderModule(harness, provider)
 	if _, err := s.sdkChats.call(ctx, "start", args); err != nil {
@@ -2340,7 +2378,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if req.SideParentID != "" && sideRequestedConfig {
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
-		catalogBytes, catalogErr := s.sdkChatCatalog(ctx, req.Harness, req.ProjectPath, req.Bundle, req.Provider)
+		catalogBytes, catalogErr := s.sdkChatCatalog(ctx, req.Harness, req.ProjectPath, req.Bundle, req.Provider, "")
 		cancel()
 		if catalogErr != nil {
 			http.Error(w, "side chat choice unavailable: "+catalogErr.Error(), 422)
