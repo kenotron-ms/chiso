@@ -852,6 +852,7 @@ export class MuxApp extends LitElement {
     // Escape dismisses the open overlay panel — see _onOverlayPanelEscape.
     window.addEventListener('keydown', this._onOverlayPanelEscape, true);
     window.addEventListener('keydown', this._onPaletteShortcut, true);
+    this.addEventListener('sdk-file-terminal', this._onFileTerminalOpen as EventListener);
     this.addEventListener('palette-open', this._onPaletteOpen as EventListener);
     // Update layout mode when the viewport crosses the 768px breakpoint.
     window.addEventListener('resize', this._onViewportResize);
@@ -1229,6 +1230,7 @@ export class MuxApp extends LitElement {
     this.removeEventListener('workspace-close', this._onWorkspaceCloseIntent);
     window.removeEventListener('keydown', this._onOverlayPanelEscape, true);
     window.removeEventListener('keydown', this._onPaletteShortcut, true);
+    this.removeEventListener('sdk-file-terminal', this._onFileTerminalOpen as EventListener);
     this.removeEventListener('palette-open', this._onPaletteOpen as EventListener);
     this._disposePaneFocusListeners?.();
     this._disposePwaWindowControls?.();
@@ -2272,6 +2274,16 @@ export class MuxApp extends LitElement {
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._selectMainSurface('new');
+    this._closeDrawer();
+  };
+  private _onFileTerminalOpen = (event: CustomEvent<{directory: string}>): void => {
+    const directory = event.detail.directory;
+    if (this._terminalCreateRef || !directory.startsWith('/')) return;
+    const clientRef = mintClientRef();
+    if (!this._socket?.createWorkspace(directory.split('/').filter(Boolean).at(-1) || 'Terminal', clientRef, undefined, directory)) return;
+    this._terminalCreateRef = clientRef;
+    if (this._paletteProjectPanel) this._closePaletteProjectPanel();
+    this._selectMainSurface(null);
     this._closeDrawer();
   };
   private _onTerminalOpen = (): void => {
