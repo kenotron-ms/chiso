@@ -81,7 +81,7 @@ const captures = [
   { file: 'chat-header-agent-desktop.png', id: 'screens-chat--delegated-work-open', width: 1200, height: 800, ready: 'mux-ui-screen-header[with-actions] mux-ui-breadcrumb[slot="heading"]' },
   { file: 'jobs-desktop.png', id: 'screens-scheduled-jobs--statuses', width: 1200, height: 800, ready: 'mux-scheduled-jobs' },
   { file: 'work-actions-closed.png', id: 'screens-work--detail', width: 480, height: 800, ready: '.work-actions-trigger' },
-  { file: 'work-actions-open.png', id: 'screens-work--detail-actions-open', width: 480, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
+  { file: 'work-actions-open.png', id: 'screens-work--detail-actions-open', width: 1000, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
   { file: 'work-actions-open-phone.png', id: 'screens-work--detail-actions-phone', width: 320, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
   { file: 'work-actions-without-goal.png', id: 'screens-work--detail-actions-without-goal', width: 390, height: 844, ready: '.work-actions-menu:popover-open', readyText: 'Mark complete' },
   { file: 'work-finished-overview.png', id: 'screens-work--finished-overview', width: 480, height: 800, ready: '.overview h3', readyText: 'Outcome' },
