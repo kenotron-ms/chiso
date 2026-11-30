@@ -136,14 +136,24 @@ function localImage(raw: string): string | null {
   return `${apiPath('/api/artifact/raw')}?${new URLSearchParams({ path, max_bytes: String(8 << 20) }).toString()}`;
 }
 
+function memoryCitation(href: string, label: string): TemplateResult | null {
+  if (!href.startsWith('/api/sdk-')) return null;
+  const url = new URL(href, location.origin);
+  if (!/^\/api\/sdk-(?:memory\/[a-z0-9-]+|projects\/[a-z0-9-]+\/memory\/[a-z0-9-]+)$/.test(url.pathname)
+    || !/^\d+$/.test(url.searchParams.get('revision') || '')
+    || !url.searchParams.get('page')
+    || [...url.searchParams.keys()].length !== 2) return null;
+  return html`<a href=${apiPath(url.pathname) + url.search} target="_blank" rel="noopener" draggable="false">${label}</a>`;
+}
+
 export const chatMarkdownPolicy: MdLinkPolicy = {
   draggable: false,
   diagrams: true,
   image: localImage,
   remoteImages: true,
-  reference: href => {
+  reference: (href, label) => {
     const chat = chatFromHref(href);
-    return chat ? chatLink(chat) : null;
+    return chat ? chatLink(chat) : memoryCitation(href, label);
   },
   referenceText: text => linkedChatReferences(text),
 };

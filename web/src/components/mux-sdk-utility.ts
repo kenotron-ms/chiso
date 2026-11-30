@@ -1,6 +1,6 @@
+import './mux-memory.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
-import './mux-project-memory-settings.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Activity, ArrowLeft, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FileImage, FileJson, FileText, Folder, FolderOpen, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, X, type IconNode } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
@@ -569,10 +569,9 @@ export class MuxSDKUtility extends LitElement {
     if (kind === 'side') void this.updateComplete.then(() => this.querySelector<MuxSideChat>('mux-side-chat')?.focusQuestion());
   }
   private memoryView(): TemplateResult {
-    if (!this.projectId || this.remoteHost) return html`<p>Open a local project to manage its memory.</p>`;
     const sessionId = this.projectMode ? '' : this.sessionId;
     return html`${keyed(JSON.stringify([this.projectId, sessionId]), html`
-      <mux-project-memory-settings .projectId=${this.projectId} .sessionId=${sessionId}></mux-project-memory-settings>
+      <mux-memory project .projectId=${this.projectId} .sessionId=${sessionId} .remoteHost=${this.remoteHost}></mux-memory>
     `)}`;
   }
 
@@ -583,7 +582,7 @@ export class MuxSDKUtility extends LitElement {
       <mux-ui-action-tile label="Goal" description="Read and control the current goal" @click=${() => this.chooseTool('goal')}><span slot="icon">${icon(Target,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Meta" description="Inspect turn timing, token usage and tool calls" @click=${() => this.chooseTool('meta')}><span slot="icon">${icon(Activity,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Files" description="Browse and edit project files" @click=${() => this.chooseTool('files')}><span slot="icon">${icon(Folder,{size:18})}</span></mux-ui-action-tile>
-      ${this.projectId && !this.remoteHost && !this.terminalMode ? html`<mux-ui-action-tile label="Memory" description="Manage project capture and the lens" @click=${() => this.chooseTool('memory')}><span slot="icon">${icon(BookOpen,{size:18})}</span></mux-ui-action-tile>` : nothing}
+      <mux-ui-action-tile label="Memory" description="Browse this project’s memory" @click=${() => this.chooseTool('memory')}><span slot="icon">${icon(BookOpen,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Meetings" description="Record or invite someone to a call" @click=${() => this.chooseTool('meetings')}><span slot="icon">${icon(AudioLines,{size:18})}</span></mux-ui-action-tile>

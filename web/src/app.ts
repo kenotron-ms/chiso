@@ -52,6 +52,7 @@ import './components/mux-new-chat.js';
 import './components/mux-scheduled-jobs.js';
 import './components/mux-connections.js';
 import './components/mux-skills.js';
+import './components/mux-memory.js';
 import './components/mux-sdk-utility.js';
 import './components/mux-global-palette.js';
 import type { PaletteScope, PaletteTarget } from './components/mux-global-palette.js';
@@ -101,6 +102,7 @@ const UTILITY_TITLES = new Map([
   ['jobs', 'Jobs'],
   ['connections', 'Customizations'],
   ['skills', 'Skills'],
+  ['memory', 'Memory'],
 ]);
 const LAST_MAIN_SURFACE_KEY = 'muxterm.lastMainSurface';
 const HISTORY_MAIN_SURFACE_KEY = 'muxtermMainSurface';
@@ -1496,6 +1498,7 @@ export class MuxApp extends LitElement {
             .jobsActive="${this._sdkChatId === 'jobs'}"
             .connectionsActive="${this._sdkChatId === 'connections'}"
             .skillsActive="${this._sdkChatId === 'skills'}"
+            .memoryActive="${this._sdkChatId === 'memory'}"
             .selectedSDKChat="${selectedSDKChat}"
             @workspace-switch="${this._onWorkspaceSelected}"
             @chat-open="${this._onChatOpen}"
@@ -1505,6 +1508,7 @@ export class MuxApp extends LitElement {
             @jobs-open="${this._onJobsOpen}"
             @connections-open="${this._onConnectionsOpen}"
             @skills-open="${this._onSkillsOpen}"
+            @memory-open="${this._onMemoryOpen}"
             @chat-new-project="${this._onChatNewProject}"
             @workspace-create="${this._onOpenCreateModal}"
             @workspace-rename="${this._onWorkspaceRename}"
@@ -1563,7 +1567,8 @@ export class MuxApp extends LitElement {
             <mux-new-chat .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></mux-new-chat>`) : this._sdkChatId === 'jobs' ? html`
             <mux-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></mux-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <mux-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></mux-connections>` : this._sdkChatId === 'skills' ? html`
-            <mux-skills></mux-skills>` : html`
+            <mux-skills></mux-skills>` : this._sdkChatId === 'memory' ? html`
+            <mux-memory></mux-memory>` : html`
             <mux-sdk-chat .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></mux-sdk-chat>` : ''}
         </div>
 
@@ -1593,6 +1598,7 @@ export class MuxApp extends LitElement {
                 .jobsActive="${this._sdkChatId === 'jobs'}"
                 .connectionsActive="${this._sdkChatId === 'connections'}"
                 .skillsActive="${this._sdkChatId === 'skills'}"
+            .memoryActive="${this._sdkChatId === 'memory'}"
                 .selectedSDKChat="${selectedSDKChat}"
                 @workspace-switch="${this._onWorkspaceSelected}"
                 @chat-open="${this._onChatOpen}"
@@ -1602,6 +1608,7 @@ export class MuxApp extends LitElement {
                 @jobs-open="${this._onJobsOpen}"
                 @connections-open="${this._onConnectionsOpen}"
                 @skills-open="${this._onSkillsOpen}"
+            @memory-open="${this._onMemoryOpen}"
                 @chat-new-project="${this._onChatNewProject}"
                 @workspace-create="${this._onOpenCreateModal}"
                 @workspace-rename="${this._onWorkspaceRename}"
@@ -2348,13 +2355,14 @@ export class MuxApp extends LitElement {
     this._selectMainSurface('jobs');
     this._closeDrawer();
   };
-  private _openUtility(view: 'connections' | 'skills'): void {
+  private _openUtility(view: 'connections' | 'skills' | 'memory'): void {
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._selectMainSurface(view);
     this._closeDrawer();
   }
   private _onConnectionsOpen = (): void => this._openUtility('connections');
+  private _onMemoryOpen = (): void => this._openUtility('memory');
   private _onSkillsOpen = (): void => this._openUtility('skills');
   private _onChatCreated = (event: CustomEvent<{sessionId:string}>): void => {
     if (!this._newChatForJob) { this._onChatOpen(event); return; }
@@ -2547,6 +2555,7 @@ export class MuxApp extends LitElement {
         case 'jobs': this._onJobsOpen(); return;
         case 'connections': this._onConnectionsOpen(); return;
         case 'skills': this._onSkillsOpen(); return;
+        case 'memory': this._onMemoryOpen(); return;
       }
     }
     if (target.kind === 'project') {

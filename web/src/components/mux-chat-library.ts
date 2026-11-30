@@ -1,0 +1,129 @@
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import { BookOpen, Folder, X } from 'lucide';
+import { apiPath } from '../lib/base-path.js';
+import { icon } from '../lib/icons.js';
+import type { MemorySource } from './mux-memory.js';
+import '../ui/button.js';
+import '../ui/dialog.js';
+
+type LibrarySelection = { sources:string[]; useDefaults:boolean; hasProject:boolean };
+
+@customElement('mux-chat-library')
+export class MuxChatLibrary extends LitElement {
+  @property() sessionId = '';
+  @property({type:Boolean}) compact = false;
+  @state() private open = false;
+  @state() private pending = false;
+  @state() private ready = false;
+  @state() private error = '';
+  @state() private sources: MemorySource[] = [];
+  @state() private selection: LibrarySelection = {sources:[],useDefaults:true,hasProject:false};
+
+  static override styles = css`
+    :host { display:flex; }
+    @media (min-width: 768px) {
+      mux-ui-dialog::part(surface) { margin:var(--ui-nav-height) var(--ui-space-4) auto auto; }
+    }
+    section { padding:var(--ui-space-5); }
+    .heading { display:flex; justify-content:space-between; align-items:center; }
+    .description { color:var(--ui-text-muted); margin:0 0 var(--ui-space-3); }
+    h2 { margin:0; font-size:var(--ui-text-lg); }
+    ul { list-style:none; padding:0; margin:0; }
+    li { border-bottom:1px solid var(--ui-border); }
+    label { display:flex; align-items:center; min-height:var(--ui-control-lg); gap:var(--ui-space-3); cursor:pointer; }
+    label span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-2); margin-top:var(--ui-space-4); }
+  `;
+
+  private get selectionPath() { return apiPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}/library`); }
+
+  protected override willUpdate(changes: PropertyValues) {
+    if (changes.has('sessionId')) this.open = false;
+  }
+
+  private async show() {
+    const id = this.sessionId;
+    this.open = true;
+    this.pending = true;
+    this.ready = false;
+    this.error = '';
+    try {
+      const [catalog, selection] = await Promise.all([fetch(apiPath('/api/sdk-memory')), fetch(this.selectionPath)]);
+      if (!catalog.ok || !selection.ok) throw new Error('Library could not be loaded.');
+      const [sources, selected] = await Promise.all([catalog.json(), selection.json()]);
+      if (this.sessionId === id) {
+        this.sources = sources;
+        this.selection = selected;
+        this.ready = true;
+      }
+    } catch {
+      if (this.sessionId === id) this.error = 'Library could not be loaded.';
+    } finally {
+      if (this.sessionId === id) this.pending = false;
+    }
+  }
+
+  private toggle(id: string, event: Event) {
+    const checked = (event.currentTarget as HTMLInputElement).checked;
+    const sources = this.selection.sources.filter(source => source !== id);
+    if (checked) sources.push(id);
+    this.selection = {...this.selection,sources,useDefaults:false};
+  }
+
+  private async save(useDefaults: boolean) {
+    const id = this.sessionId;
+    this.pending = true;
+    this.error = '';
+    try {
+      const response = await fetch(this.selectionPath, {
+        method:'PUT',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({sources:useDefaults ? null : this.selection.sources}),
+      });
+      if (!response.ok) throw new Error('Selection could not be saved.');
+      if (this.sessionId === id) this.close();
+    } catch {
+      if (this.sessionId === id) this.error = 'Selection could not be saved.';
+    } finally {
+      if (this.sessionId === id) this.pending = false;
+    }
+  }
+
+  private close() {
+    this.open = false;
+    void this.updateComplete.then(() => this.renderRoot.querySelector('mux-ui-button')?.focus());
+  }
+
+  protected override render() {
+    const sources = this.selection.hasProject ? [{id:'project-memory',title:'Project memory'}, ...this.sources] : this.sources;
+    return html`
+      <mux-ui-button icon-only variant="quiet" size=${this.compact ? 'large' : 'small'} accessible-label="Library" tooltip="Library" haspopup="dialog" .expanded=${this.open} @click=${() => void this.show()}>${icon(BookOpen,{size:this.compact ? 20 : 17})}</mux-ui-button>
+      ${this.open ? html`
+        <mux-ui-dialog open size="compact" presentation="adaptive" label="Library" @dismiss=${() => this.close()}>
+          <section aria-busy=${String(this.pending)}>
+            <div class="heading"><h2>Library</h2><mux-ui-button icon-only variant="quiet" size="small" accessible-label="Close Library" @click=${() => this.close()}>${icon(X,{size:16})}</mux-ui-button></div>
+            <p class="description">Read access for this chat</p>
+            ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
+            ${!this.ready && this.pending ? html`<p role="status">Loading sources…</p>` : nothing}
+            ${this.ready ? html`
+              ${!sources.length ? html`<p>Add sources in Memory to use them in this chat.</p>` : nothing}
+              <ul>
+                ${sources.map(source => html`
+                  <li><label>
+                    <input type="checkbox" .checked=${this.selection.sources.includes(source.id)} ?disabled=${this.pending} @change=${(event: Event) => this.toggle(source.id,event)}>
+                    <span title=${source.title || source.id}>${source.title || source.id}</span>${icon(source.id === 'project-memory' ? Folder : BookOpen,{size:16})}
+                  </label></li>
+                `)}
+              </ul>
+              <footer>
+                <mux-ui-button variant="quiet" ?disabled=${this.pending || this.selection.useDefaults} @click=${() => void this.save(true)}>Use defaults</mux-ui-button>
+                <mux-ui-button variant="primary" ?disabled=${this.pending} @click=${() => void this.save(this.selection.useDefaults)}>Apply to chat</mux-ui-button>
+              </footer>
+            ` : nothing}
+          </section>
+        </mux-ui-dialog>
+      ` : nothing}
+    `;
+  }
+}

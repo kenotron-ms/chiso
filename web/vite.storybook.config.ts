@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 // those hooks are for the dev-local server and would trigger an air rebuild.
 export default defineConfig({
   base: './',
+  // Storybook copies public assets through staticDirs.
+  publicDir: false,
   // Only explicitly public Storybook variables may enter a Pages bundle.
   envPrefix: 'STORYBOOK_PUBLIC_',
   define: { __GIT_SHA__: JSON.stringify('storybook') },
