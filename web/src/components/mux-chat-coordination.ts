@@ -169,13 +169,21 @@ export class MuxChatCoordination extends LitElement {
     .detail-project { margin:0 0 0 auto; min-width:0; }
     .detail-owner { display:inline-flex; align-items:center; padding:var(--ui-space-3) 0 var(--ui-space-3) var(--ui-space-3); }
     .detail-identity { margin-bottom:var(--ui-space-4); }
+    .work-actions-trigger,.work-actions-menu button { font:inherit; color:var(--ui-text); background:none; cursor:pointer; }
+    .work-actions-trigger { anchor-name:--work-actions-anchor; display:inline-flex; align-items:center; gap:var(--ui-space-2); margin-inline-start:auto; padding-inline:var(--ui-space-3); min-height:var(--ui-control-md); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); font-size:var(--ui-text-sm); }
+    .work-actions-trigger:has(+ :popover-open) .icon { transform:rotate(180deg); }
+    .work-actions-menu { position-anchor:--work-actions-anchor; position:fixed; inset:auto; top:anchor(--work-actions-tabs bottom); right:anchor(right); margin:var(--ui-space-2) 0 0; padding:var(--ui-space-2); min-width:var(--ui-menu-min-width); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); box-shadow:var(--ui-shadow-control); }
+    .work-actions-menu button { display:flex; width:100%; align-items:center; gap:var(--ui-space-3); padding-inline:var(--ui-space-3); min-height:var(--ui-control-lg); border:0; border-radius:var(--ui-radius-sm); text-align:start; }
+    .work-actions-menu button:disabled { opacity:.5; cursor:default; }
+    .work-actions-trigger:hover,.work-actions-menu button:enabled:hover { background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
+    .work-actions-menu hr { margin:var(--ui-space-2); border:0; border-top:1px solid var(--ui-border); }
     .status { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-accent); font-size:var(--ui-text-md); font-weight:700; }
     .status.waiting { color:var(--ui-warning); }
     .status.blocked { color:var(--ui-danger); }
     .status.done { color:var(--ui-success); }
     .detail-view { min-width:0; max-width:var(--ui-work-detail-width); overflow-wrap:anywhere; }
     .detail-view h2 { font-size:var(--ui-text-2xl); line-height:1.25; }
-    .detail-tabs { display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
+    .detail-tabs { anchor-name:--work-actions-tabs; display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
     .detail-tab::part(button) { min-height:var(--ui-control-lg); padding-inline:var(--ui-space-4); border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ui-text-muted); font:600 var(--ui-text-sm)/1.25 var(--ui-font-sans); white-space:nowrap; }
     .detail-tab:first-child::part(button) { padding-inline-start:0; }
     .detail-tab[tab-selected]::part(button) { color:var(--ui-accent); border-bottom-color:var(--ui-accent); }
@@ -338,7 +346,7 @@ export class MuxChatCoordination extends LitElement {
     const goal = this.chatGoal;
     if (!goal || this.goalSending || goal.path !== this.workChatGoalPath(this.detail)) return;
     this.goalSending = true;
-    this.goalError = '';
+    this.navigationNotice = '';
     try {
       const document = await this.request<WorkChatGoal>(goal.path, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -346,7 +354,7 @@ export class MuxChatCoordination extends LitElement {
       });
       if (goal.path === this.workChatGoalPath(this.detail)) this.chatGoal = { path: goal.path, document };
     } catch (error) {
-      if (goal.path === this.workChatGoalPath(this.detail)) this.goalError = String(error);
+      if (goal.path === this.workChatGoalPath(this.detail)) this.navigationNotice = String(error);
     } finally {
       this.goalSending = false;
       void this.refreshWorkChatGoal();
@@ -401,8 +409,6 @@ export class MuxChatCoordination extends LitElement {
     return html`<section class="section" aria-labelledby="work-chat-goal">
       <h3 id="work-chat-goal">Chat goal</h3>
       ${pending || uncertain || paused || goal.document.state !== (item.status === 'done' ? 'complete' : item.status) ? html`<p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>` : nothing}
-      <mux-ui-button variant="secondary" size="small" ?disabled=${pending || this.goalSending || !!draft || (paused && !applied)}
-        @click=${() => void this.controlWorkChatGoal(paused ? 'resume' : 'pause')}>${paused ? 'Resume goal' : 'Pause goal'}</mux-ui-button>
       ${paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
         <mux-ui-button variant="quiet" size="small" @click=${() => {
           this.goalError = '';
@@ -871,7 +877,7 @@ export class MuxChatCoordination extends LitElement {
     const resolved = (item.plan || []).filter(step => !remaining.includes(step));
     const reports = (item.updates || []).filter(update => update.outcome || update.evidence?.length);
     return html`<form class="completion-form" @submit=${(event: SubmitEvent) => void this.submitCompletion(event, item)}>
-      <h3>Mark complete</h3>
+      <h3 tabindex="-1">Mark complete</h3>
       ${item.outcome || reports.length ? html`<section>
         <h4>Previously reported</h4>
         ${item.outcome ? html`<p>${item.outcome}</p>` : nothing}
@@ -929,6 +935,58 @@ export class MuxChatCoordination extends LitElement {
     ` : update.planAfter ? html`<p>Reason: ${update.planReason}</p><p>Before: ${(update.planBefore || []).map(step => `${step.title} (${step.status})`).join(' · ') || 'No plan'}</p><p>After: ${update.planAfter.map(step => `${step.title} (${step.status})`).join(' · ')}</p>` : update.stepUpdates?.length ? html`<p>Steps: ${update.stepUpdates.map(change => `${change.id} → ${change.status.replace('_',' ')}`).join(' · ')}</p>` : nothing;
     return html`<li><span class="timeline-icon">${icon(mark)}</span><div><time>${this.date(update.at)}</time><strong>${title}</strong>${content}${planChange}</div></li>`;
   }
+  private closeWorkActions(menu: HTMLElement) {
+    menu.hidePopover();
+    (menu.previousElementSibling as HTMLButtonElement).focus();
+  }
+
+  private onWorkActionsKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    const menu = this.renderRoot.querySelector<HTMLElement>('.work-actions-menu:popover-open');
+    if (!menu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.closeWorkActions(menu);
+  }
+
+  private renderWorkActions(item: WorkItem) {
+    if (item.status === 'done' || item.status === 'cancelled') return nothing;
+    const path = this.workChatGoalPath(item);
+    const goal = path && this.chatGoal?.path === path && !item.goalReplacement ? this.chatGoal.document : undefined;
+    const paused = goal?.humanPaused;
+    const goalUnavailable = this.goalSending || this.replacementDraft?.workId === item.id
+      || goal?.receipts.some(receipt => receipt.status === 'dispatching')
+      || (goal?.humanPaused && goal.appliedRevision !== goal.requestedRevision);
+    const confirming = this.completionItem?.id === item.id;
+    if (confirming && !goal) return nothing;
+
+    return html`
+      <button type="button" class="work-actions-trigger" popovertarget="work-actions">Actions ${icon('chevron')}</button>
+      <div id="work-actions" class="work-actions-menu" popover>
+        ${goal ? html`
+          <button type="button" ?disabled=${goalUnavailable} @click=${(event: Event) => {
+            this.closeWorkActions((event.currentTarget as HTMLButtonElement).parentElement!);
+            void this.controlWorkChatGoal(paused ? 'resume' : 'pause');
+          }}>${icon(paused ? 'play' : 'pause')}${paused ? 'Resume goal' : 'Pause goal'}</button>
+        ` : nothing}
+        ${goal && !confirming ? html`<hr>` : nothing}
+        ${confirming ? nothing : html`
+          <button type="button" ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${(event: Event) => {
+            this.closeWorkActions((event.currentTarget as HTMLButtonElement).parentElement!);
+            this.navigationNotice = '';
+            if (item.graphId) {
+              this.completionItem = item;
+              this.completionError = '';
+              void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.completion-form h3')?.focus());
+            } else {
+              void this.completeWork(item);
+            }
+          }}>${icon('check')}Mark complete</button>
+        `}
+      </div>
+    `;
+  }
+
   private detailView() {
     const item = this.detail;
     if (!item) return nothing;
@@ -952,26 +1010,16 @@ export class MuxChatCoordination extends LitElement {
         <div class="project detail-project"><span class="project-name" title=${project}>${project}</span></div>
         ${owner ? this.chatLink(owner, true) : nothing}
       </header>
-      <div class="detail-identity">
+      <div class="detail-identity" @keydown=${this.onWorkActionsKeydown}>
         ${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}
         <div class=${`status ${stateClass}`}>${icon(this.statusIcon(item))}${state}</div>
+        ${this.renderWorkActions(item)}
         ${this.remoteHost ? html`<span class="work-reference-host">on ${this.remoteHost}</span>` : nothing}
       </div>
       <h2>${item.title}</h2>
       ${this.graphProgress(item)}
       ${this.navigationNotice ? html`<p role="status">${this.navigationNotice}</p>` : nothing}
-      ${this.completionItem?.id === item.id && item.status !== 'done' && item.status !== 'cancelled' ? this.completionForm(this.completionItem)
-        : item.status !== 'done' && item.status !== 'cancelled' ? html`
-          <mux-ui-button variant="secondary" ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${() => {
-            this.navigationNotice = '';
-            if (item.graphId) {
-              this.completionItem = item;
-              this.completionError = '';
-            } else {
-              void this.completeWork(item);
-            }
-          }}>Mark complete</mux-ui-button>
-        ` : nothing}
+      ${this.completionItem?.id === item.id && item.status !== 'done' && item.status !== 'cancelled' ? this.completionForm(this.completionItem) : nothing}
       ${item.completionGate ? html`<p><strong>Automatic completion</strong> · ${item.completionGate}</p>` : nothing}
       <div class="detail-tabs" role="tablist" aria-label="Work item details">
         ${detailTabs.map(entry => html`<mux-ui-button id=${`work-tab-${entry.id}`} class="detail-tab" variant="quiet" control-role="tab" controls="work-detail-panel" ?tab-selected=${tab === entry.id} ?tab-stop=${tab === entry.id} @click=${() => this.selectTab(entry.id)} @keydown=${(event: KeyboardEvent) => this.onDetailTabKeydown(event, entry.id)}>${entry.label}</mux-ui-button>`)}
