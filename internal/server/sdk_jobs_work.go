@@ -92,7 +92,14 @@ func (m *sdkJobs) admitWorkEvent(jobID string, event sdkJobWorkEvent) {
 	m.mu.Unlock()
 }
 
-func (m *sdkJobs) dispatchPendingWorkEvents() {
+func eventRunTime(run *sdkJobRun) time.Time {
+	if run.WorkEvent != nil {
+		return run.WorkEvent.At
+	}
+	return run.KnowledgeChange.At
+}
+
+func (m *sdkJobs) dispatchPendingEventRuns() {
 	m.mu.Lock()
 	jobIDs := make([]string, 0, len(m.jobs))
 	for id := range m.jobs {
@@ -108,7 +115,7 @@ func (m *sdkJobs) dispatchPendingWorkEvents() {
 		}
 		var pending *sdkJobRun
 		for _, run := range m.runs {
-			if run.JobID == jobID && run.Status == "pending" && run.WorkEvent != nil && (pending == nil || run.WorkEvent.At.Before(pending.WorkEvent.At)) {
+			if run.JobID == jobID && run.Status == "pending" && (run.WorkEvent != nil || run.KnowledgeChange != nil) && (pending == nil || eventRunTime(run).Before(eventRunTime(pending))) {
 				pending = run
 			}
 		}
@@ -120,9 +127,9 @@ func (m *sdkJobs) dispatchPendingWorkEvents() {
 		m.mu.Unlock()
 		m.chats.mu.Lock()
 		chat := m.chats.chats[chatID]
-		state, archived := "", false
+		state, workspace, archived := "", "", false
 		if chat != nil {
-			state, archived = chat.State, chat.Archived
+			state, workspace, archived = chat.State, chat.WorkspaceID, chat.Archived
 		}
 		m.chats.mu.Unlock()
 		if state == "working" || state == "starting" {
@@ -134,10 +141,14 @@ func (m *sdkJobs) dispatchPendingWorkEvents() {
 			m.mu.Unlock()
 			continue
 		}
-		if !job.Enabled || !jobWorkTriggerMatches(job.WorkTrigger, pending.WorkEvent) || archived || chat == nil || state == "uncertain" {
+		matches := jobWorkTriggerMatches(job.WorkTrigger, pending.WorkEvent)
+		if change := pending.KnowledgeChange; change != nil {
+			matches = knowledgeTriggerMatches(job.KnowledgeTrigger, change) && change.ProjectID == workspace
+		}
+		if !job.Enabled || !matches || archived || chat == nil || state == "uncertain" {
 			reason := "Job was disabled before dispatch"
-			if job.Enabled && !jobWorkTriggerMatches(job.WorkTrigger, pending.WorkEvent) {
-				reason = "Work trigger changed before dispatch"
+			if job.Enabled && !matches {
+				reason = "Event trigger no longer matches before dispatch"
 			}
 			if archived {
 				reason = "Job chat was archived before dispatch"
@@ -155,7 +166,7 @@ func (m *sdkJobs) dispatchPendingWorkEvents() {
 			continue
 		}
 		pending.Status = "queued"
-		m.appendLogLocked(pending, "admission", "Work event run queued for the job chat.")
+		m.appendLogLocked(pending, "admission", "Event run queued for the job chat.")
 		if err := m.saveRunLocked(pending); err != nil {
 			pending.Status = "pending"
 			m.mu.Unlock()
@@ -166,7 +177,7 @@ func (m *sdkJobs) dispatchPendingWorkEvents() {
 		job.UpdatedAt = time.Now().UTC()
 		if err := m.saveJobLocked(job); err != nil {
 			*job = previous
-			m.finishLocked(job, pending, "failed", "Could not persist Work run admission: "+err.Error())
+			m.finishLocked(job, pending, "failed", "Could not persist event run admission: "+err.Error())
 			m.mu.Unlock()
 			continue
 		}

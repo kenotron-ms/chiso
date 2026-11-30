@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kenotron-ms/muxterm/internal/projectmemory"
 	"github.com/robfig/cron/v3"
 )
 
@@ -24,24 +25,25 @@ import (
 // Run metadata lives separately so a long-running job never rewrites an endless
 // chat or run-history document when its schedule changes.
 type sdkJob struct {
-	ID              string             `json:"id"`
-	CreateClientRef string             `json:"createClientRef,omitempty"`
-	CreateHash      string             `json:"createHash,omitempty"`
-	ChatID          string             `json:"chatId"`
-	Name            string             `json:"name"`
-	Brief           string             `json:"brief"`
-	Revision        int                `json:"revision"`
-	Schedule        string             `json:"schedule"`
-	ScheduleLabel   string             `json:"scheduleLabel"`
-	Timezone        string             `json:"timezone"`
-	WorkTrigger     *sdkJobWorkTrigger `json:"workTrigger,omitempty"`
-	Enabled         bool               `json:"enabled"`
-	NextRun         time.Time          `json:"nextRun,omitempty"`
-	PendingAt       *time.Time         `json:"pendingAt,omitempty"`
-	ActiveRunID     string             `json:"activeRunId,omitempty"`
-	LastRunID       string             `json:"lastRunId,omitempty"`
-	CreatedAt       time.Time          `json:"createdAt"`
-	UpdatedAt       time.Time          `json:"updatedAt"`
+	ID               string                  `json:"id"`
+	CreateClientRef  string                  `json:"createClientRef,omitempty"`
+	CreateHash       string                  `json:"createHash,omitempty"`
+	ChatID           string                  `json:"chatId"`
+	Name             string                  `json:"name"`
+	Brief            string                  `json:"brief"`
+	Revision         int                     `json:"revision"`
+	Schedule         string                  `json:"schedule"`
+	ScheduleLabel    string                  `json:"scheduleLabel"`
+	Timezone         string                  `json:"timezone"`
+	KnowledgeTrigger *sdkJobKnowledgeTrigger `json:"knowledgeTrigger,omitempty"`
+	WorkTrigger      *sdkJobWorkTrigger      `json:"workTrigger,omitempty"`
+	Enabled          bool                    `json:"enabled"`
+	NextRun          time.Time               `json:"nextRun,omitempty"`
+	PendingAt        *time.Time              `json:"pendingAt,omitempty"`
+	ActiveRunID      string                  `json:"activeRunId,omitempty"`
+	LastRunID        string                  `json:"lastRunId,omitempty"`
+	CreatedAt        time.Time               `json:"createdAt"`
+	UpdatedAt        time.Time               `json:"updatedAt"`
 }
 
 type sdkJobWorkTrigger struct {
@@ -73,20 +75,21 @@ type sdkJobLog struct {
 }
 
 type sdkJobRun struct {
-	ID          string           `json:"id"`
-	ClientRef   string           `json:"clientRef,omitempty"`
-	JobID       string           `json:"jobId"`
-	ChatID      string           `json:"chatId"`
-	Trigger     string           `json:"trigger"`
-	ScheduledAt *time.Time       `json:"scheduledAt,omitempty"`
-	WorkEvent   *sdkJobWorkEvent `json:"workEvent,omitempty"`
-	Revision    int              `json:"revision"`
-	Brief       string           `json:"brief"`
-	Status      string           `json:"status"`
-	StartedAt   time.Time        `json:"startedAt"`
-	FinishedAt  *time.Time       `json:"finishedAt,omitempty"`
-	Summary     string           `json:"summary,omitempty"`
-	Logs        []sdkJobLog      `json:"logs"`
+	ID              string                         `json:"id"`
+	ClientRef       string                         `json:"clientRef,omitempty"`
+	JobID           string                         `json:"jobId"`
+	ChatID          string                         `json:"chatId"`
+	Trigger         string                         `json:"trigger"`
+	ScheduledAt     *time.Time                     `json:"scheduledAt,omitempty"`
+	KnowledgeChange *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
+	WorkEvent       *sdkJobWorkEvent               `json:"workEvent,omitempty"`
+	Revision        int                            `json:"revision"`
+	Brief           string                         `json:"brief"`
+	Status          string                         `json:"status"`
+	StartedAt       time.Time                      `json:"startedAt"`
+	FinishedAt      *time.Time                     `json:"finishedAt,omitempty"`
+	Summary         string                         `json:"summary,omitempty"`
+	Logs            []sdkJobLog                    `json:"logs"`
 }
 
 type sdkJobSummary struct {
@@ -95,14 +98,15 @@ type sdkJobSummary struct {
 }
 
 type sdkJobs struct {
-	mu         sync.Mutex
-	ctx        context.Context
-	dir        string
-	chats      *sdkChatHost
-	jobs       map[string]*sdkJob
-	runs       map[string]*sdkJobRun
-	byChat     map[string]string
-	dispatchWG sync.WaitGroup
+	mu              sync.Mutex
+	ctx             context.Context
+	dir             string
+	chats           *sdkChatHost
+	jobs            map[string]*sdkJob
+	runs            map[string]*sdkJobRun
+	byChat          map[string]string
+	dispatchWG      sync.WaitGroup
+	knowledgeCursor map[string]uint64
 }
 
 var errJobOccurrenceRecorded = errors.New("scheduled occurrence already recorded")
@@ -168,7 +172,7 @@ func validJobWorkTrigger(trigger *sdkJobWorkTrigger) error {
 }
 
 func jobWorkTriggerMatches(trigger *sdkJobWorkTrigger, event *sdkJobWorkEvent) bool {
-	if trigger == nil || !slices.Contains(trigger.Events, event.Type) || event.At.Before(trigger.Since) {
+	if trigger == nil || event == nil || !slices.Contains(trigger.Events, event.Type) || event.At.Before(trigger.Since) {
 		return false
 	}
 	if len(trigger.ProjectIDs) > 0 {
@@ -223,6 +227,7 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 		}
 		manager.jobs[job.ID] = &job
 		manager.byChat[job.ChatID] = job.ID
+		chats.memoryJobChats.Store(job.ChatID, true)
 	}
 	runDir := filepath.Join(manager.dir, "runs")
 	runEntries, _ := os.ReadDir(runDir)
@@ -542,8 +547,10 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 	m.mu.Lock()
 	run := m.runs[runID]
 	var workEvent *sdkJobWorkEvent
+	var knowledgeChange *projectmemory.KnowledgeChange
 	if run != nil {
 		workEvent = run.WorkEvent
+		knowledgeChange = run.KnowledgeChange
 	}
 	m.mu.Unlock()
 	if workEvent != nil {
@@ -564,6 +571,9 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 			lines = append(lines, "Labels: "+strings.Join(workEvent.Labels, ", "))
 		}
 		content = strings.Join(lines, "\n") + fmt.Sprintf("\n\nInspect the current Work item before acting. Use only Work tools authorized for this job chat. Do not approve or revise a Chat Goal or release a human pause.\n\nStanding instructions, revision %d:\n%s\n\nReport what happened and any uncertainty.", job.Revision, job.Brief)
+	}
+	if knowledgeChange != nil {
+		content = fmt.Sprintf("Knowledge event %s for project %s, bundle %s, committed revision %d. Cause: %s %s.\n\nStanding instructions, revision %d:\n%s\n\nUse only the permissions already granted to this chat. Report what happened and any uncertainty.", runID, knowledgeChange.ProjectID, knowledgeChange.Bundle, knowledgeChange.Revision, knowledgeChange.CauseType, knowledgeChange.CauseID, job.Revision, job.Brief)
 	}
 	deliveryFailure := ""
 	func() {
@@ -665,8 +675,10 @@ func (m *sdkJobs) tick(now time.Time) {
 			m.mu.Unlock()
 		}
 	}
+	m.chats.tickDreams(now)
 	m.scanWorkEvents()
-	m.dispatchPendingWorkEvents()
+	m.scanKnowledgeChanges()
+	m.dispatchPendingEventRuns()
 }
 
 func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
@@ -695,6 +707,7 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		ClientRef, ChatID, Name, Brief, Schedule, ScheduleLabel, Timezone string
+		KnowledgeProjectID                                                string `json:"knowledgeProjectId,omitempty"`
 		WorkTrigger                                                       *sdkJobWorkTrigger
 		Enabled                                                           *bool
 	}
@@ -724,8 +737,8 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if request.Schedule == "" && request.WorkTrigger == nil {
-		http.Error(w, "choose a schedule or Work event", 400)
+	if request.Schedule == "" && request.WorkTrigger == nil && request.KnowledgeProjectID == "" {
+		http.Error(w, "choose a schedule, Work event, or project knowledge trigger", 400)
 		return
 	}
 	var next time.Time
@@ -769,6 +782,7 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	m.chats.mu.Lock()
 	chat := m.chats.chats[request.ChatID]
+	knowledgeAllowed := chat != nil && chat.WorkspaceID == request.KnowledgeProjectID && m.chats.projects[request.KnowledgeProjectID] != nil
 	m.chats.mu.Unlock()
 	if chat == nil {
 		http.Error(w, "job chat not found", 404)
@@ -780,6 +794,13 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 		enabled = *request.Enabled
 	}
 	job := &sdkJob{ID: sdkID(), CreateClientRef: request.ClientRef, CreateHash: createHash, ChatID: request.ChatID, Name: request.Name, Brief: request.Brief, Revision: 1, Schedule: request.Schedule, ScheduleLabel: request.ScheduleLabel, Timezone: request.Timezone, WorkTrigger: request.WorkTrigger, Enabled: enabled, NextRun: next, CreatedAt: now, UpdatedAt: now}
+	if request.KnowledgeProjectID != "" {
+		if !humanBrowserRequest(r) || !knowledgeAllowed {
+			http.Error(w, "knowledge triggers require a human browser and a Job chat in the selected project", http.StatusForbidden)
+			return
+		}
+		job.KnowledgeTrigger = &sdkJobKnowledgeTrigger{ProjectID: request.KnowledgeProjectID, Since: now}
+	}
 	if !enabled {
 		job.NextRun = time.Time{}
 	}
@@ -808,6 +829,7 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	m.jobs[job.ID] = job
 	m.byChat[job.ChatID] = job.ID
+	m.chats.memoryJobChats.Store(job.ChatID, true)
 	writeSDKJSON(w, 201, job)
 }
 
@@ -901,9 +923,9 @@ func (s *Server) handleSDKJob(w http.ResponseWriter, r *http.Request) {
 			job.WorkTrigger = &trigger
 		}
 	}
-	if job.Schedule == "" && job.WorkTrigger == nil {
+	if job.Schedule == "" && job.WorkTrigger == nil && job.KnowledgeTrigger == nil {
 		*job = previous
-		http.Error(w, "choose a schedule or Work event", 400)
+		http.Error(w, "choose a schedule, Work event, or project knowledge trigger", 400)
 		return
 	}
 	if request.Enabled != nil && !previous.Enabled && job.Enabled && job.WorkTrigger != nil {
@@ -911,6 +933,17 @@ func (s *Server) handleSDKJob(w http.ResponseWriter, r *http.Request) {
 		job.WorkTrigger = &clone
 		job.WorkTrigger.Since = time.Now().UTC()
 	}
+	if !previous.Enabled && job.Enabled && job.KnowledgeTrigger != nil {
+		if !humanBrowserRequest(r) {
+			*job = previous
+			http.Error(w, "enabling a knowledge trigger requires a human browser", http.StatusForbidden)
+			return
+		}
+		trigger := *job.KnowledgeTrigger
+		trigger.Since = time.Now().UTC()
+		job.KnowledgeTrigger = &trigger
+	}
+
 	if job.Enabled {
 		if job.Schedule != "" {
 			next, err := jobSchedule(job.Schedule, job.Timezone, time.Now())
