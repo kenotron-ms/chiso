@@ -23,6 +23,7 @@ type CaptureSource struct {
 	ID             string
 	CompletionID   string
 	LensRevision   uint64
+	JobOutput      bool
 	Evidence       map[string]string
 	EvidenceEvents map[string][]string
 }
@@ -108,7 +109,9 @@ func (store Store) SaveCapture(project string, source CaptureSource, pageType, t
 	if err := putCaptureFile(next, "index.md", index); err != nil {
 		return 0, err
 	}
-	return store.Save(project, LearnedBundle, revision, next)
+	return store.SaveKnowledge(project, revision, next, KnowledgeChange{
+		CauseType: source.Kind, CauseID: source.CompletionID, SourceID: source.ID, Documents: []string{name}, LensRevision: source.LensRevision, JobOutput: source.JobOutput,
+	})
 }
 
 func putCaptureFile(bundle *Bundle, name string, data []byte) error {

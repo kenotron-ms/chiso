@@ -177,6 +177,7 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 }
 
 type sdkChatHost struct {
+	memoryJobChats   sync.Map // job chat ID to registered Job provenance
 	mu               sync.Mutex
 	updateAdmission  sync.RWMutex
 	updateUntil      atomic.Int64 // Unix nanos; zero or expired permits new turns.
@@ -298,8 +299,6 @@ func newSDKChatHost() *sdkChatHost {
 	h.loadMemoryPolicies()
 	h.loadWorkItems()
 	h.recoverPendingDeliveries()
-	h.goalDispatch.wg.Add(1)
-	go h.runMemoryCapture()
 	return h
 }
 func sdkID() string { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }

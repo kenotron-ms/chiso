@@ -1,12 +1,15 @@
 package projectmemory
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 var ErrConflict = errors.New("memory bundle revision changed")
@@ -89,6 +92,10 @@ func (store Store) Read(project, bundle string, revision uint64) (*Bundle, uint6
 // Save publishes one immutable revision if the caller's expected head is current.
 // Competing writers cannot replace one another's snapshots.
 func (store Store) Save(project, bundle string, expected uint64, snapshot *Bundle) (uint64, error) {
+	return store.save(project, bundle, expected, snapshot, nil)
+}
+
+func (store Store) save(project, bundle string, expected uint64, snapshot *Bundle, change *KnowledgeChange) (uint64, error) {
 	directory, err := store.directory(project, bundle)
 	if err != nil {
 		return 0, err
@@ -111,7 +118,20 @@ func (store Store) Save(project, bundle string, expected uint64, snapshot *Bundl
 		return 0, err
 	}
 	defer os.Remove(file.Name())
-	writeErr := snapshot.WriteZIP(file)
+	var comment string
+	if change != nil {
+		change.Type = "knowledge.changed"
+		change.ProjectID = project
+		change.Bundle = bundle
+		change.Revision = head + 1
+		change.At = time.Now().UTC()
+		data, err := json.Marshal(change)
+		if err != nil {
+			return 0, err
+		}
+		comment = string(data)
+	}
+	writeErr := snapshot.writeZIP(file, comment)
 	if writeErr == nil {
 		writeErr = file.Sync()
 	}
@@ -126,4 +146,36 @@ func (store Store) Save(project, bundle string, expected uint64, snapshot *Bundl
 		return 0, err
 	}
 	return revision, nil
+}
+
+// SaveKnowledge records causation inside the same immutable revision as the
+// changed documents. Imports and exports do not carry this internal metadata.
+func (store Store) SaveKnowledge(project string, expected uint64, snapshot *Bundle, change KnowledgeChange) (uint64, error) {
+	current, head, err := store.Read(project, LearnedBundle, 0)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	if head != expected {
+		return 0, ErrConflict
+	}
+	if snapshot == nil || change.CauseID == "" || change.CauseType == "" {
+		return 0, errors.New("knowledge commit requires a snapshot and cause")
+	}
+	if current != nil && sameFiles(current, snapshot) {
+		return head, nil
+	}
+	return store.save(project, LearnedBundle, expected, snapshot, &change)
+}
+
+func sameFiles(left, right *Bundle) bool {
+	if len(left.files) != len(right.files) {
+		return false
+	}
+	for name, data := range left.files {
+		other, exists := right.files[name]
+		if !exists || !bytes.Equal(data, other) {
+			return false
+		}
+	}
+	return true
 }

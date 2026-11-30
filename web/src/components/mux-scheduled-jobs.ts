@@ -20,10 +20,10 @@ import type { MuxUITextField } from '../ui/text-field.js';
 
 type WorkTrigger = { events:string[]; projectIds?:string[]; labels?:string[] };
 type WorkEvent = { workId:string; type:string; revision:number; title:string; summary?:string; blockedReason?:string; outcome?:string; projectIds:string[]; labels:string[] };
-type Job = { id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; enabled:boolean; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
+type Job = { id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
-type Run = { id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
-function runLabel(run:Run):string { return run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
+type Run = { id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
+function runLabel(run:Run):string { return run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
 function timeLabel(value?: string): string { return value && !value.startsWith('0001-') ? new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—'; }
 function naturalSchedule(input: string): string {
   const phrase = input.trim().toLowerCase();
@@ -57,6 +57,7 @@ export class MuxScheduledJobs extends LitElement {
   @state() private formBrief = '';
   @state() private formSchedule = 'weekdays at 9am';
   @state() private formScheduleEnabled = true;
+  @state() private formKnowledge = false;
   @state() private formEvents: string[] = [];
   @state() private formProject = '';
   @state() private formLabels = '';
@@ -200,6 +201,7 @@ export class MuxScheduledJobs extends LitElement {
     this.formBrief=existing?.brief || '';
     this.formSchedule=existing?.scheduleLabel || existing?.schedule || 'weekdays at 9am';
     this.formScheduleEnabled=existing ? !!existing.schedule : true;
+    this.formKnowledge = !!existing?.knowledgeTrigger;
     this.formEvents=[...(existing?.workTrigger?.events || [])];
     this.formProject=existing?.workTrigger?.projectIds?.[0] || '';
     this.formLabels=(existing?.workTrigger?.labels || []).join(', ');
@@ -209,7 +211,8 @@ export class MuxScheduledJobs extends LitElement {
   }
   private selectChat(chatID:string) {
     const chat=this.availableChats().find(item=>item.id===chatID);
-    if (chat) this.editorChat=chat;
+    this.editorChat=chat;
+    if (!chat?.workspaceId) this.formKnowledge = false;
     this.formChat=chatID;
     if (!this.formName.trim()) this.formName=chat?.title || '';
   }
@@ -233,9 +236,9 @@ export class MuxScheduledJobs extends LitElement {
   private async saveEditor() {
     this.busy='editor'; this.error='';
     try {
-      if (!this.formScheduleEnabled && !this.formEvents.length) throw new Error('Choose a schedule or at least one Work event.');
+      if (!this.formScheduleEnabled && !this.formEvents.length && !this.formKnowledge) throw new Error('Choose a trigger for this job.');
       const labels=this.formLabels.split(',').map(label=>label.trim()).filter(Boolean);
-      const payload={chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
+      const payload={knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
       await this.request<Job>(this.editorJob ? `/api/sdk-jobs/${this.editorJob}` : '/api/sdk-jobs',{method:this.editorJob?'PATCH':'POST',body:JSON.stringify(payload)});
       this.editorOpen=false; await this.refresh();
     } catch(error) { this.error=String(error); } finally { this.busy=''; }
@@ -261,6 +264,7 @@ export class MuxScheduledJobs extends LitElement {
           tone=${status === 'Needs attention' ? 'warning' : status === 'Running' ? 'info' : status === 'Active' ? 'success' : 'neutral'}
           >${status}</mux-ui-status-badge></td>
         <td class="schedule" data-label="Triggers" title=${job.schedule}>
+          ${job.knowledgeTrigger ? html`<small>Project knowledge changes</small>` : nothing}
           ${job.workTrigger ? html`Work: ${job.workTrigger.events.join(', ')}<small>${job.workTrigger.projectIds?.length ? `Project: ${job.workTrigger.projectIds.map(id=>sdkChats.projects.find(project=>project.id===id)?.name || id).join(', ')} · ` : ''}${job.workTrigger.labels?.length ? `Labels: ${job.workTrigger.labels.join(', ')}` : 'All labels'}</small>` : nothing}
           ${job.schedule ? html`${job.scheduleLabel || job.schedule}<small>${job.timezone} · ${job.schedule}</small>` : nothing}
         </td>
@@ -301,6 +305,7 @@ export class MuxScheduledJobs extends LitElement {
           <h3>${runLabel(this.detail)} · ${this.detail.status}</h3>
           <p>${timeLabel(this.detail.startedAt)}${this.detail.finishedAt ? ` → ${timeLabel(this.detail.finishedAt)}` : ''} · brief revision ${this.detail.revision}</p>
           ${this.detail.workEvent ? html`<p>Work ${this.detail.workEvent.workId} · item revision ${this.detail.workEvent.revision}. ${this.detail.workEvent.summary || this.detail.workEvent.blockedReason || this.detail.workEvent.outcome || ''}</p>` : nothing}
+          ${this.detail.knowledgeChange ? html`<p>Knowledge revision ${this.detail.knowledgeChange.revision} · ${this.detail.knowledgeChange.causeType} · ${this.detail.knowledgeChange.causeId}</p>` : nothing}
           ${this.detail.summary ? html`<p>${this.detail.summary}</p>` : nothing}
           <mux-ui-button size="small" variant="secondary"
             @click=${() => this.emit('chat-open', { sessionId:current.chatId })}>Open job chat</mux-ui-button>
@@ -357,6 +362,12 @@ export class MuxScheduledJobs extends LitElement {
             @input=${(event:InputEvent) => { this.formZone = (event.target as MuxUITextField).value; }}></mux-ui-text-field>
         </div>` : nothing}
         </section>
+        ${this.editorChat?.workspaceId || this.formKnowledge ? html`
+          <section class="trigger-group" aria-label="Project knowledge trigger">
+            <h3>Project knowledge</h3>
+            <mux-ui-switch layout="row" label="Run when project knowledge changes" .checked=${this.formKnowledge} ?disabled=${editing}
+              @change=${(event:Event) => { this.formKnowledge = (event.target as MuxUISwitch).checked; }}></mux-ui-switch>
+          </section>` : nothing}
         <section class="trigger-group" aria-label="Work event trigger">
           <h3>Work events</h3>
           <div class="hint">Run when an item enters a selected state. Each transition starts at most one run; updates made by this job are ignored.</div>

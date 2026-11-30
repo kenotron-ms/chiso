@@ -3,9 +3,15 @@ import { customElement, property, state } from 'lit/decorators.js';
 import '../ui/switch.js';
 import '../ui/text-area.js';
 import '../ui/button.js';
+import '../ui/text-field.js';
 import { apiPath } from '../lib/base-path.js';
 
 type CaptureSettings = { enabled: boolean; lens: string; revision: number };
+type DreamRun = {
+  id: string; at: string; status: string; error?: string; revision?: number;
+  diff: { baseRevision: number; lensRevision: number; edits: {path: string; before: string; after: string}[] };
+};
+type DreamState = { enabled: boolean; provider: string; intervalHours: number; next: string; runs: DreamRun[] };
 type ChatSettings = { excluded: boolean };
 
 async function memorySettings<T>(path: string, method = 'GET', body?: object): Promise<T> {
@@ -31,11 +37,21 @@ export class MuxProjectMemorySettings extends LitElement {
     .chat { margin-top: var(--ui-space-7); }
     .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ui-space-5); }
     a { color: inherit; }
+    .dream { margin-top: var(--ui-space-7); border-top: 1px solid var(--ui-border); padding-top: var(--ui-space-5); }
+    .actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-3); }
+    .run { width: 100%; min-width: 0; }
+    summary { cursor: pointer; overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--ui-space-3); margin: 0; }
+    .diff-label { margin: var(--ui-space-3) 0 0; font-weight: 600; }
+    .before { border-inline-start: 3px solid var(--ui-text-muted); }
+    .after { border-inline-start: 3px solid var(--ui-accent); }
+
   `;
 
   @property() projectId = '';
   @property() sessionId = '';
   @state() private settings?: CaptureSettings;
+  @state() private dream?: DreamState;
   @state() private chat?: ChatSettings;
   @state() private pending = true;
   @state() private error = '';
@@ -44,6 +60,16 @@ export class MuxProjectMemorySettings extends LitElement {
 
   private get projectURL() {
     return `/api/sdk-projects/${encodeURIComponent(this.projectId)}/memory-settings`;
+  }
+
+  private get dreamURL() {
+    return `/api/sdk-projects/${encodeURIComponent(this.projectId)}/memory-dream`;
+  }
+
+  private updateDream(body: object) {
+    return this.saveSettings(async () => {
+      this.dream = await memorySettings<DreamState>(this.dreamURL, 'POST', body);
+    });
   }
 
   private get learnedURL() {
@@ -62,10 +88,11 @@ export class MuxProjectMemorySettings extends LitElement {
     this.pending = true;
     this.error = '';
     try {
-      [this.settings, this.chat, this.hasLearnedPages] = await Promise.all([
+      [this.settings, this.chat, this.hasLearnedPages, this.dream] = await Promise.all([
         memorySettings<CaptureSettings>(this.projectURL),
         this.sessionId ? memorySettings<ChatSettings>(this.chatURL) : undefined,
         fetch(this.learnedURL, { method: 'HEAD' }).then(response => response.ok, () => false),
+        memorySettings<DreamState>(this.dreamURL),
       ]);
     } catch (error) {
       this.error = (error as Error).message;
@@ -86,6 +113,42 @@ export class MuxProjectMemorySettings extends LitElement {
     } finally {
       this.pending = false;
     }
+  }
+
+  private renderDream(dream: DreamState) {
+    return html`<div class="dream fields">
+      <h3>Dreaming</h3>
+      <mux-ui-switch label="Enable dreaming" .checked=${dream.enabled} ?disabled=${this.pending}
+        @change=${(event: CustomEvent<{checked: boolean}>) => { this.dream = {...dream, enabled: event.detail.checked}; }}></mux-ui-switch>
+      <p>Processor: Local. Reviews up to 128 learned pages using the project lens.</p>
+      <mux-ui-text-field label="Schedule interval in hours" description="Enter 0 for manual runs only."
+        .value=${String(dream.intervalHours)} ?disabled=${this.pending}
+        @input=${(event: Event) => {
+          this.dream = {...dream, intervalHours: Number((event.currentTarget as HTMLElement & {value: string}).value)};
+        }}></mux-ui-text-field>
+      <div class="actions">
+        <mux-ui-button size="small" ?disabled=${this.pending}
+          @click=${() => void this.updateDream({action: 'configure', enabled: dream.enabled, provider: 'local', intervalHours: dream.intervalHours})}>Save dreaming settings</mux-ui-button>
+        <mux-ui-button size="small" variant="secondary" ?disabled=${this.pending || !dream.enabled || dream.provider !== 'local'}
+          @click=${() => void this.updateDream({action: 'run'})}>Run now</mux-ui-button>
+      </div>
+      ${dream.runs.map(run => html`<details class="run">
+        <summary>${new Date(run.at).toLocaleString()} · ${run.status.replaceAll('-', ' ')} · ${run.diff.edits?.length ?? 0} changes</summary>
+        ${run.error ? html`<p role="alert">${run.error}</p>` : nothing}
+        <p>Knowledge revision ${run.diff.baseRevision} · Lens revision ${run.diff.lensRevision}
+          ${run.revision ? html` · Committed revision ${run.revision}` : nothing}</p>
+        ${(run.diff.edits ?? []).map(edit => html`<details><summary>${edit.path}</summary>
+          <p class="diff-label">Before</p>
+          <pre class="before" aria-label="Before">${edit.before}</pre>
+          <p class="diff-label">After</p>
+          <pre class="after" aria-label="After">${edit.after}</pre>
+        </details>`)}
+        ${run.status === 'ready' || run.status === 'promoted' ? html`
+          <mux-ui-button size="small" variant="secondary" ?disabled=${this.pending}
+            @click=${() => void this.updateDream({action: run.status === 'ready' ? 'promote' : 'rollback', runId: run.id})}
+            >${run.status === 'ready' ? 'Promote changes' : 'Roll back changes'}</mux-ui-button>` : nothing}
+      </details>`)}
+    </div>`;
   }
 
   protected render() {
@@ -129,6 +192,7 @@ export class MuxProjectMemorySettings extends LitElement {
             }
           });
         }}></mux-ui-switch>` : nothing}
+      ${this.dream ? this.renderDream(this.dream) : nothing}
       <p role="status">${this.notice}</p>
     </section>`;
   }

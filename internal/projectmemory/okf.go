@@ -17,9 +17,11 @@ import (
 // Document describes the frontmatter of a Markdown file. The original bytes
 // are retained separately so exchange preserves unfamiliar keys and formatting.
 type Document struct {
-	Type    string `yaml:"type"`
-	Title   string `yaml:"title"`
-	Version string `yaml:"okf_version"`
+	Pinned     bool   `yaml:"pinned"`
+	SourceKind string `yaml:"source_kind"`
+	Type       string `yaml:"type"`
+	Title      string `yaml:"title"`
+	Version    string `yaml:"okf_version"`
 }
 
 func parseDocument(source []byte) (Document, error) {

@@ -183,6 +183,7 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	}
 	switch source.Kind {
 	case "chat":
+		_, source.JobOutput = h.memoryJobChats.Load(source.ID)
 		chat := h.chats[source.ID]
 		if chat == nil || !chatAllowsMemory(chat, stamp) {
 			return true
@@ -193,6 +194,9 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 			len(item.ProjectIDs) != 1 || item.ProjectIDs[0] != stamp.ProjectID {
 			return true
 		}
+		_, jobOwner := h.memoryJobChats.Load(item.OwnerSessionID)
+		_, jobCreator := h.memoryJobChats.Load(item.CreatedBy.SessionID)
+		source.JobOutput = jobOwner || jobCreator
 		if owner := h.chats[item.OwnerSessionID]; owner != nil && !chatAllowsMemory(owner, stamp) {
 			return true
 		}
