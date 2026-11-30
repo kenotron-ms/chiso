@@ -935,6 +935,20 @@ export class MuxChatCoordination extends LitElement {
     ` : update.planAfter ? html`<p>Reason: ${update.planReason}</p><p>Before: ${(update.planBefore || []).map(step => `${step.title} (${step.status})`).join(' · ') || 'No plan'}</p><p>After: ${update.planAfter.map(step => `${step.title} (${step.status})`).join(' · ')}</p>` : update.stepUpdates?.length ? html`<p>Steps: ${update.stepUpdates.map(change => `${change.id} → ${change.status.replace('_',' ')}`).join(' · ')}</p>` : nothing;
     return html`<li><span class="timeline-icon">${icon(mark)}</span><div><time>${this.date(update.at)}</time><strong>${title}</strong>${content}${planChange}</div></li>`;
   }
+  private closeWorkActions(menu: HTMLElement) {
+    menu.hidePopover();
+    (menu.previousElementSibling as HTMLButtonElement).focus();
+  }
+
+  private onWorkActionsKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    const menu = this.renderRoot.querySelector<HTMLElement>('.work-actions-menu:popover-open');
+    if (!menu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.closeWorkActions(menu);
+  }
+
   private renderWorkActions(item: WorkItem) {
     if (item.status === 'done' || item.status === 'cancelled') return nothing;
     const path = this.workChatGoalPath(item);
@@ -951,14 +965,14 @@ export class MuxChatCoordination extends LitElement {
       <div id="work-actions" class="work-actions-menu" popover>
         ${goal ? html`
           <button type="button" ?disabled=${goalUnavailable} @click=${(event: Event) => {
-            (event.currentTarget as HTMLButtonElement).parentElement?.hidePopover();
+            this.closeWorkActions((event.currentTarget as HTMLButtonElement).parentElement!);
             void this.controlWorkChatGoal(paused ? 'resume' : 'pause');
           }}>${icon(paused ? 'play' : 'pause')}${paused ? 'Resume goal' : 'Pause goal'}</button>
         ` : nothing}
         ${goal && !confirming ? html`<hr>` : nothing}
         ${confirming ? nothing : html`
           <button type="button" ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${(event: Event) => {
-            (event.currentTarget as HTMLButtonElement).parentElement?.hidePopover();
+            this.closeWorkActions((event.currentTarget as HTMLButtonElement).parentElement!);
             this.navigationNotice = '';
             if (item.graphId) {
               this.completionItem = item;
@@ -996,7 +1010,7 @@ export class MuxChatCoordination extends LitElement {
         <div class="project detail-project"><span class="project-name" title=${project}>${project}</span></div>
         ${owner ? this.chatLink(owner, true) : nothing}
       </header>
-      <div class="detail-identity">
+      <div class="detail-identity" @keydown=${this.onWorkActionsKeydown}>
         ${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}
         <div class=${`status ${stateClass}`}>${icon(this.statusIcon(item))}${state}</div>
         ${this.renderWorkActions(item)}
