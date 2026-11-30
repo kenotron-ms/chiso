@@ -6,6 +6,7 @@ import { Activity, ArrowLeft, AudioLines, Check, ChevronDown, ChevronRight, Chev
 import { apiPath } from '../lib/base-path.js';
 import { rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import type { SDKChat } from '../lib/sdk-chats.js';
+import { pointReference, type PopupReference } from '../lib/floating-popup.js';
 import { icon } from '../lib/icons.js';
 import { parseMarkdown } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
@@ -47,12 +48,12 @@ type Artifact = {
   text: string; tooLarge: boolean; maxBytes: number; binary: boolean; revision?: string;
 };
 
-type MarkdownDraft = { text: string; revision: string };
-const markdownDrafts = new Map<string, MarkdownDraft>();
-const markdownSaves = new Set<string>();
+type FileDraft = { text: string; revision: string };
+const fileDrafts = new Map<string, FileDraft>();
+const fileSaves = new Set<string>();
 
 window.addEventListener('beforeunload', (event: BeforeUnloadEvent) => {
-  if (!markdownDrafts.size) return;
+  if (!fileDrafts.size) return;
   event.preventDefault();
   event.returnValue = '';
 });
@@ -191,9 +192,15 @@ export class MuxSDKUtility extends LitElement {
   private fileSort: 'name' | 'recent' | 'size' = 'name';
   private filesRailOpen = true;
   private fileMode: 'preview' | 'source' = 'preview';
-  private markdownErrors = new Map<string, string>();
-  private newMarkdown?: { name: string; error: string; saving: boolean };
+  private fileSaveErrors = new Map<string, string>();
+  private newEntry?: { folder: string; kind: 'file' | 'folder'; name: string; error: string; saving: boolean };
   private fileMenuOpen = false;
+  private clipboardEntry?: {path: string; url: string; operation: "copy" | "move"};
+  private entryMutation?: {path: string; name: string; deleting: boolean; busy: boolean; error: string};
+  private folderSearch?: {path: string; query: string; results: {name: string; path: string}[]; pending: boolean; error: string; request?: AbortController};
+  private treeMenu?: {row: MuxUIRailRow; reference: PopupReference};
+  private treePress?: {timer: number; x: number; y: number};
+  private treePressedRow?: MuxUIRailRow;
   private fileActionNotice = '';
   private fileActionTimer?: number;
   private interactivePreview = false;
@@ -255,6 +262,8 @@ export class MuxSDKUtility extends LitElement {
   override createRenderRoot() { return this; }
   override connectedCallback() {
     super.connectedCallback();
+    document.addEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
+    document.addEventListener('click', this.suppressTreeLongPressClick, true);
     void this.updateComplete.then(() => {
       const body = this.querySelector<HTMLElement>('.utility-body');
       if (!this.isConnected || !body || this.utilityWidthObserver) return;
@@ -335,6 +344,10 @@ export class MuxSDKUtility extends LitElement {
     for (const id of this.browserOpened) this.browserSend({type:'close', id});
     this.browserOpened.clear();
     if (!this.terminalMode) this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}});
+    document.removeEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
+    document.removeEventListener('click', this.suppressTreeLongPressClick, true);
+    this.cancelTreePress();
+    this.folderSearch?.request?.abort();
     super.disconnectedCallback();
   }
   override render() {
@@ -561,7 +574,7 @@ export class MuxSDKUtility extends LitElement {
       ${this.voiceAvailable ? html`<mux-ui-action-tile label="Voice" description="Talk with the voice companion" @click=${() => this.chooseTool('voice')}><span slot="icon">${icon(AudioLines,{size:18})}</span></mux-ui-action-tile>` : nothing}
       <mux-ui-action-tile label="Goal" description="Read and control the current goal" @click=${() => this.chooseTool('goal')}><span slot="icon">${icon(Target,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Meta" description="Inspect turn timing, token usage and tool calls" @click=${() => this.chooseTool('meta')}><span slot="icon">${icon(Activity,{size:18})}</span></mux-ui-action-tile>
-      <mux-ui-action-tile label="Files" description="Browse project files and edit Markdown" @click=${() => this.chooseTool('files')}><span slot="icon">${icon(Folder,{size:18})}</span></mux-ui-action-tile>
+      <mux-ui-action-tile label="Files" description="Browse and edit project files" @click=${() => this.chooseTool('files')}><span slot="icon">${icon(Folder,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Memory" description="Browse this project’s memory" @click=${() => this.chooseTool('memory')}><span slot="icon">${icon(BookOpen,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></mux-ui-action-tile>
       <mux-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></mux-ui-action-tile>
@@ -977,78 +990,83 @@ export class MuxSDKUtility extends LitElement {
         || window.getSelection()?.toString().trim().slice(0, 600) || '',
     } }));
   }
-  private get markdownEnabled(): boolean {
-    return !this.terminalMode && Boolean(this.sessionId || this.projectId);
+  private get fileEditingEnabled(): boolean {
+    return !this.terminalMode && !this.remoteHost && Boolean(this.sessionId || this.projectId);
   }
-  private markdownURL(path = this.selected): string {
+  private fileWriteURL(path = this.selected): string {
     return this.endpoint('markdown', path);
   }
-  private get markdownDraft(): MarkdownDraft | undefined {
-    return this.markdownEnabled && this.selected ? markdownDrafts.get(this.markdownURL()) : undefined;
+  private get fileDraft(): FileDraft | undefined {
+    return this.fileEditingEnabled && this.selected ? fileDrafts.get(this.fileWriteURL()) : undefined;
   }
-  private changeMarkdown(text: string) {
-    const revision = this.markdownDraft?.revision || this.artifact?.revision;
+  private changeFileDraft(text: string) {
+    const revision = this.fileDraft?.revision || this.artifact?.revision;
     if (!revision) return;
-    const key = this.markdownURL();
-    if (!markdownSaves.has(key) && revision === this.artifact?.revision && text === this.artifact.text) {
-      markdownDrafts.delete(key);
-      this.markdownErrors.delete(key);
+    const key = this.fileWriteURL();
+    if (!fileSaves.has(key) && revision === this.artifact?.revision && text === this.artifact.text) {
+      fileDrafts.delete(key);
+      this.fileSaveErrors.delete(key);
     } else {
-      markdownDrafts.set(key, {text, revision});
+      fileDrafts.set(key, {text, revision});
     }
     this.paintAll();
   }
-  private async writeMarkdown(url: string, text: string, revision?: string): Promise<string> {
+  private async writeTextFile(url: string, text: string, revision?: string): Promise<string> {
     const headers = new Headers({'Content-Type':'application/json'});
     if (revision) headers.set('If-Match', revision);
     const response = await fetch(url, {method:revision ? 'PUT' : 'POST', headers, body:JSON.stringify({text})});
-    if (!response.ok) throw new Error((await response.text()).trim() || `Could not save Markdown (${response.status})`);
+    if (!response.ok) throw new Error((await response.text()).trim() || `Could not save file (${response.status})`);
     return (await response.json() as {revision:string}).revision;
   }
-  private async saveMarkdown() {
-    const draft = this.markdownDraft;
+  private async saveFileDraft() {
+    const draft = this.fileDraft;
     const path = this.selected;
-    const url = this.markdownURL(path);
-    if (!draft || draft.revision !== this.artifact?.revision || markdownSaves.has(url)) return;
-    markdownSaves.add(url);
-    this.markdownErrors.delete(url);
+    const url = this.fileWriteURL(path);
+    if (!draft || draft.revision !== this.artifact?.revision || fileSaves.has(url)) return;
+    fileSaves.add(url);
+    this.fileSaveErrors.delete(url);
     this.paintAll();
     try {
-      const revision = await this.writeMarkdown(url, draft.text, draft.revision);
-      const current = markdownDrafts.get(url);
-      if (current === draft || current?.text === draft.text) markdownDrafts.delete(url);
-      else if (current) markdownDrafts.set(url, {...current, revision});
-      if (this.markdownURL(path) === url) {
+      const revision = await this.writeTextFile(url, draft.text, draft.revision);
+      const current = fileDrafts.get(url);
+      if (current === draft || current?.text === draft.text) fileDrafts.delete(url);
+      else if (current) fileDrafts.set(url, {...current, revision});
+      if (this.fileWriteURL(path) === url) {
         this.fileSnapshots.delete(path);
         if (this.selected === path) await this.loadFile(path, true);
       }
     } catch (error) {
-      this.markdownErrors.set(url, error instanceof Error ? error.message : 'Could not save. Try again.');
+      this.fileSaveErrors.set(url, error instanceof Error ? error.message : 'Could not save. Try again.');
     } finally {
-      markdownSaves.delete(url);
+      fileSaves.delete(url);
       this.paintAll();
     }
   }
-  private async createMarkdown() {
-    const dialog = this.newMarkdown;
+  private async createEntry() {
+    const dialog = this.newEntry;
     if (!dialog || dialog.saving) return;
-    const path = dialog.name.trim();
-    if (!/\.(md|markdown|mdown|mkd|mdx)$/i.test(path)) {
-      dialog.error = 'Enter a path ending in .md or another Markdown extension.';
+    const name = dialog.name.trim();
+    if (!name || name.startsWith('.') || /[/\\]/.test(name)) {
+      dialog.error = 'Enter a name without slashes or a leading dot.';
       this.paintAll();
       return;
     }
-    const url = this.markdownURL(path);
+    const path = dialog.folder === '.' ? name : `${dialog.folder}/${name}`;
+    const url = this.endpoint('create', path);
     dialog.saving = true;
     dialog.error = '';
     this.paintAll();
     try {
-      await this.writeMarkdown(url, '');
-      this.newMarkdown = undefined;
-      if (this.markdownURL(path) !== url) return;
-      this.fileModes.set(path, 'source');
-      await this.loadDirectory(path.split('/').slice(0, -1).join('/') || '.', true);
-      if (this.markdownURL(path) === url) await this.revealFile(path);
+      const response = await fetch(`${url}&kind=${dialog.kind}`, {method:'POST'});
+      if (!response.ok) throw new Error((await response.text()).trim());
+      this.newEntry = undefined;
+      if (this.endpoint('create', path) !== url) return;
+      this.expandAncestors(dialog.folder);
+      await this.loadDirectory(dialog.folder, true);
+      if (dialog.kind === 'file' && this.endpoint('create', path) === url) {
+        this.fileModes.delete(path);
+        await this.revealFile(path);
+      }
     } catch (error) {
       dialog.error = error instanceof Error ? error.message : 'Could not create file. Try again.';
     } finally {
@@ -1056,47 +1074,48 @@ export class MuxSDKUtility extends LitElement {
       this.paintAll();
     }
   }
-  private markdownCreateDialog() {
-    const dialog = this.newMarkdown;
+  private entryCreateDialog() {
+    const dialog = this.newEntry;
     if (!dialog) return nothing;
-    const close = () => { if (!dialog.saving) { this.newMarkdown = undefined; this.paintAll(); } };
-    return html`<mux-ui-dialog open size="compact" presentation="adaptive" label="New Markdown file" @dismiss=${close}>
+    const title = dialog.kind === 'folder' ? 'New Folder' : 'New File';
+    const close = () => { if (!dialog.saving) { this.newEntry = undefined; this.paintAll(); } };
+    return html`<mux-ui-dialog open size="compact" presentation="adaptive" label=${title} .dismissable=${!dialog.saving} @dismiss=${close}>
       <div class="page-delete-dialog markdown-create">
-        <h2>New Markdown file</h2>
-        <mux-ui-text-field label="Path in project" required placeholder="notes.md" .value=${dialog.name}
+        <h2>${title}</h2>
+        <mux-ui-text-field label="Name" required .value=${dialog.name}
           .error=${dialog.error} ?disabled=${dialog.saving}
           @input=${(event: Event) => { dialog.name = (event.target as MuxUITextField).liveValue; }}
           @keydown=${(event: KeyboardEvent) => {
             if (event.key !== 'Enter' || event.isComposing) return;
             event.preventDefault();
-            void this.createMarkdown();
+            void this.createEntry();
           }}></mux-ui-text-field>
         <div class="page-delete-actions">
           <mux-ui-button variant="secondary" ?disabled=${dialog.saving} @click=${close}>Cancel</mux-ui-button>
-          <mux-ui-button ?disabled=${dialog.saving} @click=${() => void this.createMarkdown()}>${dialog.saving ? 'Creating…' : 'Create file'}</mux-ui-button>
+          <mux-ui-button ?disabled=${dialog.saving} @click=${() => void this.createEntry()}>${dialog.saving ? 'Creating…' : `Create ${dialog.kind}`}</mux-ui-button>
         </div>
       </div>
     </mux-ui-dialog>`;
   }
-  private markdownToolbar() {
-    const draft = this.markdownDraft;
-    if (!this.markdownEnabled || (!this.artifact?.revision && !draft)) return nothing;
-    const key = this.markdownURL();
-    const saving = markdownSaves.has(key);
-    const error = this.markdownErrors.get(key);
+  private fileEditingToolbar() {
+    const draft = this.fileDraft;
+    if (!this.fileEditingEnabled || (!this.artifact?.revision && !draft)) return nothing;
+    const key = this.fileWriteURL();
+    const saving = fileSaves.has(key);
+    const error = this.fileSaveErrors.get(key);
     const stale = draft && draft.revision !== this.artifact?.revision;
     return html`<div class="markdown-toolbar">
       <div class="markdown-actions">
-        <mux-ui-button size="small" variant="secondary" @click=${() => this.toggleFileMode()}>${this.fileMode === 'source' ? 'Preview' : 'Edit source'}</mux-ui-button>
-        <mux-ui-button size="small" ?disabled=${!draft || saving || !!stale} @click=${() => void this.saveMarkdown()}>${saving ? 'Saving…' : 'Save'}</mux-ui-button>
-        <span role="status">${draft ? this.fileMode === 'preview' ? 'Previewing unsaved draft' : 'Unsaved draft' : 'Saved file'}</span>
+        ${this.artifact?.kind === 'markdown' ? html`<mux-ui-button size="small" variant="secondary" @click=${() => this.toggleFileMode()}>${this.fileMode === 'source' ? 'Preview' : 'Edit source'}</mux-ui-button>` : nothing}
+        <mux-ui-button size="small" ?disabled=${!draft || saving || !!stale} @click=${() => void this.saveFileDraft()}>${saving ? 'Saving…' : 'Save'}</mux-ui-button>
+        <span role="status">${draft ? this.artifact?.kind === 'markdown' && this.fileMode === 'preview' ? 'Previewing unsaved draft' : 'Unsaved draft' : 'Saved file'}</span>
       </div>
       ${error || stale ? html`<mux-ui-feedback kind="warning" density="compact">${stale ? 'The file changed on disk. Copy your draft before reopening the saved file.' : error}
         <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => this.setFileMode('source')}>View draft</mux-ui-button>
         <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => {
           if (!window.confirm('Discard this draft and reopen the saved file?')) return;
-          markdownDrafts.delete(key);
-          this.markdownErrors.delete(key);
+          fileDrafts.delete(key);
+          this.fileSaveErrors.delete(key);
           void this.loadFile(this.selected, true);
         }}>Discard draft</mux-ui-button>
       </mux-ui-feedback>` : nothing}
@@ -1105,23 +1124,23 @@ export class MuxSDKUtility extends LitElement {
   private sourceView(source: string, editable = false): TemplateResult {
     return html`<mux-monaco-source .scope=${this.sessionId || this.projectId} .path=${this.selected} .source=${source} .editable=${editable}
       aria-label=${`Source of ${this.artifact?.name || this.selected}`}
-      @source-change=${(event: CustomEvent<string>) => this.changeMarkdown(event.detail)}
-      @source-save=${() => void this.saveMarkdown()}></mux-monaco-source>`;
+      @source-change=${(event: CustomEvent<string>) => this.changeFileDraft(event.detail)}
+      @source-save=${() => void this.saveFileDraft()}></mux-monaco-source>`;
   }
   private fileFeedback(kind: FeedbackKind, message: string, retry = false): TemplateResult {
     return html`<mux-ui-feedback class="file-empty" .kind=${kind} align="center">${message}${retry ? html`<mux-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.openFile(this.selected,true)}>Retry</mux-ui-button>` : nothing}</mux-ui-feedback>`;
   }
   private fileBody(): TemplateResult {
     const file = this.artifact;
-    const draft = this.markdownDraft;
-    if (draft && this.fileMode === 'source') return this.sourceView(draft.text, true);
-    if (draft) return html`<mux-markdown-document .source=${draft.text} .name=${this.selected}></mux-markdown-document>`;
+    const draft = this.fileDraft;
+    if (draft && (this.fileMode === 'source' || file?.kind === 'text')) return this.sourceView(draft.text, true);
+    if (draft && file?.kind === 'markdown') return html`<mux-markdown-document .source=${draft.text} .name=${this.selected}></mux-markdown-document>`;
     if (!file) return this.fileFeedback(this.fileError ? 'error' : this.selected ? 'loading' : 'empty', this.fileError || (this.selected ? 'Opening file…' : 'Choose a file to preview it here.'), !!this.fileError);
     if (file.tooLarge) return this.fileFeedback('warning', 'This file is too large to preview. Download it to inspect the full contents.');
     const extension = file.name.toLowerCase().split('.').pop();
-    if (this.fileMode === 'source') {
+    if (this.fileMode === 'source' || (file.kind === 'text' && this.fileEditingEnabled && file.revision)) {
       if ((extension === 'html' || extension === 'htm' || extension === 'svg') && this.fileError && !this.localSource) return this.fileFeedback('error', this.fileError, true);
-      return this.sourceView(extension === 'html' || extension === 'htm' || extension === 'svg' ? this.localSource : file.text, this.markdownEnabled && !!file.revision);
+      return this.sourceView(!file.revision && (extension === 'html' || extension === 'htm' || extension === 'svg') ? this.localSource : file.text, this.fileEditingEnabled && !!file.revision);
     }
     if (extension === 'pdf') return this.pdfBytes ? html`<mux-sdk-pdf-preview .bytes=${this.pdfBytes}></mux-sdk-pdf-preview>` : this.fileFeedback(this.fileError ? 'error' : 'loading', this.fileError || 'Loading PDF preview…', !!this.fileError);
     if (extension === 'html' || extension === 'htm' || extension === 'svg') {
@@ -1136,7 +1155,7 @@ export class MuxSDKUtility extends LitElement {
       return html`<div class="table-view"><table><tbody>${data.rows.map((row, index) => html`<tr>${row.map(value => index === 0 ? html`<th>${value}</th>` : html`<td>${value}</td>`)}</tr>`)}</tbody></table>${data.truncated ? html`<p class="empty">Showing the first 200 rows.</p>` : nothing}</div>`;
     }
     if (file.kind === 'markdown') return html`<mux-markdown-document .source=${file.text} .name=${file.name}></mux-markdown-document>`;
-    return this.sourceView(file.text);
+    return this.sourceView(draft?.text ?? file.text, this.fileEditingEnabled && !!file.revision);
   }
   private treeRows(folder: string, depth = 0): TemplateResult[] {
     const listing = this.directoryCache.get(folder);
@@ -1160,7 +1179,246 @@ export class MuxSDKUtility extends LitElement {
     const listing = this.directoryCache.get(path);
     return !!listing?.entries.some(entry => entry.name.toLowerCase().includes(query) || (entry.dir && this.treeContainsMatch(`${path}/${entry.name}`, query)));
   }
+  private dismissTreeMenuOnOutsidePress = (event: PointerEvent) => {
+    this.treePressedRow = undefined;
+    const menu = this.querySelector('.tree-context-menu');
+    if (!this.treeMenu || (menu && event.composedPath().includes(menu))) return;
+    this.treeMenu = undefined;
+    this.paintAll();
+  };
+  private suppressTreeLongPressClick = (event: MouseEvent) => {
+    if (!this.treePressedRow || !(event instanceof PointerEvent) || event.pointerType !== 'touch') return;
+    this.treePressedRow = undefined;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  private openTreeMenu(event: MouseEvent | KeyboardEvent | PointerEvent) {
+    const row = (event.target as HTMLElement).closest<MuxUIRailRow>('mux-ui-rail-row[data-path]');
+    if (!row) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const reference = event instanceof MouseEvent && (event.clientX || event.clientY) ? pointReference(event, row) : row;
+    this.treeMenu = {row, reference};
+    this.paintAll();
+  }
+  private startTreePress(event: PointerEvent) {
+    this.treePressedRow = undefined;
+    this.cancelTreePress();
+    if (event.pointerType !== 'touch') return;
+    const row = (event.target as HTMLElement).closest<MuxUIRailRow>('mux-ui-rail-row[data-path]');
+    if (!row) return;
+    this.treePress = {x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+      this.treePress = undefined;
+      this.treePressedRow = row;
+      this.treeMenu = {row, reference:pointReference(event, row)};
+      this.paintAll();
+    }, 550)};
+  }
+  private cancelTreePress() {
+    if (this.treePress) window.clearTimeout(this.treePress.timer);
+    this.treePress = undefined;
+  }
+  private async searchFolder(query: string) {
+    const search = this.folderSearch;
+    if (!search) return;
+    search.request?.abort();
+    search.query = query;
+    search.results = [];
+    search.error = '';
+    search.pending = query.trim().length >= 2;
+    this.paintAll();
+    if (!search.pending) return;
+    const request = new AbortController();
+    search.request = request;
+    try {
+      const response = await fetch(`${this.endpoint('search', search.path)}&q=${encodeURIComponent(query)}`, {signal:request.signal});
+      if (!response.ok) throw new Error((await response.text()).trim());
+      const result = await response.json() as {results: typeof search.results};
+      if (!request.signal.aborted) search.results = result.results;
+    } catch (error) {
+      if (!request.signal.aborted) search.error = error instanceof Error ? error.message : 'Search failed';
+    } finally {
+      if (!request.signal.aborted) {
+        search.pending = false;
+        this.paintAll();
+      }
+    }
+  }
+  private folderSearchDialog() {
+    const search = this.folderSearch;
+    if (!search) return nothing;
+    const close = () => {
+      search.request?.abort();
+      this.folderSearch = undefined;
+      this.paintAll();
+    };
+    return html`<mux-ui-dialog open size="compact" presentation="adaptive" label="Find in Folder" @dismiss=${close}>
+      <div class="page-delete-dialog">
+        <h2>Find in Folder</h2>
+        <mux-ui-text-field type="search" label="File name" placeholder=${search.path} .value=${search.query}
+          @input=${(event: Event) => void this.searchFolder((event.target as MuxUITextField).liveValue)}></mux-ui-text-field>
+        <div role="status">${search.error || (search.pending ? 'Searching…' : search.query.trim().length >= 2 && !search.results.length ? 'No matching files' : '')}</div>
+        ${search.results.map(result => html`<mux-ui-rail-row label=${result.name} detail=${result.path} @click=${() => { close(); void this.revealFile(result.path); }}></mux-ui-rail-row>`)}
+      </div>
+    </mux-ui-dialog>`;
+  }
+  private async changeEntry() {
+    const entry = this.entryMutation;
+    if (!entry || entry.busy) return;
+    const name = entry.name.trim();
+    const parent = entry.path.split('/').slice(0, -1).join('/') || '.';
+    const target = parent === '.' ? name : `${parent}/${name}`;
+    if (!entry.deleting && (!name || name.startsWith('.') || /[/\\]/.test(name) || target === entry.path)) {
+      entry.error = 'Enter a different name without slashes or a leading dot.';
+      this.paintAll();
+      return;
+    }
+    const url = this.endpoint('entry', entry.path);
+    entry.busy = true;
+    entry.error = '';
+    this.paintAll();
+    try {
+      const response = await fetch(entry.deleting ? url : `${url}&to=${encodeURIComponent(target)}`, {
+        method: entry.deleting ? 'DELETE' : 'PATCH',
+      });
+      if (!response.ok) throw new Error((await response.text()).trim());
+      this.entryMutation = undefined;
+      if (this.endpoint('entry', entry.path) !== url) return;
+      this.fileSnapshots.clear();
+      await this.refreshTree();
+    } catch (error) {
+      entry.error = error instanceof Error ? error.message : 'File operation failed';
+    } finally {
+      entry.busy = false;
+      this.paintAll();
+    }
+  }
+  private entryMutationDialog() {
+    const entry = this.entryMutation;
+    if (!entry) return nothing;
+    const title = entry.deleting ? 'Delete Permanently' : 'Rename';
+    const close = () => {
+      if (!entry.busy) {
+        this.entryMutation = undefined;
+        this.paintAll();
+      }
+    };
+    return html`<mux-ui-dialog open size="compact" presentation="adaptive" label=${title} @dismiss=${close}>
+      <div class="page-delete-dialog markdown-create">
+        <h2>${title}</h2>
+        ${entry.deleting ? html`<p>Permanently delete <strong>${entry.path}</strong> and all its contents?</p>` : html`
+          <mux-ui-text-field label="Name" .value=${entry.name} ?disabled=${entry.busy}
+            @input=${(event: Event) => { entry.name = (event.target as MuxUITextField).liveValue; }}
+            @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter' && !event.isComposing) void this.changeEntry(); }}></mux-ui-text-field>`}
+        ${entry.error ? html`<mux-ui-feedback kind="error">${entry.error}</mux-ui-feedback>` : nothing}
+        <div class="page-delete-actions">
+          <mux-ui-button variant="secondary" ?disabled=${entry.busy} @click=${close}>Cancel</mux-ui-button>
+          <mux-ui-button tone=${entry.deleting ? 'danger' : 'default'} ?disabled=${entry.busy} @click=${() => void this.changeEntry()}>${title}</mux-ui-button>
+        </div>
+      </div>
+    </mux-ui-dialog>`;
+  }
+  private async pasteEntry(folder: string) {
+    const entry = this.clipboardEntry;
+    if (!entry || this.endpoint('entry', entry.path) !== entry.url) return;
+    const name = entry.path.split('/').pop() || entry.path;
+    const target = folder === '.' ? name : `${folder}/${name}`;
+    this.clipboardEntry = undefined;
+    this.paintAll();
+    try {
+      const response = await fetch(`${entry.url}&to=${encodeURIComponent(target)}`, {method:entry.operation === 'copy' ? 'POST' : 'PATCH'});
+      if (!response.ok) throw new Error((await response.text()).trim());
+      if (this.endpoint('entry', entry.path) !== entry.url) return;
+      this.fileSnapshots.clear();
+      await this.refreshTree();
+      if (entry.operation === 'copy') this.clipboardEntry ??= entry;
+      this.showFileActionNotice(entry.operation === 'copy' ? 'Entry copied' : 'Entry moved');
+    } catch (error) {
+      this.clipboardEntry ??= entry;
+      this.showFileActionNotice(error instanceof Error ? error.message : 'Could not paste entry');
+    }
+  }
+  private async openFolderTerminal(path: string) {
+    const url = this.endpoint('terminal-directory', path);
+    try {
+      const response = await fetch(url, {method:'POST'});
+      if (!response.ok) throw new Error((await response.text()).trim());
+      const {directory} = await response.json() as {directory: string};
+      if (this.endpoint('terminal-directory', path) !== url || !this.isConnected) return;
+      this.dispatchEvent(new CustomEvent('sdk-file-terminal', {bubbles:true, composed:true, detail:{directory}}));
+    } catch (error) {
+      this.showFileActionNotice(error instanceof Error ? error.message : 'Could not open terminal');
+    }
+  }
+  private treeContextMenu() {
+    const menu = this.treeMenu;
+    const path = menu?.row.dataset.path;
+    if (!menu || !path) return nothing;
+    const directory = menu.row.directory;
+    const name = path.split('/').pop() || path;
+    const close = (restoreFocus: boolean) => {
+      this.treeMenu = undefined;
+      this.paintAll();
+      if (restoreFocus) queueMicrotask(() => menu.row.focus());
+    };
+    const copy = async (value: string) => {
+      try { await navigator.clipboard.writeText(value); }
+      catch { this.showFileActionNotice('Could not copy path'); }
+    };
+    const absolute = this.filePathOnHost(path);
+    const download = this.endpoint('raw', path) + (directory ? '&archive=zip' : '');
+    const image = /\.(avif|gif|jpe?g|png|webp)$/i.test(name);
+    return html`<mux-ui-menu class="tree-context-menu" label=${directory ? 'Folder actions' : 'File actions'}
+      .reference=${menu.reference} placement="bottom-start"
+      @menu-dismiss=${(event: CustomEvent<{restoreFocus: boolean}>) => close(event.detail.restoreFocus)}>
+      ${this.fileEditingEnabled && directory ? html`
+        <mux-ui-menu-item @click=${() => { close(true); this.newEntry = {folder:path, kind:'file', name:'', error:'', saving:false}; this.paintAll(); }}>New File</mux-ui-menu-item>
+        <mux-ui-menu-item @click=${() => { close(true); this.newEntry = {folder:path, kind:'folder', name:'', error:'', saving:false}; this.paintAll(); }}>New Folder</mux-ui-menu-item>
+        <div role="separator"></div>` : nothing}
+      ${this.fileEditingEnabled ? html`<mux-ui-menu-item @click=${() => {
+        close(false);
+        void this.openFolderTerminal(directory ? path : path.split('/').slice(0, -1).join('/') || '.');
+      }}>Open in Integrated Terminal</mux-ui-menu-item>` : nothing}
+      <mux-ui-menu-item @click=${() => {
+        close(true);
+        void copy(new URL(download, location.origin).href);
+      }}>Share</mux-ui-menu-item>
+      ${directory && this.sessionId && !this.projectMode && !this.terminalMode ? html`<mux-ui-menu-item @click=${() => {
+        close(false);
+        this.dispatchEvent(new CustomEvent('sdk-file-reference', {bubbles:true, composed:true, detail:{path}}));
+      }}>Add Folder to Chat</mux-ui-menu-item>` : nothing}
+      ${directory ? html`<mux-ui-menu-item @click=${() => {
+        close(true);
+        this.folderSearch = {path, query:'', results:[], pending:false, error:''};
+        this.paintAll();
+      }}>Find in Folder</mux-ui-menu-item>` : nothing}
+      ${!directory && image ? html`<mux-ui-menu-item @click=${() => { close(false); void this.openFile(path); }}>Open in Images Preview</mux-ui-menu-item>` : nothing}
+      ${this.fileEditingEnabled && path !== '.' ? html`<mux-ui-menu-item @click=${() => {
+        this.clipboardEntry = {path, url:this.endpoint('entry', path), operation:'move'};
+        close(true);
+      }}>Cut</mux-ui-menu-item>` : nothing}
+      ${this.fileEditingEnabled && path !== '.' ? html`<mux-ui-menu-item @click=${() => {
+        this.clipboardEntry = {path, url:this.endpoint('entry', path), operation:'copy'};
+        close(true);
+      }}>Copy</mux-ui-menu-item>` : nothing}
+      ${this.fileEditingEnabled && directory && this.clipboardEntry && this.endpoint('entry', this.clipboardEntry.path) === this.clipboardEntry.url &&
+        path !== this.clipboardEntry.path && !path.startsWith(`${this.clipboardEntry.path}/`) ? html`
+        <mux-ui-menu-item @click=${() => { close(true); void this.pasteEntry(path); }}>Paste</mux-ui-menu-item>` : nothing}
+      <mux-ui-menu-item href=${download} download=${directory ? `${name === '.' ? 'files' : name}.zip` : name} @click=${() => close(true)}>Download</mux-ui-menu-item>
+      ${absolute ? html`<mux-ui-menu-item @click=${() => { close(true); void copy(absolute); }}>Copy Path</mux-ui-menu-item>` : nothing}
+      <mux-ui-menu-item @click=${() => { close(true); void copy(path); }}>Copy Relative Path</mux-ui-menu-item>
+      ${this.fileEditingEnabled && path !== '.' ? html`
+        <div role="separator"></div>
+        <mux-ui-menu-item @click=${() => { close(true); this.entryMutation = {path, name, deleting:false, busy:false, error:''}; this.paintAll(); }}>Rename</mux-ui-menu-item>
+        <mux-ui-menu-item @click=${() => { close(true); this.entryMutation = {path, name, deleting:true, busy:false, error:''}; this.paintAll(); }}>Delete Permanently</mux-ui-menu-item>
+      ` : nothing}
+    </mux-ui-menu>`;
+  }
   private onTreeKey(event: KeyboardEvent) {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      this.openTreeMenu(event);
+      return;
+    }
     if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)) return;
     const target = (event.target as HTMLElement).closest<MuxUIRailRow>('mux-ui-rail-row[tree]');
     if (!target) return;
@@ -1187,9 +1445,9 @@ export class MuxSDKUtility extends LitElement {
   private toggleFileMode() {
     this.setFileMode(this.fileMode === 'preview' ? 'source' : 'preview');
   }
-  private filePathOnHost(): string {
-    if (!this.projectPath.startsWith('/') || !this.selected || this.selected.startsWith('/') || this.selected.split('/').includes('..')) return '';
-    return `${this.projectPath.replace(/\/+$/, '')}/${this.selected}`;
+  private filePathOnHost(path = this.selected): string {
+    if (!this.projectPath.startsWith('/') || !path || path.startsWith('/') || path.split('/').includes('..')) return '';
+    return `${this.projectPath.replace(/\/+$/, '')}/${path === '.' ? '' : path}`;
   }
   private vsCodeURL(): string {
     if (!['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
@@ -1235,7 +1493,7 @@ export class MuxSDKUtility extends LitElement {
       ${this.selected ? html`<mux-ui-breadcrumb label="Open file path" .items=${pathItems} @breadcrumb-navigate=${(event:CustomEvent<{id:string}>) => void this.navigateFileBreadcrumb(event.detail.id)}></mux-ui-breadcrumb>` : nothing}
       <div class="file-header-actions">
         ${file && !this.terminalMode ? html`<mux-ui-button class="file-ask-button" icon-only size="small" variant="quiet" tone="muted" accessible-label="Ask about file" tooltip="Ask about file" @click=${() => this.askAboutFile()}>${icon(MessageCircleQuestionMark,{size:15})}</mux-ui-button>` : nothing}
-        ${hasAlternateView && !(this.markdownEnabled && file?.revision) ? html`<mux-ui-button class="file-action-button" size="small" variant="secondary" accessible-label=${this.fileMode === 'preview' ? 'View source' : 'View preview'} @click=${() => this.toggleFileMode()}>${icon(Code2,{size:14})}<span>${this.fileMode === 'preview' ? 'View source' : 'View preview'}</span></mux-ui-button>` : nothing}
+        ${hasAlternateView && !(this.fileEditingEnabled && file?.revision) ? html`<mux-ui-button class="file-action-button" size="small" variant="secondary" accessible-label=${this.fileMode === 'preview' ? 'View source' : 'View preview'} @click=${() => this.toggleFileMode()}>${icon(Code2,{size:14})}<span>${this.fileMode === 'preview' ? 'View source' : 'View preview'}</span></mux-ui-button>` : nothing}
         ${!this.terminalMode ? html`<mux-ui-button icon-only size="small" variant="quiet" tone="muted" toggle .pressed=${this.filesRailOpen} accessible-label=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} tooltip=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} @click=${() => { this.filesRailOpen = !this.filesRailOpen; this.fileMenuOpen = false; this.paintAll(); }}>${icon(Folder,{size:15})}</mux-ui-button>` : nothing}
         ${file ? html`<div class="file-open-wrap">
           <mux-ui-button class="file-open-button" size="small" variant="secondary" accessible-label="Open file options" tooltip="Open file options" haspopup="menu" .expanded=${this.fileMenuOpen} @click=${() => { this.fileMenuOpen = !this.fileMenuOpen; this.paintAll(); }}>${icon(ExternalLink,{size:14})}<span>Open</span>${icon(ChevronDown,{size:13})}</mux-ui-button>
@@ -1289,18 +1547,22 @@ export class MuxSDKUtility extends LitElement {
       ${!this.terminalMode && !mobile && (this.selected || !this.filesRailOpen) ? this.fileHeader(projectName, segments, file, hasAlternateView) : nothing}
       <div class="viewer">
         ${this.terminalMode ? this.fileHeader(projectName, segments, file, hasAlternateView) : nothing}
-        ${this.selected ? this.markdownToolbar() : nothing}
+        ${this.selected ? this.fileEditingToolbar() : nothing}
         <div class="viewer-body">${this.selected ? this.fileBody() : html`<mux-ui-empty-state heading="Explore this project"><span slot="icon">${icon(FolderOpen,{size:24})}</span>Choose a file from the explorer or search by name across the project.<mux-ui-button slot="action" variant="secondary" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})} Quick Open <kbd>Ctrl P</kbd></mux-ui-button></mux-ui-empty-state>`}</div>
-        ${file ? html`<div class="file-status"><span>${fileLanguage(file.name)}</span>${!file.binary && !file.tooLarge && file.text ? html`<span>${file.text.split('\n').length} lines</span>` : nothing}<span class="status-spacer"></span><span class="file-action-notice" role="status">${this.fileActionNotice}</span><span>${readableSize(file.size)}</span><span>${this.markdownEnabled && file.revision ? 'Markdown' : 'Read only'}</span></div>` : nothing}
+        ${file ? html`<div class="file-status"><span>${fileLanguage(file.name)}</span>${!file.binary && !file.tooLarge && file.text ? html`<span>${file.text.split('\n').length} lines</span>` : nothing}<span class="status-spacer"></span><span class="file-action-notice" role="status">${this.fileActionNotice}</span><span>${readableSize(file.size)}</span><span>${this.fileEditingEnabled && file.revision ? 'Editable' : 'Read only'}</span></div>` : nothing}
       </div>
       ${this.filesRailOpen && !mobile ? html`<mux-ui-pane-divider class="vertical-resizer" role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0" @pointerdown=${(event: PointerEvent) => this.startRailResize(event,'files')} @pointermove=${(event: PointerEvent) => this.moveRailResize(event)} @pointerup=${(event: PointerEvent) => this.endRailResize(event)} @lostpointercapture=${(event: PointerEvent) => this.endRailResize(event)} @keydown=${(event: KeyboardEvent) => this.keyRailResize(event,'files')}></mux-ui-pane-divider>` : nothing}
       ${this.filesRailOpen || mobile ? html`<div class="browser">
         <div class="browser-heading"><div class="explorer-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Quick open file" tooltip="Quick Open · Ctrl+P" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Refresh file tree" tooltip="Refresh file tree" @click=${() => void this.refreshTree()}>${icon(RefreshCw,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Collapse folders" tooltip="Collapse folders" @click=${() => { this.expandedDirs = new Set(['.']); this.paintAll(); }}>${icon(ChevronsDownUp,{size:15})}</mux-ui-button></div></div>
-        ${this.markdownEnabled ? html`<mux-ui-button size="small" variant="secondary" @click=${() => { this.newMarkdown = {name:'', error:'', saving:false}; this.paintAll(); }}>${icon(Plus,{size:15})}New Markdown file</mux-ui-button>` : nothing}
+        ${this.fileEditingEnabled ? html`<mux-ui-button size="small" variant="secondary" @click=${() => { this.newEntry = {folder:'.', kind:'file', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(Plus,{size:15})}New Markdown file</mux-ui-button>` : nothing}
         ${!this.terminalMode && this.sessionId && !this.projectMode ? html`<mux-ui-button size="small" variant="quiet" @click=${() => this.chooseTool('pages')}>${icon(NotebookPen,{size:15})}Legacy notes</mux-ui-button>` : nothing}
         <div class="browser-tools"><mux-ui-text-field size="small" type="search" aria-label="Filter visible files" placeholder="Filter files…" .value=${this.fileQuery} @input=${(event: InputEvent) => { this.fileQuery = (event.target as MuxUITextField).value; this.paintAll(); }}></mux-ui-text-field><mux-ui-select size="small" aria-label="Sort files" .value=${this.fileSort} .options=${[{value:'name',label:'Name'},{value:'recent',label:'Recent'},{value:'size',label:'Size'}]} @change=${(event: Event) => { this.fileSort = (event.target as MuxUISelect).value as typeof this.fileSort; this.paintAll(); }}></mux-ui-select></div>
         ${this.touched.length ? html`<div class="touched-files"><h3>Changed files <span>${this.touched.length}</span></h3>${this.touched.map(path => html`<mux-ui-rail-row reserve-chevron label=${path} tooltip=${path} @click=${() => void this.revealFile(path)}><span slot="icon">${icon(fileGlyph(path),{size:14})}</span></mux-ui-rail-row>`)}</div>` : nothing}
-        <div class="file-list" role="tree" aria-label=${this.terminalMode ? 'Home files' : 'Project files'} @keydown=${(event: KeyboardEvent) => this.onTreeKey(event)}>
+        <div class="file-list" role="tree" aria-label=${this.terminalMode ? 'Home files' : 'Project files'} @keydown=${(event: KeyboardEvent) => this.onTreeKey(event)}
+          @contextmenu=${(event: MouseEvent) => this.openTreeMenu(event)}
+          @pointerdown=${(event: PointerEvent) => this.startTreePress(event)}
+          @pointermove=${(event: PointerEvent) => { const press = this.treePress; if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) this.cancelTreePress(); }}
+          @pointerup=${() => this.cancelTreePress()} @pointercancel=${() => this.cancelTreePress()}>
           <mux-ui-rail-row class="project-heading" variant="root" tree directory .expanded=${this.expandedDirs.has('.')} .level=${1} label=${this.terminalMode ? 'Home · ~/' : 'All files'} tooltip=${this.listing?.root || this.projectPath} data-path="." @click=${() => { if (this.expandedDirs.has('.')) this.expandedDirs.delete('.'); else this.expandedDirs.add('.'); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has('.') ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></mux-ui-rail-row>
           ${this.expandedDirs.has('.') ? tree : nothing}${this.error ? html`<mux-ui-feedback class="rail-feedback" kind="error" density="compact">${this.error}<mux-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.refreshTree()}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}${this.listing && !tree.length ? html`<mux-ui-feedback class="rail-feedback" kind="empty" density="compact">${this.fileQuery ? 'No files match this filter.' : 'This folder is empty.'}</mux-ui-feedback>` : nothing}${[...this.directoryCache.values()].some(item => item.truncated) ? html`<mux-ui-feedback class="rail-feedback" kind="warning" density="compact">Some folders show only their first 500 entries.</mux-ui-feedback>` : nothing}</div>
       </div>` : nothing}
@@ -1308,7 +1570,10 @@ export class MuxSDKUtility extends LitElement {
         ${this.selected ? html`<mux-ui-button variant="secondary" size="small" @click=${() => this.backToMobileFiles()}>${icon(Folder,{size:16})}Browse files</mux-ui-button>` : nothing}
         <mux-ui-button variant="secondary" size="small" accessible-label="Quick open file" @click=${() => this.showQuickOpen()}>${icon(Search,{size:16})}Quick Open</mux-ui-button>
       </div>` : nothing}
-      ${this.markdownCreateDialog()}
+      ${this.treeContextMenu()}
+      ${this.entryCreateDialog()}
+      ${this.entryMutationDialog()}
+      ${this.folderSearchDialog()}
       ${mobile && this.fileMenuOpen && file ? this.mobileFileActions(file, hasAlternateView) : nothing}
     </section>`;
   }
@@ -1646,6 +1911,7 @@ export class MuxSDKUtility extends LitElement {
     mux-sdk-utility .status-spacer { flex:1; }
     mux-sdk-utility .viewer-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; }
     mux-sdk-utility mux-ui-feedback.file-empty { margin:auto; max-width:var(--ui-empty-state-width); }
+    mux-sdk-utility .tree-context-menu { --ui-menu-min-width: min(240px, 100vw); --ui-menu-max-height: 80dvh; }
     mux-sdk-utility .markdown-toolbar { flex:none; padding:var(--ui-space-2) var(--ui-space-4); border-bottom:1px solid var(--ui-shell-divider); }
     mux-sdk-utility .markdown-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2); }
     mux-sdk-utility .markdown-actions [role=status] { color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
