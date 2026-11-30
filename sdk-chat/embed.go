@@ -16,10 +16,10 @@ import (
 // The installed binary carries the sidecar and the exact npm dependency lock.
 // Node packages are installed into a versioned cache before the sidecar starts.
 //
-//go:embed sidecar.mjs codex-stream.mjs acp-stream.mjs copilot-stream.mjs pi-stream.mjs deepseek-stream.mjs unified-stream.mjs native-common.mjs inbox-reminder.mjs antigravity-login.mjs agent-command.mjs instance-xdg.mjs package.json package-lock.json
+//go:embed sidecar.mjs codex-stream.mjs acp-stream.mjs copilot-stream.mjs pi-stream.mjs deepseek-stream.mjs unified-stream.mjs unified-mcp.mjs native-common.mjs inbox-reminder.mjs antigravity-login.mjs agent-command.mjs instance-xdg.mjs package.json package-lock.json
 var files embed.FS
 
-var names = []string{"sidecar.mjs", "codex-stream.mjs", "acp-stream.mjs", "copilot-stream.mjs", "pi-stream.mjs", "deepseek-stream.mjs", "unified-stream.mjs", "native-common.mjs", "inbox-reminder.mjs", "antigravity-login.mjs", "agent-command.mjs", "instance-xdg.mjs", "package.json", "package-lock.json"}
+var names = []string{"sidecar.mjs", "codex-stream.mjs", "acp-stream.mjs", "copilot-stream.mjs", "pi-stream.mjs", "deepseek-stream.mjs", "unified-stream.mjs", "unified-mcp.mjs", "native-common.mjs", "inbox-reminder.mjs", "antigravity-login.mjs", "agent-command.mjs", "instance-xdg.mjs", "package.json", "package-lock.json"}
 var prepareMu sync.Mutex
 
 func ready(dir string) bool {
@@ -31,6 +31,7 @@ func ready(dir string) bool {
 		"pi-stream.mjs",
 		"deepseek-stream.mjs",
 		"unified-stream.mjs",
+		"unified-mcp.mjs",
 		"native-common.mjs",
 		"inbox-reminder.mjs",
 		"antigravity-login.mjs",
@@ -39,6 +40,8 @@ func ready(dir string) bool {
 		"node_modules/@anthropic-ai/claude-agent-sdk/package.json",
 		"node_modules/@agentclientprotocol/sdk/package.json",
 		"node_modules/@github/copilot-sdk/package.json",
+		"node_modules/@modelcontextprotocol/sdk/package.json",
+		"node_modules/ws/package.json",
 		"node_modules/@earendil-works/pi-coding-agent/package.json",
 		"node_modules/@deepseek-ai/dsh-sdk-client/package.json",
 	} {

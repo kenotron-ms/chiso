@@ -364,7 +364,7 @@ async function prepareContinuation(cmd) {
     } else if (harness === 'amplifier-unified') {
       if (!target.provider || !target.model) throw new Error('Choose an available Amplifier provider and model');
       target.continuationNativeId = randomUUID();
-      const unified = new UnifiedStream(target, () => {});
+      const unified = new UnifiedStream(target, () => {}, { mountMcp: false });
       try {
         target.continuationAttachment = await unified.prepareContinuationAttachment(history);
       } finally { await unified.close(); }
@@ -465,7 +465,7 @@ async function command(cmd) {
   const s = sessions.get(sessionId);
   if (op === 'close' && !s) {
     if (cmd.expectedHarness === 'amplifier-unified') {
-      const source = new UnifiedStream({ id: sessionId, nativeId: cmd.expectedNativeId }, () => {});
+      const source = new UnifiedStream({ id: sessionId, nativeId: cmd.expectedNativeId }, () => {}, { mountMcp: false });
       try { await source.verifyContinuationBoundary(); }
       finally { await source.close(); }
     }

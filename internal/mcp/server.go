@@ -39,10 +39,11 @@ type tool struct {
 
 // Server is the MCP JSON-RPC 2.0 server.
 type Server struct {
-	in    *bufio.Reader
-	out   *json.Encoder
-	tools map[string]*tool
-	order []string // registration order for stable tools/list output
+	in        *bufio.Reader
+	out       *json.Encoder
+	tools     map[string]*tool
+	order     []string // registration order for stable tools/list output
+	localOnly bool
 
 	outMu sync.Mutex // serializes all writes to out (responses + notifications)
 
@@ -266,6 +267,13 @@ func (s *Server) handleToolsCall(id json.RawMessage, rawParams json.RawMessage) 
 	if !scopedChatTool(params.Name) {
 		s.writeError(id, codeInvalidParams, "this agent tool cannot mutate terminals, topology, or alternative chat write surfaces; use scoped direct-lane controls")
 		return
+	}
+	if s.localOnly {
+		machine, _, err := argStringOptional(params.Arguments, "machine")
+		if err != nil || !isLocal(machine) {
+			s.writeError(id, codeInvalidParams, "this MCP connection can only address the local Muxterm instance")
+			return
+		}
 	}
 	text, err := t.fn(params.Arguments)
 	if err != nil {

@@ -1,0 +1,134 @@
+// Keep Unified's transient MCP attachment separate from the connected client's
+// commands and event feed. Only same-host workers can reach this listener.
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import WebSocket from 'ws';
+import { instanceMcpEnv } from './instance-xdg.mjs';
+
+function acpRequest(socket, id, method, params) {
+  return new Promise((resolve, reject) => {
+    const fail = () => finish(new Error('Unified MCP attachment connection closed'));
+    const timer = setTimeout(() => finish(new Error('Unified MCP attachment timed out')), 10000);
+    function finish(error, result) {
+      clearTimeout(timer);
+      socket.off('message', receive);
+      socket.off('close', fail);
+      if (error) reject(error);
+      else resolve(result);
+    }
+    function receive(data) {
+      let message;
+      try { message = JSON.parse(data); }
+      catch { return finish(new Error('Unified returned invalid MCP attachment data')); }
+      if (message.id !== id) return;
+      if (message.error) return finish(new Error('Unified rejected the MCP attachment for this chat'));
+      finish(null, message.result);
+    }
+    socket.on('message', receive);
+    socket.once('close', fail);
+    socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }), error => {
+      if (error) fail();
+    });
+  });
+}
+
+export async function attachMuxtermMcp(connection, session, nativeId) {
+  const base = new URL(connection.base);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) return;
+  if (!session.originFile || !process.env.MUXTERM_CHAT_MCP_BIN) return;
+
+  const credential = Buffer.from('Bearer ' + randomBytes(32).toString('base64url'));
+  const client = new Client({ name: 'muxterm-unified-bridge', version: '1' });
+  const child = new StdioClientTransport({
+    command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['mcp'], stderr: 'ignore',
+    env: { ...instanceMcpEnv(), MUXTERM_CHAT_ORIGIN_FILE: session.originFile, MUXTERM_CHAT_MCP_LOCAL_ONLY: '1' },
+  });
+  let connected;
+  function ready() {
+    connected ??= client.connect(child);
+    return connected;
+  }
+
+  const listener = createServer(async (req, res) => {
+    const presented = Buffer.from(req.headers.authorization || '');
+    if (req.url !== '/mcp' || req.headers.origin || presented.length !== credential.length ||
+        !timingSafeEqual(credential, presented)) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST' }).end();
+      return;
+    }
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    const server = new Server({ name: 'muxterm', version: '1' }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [] }));
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
+    server.setRequestHandler(ListToolsRequestSchema, async ({ params }, { signal }) => {
+      await ready();
+      return client.listTools(params, { signal });
+    });
+    server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+      await ready();
+      return client.callTool(params, undefined, { signal });
+    });
+    res.once('close', () => { void server.close(); });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
+
+  let socket;
+  let closed = false;
+  async function close() {
+    if (closed) return;
+    closed = true;
+    socket?.terminate();
+    listener.closeAllConnections();
+    await Promise.allSettled([
+      new Promise(resolve => listener.close(resolve)),
+      child.close(),
+    ]);
+  }
+  try {
+    await new Promise((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(0, '127.0.0.1', resolve);
+    });
+    const url = new URL('/api/acp', base);
+    url.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('workspace', session.cwd);
+    if (session.bundle) url.searchParams.set('bundle', session.bundle);
+    socket = new WebSocket(url, { headers: { Authorization: 'Bearer ' + connection.token },
+      handshakeTimeout: 10000, maxPayload: 1024 * 1024 });
+    await new Promise((resolve, reject) => {
+      socket.on('error', () => reject(new Error('Unified MCP attachment is unavailable on this host')));
+      socket.once('open', resolve);
+    });
+    const initialized = await acpRequest(socket, 1, 'initialize', { protocolVersion: 1, clientCapabilities: {} });
+    if (initialized?.protocolVersion !== 1 || !initialized.agentCapabilities?.mcpCapabilities?.http ||
+        !initialized.agentCapabilities?.sessionCapabilities?.resume) {
+      throw new Error('Unified does not support session-scoped HTTP MCP attachments');
+    }
+    await acpRequest(socket, 2, 'session/resume', {
+      sessionId: nativeId, cwd: session.cwd, mcpServers: [{
+        type: 'http', name: 'muxterm_session', url: 'http://127.0.0.1:' + listener.address().port + '/mcp',
+        headers: [{ name: 'Authorization', value: credential.toString() }],
+      }],
+    });
+    socket.once('close', () => { void close(); });
+    return { close, get attached() { return socket.readyState === WebSocket.OPEN; } };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}

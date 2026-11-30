@@ -267,6 +267,7 @@ func NewStdioServer(tr MachineTransport) (*Server, func() error) {
 // reimplementation of it that can drift.
 func NewServerWithTransport(in io.Reader, out io.Writer, tr MachineTransport) (*Server, func() error) {
 	srv := NewServerWithIO(in, out)
+	srv.localOnly = tr == nil
 	pool := &clientPool{local: &lazyClient{}, machines: newMachines(tr)}
 	registerWithLazy(srv, pool)
 	closer := func() error {
