@@ -255,7 +255,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		if err != nil {
 			return nil, err
 		}
-		response, err := c.browserEvaluate(id, "("+string(code)+")("+string(arguments)+")")
+		response, err := c.browserEvaluate(id, "("+string(code)+")("+string(arguments)+","+strconv.FormatBool(c.browserViewVisible(id))+")")
 		if err != nil {
 			return nil, err
 		}

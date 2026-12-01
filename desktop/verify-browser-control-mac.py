@@ -6,6 +6,7 @@ import http.client
 import http.server
 import json
 import os
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -23,7 +24,14 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         page = b'''<!doctype html><title>Native browser check</title>
 <label for="name">Name</label><input id="name">
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p>'''
+<p id="status">Waiting</p><p id="focus"></p>
+<script>
+const input = document.getElementById('name');
+input.addEventListener('input', () => {
+  document.getElementById('focus').textContent =
+    'Browser focus: ' + (document.activeElement === input) + ', value: ' + input.value;
+});
+</script>'''
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
@@ -98,6 +106,16 @@ settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 settings.write_text('{"keepSessionsOnQuit":false}\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
+captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
+captures.mkdir(exist_ok=True)
+
+
+def capture(name):
+    screenshot = action(str(socket_path), {"action": "screenshot", "id": tab_id})
+    image = base64.b64decode(screenshot["data"])
+    if screenshot["mimeType"] != "image/jpeg" or not image.startswith(b"\xff\xd8"):
+        raise AssertionError("Native screenshot is not JPEG")
+    (captures / f"{name}.jpg").write_bytes(image)
 
 try:
     subprocess.run(
@@ -122,37 +140,20 @@ try:
     page = wait_for("fixture page in WKWebView", inspected)
     input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
     button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
-    action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native-ok"})
+    wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native"})
+    time.sleep(0.26)
+    capture("01-agent-typing")
+    action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
     invalid = action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"}, expected=400)
     if not invalid.strip():
         raise AssertionError("Invalid URL returned an empty error")
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
+    time.sleep(0.27)
+    capture("02-agent-click")
     if "native-ok" not in action(str(socket_path), {"action": "inspect", "id": tab_id})["text"]:
         raise AssertionError("Native type and click did not update the page")
 
-    try:
-        wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
-    except AssertionError:
-        print("Native tab state:", action(str(socket_path), {"action": "tabs"}))
-        raise
-
-    screenshot_error = []
-
-    def screenshot_ready():
-        try:
-            return action(str(socket_path), {"action": "screenshot", "id": tab_id})
-        except (AssertionError, OSError) as error:
-            if not screenshot_error:
-                screenshot_error.append(str(error))
-            return None
-
-    try:
-        screenshot = wait_for("native screenshot", screenshot_ready)
-    except AssertionError:
-        print("First screenshot error:", screenshot_error[0] if screenshot_error else "none")
-        raise
-    if screenshot["mimeType"] != "image/jpeg" or not base64.b64decode(screenshot["data"]).startswith(b"\xff\xd8"):
-        raise AssertionError("Native screenshot is not JPEG")
     action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url + "?next=1"})
     def navigated():
         try:
@@ -162,6 +163,54 @@ try:
 
     wait_for("native navigation", navigated)
     print("Native WKWebView control passed: open, inspect, type, invalid navigate, click, screenshot, navigate")
+    helper = home / "verify-browser-focus"
+    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
+
+    def native(*args):
+        return subprocess.check_output([helper, *args], text=True)
+
+    def composer(draft, caret):
+        expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
+        observed = json.loads(native("state"))
+        print("Mac composer state:", observed, flush=True)
+        return observed == expected
+
+    native("composer")
+    native("type", "abc")
+    native("left")
+    wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
+
+    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url})
+    wait_for("new document URL", lambda: inspected() and inspected()["url"] == url)
+    wait_for("composer after navigation", lambda: composer("abc", 2))
+    page = inspected()
+    input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
+    button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
+    for command in [
+        {"action": "click", "ref": input_ref},
+        {"action": "type", "text": "agent"},
+        {"action": "key", "key": "ArrowLeft"},
+        {"action": "scroll", "deltaY": 100},
+        {"action": "select_tab"},
+        {"action": "click", "ref": button_ref},
+    ]:
+        action(str(socket_path), {"id": tab_id, **command})
+        label = command["action"]
+        wait_for(f"composer after agent {label}", lambda: composer("abc", 2))
+    page = inspected()
+    if "Browser focus: false, value: agent" not in page["text"]:
+        raise AssertionError(f"Agent typing did not stay on the virtual DOM target: {page['text']}")
+    native("type", "Z")
+    wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
+
+    native("browser")
+    native("type", "manual")
+    wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
+    state = json.loads(native("state"))
+    if state["focused"] or state["draft"] != "abZc":
+        raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
+    capture("03-manual-browser-takeover")
+    print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 except Exception:
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")
@@ -170,3 +219,4 @@ except Exception:
 finally:
     subprocess.run(["osascript", "-e", 'tell application id "io.ampbox.muxterm.desktop" to quit'], check=False)
     fixture.shutdown()
+    shutil.rmtree(home)

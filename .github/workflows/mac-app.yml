@@ -53,6 +53,12 @@ jobs:
         run: python3 desktop/verify-browser-control-mac.py
 
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-browser-captures
+          path: ${{ runner.temp }}/muxterm-browser-captures
+
+      - uses: actions/upload-artifact@v4
         with:
           name: muxterm-macos-arm64
           path: desktop/bin/Muxterm-macos-arm64.zip

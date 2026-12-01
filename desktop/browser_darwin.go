@@ -12,10 +12,14 @@ package main
 
 extern void muxtermBrowserResult(uint64_t requestID, const char* value, const char* error);
 
+static WKContentWorld* browserAutomationWorld(void) {
+    return [WKContentWorld worldWithName:@"Muxterm Browser Automation"];
+}
+
 static void browserEvaluate(void* pointer, const char* script, uint64_t requestID) {
     WKWebView* browser = (WKWebView*)pointer;
     NSString* expression = [NSString stringWithUTF8String:script];
-    [browser evaluateJavaScript:expression completionHandler:^(id value, NSError* error) {
+    [browser evaluateJavaScript:expression inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:^(id value, NSError* error) {
         NSString* result = [value isKindOfClass:[NSString class]] ? value : @"";
         muxtermBrowserResult(requestID, result.UTF8String, error ? error.localizedDescription.UTF8String : NULL);
     }];
@@ -65,7 +69,12 @@ static void browserRemove(void* pointer) {
 }
 
 static void browserShow(void* pointer, bool show) {
-    ((WKWebView*)pointer).hidden = !show;
+    WKWebView* browser = (WKWebView*)pointer;
+    if (!show && !browser.hidden) {
+        [browser evaluateJavaScript:@"window[Symbol.for('muxterm.browserAutomation')]?.clearCue?.()"
+                         inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
+    }
+    browser.hidden = !show;
 }
 
 static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height) {
