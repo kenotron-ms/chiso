@@ -634,6 +634,7 @@ async function command(cmd) {
     return { status: 'accepted', inputId: input.id };
   }
   if (op === 'answerQuestion') {
+    if (s.harness === 'amplifier-unified' && s.native) return s.native.answerQuestion(cmd.questionId, cmd.answers, cmd.dismiss);
     if (s.harness === 'codex' && s.codex) return s.codex.answerUserInput(cmd.questionId, cmd.answers);
     if (s.harness === 'opencode' && s.acp) return s.acp.answerElicitation(cmd.questionId, cmd.answers, cmd.dismiss);
     throw new Error('This chat has no pending question');
