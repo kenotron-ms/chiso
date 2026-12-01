@@ -121,6 +121,16 @@ settings.write_text('{"keepSessionsOnQuit":false}\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
 captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
 captures.mkdir(exist_ok=True)
+expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
+helper = home / "verify-browser-focus"
+
+
+def native(*args):
+    return subprocess.check_output([helper, *args], text=True)
+
+
+def native_ready(command):
+    return subprocess.run([helper, command], capture_output=True).returncode == 0
 
 
 def capture(name):
@@ -131,6 +141,8 @@ def capture(name):
     (captures / f"{name}.jpg").write_bytes(image)
 
 try:
+    if not expect_reduced:
+        subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
         ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
         check=True,
@@ -140,6 +152,10 @@ try:
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
+    if not expect_reduced:
+        # Compute the initial Browser drawer width with the sidebar already closed.
+        wait_for("native Muxterm window", lambda: native_ready("window-ready"))
+        native("hide-sidebar")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
@@ -161,7 +177,6 @@ try:
         return page if page.get("title") == "Native browser check" else None
 
     page = wait_for("fixture page in WKWebView", inspected)
-    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
     preference = f"Reduced motion: {str(expect_reduced).lower()}"
     reduced = "Reduced motion: true" in page["text"]
     print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
@@ -201,12 +216,6 @@ try:
     other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
     wait_for("second native tab", lambda: action(str(socket_path), {"action": "tabs"}).get("active") == other_id)
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
-    helper = home / "verify-browser-focus"
-    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
-
-    def native(*args):
-        return subprocess.check_output([helper, *args], text=True)
-
     last_composer = None
 
     def composer(draft, caret):
@@ -218,14 +227,7 @@ try:
             last_composer = observed
         return observed == expected
 
-    # Hosted Mac desktops can be 1024 pixels wide. Keep the two panes visible
-    # together by closing the sidebar through its normal AppKit control.
-    def composer_visible():
-        return subprocess.run([helper, "composer-visible"], capture_output=True).returncode == 0
-
-    if not composer_visible():
-        native("hide-sidebar")
-        wait_for("visible composer next to browser", composer_visible)
+    wait_for("visible composer next to browser", lambda: native_ready("composer-visible"))
     native("composer")
     wait_for("focused empty chat composer", lambda: composer("", 0))
     native("type", "abc")
