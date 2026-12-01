@@ -1096,6 +1096,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.NotFound(w, r)
 		return
 	}
+	if item.Status == "cancelled" && item.Outcome == archivedByUser {
+		h.mu.Unlock()
+		http.Error(w, archivedByUser, http.StatusConflict)
+		return
+	}
 	actor := h.requestWorkActorLocked(r)
 	if actor.Kind == "chat" {
 		if req.SessionID != "" && req.SessionID != actor.SessionID {

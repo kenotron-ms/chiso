@@ -69,6 +69,7 @@ func click(_ point: CGPoint) {
         let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)
         event?.setIntegerValueField(.mouseEventClickState, value: 1)
         event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
     }
 }
 
@@ -174,6 +175,7 @@ case "browser":
     guard let point = browserInputPoint(args[2]) else {
         fail("The browser input was not located in the isolated Mac screen capture")
     }
+    print("Clicking the native browser input at \(point)")
     click(point)
 case "composer":
     guard let field = composerField(),
