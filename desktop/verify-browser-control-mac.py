@@ -30,7 +30,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; }</style>
 <main><h1>Browser fixture</h1><label for="name">Name</label><input id="name" required>
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p>
+<p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p><p id="key"></p></main>
 <script>
 if (location.search.includes('background')) {
   document.title = 'Background fixture';
@@ -40,6 +40,9 @@ addEventListener('scroll', () => {
   document.getElementById('scroll').textContent = 'Scroll: ' + Math.round(scrollY);
 });
 const input = document.getElementById('name');
+input.addEventListener('keydown', event => {
+  document.getElementById('key').textContent = 'Browser key: ' + event.key;
+});
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 function motionPreference() {
   document.getElementById('motion').textContent = 'Reduced motion: ' + motion.matches;
