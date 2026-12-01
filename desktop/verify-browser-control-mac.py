@@ -230,8 +230,10 @@ try:
     wait_for("visible composer next to browser", lambda: native_ready("composer-visible"))
     native("composer")
     wait_for("focused empty chat composer", lambda: composer("", 0))
-    native("type", "abc")
-    wait_for("typed chat draft", lambda: composer("abc", 3))
+    initial_draft = "abc"
+    for index, character in enumerate(initial_draft, start=1):
+        native("type", character)
+        wait_for(f"chat draft after key {index}", lambda: composer(initial_draft[:index], index))
     native("left")
     wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
 
@@ -279,7 +281,11 @@ except Exception:
         print(log.read_text(errors="replace")[-4000:])
     raise
 finally:
-    subprocess.run(["osascript", "-e", 'tell application id "io.ampbox.muxterm.desktop" to quit'], check=False)
+    subprocess.run(
+        ["osascript", "-e", 'with timeout of 15 seconds', "-e",
+         'tell application id "io.ampbox.muxterm.desktop" to quit', "-e", "end timeout"],
+        check=False,
+    )
     fixture.shutdown()
     fixture.server_close()
     shutil.rmtree(home)

@@ -156,6 +156,7 @@ case "type":
             }
             if shift { event.flags = .maskShift }
             event.postToPid(app.processIdentifier)
+            Thread.sleep(forTimeInterval: 0.04)
         }
     }
 case "left":
