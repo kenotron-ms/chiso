@@ -1376,6 +1376,10 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		if c.Harness != "amplifier-unified" && c.Effort != "" {
 			settings["effort"] = c.Effort
 		}
+		if c.Harness == "amplifier-unified" {
+			writeSDKJSON(w, http.StatusOK, settings)
+			return
+		}
 		settings["permission"] = sdkPermission(c)
 		settings["permissions"] = sdkPermissions(c.Harness)
 		// Amplifier's modes are defined by the composed bundle, not by this
@@ -1398,6 +1402,22 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	var fields map[string]string
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&fields) != nil {
 		http.Error(w, "invalid chat settings", 400)
+		return
+	}
+	if c.Harness == "amplifier-unified" && fields["executionSetting"] != "" {
+		if !humanBrowserRequest(r) && !s.remoteChatBridgeRequest(r) {
+			http.Error(w, "Unified execution settings require a browser session", http.StatusForbidden)
+			return
+		}
+		result, err := h.call(ctx, "select", map[string]any{
+			"sessionId": id, "executionSetting": fields["executionSetting"], "value": fields["value"],
+			"configurationRevision": fields["configurationRevision"], "accessRevision": fields["accessRevision"],
+		})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		writeSDKJSON(w, http.StatusOK, result)
 		return
 	}
 	permission := sdkPermission(c)
@@ -1549,6 +1569,10 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	var response map[string]any
 	if json.Unmarshal(result, &response) != nil {
 		response = map[string]any{}
+	}
+	if c.Harness == "amplifier-unified" {
+		writeSDKJSON(w, http.StatusOK, response)
+		return
 	}
 	response["permission"] = permission
 	response["permissions"] = sdkPermissions(c.Harness)
