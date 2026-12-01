@@ -447,6 +447,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-memory/catalog", protect(http.HandlerFunc(s.handleSDKMemoryCatalog)))
 	s.mux.Handle("POST /api/sdk-memory/reference", protect(http.HandlerFunc(s.handleSDKMemoryReference)))
 	s.mux.Handle("POST /api/sdk-memory/preview", protect(http.HandlerFunc(s.handleSDKMemoryPreview)))
+	s.mux.Handle("POST /api/sdk-memory/folder", protect(http.HandlerFunc(s.handleSDKMemoryFolder)))
+	s.mux.Handle("POST /api/sdk-memory/github", protect(http.HandlerFunc(s.handleSDKMemoryGitHub)))
 	s.mux.Handle("GET /api/sdk-memory", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("GET /api/sdk-memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("DELETE /api/sdk-memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))

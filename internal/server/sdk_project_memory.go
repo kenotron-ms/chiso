@@ -126,7 +126,7 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "memory revision could not be read", http.StatusInternalServerError)
 		return
 	}
-	if r.Method == http.MethodHead && len(r.URL.Query()["select"]) == 0 {
+	if r.Method == http.MethodHead && len(r.URL.Query()["select"]) == 0 && r.URL.Query().Get("digest") != "true" {
 		w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
 		return
 	}
@@ -201,11 +201,25 @@ func (s *Server) handleSDKMemoryPreview(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	index := snapshot.Index()
-	preview := sdkMemorySource{Title: index.Title, Version: index.Version, Pages: memoryPages(snapshot)}
+	preview := sdkMemorySource{Title: snapshot.SourceTitle(), Version: index.Version, Pages: memoryPages(snapshot)}
+	type markdownFile struct {
+		Path string `json:"path"`
+		Text string `json:"text"`
+	}
+	var markdown []markdownFile
+	if r.URL.Query().Get("markdown") == "true" {
+		_ = snapshot.WriteFiles(func(name string, data []byte) error {
+			if strings.EqualFold(filepath.Ext(name), ".md") {
+				markdown = append(markdown, markdownFile{Path: name, Text: string(data)})
+			}
+			return nil
+		})
+	}
 	writeSDKJSON(w, http.StatusOK, struct {
 		sdkMemorySource
-		Digest string `json:"digest"`
-	}{preview, projectmemory.ArchiveDigest(body)})
+		Digest   string         `json:"digest"`
+		Markdown []markdownFile `json:"markdown,omitempty"`
+	}{preview, projectmemory.ArchiveDigest(body), markdown})
 }
 
 func memoryPages(snapshot *projectmemory.Bundle) []sdkMemoryPage {
@@ -236,7 +250,11 @@ func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory
 			return
 		}
 		index := snapshot.Index()
-		source := sdkMemorySource{ID: id, Title: index.Title, Version: index.Version, Revision: revision}
+		title := index.Title
+		if strings.HasPrefix(id, "source-folder-") || strings.HasPrefix(id, "source-github-") {
+			title = snapshot.SourceTitle()
+		}
+		source := sdkMemorySource{ID: id, Title: title, Version: index.Version, Revision: revision}
 		if includePages {
 			source.Pages = memoryPages(snapshot)
 		}

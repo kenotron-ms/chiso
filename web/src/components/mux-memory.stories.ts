@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
+import type { MuxMemory } from './mux-memory.js';
 import './mux-memory.js';
 
 const installed = [
@@ -34,4 +35,74 @@ export const InstalledSources: Story = {
 export const ProjectMemory: Story = {
   parameters:{apiFixture:memoryFixture()},
   render:() => html`<mux-memory project projectId="demo"></mux-memory>`,
+};
+
+function sourceFixture(empty = false): ApiFixture {
+  return (request) => {
+    if (request.url.pathname === '/api/sdk-memory/folder') {
+      return empty ? new Response('No OKF pages recognized. Select a folder with an OKF index.md.', {status:422}) : new Response('archive fixture');
+    }
+    if (request.url.pathname === '/api/sdk-memory/preview') {
+      return fixtureJSON({
+        title:'Resolve runbooks', formatVersion:'0.3', digest:'sha256:fixture',
+        markdown:[
+          {path:'index.md',text:'---\nokf_version: "0.3"\n---\n# Resolve runbooks'},
+          {path:'staging-checks.md',text:'# Staging checks\n\nConfirm the environment before deploying.'},
+        ],
+      });
+    }
+    if (request.url.pathname === '/api/sdk-folders') {
+      return fixtureJSON({path:'/work',parent:'/',base:'/work',folders:['knowledge']});
+    }
+    return memoryFixture()(request);
+  };
+}
+
+function renderMemory(folder = '') {
+  return html`<mux-memory .reviewFolder=${folder}></mux-memory>`;
+}
+
+async function chooseSource(canvas: HTMLElement, source?: string) {
+  const view = canvas.querySelector<MuxMemory>('mux-memory');
+  if (!view) throw new Error('Memory screen is missing');
+  await view.updateComplete;
+  const button = view.shadowRoot?.querySelector('.add-source mux-ui-button');
+  button?.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+  await view.updateComplete;
+  if (source) {
+    const items = view.shadowRoot?.querySelectorAll('mux-ui-menu-item');
+    const choice = Array.from(items ?? []).find(item => item.textContent?.trim() === source);
+    choice?.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+  }
+}
+
+export const SourceChooser: Story = {
+  parameters:{apiFixture:sourceFixture()},
+  render:() => renderMemory(),
+  play:({canvasElement}) => chooseSource(canvasElement),
+};
+
+export const LocalFolderSetup: Story = {
+  ...SourceChooser,
+  play:({canvasElement}) => chooseSource(canvasElement, 'Local folder'),
+};
+
+export const GitHubRepositorySetup: Story = {
+  ...SourceChooser,
+  play:({canvasElement}) => chooseSource(canvasElement, 'GitHub repository'),
+};
+
+export const SourceReview: Story = {
+  parameters:{apiFixture:sourceFixture()},
+  render:() => renderMemory('/work/knowledge'),
+};
+
+export const NoRecognizedPages: Story = {
+  ...SourceReview,
+  parameters:{apiFixture:sourceFixture(true)},
+};
+
+export const NarrowSourceReview: Story = {
+  ...SourceReview,
+  render:() => html`<div style="width:min(320px, 100%);height:640px"><mux-memory reviewFolder="/work/knowledge"></mux-memory></div>`,
 };

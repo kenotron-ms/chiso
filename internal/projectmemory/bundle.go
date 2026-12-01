@@ -32,6 +32,16 @@ func newBundle() *Bundle {
 // ReadFolder reads a bundle from a caller-owned filesystem rooted at the bundle.
 // Symbolic links and executable files are rejected.
 func ReadFolder(root fs.FS) (*Bundle, error) {
+	return readFolder(root, false)
+}
+
+// ReadSourceFolder snapshots the Markdown and passive assets in a selected
+// OKF folder. Ordinary project files can coexist with the documents.
+func ReadSourceFolder(root fs.FS) (*Bundle, error) {
+	return readFolder(root, true)
+}
+
+func readFolder(root fs.FS, sourceOnly bool) (*Bundle, error) {
 	bundle := newBundle()
 	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
@@ -41,6 +51,9 @@ func ReadFolder(root fs.FS) (*Bundle, error) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if sourceOnly && !entry.IsDir() && !SourceFile(name) {
 			return nil
 		}
 		if !validPath(name) {
@@ -91,15 +104,32 @@ func ReadZIP(source io.ReaderAt, size int64) (*Bundle, error) {
 	return bundle.finish()
 }
 
+// SourceFile reports whether a visible path is a supported snapshot file.
+func SourceFile(name string) bool {
+	for _, part := range strings.Split(name, "/") {
+		if strings.HasPrefix(part, ".") {
+			return false
+		}
+	}
+	return supportedBundleFile(name)
+}
+
+func supportedBundleFile(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".md", ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return true
+	default:
+		return false
+	}
+}
+
 func (bundle *Bundle) readFile(name string, mode fs.FileMode, open func() (io.ReadCloser, error)) error {
 	if !mode.IsRegular() || mode.Perm()&0111 != 0 {
 		return fmt.Errorf("bundle entry %q is not a regular non-executable file", name)
 	}
 	// The store accepts Markdown and passive raster assets. Other attachments
 	// can contain active code and do not enter project storage.
-	switch strings.ToLower(path.Ext(name)) {
-	case ".md", ".png", ".jpg", ".jpeg", ".gif", ".webp":
-	default:
+	if !supportedBundleFile(name) {
 		return fmt.Errorf("unsupported bundle file %q", name)
 	}
 	if _, exists := bundle.files[name]; exists {
@@ -149,6 +179,19 @@ func (bundle *Bundle) finish() (*Bundle, error) {
 
 // Index returns the metadata recorded in the root index.
 func (bundle *Bundle) Index() Document { return bundle.index }
+
+// SourceTitle uses the OKF title or the first top-level Markdown heading.
+func (bundle *Bundle) SourceTitle() string {
+	if bundle.index.Title != "" {
+		return bundle.index.Title
+	}
+	for line := range strings.SplitSeq(string(bundle.files["index.md"]), "\n") {
+		if title, ok := strings.CutPrefix(line, "# "); ok {
+			return strings.TrimSpace(title)
+		}
+	}
+	return ""
+}
 
 // Page returns concept metadata for an exact path inside the bundle.
 func (bundle *Bundle) Page(name string) (Document, bool) {

@@ -810,6 +810,7 @@ export class MuxApp extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.addEventListener('memory-add-folder', this._onMemoryAddFolder);
     window.addEventListener('muxterm-update-started', this._onUpdateStarted);
     window.addEventListener('muxterm-update-failed', this._onUpdateFailed);
     window.addEventListener('muxterm-browser-open', this._onNativeBrowserOpen);
@@ -1216,6 +1217,7 @@ export class MuxApp extends LitElement {
   }
 
   disconnectedCallback(): void {
+    this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
     super.disconnectedCallback();
     window.removeEventListener('muxterm-update-started', this._onUpdateStarted);
     window.removeEventListener('muxterm-update-failed', this._onUpdateFailed);
@@ -1569,7 +1571,7 @@ export class MuxApp extends LitElement {
             <mux-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></mux-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <mux-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></mux-connections>` : this._sdkChatId === 'skills' ? html`
             <mux-skills></mux-skills>` : this._sdkChatId === 'memory' ? html`
-            <mux-memory></mux-memory>` : html`
+            <mux-memory .reviewFolder=${this._memoryReviewFolder}></mux-memory>` : html`
             <mux-sdk-chat .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></mux-sdk-chat>` : ''}
         </div>
 
@@ -2363,7 +2365,16 @@ export class MuxApp extends LitElement {
     this._closeDrawer();
   }
   private _onConnectionsOpen = (): void => this._openUtility('connections');
-  private _onMemoryOpen = (): void => this._openUtility('memory');
+  @state() private _memoryReviewFolder = '';
+  private _onMemoryOpen = (): void => {
+    this._memoryReviewFolder = '';
+    this._openUtility('memory');
+  };
+  private _onMemoryAddFolder = (event: Event): void => {
+    const {path} = (event as CustomEvent<{path:string}>).detail;
+    this._memoryReviewFolder = path;
+    this._openUtility('memory');
+  };
   private _onSkillsOpen = (): void => this._openUtility('skills');
   private _onChatCreated = (event: CustomEvent<{sessionId:string}>): void => {
     if (!this._newChatForJob) { this._onChatOpen(event); return; }
