@@ -30,7 +30,7 @@ import './mux-folder-picker.js';
 
 type ProviderName = 'openai' | 'anthropic' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
-type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string };
+type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
 type ChatCatalog = { model: string; effort: string; defaultModel?: string; models: ModelOption[]; provider?: string; providers?: string[] };
 const providerLabel = (value: string) => {
   const provider = value.replace(/^provider-/, '');
@@ -623,6 +623,10 @@ export class MuxNewChat extends LitElement {
   private onDragLeave(event: DragEvent) { if (!this.hasFiles(event)) return; event.preventDefault(); this.dragDepth = Math.max(0, this.dragDepth - 1); if (!this.dragDepth) this.dropActive = false; }
   private onDrop(event: DragEvent) { if (!this.hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); this.resetDrop(); this.addFiles(Array.from(event.dataTransfer?.files || [])); }
   private onPick(event: Event) { const input = event.target as HTMLInputElement; this.addFiles(Array.from(input.files || [])); input.value = ''; }
+  private get acceptsImages() {
+    return this.harness !== 'amplifier-unified'
+      || this.catalog?.models.find(model => model.id === (this.model || this.catalog?.model))?.vision !== false;
+  }
   private onPaste(event: ClipboardEvent) {
     const images = pastedImageFiles(event);
     if (!images.length) return;
@@ -637,6 +641,10 @@ export class MuxNewChat extends LitElement {
   }
   private addFiles(files: File[]) {
     for (const file of files) {
+      if (!this.acceptsImages && file.type.startsWith('image/')) {
+        this.clipboardError = 'Choose a vision-capable Amplifier model to attach images.';
+        continue;
+      }
       const item: Attachment = { localId:crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading:true };
       this.attachments = [...this.attachments, item];
       void this.upload(item);
@@ -667,8 +675,9 @@ export class MuxNewChat extends LitElement {
     this.attachments = this.attachments.filter(a => a.localId !== localId);
   }
   private async send() {
-    const prompt = this.flushPrompt().trim();
-    if ((!prompt && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
+    const draft = this.flushPrompt();
+    const prompt = this.harness === 'amplifier-unified' ? draft : draft.trim();
+    if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
     this.busy = true; this.error = '';
     try {
       await this.updateComplete;
@@ -718,7 +727,7 @@ export class MuxNewChat extends LitElement {
         <div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="First message" placeholder="Describe what you want to work on…" .value=${this.prompt} @input=${this.onPromptInput} @keydown=${(e:KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.send(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div>
         <div class="composer-actions">
           <input class="file-input" type="file" multiple aria-label="Choose files to attach" @change=${this.onPick}>
-          ${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), () => void this.pasteImageFromClipboard())}
+          ${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), this.acceptsImages ? () => void this.pasteImageFromClipboard() : undefined)}
           ${this.startOptions?.length ? html`<mux-ui-choice-picker class="agent-picker" label="Agent" .summary=${sdkHarnessLabel(this.harness)} placement="above" appearance="plain" panel-align="left">
             <mux-ui-choice-section heading="Available agents"><mux-ui-choice-list>${this.startOptions.map(option => html`<mux-ui-choice-item .label=${sdkHarnessLabel(option.harness)} ?selected=${this.harness === option.harness} @click=${(event:Event) => { this.userSelectedHarness = true; this.onHarnessChange(option.harness); (event.currentTarget as HTMLElement).closest('mux-ui-choice-picker')?.close(); }}></mux-ui-choice-item>`)}</mux-ui-choice-list></mux-ui-choice-section>
             <mux-ui-choice-section separated><mux-ui-choice-item label="Add or manage agents…" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('mux-ui-choice-picker')?.close(); this.openAgentSettings(); }}></mux-ui-choice-item><mux-ui-choice-item label="Refresh installed agents" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('mux-ui-choice-picker')?.close(); void this.loadStartOptions(); }}></mux-ui-choice-item></mux-ui-choice-section>

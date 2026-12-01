@@ -110,7 +110,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
     projectPath:'/home/demo/muxterm',
-    harness:unified || id.includes('amplifier-running-steer') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
+    harness:unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
@@ -555,6 +555,11 @@ const failedAttachmentFixture = (id:string):ApiFixture => {
 export const FileAttached: Story = {
   args:{sessionId:'storybook-chat-attachment'},
   parameters:{apiFixture:chatFixture('storybook-chat-attachment')},
+  play:attachFile,
+};
+export const AmplifierFileAttached: Story = {
+  args:{sessionId:'storybook-chat-amplifier-attachment'},
+  parameters:{apiFixture:chatFixture('storybook-chat-amplifier-attachment')},
   play:attachFile,
 };
 export const PhoneFileAttached: Story = {

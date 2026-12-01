@@ -12,7 +12,7 @@ import '../ui/button.js';
 import type { MuxUIRangeField } from '../ui/range-field.js';
 import '../ui/range-field.js';
 
-type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string };
+type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
 type ModeOption = { name: string; description?: string; source?: string };
 type UnifiedAccess = { mode: string; source: string; revision: string; overrides: { session: { mode: string } } };
 type UnifiedConfiguration = { bundle?: string; nextBundle?: string; model?: string; nextModel?: string; blockedReason?: string };
@@ -70,7 +70,10 @@ export class MuxSDKChatSettings extends LitElement {
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(sessionId)}/settings${provider ? `?${new URLSearchParams({ provider })}` : ''}`)));
       if (!response.ok) throw new Error(await response.text());
       const settings = await response.json() as Settings;
-      if (this.sessionId === sessionId && this.requestVersion === version) this.settings = settings;
+      if (this.sessionId === sessionId && this.requestVersion === version) {
+        this.settings = settings;
+        if (!provider) this.dispatchEvent(new CustomEvent('settings-changed', { detail:settings, bubbles:true, composed:true }));
+      }
     } catch (error) { if (this.sessionId === sessionId && this.requestVersion === version) this.error = error instanceof Error ? error.message : String(error); }
     finally { if (this.requestVersion === version) this.loading = false; }
   }

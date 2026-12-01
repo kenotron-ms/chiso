@@ -169,6 +169,7 @@ export class MuxSDKChat extends LitElement {
   @state() private startingSideChat = false;
   @state() private sideSelection?: SideChatSelection;
   @state() private clipboardError = '';
+  @state() private amplifierVision?: boolean;
   @state() private editingKey = 0;
   @state() private editDraft = '';
   @state() private editDraftHasContent = false;
@@ -1052,6 +1053,10 @@ export class MuxSDKChat extends LitElement {
     this.voiceState = call?.chatId === this.sessionId ? call.state : 'idle';
     this.voiceStartedAt = call?.chatId === this.sessionId ? call.startedAt : 0;
     this.voiceError = '';
+    for (const attachment of this.attachments) if (attachment.preview) URL.revokeObjectURL(attachment.preview);
+    this.attachments = [];
+    this.clipboardError = '';
+    this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
     if (this.mobileWorkDetail) { this.drawerOpen = false; this.previewFocused = false; }
     this.mobileWorkDetail = false; this.workReturnFocus = undefined; this.openWorkTitle = '';
@@ -2149,14 +2154,23 @@ export class MuxSDKChat extends LitElement {
   }
   private async pasteImageFromClipboard() {
     this.clipboardError = '';
-    try { this.addFiles(await readClipboardImageFiles()); }
-    catch (error) { this.clipboardError = error instanceof Error ? error.message : String(error); }
+    const sessionId = this.activeSession;
+    try {
+      const files = await readClipboardImageFiles();
+      if (this.activeSession === sessionId) this.addFiles(files);
+    } catch (error) {
+      if (this.activeSession === sessionId) this.clipboardError = error instanceof Error ? error.message : String(error);
+    }
   }
   private attachmentPicker() {
-    return html`<input class="file-input" type="file" multiple @change=${this.onPick} aria-label="Choose files to attach">${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), () => void this.pasteImageFromClipboard())}`;
+    return html`<input class="file-input" type="file" multiple @change=${this.onPick} aria-label="Choose files to attach">${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), this.amplifierVision === false ? undefined : () => void this.pasteImageFromClipboard())}`;
   }
   private addFiles(files: File[]) {
     for (const file of files) {
+      if (this.amplifierVision === false && file.type.startsWith('image/')) {
+        this.clipboardError = 'Choose a vision-capable Amplifier model to attach images.';
+        continue;
+      }
       // The upload response is authoritative about image versus generic file.
       const item: Attachment = { localId: crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading: true };
       this.attachments = [...this.attachments, item];
@@ -3059,12 +3073,12 @@ export class MuxSDKChat extends LitElement {
     if (this.continuationOpen) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
-    const content = originalDraft.trim();
+    const trimmed = originalDraft.trim();
     if (this.sideParentId && !this.sessionId) {
-      await this.startSideChat(content);
+      await this.startSideChat(trimmed);
       return;
     }
-    const sideCommand = /^\/side(?:\s+([\s\S]*))?$/.exec(content);
+    const sideCommand = /^\/side(?:\s+([\s\S]*))?$/.exec(trimmed);
     if (sideCommand && !this.sideMode) {
       this.setPaneMode('split');
       await this.updateComplete;
@@ -3072,12 +3086,13 @@ export class MuxSDKChat extends LitElement {
       this.setDraft('');
       return;
     }
-    const command = parseChatCommand(content);
+    const command = parseChatCommand(trimmed);
     if (command) {
       await this.executeChatCommand(command, originalDraft);
       return;
     }
-    if ((!content && !this.attachments.length) || this.stopping || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
+    const content = this.chat?.harness === 'amplifier-unified' ? originalDraft : trimmed;
+    if ((!trimmed && !this.attachments.length) || this.stopping || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
     const kind = this.busy ? 'steer' : 'user';
     const sessionId = this.activeSession;
     this.submittingSessions.add(sessionId);
@@ -3424,7 +3439,10 @@ export class MuxSDKChat extends LitElement {
       ${this.selectedAgent ? html`<div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls"><span class="agent-notice">${this.agentNotice}</span>${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
       ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<mux-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></mux-ui-attachment>`)}</div>` : nothing}
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
-      <div class="composer-controls">${sideStart ? html`<mux-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; }}></mux-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<mux-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
+      <div class="composer-controls">${sideStart ? html`<mux-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; }}></mux-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<mux-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
+        this.amplifierVision = this.chat?.harness === 'amplifier-unified'
+          ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
+      }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
 
     </div></div></div>
       ${this.drawerOpen ? keyed(this.sessionId, this.mobileWorkDetail
