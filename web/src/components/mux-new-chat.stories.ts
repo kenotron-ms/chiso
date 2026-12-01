@@ -116,11 +116,23 @@ export const PhoneLocationMenu: Story = {
   globals:{viewport:{value:'phone390',isRotated:false}},play:openLocationMenu,
 };
 export const FolderLocationMenu: Story = { args:{project:'atlas'},play:openLocationMenu };
-export const NewFolderDialog: Story = { play:async (context) => {
+export const ChooseFolder: Story = { play:async (context) => {
   await openLocationMenu(context);
-  const screen = context.canvasElement.querySelector<MuxNewChat>('mux-new-chat');
-  screen?.shadowRoot?.querySelector<HTMLElement>('.project-options mux-ui-menu-item')?.click();
-  await screen?.updateComplete;
+  const screen = context.canvasElement.querySelector('mux-new-chat');
+  const action = [...(screen?.shadowRoot?.querySelectorAll<HTMLElement>('.project-options mux-ui-menu-item') ?? [])]
+    .find(item => item.textContent?.includes('Add local folder'));
+  if (!action) throw new Error('The Add local folder action did not render');
+  action.click();
+} };
+export const NewFolderDialog: Story = { play:async (context) => {
+  await ChooseFolder.play?.(context);
+  const picker = context.canvasElement.querySelector('mux-new-chat')?.shadowRoot?.querySelector('mux-project-folder-dialog');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const action = picker?.shadowRoot?.querySelector<HTMLButtonElement>('.folder-new:not(:disabled)');
+    if (action) { action.click(); return; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('The New folder action did not enable');
 } };
 export const WorktreeSelected: Story = {
   args:{project:'atlas'},

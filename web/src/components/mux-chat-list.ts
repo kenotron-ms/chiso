@@ -19,6 +19,7 @@ import '../ui/feedback.js';
 import '../ui/list-row.js';
 import '../ui/menu.js';
 import './mux-folder-picker.js';
+import './mux-project-folder-dialog.js';
 import codexMark from '../assets/harness/codex.svg?url';
 import claudeMark from '../assets/harness/claude.svg?url';
 import copilotMark from '../assets/harness/copilot.svg?url';
@@ -424,12 +425,6 @@ export class MuxChatList extends LitElement {
   private archivePages = new Map<number, SDKChat[]>();
   private archivePending = new Set<number>();
   private lastArchivedCount = 0;
-  @state() private projectDialogOpen = false;
-  @state() private projectName = '';
-  @state() private projectFolderName = '';
-  @state() private projectParent = '';
-  @state() private projectError = '';
-  @state() private projectCreating = false;
   @property() selectedSession = '';
   @property({ type: Boolean, reflect: true }) drawer = false;
   private unsub?: () => void;
@@ -480,12 +475,7 @@ export class MuxChatList extends LitElement {
     .pin-rename { flex:1; min-width:0; margin:var(--ui-space-1) var(--ui-space-2); -webkit-user-select:text; user-select:text; }
     .pin-rename-save { flex:none; margin-right:var(--ui-space-2); }
     .pin-feedback { margin:var(--ui-space-1) var(--ui-space-2) var(--ui-space-4); }
-    .project-form { display:grid; gap:var(--ui-space-5); padding:var(--ui-space-6); color:var(--ui-text); }
-    .project-form h2 { margin:0; font-size:var(--ui-text-xl); }
-    .project-form .field-label { display:grid; gap:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .project-form mux-folder-picker { --folder-list-height:var(--ui-picker-trigger-compact-width); }
     .project-preview { overflow-wrap:anywhere; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .project-actions { display:flex; justify-content:flex-end; gap:var(--ui-space-3); }
     @media(hover:none), (max-width:550px) {
       .pin-row:hover .pin-action:not(.more),.pin-row:focus-within .pin-action:not(.more) { display:none; }
       .pin-row .pin-action.more { display:inline-flex; }
@@ -665,40 +655,6 @@ export class MuxChatList extends LitElement {
       this.pinError = '';
     } catch (error) { this.pinError = `Could not unpin ${name}: ${errorMessage(error)}`; }
   }
-  private async openProjectDialog() {
-    this.projectName = '';
-    this.projectFolderName = '';
-    this.projectError = '';
-    this.projectDialogOpen = true;
-    try { this.projectParent = (await sdkChats.folders()).base; }
-    catch (error) { this.projectError = errorMessage(error); }
-    void this.updateComplete.then(() => this.shadowRoot?.querySelector<MuxUITextField>('.project-form mux-ui-text-field')?.focus());
-  }
-  private closeProjectDialog() {
-    if (!this.projectCreating) this.projectDialogOpen = false;
-  }
-  private async createProject() {
-    if (this.projectCreating) return;
-    const name = this.projectFolderName.trim();
-    const parent = this.projectParent.trim().replace(/\/+$/, '') || '/';
-    if (!name || name.length > 80 || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
-      this.projectError = 'Choose a folder name without slashes.';
-      return;
-    }
-    if (!parent.startsWith('/')) {
-      this.projectError = 'Enter an absolute parent folder path.';
-      return;
-    }
-    this.projectCreating = true;
-    this.projectError = '';
-    try {
-      const path = `${parent === '/' ? '' : parent}/${name}`;
-      const project = await sdkChats.createProject(path, this.projectName.trim() || name, [], true);
-      this.projectDialogOpen = false;
-      this.dispatchEvent(new CustomEvent('chat-new-project', { detail:{projectId:project.id}, bubbles:true, composed:true }));
-    } catch (error) { this.projectError = errorMessage(error); }
-    finally { this.projectCreating = false; }
-  }
   override render() {
     void this.version;
     const projects = [...sdkChats.projects].sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -741,16 +697,9 @@ export class MuxChatList extends LitElement {
           </div>`)}
       </div>` : nothing}
       ${this.pinError ? html`<mux-ui-feedback class="pin-feedback" kind="error" appearance="panel" density="compact">${this.pinError}</mux-ui-feedback>` : nothing}
-      <div class="heading-row"><div class="heading">Sessions</div><div class="heading-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="New folder" tooltip="New folder" @click=${() => void this.openProjectDialog()}>${icon(FolderPlus,{size:16})}</mux-ui-button></div></div>
+      <div class="heading-row"><div class="heading">Sessions</div><div class="heading-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Add folder" tooltip="Add folder" @click=${(event: Event) => this.renderRoot.querySelector('mux-project-folder-dialog')?.show('', '', event.currentTarget as HTMLElement)}>${icon(FolderPlus,{size:16})}</mux-ui-button></div></div>
       ${repeat(groups, group => `list:${group.remoteHost || 'local'}:${group.id}`, group => html`<mux-chat-workspace .model=${group} .selectedSession=${this.selectedSession} .drawer=${this.drawer} .filtered=${false} @archive-open=${() => this.openArchive()} @archive-visible=${(event:CustomEvent<{index:number}>) => this.onArchiveVisible(event.detail.index)} @archive-close=${() => this.closeArchive()}></mux-chat-workspace>`)}
-      ${this.projectDialogOpen ? html`<mux-ui-dialog open size="compact" presentation="adaptive" label="New folder" .dismissable=${!this.projectCreating} @dismiss=${() => this.closeProjectDialog()}><div class="project-form">
-        <h2>New folder</h2>
-        <label class="field-label">Parent folder<mux-folder-picker inline label="Parent folder" .value=${this.projectParent} .base=${this.projectParent} @folder-selected=${(event:CustomEvent<{path:string}>) => { this.projectParent=event.detail.path; }}></mux-folder-picker></label>
-        <mux-ui-text-field label="New folder name" aria-label="New folder name" autocomplete="off" placeholder="Folder name" .value=${this.projectFolderName} @input=${(event:Event) => { this.projectFolderName=(event.target as MuxUITextField).value; }} @keydown=${(event:KeyboardEvent) => { if (event.key === 'Enter') void this.createProject(); }}></mux-ui-text-field>
-        <mux-ui-text-field label="Project name (optional)" aria-label="Project name" placeholder="Use folder name" .value=${this.projectName} @input=${(event:Event) => { this.projectName=(event.target as MuxUITextField).value; }}></mux-ui-text-field>
-        ${this.projectError ? html`<mux-ui-feedback kind="error" appearance="panel" density="compact">${this.projectError}</mux-ui-feedback>` : nothing}
-        <div class="project-actions"><mux-ui-button variant="quiet" ?disabled=${this.projectCreating} @click=${() => this.closeProjectDialog()}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${this.projectCreating || !this.projectFolderName.trim() || !this.projectParent.trim()} @click=${() => void this.createProject()}>${this.projectCreating ? 'Creating…' : 'Create folder'}</mux-ui-button></div>
-      </div></mux-ui-dialog>` : nothing}
+      <mux-project-folder-dialog></mux-project-folder-dialog>
     `;
   }
 }
