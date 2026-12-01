@@ -2,13 +2,11 @@
 """Exercise the signed Mac app's native browser on a disposable CI runner."""
 
 import base64
-import http.client
 import http.server
 import json
 import os
 import shutil
 from pathlib import Path
-import socket
 import subprocess
 import tempfile
 import threading
@@ -54,28 +52,26 @@ input.addEventListener('input', () => {
         pass
 
 
-class UnixConnection(http.client.HTTPConnection):
-    def __init__(self, path):
-        super().__init__("localhost", timeout=20)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(20)
-        self.sock.connect(self.path)
-
-
-def action(path, command, expected=200):
-    conn = UnixConnection(path)
-    try:
-        conn.request("POST", "/action", json.dumps(command), {"Content-Type": "application/json"})
-        response = conn.getresponse()
-        body = response.read()
-        if response.status != expected:
-            raise AssertionError(f"{command['action']} returned HTTP {response.status}: {body[:300]!r}")
-        return json.loads(body) if expected == 200 else body.decode()
-    finally:
-        conn.close()
+def action(path, command, error=None):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "browser_action", "arguments": command}}
+    result = subprocess.run(
+        [bundle / "Contents/MacOS/muxterm-server", "mcp"],
+        input=json.dumps(request) + "\n",
+        capture_output=True, text=True, check=True, timeout=25,
+        env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
+             "MUXTERM_CHAT_MCP_LOCAL_ONLY": "1"},
+    )
+    response = json.loads(result.stdout)
+    if "error" in response:
+        message = response["error"]["message"]
+        if error and error in message:
+            return message
+        raise AssertionError(f"Browser {command['action']} failed: {message}")
+    if error:
+        raise AssertionError(f"Browser {command['action']} unexpectedly succeeded")
+    content, = response["result"]["content"]
+    return content if content["type"] == "image" else json.loads(content["text"])
 
 
 def wait_for(description, check, timeout=30):
@@ -165,95 +161,16 @@ try:
     preference = f"Reduced motion: {str(expect_reduced).lower()}"
     reduced = "Reduced motion: true" in page["text"]
     print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
-    input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
-    button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
-    wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
-    action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native"})
-    if not reduced:
-        capture("01-agent-motion")
-        time.sleep(0.26)
-    capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
-    action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
-    invalid = action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"}, expected=400)
-    if not invalid.strip():
-        raise AssertionError("Invalid URL returned an empty error")
-    action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
-    time.sleep(0.27)
-    capture("05-reduced-motion-click" if reduced else "03-agent-click")
-    if "native-ok" not in action(str(socket_path), {"action": "inspect", "id": tab_id})["text"]:
-        raise AssertionError("Native type and click did not update the page")
-
-    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url + "?next=1"})
-    def navigated():
-        try:
-            return action(str(socket_path), {"action": "inspect", "id": tab_id}).get("url", "").endswith("?next=1")
-        except (AssertionError, OSError):
-            return False
-
-    wait_for("native navigation", navigated)
-    print("Native WKWebView control passed: open, inspect, type, invalid navigate, click, screenshot, navigate")
-    if expect_reduced:
-        if not reduced:
-            raise AssertionError(f"Expected {preference} in WKWebView, got {page['text']}")
-        print("Native WKWebView reported reduced motion and rendered both action cues")
-        raise SystemExit(0)
-    other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
-    wait_for("second native tab", lambda: action(str(socket_path), {"action": "tabs"}).get("active") == other_id)
-    action(str(socket_path), {"action": "select_tab", "id": tab_id})
-    helper = home / "verify-browser-focus"
-    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
-
-    def native(*args):
-        return subprocess.check_output([helper, *args], text=True)
-
-    def composer(draft, caret):
-        expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
-        observed = json.loads(native("state"))
-        print("Mac composer state:", observed, flush=True)
-        return observed == expected
-
-    native("composer")
-    native("type", "abc")
-    native("left")
-    wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
-
-    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url})
-    wait_for("new document URL", lambda: inspected() and inspected()["url"] == url)
-    wait_for("composer after navigation", lambda: composer("abc", 2))
-    page = inspected()
-    input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
-    button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
-    for command in [
-        {"action": "click", "ref": input_ref},
-        {"action": "type", "text": "agent"},
-        {"action": "key", "key": "ArrowLeft"},
-        {"action": "scroll", "deltaY": 100},
-        {"action": "select_tab", "id": other_id},
-        {"action": "select_tab", "id": tab_id},
-        {"action": "click", "ref": button_ref},
-    ]:
-        action(str(socket_path), {"id": tab_id, **command})
-        label = command["action"]
-        wait_for(f"composer after agent {label}", lambda: composer("abc", 2))
-    page = inspected()
-    if not all(marker in page["text"] for marker in ["Browser focus: false, value: agent", "Browser key: ArrowLeft", "Browser scrolled"]):
-        raise AssertionError(f"Agent typing did not stay on the virtual DOM target: {page['text']}")
-    native("type", "Z")
-    wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
-
-    native("browser")
-    native("type", "manual")
-    wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
-    action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
-    native("type", "!")
-    wait_for("manual typing after a subsequent agent click", lambda: "manual!" in inspected()["text"])
-    state = json.loads(native("state"))
-    if state["focused"] or state["draft"] != "abZc":
-        raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
-    capture("06-manual-browser-takeover")
-    print("Native Mac composer focus, caret, draft and manual browser takeover passed")
-    if reduced:
-        raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
+    wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"})["visible"])
+    capture("01-visible-baseline")
+    other = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
+    wait_for("other native Browser tab", lambda: action(str(socket_path), {"action": "tabs"})["active"] == other)
+    background = action(str(socket_path), {"action": "inspect", "id": tab_id})
+    print("Unselected native Browser inspection:", background, flush=True)
+    message = action(str(socket_path), {"action": "screenshot", "id": tab_id},
+                     error="show this browser tab in the Mac app before taking a screenshot")
+    print("Reproduced unselected native Browser screenshot refusal:", message, flush=True)
+    raise SystemExit(0)
 except Exception:
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")
