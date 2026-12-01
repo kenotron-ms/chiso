@@ -195,6 +195,10 @@ class SDKChatStore {
     if (!response.ok) throw new Error(await response.text());
     await this.refresh();
   }
+  async useFolderProject(path: string, host = '') {
+    return this.projects.find(project => !project.managedFolder && project.path === path && (project.remoteHost || '') === host)
+      ?? this.createProject(path, '', [], false, false, host);
+  }
   async createProject(path: string, name = '', sourceFolders: string[] = [], createFolder = false, managedFolder = false, host = '') {
     const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-projects')), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, name, sourceFolders, createFolder, managedFolder }) });
     if (!response.ok) throw new Error(await response.text());

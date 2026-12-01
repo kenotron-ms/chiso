@@ -25,13 +25,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const ProjectsAndPinned: Story = {};
-const openNewProjectFolder = async ({canvasElement}: {canvasElement: HTMLElement}) => {
+export const AddFolder: Story = { play:async ({canvasElement}) => {
   const list = canvasElement.querySelector<MuxChatList>('mux-chat-list');
   await list?.updateComplete;
-  list?.shadowRoot?.querySelector<MuxUIButton>('mux-ui-button[accessible-label="New folder"]')?.click();
+  const action = list?.shadowRoot?.querySelector<MuxUIButton>('mux-ui-button[accessible-label="Add folder"]');
+  if (!action) throw new Error('The Add folder action did not render');
+  action.click();
+} };
+export const PhoneAddFolder: Story = {
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  render:() => view('chat-editor',true),
+  play:AddFolder.play,
 };
-export const NewProjectFolder: Story = { play:openNewProjectFolder };
-export const PhoneNewProjectFolder: Story = { globals:{viewport:{value:'phone390',isRotated:false}},render:() => view('chat-editor',true),play:openNewProjectFolder };
 const openProjectActions = async ({canvasElement}: {canvasElement: HTMLElement}) => {
   const list = canvasElement.querySelector<MuxChatList>('mux-chat-list');
   await list?.updateComplete;

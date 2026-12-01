@@ -87,8 +87,9 @@
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
-    "nativeControls": 13
+    "nativeControls": 5
   },
+  "components/mux-project-folder-dialog.ts": { "nativeControls": 8 },
   "components/mux-notes-meetings-concept.ts": {
     "legacyTokens": 0,
     "literalColors": 52,
