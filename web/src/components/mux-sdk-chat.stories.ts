@@ -106,9 +106,10 @@ const settings = {
 function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared'|'paused'|'blocked'|'uncertain'|'achieved' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references' = 'default'): ApiFixture {
   let historyRequests = 0;
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
+  const unified = id.includes('unified-requests');
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
-    projectPath:'/home/demo/muxterm', harness:openCode ? 'opencode' : 'codex', state,
+    projectPath:'/home/demo/muxterm', harness:unified ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
@@ -128,6 +129,21 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
   let events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
+  if (unified) events = [
+    {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'review-input',text:'Review the report and ask before saving it.'},
+    {at:at(2),type:'question.requested',itemId:'unified:question:layout',raw:{questions:[{
+      id:'answer',header:'Report layout',question:'Which layout should the report use?',isOther:true,isSecret:false,distinguishChoice:true,
+      options:[{label:'Summary',value:'summary',description:'Use a one-page summary.'}],
+    }]}},
+    {at:at(3),type:'question.requested',itemId:'unified:approval:save',raw:{questions:[{
+      id:'decision',header:'Permission request',question:'Save report.md in the workspace?',isOther:false,isSecret:false,
+      options:[{label:'Allow this request',value:'allow',description:''},{label:'Deny this request',value:'deny',description:''}],
+    }]}},
+    {at:at(4),type:'question.requested',itemId:'unified:approval:external',raw:{
+      unavailable:'Review and respond in Amplifier Unified.',
+      questions:[{id:'decision',header:'Permission request',question:'Approve this external agent operation?',isOther:false,isSecret:false,options:[]}],
+    }},
+  ];
   if (id.includes('activity') && state === 'working') {
     const now = Date.now();
     events = [...transcript,
@@ -647,4 +663,10 @@ export const WorkGoalReviewPending: Story = {
 export const WorkGoalReviewResolved: Story = {
   args:{sessionId:'storybook-chat-work-review-resolved'},
   parameters:{apiFixture:chatFixture('storybook-chat-work-review-resolved')},
+};
+
+
+export const UnifiedRequests: Story = {
+  args:{sessionId:'storybook-chat-unified-requests'},
+  parameters:{apiFixture:chatFixture('storybook-chat-unified-requests','working')},
 };

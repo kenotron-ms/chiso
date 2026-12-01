@@ -103,6 +103,7 @@ export class UnifiedStream {
     this.emittedInputs = new Set();
     this.emittedText = new Map();
     this.emittedToolEvents = new Set();
+    this.emittedQuestionEvents = new Set();
     this.lastRevision = -1;
     this.stopRequested = false;
     this.controller = null;
@@ -116,7 +117,8 @@ export class UnifiedStream {
       response = await fetch(this.connection.base + path, {
         method, redirect: 'manual', signal: AbortSignal.timeout(stage === 'message acceptance' ? 60000 : 15000),
         headers: { Authorization: `Bearer ${this.connection.token}`,
-          ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(stage === 'question response' ? { 'X-Amplifier-State-Transport': 'delta-v1' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch { throw stageError(stage, 0); }
@@ -342,6 +344,132 @@ export class UnifiedStream {
     return true;
   }
 
+  questionKey(question) {
+    return 'unified:question:' + createHash('sha256')
+      .update(JSON.stringify([this.nativeId, question.id, question.revision])).digest('hex');
+  }
+
+  emitQuestionEvents(questions) {
+    for (const question of questions) {
+      if (typeof question.id !== 'string' || !Number.isInteger(question.revision)) continue;
+      const pending = question.status === 'pending';
+      const itemId = this.questionKey(pending ? question : { ...question, revision: question.revision - 1 });
+      const type = pending ? 'question.requested' : 'question.resolved';
+      const delivery = question.status === 'answered' ? question.delivery?.status : undefined;
+      const id = delivery ? `${itemId}:${type}:${delivery}` : `${itemId}:${type}`;
+      if (this.emittedQuestionEvents.has(id)) continue;
+      this.emittedQuestionEvents.add(id);
+      if (pending) {
+        this.emit(this.session.id, type, { id, itemId, raw: {
+          unavailable: question.artifacts?.length ? 'Review the attached material and respond in Amplifier Unified.' : undefined,
+          questions: [{
+            id: 'answer', header: 'Amplifier question', question: question.prompt,
+            isOther: question.allowFreeText, isSecret: false, distinguishChoice: true,
+            options: (question.options || []).map(option => ({
+              label: option.label, value: option.id, description: option.description || '',
+            })),
+          }], isBlocking: true,
+        } });
+      } else {
+        const answerStatus = { accepted: 'Answer delivered to Amplifier', sending: 'Answer saved in Amplifier. Delivery pending.',
+          rejected: 'Answer saved in Amplifier. Delivery rejected.' }[delivery] ||
+          'Answer saved in Amplifier. Delivery unconfirmed.';
+        const message = { answered: answerStatus, cancelled: 'Question cancelled',
+          superseded: 'Question replaced' }[question.status] || 'Question closed in Amplifier';
+        this.emit(this.session.id, type, { id, itemId, message });
+      }
+    }
+  }
+
+  approvalKey(approval) {
+    return 'unified:approval:' + createHash('sha256')
+      .update(JSON.stringify([this.nativeId, approval.id, approval.prompt, approval.options, approval.toolScope?.descriptor?.key])).digest('hex');
+  }
+
+  approvalChoices(approval) {
+    if (approval.id.includes(':') || typeof approval.prompt !== 'string' || !approval.prompt.trim() ||
+        !Array.isArray(approval.options) || !approval.options.length ||
+        !approval.options.every(option => option === 'allow' || option === 'deny')) return [];
+    const scope = approval.toolScope?.descriptor;
+    if (approval.toolScope && (scope?.authorityLifetime !== 'request' ||
+        !/^[a-f0-9]{64}$/.test(scope.key) || !scope.description)) return [];
+    return [...new Set(approval.options)].map(value => ({
+      value, label: value === 'allow' ? 'Allow this request' : 'Deny this request', description: '',
+    }));
+  }
+
+  emitApprovalEvents(approvals) {
+    for (const approval of approvals) {
+      if (typeof approval.id !== 'string') continue;
+      const itemId = this.approvalKey(approval);
+      const pending = approval.status === 'pending';
+      const type = pending ? 'question.requested' : 'question.resolved';
+      const id = `${itemId}:${type}`;
+      if (this.emittedQuestionEvents.has(id)) continue;
+      this.emittedQuestionEvents.add(id);
+      if (pending) {
+        const options = this.approvalChoices(approval);
+        this.emit(this.session.id, type, { id, itemId, raw: {
+          unavailable: options.length ? undefined : 'Review and respond in Amplifier Unified.',
+          questions: [{ id: 'decision', header: 'Permission request',
+            question: [approval.prompt, approval.toolScope?.descriptor?.description].filter(Boolean).join('\n') || 'Amplifier requested permission.',
+            isOther: false, isSecret: false, options }], isBlocking: true,
+        } });
+      } else {
+        const message = { allow: 'Allowed in Amplifier', deny: 'Denied in Amplifier',
+          expired: 'Permission request expired' }[approval.status] || 'Permission request closed';
+        this.emit(this.session.id, type, { id, itemId, message });
+      }
+    }
+  }
+
+  async answerApproval(snapshot, itemId, answers, dismiss) {
+    const approval = snapshot.session?.id === this.nativeId && snapshot.session.approvals?.find(
+      approval => approval.status === 'pending' && this.approvalKey(approval) === itemId);
+    if (!approval) throw new Error('This permission request is no longer waiting for a response');
+    const decision = answers?.decision;
+    if (dismiss || Object.keys(answers || {}).length !== 1 ||
+        !this.approvalChoices(approval).some(choice => choice.value === decision) ||
+        !Number.isInteger(snapshot.revision)) throw new Error('Review this permission request in Amplifier Unified');
+    const args = { id: approval.id, decision,
+      ...(approval.toolScope ? { expectedApprovalScope: approval.toolScope.descriptor.key } : {}) };
+    const commandId = createHash('sha256').update(JSON.stringify([this.nativeId, args])).digest('hex');
+    const receipt = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`,
+      { id: `muxterm-${commandId}`, action: 'approval.respond', args, expectedRevision: snapshot.revision },
+      'permission response');
+    if (receipt.accepted !== true) throw new Error('Unified did not confirm this permission response');
+    return { status: 'accepted' };
+  }
+
+  async answerQuestion(itemId, answers, dismiss) {
+    await this.ready;
+    const snapshot = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
+      undefined, 'question read');
+    if (itemId.startsWith('unified:approval:')) return this.answerApproval(snapshot, itemId, answers, dismiss);
+    const question = snapshot.session?.id === this.nativeId && snapshot.session.questions?.find(
+      question => question.status === 'pending' && this.questionKey(question) === itemId);
+    if (!question) throw new Error('This question is no longer waiting for an answer');
+    if (question.artifacts?.length) throw new Error('Review the attached material and respond in Amplifier Unified');
+    const args = { sessionId: this.nativeId, id: question.id, expectedRevision: question.revision };
+    if (!dismiss) {
+      const { option, text } = answers || {};
+      const answer = option ?? text;
+      if (Object.keys(answers || {}).length !== 1 || typeof answer !== 'string' || !answer.trim())
+        throw new Error('Select an offered answer or enter an answer');
+      if (option !== undefined && (question.options || []).some(choice => choice.id === option)) args.optionId = option;
+      else if (text !== undefined && question.allowFreeText) args.text = text;
+      else throw new Error('Select an offered answer');
+    }
+    const action = dismiss ? 'question.cancel' : 'question.answer';
+    const commandId = createHash('sha256').update(JSON.stringify([action, args])).digest('hex');
+    const receipt = await this.request('POST', '/api/actions', { id: `muxterm-${commandId}`, action, args },
+      'question response');
+    if (receipt.accepted !== true || receipt.result?.id !== question.id ||
+        receipt.result.status !== (dismiss ? 'cancelled' : 'answered'))
+      throw new Error('Unified did not confirm this question response');
+    return { status: 'accepted' };
+  }
+
   applySnapshot(frame) {
     if (frame.protocolVersion !== 1) {
       this.emit(this.session.id, 'error', { id: `unified:protocol-error:${this.nativeId}`,
@@ -372,6 +500,8 @@ export class UnifiedStream {
       for (const tool of toolsAfterMessages.get(message.id) || []) this.emitTool(tool);
     }
     if (row.streaming && row.streamingId) this.emitAssistant(row.streamingId, row.streaming);
+    this.emitQuestionEvents(row.questions || []);
+    this.emitApprovalEvents(row.approvals || []);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
     if (row.status === 'error') {
       this.session.busy = false;
