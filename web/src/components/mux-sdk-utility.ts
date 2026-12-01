@@ -1390,6 +1390,10 @@ export class MuxSDKUtility extends LitElement {
         close(true);
         void copy(new URL(download, location.origin).href);
       }}>Share</mux-ui-menu-item>
+      ${directory && absolute && !this.remoteHost ? html`<mux-ui-menu-item @click=${() => {
+        close(false);
+        this.dispatchEvent(new CustomEvent('memory-add-folder', {bubbles:true, composed:true, detail:{path:absolute}}));
+      }}>Add to Memory</mux-ui-menu-item>` : nothing}
       ${directory && this.sessionId && !this.projectMode && !this.terminalMode ? html`<mux-ui-menu-item @click=${() => {
         close(false);
         this.dispatchEvent(new CustomEvent('sdk-file-reference', {bubbles:true, composed:true, detail:{path}}));
