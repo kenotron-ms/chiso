@@ -30,9 +30,12 @@ func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIEle
 
 func findButton(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
     guard depth < 35 else { return nil }
-    if attribute(element, kAXRoleAttribute) as? String == kAXButtonRole,
-       [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) {
-        return element
+    if [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) {
+        var actions: CFArray?
+        if AXUIElementCopyActionNames(element, &actions) == .success,
+           (actions as? [String])?.contains(kAXPressAction) == true {
+            return element
+        }
     }
     for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
         if let button = findButton(child, title: title, depth: depth + 1) { return button }
@@ -83,9 +86,12 @@ func field(browser: Bool) -> AXUIElement? {
 
 switch args[1] {
 case "hide-sidebar":
-    if let button = windows.lazy.compactMap({ findButton($0, title: "Hide sidebar") }).first,
-       AXUIElementPerformAction(button, kAXPressAction as CFString) != .success {
-        fail("Could not hide the sidebar in the isolated Mac app")
+    if let button = windows.lazy.compactMap({ findButton($0, title: "Hide sidebar") }).first {
+        guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
+            fail("Could not hide the sidebar in the isolated Mac app")
+        }
+    } else if windows.lazy.compactMap({ findButton($0, title: "Show sidebar") }).first == nil {
+        fail("No sidebar toggle is exposed by the isolated Mac app")
     }
 case "composer-visible":
     guard let composer = field(browser: false),
