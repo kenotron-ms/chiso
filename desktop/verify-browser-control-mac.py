@@ -259,7 +259,7 @@ try:
         for index, character in enumerate(initial_draft, start=1):
             native("type", character)
             wait_for(f"chat draft after key {index}", lambda: composer(initial_draft[:index], index))
-        native("left")
+        native("caret", "2")
         wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
 
     wait_for("visible composer next to browser", lambda: native_ready("composer-visible"))

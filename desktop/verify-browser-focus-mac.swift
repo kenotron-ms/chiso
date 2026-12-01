@@ -215,9 +215,17 @@ case "type":
             Thread.sleep(forTimeInterval: 0.04)
         }
     }
-case "left":
+case "caret":
+    guard let composer = composerField(),
+          let offset = Int(args[2]) else { fail("Chat composer or caret offset is missing") }
+    var range = CFRange(location: offset, length: 0)
+    if let value = AXValueCreate(.cfRange, &range),
+       AXUIElementSetAttributeValue(composer, kAXSelectedTextRangeAttribute as CFString, value) == .success {
+        break
+    }
     for down in [true, false] {
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
+        Thread.sleep(forTimeInterval: 0.04)
     }
 case "state":
     guard let composer = composerField() else { fail("Chat composer is missing") }
