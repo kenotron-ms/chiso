@@ -1,0 +1,212 @@
+import AppKit
+import ApplicationServices
+
+func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+func findComposer(_ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+    guard depth < 35 else { return nil }
+    let role = attribute(element, kAXRoleAttribute) as? String
+    if role == kAXTextFieldRole || role == kAXTextAreaRole {
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute]
+        if names.contains(where: {
+            let label = attribute(element, $0) as? String ?? ""
+            return label == "Message" || label.hasPrefix("Message ") || label == "Steer running turn"
+        }) {
+            return element
+        }
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let found = findComposer(child, depth: depth + 1) { return found }
+    }
+    return nil
+}
+
+func findButton(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
+    guard depth < 35 else { return nil }
+    if [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) {
+        var actions: CFArray?
+        if AXUIElementCopyActionNames(element, &actions) == .success,
+           (actions as? [String])?.contains(kAXPressAction) == true {
+            return element
+        }
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let button = findButton(child, title: title, depth: depth + 1) { return button }
+    }
+    return nil
+}
+
+func describeFields(_ element: AXUIElement, depth: Int = 0) {
+    guard depth < 35 else { return }
+    let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+    if [kAXWindowRole, "AXWebArea", kAXTextFieldRole, kAXTextAreaRole].contains(role) {
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+            .compactMap { attribute(element, $0) as? String }
+        let line = "Mac accessibility: \(role) \(labels)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        describeFields(child, depth: depth + 1)
+    }
+}
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(1)
+}
+
+func click(_ point: CGPoint) {
+    for kind in [CGEventType.leftMouseDown, .leftMouseUp] {
+        let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+}
+
+guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
+    fail("The disposable Mac runner requires Accessibility and keyboard event permissions")
+}
+guard let app = NSRunningApplication.runningApplications(
+    withBundleIdentifier: "io.ampbox.muxterm.desktop").first else {
+    fail("Isolated Mac app is not running")
+}
+let application = AXUIElementCreateApplication(app.processIdentifier)
+let args = CommandLine.arguments
+let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+
+func composerField() -> AXUIElement? {
+    windows.lazy.compactMap { findComposer($0) }.first
+}
+
+func browserInputPoint(_ path: String) -> CGPoint? {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let image = NSBitmapImageRep(data: data) else { return nil }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let scaleX = display.width / CGFloat(image.pixelsWide)
+    let scaleY = display.height / CGFloat(image.pixelsHigh)
+    for y in stride(from: 50, to: image.pixelsHigh / 2, by: 2) {
+        var matchingStart: Int?
+        for x in stride(from: 0, to: image.pixelsWide, by: 2) {
+            let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
+            let matches = color.map {
+                $0.redComponent > 0.92 && (0.76...0.92).contains($0.greenComponent) && $0.blueComponent < 0.29
+            } ?? false
+            if matches {
+                if matchingStart == nil { matchingStart = x }
+            } else if let start = matchingStart {
+                if CGFloat(x - start) * scaleX > 70 {
+                    return CGPoint(x: display.minX + CGFloat(start + (x - start) / 2) * scaleX,
+                                   y: display.minY + CGFloat(y + 5) * scaleY)
+                }
+                matchingStart = nil
+            }
+        }
+    }
+    return nil
+}
+
+switch args[1] {
+case "window-ready":
+    if windows.isEmpty { exit(1) }
+case "hide-sidebar":
+    if let button = windows.lazy.compactMap({ findButton($0, title: "Hide sidebar") }).first {
+        guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
+            fail("Could not hide the sidebar in the isolated Mac app")
+        }
+    } else if windows.lazy.compactMap({ findButton($0, title: "Show sidebar") }).first == nil {
+        // A narrow hosted desktop clips this control from WebKit's AX tree.
+        // Use the visible sidebar toggle in the default isolated layout.
+        guard let window = windows.first,
+              let position = attribute(window, kAXPositionAttribute),
+              let size = attribute(window, kAXSizeAttribute) else {
+            fail("No native window bounds for the sidebar toggle")
+        }
+        var origin = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+              dimensions.width >= 1000 && dimensions.width <= 1050 else {
+            fail("Sidebar toggle fallback requires the observed 1024-pixel fixture layout")
+        }
+        let toggle = CGPoint(x: origin.x + 376, y: origin.y + 22)
+        FileHandle.standardError.write(Data("Clicking the visible sidebar toggle at \(toggle)\n".utf8))
+        click(toggle)
+    }
+case "composer-visible":
+    guard let composer = composerField(),
+          let size = attribute(composer, kAXSizeAttribute) else { exit(1) }
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(size as! AXValue, .cgSize, &dimensions), dimensions.width > 20 else { exit(1) }
+case "browser":
+    guard let point = browserInputPoint(args[2]) else {
+        fail("The browser input was not located in the isolated Mac screen capture")
+    }
+    print("Clicking the native browser input at \(point)")
+    click(point)
+case "composer":
+    guard let field = composerField(),
+          let position = attribute(field, kAXPositionAttribute),
+          let size = attribute(field, kAXSizeAttribute) else {
+        FileHandle.standardError.write(Data("Mac accessibility windows: \(windows.count)\n".utf8))
+        windows.forEach { describeFields($0) }
+        fail("Requested field has no accessible bounds in the isolated Mac app")
+    }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
+        fail("Chat composer bounds are unavailable")
+    }
+    _ = app.activate(options: [])
+    if AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success {
+        break
+    }
+    click(CGPoint(x: point.x + min(18, dimensions.width / 2),
+                  y: point.y + dimensions.height / 2))
+case "type":
+    // Use ordinary macOS keyboard events, including Shift, for the fixture
+    // text. Unicode injection does not exercise WebKit's key event path.
+    let keyCodes: [Character: CGKeyCode] = [
+        "a": 0, "b": 11, "c": 8, "z": 6, "m": 46, "n": 45, "u": 32, "l": 37, "!": 18,
+    ]
+    for character in args[2] {
+        guard let keyCode = keyCodes[Character(character.lowercased())] else {
+            fail("Unmapped fixture key: " + String(character))
+        }
+        let shift = character.isUppercase || character == "!"
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down) else {
+                fail("Could not create Mac keyboard event")
+            }
+            if shift { event.flags = .maskShift }
+            event.postToPid(app.processIdentifier)
+            Thread.sleep(forTimeInterval: 0.04)
+        }
+    }
+case "left":
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
+    }
+case "state":
+    guard let composer = composerField() else { fail("Chat composer is missing") }
+    let focused = (attribute(composer, kAXFocusedAttribute) as? Bool) ??
+        (attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false)
+    let value = attribute(composer, kAXValueAttribute) as? String ?? ""
+    var selection = CFRange(location: -1, length: -1)
+    if let range = attribute(composer, kAXSelectedTextRangeAttribute) {
+        AXValueGetValue(range as! AXValue, .cfRange, &selection)
+    }
+    let data = try JSONSerialization.data(withJSONObject: [
+        "focused": focused, "draft": value, "caret": selection.location, "selection": selection.length,
+    ])
+    FileHandle.standardOutput.write(data)
+default:
+    fail("Unknown Mac verification command")
+}
