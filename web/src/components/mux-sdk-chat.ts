@@ -151,6 +151,7 @@ export class MuxSDKChat extends LitElement {
   @state() private questionError = '';
   private questionErrorId = '';
   @state() private trajectory: SDKEvent[] = [];
+  private agentHistorySignal?: AbortSignal;
   @state() private agentEvents: SDKEvent[] | null = null;
   @state() private agentHistoryError = '';
   @state() private selectedAgent = '';
@@ -1106,7 +1107,6 @@ export class MuxSDKChat extends LitElement {
     if (document.hidden) this.idleSuspended = true;
     else {
       void this.loadRecent(this.sessionId, epoch, this.historyAbort.signal);
-      void this.loadAgentHistory(this.sessionId, epoch, this.historyAbort.signal);
     }
   }
   private retainChatView() {
@@ -1153,7 +1153,7 @@ export class MuxSDKChat extends LitElement {
     this.updateScrollBottomVisibility();
     if (document.hidden) this.idleSuspended = true;
     else this.openStream(this.activeSession, epoch);
-    if (this.agentEvents === null && this.historyAbort) void this.loadAgentHistory(this.activeSession, epoch, this.historyAbort.signal);
+    if (this.selectedAgent || this.workExpanded.size) void this.loadAgentHistory();
   }
   private setDraft(value: string, resize = true) {
     if (this.draftTimer) window.clearTimeout(this.draftTimer);
@@ -1287,13 +1287,18 @@ export class MuxSDKChat extends LitElement {
     const host = this.sideMode ? this.sideRemoteHost : chatHost(id) || this.chat?.remoteHost || '';
     return apiPath(remoteChatPath(host, path));
   }
-  private async loadAgentHistory(id: string, epoch: number, signal: AbortSignal) {
+  private async loadAgentHistory() {
+    const id = this.activeSession;
+    const signal = this.historyAbort?.signal;
+    if (!id || id !== this.sessionId || !signal || signal.aborted || this.agentEvents !== null || this.agentHistorySignal === signal) return;
+    const epoch = this.historyEpoch;
+    this.agentHistorySignal = signal;
     this.agentHistoryError = '';
     try {
       const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/agents`), { signal, cache:'no-store' });
       if (!response.ok) throw new Error(`Agent history request failed (${response.status})`);
       const saved = await response.json() as SDKEvent[];
-      if (epoch !== this.historyEpoch) return;
+      if (epoch !== this.historyEpoch || signal.aborted || id !== this.sessionId) return;
       this.agentHistoryError = '';
       const seen = new Set<string>();
       this.agentEvents = [...saved, ...this.liveEvents.filter(event => event.type.startsWith('delegate.') || event.type === 'tool.started' || event.type === 'tool.completed')]
@@ -1304,11 +1309,13 @@ export class MuxSDKChat extends LitElement {
           return true;
         });
     } catch (error) {
-      if (epoch === this.historyEpoch && !signal.aborted) this.agentHistoryError = String(error);
+      if (epoch === this.historyEpoch && !signal.aborted && id === this.sessionId) this.agentHistoryError = String(error);
+    } finally {
+      if (this.agentHistorySignal === signal) this.agentHistorySignal = undefined;
     }
   }
   private retryAgentHistory() {
-    if (this.historyAbort) void this.loadAgentHistory(this.sessionId, this.historyEpoch, this.historyAbort.signal);
+    void this.loadAgentHistory();
   }
   private persistTranscriptCache = () => {
     if (!this.activeSession) return;
@@ -1440,7 +1447,9 @@ export class MuxSDKChat extends LitElement {
     this.historyAbort = new AbortController();
     this.hasOlder = false; this.fillingRecent = false; this.loadingOlder = false; this.loadingDetails = false; this.detailsError = ''; this.detailsDeferred = false; this.restoringScroll = false; this.olderTask = undefined;
     void this.loadRecent(this.sessionId, this.historyEpoch, this.historyAbort.signal);
-    void this.loadAgentHistory(this.sessionId, this.historyEpoch, this.historyAbort.signal);
+    this.agentEvents = null;
+    this.agentHistoryError = '';
+    if (this.selectedAgent || this.workExpanded.size) void this.loadAgentHistory();
   }
   private replayEvents() {
     const busy = this.busy;
@@ -2281,6 +2290,7 @@ export class MuxSDKChat extends LitElement {
     this.stopDictation();
     if (!this.selectedAgent) this.parentScrollTop = this.shadowRoot?.querySelector<HTMLElement>('.body')?.scrollTop || 0;
     this.selectedAgent = id;
+    void this.loadAgentHistory();
     this.agentNotice = '';
     if (!this.detailsLoaded) void this.loadDetails();
     void this.updateComplete.then(() => { const body = this.shadowRoot?.querySelector<HTMLElement>('.body'); if (body) body.scrollTop = 0; this.fitComposer('agent'); });
@@ -2881,6 +2891,7 @@ export class MuxSDKChat extends LitElement {
     } else {
       this.workCollapsedWhileWorking.delete(turn);
       this.workExpanded.add(turn);
+      void this.loadAgentHistory();
       if (!this.detailsLoaded) void this.loadDetails();
     }
     this.requestUpdate();
@@ -3386,7 +3397,7 @@ export class MuxSDKChat extends LitElement {
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></mux-chat-continuation>` : nothing}
     ${this.renameChatOpen ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><mux-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as MuxUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></mux-ui-text-field><div class="chat-action-dialog-actions"><mux-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</mux-ui-button></div></div></mux-ui-dialog>` : nothing}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat">
-      ${this.agentHistoryError ? html`<mux-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}
+      ${this.agentHistoryError && (this.selectedAgent || this.workExpanded.size) ? html`<mux-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}
       <div class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<mux-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</mux-ui-feedback>`}
       ${this.error ? html`<mux-ui-feedback class="block" kind="error" appearance="panel" density="compact">${this.error}${this.reconnectFailed ? html`<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryConnection}>Retry now</mux-ui-button>` : nothing}</mux-ui-feedback>` : nothing}
