@@ -427,7 +427,7 @@ export const AIAmplifier: Story = {
         return fixtureJSON([{harness:'amplifier-unified',provider:'configured'}]);
       }
       if (request.method === 'GET' && request.url.pathname.endsWith('/api/ai/unified/connection')) {
-        return fixtureJSON({mode:'existing',url:'https://unified.example',installed:false,installSupported:true,tokenConfigured:true,connected:true});
+        return fixtureJSON({mode:'existing',url:'https://unified.example',installed:false,installSupported:true,tokenConfigured:true,connected:true,sessionMcpLocal:false});
       }
       return fixtureForVoice(DEFAULT_VOICE_STATUS)(request);
     }) satisfies ApiFixture,

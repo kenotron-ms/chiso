@@ -1687,10 +1687,12 @@ export class MuxSettingsSurface extends LitElement {
         `}
         ${savedChoiceShown && status?.sessionMcpLocal ? html`
           <mux-ui-switch layout="row" label="Muxterm tools in Amplifier chats"
-            description="Requires a Unified bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
+            description="Requires the Unified worker to share Muxterm’s network namespace and use a bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
             .checked=${live(status.sessionMcp ?? false)}
             ?disabled=${this._unifiedBusy || !status.tokenConfigured}
             @change=${(event: CustomEvent<{checked:boolean}>) => void this._setUnifiedSessionMcp(event.detail.checked)}></mux-ui-switch>
+        ` : savedChoiceShown && status ? html`
+          <p>Muxterm tools in Amplifier chats require a same-host loopback connection. Connect to Unified on the same network namespace as Muxterm to enable them.</p>
         ` : nothing}
         ${this._unifiedError ? html`<mux-ui-feedback kind="error" density="compact">${this._unifiedError}</mux-ui-feedback>` : nothing}
         ${this._unifiedMessage ? html`<mux-ui-feedback kind="success" density="compact">${this._unifiedMessage}</mux-ui-feedback>` : nothing}
