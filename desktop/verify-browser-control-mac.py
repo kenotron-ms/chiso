@@ -157,6 +157,11 @@ try:
     def has_control(label):
         return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
+    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
+    if not expect_reduced:
+        wait_for("first chat in the sidebar", lambda: has_control("Browser control check"))
+        native("press", "Browser control check")
+
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
         try:
@@ -178,7 +183,6 @@ try:
         return page if page.get("title") == "Native browser check" else None
 
     page = wait_for("fixture page in WKWebView", inspected)
-    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
     preference = f"Reduced motion: {str(expect_reduced).lower()}"
     reduced = "Reduced motion: true" in page["text"]
     print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
@@ -279,8 +283,9 @@ try:
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 
-    native("press", "Show sidebar")
-    wait_for("shown sidebar", lambda: has_control("Hide sidebar"))
+    if has_control("Show sidebar"):
+        native("press", "Show sidebar")
+        wait_for("shown sidebar", lambda: has_control("Hide sidebar"))
     if not has_control("Foreground draft check"):
         native("press", "Chat")
     wait_for("second chat in sidebar", lambda: has_control("Foreground draft check"))
