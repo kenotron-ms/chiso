@@ -36,7 +36,8 @@ export class MuxProjectFolderDialog extends LitElement {
 
   static override styles = css`
     :host { display: contents; }
-    .folder-dialog { box-sizing:border-box; display:grid; gap:var(--ui-space-4); width:100%; min-width:0; padding:var(--ui-space-6); color:var(--ui-text); }
+    mux-ui-dialog::part(surface) { overflow:auto; }
+    .folder-dialog { box-sizing:border-box; display:grid; grid-template-rows:auto auto auto minmax(0,1fr); gap:var(--ui-space-4); width:100%; max-height:min(80dvh,var(--ui-dialog-compact-max-height)); padding:var(--ui-space-6); color:var(--ui-text); }
     .folder-dialog h2 { margin:0; font-size:var(--ui-text-xl); font-weight:600; }
     .folder-dialog .folder-path { display:flex; gap:var(--ui-space-2); align-items:center; }
     .folder-dialog .folder-path input { box-sizing:border-box; flex:1; min-width:0; height:var(--ui-control-md); padding:0 var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font:inherit; font-size:var(--ui-text-sm); }
@@ -46,7 +47,7 @@ export class MuxProjectFolderDialog extends LitElement {
     .folder-dialog .folder-new { display:flex; align-items:center; gap:var(--ui-space-2); min-height:var(--ui-control-sm); padding:0 var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font:inherit; font-size:var(--ui-text-sm); cursor:pointer; }
     .folder-dialog .folder-new:hover { background:var(--ui-surface-hover); }
     .folder-dialog .folder-new:disabled { opacity:.5; cursor:default; }
-    .folder-dialog .folder-list { min-height:var(--ui-folder-dialog-list-min-height); max-height:min(46dvh,var(--ui-folder-dialog-list-max-height)); overflow:auto; padding:var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-base); }
+    .folder-dialog .folder-list { min-height:min(20dvh,var(--ui-folder-dialog-list-min-height)); max-height:min(46dvh,var(--ui-folder-dialog-list-max-height)); overflow:auto; padding:var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-base); }
     .folder-dialog .folder-row { display:flex; align-items:center; gap:var(--ui-space-3); width:100%; min-height:var(--ui-control-md); padding:var(--ui-space-2) var(--ui-space-3); border:0; border-radius:var(--ui-radius-md); background:transparent; color:var(--ui-text); font:inherit; text-align:left; cursor:pointer; }
     .folder-dialog .folder-row:hover { background:var(--ui-surface-hover); }
     .folder-dialog .folder-row span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -61,7 +62,7 @@ export class MuxProjectFolderDialog extends LitElement {
     .folder-dialog .folder-options label { display:flex; flex-direction:row; align-items:center; gap:var(--ui-space-2); cursor:pointer; }
     .folder-dialog .folder-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--ui-space-3); padding-top:var(--ui-space-2); }
     @media (max-width:700px) {
-      .folder-dialog { padding:var(--ui-space-5); }
+      .folder-dialog { max-height:calc(100dvh - env(safe-area-inset-top) - var(--ui-space-8) - var(--ui-space-5)); padding:var(--ui-space-5); }
     }
   `;
 
