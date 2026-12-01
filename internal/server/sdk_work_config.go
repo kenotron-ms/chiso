@@ -40,8 +40,8 @@ type workCatalog struct {
 	Models       []workModelOption `json:"models"`
 }
 
-// Work uses the same steering, native goal, and native history admission as
-// New Chat before reserving a dispatch.
+// Work starts from the available New Chat configurations and requires a
+// supported goal lifecycle before reserving a dispatch.
 func (s *Server) workHarnessOptions(ctx context.Context) ([]workHarnessOption, error) {
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/sdk-chats/start-options", nil)
 	response := httptest.NewRecorder()
@@ -58,9 +58,7 @@ func (s *Server) workHarnessOptions(ctx context.Context) ([]workHarnessOption, e
 }
 
 func supportsWorkGoalControl(harness string) bool {
-	// OpenCode uses Muxterm's Work ledger and continuation loop. Its ACP
-	// adapter does not expose native goal state or control.
-	return supportsNativeGoalControl(harness) || harness == "opencode"
+	return supportsNativeGoalControl(harness) || supportsManagedWorkGoal(harness)
 }
 
 func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle, projectPath string) (workCatalog, error) {
@@ -86,6 +84,14 @@ func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle
 
 func workCatalogConfig(option workHarnessOption, catalog workCatalog) (sdkWorkConfiguration, error) {
 	config := sdkWorkConfiguration{Harness: option.Harness, Provider: option.Provider}
+	if option.Harness == "amplifier-unified" {
+		// Unified resolves its default provider and model on the host, just
+		// as it does for a chat started with "Harness default".
+		if len(catalog.Providers) == 0 {
+			return config, errors.New("Unified has no enabled chat provider")
+		}
+		return config, nil
+	}
 	if option.Harness == "amplifier" {
 		config.Bundle = catalog.Bundle
 		if catalog.Bundles != nil && !slices.Contains(catalog.Bundles, config.Bundle) {
@@ -143,7 +149,10 @@ func (s *Server) workDefaultHarness() string {
 
 func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPath string) (sdkWorkConfiguration, error) {
 	if chosen == "amplifier-unified" {
-		return sdkWorkConfiguration{}, errors.New("Amplifier supports chats. Choose a different agent to run scheduled Work.")
+		settings := unifiedStatus()
+		if !settings.SessionMCPLocal || !settings.SessionMCP {
+			return sdkWorkConfiguration{}, errors.New("Amplifier Unified Work requires session tools on a loopback Unified host. Enable session tools in AI Settings, then retry.")
+		}
 	}
 	options, err := s.workHarnessOptions(ctx)
 	if err != nil {
@@ -167,4 +176,8 @@ func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPat
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q has incompatible settings: %w; update its model settings, then retry", chosen, err)
 	}
 	return selected, nil
+}
+
+func supportsManagedWorkGoal(harness string) bool {
+	return harness == "opencode" || harness == "amplifier-unified"
 }

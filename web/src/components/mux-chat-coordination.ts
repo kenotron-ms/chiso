@@ -35,7 +35,7 @@ const detailTabs = [
   { id: 'activity', label: 'Activity' },
 ] as const;
 type DetailTab = typeof detailTabs[number]['id'];
-const workHarnesses = ['codex', 'claude', 'copilot', 'opencode', 'antigravity'];
+const workHarnesses = ['codex', 'claude', 'copilot', 'amplifier-unified', 'opencode', 'antigravity'];
 
 function activityPreview(value: string): string {
   const plain = value.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')

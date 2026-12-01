@@ -252,7 +252,7 @@ func (s *Server) handleSDKWorkStart(w http.ResponseWriter, r *http.Request) {
 	reason := "Created a fresh worker chat for this Work item."
 	configuration := config
 	goalMode := "native"
-	if config.Harness == "opencode" {
+	if supportsManagedWorkGoal(config.Harness) {
 		goalMode = "muxterm-work"
 	}
 	copy.Dispatch = &sdkWorkDispatch{ClientRef: req.ClientRef, SessionID: workerID, State: "preparing", SelectionReason: reason, Configuration: &configuration, ChoiceSource: choiceSource, GoalMode: goalMode, CreatedAt: now, UpdatedAt: now}
@@ -351,7 +351,7 @@ func workKickoffPrompt(item *sdkWorkItem) string {
 	id, workerID, goalMode := item.ID, item.Dispatch.SessionID, item.Dispatch.GoalMode
 	prompt := "Muxterm selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". The filed Work condition has been installed as your native Chat Goal. Read the record with get_work_item. Confirm this chat owns the item before executing the plan. Use the Work plan as execution guidance and the goal as the completion contract. On the first turn, each meaningful milestone, blocker, replan, and completion, call update_work_item with expected_revision to move relevant step_updates and update summary, progress, next_action, and status together. A replan sends the full plan and a reason; keep completed steps. Each update response includes unread commentAttention: review any comments for required follow-up. Then carry out next_action, keep the Work record current, and report evidence or blockers in both the Work record and your goal."
 	if goalMode == "muxterm-work" {
-		prompt = "Muxterm selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". Muxterm owns this Work goal; OpenCode does not expose native goal controls through ACP. The exact filed condition is below. Continue until Work is done or blocked; Muxterm may send a continuation after each completed turn. Read the Work record, confirm this chat is the owner, then use the latest expected_revision to update its plan, summary, progress, next_action, and status at each milestone. Review Work comments for required follow-up. Report evidence or blockers in the Work record.\n\nFiled Work condition:\n" + item.GoalCondition
+		prompt = "Muxterm selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". Muxterm owns this Work goal and controls its lifecycle. The exact filed condition is below. Continue until Work is done or blocked; Muxterm may send a continuation after each completed turn. Read the Work record, confirm this chat is the owner, then use the latest expected_revision to update its plan, summary, progress, next_action, and status at each milestone. Review Work comments for required follow-up. Report evidence or blockers in the Work record.\n\nFiled Work condition:\n" + item.GoalCondition
 	}
 	if item.PlanProtocol != "" {
 		prompt += " Filed plan update protocol: " + item.PlanProtocol
