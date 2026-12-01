@@ -266,11 +266,23 @@ export class UnifiedStream {
       throw new Error('Finish the Amplifier turn and any pending approvals before switching');
   }
 
+  async restoreMcp() {
+    if (!this.mcp || this.mcp.attached) return;
+    this.mcpReconnect ??= attachMuxtermMcp(this.connection, this.session, this.nativeId)
+      .then(async attachment => {
+        if (this.closed) {
+          await attachment.close();
+          throw new Error('Unified chat closed while restoring Muxterm tools.');
+        }
+        this.mcp = attachment;
+      })
+      .finally(() => { this.mcpReconnect = undefined; });
+    await this.mcpReconnect;
+  }
+
   async send(input) {
     await this.ready;
-    if (this.mcp && !this.mcp.attached) {
-      throw new Error('Unified lost the MCP attachment for this chat. Reopen the chat before sending.');
-    }
+    await this.restoreMcp();
     if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = input.kind === 'steer' ? null : await this.configuration();
@@ -376,8 +388,14 @@ export class UnifiedStream {
     if (row.status === 'error') {
       this.session.busy = false;
       this.stopRequested = false;
-      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`,
-        message: row.error || row.activity?.label || 'Unified reported a failed turn' });
+      const error = row.error || row.activity?.label || 'Unified reported a failed turn';
+      let message = error;
+      if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
+        message = 'The selected Amplifier bundle did not load Muxterm session tools. Choose a Unified bundle with amplifier-module-tool-mcp and ephemeral HTTP MCP support.';
+      } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
+        message += ' Unified did not discover the Muxterm session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Muxterm’s network namespace.';
+      }
+      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`, message });
       return;
     }
     if (working && !this.session.busy) {
@@ -533,6 +551,7 @@ export class UnifiedStream {
     this.controller?.abort();
     await this.ready.catch(() => {});
     await this.followPromise?.catch(() => {});
+    await this.mcpReconnect?.catch(() => {});
     await this.mcp?.close();
     // Closing a Muxterm view never stops Unified execution.
   }

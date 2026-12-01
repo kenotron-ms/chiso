@@ -26,7 +26,20 @@ function acpRequest(socket, id, method, params) {
       try { message = JSON.parse(data); }
       catch { return finish(new Error('Unified returned invalid MCP attachment data')); }
       if (message.id !== id) return;
-      if (message.error) return finish(new Error('Unified rejected the MCP attachment for this chat'));
+      if (message.error) {
+        const reason = message.error.message;
+        const action = new Map([
+          ['MCP attachment requires a fresh native worker; existing work was not stopped',
+            'Wait for the existing worker to retire or start a fresh Amplifier chat with session tools enabled.'],
+          ['The existing worker still owns another MCP attachment; wait for its retirement before reattaching',
+            'Wait for the previous worker to retire, then reopen this chat.'],
+          ['This native session already has an MCP attachment',
+            'Close the other attachment for this chat, then reopen it.'],
+        ]).get(reason);
+        return finish(new Error(action
+          ? 'Unified could not attach Muxterm tools. ' + action
+          : 'Unified rejected the MCP attachment. Check that the chat workspace exists on the Unified host and reopen the chat.'));
+      }
       finish(null, message.result);
     }
     socket.on('message', receive);
@@ -39,8 +52,12 @@ function acpRequest(socket, id, method, params) {
 
 export async function attachMuxtermMcp(connection, session, nativeId) {
   const base = new URL(connection.base);
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) return;
-  if (!session.originFile || !process.env.MUXTERM_CHAT_MCP_BIN) return;
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) {
+    throw new Error('Unified session tools require the worker and Muxterm to share a network namespace. Connect to a same-host loopback Unified origin.');
+  }
+  if (!session.originFile || !process.env.MUXTERM_CHAT_MCP_BIN) {
+    throw new Error('Unified session tools require a scoped Muxterm connector. Reopen the chat from Muxterm.');
+  }
 
   const credential = Buffer.from('Bearer ' + randomBytes(32).toString('base64url'));
   const client = new Client({ name: 'muxterm-unified-bridge', version: '1' });
@@ -49,6 +66,7 @@ export async function attachMuxtermMcp(connection, session, nativeId) {
     env: { ...instanceMcpEnv(), MUXTERM_CHAT_ORIGIN_FILE: session.originFile, MUXTERM_CHAT_MCP_LOCAL_ONLY: '1' },
   });
   let connected;
+  let discovered = false;
   function ready() {
     connected ??= client.connect(child);
     return connected;
@@ -71,7 +89,9 @@ export async function attachMuxtermMcp(connection, session, nativeId) {
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
     server.setRequestHandler(ListToolsRequestSchema, async ({ params }, { signal }) => {
       await ready();
-      return client.listTools(params, { signal });
+      const tools = await client.listTools(params, { signal });
+      discovered = true;
+      return tools;
     });
     server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
       await ready();
@@ -126,7 +146,8 @@ export async function attachMuxtermMcp(connection, session, nativeId) {
       }],
     });
     socket.once('close', () => { void close(); });
-    return { close, get attached() { return socket.readyState === WebSocket.OPEN; } };
+    return { close, get attached() { return socket.readyState === WebSocket.OPEN; },
+      get discovered() { return discovered; } };
   } catch (error) {
     await close();
     throw error;

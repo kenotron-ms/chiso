@@ -225,7 +225,7 @@ func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Reque
 	if settings.Mode == "existing" && settings.SessionMCP {
 		address, _ := url.Parse(settings.URL) // Validated above.
 		if !unifiedLoopback(address) {
-			http.Error(w, "Session tools require a loopback Unified host", http.StatusBadRequest)
+			http.Error(w, "Session tools require the Unified worker and Muxterm to share a network namespace. Connect to a same-host loopback Unified origin.", http.StatusBadRequest)
 			return
 		}
 	}
