@@ -98,7 +98,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   const memory = transcriptCache.get(id);
   if (memory) return memory;
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(transcriptCacheKey(id)) || 'null') as CachedTranscript | null;
+    const parsed = JSON.parse(localStorage.getItem(transcriptCacheKey(id)) || 'null') as CachedTranscript | null;
     if (parsed && (!parsed.chat || parsed.chat.id === id) && Array.isArray(parsed.blocks) && parsed.blocks.every(block =>
       (block.kind === 'user' || block.kind === 'assistant') && typeof block.text === 'string' &&
       Number.isSafeInteger(block.turn) && Number.isSafeInteger(block.key))) {
@@ -1328,7 +1328,7 @@ export class MuxSDKChat extends LitElement {
     }
     const snapshot = { blocks, chat } as CachedTranscript;
     transcriptCache.set(this.activeSession, snapshot);
-    try { sessionStorage.setItem(transcriptCacheKey(this.activeSession), encoded); } catch { /* storage can be unavailable */ }
+    try { localStorage.setItem(transcriptCacheKey(this.activeSession), encoded); } catch { /* storage can be unavailable */ }
   };
   private queueTranscriptCache() {
     if (this.cacheTimer) return;
