@@ -121,12 +121,23 @@ for index, (chat_id, title) in enumerate([
     }))
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
+session_socket = server_url.with_name("sessiond.sock")
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 settings.write_text('{"keepSessionsOnQuit":false}\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
 captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
 captures.mkdir(exist_ok=True)
+expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
+helper = home / "verify-browser-focus"
+
+
+def native(*args):
+    return subprocess.check_output([helper, *args], text=True)
+
+
+def native_ready(command):
+    return subprocess.run([helper, command], capture_output=True).returncode == 0
 
 
 def capture(name, target=None):
@@ -139,21 +150,17 @@ def capture(name, target=None):
     return path
 
 try:
+    if not expect_reduced:
+        subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
         ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
         check=True,
     )
     wait_for("local Muxterm server", server_url.exists)
+    wait_for("isolated sessiond socket", session_socket.is_socket)
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
-
-    helper = home / "verify-browser-focus"
-    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
-
-    def native(*args):
-        return subprocess.check_output([helper, *args], text=True)
-
     def has_control(label):
         return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
@@ -164,9 +171,11 @@ try:
         wait_for(f"{title} in the sidebar", lambda: has_control(title))
         native("press", title)
 
-    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
     if not expect_reduced:
+        wait_for("native Muxterm window", lambda: native_ready("window-ready"))
         select_chat("Browser control check")
+        # Set the split width with the sidebar already closed.
+        native("hide-sidebar")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
@@ -240,20 +249,18 @@ try:
             last_composer = observed
         return observed == expected
 
-    # Hosted Mac desktops can be 1024 pixels wide. Keep the two panes visible
-    # together by closing the sidebar through its normal AppKit control.
-    def composer_visible():
-        return subprocess.run([helper, "composer-visible"], capture_output=True).returncode == 0
+    def prepare_composer():
+        native("composer")
+        wait_for("focused empty chat composer", lambda: composer("", 0))
+        initial_draft = "abc"
+        for index, character in enumerate(initial_draft, start=1):
+            native("type", character)
+            wait_for(f"chat draft after key {index}", lambda: composer(initial_draft[:index], index))
+        native("left")
+        wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
 
-    if not composer_visible():
-        native("hide-sidebar")
-        wait_for("visible composer next to browser", composer_visible)
-    native("composer")
-    wait_for("focused empty chat composer", lambda: composer("", 0))
-    native("type", "abc")
-    wait_for("typed chat draft", lambda: composer("abc", 3))
-    native("left")
-    wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
+    wait_for("visible composer next to browser", lambda: native_ready("composer-visible"))
+    prepare_composer()
 
     action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url})
     wait_for("new document URL", lambda: inspected() and inspected()["url"] == url)
@@ -296,12 +303,7 @@ try:
     if has_control("Close utility pane"):
         native("press", "Close utility pane")
     wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
-    native("composer")
-    wait_for("focused second chat composer", lambda: composer("", 0))
-    native("type", "abc")
-    wait_for("typed second chat draft", lambda: composer("abc", 3))
-    native("left")
-    wait_for("second chat draft and caret", lambda: composer("abc", 2))
+    prepare_composer()
     selected = action(str(socket_path), {"action": "tabs"})["active"]
 
     def check_foreground():
@@ -376,7 +378,11 @@ except Exception:
         print(log.read_text(errors="replace")[-4000:])
     raise
 finally:
-    subprocess.run(["osascript", "-e", 'tell application id "io.ampbox.muxterm.desktop" to quit'], check=False)
+    subprocess.run(
+        ["osascript", "-e", 'with timeout of 15 seconds', "-e",
+         'tell application id "io.ampbox.muxterm.desktop" to quit', "-e", "end timeout"],
+        check=False,
+    )
     fixture.shutdown()
     fixture.server_close()
     shutil.rmtree(home)

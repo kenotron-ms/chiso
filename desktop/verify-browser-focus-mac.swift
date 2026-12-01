@@ -67,8 +67,9 @@ func fail(_ message: String) -> Never {
 
 func click(_ point: CGPoint) {
     for kind in [CGEventType.leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point,
-                mouseButton: .left)?.post(tap: .cghidEventTap)
+        let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventClickState, value: 1)
+        event?.post(tap: .cghidEventTap)
     }
 }
 
@@ -112,6 +113,8 @@ case "press", "has-control":
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
     }
+case "window-ready":
+    if windows.isEmpty { exit(1) }
 case "hide-sidebar":
     if let button = windows.lazy.compactMap({ findButton($0, title: "Hide sidebar") }).first {
         guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
@@ -157,6 +160,9 @@ case "composer", "browser":
     }
     if args[1] == "composer" {
         _ = app.activate(options: [])
+        if AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success {
+            break
+        }
     }
     click(CGPoint(x: point.x + min(18, dimensions.width / 2),
                   y: point.y + dimensions.height / 2))
@@ -177,6 +183,7 @@ case "type":
             }
             if shift { event.flags = .maskShift }
             event.postToPid(app.processIdentifier)
+            Thread.sleep(forTimeInterval: 0.04)
         }
     }
 case "left":
