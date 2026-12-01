@@ -33,6 +33,25 @@ function harnessGlyph(chat: SDKChat) {
 const ARCHIVE_PAGE_SIZE = 25;
 const ARCHIVE_ROW_HEIGHT = 32;
 interface ChatGroup { id: string; name: string; remoteHost?: string; project?: SDKProject; chats: SDKChat[]; archived?: boolean; archiveStart?: number; total?: number; loading?: boolean; archiveError?: string }
+function groupKey(group: ChatGroup): string {
+  return JSON.stringify([group.remoteHost || '', group.id]);
+}
+
+function disclosureKey(group: ChatGroup): string {
+  return `mux-sessions-project-disclosure:${groupKey(group)}`;
+}
+
+function readDisclosure(group: ChatGroup): boolean | undefined {
+  try {
+    const value = localStorage.getItem(disclosureKey(group));
+    if (value === 'expanded') return true;
+    if (value === 'collapsed') return false;
+  } catch {
+    // Storage may be unavailable.
+  }
+  return undefined;
+}
+
 type PinnedItem =
   | { kind:'project'; id:string; name:string; project:SDKProject }
   | { kind:'chat'; id:string; name:string; chat:SDKChat };
@@ -49,6 +68,7 @@ export class MuxChatWorkspace extends LitElement {
   @property({ type: Boolean, reflect: true }) drawer = false;
   @property({ type: Boolean }) filtered = false;
   @state() private open = true;
+  private projectDisclosure?: boolean;
   @state() private menuFor = '';
   @state() private contextMenu = false;
   @state() private contextReference: PopupReference | null = null;
@@ -83,10 +103,15 @@ export class MuxChatWorkspace extends LitElement {
     super.disconnectedCallback();
   }
   override willUpdate(changed: Map<string, unknown>) {
+    const previous = changed.get('model') as ChatGroup | undefined;
+    if (changed.has('model') && this.model?.project && (!previous?.project || groupKey(previous) !== groupKey(this.model))) {
+      this.projectDisclosure = readDisclosure(this.model);
+      this.open = this.projectDisclosure ?? true;
+    }
     if (changed.has('filtered') && this.filtered) this.open = true;
     // Archiving the selected chat updates this group's model. Keep the user's
     // Archived folder expansion choice instead of opening it as a side effect.
-    if (!this.model?.archived && changed.has('selectedSession') && this.model?.chats.some(chat => chat.id === this.selectedSession)) this.open = true;
+    if (this.projectDisclosure === undefined && !this.model?.archived && changed.has('selectedSession') && this.model?.chats.some(chat => chat.id === this.selectedSession)) this.open = true;
   }
   override updated(changed: Map<string, unknown>) {
     if ((changed.has('selectedSession') || changed.has('model')) && this.selectedSession) {
@@ -95,6 +120,22 @@ export class MuxChatWorkspace extends LitElement {
     if (changed.has('movingChatId') && this.menuFor) requestAnimationFrame(() => this.renderRoot.querySelector<MuxUIMenu>('mux-ui-menu')?.focusFirst());
   }
   reveal() { this.open = true; this.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+
+  private toggleDisclosure() {
+    this.open = !this.open;
+    this.closeMenu();
+    if (this.model.project) {
+      this.projectDisclosure = this.open;
+      try {
+        localStorage.setItem(disclosureKey(this.model), this.open ? 'expanded' : 'collapsed');
+      } catch {
+        // Keep the current row usable when storage is unavailable.
+      }
+    }
+    if (this.model.archived) {
+      this.dispatchEvent(new CustomEvent(this.open ? 'archive-open' : 'archive-close', { bubbles:true, composed:true }));
+    }
+  }
 
   onSidebarScroll(viewport: DOMRect): void {
     if (!this.model.archived || !this.open) return;
@@ -343,7 +384,7 @@ export class MuxChatWorkspace extends LitElement {
     const group = this.model;
     return html`
       <div class="row ${group.archived ? 'archived' : ''}" @contextmenu=${(e:MouseEvent) => { if (group.project || group.remoteHost) this.showContext(e, 'project'); }}>
-        <mux-ui-list-row class="group" variant="group" label=${group.name} tooltip=${group.project?.managedFolder ? group.name : group.project?.path || group.name} expandable .expanded=${this.open} ?muted=${group.archived} @click=${() => { this.open = !this.open; this.closeMenu(); if (group.archived) this.dispatchEvent(new CustomEvent(this.open ? 'archive-open' : 'archive-close', { bubbles:true, composed:true })); }}>
+        <mux-ui-list-row class="group" variant="group" label=${group.name} tooltip=${group.project?.managedFolder ? group.name : group.project?.path || group.name} expandable .expanded=${this.open} ?muted=${group.archived} @click=${this.toggleDisclosure}>
           <span slot="icon" class="folder">${icon(group.project?.remoteHost || group.remoteHost ? Network : group.archived ? Archive : group.id === 'ungrouped' ? MessageCircle : this.open ? FolderOpen : Folder, { size: 16 })}</span>
         </mux-ui-list-row>
           ${group.project?.remoteHost || group.remoteHost ? html`<span class="host-label" title=${`Remote project on ${group.project?.remoteHost || group.remoteHost}`}><span>${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.name || group.project?.remoteHost || group.remoteHost}</span><span class="host-dot ${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.state || ''}" aria-label=${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.state || 'unavailable'}></span></span>` : nothing}
@@ -684,7 +725,7 @@ export class MuxChatList extends LitElement {
       </div>` : nothing}
       ${this.pinError ? html`<mux-ui-feedback class="pin-feedback" kind="error" appearance="panel" density="compact">${this.pinError}</mux-ui-feedback>` : nothing}
       <div class="heading-row"><div class="heading">Sessions</div><div class="heading-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Add folder" tooltip="Add folder" @click=${(event: Event) => this.renderRoot.querySelector('mux-project-folder-dialog')?.show('', '', event.currentTarget as HTMLElement)}>${icon(FolderPlus,{size:16})}</mux-ui-button></div></div>
-      ${repeat(groups, group => `list:${group.remoteHost || 'local'}:${group.id}`, group => html`<mux-chat-workspace .model=${group} .selectedSession=${this.selectedSession} .drawer=${this.drawer} .filtered=${false} @archive-open=${() => this.openArchive()} @archive-visible=${(event:CustomEvent<{index:number}>) => this.onArchiveVisible(event.detail.index)} @archive-close=${() => this.closeArchive()}></mux-chat-workspace>`)}
+      ${repeat(groups, groupKey, group => html`<mux-chat-workspace .model=${group} .selectedSession=${this.selectedSession} .drawer=${this.drawer} .filtered=${false} @archive-open=${() => this.openArchive()} @archive-visible=${(event:CustomEvent<{index:number}>) => this.onArchiveVisible(event.detail.index)} @archive-close=${() => this.closeArchive()}></mux-chat-workspace>`)}
       <mux-project-folder-dialog></mux-project-folder-dialog>
     `;
   }
