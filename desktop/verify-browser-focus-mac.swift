@@ -29,7 +29,10 @@ func findComposer(_ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
 
 func findButton(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
     guard depth < 35 else { return nil }
-    if [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) {
+    if [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains(where: {
+        let value = attribute(element, $0) as? String ?? ""
+        return value == title || value.hasPrefix(title + "\n")
+    }) {
         var actions: CFArray?
         if AXUIElementCopyActionNames(element, &actions) == .success,
            (actions as? [String])?.contains(kAXPressAction) == true {
@@ -70,6 +73,24 @@ func click(_ point: CGPoint) {
     }
 }
 
+let args = CommandLine.arguments
+if args[1] == "screenshot" {
+    guard let data = FileManager.default.contents(atPath: args[2]),
+          let bitmap = NSBitmapImageRep(data: data), bitmap.pixelsWide > 100, bitmap.pixelsHigh > 100 else {
+        fail("Browser screenshot has no usable viewport")
+    }
+    let samples = [0.2, 0.4, 0.6, 0.8]
+    for fraction in samples {
+        let x = Int(Double(bitmap.pixelsWide) * fraction)
+        let y = bitmap.pixelsHigh / 2
+        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+           color.blueComponent > 0.65, color.redComponent < 0.23, color.greenComponent < 0.48 {
+            exit(0)
+        }
+    }
+    fail("Browser screenshot did not show the background fixture’s blue viewport")
+}
+
 guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
     fail("The disposable Mac runner requires Accessibility and keyboard event permissions")
 }
@@ -78,7 +99,6 @@ guard let app = NSRunningApplication.runningApplications(
     fail("Isolated Mac app is not running")
 }
 let application = AXUIElementCreateApplication(app.processIdentifier)
-let args = CommandLine.arguments
 let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
 
 func composerField() -> AXUIElement? {
@@ -113,6 +133,13 @@ func browserInputPoint(_ path: String) -> CGPoint? {
 }
 
 switch args[1] {
+case "press", "has-control":
+    guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
+        fail("Control is missing from the Mac accessibility tree: " + args[2])
+    }
+    if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
+        fail("Could not press control: " + args[2])
+    }
 case "window-ready":
     if windows.isEmpty { exit(1) }
 case "hide-sidebar":
@@ -190,9 +217,17 @@ case "type":
             Thread.sleep(forTimeInterval: 0.04)
         }
     }
-case "left":
+case "caret":
+    guard let composer = composerField(),
+          let offset = Int(args[2]) else { fail("Chat composer or caret offset is missing") }
+    var range = CFRange(location: offset, length: 0)
+    if let value = AXValueCreate(.cfRange, &range),
+       AXUIElementSetAttributeValue(composer, kAXSelectedTextRangeAttribute as CFString, value) == .success {
+        break
+    }
     for down in [true, false] {
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
+        Thread.sleep(forTimeInterval: 0.04)
     }
 case "state":
     guard let composer = composerField() else { fail("Chat composer is missing") }

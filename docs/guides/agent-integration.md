@@ -8,7 +8,7 @@ The tool surface includes workspace management, pane layout (with ASCII diagram 
 
 ## Native browser control in the macOS app
 
-The Mac app exposes its own browser tabs to the local `browser_action` MCP tool. `inspect` returns a compact list of visible elements with refs; use `click` or `type` with those refs. `screenshot` is available when visual inspection is needed. The control socket is local to the Mac and accessible only to the same user. Browser content and signed-in sessions are sensitive; stop agent actions before opening secrets.
+The Mac app exposes its own browser tabs to the local `browser_action` MCP tool. Pass the tab ID from `tabs` or `new_tab` to target a page independently of the selected tab. `inspect` returns a compact textual DOM/ARIA tree with roles, names, states, and action refs. Pass those refs to `click` or `type`. To open a tab without revealing the Browser pane or changing selection, call `new_tab` with `background: true`. `screenshot` is available when visual inspection is needed. The control socket is local to the Mac and accessible only to the same user. Browser content and signed-in sessions are sensitive; stop agent actions before opening secrets.
 
 ## Agent session reporting
 

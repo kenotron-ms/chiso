@@ -16,17 +16,18 @@ import (
 )
 
 type browserControlCommand struct {
-	Action   string  `json:"action"`
-	ID       string  `json:"id,omitempty"`
-	URL      string  `json:"url,omitempty"`
-	Selector string  `json:"selector,omitempty"`
-	Ref      string  `json:"ref,omitempty"`
-	Text     string  `json:"text,omitempty"`
-	Key      string  `json:"key,omitempty"`
-	X        float64 `json:"x,omitempty"`
-	Y        float64 `json:"y,omitempty"`
-	DeltaX   float64 `json:"deltaX,omitempty"`
-	DeltaY   float64 `json:"deltaY,omitempty"`
+	Background bool    `json:"background,omitempty"`
+	Action     string  `json:"action"`
+	ID         string  `json:"id,omitempty"`
+	URL        string  `json:"url,omitempty"`
+	Selector   string  `json:"selector,omitempty"`
+	Ref        string  `json:"ref,omitempty"`
+	Text       string  `json:"text,omitempty"`
+	Key        string  `json:"key,omitempty"`
+	X          float64 `json:"x,omitempty"`
+	Y          float64 `json:"y,omitempty"`
+	DeltaX     float64 `json:"deltaX,omitempty"`
+	DeltaY     float64 `json:"deltaY,omitempty"`
 }
 
 type browserRefSnapshot struct {
@@ -144,7 +145,7 @@ func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, reque
 		return
 	}
 	if command.Action == "new_tab" {
-		id, err := c.OpenBrowserTab(c.token, command.URL)
+		id, err := c.openBrowserTab(c.token, command.URL, command.Background)
 		if err != nil {
 			http.Error(writer, err.Error(), http.StatusBadRequest)
 			return
@@ -183,10 +184,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 	}
 	id := command.ID
 	if id == "" {
-		id = active
-	}
-	if id == "" {
-		return nil, errors.New("no native browser tab is open")
+		return nil, errors.New("browser tab id is required; use tabs or new_tab to get an id")
 	}
 	found := false
 	for _, tab := range tabs {
@@ -229,9 +227,6 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		delete(c.browserRefs, id)
 		return map[string]string{"action": command.Action}, nil
 	case "screenshot":
-		if !c.browserViewVisible(id) {
-			return nil, errors.New("show this browser tab in the Mac app before taking a screenshot")
-		}
 		data, err := c.browserScreenshot(id)
 		if err != nil {
 			return nil, err
@@ -271,43 +266,49 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		}
 		if command.Action == "inspect" {
 			var page struct {
-				URL      string `json:"url"`
-				Title    string `json:"title"`
-				Text     string `json:"text"`
-				Elements []struct {
-					Selector string `json:"selector"`
-					Tag      string `json:"tag"`
-					Role     string `json:"role"`
-					Type     string `json:"type"`
-					Label    string `json:"label"`
-				} `json:"elements"`
+				URL   string `json:"url"`
+				Title string `json:"title"`
+				Text  string `json:"text"`
+				Nodes []struct {
+					Selector string            `json:"selector"`
+					Role     string            `json:"role"`
+					Name     string            `json:"name"`
+					States   map[string]string `json:"states"`
+					Depth    int               `json:"depth"`
+				} `json:"nodes"`
 			}
 			if err := json.Unmarshal(outcome.Result, &page); err != nil {
 				return nil, errors.New("invalid browser inspection")
 			}
-			selectors := make(map[string]string, len(page.Elements))
-			lines := make([]string, 0, len(page.Elements))
-			for index, element := range page.Elements {
-				ref := "e" + strconv.Itoa(index+1)
-				selectors[ref] = element.Selector
-				label := strings.Join(strings.Fields(element.Label), " ")
-				runes := []rune(label)
-				if len(runes) > 100 {
-					label = string(runes[:100])
+			selectors := make(map[string]string)
+			tree := make([]string, 0, len(page.Nodes))
+			elements := make([]string, 0)
+			for _, node := range page.Nodes {
+				line := node.Role
+				if node.Name != "" {
+					line += " " + strconv.Quote(node.Name)
 				}
-				kind := element.Tag
-				if element.Role != "" {
-					kind = element.Role
-				} else if element.Type != "" {
-					kind += "[" + element.Type + "]"
+				keys := make([]string, 0, len(node.States))
+				for key := range node.States {
+					keys = append(keys, key)
 				}
-				lines = append(lines, ref+" "+kind+" "+strconv.Quote(label))
+				sort.Strings(keys)
+				for _, key := range keys {
+					line += " " + key + "=" + strconv.Quote(node.States[key])
+				}
+				if node.Selector != "" {
+					ref := "e" + strconv.Itoa(len(selectors)+1)
+					selectors[ref] = node.Selector
+					line = ref + " " + line
+					elements = append(elements, line)
+				}
+				tree = append(tree, strings.Repeat("  ", node.Depth)+line)
 			}
 			if c.browserRefs == nil {
 				c.browserRefs = make(map[string]browserRefSnapshot)
 			}
 			c.browserRefs[id] = browserRefSnapshot{URL: page.URL, Selectors: selectors}
-			return map[string]any{"url": page.URL, "title": page.Title, "text": page.Text, "elements": lines}, nil
+			return map[string]any{"url": page.URL, "title": page.Title, "text": page.Text, "tree": strings.Join(tree, "\n"), "semantics": "DOM/ARIA", "elements": elements}, nil
 		}
 		return outcome.Result, nil
 	default:

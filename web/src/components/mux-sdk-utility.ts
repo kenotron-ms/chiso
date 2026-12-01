@@ -91,7 +91,7 @@ type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'chang
 type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { send: (message: Record<string, unknown>) => void };
-declare global { interface Window { __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string}[]; __muxtermBrowserUtilityReady?: boolean } }
+declare global { interface Window { __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'muxterm.sdk.utility.tabs.';
 const BROWSER_RECENT_KEY = 'muxterm.desktop.browser.recent';
 const TAB_GLYPHS: Record<UtilityTabId, IconNode> = { new:Plus, side:MessageCircleQuestionMark, voice:AudioLines, changes:GitCompare, files:Folder, coordination:CircleDot, pages:NotebookPen, meetings:AudioLines, browser:Globe2, goal:Target, meta:Activity, memory:BookOpen };
@@ -341,7 +341,6 @@ export class MuxSDKUtility extends LitElement {
     window.removeEventListener('muxterm-browser-state', this.receiveBrowserState);
     window.removeEventListener('muxterm-browser-open', this.receiveBrowserOpen as EventListener);
     this.browserObserver?.disconnect();
-    for (const id of this.browserOpened) this.browserSend({type:'close', id});
     this.browserOpened.clear();
     if (!this.terminalMode) this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}});
     document.removeEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
@@ -507,7 +506,8 @@ export class MuxSDKUtility extends LitElement {
     if (this.tabs[index].kind === 'side' && this.tabs[index].sideChatId) this.rememberClosedSideChat(this.tabs[index].sideChatId);
     if (this.tabs[index].kind === 'browser') {
       if (this.activeTabId === id) this.hideBrowser();
-      if (this.browserOpened.delete(id)) this.browserSend({type:'close', id});
+      this.browserOpened.delete(id);
+      this.browserSend({type:'close', id});
     }
     const wasActive = this.activeTabId === id;
     this.tabs = this.tabs.filter(tab => tab.id !== id);
@@ -629,6 +629,7 @@ export class MuxSDKUtility extends LitElement {
     for (const detail of window.__muxtermPendingBrowserOpens?.splice(0) || []) this.receiveBrowserOpen(new CustomEvent('muxterm-browser-open', {detail}));
     this.browserPollTimer = window.setInterval(() => { if (this.activeTab === 'browser') this.layoutBrowser(); }, 800);
     if (this.activeTab === 'browser') this.activateBrowser(this.currentTab);
+    else this.browserSend({type:'status'});
     this.paintAll();
   };
   private hideBrowser() { this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}}); }
@@ -653,6 +654,7 @@ export class MuxSDKUtility extends LitElement {
     for (const native of state.tabs || []) {
       const tab = this.tabs.find(item => item.id === native.id && item.kind === 'browser');
       if (!tab) continue;
+      this.browserOpened.add(tab.id);
       if (native.url && tab.url !== native.url) { tab.url = native.url; changed = true; }
       if (native.title && tab.title !== native.title) { tab.title = native.title; changed = true; }
       const previous = this.browserStates.get(native.id);
@@ -664,17 +666,20 @@ export class MuxSDKUtility extends LitElement {
     if (state.error && state.error !== this.browserError) { this.browserError = state.error; changed = true; }
     if (changed) { this.saveTabs(); this.paintAll(); }
   };
-  private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string}>) => {
+  private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string;background?:boolean}>) => {
     if (this.terminalMode) return;
     window.__muxtermPendingBrowserOpens = window.__muxtermPendingBrowserOpens?.filter(item => item.id !== event.detail.id);
     if (this.tabs.some(tab => tab.id === event.detail.id)) return;
-    if (this.activeTab === 'browser') this.hideBrowser();
+    if (!event.detail.background && this.activeTab === 'browser') this.hideBrowser();
     const tab: UtilityTab = {id:event.detail.id, kind:'browser', url:event.detail.url};
-    this.tabs = [...this.tabs, tab]; this.activeTabId = tab.id;
+    this.tabs = [...this.tabs, tab];
+    if (!event.detail.background) this.activeTabId = tab.id;
     this.browserOpened.add(tab.id);
     this.saveTabs(); this.paintAll();
-    this.browserSend({type:'select',id:tab.id});
-    void this.updateComplete.then(() => this.layoutBrowser());
+    if (!event.detail.background) {
+      this.browserSend({type:'select',id:tab.id});
+      void this.updateComplete.then(() => this.layoutBrowser());
+    }
   };
   private rememberBrowserPage(url: string, title: string, repaint = true) {
     if (!/^https?:\/\//.test(url)) return;
