@@ -628,7 +628,7 @@ export class MuxSDKChat extends LitElement {
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
     .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); animation:drawer-in .16s ease-out; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
-    @keyframes drawer-in { from { transform:translateX(18px); opacity:.55; } to { transform:translateX(0); opacity:1; } }
+    @keyframes drawer-in { from { opacity:.55; } to { opacity:1; } }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer mux-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls mux-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
@@ -645,7 +645,7 @@ export class MuxSDKChat extends LitElement {
     window.addEventListener('focus', this.resumeConnection);
     window.addEventListener('online', this.onOnline);
     window.addEventListener('pageshow', this.resumeConnection);
-    window.addEventListener('resize', this.onWindowResize);
+    this.drawerResizeObserver.observe(this);
     window.addEventListener('keydown', this.stopVoiceOnEscape);
     window.addEventListener('dragover', this.preventFileNavigation);
     window.addEventListener('drop', this.preventFileNavigation);
@@ -717,7 +717,7 @@ export class MuxSDKChat extends LitElement {
     window.removeEventListener('focus', this.resumeConnection);
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('pageshow', this.resumeConnection);
-    window.removeEventListener('resize', this.onWindowResize);
+    this.drawerResizeObserver.disconnect();
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
     window.removeEventListener('pagehide', this.onPageHide);
@@ -920,19 +920,19 @@ export class MuxSDKChat extends LitElement {
   }
   private widthLimits() {
     const available = this.shadowRoot?.querySelector<HTMLElement>('.layout')?.clientWidth || this.clientWidth || window.innerWidth;
-    return { min: Math.min(280, available * .6), max: available <= 700 ? available * .9 : Math.max(280, available - 480), available };
+    return { min: Math.min(280, available / 2), max: Math.max(available / 2, available - 480), available };
   }
-  private readonly onWindowResize = () => {
+  private readonly drawerResizeObserver = new ResizeObserver(() => {
     if (!this.drawerOpen) return;
     const { min, max } = this.widthLimits();
     this.drawerWidth = Math.round(Math.max(min, Math.min(max, this.drawerWidth)));
-  };
+  });
   private openDrawer() {
     if (this.drawerOpen) { this.drawerOpen = false; this.previewFocused = false; return; }
     const { min, max, available } = this.widthLimits();
     let stored = 0;
     try { stored = Number(localStorage.getItem(this.drawerKey())) || 0; } catch { /* private browsing */ }
-    this.drawerWidth = Math.round(Math.max(min, Math.min(max, stored || (available <= 700 ? available * .9 : available / 2))));
+    this.drawerWidth = Math.round(Math.max(min, Math.min(max, stored || available / 2)));
     this.drawerOpen = true;
   }
   private setPaneMode(mode: 'chat' | 'split' | 'preview') {
@@ -3437,7 +3437,7 @@ export class MuxSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''}" style=${this.drawerOpen ? `--utility-width:${this.drawerWidth}px` : ''} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?with-leading=${this.compact} show-on-phone>
+    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''}" style=${this.drawerOpen ? `--utility-width:${this.drawerWidth}px` : ''} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact} show-on-phone>
       ${this.compact ? html`<mux-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</mux-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
@@ -3452,7 +3452,7 @@ export class MuxSDKChat extends LitElement {
       .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></mux-chat-continuation>` : nothing}
     ${this.renameChatOpen ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><mux-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as MuxUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></mux-ui-text-field><div class="chat-action-dialog-actions"><mux-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</mux-ui-button></div></div></mux-ui-dialog>` : nothing}
-    <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat">
+    <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat" ?inert=${this.compact && this.drawerOpen}>
       ${this.agentHistoryError && (this.selectedAgent || this.workExpanded.size) ? html`<mux-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<mux-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</mux-ui-feedback>`}
@@ -3477,9 +3477,9 @@ export class MuxSDKChat extends LitElement {
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
       }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
 
-      `}
+      </div>`}
 
-    </div></div></div>
+    </div></div>
       ${this.drawerOpen ? keyed(this.sessionId, this.mobileWorkDetail
         ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.setPaneMode('chat'); }}><mux-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${() => this.setPaneMode('chat')}>← Back to chat</mux-ui-button>${this.utilityContent()}</dialog>`
         : html`<aside class="drawer" aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><mux-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></mux-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
