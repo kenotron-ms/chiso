@@ -799,6 +799,7 @@ export class MuxApp extends LitElement {
 
   private _onNativeBrowserOpen = (): void => {
     if (!window.__muxtermDesktopBrowser || window.__muxtermBrowserUtilityReady) return;
+    if (!window.__muxtermPendingBrowserOpens?.some(tab => !tab.background)) return;
     if (!this._sdkChatId || UTILITY_TITLES.has(this._sdkChatId)) {
       const chat = sdkChats.chats.find(item => item.id === this._lastSelectedSDKChatId && !item.archived)
         || sdkChats.chats.find(item => !item.archived);

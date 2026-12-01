@@ -2,13 +2,11 @@
 """Exercise the signed Mac app's native browser on a disposable CI runner."""
 
 import base64
-import http.client
 import http.server
 import json
 import os
 import shutil
 from pathlib import Path
-import socket
 import subprocess
 import tempfile
 import threading
@@ -22,10 +20,17 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         page = b'''<!doctype html><title>Native browser check</title>
-<label for="name">Name</label><input id="name">
+<main><h1>Browser fixture</h1><label for="name">Name</label><input id="name" required>
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p><p id="focus"></p><p id="motion"></p>
+<p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p>
 <script>
+if (location.search.includes('background')) {
+  document.title = 'Background fixture';
+  document.body.style.cssText = 'background:#1456df;color:white;min-height:3000px';
+}
+addEventListener('scroll', () => {
+  document.getElementById('scroll').textContent = 'Scroll: ' + Math.round(scrollY);
+});
 const input = document.getElementById('name');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 function motionPreference() {
@@ -48,28 +53,26 @@ input.addEventListener('input', () => {
         pass
 
 
-class UnixConnection(http.client.HTTPConnection):
-    def __init__(self, path):
-        super().__init__("localhost", timeout=20)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(20)
-        self.sock.connect(self.path)
-
-
-def action(path, command, expected=200):
-    conn = UnixConnection(path)
-    try:
-        conn.request("POST", "/action", json.dumps(command), {"Content-Type": "application/json"})
-        response = conn.getresponse()
-        body = response.read()
-        if response.status != expected:
-            raise AssertionError(f"{command['action']} returned HTTP {response.status}: {body[:300]!r}")
-        return json.loads(body) if expected == 200 else body.decode()
-    finally:
-        conn.close()
+def action(path, command, error=None):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "browser_action", "arguments": command}}
+    result = subprocess.run(
+        [bundle / "Contents/MacOS/muxterm-server", "mcp"],
+        input=json.dumps(request) + "\n",
+        capture_output=True, text=True, check=True, timeout=25,
+        env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
+             "MUXTERM_CHAT_MCP_LOCAL_ONLY": "1"},
+    )
+    response = json.loads(result.stdout)
+    if "error" in response:
+        message = response["error"]["message"]
+        if error and error in message:
+            return message
+        raise AssertionError(f"Browser {command['action']} failed: {message}")
+    if error:
+        raise AssertionError(f"Browser {command['action']} unexpectedly succeeded")
+    content, = response["result"]["content"]
+    return content if content["type"] == "image" else json.loads(content["text"])
 
 
 def wait_for(description, check, timeout=30):
@@ -97,15 +100,15 @@ app_support = home / "Library/Application Support/muxterm-desktop"
 data_home = app_support / "local/data"
 chat_dir = data_home / "muxterm/sdk-chat"
 chat_dir.mkdir(parents=True)
-chat_id = "a" * 32
-(chat_dir / f"{chat_id}.json").write_text(json.dumps({
-    "id": chat_id,
-    "projectPath": str(home),
-    "title": "Browser control check",
-    "harness": "codex",
-    "state": "done",
-    "createdAt": "2026-01-01T00:00:00Z",
-}))
+for chat_id, title in [("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check")]:
+    (chat_dir / f"{chat_id}.json").write_text(json.dumps({
+        "id": chat_id,
+        "projectPath": str(home),
+        "title": title,
+        "harness": "codex",
+        "state": "done",
+        "createdAt": "2026-01-01T00:00:00Z",
+    }))
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
 settings = app_support / "settings.json"
@@ -116,12 +119,14 @@ captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
 captures.mkdir(exist_ok=True)
 
 
-def capture(name):
-    screenshot = action(str(socket_path), {"action": "screenshot", "id": tab_id})
+def capture(name, target=None):
+    screenshot = action(str(socket_path), {"action": "screenshot", "id": target or tab_id})
     image = base64.b64decode(screenshot["data"])
     if screenshot["mimeType"] != "image/jpeg" or not image.startswith(b"\xff\xd8"):
         raise AssertionError("Native screenshot is not JPEG")
-    (captures / f"{name}.jpg").write_bytes(image)
+    path = captures / f"{name}.jpg"
+    path.write_bytes(image)
+    return path
 
 try:
     subprocess.run(
@@ -132,6 +137,18 @@ try:
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
+
+    helper = home / "verify-browser-focus"
+    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
+
+    def native(*args):
+        return subprocess.check_output([helper, *args], text=True)
+
+    if os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") != "1":
+        wait_for("first chat control", lambda: subprocess.run(
+            [helper, "has-control", "Browser control check"], capture_output=True
+        ).returncode == 0)
+        native("press", "Browser control check")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     tab_id = action(str(socket_path), {"action": "new_tab", "url": url})["id"]
@@ -157,9 +174,8 @@ try:
         time.sleep(0.26)
     capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
     action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
-    invalid = action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"}, expected=400)
-    if not invalid.strip():
-        raise AssertionError("Invalid URL returned an empty error")
+    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"},
+           error="enter a full http:// or https:// URL")
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
     time.sleep(0.27)
     capture("05-reduced-motion-click" if reduced else "03-agent-click")
@@ -184,12 +200,6 @@ try:
     print("Unselected WKWebView inspection:", background, flush=True)
     capture("07-unselected-tab")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
-    helper = home / "verify-browser-focus"
-    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
-
-    def native(*args):
-        return subprocess.check_output([helper, *args], text=True)
-
     def composer(draft, caret):
         expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
         observed = json.loads(native("state"))
@@ -232,6 +242,79 @@ try:
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
+
+    native("press", "Foreground draft check")
+    try:
+        native("press", "Close utility pane")
+    except subprocess.CalledProcessError:
+        native("has-control", "Open utility pane")
+    wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
+    native("composer")
+    native("type", "background")
+    native("left")
+    wait_for("second chat draft", lambda: composer("background", 9))
+    selected = action(str(socket_path), {"action": "tabs"})["active"]
+
+    def check_foreground():
+        state = action(str(socket_path), {"action": "tabs"})
+        assert (state["active"], state["visible"]) == (selected, False), state
+        native("has-control", "Open utility pane")
+        assert composer("background", 9)
+
+    path = str(socket_path)
+    target = action(path, {"action": "new_tab", "url": url, "background": True})["id"]
+    check_foreground()
+    assert "manual!" in inspected()["text"], "Switching chats discarded the original tab"
+    background_url = url + "?background=1"
+    action(path, {"action": "navigate", "id": target, "url": background_url})
+
+    def background_page():
+        page = action(path, {"action": "inspect", "id": target})
+        return page if page.get("title") == "Background fixture" else None
+
+    page = wait_for("never-shown Browser document", background_page)
+    assert page["semantics"] == "DOM/ARIA" and "data" not in page, page
+    assert 'main\n  heading "Browser fixture" level="1"' in page["tree"], page["tree"]
+    assert 'textbox "Name" required="true"' in page["tree"], page["tree"]
+    assert 'button "Show name"' in page["tree"], page["tree"]
+    print("Background Browser text snapshot:", page["tree"], flush=True)
+    check_foreground()
+    input_ref = next(line.split()[0] for line in page["tree"].splitlines() if 'textbox "Name"' in line)
+    button_ref = next(line.split()[0] for line in page["tree"].splitlines() if 'button "Show name"' in line)
+    for command in [
+        {"action": "click", "ref": input_ref},
+        {"action": "type", "ref": input_ref, "text": "hidden-target"},
+        {"action": "key", "key": "ArrowLeft"},
+        {"action": "click", "ref": button_ref},
+        {"action": "scroll", "deltaY": 120},
+    ]:
+        action(path, {"id": target, **command})
+        check_foreground()
+    page = wait_for("background fixture scroll", lambda: (
+        page if (page := background_page()) and "Scroll: 120" in page["text"] else None
+    ))
+    for marker in ["hidden-target", "Browser key: ArrowLeft"]:
+        assert marker in page["text"], page
+    native("screenshot", capture("08-never-shown-tab", target))
+    check_foreground()
+    action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
+    action(path, {"action": "inspect"}, error="browser tab id is required")
+
+    native("press", "Open utility pane")
+    wait_for("background tab control", lambda: subprocess.run(
+        [helper, "has-control", "Background fixture"], capture_output=True
+    ).returncode == 0)
+    native("press", "Background fixture")
+    wait_for("revealed background tab", lambda: action(path, {"action": "tabs"})["active"] == target
+             and action(path, {"action": "tabs"})["visible"])
+    assert "hidden-target" in background_page()["text"]
+    native("screenshot", capture("09-reopened-tab", target))
+    native("press", "Close Background fixture tab")
+    wait_for("closed native view", lambda: all(
+        tab["id"] != target for tab in action(path, {"action": "tabs"})["tabs"]
+    ))
+    action(path, {"action": "inspect", "id": target}, error="native browser tab not found")
+    print("Native Browser MCP verified the never-shown tab, preserved the other chat draft and pane selection, and rejected remote or closed targets.")
 except Exception:
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")

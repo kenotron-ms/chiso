@@ -14,7 +14,7 @@ type browserTabState struct {
 	CanGoForward bool   `json:"canGoForward"`
 }
 
-func (c *Companion) browserOpen(string, string) error {
+func (c *Companion) browserOpen(string, string, bool) error {
 	return errors.New("native browser view requires macOS")
 }
 func (c *Companion) browserLayout() {}

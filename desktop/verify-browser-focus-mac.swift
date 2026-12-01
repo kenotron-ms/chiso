@@ -27,6 +27,21 @@ func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIEle
     return nil
 }
 
+func findControl(_ element: AXUIElement, label: String, depth: Int = 0) -> AXUIElement? {
+    guard depth < 35 else { return nil }
+    let role = attribute(element, kAXRoleAttribute) as? String
+    if [kAXButtonRole, kAXRadioButtonRole].contains(role ?? ""),
+       [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains(where: {
+           attribute(element, $0) as? String == label
+       }) {
+        return element
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let found = findControl(child, label: label, depth: depth + 1) { return found }
+    }
+    return nil
+}
+
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
@@ -39,6 +54,24 @@ func click(_ point: CGPoint) {
     }
 }
 
+let args = CommandLine.arguments
+if args[1] == "screenshot" {
+    guard let data = FileManager.default.contents(atPath: args[2]),
+          let bitmap = NSBitmapImageRep(data: data), bitmap.pixelsWide > 100, bitmap.pixelsHigh > 100 else {
+        fail("Browser screenshot has no usable viewport")
+    }
+    let samples = [0.2, 0.4, 0.6, 0.8]
+    for fraction in samples {
+        let x = Int(Double(bitmap.pixelsWide) * fraction)
+        let y = bitmap.pixelsHigh / 2
+        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+           color.blueComponent > 0.65, color.redComponent < 0.23, color.greenComponent < 0.48 {
+            exit(0)
+        }
+    }
+    fail("Browser screenshot did not show the background fixture’s blue viewport")
+}
+
 guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
     fail("The disposable Mac runner requires Accessibility and keyboard event permissions")
 }
@@ -47,8 +80,14 @@ guard let app = NSRunningApplication.runningApplications(
     fail("Isolated Mac app is not running")
 }
 let application = AXUIElementCreateApplication(app.processIdentifier)
-let args = CommandLine.arguments
 switch args[1] {
+case "press", "has-control":
+    guard let control = findControl(application, label: args[2]) else {
+        fail("Control is missing from the Mac accessibility tree: " + args[2])
+    }
+    if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
+        fail("Could not press control: " + args[2])
+    }
 case "composer", "browser":
     guard let field = findField(application, browser: args[1] == "browser"),
           let position = attribute(field, kAXPositionAttribute),

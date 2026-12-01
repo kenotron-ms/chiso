@@ -317,6 +317,10 @@ func (c *Companion) OpenMuxtermBrowser(token string) error {
 }
 
 func (c *Companion) OpenBrowserTab(token, rawURL string) (string, error) {
+	return c.openBrowserTab(token, rawURL, false)
+}
+
+func (c *Companion) openBrowserTab(token, rawURL string, background bool) (string, error) {
 	if err := c.authorize(token); err != nil {
 		return "", err
 	}
@@ -331,13 +335,14 @@ func (c *Companion) OpenBrowserTab(token, rawURL string) (string, error) {
 	seq := c.browserSeq
 	c.mu.Unlock()
 	id := fmt.Sprintf("browser-%d", seq)
-	if err := c.browserOpen(id, u.String()); err != nil {
+	if err := c.browserOpen(id, u.String(), !background); err != nil {
 		return "", err
 	}
 	payload, _ := json.Marshal(struct {
-		ID  string `json:"id"`
-		URL string `json:"url"`
-	}{id, rawURL})
+		ID         string `json:"id"`
+		URL        string `json:"url"`
+		Background bool   `json:"background,omitempty"`
+	}{id, rawURL, background})
 	c.evalMuxtermJS("(() => { const detail = " + string(payload) + "; if (window.__muxtermDesktopOpen) window.__muxtermDesktopOpen(detail); else (window.__muxtermPendingBrowserOpens ||= []).push(detail); })()")
 	return id, nil
 }

@@ -50,7 +50,7 @@ static void* browserCreate(void* windowPtr, const char* address) {
     if (window == nil || window.contentView == nil) return NULL;
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
     configuration.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
-    WKWebView* browser = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
+    WKWebView* browser = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:configuration];
     [configuration release];
     browser.hidden = YES;
     browser.allowsBackForwardNavigationGestures = YES;
@@ -168,14 +168,16 @@ type browserTab struct {
 
 type browserRect struct{ X, Y, Width, Height float64 }
 
-func (c *Companion) browserOpen(id, address string) error {
+func (c *Companion) browserOpen(id, address string, selectTab bool) error {
 	window, ok := c.app.Window.GetByName("muxterm")
 	if !ok {
 		return errors.New("muxterm window is not open")
 	}
 	c.mu.Lock()
 	if c.browserTabs[id] != nil {
-		c.activeBrowser = id
+		if selectTab {
+			c.activeBrowser = id
+		}
 		c.mu.Unlock()
 		c.browserLayout()
 		return nil
@@ -197,7 +199,9 @@ func (c *Companion) browserOpen(id, address string) error {
 		c.browserTabs = make(map[string]*browserTab)
 	}
 	c.browserTabs[id] = &browserTab{id: id, view: pointer, started: address != ""}
-	c.activeBrowser = id
+	if selectTab {
+		c.activeBrowser = id
+	}
 	c.mu.Unlock()
 	c.browserLayout()
 	return nil
@@ -221,7 +225,7 @@ func (c *Companion) browserLayout() {
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
 			C.browserShow(tab.view, C.bool(show))
-			if show {
+			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
 			}
 		}
@@ -244,6 +248,7 @@ func (c *Companion) browserClose(id string) {
 	c.mu.Lock()
 	tab := c.browserTabs[id]
 	delete(c.browserTabs, id)
+	delete(c.browserRefs, id)
 	if c.activeBrowser == id {
 		c.activeBrowser = ""
 		for next := range c.browserTabs {
@@ -268,6 +273,7 @@ func (c *Companion) browserCloseAll() {
 		tabs = append(tabs, *tab)
 	}
 	c.browserTabs = make(map[string]*browserTab)
+	c.browserRefs = nil
 	c.activeBrowser = ""
 	c.browserRect, c.browserVisible = browserRect{}, false
 	c.mu.Unlock()

@@ -116,7 +116,11 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 		case "layout":
 			if message.Rect.Width >= 0 && message.Rect.Height >= 0 && message.Rect.Width < 10000 && message.Rect.Height < 10000 {
 				c.mu.Lock()
-				c.browserRect, c.browserVisible = message.Rect, message.Visible
+				hasViewport := message.Rect.Width > 0 && message.Rect.Height > 0
+				if hasViewport {
+					c.browserRect = message.Rect
+				}
+				c.browserVisible = message.Visible && hasViewport
 				c.mu.Unlock()
 				c.browserLayout()
 			}
@@ -133,7 +137,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 				}
 			}
 			if actionErr == nil {
-				actionErr = c.browserOpen(message.ID, address)
+				actionErr = c.browserOpen(message.ID, address, true)
 			}
 		case "navigate":
 			address, err := c.prepareBrowserURL(message.URL)

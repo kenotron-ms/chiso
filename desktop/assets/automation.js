@@ -114,12 +114,75 @@
     }
     return parts.join(' > ');
   };
-  const nameFor = (item) => {
-    const labelledBy = item.getAttribute('aria-labelledby');
-    const labelled = labelledBy?.split(/\s+/).map(id => document.getElementById(id)?.innerText || '').join(' ').trim();
-    return (item.getAttribute('aria-label') || labelled || item.labels?.[0]?.innerText ||
-      item.getAttribute('alt') || item.getAttribute('title') || item.getAttribute('placeholder') ||
-      item.innerText || '').trim().slice(0, 240);
+  const roleFor = item => {
+    const explicit = item.getAttribute('role')?.trim().split(/\s+/)[0];
+    if (explicit && /^[a-z][a-z0-9-]{0,32}$/.test(explicit)) return explicit;
+    if (item.isContentEditable && !item.parentElement?.isContentEditable) return 'textbox';
+    if (item instanceof HTMLInputElement) {
+      return ({
+        button:'button', submit:'button', reset:'button', image:'button', checkbox:'checkbox',
+        radio:'radio', range:'slider', number:'spinbutton', search:'searchbox', hidden:'',
+        color:'input', date:'input', file:'input', time:'input',
+      })[item.type] ?? 'textbox';
+    }
+    if (item instanceof HTMLSelectElement) return item.multiple || item.size > 1 ? 'listbox' : 'combobox';
+    if (/^H[1-6]$/.test(item.tagName)) return 'heading';
+    return ({
+      A:item.hasAttribute('href') ? 'link' : '', BUTTON:'button', TEXTAREA:'textbox',
+      MAIN:'main', NAV:'navigation', ASIDE:'complementary', ARTICLE:'article',
+      FIELDSET:'group', FORM:'form', UL:'list', OL:'list', LI:'listitem', TABLE:'table',
+      TR:'row', TH:'columnheader', TD:'cell', IMG:'img', SUMMARY:'button',
+    })[item.tagName] || '';
+  };
+  const nameFor = (item, role) => {
+    const labelled = item.getAttribute('aria-labelledby')?.trim().split(/\s+/)
+      .map(id => document.getElementById(id)?.textContent || '').join(' ').trim();
+    const labels = [...(item.labels || [])].map(label => label.innerText).join(' ');
+    const content = /^(button|link|heading|checkbox|radio|switch|tab|option|menuitem|cell|columnheader|rowheader)$/.test(role) ?
+      item.innerText : '';
+    return (labelled || item.getAttribute('aria-label') || labels || item.getAttribute('alt') ||
+      (item instanceof HTMLInputElement && /^(button|submit|reset)$/.test(item.type) ? item.value : '') ||
+      content || item.getAttribute('title') || item.getAttribute('placeholder') || '')
+      .replace(/\s+/g, ' ').trim().slice(0, 120);
+  };
+  const statesFor = item => {
+    const states = {};
+    for (const state of ['checked','disabled','expanded','pressed','readonly','required','selected','current','level']) {
+      const value = item.getAttribute('aria-' + state);
+      if (value !== null) states[state] = value.slice(0, 32);
+    }
+    if (item.matches(':disabled')) states.disabled = 'true';
+    if (item.required) states.required = 'true';
+    if (item.readOnly) states.readonly = 'true';
+    if (item instanceof HTMLInputElement && /^(checkbox|radio)$/.test(item.type)) {
+      states.checked = item.indeterminate ? 'mixed' : String(item.checked);
+    }
+    if (/^H[1-6]$/.test(item.tagName)) states.level ||= item.tagName[1];
+    return states;
+  };
+  const snapshot = () => {
+    const nodes = [];
+    const parents = new Map();
+    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
+    const actionable = /^(button|link|textbox|searchbox|checkbox|radio|switch|combobox|listbox|option|tab|menuitem|menuitemcheckbox|menuitemradio|slider|spinbutton|input)$/;
+    for (let item = walker.nextNode(); item && nodes.length < 100; item = walker.nextNode()) {
+      const role = roleFor(item);
+      if (!role || role === 'none' || role === 'presentation' || !visible(item) || item.closest('[inert]')) continue;
+      const name = nameFor(item, role);
+      if ((role === 'form' || role === 'img') && !name) continue;
+      let depth = 0;
+      for (let parent = item.parentElement; parent; parent = parent.parentElement) {
+        if (parents.has(parent)) {
+          depth = parents.get(parent) + 1;
+          break;
+        }
+      }
+      parents.set(item, depth);
+      nodes.push({role, name, states: statesFor(item), depth,
+        selector: actionable.test(role) ? selectorFor(item) : ''});
+    }
+    return {title: document.title, url: location.href,
+      text: (document.body?.innerText || '').slice(0, 2000), nodes};
   };
   const element = () => {
     const target = command.selector ? document.querySelector(command.selector) :
@@ -133,18 +196,7 @@
     let result;
     switch (command.action) {
       case 'inspect':
-        result = {
-          title: document.title,
-          url: location.href,
-          text: (document.body?.innerText || '').slice(0, 2000),
-          elements: [...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[contenteditable="true"]')]
-            .filter(visible).slice(0, 40).map(item => {
-              const rect = item.getBoundingClientRect();
-              return {selector: selectorFor(item), tag: item.tagName.toLowerCase(), role: item.getAttribute('role'), type: item.getAttribute('type'),
-                label: nameFor(item),
-                x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
-            }),
-        };
+        result = snapshot();
         break;
       case 'click': {
         const target = element();
