@@ -161,10 +161,10 @@ try:
         return page if page.get("title") == "Native browser check" else None
 
     page = wait_for("fixture page in WKWebView", inspected)
-    reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
-    preference = f"Reduced motion: {str(reduced).lower()}"
-    if preference not in page["text"]:
-        raise AssertionError(f"Expected {preference} in WKWebView, got {page['text']}")
+    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
+    preference = f"Reduced motion: {str(expect_reduced).lower()}"
+    reduced = "Reduced motion: true" in page["text"]
+    print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
     input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
     button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
     wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
@@ -192,7 +192,9 @@ try:
 
     wait_for("native navigation", navigated)
     print("Native WKWebView control passed: open, inspect, type, invalid navigate, click, screenshot, navigate")
-    if reduced:
+    if expect_reduced:
+        if not reduced:
+            raise AssertionError(f"Expected {preference} in WKWebView, got {page['text']}")
         print("Native WKWebView reported reduced motion and rendered both action cues")
         raise SystemExit(0)
     other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
@@ -250,6 +252,8 @@ try:
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
+    if reduced:
+        raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")

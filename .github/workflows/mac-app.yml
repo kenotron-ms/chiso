@@ -37,6 +37,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Build and sign Mac app
+        id: native-build
         run: desktop/build-mac.sh
 
       - name: Verify and archive app
@@ -50,9 +51,12 @@ jobs:
         run: bash desktop/verify-quit-mac.sh
 
       - name: Verify native browser control
-        run: python3 desktop/verify-browser-control-mac.py
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py
 
       - name: Verify native browser with macOS Reduce Motion
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: |
           trap 'defaults delete com.apple.universalaccess reduceMotion || true' EXIT
           defaults write com.apple.universalaccess reduceMotion -bool true
