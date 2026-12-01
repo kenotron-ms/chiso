@@ -220,10 +220,12 @@ try:
 
     # Hosted Mac desktops can be 1024 pixels wide. Keep the two panes visible
     # together by closing the sidebar through its normal AppKit control.
-    native("hide-sidebar")
-    wait_for("visible composer next to browser", lambda: subprocess.run(
-        [helper, "composer-visible"], capture_output=True
-    ).returncode == 0)
+    def composer_visible():
+        return subprocess.run([helper, "composer-visible"], capture_output=True).returncode == 0
+
+    if not composer_visible():
+        native("hide-sidebar")
+        wait_for("visible composer next to browser", composer_visible)
     native("composer")
     wait_for("focused empty chat composer", lambda: composer("", 0))
     native("type", "abc")
