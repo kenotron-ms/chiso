@@ -21,7 +21,7 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; }</style>
+        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; } #name { background: #f9d735; }</style>
 <label for="name">Name</label><input id="name">
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
 <p id="status">Waiting</p><p id="focus"></p><p id="motion"></p><p id="key"></p><p id="scroll"></p>
@@ -261,7 +261,11 @@ try:
     native("type", "Z")
     wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
 
-    native("browser")
+    # The separate WKWebView can expose the input name without screen bounds.
+    # Locate the fixture input in its visible native rendering for the real click.
+    rendered_browser = home / "manual-browser-target.png"
+    subprocess.run(["screencapture", "-x", str(rendered_browser)], check=True)
+    native("browser", str(rendered_browser))
     native("type", "manual")
     wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})

@@ -9,21 +9,20 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIElement? {
+func findComposer(_ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
     guard depth < 35 else { return nil }
     let role = attribute(element, kAXRoleAttribute) as? String
     if role == kAXTextFieldRole || role == kAXTextAreaRole {
         let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute]
         if names.contains(where: {
             let label = attribute(element, $0) as? String ?? ""
-            if browser { return label == "Name" }
             return label == "Message" || label.hasPrefix("Message ") || label == "Steer running turn"
         }) {
             return element
         }
     }
     for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
-        if let found = findField(child, browser: browser, depth: depth + 1) { return found }
+        if let found = findComposer(child, depth: depth + 1) { return found }
     }
     return nil
 }
@@ -81,8 +80,34 @@ let application = AXUIElementCreateApplication(app.processIdentifier)
 let args = CommandLine.arguments
 let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
 
-func field(browser: Bool) -> AXUIElement? {
-    windows.lazy.compactMap { findField($0, browser: browser) }.first
+func composerField() -> AXUIElement? {
+    windows.lazy.compactMap { findComposer($0) }.first
+}
+
+func browserInputPoint(_ path: String) -> CGPoint? {
+    guard let image = NSBitmapImageRep(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let scaleX = display.width / CGFloat(image.pixelsWide)
+    let scaleY = display.height / CGFloat(image.pixelsHigh)
+    for y in stride(from: 50, to: image.pixelsHigh / 2, by: 2) {
+        var matchingStart: Int?
+        for x in stride(from: 0, to: image.pixelsWide, by: 2) {
+            let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
+            let matches = color.map {
+                $0.redComponent > 0.92 && (0.76...0.92).contains($0.greenComponent) && $0.blueComponent < 0.29
+            } ?? false
+            if matches {
+                if matchingStart == nil { matchingStart = x }
+            } else if let start = matchingStart {
+                if CGFloat(x - start) * scaleX > 70 {
+                    return CGPoint(x: display.minX + CGFloat(start + (x - start) / 2) * scaleX,
+                                   y: display.minY + CGFloat(y + 5) * scaleY)
+                }
+                matchingStart = nil
+            }
+        }
+    }
+    return nil
 }
 
 switch args[1] {
@@ -113,12 +138,17 @@ case "hide-sidebar":
         click(toggle)
     }
 case "composer-visible":
-    guard let composer = field(browser: false),
+    guard let composer = composerField(),
           let size = attribute(composer, kAXSizeAttribute) else { exit(1) }
     var dimensions = CGSize.zero
     guard AXValueGetValue(size as! AXValue, .cgSize, &dimensions), dimensions.width > 20 else { exit(1) }
-case "composer", "browser":
-    guard let field = field(browser: args[1] == "browser"),
+case "browser":
+    guard let point = browserInputPoint(args[2]) else {
+        fail("The browser input was not located in the isolated Mac screen capture")
+    }
+    click(point)
+case "composer":
+    guard let field = composerField(),
           let position = attribute(field, kAXPositionAttribute),
           let size = attribute(field, kAXSizeAttribute) else {
         FileHandle.standardError.write(Data("Mac accessibility windows: \(windows.count)\n".utf8))
@@ -131,11 +161,9 @@ case "composer", "browser":
           AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
         fail("Chat composer bounds are unavailable")
     }
-    if args[1] == "composer" {
-        _ = app.activate(options: [])
-        if AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success {
-            break
-        }
+    _ = app.activate(options: [])
+    if AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success {
+        break
     }
     click(CGPoint(x: point.x + min(18, dimensions.width / 2),
                   y: point.y + dimensions.height / 2))
@@ -164,7 +192,7 @@ case "left":
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
     }
 case "state":
-    guard let composer = field(browser: false) else { fail("Chat composer is missing") }
+    guard let composer = composerField() else { fail("Chat composer is missing") }
     let focused = (attribute(composer, kAXFocusedAttribute) as? Bool) ??
         (attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false)
     let value = attribute(composer, kAXValueAttribute) as? String ?? ""
