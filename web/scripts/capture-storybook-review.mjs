@@ -96,6 +96,7 @@ const captures = [
   { file: 'work-publication-open-phone.png', id: 'screens-work--publication-open', width: 390, height: 844, ready: '.github-panel' },
   { file: 'work-publication-linked.png', id: 'screens-work--publication-linked', width: 480, height: 800, ready: '.github-issue-link' },
   { file: 'work-sessions-dependencies.png', id: 'screens-work--sessions-with-dependencies', width: 480, height: 800, ready: '#work-tab-sessions[tab-selected]', readyText: 'Dependencies' },
+  { file: 'work-session-links.png', id: 'screens-work--session-links', width: 480, height: 800, ready: 'mux-chat-coordination[data-session-links-verified]' },
   { file: 'work-narrow-detail.png', id: 'screens-work--narrow-detail', width: 320, height: 800, ready: '.overview h3', readyText: 'Outcome' },
   { file: 'jobs-phone.png', id: 'screens-scheduled-jobs--phone-statuses', width: 390, height: 844, ready: 'mux-scheduled-jobs' },
   { file: 'skills-desktop.png', id: 'screens-skills--installed', width: 1200, height: 800, ready: 'mux-skills' },

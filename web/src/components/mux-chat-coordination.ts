@@ -102,6 +102,7 @@ export class MuxChatCoordination extends LitElement {
   private poll?: number;
   private loading = false;
   private refreshKey = 0;
+  private sessionNavigation?: AbortController;
 
   static styles = css`
     :host { display:block; container-type:inline-size; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
@@ -290,6 +291,7 @@ export class MuxChatCoordination extends LitElement {
     this.poll = window.setInterval(() => { if (!document.hidden) void this.refresh(); }, 3000);
   }
   override disconnectedCallback() {
+    this.sessionNavigation?.abort();
     if (this.poll) window.clearInterval(this.poll);
     this.refreshKey++;
     this.loading = false;
@@ -558,7 +560,38 @@ export class MuxChatCoordination extends LitElement {
     return names.join(', ') || 'No project';
   }
   private sessionTitle(id: string) { return sdkChats.chats.find(chat => chat.id === id && (chat.remoteHost || '') === this.remoteHost)?.title || id.slice(0, 8); }
-  private chatLink(id: string, iconOnly = false) { return html`<a class=${iconOnly ? 'detail-owner' : nothing} aria-label=${iconOnly ? `Open ${this.sessionTitle(id)}` : nothing} href=${`#chat=${encodeURIComponent(id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`} title=${`Open ${this.sessionTitle(id)}`}>${iconOnly ? icon('chat') : this.sessionTitle(id)}</a>`; }
+  private chatLink(id: string, iconOnly = false) {
+    const title = this.sessionTitle(id);
+    const href = `#chat=${encodeURIComponent(id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`;
+    return html`<a class=${iconOnly ? 'detail-owner' : nothing} aria-label=${iconOnly ? `Open ${title}` : nothing}
+      href=${href} title=${`Open ${title}`} @click=${(event: MouseEvent) => void this.openSessionLink(event, id)}>${iconOnly ? icon('chat') : title}</a>`;
+  }
+
+  private async openSessionLink(event: MouseEvent, id: string): Promise<void> {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    this.sessionNavigation?.abort();
+    const navigation = this.sessionNavigation = new AbortController();
+    const host = this.remoteHost;
+    const detail = this.detail?.id;
+    this.navigationNotice = '';
+    const current = () => this.isConnected && !navigation.signal.aborted && this.remoteHost === host && this.detail?.id === detail;
+    try {
+      const chat = await this.request<SDKChat>(`/api/sdk-chats/${encodeURIComponent(id)}`, {signal:navigation.signal});
+      if (!current()) return;
+      if (chat.id !== id || chat.archived) {
+        this.navigationNotice = chat.archived ? 'This chat is archived.' : 'This chat is unavailable.';
+        return;
+      }
+      const open = new CustomEvent('chat-open', {
+        bubbles:true, composed:true, cancelable:true, detail:{sessionId:id, host, revealConversation:true},
+      });
+      if (this.dispatchEvent(open)) location.hash = `chat=${encodeURIComponent(id)}${host ? `&host=${encodeURIComponent(host)}` : ''}`;
+    } catch {
+      if (current()) this.navigationNotice = 'This chat is unavailable.';
+    }
+  }
+
   private actor(actor?: WorkActor) { return actor?.kind === 'chat' && actor.sessionId ? this.chatLink(actor.sessionId) : actor?.kind === 'remote-chat' && actor.sessionId ? `Remote chat ${actor.sessionId.slice(0, 8)}` : actor?.kind === 'human' ? 'You' : 'Muxterm'; }
   private date(value: string) { return new Date(value).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}); }
   private goalReady(item: WorkItem) { return !!item.goalCondition && !!item.goalRevision && (item.goalFiledRevision === item.goalRevision || item.goalApprovedRevision === item.goalRevision); }
