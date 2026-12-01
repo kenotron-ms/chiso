@@ -255,7 +255,7 @@
       case 'key': {
         const allowed = ['Enter','Tab','Escape','Backspace','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Home','End','Delete'];
         if (!allowed.includes(command.key)) throw new Error('Unsupported key');
-        const target = activeTarget();
+        const target = command.selector ? element() : activeTarget();
         if (!target) throw new Error('No focused element');
         target.dispatchEvent(new KeyboardEvent('keydown', {key:command.key,bubbles:true,cancelable:true}));
         if (command.key === 'Enter' && target instanceof HTMLElement) {

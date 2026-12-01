@@ -330,7 +330,7 @@ try:
     for command in [
         {"action": "click", "ref": input_ref},
         {"action": "type", "ref": input_ref, "text": "hidden-target"},
-        {"action": "key", "key": "ArrowLeft"},
+        {"action": "key", "ref": input_ref, "key": "ArrowLeft"},
         {"action": "click", "ref": button_ref},
         {"action": "scroll", "deltaY": 120},
     ]:
@@ -339,9 +339,9 @@ try:
     page = wait_for("background fixture scroll", lambda: (
         page if (page := background_page()) and "Scroll: 120" in page["text"] else None
     ))
+    native("screenshot", capture("08-never-shown-tab", target))
     for marker in ["hidden-target", "Browser key: ArrowLeft"]:
         assert marker in page["text"], page
-    native("screenshot", capture("08-never-shown-tab", target))
     check_foreground()
     subprocess.run(["screencapture", "-x", str(captures / "08-foreground-chat.png")], check=True)
     action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
