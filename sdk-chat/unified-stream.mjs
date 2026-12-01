@@ -117,7 +117,8 @@ export class UnifiedStream {
       response = await fetch(this.connection.base + path, {
         method, redirect: 'manual', signal: AbortSignal.timeout(stage === 'message acceptance' ? 60000 : 15000),
         headers: { Authorization: `Bearer ${this.connection.token}`,
-          ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(stage === 'question response' ? { 'X-Amplifier-State-Transport': 'delta-v1' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch { throw stageError(stage, 0); }
@@ -354,21 +355,26 @@ export class UnifiedStream {
       const pending = question.status === 'pending';
       const itemId = this.questionKey(pending ? question : { ...question, revision: question.revision - 1 });
       const type = pending ? 'question.requested' : 'question.resolved';
-      const id = `${itemId}:${type}`;
+      const delivery = question.status === 'answered' ? question.delivery?.status : undefined;
+      const id = delivery ? `${itemId}:${type}:${delivery}` : `${itemId}:${type}`;
       if (this.emittedQuestionEvents.has(id)) continue;
       this.emittedQuestionEvents.add(id);
       if (pending) {
         this.emit(this.session.id, type, { id, itemId, raw: {
           unavailable: question.artifacts?.length ? 'Review the attached material and respond in Amplifier Unified.' : undefined,
           questions: [{
-          id: 'answer', header: 'Amplifier question', question: question.prompt,
-          isOther: question.allowFreeText, isSecret: false, distinguishChoice: true,
-          options: (question.options || []).map(option => ({
-            label: option.label, value: option.id, description: option.description || '',
-          })),
-        }], isBlocking: true } });
+            id: 'answer', header: 'Amplifier question', question: question.prompt,
+            isOther: question.allowFreeText, isSecret: false, distinguishChoice: true,
+            options: (question.options || []).map(option => ({
+              label: option.label, value: option.id, description: option.description || '',
+            })),
+          }], isBlocking: true,
+        } });
       } else {
-        const message = { answered: 'Answered in Amplifier', cancelled: 'Question cancelled',
+        const answerStatus = { accepted: 'Answer delivered to Amplifier', sending: 'Answer saved in Amplifier. Delivery pending.',
+          rejected: 'Answer saved in Amplifier. Delivery rejected.' }[delivery] ||
+          'Answer saved in Amplifier. Delivery unconfirmed.';
+        const message = { answered: answerStatus, cancelled: 'Question cancelled',
           superseded: 'Question replaced' }[question.status] || 'Question closed in Amplifier';
         this.emit(this.session.id, type, { id, itemId, message });
       }
