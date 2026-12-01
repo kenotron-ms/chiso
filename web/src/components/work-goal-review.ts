@@ -1,3 +1,4 @@
+import { renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
@@ -151,7 +152,7 @@ export class MuxWorkGoalReview extends LitElement {
     const previewReady=this.previewReady(item);
     const drafts=(item.updates || []).filter(update => !!update.goalCondition && update.goalRevision !== item.goalRevision).reverse();
     const preview=item.designPreview;
-    const changeLink=item.createdBy?.sessionId ? `#chat=${encodeURIComponent(item.createdBy.sessionId)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}` : '';
+    const creatorId = item.createdBy?.kind === 'chat' ? item.createdBy.sessionId : undefined;
     const criteria = item.acceptanceCriteria ? html`<div class="criteria"><h4>How we will know it worked</h4><div class="copy">${this.markdown(item.acceptanceCriteria)}</div></div>` : nothing;
     const goalSections = html`
       ${preview ? html`<section class="panel" aria-labelledby="preview-heading"><div class="head"><h3 id="preview-heading">Proposed experience</h3><span class="meta">Design ${preview.version}</span></div>
@@ -166,7 +167,7 @@ export class MuxWorkGoalReview extends LitElement {
         ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><mux-ui-button variant="secondary" ?disabled=${this.pending} @click=${() => void this.check()}>Check this revision</mux-ui-button></div>` : nothing}
         </section>
       </section>` : nothing}
-      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Muxterm schedule the work.'}</p></div>${canAct ? html`<div class="actions">${changeLink ? html`<a href=${changeLink}>Ask for changes</a>` : nothing}<mux-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</mux-ui-button></div>` : nothing}</section>` : nothing}
+      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Muxterm schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<mux-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</mux-ui-button></div>` : nothing}</section>` : nothing}
     `;
     return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
       <section class="panel brief-panel" aria-labelledby="brief-heading">

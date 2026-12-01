@@ -1,8 +1,9 @@
+import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { chatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
-import { sdkChats, type SDKChat } from '../lib/sdk-chats.js';
+import { sdkChats } from '../lib/sdk-chats.js';
 import { parseMarkdown } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
 import '../ui/button.js';
@@ -102,7 +103,6 @@ export class MuxChatCoordination extends LitElement {
   private poll?: number;
   private loading = false;
   private refreshKey = 0;
-  private sessionNavigation?: AbortController;
 
   static styles = css`
     :host { display:block; container-type:inline-size; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
@@ -156,7 +156,6 @@ export class MuxChatCoordination extends LitElement {
     .row-preview,.row-meta { grid-column:2; display:block; margin-top:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     .row-preview,.row-meta { font-weight:400; }
     .row-meta { font-size:var(--ui-text-xs); }
-    .row-owner .icon { color:var(--ui-accent); }
     .work-reference { display:inline-flex; flex:none; width:max-content; max-width:100%; align-items:center; white-space:nowrap; border-radius:var(--ui-radius-sm); padding:0 var(--ui-space-2); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); color:var(--ui-accent); font-size:var(--ui-text-sm); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
     .work-dependency-reference { overflow-wrap:anywhere; }
     .work-links { display:grid; gap:var(--ui-space-4); margin:0; padding:0; list-style:none; }
@@ -291,7 +290,6 @@ export class MuxChatCoordination extends LitElement {
     this.poll = window.setInterval(() => { if (!document.hidden) void this.refresh(); }, 3000);
   }
   override disconnectedCallback() {
-    this.sessionNavigation?.abort();
     if (this.poll) window.clearInterval(this.poll);
     this.refreshKey++;
     this.loading = false;
@@ -559,37 +557,10 @@ export class MuxChatCoordination extends LitElement {
     const names = (item.projectIds || []).map(id => sdkChats.projects.find(project => project.id === id && (project.remoteHost || '') === this.remoteHost)?.name || id.slice(0, 8));
     return names.join(', ') || 'No project';
   }
-  private sessionTitle(id: string) { return sdkChats.chats.find(chat => chat.id === id && (chat.remoteHost || '') === this.remoteHost)?.title || id.slice(0, 8); }
   private chatLink(id: string, iconOnly = false) {
-    const title = this.sessionTitle(id);
-    const href = `#chat=${encodeURIComponent(id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`;
-    return html`<a class=${iconOnly ? 'detail-owner' : nothing} aria-label=${iconOnly ? `Open ${title}` : nothing}
-      href=${href} title=${`Open ${title}`} @click=${(event: MouseEvent) => void this.openSessionLink(event, id)}>${iconOnly ? icon('chat') : title}</a>`;
-  }
-
-  private async openSessionLink(event: MouseEvent, id: string): Promise<void> {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    this.sessionNavigation?.abort();
-    const navigation = this.sessionNavigation = new AbortController();
-    const host = this.remoteHost;
-    const detail = this.detail?.id;
-    this.navigationNotice = '';
-    const current = () => this.isConnected && !navigation.signal.aborted && this.remoteHost === host && this.detail?.id === detail;
-    try {
-      const chat = await this.request<SDKChat>(`/api/sdk-chats/${encodeURIComponent(id)}`, {signal:navigation.signal});
-      if (!current()) return;
-      if (chat.id !== id || chat.archived) {
-        this.navigationNotice = chat.archived ? 'This chat is archived.' : 'This chat is unavailable.';
-        return;
-      }
-      const open = new CustomEvent('chat-open', {
-        bubbles:true, composed:true, cancelable:true, detail:{sessionId:id, host, revealConversation:true},
-      });
-      if (this.dispatchEvent(open)) location.hash = `chat=${encodeURIComponent(id)}${host ? `&host=${encodeURIComponent(host)}` : ''}`;
-    } catch {
-      if (current()) this.navigationNotice = 'This chat is unavailable.';
-    }
+    return renderChatReference({sessionId:id, host:this.remoteHost}, '', {
+      variant:iconOnly ? 'icon' : 'inline', className:iconOnly ? 'detail-owner' : undefined,
+    });
   }
 
   private actor(actor?: WorkActor) { return actor?.kind === 'chat' && actor.sessionId ? this.chatLink(actor.sessionId) : actor?.kind === 'remote-chat' && actor.sessionId ? `Remote chat ${actor.sessionId.slice(0, 8)}` : actor?.kind === 'human' ? 'You' : 'Muxterm'; }
@@ -786,19 +757,15 @@ export class MuxChatCoordination extends LitElement {
       const item = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(id)}`);
       if (key !== this.refreshKey) return;
       const ownerId = item.ownerSessionId;
-      const owner = ownerId ? await this.request<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`) : undefined;
+      const target = {sessionId:ownerId || '', host:this.remoteHost};
+      const owner = ownerId ? await readChatReference(target) : undefined;
       if (key !== this.refreshKey) return;
       if (!owner || owner.archived) {
         void this.refresh();
         this.error = 'The current owner chat is unavailable.';
         return;
       }
-      const open = new CustomEvent('chat-open', {
-        bubbles:true, composed:true, cancelable:true, detail:{sessionId:owner.id, host:this.remoteHost},
-      });
-      if (this.dispatchEvent(open)) {
-        location.hash = `chat=${encodeURIComponent(owner.id)}${this.remoteHost ? `&host=${encodeURIComponent(this.remoteHost)}` : ''}`;
-      }
+      openChatReference(this, target);
     } catch (error) {
       if (key === this.refreshKey) this.error = String(error);
     }
@@ -821,9 +788,10 @@ export class MuxChatCoordination extends LitElement {
           ${metadata ? html`<span class="row-meta">${metadata}</span>` : nothing}
         </span>
       </mux-ui-button>
-      ${owner ? html`<mux-ui-button class="row-owner" icon-only variant="quiet"
-        accessible-label=${`Open owner chat for ${reference}: ${owner.title}`} title=${`Open ${owner.title}`}
-        @click=${(event: Event) => void this.openOwner(item.id, event.currentTarget as HTMLElement)}>${icon('chat')}</mux-ui-button>` : nothing}
+      ${owner ? renderChatReference({sessionId:owner.id, host:this.remoteHost}, owner.title, {
+        variant:'icon', className:'row-owner', label:title => `Open owner chat for ${reference}: ${title}`,
+        activate:source => void this.openOwner(item.id, source),
+      }) : nothing}
     </div>`;
   }
 

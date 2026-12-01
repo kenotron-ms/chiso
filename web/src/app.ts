@@ -1,3 +1,4 @@
+import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
 import { BASE_PATH } from './lib/base-path.js';
 import { subtleScrollbars } from './lib/subtle-scrollbars.js';
 import './ui/tokens.css';
@@ -2468,44 +2469,61 @@ export class MuxApp extends LitElement {
     const ownerId = item.ownerSessionId;
     const sourceHost = chatHost(sourceId);
     let notice: string | undefined;
-    if (ownerId && (ownerOnly || ownerId !== sourceId || host !== sourceHost)) {
+    if (ownerOnly) {
+      if (!ownerId) return;
+      const target = {sessionId:ownerId, host};
+      const owner = await readChatReference(target, navigation.signal).catch(() => undefined);
+      if (current() && owner && !owner.archived) await this._showChatReference(target, fromHash);
+      return;
+    }
+    if (ownerId && (ownerId !== sourceId || host !== sourceHost)) {
       const owner = await read<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`).catch(() => undefined);
       if (!current()) return;
       if (owner?.id === ownerId && !owner.archived) {
         rememberChatHost(ownerId, host);
-        this._selectMainSurface(ownerId, fromHash ? (ownerOnly ? 'replace' : 'none') : 'push', !ownerOnly);
+        this._selectMainSurface(ownerId, fromHash ? 'none' : 'push', true);
         this._jobEditorChatId = '';
         this._newChatForJob = false;
         this._closeDrawer();
         await this.updateComplete;
         const destination = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
         if (destination?.sessionId === ownerId && !navigation.signal.aborted) {
-          if (ownerOnly) destination.showChatOnly();
-          else await destination.navigateWork(item.id, host, undefined, item.title, undefined, goalRevision);
+          await destination.navigateWork(item.id, host, undefined, item.title, undefined, goalRevision);
         }
         return;
       }
       notice = 'The owning chat is unavailable. Showing this Work item here.';
     }
-    if (!ownerOnly) await source.navigateWork(item.id, host, notice, item.title, trigger, goalRevision);
+    await source.navigateWork(item.id, host, notice, item.title, trigger, goalRevision);
   }
 
   private _onChatOpen = async (e: Event): Promise<void> => {
     const detail = (e as CustomEvent<{ sessionId: string; host?: string; revealConversation?: boolean }>).detail;
     if (!detail?.sessionId) return;
     e.preventDefault();
-    if (detail.revealConversation) this._workNavigation?.abort();
-    const sameConversation = this._sdkChatId === detail.sessionId && chatHost(detail.sessionId) === (detail.host || '');
+    if (detail.revealConversation) {
+      await this._showChatReference({sessionId:detail.sessionId, host:detail.host || ''});
+      return;
+    }
     if (detail.host !== undefined) rememberChatHost(detail.sessionId, detail.host);
     this._selectMainSurface(detail.sessionId);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
-    if (!detail.revealConversation) return;
+  };
+
+  private async _showChatReference({sessionId, host}: ChatReferenceTarget, replace = false) {
+    this._workNavigation?.abort();
+    const sameConversation = this._sdkChatId === sessionId && chatHost(sessionId) === host;
+    rememberChatHost(sessionId, host);
+    this._selectMainSurface(sessionId, replace ? 'replace' : 'push');
+    this._jobEditorChatId = '';
+    this._newChatForJob = false;
+    this._closeDrawer();
     await this.updateComplete;
     const chat = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
-    if (chat?.sessionId === detail.sessionId) await chat.revealConversation(sameConversation);
-  };
+    if (chat?.sessionId === sessionId && chatHost(sessionId) === host) await chat.revealConversation(sameConversation);
+  }
 
   private _onPaletteShortcut = (event: KeyboardEvent): void => {
     if (event.key.toLowerCase() !== 'p' || event.altKey || event.shiftKey || event.isComposing || !(event.ctrlKey || event.metaKey)) return;

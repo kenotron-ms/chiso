@@ -103,7 +103,9 @@ export const SessionLinks: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);
   await activate('#work-tab-sessions')(context);
   const view = context.canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination')!;
-  const sessionLink = (id:string) => view.shadowRoot?.querySelector<HTMLAnchorElement>(`.section a[href="#chat=${id}"]`);
+  const sessionLink = (id:string) => Array.from(view.shadowRoot!.querySelectorAll('.section mux-chat-ref'))
+    .map(ref => ref.shadowRoot?.querySelector<HTMLAnchorElement>('a'))
+    .find(link => link?.getAttribute('href') === `#chat=${id}&host=`);
   for (const id of [intake, builder, reviewer]) {
     const link = sessionLink(id);
     if (!link) throw new Error(`Missing session link for ${id}`);
@@ -121,6 +123,10 @@ export const SessionLinks: Story = {play:async context => {
   }
   view.dataset.sessionLinksVerified = 'true';
 }};
+export const SessionLinksPhone: Story = {
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  play:SessionLinks.play,
+};
 export const DetailActionsOpen: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);
   await activate('.work-actions-trigger')(context);

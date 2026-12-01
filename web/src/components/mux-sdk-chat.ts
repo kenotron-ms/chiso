@@ -1,3 +1,4 @@
+import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
 import { formatUsageCost } from '../lib/chat-meta.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -457,7 +458,6 @@ export class MuxSDKChat extends LitElement {
     .lane-report-harness { color:var(--ui-text-muted); }
     .lane-report-preview { min-width:0; padding:var(--ui-space-5) var(--ui-space-5); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ui-text-muted); font-size:var(--ui-content-font-size); }
     .lane-report-open-cell { display:grid; place-items:center; padding:var(--ui-space-3) var(--ui-space-5) var(--ui-space-3) var(--ui-space-2); }
-    .lane-report-open { color:var(--ui-text-muted); }
     .lane-report-detail { min-width:0; padding:var(--ui-space-5) var(--ui-space-5) var(--ui-space-5) var(--ui-space-9); border-top:1px solid var(--ui-border); background:color-mix(in srgb,var(--ui-surface-hover) 55%,var(--ui-surface-raised)); color:var(--ui-text); font-size:var(--ui-content-font-size); line-height:1.6; overflow-wrap:anywhere; }
     .lane-report-detail > :first-child,.lane-report-detail .md-p:first-child { margin-top:0; }
     .lane-report-detail > :last-child,.lane-report-detail .md-p:last-child { margin-bottom:0; }
@@ -509,16 +509,15 @@ export class MuxSDKChat extends LitElement {
     .text .md-pre[data-streaming] { border-bottom-color:var(--ui-accent); }
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
-    :is(.text, .bubble) :is(a.md-chat-reference, .md-work-badge) { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
-    :is(.text, .bubble) :is(a.md-chat-reference, .md-work-link) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
-    .md-chat-reference > :first-child, .md-work-status { display:inline-flex; flex:none; align-self:center; }
-    .md-chat-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    :is(.text, .bubble) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
+    :is(.text, .bubble) .md-work-link { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
+    .md-work-status { display:inline-flex; flex:none; align-self:center; }
     :is(.text, .bubble) .md-work-badge { white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
-    :is(.text, .bubble) :is(.md-work-badge a, a.md-chat-reference):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) :is(.md-work-badge a, a.md-chat-reference):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
+    :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
+    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
     .md-work-status[data-status="done"] { border-radius:50%; background:color-mix(in srgb,var(--ui-accent) 16%,transparent); }
-    :is(.text, .bubble) .md-work-owner { display:inline-flex; align-self:stretch; align-items:center; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
+    :is(.text, .bubble) .md-work-owner { position:relative; display:inline-flex; align-self:stretch; align-items:center; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
     :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
@@ -1816,8 +1815,10 @@ export class MuxSDKChat extends LitElement {
     }
     else if (event.type === 'input.accepted' && (event.origin?.type === 'chat-message' || event.origin?.type === 'external-tool')) {
       const origin = event.origin;
+      // Proxied chat origins carry a sender ID but no harness or host.
+      const source = origin.type === 'chat-message' && origin.name === 'Remote chat' && !origin.harness ? 'remote-chat' : undefined;
       blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'chat-message', id:origin.chatId, name:origin.name, harness:origin.harness,
-        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', text:event.text || '', at:event.at, done:true });
+        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', source, text:event.text || '', at:event.at, done:true });
       this.busy = true;
       markStart(this.currentTurn);
     }
@@ -3364,19 +3365,39 @@ export class MuxSDKChat extends LitElement {
       .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/^#{1,6}\s*|^(?:[-*+]|\d+\.)\s+/g, '')
       .replace(/[*_`]/g, '') || 'Lane update';
-    return html`<article class="lane-report-table ${expanded ? 'expanded' : ''}" aria-label=${`Report from lane ${name}`}><div class="lane-report-row"><mux-ui-button class="lane-report-toggle" variant="quiet" full-width expandable .expanded=${expanded} .controls=${detailId} accessible-label=${`${expanded ? 'Collapse' : 'Expand'} report from ${name}, ${state}`} @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}><span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span><span class="lane-report-meta"><span class="lane-report-harness">${harness}</span><mux-ui-status-badge appearance="plain" tone=${tone} dot>${state}</mux-ui-status-badge></span></span></mux-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? html`<mux-ui-button class="lane-report-open" variant="quiet" size="small" icon-only accessible-label=${`Open lane chat: ${name}`} tooltip="Open lane chat" @click=${() => this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:block.id},bubbles:true,composed:true}))}>${laneIcon(17)}</mux-ui-button>` : nothing}</div></div>${expanded ? html`<div class="lane-report-detail" id=${detailId}>${this.markdown(block, block.key)}</div>` : nothing}</article>`;
+    return html`<article class="lane-report-table ${expanded ? 'expanded' : ''}" aria-label=${`Report from lane ${name}`}><div class="lane-report-row"><mux-ui-button class="lane-report-toggle" variant="quiet" full-width expandable .expanded=${expanded} .controls=${detailId} accessible-label=${`${expanded ? 'Collapse' : 'Expand'} report from ${name}, ${state}`} @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}><span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span><span class="lane-report-meta"><span class="lane-report-harness">${harness}</span><mux-ui-status-badge appearance="plain" tone=${tone} dot>${state}</mux-ui-status-badge></span></span></mux-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.chat?.remoteHost || ''}, name, { variant:'icon', label:title => `Open lane chat: ${title}` }) : nothing}</div></div>${expanded ? html`<div class="lane-report-detail" id=${detailId}>${this.markdown(block, block.key)}</div>` : nothing}</article>`;
   }
+  private chatMessageTarget(block: Block): ChatReferenceTarget | undefined {
+    const sessionId = block.id;
+    if (!sessionId) return;
+    const host = this.chat?.remoteHost || '';
+    if (block.source !== 'remote-chat') return {sessionId, host};
+    const bound = this.chatReferenceBindings.get(block.key)?.get(sessionId);
+    if (bound) return {sessionId, host:bound.host};
+    if (!sdkChats.remoteInventoryReady) return;
+    const matches = sdkChats.chats.filter(chat => chat.id === sessionId);
+    if (matches.length !== 1) return;
+    const sender = matches[0];
+    const senderHost = sender.remoteHost || '';
+    if (senderHost === host || sender.archived) return;
+    const bindings = this.chatReferenceBindings.get(block.key) ?? new Map();
+    bindings.set(sessionId, {id:sessionId, host:senderHost});
+    this.chatReferenceBindings.set(block.key, bindings);
+    return {sessionId, host:senderHost};
+  }
+
   private chatMessageCard(block: Block) {
     const relation = block.relation || 'chat-to-chat';
     const name = block.name || (relation === 'external-tool' ? 'External tool' : 'Chat');
     if (relation === 'chat-to-chat') {
       const isVoice = block.source === 'voice';
-      const targetId = isVoice ? this.sessionId : block.id;
-      const host = targetId && !isVoice ? chatHost(targetId) : '';
+      const target = this.chatMessageTarget(block);
       return html`<article class="linked-chat-message" aria-label=${`Message from ${name}`}>
         <div class="text linked-chat-body">
-          <div class="linked-chat-sender">${targetId ? html`<a class="md-link md-chat-link" href=${`#chat=${encodeURIComponent(targetId)}${host ? `&host=${encodeURIComponent(host)}` : ''}`} draggable="false" title=${isVoice ? 'Open Voice' : `Open chat: ${name}`} aria-label=${isVoice ? 'Open Voice' : `Open chat: ${name}`}
-            @click=${(event:MouseEvent) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); if (isVoice) this.showVoice(); else this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:targetId},bubbles:true,composed:true})); }}>${icon(MessageSquare,{size:14})}<span>${name}</span></a>` : html`<span class="md-chat-link">${icon(MessageSquare,{size:14})}<span>${name}</span></span>`}</div>
+          <div class="linked-chat-sender">${isVoice
+            ? html`<mux-ui-button variant="quiet" size="small" @click=${this.showVoice}>Open Voice</mux-ui-button>`
+            : target ? renderChatReference(target, name)
+            : html`<span class="md-chat-link">${icon(MessageSquare,{size:14})}<span>${name}</span></span>`}</div>
           ${this.markdown(block, block.key, true)}
         </div>
       </article>`;
@@ -3392,7 +3413,7 @@ export class MuxSDKChat extends LitElement {
         @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}>
         <span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="chat-message-mark" aria-hidden="true">${sourceIcon}</span>
         <span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span>${label ? html`<span class="lane-report-meta"><span class="lane-report-harness">${label}</span></span>` : nothing}</span>
-      </mux-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? html`<mux-ui-button class="lane-report-open" variant="quiet" size="small" icon-only accessible-label=${`Open source chat: ${name}`} tooltip="Open source chat" @click=${() => this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:block.id},bubbles:true,composed:true}))}>${sourceIcon}</mux-ui-button>` : nothing}</div></div>
+      </mux-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.chat?.remoteHost || ''}, name, { variant:'icon', label:title => `Open source chat: ${title}` }) : nothing}</div></div>
       ${expanded ? html`<div class="lane-report-detail input-message-detail" id=${detailId}>${this.markdown(block, block.key, true)}</div>` : nothing}</article>`;
   }
   private utilityContent() {

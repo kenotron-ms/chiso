@@ -1,5 +1,6 @@
+import { renderChatReference } from './chat-reference.js';
 import { html, nothing, type TemplateResult } from 'lit';
-import { Circle, CircleAlert, CircleCheck, CirclePause, CirclePlay, Clock, MessageSquare } from 'lucide';
+import { Circle, CircleAlert, CircleCheck, CirclePause, CirclePlay, Clock } from 'lucide';
 import { icon } from './icons.js';
 import { apiPath } from './base-path.js';
 import type { MdLinkPolicy } from './markdown-view.js';
@@ -68,18 +69,9 @@ function chatFromHref(href: string): SDKChat | undefined {
 }
 
 function chatLink(chat: SDKChat): TemplateResult {
-  const host = chat.remoteHost || '';
-  const hash = new URLSearchParams({ chat: chat.id, host });
-  const label = `Open chat: ${chat.title}${host ? ` on ${host}` : ''}`;
-  return html`<a class="md-chat-reference" href=${`#${hash}`} draggable="false"
-    title=${label} aria-label=${label}
-    @click=${(event: MouseEvent) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      (event.currentTarget as HTMLElement).dispatchEvent(new CustomEvent('chat-open', {
-        detail: { sessionId: chat.id, host }, bubbles: true, composed: true,
-      }));
-    }}><span aria-hidden="true">${icon(MessageSquare, {size:15})}</span><span class="md-chat-title">${chat.title}</span></a>`;
+  return renderChatReference({sessionId:chat.id, host:chat.remoteHost || ''}, chat.title, {
+    variant:'inline',
+  });
 }
 
 function linkedChatMentions(text: string, bindings?: ChatReferenceBindings, onBind?: () => void): unknown {
@@ -181,8 +173,6 @@ export function chatMarkdownPolicyForWork(
     const status = workStatuses[item.status as keyof typeof workStatuses] || workStatuses.open;
     const owner = sdkChats.chats.find(chat => chat.id === item.ownerSessionId &&
       (chat.remoteHost || '') === item.remoteHost && !chat.archived);
-    const ownerHash = new URLSearchParams(hash);
-    ownerHash.set('workView', 'owner');
     return html`<span class="md-work-badge">
       <a class="md-work-link" href=${`#${hash}`} draggable="false"
         title=${`Open ${item.reference}${hostLabel}: ${item.title} (${status.label})`}
@@ -192,13 +182,11 @@ export function chatMarkdownPolicyForWork(
           event.preventDefault();
           open(item, event.currentTarget as HTMLElement);
         }}><span class="md-work-status" data-status=${item.status} aria-hidden="true">${icon(status.icon, {size:15})}</span><span class="md-work-reference">${item.reference}</span></a>
-      ${owner ? html`<a class="md-work-owner" href=${`#${ownerHash}`} draggable="false"
-        title=${`Open owner chat: ${owner.title}`} aria-label=${`Open owner chat for ${item.reference}: ${owner.title}`}
-        @click=${(event: MouseEvent) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          open(item, event.currentTarget as HTMLElement, true);
-        }}>${icon(MessageSquare, {size:15})}</a>` : nothing}</span>`;
+      ${owner ? renderChatReference({sessionId:owner.id, host:item.remoteHost || ''}, owner.title, {
+        variant:'icon', className:'md-work-owner',
+        label:title => `Open owner chat for ${item.reference}: ${title}`,
+        activate:source => open(item, source, true),
+      }) : nothing}</span>`;
   };
   const linkedText = (text: string, fallback: (text: string) => unknown): unknown => {
     const parts: unknown[] = [];
