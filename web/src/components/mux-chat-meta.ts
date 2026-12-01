@@ -146,6 +146,7 @@ export class MuxChatMeta extends LitElement {
                 ${this.metric('Elapsed time', elapsedTime === undefined ? undefined : duration(elapsedTime))}
                 ${this.metric('First visible output', firstOutput === undefined ? undefined : duration(firstOutput))}
                 ${this.metric('Tool calls observed', number.format(turn.tools.size))}
+                ${turn.turnTotal?.partial ? html`<dt>Usage coverage</dt><dd>Partial</dd>` : nothing}
                 ${(turn.turnTotal ? unifiedUsageKeys : usageKeys).map(key => this.metric(usageLabels[key], turn.usage[key] === undefined ? undefined : number.format(turn.usage[key])))}
               </dl>
             </details>`;

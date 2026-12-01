@@ -405,14 +405,14 @@ export class UnifiedStream {
     const calls = new Map();
     for (const call of row.execution?.nodes || []) {
       if (call.id && call.kind === 'llm' && call.rootSessionId === this.nativeId &&
-          call.turnId === inputId && call.lifecycle !== 'background') calls.set(call.id, call);
+          call.turnId === inputId && !['background', 'voice'].includes(call.lifecycle)) calls.set(call.id, call);
     }
     const count = value => Number.isSafeInteger(value) && value >= 0;
     const observed = [...calls.values()].filter(call => call.provider && call.model &&
       count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
     const terminal = !working && (replyCommitted || this.stopRequested || ['stopped', 'error'].includes(row.status));
     if (!observed.length && !terminal) return;
-    const raw = { unavailable: !observed.length };
+    const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
     if (observed.length) {
       for (const [source, target] of Object.entries({
         inputTokens: 'inputTokens', outputTokens: 'outputTokens',

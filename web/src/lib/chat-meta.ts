@@ -7,7 +7,7 @@ export type MetaEvent = {
   inputIds?: string[];
   toolId?: string;
   model?: string;
-  raw?: Usage & { attribution?: string[]; estimatedCostUsd?: number; reportedCostUsd?: number };
+  raw?: Usage & { partial?: boolean; attribution?: string[]; estimatedCostUsd?: number; reportedCostUsd?: number };
 };
 
 export const usageKeys = ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const;

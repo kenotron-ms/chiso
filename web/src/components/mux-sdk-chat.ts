@@ -175,7 +175,7 @@ export class MuxSDKChat extends LitElement {
   @state() private actionPending = false;
   @state() private copiedKey = 0;
   @state() private busy = false;
-  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number; reportedCostUsd?: number; attribution?: string[] } | 'unavailable';
+  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number; reportedCostUsd?: number; partial?: boolean; attribution?: string[] } | 'unavailable';
   private activityGeneration?: string;
   @state() private stopping = false;
   @state() private drawerOpen = false;
@@ -2974,7 +2974,7 @@ export class MuxSDKChat extends LitElement {
       <div class="activity-panel" id="chat-activity" popover="auto">
         ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
           <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
-          <dt>Tokens</dt><dd>${tokens}</dd>
+          <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens' : 'Tokens'}</dt><dd>${tokens}</dd>
           <dt>${estimated === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost ?? 'Unavailable'}</dd>
           ${typeof usage === 'object' && usage.attribution?.length ? html`<dt>Provider / model</dt><dd>${usage.attribution.join(', ')}</dd>` : nothing}
         </dl></section>` : nothing}
