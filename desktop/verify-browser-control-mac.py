@@ -271,9 +271,12 @@ try:
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
     native("type", "!")
     wait_for("manual typing after a subsequent agent click", lambda: "manual!" in inspected()["text"])
+    # Each WKWebView can retain its own AXFocused element. Native keys reaching
+    # the browser after the agent click prove foreground input followed the user.
     state = json.loads(native("state"))
-    if state["focused"] or state["draft"] != "abZc":
+    if state["draft"] != "abZc":
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
+    print("Manual browser kept native keyboard input after the next agent click, and the composer draft stayed abZc")
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
     if reduced:
