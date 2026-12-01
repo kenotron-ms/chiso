@@ -1,3 +1,4 @@
+import { formatUsageCost } from '../lib/chat-meta.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
@@ -174,7 +175,7 @@ export class MuxSDKChat extends LitElement {
   @state() private actionPending = false;
   @state() private copiedKey = 0;
   @state() private busy = false;
-  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number } | 'unavailable';
+  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number; reportedCostUsd?: number; partial?: boolean; attribution?: string[] } | 'unavailable';
   private activityGeneration?: string;
   @state() private stopping = false;
   @state() private drawerOpen = false;
@@ -1706,6 +1707,11 @@ export class MuxSDKChat extends LitElement {
     const unified = harness === 'amplifier-unified';
     const orderedAssistantText = unified || harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
+    if (unified && event.type === 'input.accepted' && event.generationId &&
+        this.activityGeneration !== event.generationId) {
+      this.activityGeneration = event.generationId;
+      this.activityUsage = undefined;
+    }
     if (event.type === 'usage.observed') {
       if (this.busy && event.kind === 'turn-total' && event.generationId && event.generationId === this.activityGeneration) {
         const usage = event.raw as Exclude<typeof this.activityUsage, 'unavailable'> & { unavailable?: boolean };
@@ -2948,8 +2954,9 @@ export class MuxSDKChat extends LitElement {
     const tokens = typeof usage === 'object' ? (usage.inputTokens + usage.outputTokens).toLocaleString()
       : usage === 'unavailable' ? 'Unavailable'
       : this.chat?.harness === 'claude' ? 'Pending until completion'
-      : this.chat?.harness === 'codex' ? 'Awaiting usage' : 'Unavailable';
-    const cost = typeof usage === 'object' ? usage.estimatedCostUsd : undefined;
+      : ['codex', 'amplifier-unified'].includes(this.chat?.harness ?? '') ? 'Awaiting usage' : 'Unavailable';
+    const estimated = typeof usage === 'object' ? usage.estimatedCostUsd : undefined;
+    const cost = formatUsageCost(estimated ?? (typeof usage === 'object' ? usage.reportedCostUsd : undefined));
     return keyed(this.sessionId, html`<div class="activity-row" @keydown=${(event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       const row = event.currentTarget as HTMLElement;
@@ -2969,8 +2976,9 @@ export class MuxSDKChat extends LitElement {
       <div class="activity-panel" id="chat-activity" popover="auto">
         ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
           <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
-          <dt>Tokens</dt><dd>${tokens}</dd>
-          <dt>${cost === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost === undefined ? 'Unavailable' : cost === 0 ? '$0.00' : cost < 0.0001 ? '<$0.0001' : `$${cost.toFixed(4)}`}</dd>
+          <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens' : 'Tokens'}</dt><dd>${tokens}</dd>
+          <dt>${estimated === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost ?? 'Unavailable'}</dd>
+          ${typeof usage === 'object' && usage.attribution?.length ? html`<dt>Provider / model</dt><dd>${usage.attribution.join(', ')}</dd>` : nothing}
         </dl></section>` : nothing}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {

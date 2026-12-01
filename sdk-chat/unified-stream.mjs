@@ -101,6 +101,7 @@ export class UnifiedStream {
     this.clientId = `muxterm-${session.id}`;
     this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
     this.currentInputId = '';
+    this.usageSnapshot = '';
     this.inputDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
@@ -359,7 +360,7 @@ export class UnifiedStream {
     }
     if (metadata.continuationContext) this.session.continuationAttachment = '';
     this.emittedInputs.add(inputId);
-    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata });
+    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata, generationId: inputId });
     return true;
   }
 
@@ -530,22 +531,24 @@ export class UnifiedStream {
     const eventTurnId = this.currentInputId || turnId;
     const turn = row.execution?.turns?.findLast(item => inputIds.includes(item.inputId || item.id));
     const completed = generation?.completed === true || turn?.phase === 'completed';
+    const terminal = !working && (generation?.terminal || replyCommitted || completed ||
+      ['stopped', 'error', 'interrupted'].includes(row.status));
+    const usageInputId = inputIds[0];
+    if (working && !this.session.busy) {
+      this.session.busy = true;
+      this.emit(this.session.id, 'turn.started', { id: `unified:turn:${eventTurnId}:started`,
+        generationId: usageInputId, inputIds });
+    }
+    this.emitUsage(row, usageInputId, terminal);
     if (row.status === 'error') {
       this.session.busy = false;
       this.emit(this.session.id, 'error', { id: `unified:error:${eventTurnId || this.nativeId}`, inputIds,
         message: row.error || row.activity?.label || 'Unified reported a failed turn' });
       return;
     }
-    if (working) {
-      if (!this.session.busy) {
-        this.session.busy = true;
-        this.emit(this.session.id, 'turn.started', { id: `unified:turn:${eventTurnId}:started`, inputIds });
-      }
-      return;
-    }
     // A reconnect can begin with the terminal snapshot and no local busy flag.
-    if (!turnId || this.lastTerminalId === turnId ||
-        !(generation?.terminal || (this.session.busy && (replyCommitted || completed || row.status === 'stopped')))) return;
+    if (!turnId || this.lastTerminalId === turnId || !terminal ||
+        (!generation?.terminal && !this.session.busy)) return;
     this.session.busy = false;
     this.lastTerminalId = turnId;
     if (row.status === 'interrupted' && !completed) {
@@ -558,8 +561,46 @@ export class UnifiedStream {
     const stopCommand = row.lastInterruption?.commandId;
     const stoppedByUser = [turnId, ...inputIds].some(identity => stopCommand === stopPrefix + identity);
     this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
-      id: `unified:turn:${eventTurnId}:${stopped ? 'cancelled' : 'completed'}`, inputIds,
+      id: `unified:turn:${eventTurnId}:${stopped ? 'cancelled' : 'completed'}`,
+      generationId: usageInputId, inputIds,
       ...(stopped ? { cancelReason: stoppedByUser ? 'user' : 'agent' } : {}) });
+  }
+
+  emitUsage(row, inputId, terminal) {
+    if (!inputId) return;
+    const calls = new Map();
+    for (const call of row.execution?.nodes || []) {
+      if (call.id && call.kind === 'llm' && call.rootSessionId === this.nativeId &&
+          call.turnId === inputId && !['background', 'voice'].includes(call.lifecycle)) calls.set(call.id, call);
+    }
+    const count = value => Number.isSafeInteger(value) && value >= 0;
+    const observed = [...calls.values()].filter(call => call.provider && call.model &&
+      count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
+    if (!observed.length && !terminal) return;
+    const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
+    if (observed.length) {
+      for (const [source, target] of Object.entries({
+        inputTokens: 'inputTokens', outputTokens: 'outputTokens',
+        cacheReadTokens: 'cachedInputTokens', cacheWriteTokens: 'cacheWriteInputTokens',
+      })) {
+        const values = observed.map(call => call.usage[source]);
+        if (values.every(count)) raw[target] = values.reduce((total, value) => total + value, 0);
+      }
+      // Unified Core input includes cache reads and excludes cache writes.
+      raw.inputTokens += observed.reduce((total, call) =>
+        total + (count(call.usage.cacheWriteTokens) ? call.usage.cacheWriteTokens : 0), 0);
+      raw.attribution = [...new Set(observed.map(call => `${call.provider} / ${call.model}`))];
+      if (observed.length === calls.size && observed.every(({ usage }) =>
+        ['estimated', 'reported'].includes(usage.costType) && Number.isFinite(usage.costUsd) && usage.costUsd >= 0)) {
+        const field = observed.some(call => call.usage.costType === 'estimated') ? 'estimatedCostUsd' : 'reportedCostUsd';
+        raw[field] = observed.reduce((total, call) => total + call.usage.costUsd, 0);
+      }
+    }
+    const fingerprint = JSON.stringify([inputId, raw]);
+    if (fingerprint === this.usageSnapshot) return;
+    this.usageSnapshot = fingerprint;
+    this.emit(this.session.id, 'usage.observed', { kind: 'turn-total', generationId: inputId,
+      inputIds: [inputId], raw });
   }
 
   toolsAfterMessages(row, messages) {
