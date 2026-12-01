@@ -39,10 +39,11 @@ addEventListener('scroll', () => {
 input.addEventListener('keydown', event => {
   document.getElementById('key').textContent = 'Browser key: ' + event.key;
 });
-input.addEventListener('input', () => {
+function reportFocus() {
   document.getElementById('focus').textContent =
     'Browser focus: ' + (document.activeElement === input) + ', value: ' + input.value;
-});
+}
+for (const event of ['focus', 'blur', 'input']) input.addEventListener(event, reportFocus);
 </script>'''
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -265,7 +266,8 @@ try:
     # Locate the fixture input in its visible native rendering for the real click.
     rendered_browser = home / "manual-browser-target.png"
     subprocess.run(["screencapture", "-x", str(rendered_browser)], check=True)
-    native("browser", str(rendered_browser))
+    print(native("browser", str(rendered_browser)).strip(), flush=True)
+    wait_for("page input focus after the native click", lambda: "Browser focus: true" in inspected()["text"])
     native("type", "manual")
     wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
