@@ -27,10 +27,10 @@ class FixtureServer(http.server.ThreadingHTTPServer):
 
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; }</style>
+        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; } #name { background: #f9d735; }</style>
 <main><h1>Browser fixture</h1><label for="name">Name</label><input id="name" required>
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p>
+<p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p><p id="key"></p></main>
 <script>
 if (location.search.includes('background')) {
   document.title = 'Background fixture';
@@ -40,6 +40,9 @@ addEventListener('scroll', () => {
   document.getElementById('scroll').textContent = 'Scroll: ' + Math.round(scrollY);
 });
 const input = document.getElementById('name');
+input.addEventListener('keydown', event => {
+  document.getElementById('key').textContent = 'Browser key: ' + event.key;
+});
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 function motionPreference() {
   document.getElementById('motion').textContent = 'Reduced motion: ' + motion.matches;
@@ -287,9 +290,16 @@ try:
     native("type", "Z")
     wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
 
-    native("browser")
+    # The separate WKWebView can expose the input name without screen bounds.
+    # Locate the fixture input in its visible native rendering for the real click.
+    rendered_browser = home / "manual-browser-target.png"
+    subprocess.run(["screencapture", "-x", str(rendered_browser)], check=True)
+    native("browser", str(rendered_browser))
     native("type", "manual")
     wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
+    action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
+    native("type", "!")
+    wait_for("manual typing after a subsequent agent click", lambda: "manual!" in inspected()["text"])
     state = json.loads(native("state"))
     if state["focused"] or state["draft"] != "abZc":
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
