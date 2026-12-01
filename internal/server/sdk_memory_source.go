@@ -43,7 +43,7 @@ func (s *Server) handleSDKMemoryFolder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No OKF pages recognized. Select a folder with an OKF index.md.", http.StatusUnprocessableEntity)
 		return
 	}
-	bundle, err := projectmemory.ReadFolder(root.FS())
+	bundle, err := projectmemory.ReadSourceFolder(root.FS())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -103,7 +103,7 @@ func (s *Server) handleSDKMemoryGitHub(w http.ResponseWriter, r *http.Request) {
 	for _, entry := range repoArchive.File {
 		_, name, _ := strings.Cut(entry.Name, "/")
 		name, included := strings.CutPrefix(name, prefix)
-		if !included || name == "" || entry.FileInfo().IsDir() {
+		if !included || entry.FileInfo().IsDir() || !projectmemory.SourceFile(name) {
 			continue
 		}
 		hasIndex = hasIndex || name == "index.md"

@@ -201,7 +201,7 @@ func (s *Server) handleSDKMemoryPreview(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	index := snapshot.Index()
-	preview := sdkMemorySource{Title: index.Title, Version: index.Version, Pages: memoryPages(snapshot)}
+	preview := sdkMemorySource{Title: snapshot.SourceTitle(), Version: index.Version, Pages: memoryPages(snapshot)}
 	type markdownFile struct {
 		Path string `json:"path"`
 		Text string `json:"text"`
@@ -250,7 +250,11 @@ func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory
 			return
 		}
 		index := snapshot.Index()
-		source := sdkMemorySource{ID: id, Title: index.Title, Version: index.Version, Revision: revision}
+		title := index.Title
+		if strings.HasPrefix(id, "source-folder-") || strings.HasPrefix(id, "source-github-") {
+			title = snapshot.SourceTitle()
+		}
+		source := sdkMemorySource{ID: id, Title: title, Version: index.Version, Revision: revision}
 		if includePages {
 			source.Pages = memoryPages(snapshot)
 		}
