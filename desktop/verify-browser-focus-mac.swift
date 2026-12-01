@@ -47,7 +47,8 @@ func findControl(_ element: AXUIElement, label: String, depth: Int = 0) -> AXUIE
     let role = attribute(element, kAXRoleAttribute) as? String
     if [kAXButtonRole, kAXRadioButtonRole].contains(role ?? ""),
        [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains(where: {
-           attribute(element, $0) as? String == label
+           let value = attribute(element, $0) as? String ?? ""
+           return value == label || value.hasPrefix(label + "\n")
        }) {
         return element
     }

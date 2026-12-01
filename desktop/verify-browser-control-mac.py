@@ -6,6 +6,7 @@ import http.server
 import json
 import os
 import shutil
+import socketserver
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,13 @@ import time
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
     raise SystemExit("This check runs only on a disposable GitHub Actions Mac runner")
+
+
+class FixtureServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Use a loopback listener without HTTPServer's unnecessary hostname lookup.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 
 
 class Fixture(http.server.BaseHTTPRequestHandler):
@@ -53,15 +61,14 @@ input.addEventListener('input', () => {
         pass
 
 
-def action(path, command, error=None, tool="browser_action"):
+def action(path, command, error=None):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-               "params": {"name": tool, "arguments": command}}
+               "params": {"name": "browser_action", "arguments": command}}
     result = subprocess.run(
         [bundle / "Contents/MacOS/muxterm-server", "mcp"],
         input=json.dumps(request) + "\n",
         capture_output=True, text=True, check=True, timeout=25,
         env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
-             "XDG_RUNTIME_DIR": str(app_support / "local/runtime"),
              "MUXTERM_CHAT_MCP_LOCAL_ONLY": "1"},
     )
     response = json.loads(result.stdout)
@@ -69,7 +76,7 @@ def action(path, command, error=None, tool="browser_action"):
         message = response["error"]["message"]
         if error and error in message:
             return message
-        raise AssertionError(f"{tool} {command['action']} failed: {message}")
+        raise AssertionError(f"Browser {command['action']} failed: {message}")
     if error:
         raise AssertionError(f"Browser {command['action']} unexpectedly succeeded")
     content, = response["result"]["content"]
@@ -90,7 +97,7 @@ bundle = Path.cwd() / "desktop/bin/Muxterm.app"
 if not bundle.is_dir():
     raise SystemExit("Build the Mac app before running native browser verification")
 
-fixture = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+fixture = FixtureServer(("127.0.0.1", 0), Fixture)
 threading.Thread(target=fixture.serve_forever, daemon=True).start()
 # Darwin Unix socket paths are short (sun_path is 104 bytes). Keep the
 # isolated HOME short enough for both the local server and control sockets.
@@ -101,14 +108,16 @@ app_support = home / "Library/Application Support/muxterm-desktop"
 data_home = app_support / "local/data"
 chat_dir = data_home / "muxterm/sdk-chat"
 chat_dir.mkdir(parents=True)
-for chat_id, title in [("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check")]:
+for index, (chat_id, title) in enumerate([
+    ("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check"),
+]):
     (chat_dir / f"{chat_id}.json").write_text(json.dumps({
         "id": chat_id,
         "projectPath": str(home),
         "title": title,
         "harness": "codex",
         "state": "done",
-        "createdAt": "2026-01-01T00:00:00Z",
+        "createdAt": f"2026-01-0{2 - index}T00:00:00Z",
     }))
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
@@ -145,14 +154,8 @@ try:
     def native(*args):
         return subprocess.check_output([helper, *args], text=True)
 
-    def show_chat(session_id, mode):
-        command = {"action": "panel", "session_id": session_id, "mode": mode}
-        result = wait_for(f"connected native chat {session_id}", lambda: (
-            reply if (reply := action(str(socket_path), command, tool="navigate_app"))["browsers"] else None
-        ))
-        assert result["navigation"]["session_id"] == session_id, result
-
-    show_chat("a" * 32, "chat")
+    def has_control(label):
+        return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
@@ -268,7 +271,12 @@ try:
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 
-    show_chat("b" * 32, "chat")
+    if not has_control("Foreground draft check"):
+        native("press", "Chat")
+    wait_for("second chat in sidebar", lambda: has_control("Foreground draft check"))
+    native("press", "Foreground draft check")
+    if has_control("Close utility pane"):
+        native("press", "Close utility pane")
     wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
     native("composer")
     wait_for("focused second chat composer", lambda: composer("", 0))
@@ -326,10 +334,8 @@ try:
     native("type", "Z")
     wait_for("human input at the second chat’s original caret", lambda: composer("abZc", 3))
 
-    show_chat("b" * 32, "split")
-    wait_for("background tab control", lambda: subprocess.run(
-        [helper, "has-control", "Background fixture"], capture_output=True
-    ).returncode == 0)
+    native("press", "Open utility pane")
+    wait_for("background tab control", lambda: has_control("Background fixture"))
     native("press", "Background fixture")
     wait_for("revealed background tab", lambda: action(path, {"action": "tabs"})["active"] == target
              and action(path, {"action": "tabs"})["visible"])
