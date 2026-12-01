@@ -212,6 +212,7 @@ export class UnifiedStream {
     const models = (catalog?.models || []).map(row => ({
       id: row.id, label: row.display_name || row.id,
       efforts: reasoningEfforts(row, catalog),
+      ...(Array.isArray(row.capabilities) ? { vision: row.capabilities.includes('vision') } : {}),
     }));
     return { provider, providers, models, defaultModel: '',
       model: selection.instance === provider ? selection.model || '' : '',
@@ -266,18 +267,67 @@ export class UnifiedStream {
       throw new Error('Finish the Amplifier turn and any pending approvals before switching');
   }
 
+  async attachmentDraft() {
+    const snapshot = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
+      undefined, 'attachment draft read');
+    return snapshot.session?.draftAttachments || [];
+  }
+
+  async stageAttachment(inputId, item, bytes) {
+    // The released upload action returns state but no attachment-specific receipt.
+    // Use a deterministic name to recover this upload from the private draft.
+    const key = createHash('sha256').update(JSON.stringify([this.nativeId, inputId, item.id])).digest('hex');
+    const name = `${key.slice(0, 24)}-${Array.from(item.name).slice(0, 175).join('')}`;
+    let failure;
+    try {
+      await this.request('POST', '/api/actions', {
+        id: `muxterm-upload-${key}`, action: 'attachment.add',
+        args: { sessionId: this.nativeId, name, base64: bytes.toString('base64') },
+      }, 'attachment upload');
+    } catch (error) {
+      failure = error;
+    }
+    const draft = await this.attachmentDraft();
+    const attachment = draft.find(row => row.name === name && row.size === bytes.length);
+    if (!attachment?.id) throw failure || new Error('Unified did not retain the uploaded attachment');
+    return attachment;
+  }
+
+  async prepareUserAttachments(input, ids, configuration) {
+    const items = input.attachments || [];
+    if (!items.length) return;
+    if (input.kind !== 'user' || this.session.busy)
+      throw new Error('Send attachments after the current Amplifier turn finishes');
+    if (items.length + ids.length > 8)
+      throw new Error('Amplifier allows up to 8 attachments per message, including any continuation context');
+    if (items.some(item => item.kind === 'image')) {
+      const options = await this.readOptions('', configuration);
+      if (options.models.find(model => model.id === options.model)?.vision === false)
+        throw new Error('The selected Amplifier model does not support images. Choose a vision-capable model or remove the image.');
+    }
+    for (const item of items) {
+      const bytes = readFileSync(item.path);
+      if (bytes.length === 0 || bytes.length > 20 * 1024 * 1024)
+        throw new Error('Choose a nonempty attachment up to 20 MiB');
+      const staged = await this.stageAttachment(input.id, item, bytes);
+      ids.push(staged.id);
+      if (item.kind === 'image' && !staged.mime?.startsWith('image/'))
+        throw new Error('Amplifier accepts PNG, JPEG, GIF, and WebP images');
+    }
+  }
+
   async send(input) {
     await this.ready;
     if (this.mcp && !this.mcp.attached) {
       throw new Error('Unified lost the MCP attachment for this chat. Reopen the chat before sending.');
     }
-    if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = input.kind === 'steer' ? null : await this.configuration();
     const path = this.inputPath(input.id);
     const attachment = this.session.continuationAttachment;
     const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content,
-      ...(attachment ? { continuationContext: true } : {}) };
+      ...(attachment ? { continuationContext: true } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments.map(({ id, name, kind }) => ({ id, name, kind })) } : {}) };
     mkdirSync(this.inputDir, { recursive: true, mode: 0o700 });
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
@@ -289,13 +339,37 @@ export class UnifiedStream {
     } finally {
       rmSync(temporary, { force: true });
     }
-    this.currentInputId = input.id;
-    const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
-      id: input.id, action: 'conversation.send', args: { text: input.content,
-        ...(attachment ? { attachmentIds: [attachment] } : {}),
-        ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
-    }, 'message acceptance');
-    if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
+    const attachmentIds = attachment ? [attachment] : [];
+    const continuationCount = attachmentIds.length;
+    let sending = false;
+    try {
+      await this.prepareUserAttachments(input, attachmentIds, configuration);
+      this.currentInputId = input.id;
+      sending = true;
+      const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
+        id: input.id, action: 'conversation.send', args: { text: input.content,
+          ...(attachmentIds.length ? { attachmentIds } : {}),
+          ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
+      }, 'message acceptance');
+      if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
+    } catch (error) {
+      // Reconcile a lost send response before removing anything from the draft.
+      // Accepted commands consume their explicit draft IDs.
+      const stagedIds = attachmentIds.slice(continuationCount);
+      if (!stagedIds.length) throw error;
+      if (sending && !this.emittedInputs.has(input.id)) {
+        const latest = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
+          undefined, 'message acceptance recovery').catch(() => null);
+        if (!latest) throw error;
+        this.applySnapshot(latest);
+      }
+      if (!this.emittedInputs.has(input.id)) {
+        for (const id of stagedIds) {
+          await this.action('attachment.remove', { sessionId: this.nativeId, id }).catch(() => {});
+        }
+        throw error;
+      }
+    }
     this.acceptInput(input.id, input.content);
     // SSE may have delivered the completed turn before the command reply.
     // Re-read after acknowledgement so an older snapshot cannot leave busy
