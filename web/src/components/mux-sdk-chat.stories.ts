@@ -108,7 +108,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
-    projectPath:'/home/demo/muxterm', harness:openCode ? 'opencode' : 'codex', state,
+    projectPath:'/home/demo/muxterm', harness:openCode ? 'opencode' : id.includes('amplifier') ? 'amplifier-unified' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
@@ -457,6 +457,11 @@ export const RunningSteer: Story = {
     field.value = 'Steer this turn toward the latest changes.';
     field.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true}));
   },
+};
+export const AmplifierRunningSteer: Story = {
+  ...RunningSteer,
+  args:{sessionId:'storybook-chat-amplifier-running-steer'},
+  parameters:{apiFixture:chatFixture('storybook-chat-amplifier-running-steer','working')},
 };
 export const PhoneRunningTurn: Story = {
   args:{sessionId:'storybook-chat-phone-running'},
