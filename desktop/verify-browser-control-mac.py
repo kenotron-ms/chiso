@@ -255,6 +255,7 @@ try:
     if reduced:
         raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:
+    subprocess.run(["screencapture", "-x", str(captures / "diagnostic-app.png")], check=False)
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")
         print(log.read_text(errors="replace")[-4000:])

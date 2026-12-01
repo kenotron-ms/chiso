@@ -11,8 +11,9 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 
 func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIElement? {
     guard depth < 35 else { return nil }
-    if attribute(element, kAXRoleAttribute) as? String == (browser ? kAXTextFieldRole : kAXTextAreaRole) {
-        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+    let role = attribute(element, kAXRoleAttribute) as? String
+    if role == kAXTextFieldRole || role == kAXTextAreaRole {
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute]
         if names.contains(where: {
             let label = attribute(element, $0) as? String ?? ""
             if browser { return label == "Name" }
@@ -25,6 +26,20 @@ func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIEle
         if let found = findField(child, browser: browser, depth: depth + 1) { return found }
     }
     return nil
+}
+
+func describeFields(_ element: AXUIElement, depth: Int = 0) {
+    guard depth < 35 else { return }
+    let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+    if [kAXWindowRole, kAXWebAreaRole, kAXTextFieldRole, kAXTextAreaRole].contains(role) {
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+            .compactMap { attribute(element, $0) as? String }
+        let line = "Mac accessibility: \(role) \(labels)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        describeFields(child, depth: depth + 1)
+    }
 }
 
 func fail(_ message: String) -> Never {
@@ -48,11 +63,19 @@ guard let app = NSRunningApplication.runningApplications(
 }
 let application = AXUIElementCreateApplication(app.processIdentifier)
 let args = CommandLine.arguments
+let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+
+func field(browser: Bool) -> AXUIElement? {
+    windows.lazy.compactMap { findField($0, browser: browser) }.first
+}
+
 switch args[1] {
 case "composer", "browser":
-    guard let field = findField(application, browser: args[1] == "browser"),
+    guard let field = field(browser: args[1] == "browser"),
           let position = attribute(field, kAXPositionAttribute),
           let size = attribute(field, kAXSizeAttribute) else {
+        FileHandle.standardError.write(Data("Mac accessibility windows: \(windows.count)\n".utf8))
+        windows.forEach { describeFields($0) }
         fail("Requested field is missing from the Mac accessibility tree")
     }
     var point = CGPoint.zero
@@ -76,8 +99,9 @@ case "left":
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.post(tap: .cghidEventTap)
     }
 case "state":
-    guard let composer = findField(application, browser: false) else { fail("Chat composer is missing") }
-    let focused = attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false
+    guard let composer = field(browser: false) else { fail("Chat composer is missing") }
+    let focused = (attribute(composer, kAXFocusedAttribute) as? Bool) ??
+        (attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false)
     let value = attribute(composer, kAXValueAttribute) as? String ?? ""
     var selection = CFRange(location: -1, length: -1)
     if let range = attribute(composer, kAXSelectedTextRangeAttribute) {
