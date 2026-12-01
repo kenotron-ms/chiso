@@ -2490,14 +2490,21 @@ export class MuxApp extends LitElement {
     if (!ownerOnly) await source.navigateWork(item.id, host, notice, item.title, trigger, goalRevision);
   }
 
-  private _onChatOpen = (e: Event): void => {
-    const detail = (e as CustomEvent<{ sessionId: string; host?: string }>).detail;
+  private _onChatOpen = async (e: Event): Promise<void> => {
+    const detail = (e as CustomEvent<{ sessionId: string; host?: string; revealConversation?: boolean }>).detail;
     if (!detail?.sessionId) return;
+    e.preventDefault();
+    if (detail.revealConversation) this._workNavigation?.abort();
+    const sameConversation = this._sdkChatId === detail.sessionId && chatHost(detail.sessionId) === (detail.host || '');
     if (detail.host !== undefined) rememberChatHost(detail.sessionId, detail.host);
     this._selectMainSurface(detail.sessionId);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
+    if (!detail.revealConversation) return;
+    await this.updateComplete;
+    const chat = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+    if (chat?.sessionId === detail.sessionId) await chat.revealConversation(sameConversation);
   };
 
   private _onPaletteShortcut = (event: KeyboardEvent): void => {

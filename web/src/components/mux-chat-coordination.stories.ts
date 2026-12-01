@@ -99,6 +99,28 @@ export const SchedulerPhone: Story = {globals:{viewport:{value:'phone390',isRota
 export const InboxPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Detail: Story = {play:openDetail('Build invitation flow')};
 export const DetailPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Build invitation flow')};
+export const SessionLinks: Story = {play:async context => {
+  await openDetail('Build invitation flow')(context);
+  await activate('#work-tab-sessions')(context);
+  const view = context.canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination')!;
+  const sessionLink = (id:string) => view.shadowRoot?.querySelector<HTMLAnchorElement>(`.section a[href="#chat=${id}"]`);
+  for (const id of [intake, builder, reviewer]) {
+    const link = sessionLink(id);
+    if (!link) throw new Error(`Missing session link for ${id}`);
+    const navigation = new Promise<CustomEvent<{sessionId:string; host:string; revealConversation:boolean}>>(resolve => {
+      view.addEventListener('chat-open', event => {
+        event.preventDefault();
+        resolve(event as CustomEvent<{sessionId:string; host:string; revealConversation:boolean}>);
+      }, {once:true});
+    });
+    link.click();
+    const {detail} = await navigation;
+    if (detail.sessionId !== id || detail.host !== '' || !detail.revealConversation) {
+      throw new Error(`Wrong conversation navigation for ${id}`);
+    }
+  }
+  view.dataset.sessionLinksVerified = 'true';
+}};
 export const DetailActionsOpen: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);
   await activate('.work-actions-trigger')(context);
