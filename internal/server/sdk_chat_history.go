@@ -303,6 +303,82 @@ func sdkMessageHistoryEvent(eventType string) bool {
 	}
 }
 
+// sdkReplayEvent validates a journal line and inspects only its top-level
+// type. It preserves the struct decoder's case-insensitive keys, last string
+// value, and treatment of null and incorrectly typed values.
+func sdkReplayEvent(line []byte) bool {
+	if !json.Valid(line) {
+		return false
+	}
+	line = bytes.TrimLeft(line, " \t\r\n")
+	if line[0] != '{' {
+		return line[0] == 'n' // null decodes into an empty header
+	}
+
+	depth := 1
+	key := true
+	thinking := false
+	for i := 1; i < len(line); i++ {
+		switch line[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		case ',':
+			if depth == 1 {
+				key = true
+			}
+		case '"':
+			end := sdkHistoryStringEnd(line, i)
+			if depth == 1 && key {
+				key = false
+				name := line[i+1 : end]
+				if bytes.IndexByte(name, '\\') >= 0 {
+					var decoded string
+					_ = json.Unmarshal(line[i:end+1], &decoded)
+					name = []byte(decoded)
+				}
+				if bytes.EqualFold(name, []byte("type")) {
+					value := bytes.TrimLeft(line[end+1:], " \t\r\n")
+					value = bytes.TrimLeft(value[1:], " \t\r\n") // skip colon
+					switch value[0] {
+					case 'n':
+						// A null leaves the previous string intact.
+					case '"':
+						valueEnd := sdkHistoryStringEnd(value, 0)
+						if bytes.IndexByte(value[1:valueEnd], '\\') >= 0 {
+							var decoded string
+							_ = json.Unmarshal(value[:valueEnd+1], &decoded)
+							thinking = decoded == "thinking.delta"
+						} else {
+							thinking = bytes.Equal(value[1:valueEnd], []byte("thinking.delta"))
+						}
+					default:
+						return false
+					}
+				}
+			}
+			i = end
+		}
+	}
+	return !thinking
+}
+
+// The caller has already validated the JSON, including string boundaries.
+func sdkHistoryStringEnd(line []byte, start int) int {
+	for next := start + 1; ; {
+		end := next + bytes.IndexByte(line[next:], '"')
+		firstSlash := end
+		for firstSlash > next && line[firstSlash-1] == '\\' {
+			firstSlash--
+		}
+		if (end-firstSlash)%2 == 0 {
+			return end
+		}
+		next = end + 1
+	}
+}
+
 // sdkStreamLog streams exactly the bytes after cursor. The subscriber is
 // registered before the initial end offset is captured, so appends during
 // setup are covered by either the replay or the channel notification.
@@ -324,13 +400,7 @@ func sdkStreamLog(w http.ResponseWriter, path string, cursor int64, end int64) (
 		cursor += int64(len(line))
 		line = bytes.TrimSuffix(line, []byte{'\n'})
 		if len(line) > 0 {
-			var header struct {
-				Type string `json:"type"`
-			}
-			if err := json.Unmarshal(line, &header); err != nil {
-				continue
-			}
-			if header.Type == "thinking.delta" {
+			if !sdkReplayEvent(line) {
 				continue
 			}
 			if _, err := fmt.Fprintf(w, "id: %d\nevent: sdk\ndata: %s\n\n", cursor, line); err != nil {
