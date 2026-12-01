@@ -31,7 +31,7 @@ func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIEle
 func describeFields(_ element: AXUIElement, depth: Int = 0) {
     guard depth < 35 else { return }
     let role = attribute(element, kAXRoleAttribute) as? String ?? ""
-    if [kAXWindowRole, kAXWebAreaRole, kAXTextFieldRole, kAXTextAreaRole].contains(role) {
+    if [kAXWindowRole, "AXWebArea", kAXTextFieldRole, kAXTextAreaRole].contains(role) {
         let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
             .compactMap { attribute(element, $0) as? String }
         let line = "Mac accessibility: \(role) \(labels)\n"

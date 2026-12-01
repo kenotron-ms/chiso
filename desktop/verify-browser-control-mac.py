@@ -171,9 +171,10 @@ try:
     action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native"})
     if not reduced:
         capture("01-agent-motion")
-        time.sleep(0.26)
-    capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
     action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
+    if not reduced:
+        time.sleep(0.25)
+    capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
     invalid = action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"}, expected=400)
     if not invalid.strip():
         raise AssertionError("Invalid URL returned an empty error")
