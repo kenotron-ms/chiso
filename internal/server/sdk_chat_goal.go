@@ -139,7 +139,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "goal ledger unavailable: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	workOwned := chat.Harness == "opencode" && currentGoal.Mode == "muxterm-work"
+	workOwned := supportsManagedWorkGoal(chat.Harness) && currentGoal.Mode == "muxterm-work"
 	if workOwned || human {
 		// Work sends hold the read side through admission. A human pause
 		// waits for in-flight admission, then closes the gate before another
@@ -358,7 +358,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	h.goalDispatch.wg.Add(1)
 	h.goalDispatch.mu.Unlock()
 	defer h.goalDispatch.wg.Done()
-	if chat.Harness == "opencode" {
+	if supportsManagedWorkGoal(chat.Harness) {
 		if document, err := h.goals.update(chat, nil); err == nil && document.Mode == "muxterm-work" {
 			h.dispatchMuxtermWorkGoal(chat, receiptID, action, objective, revision, controlVersion)
 			return

@@ -1697,7 +1697,7 @@ export class MuxSettingsSurface extends LitElement {
         ${this._unifiedError ? html`<mux-ui-feedback kind="error" density="compact">${this._unifiedError}</mux-ui-feedback>` : nothing}
         ${this._unifiedMessage ? html`<mux-ui-feedback kind="success" density="compact">${this._unifiedMessage}</mux-ui-feedback>` : nothing}
         <div class="agent-card-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</mux-ui-button><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</mux-ui-button></div>
-        <p>Amplifier supports chats. For scheduled Work, choose an agent with Work goal support.</p>
+        <p>Amplifier Unified uses Muxterm-owned goals for scheduled Work.</p>
         ${this._renderRuntimeControls('amplifier-unified', 'Amplifier', ready)}
       </div>
     </details>`;

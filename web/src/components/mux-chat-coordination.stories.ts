@@ -10,8 +10,10 @@ const intake = 'storybook-work-intake';
 const builder = 'storybook-work-builder';
 const reviewer = 'storybook-work-reviewer';
 const openCodeWorker = 'storybook-work-opencode';
+const unifiedWorker = 'storybook-work-unified';
 const now = '2026-11-18T18:30:00Z';
 const chats: SDKChat[] = [
+  { id:unifiedWorker, workspaceId:projectId, title:'Amplifier Unified verification', harness:'amplifier-unified', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
   { id:intake, workspaceId:projectId, title:'Member welcome planning', harness:'codex', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
   { id:builder, workspaceId:projectId, title:'Build invitations', harness:'codex', state:'working', projectPath:'/work/member-welcome', createdAt:now },
   { id:reviewer, workspaceId:projectId, title:'Review onboarding', harness:'codex', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
@@ -32,6 +34,7 @@ const work = [
   { ...base, id:'fresh-worker', title:'Draft welcome checklist', brief:'Prepare a short checklist for new members.', status:'active', readiness:'ready', ownerSessionId:reviewer, labels:['onboarding'], dispatch:{clientRef:'storybook-fresh-dispatch',sessionId:reviewer,state:'sent',selectionReason:'Created a fresh worker; no eligible completed prerequisite worker has compatible, goal-free task context.',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}} },
   { ...base, id:'unavailable-worker', title:'Prepare launch notes', brief:'Draft the launch notes for the pilot.', harness:'antigravity', status:'blocked', readiness:'ready', blockedReason:'Selected Work harness "antigravity" is unavailable or lacks a safe Work goal path; install or qualify that harness, then retry this Work item.', labels:['pilot'], dispatch:{clientRef:'storybook-unavailable-dispatch',sessionId:'',state:'failed',choiceSource:'item',configuration:{harness:'antigravity',provider:'',bundle:'',model:'',effort:''}} },
   { ...base, id:'opencode-worker', title:'Implement the welcome page', brief:'Build and verify the welcome page.', harness:'opencode', status:'active', readiness:'ready', ownerSessionId:openCodeWorker, labels:['onboarding'], dispatch:{clientRef:'storybook-opencode-dispatch',sessionId:openCodeWorker,state:'claimed',choiceSource:'item',goalMode:'muxterm-work',selectionReason:'Created a fresh worker; no eligible completed prerequisite worker has compatible, goal-free task context.',configuration:{harness:'opencode',provider:'configured',bundle:'',model:'opencode/tidepool-alpha-free',effort:'default'}} },
+  { ...base, id:'unified-worker', title:'Verify the welcome instructions', brief:'Follow the instructions in a fresh browser and record the result.', harness:'amplifier-unified', status:'active', readiness:'ready', ownerSessionId:unifiedWorker, dispatch:{clientRef:'storybook-unified-dispatch',sessionId:unifiedWorker,state:'sent',choiceSource:'item',goalMode:'muxterm-work',configuration:{harness:'amplifier-unified',provider:'configured'}} },
   { ...base, id:'welcome-email', title:'Write welcome email', brief:'Prepare the welcome note for new members.', status:'open', readiness:'draft', labels:['onboarding'] },
   { ...base, id:'goal-review', title:'Plan the member welcome pilot', brief:'Make the first invitation flow understandable and reliable for new members.', status:'open', readiness:'draft', goalCondition:'Finish when the invitation can be sent, accepted, and verified in a real browser on desktop and phone, with the result and any remaining gaps recorded in Work. If access or dependencies prevent verification, record the blocker and stop for a human decision.', goalRevision:1, goalApprovedRevision:0, labels:['onboarding','pilot'] },
   { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', goalCondition:'Verify signup in a **real browser**.', acceptanceCriteria:'- Desktop signup works.\n- Mobile signup works.', labels:['onboarding'] },
@@ -112,6 +115,7 @@ export const DetailActionsWithoutGoal: Story = {play:async context => {
 export const FreshDetail: Story = {play:openDetail('Draft welcome checklist')};
 export const UnavailableHarnessDetail: Story = {play:openDetail('Prepare launch notes')};
 export const UnavailableHarnessDetailPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:openDetail('Prepare launch notes')};
+export const UnifiedManagedGoalDetail: Story = {play:openDetail('Verify the welcome instructions')};
 export const OpenCodeDetail: Story = {play:openDetail('Implement the welcome page')};
 export const ActivityExpanded: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);

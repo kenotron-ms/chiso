@@ -212,6 +212,8 @@ func goalCapabilityGap(harness string) string {
 	switch harness {
 	case "codex":
 		return "Experimental native goal API; execution and continuation belong to Codex."
+	case "amplifier-unified":
+		return "Amplifier Unified does not expose native goal controls to Muxterm. Scheduled Work uses a Muxterm-owned goal."
 	case "amplifier":
 		return "Native loop-live goals; pause prevents future continuation, not rollback of current tool effects."
 	case "claude":
