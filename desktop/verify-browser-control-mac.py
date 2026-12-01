@@ -21,10 +21,10 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        page = b'''<!doctype html><title>Native browser check</title>
+        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; }</style>
 <label for="name">Name</label><input id="name">
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p><p id="focus"></p><p id="motion"></p>
+<p id="status">Waiting</p><p id="focus"></p><p id="motion"></p><p id="key"></p><p id="scroll"></p>
 <script>
 const input = document.getElementById('name');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -33,6 +33,12 @@ function motionPreference() {
 }
 motion.addEventListener('change', motionPreference);
 motionPreference();
+addEventListener('scroll', () => {
+  if (scrollY > 0) document.getElementById('scroll').textContent = 'Browser scrolled';
+});
+input.addEventListener('keydown', event => {
+  document.getElementById('key').textContent = 'Browser key: ' + event.key;
+});
 input.addEventListener('input', () => {
   document.getElementById('focus').textContent =
     'Browser focus: ' + (document.activeElement === input) + ', value: ' + input.value;
@@ -108,6 +114,7 @@ chat_id = "a" * 32
 }))
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
+session_socket = server_url.with_name("sessiond.sock")
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 settings.write_text('{"keepSessionsOnQuit":false}\n')
@@ -129,12 +136,22 @@ try:
         check=True,
     )
     wait_for("local Muxterm server", server_url.exists)
+    wait_for("isolated sessiond socket", session_socket.is_socket)
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
-    tab_id = action(str(socket_path), {"action": "new_tab", "url": url})["id"]
+    def open_tab():
+        try:
+            return action(str(socket_path), {"action": "new_tab", "url": url})["id"]
+        except AssertionError as error:
+            # The socket starts before Wails has finished creating its native window.
+            if "could not create native browser view" in str(error) or "muxterm window is not open" in str(error):
+                return None
+            raise
+
+    tab_id = wait_for("native browser window", open_tab)
 
     def inspected():
         try:
@@ -178,6 +195,9 @@ try:
     if reduced:
         print("Native WKWebView reported reduced motion and rendered both action cues")
         raise SystemExit(0)
+    other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
+    wait_for("second native tab", lambda: action(str(socket_path), {"action": "tabs"}).get("active") == other_id)
+    action(str(socket_path), {"action": "select_tab", "id": tab_id})
     helper = home / "verify-browser-focus"
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
 
@@ -206,14 +226,15 @@ try:
         {"action": "type", "text": "agent"},
         {"action": "key", "key": "ArrowLeft"},
         {"action": "scroll", "deltaY": 100},
-        {"action": "select_tab"},
+        {"action": "select_tab", "id": other_id},
+        {"action": "select_tab", "id": tab_id},
         {"action": "click", "ref": button_ref},
     ]:
         action(str(socket_path), {"id": tab_id, **command})
         label = command["action"]
         wait_for(f"composer after agent {label}", lambda: composer("abc", 2))
     page = inspected()
-    if "Browser focus: false, value: agent" not in page["text"]:
+    if not all(marker in page["text"] for marker in ["Browser focus: false, value: agent", "Browser key: ArrowLeft", "Browser scrolled"]):
         raise AssertionError(f"Agent typing did not stay on the virtual DOM target: {page['text']}")
     native("type", "Z")
     wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
@@ -221,6 +242,9 @@ try:
     native("browser")
     native("type", "manual")
     wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
+    action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
+    native("type", "!")
+    wait_for("manual typing after a subsequent agent click", lambda: "manual!" in inspected()["text"])
     state = json.loads(native("state"))
     if state["focused"] or state["draft"] != "abZc":
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
