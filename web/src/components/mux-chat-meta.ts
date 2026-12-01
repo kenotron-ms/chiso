@@ -2,7 +2,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
-import { chatMeta, elapsed, usageKeys, type MetaEvent } from '../lib/chat-meta.js';
+import { chatMeta, elapsed, formatUsageCost, unifiedUsageKeys, usageKeys, type MetaEvent } from '../lib/chat-meta.js';
 
 const number = new Intl.NumberFormat();
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -10,6 +10,7 @@ const usageLabels = {
   inputTokens: 'Input tokens',
   outputTokens: 'Output tokens',
   cachedInputTokens: 'Cached input tokens',
+  cacheWriteInputTokens: 'Cache write input tokens',
 };
 
 function duration(value: number) {
@@ -139,11 +140,13 @@ export class MuxChatMeta extends LitElement {
                 </span>` : nothing}
               </summary>
               <dl>
-                ${this.metric('Model', turn.model)}
+                ${this.metric(turn.turnTotal ? 'Provider / model' : 'Model', turn.turnTotal?.attribution?.join(', ') || turn.model)}
+                ${turn.turnTotal ? this.metric(turn.turnTotal.estimatedCostUsd === undefined ? 'Cost' : 'Est. cost',
+                  formatUsageCost(turn.turnTotal.estimatedCostUsd ?? turn.turnTotal.reportedCostUsd)) : nothing}
                 ${this.metric('Elapsed time', elapsedTime === undefined ? undefined : duration(elapsedTime))}
                 ${this.metric('First visible output', firstOutput === undefined ? undefined : duration(firstOutput))}
                 ${this.metric('Tool calls observed', number.format(turn.tools.size))}
-                ${usageKeys.map(key => this.metric(usageLabels[key], turn.usage[key] === undefined ? undefined : number.format(turn.usage[key])))}
+                ${(turn.turnTotal ? unifiedUsageKeys : usageKeys).map(key => this.metric(usageLabels[key], turn.usage[key] === undefined ? undefined : number.format(turn.usage[key])))}
               </dl>
             </details>`;
           }).reverse()}`

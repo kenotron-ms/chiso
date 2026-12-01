@@ -7,11 +7,12 @@ export type MetaEvent = {
   inputIds?: string[];
   toolId?: string;
   model?: string;
-  raw?: Partial<Record<UsageKey, number>>;
+  raw?: Usage & { attribution?: string[]; estimatedCostUsd?: number; reportedCostUsd?: number };
 };
 
 export const usageKeys = ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const;
-type UsageKey = typeof usageKeys[number];
+export const unifiedUsageKeys = [...usageKeys, 'cacheWriteInputTokens'] as const;
+type UsageKey = typeof unifiedUsageKeys[number];
 type Usage = Partial<Record<UsageKey, number>>;
 
 export type MetaTurn = {
@@ -22,6 +23,7 @@ export type MetaTurn = {
   model?: string;
   tools: Set<string>;
   usage: Usage;
+  turnTotal?: NonNullable<MetaEvent['raw']>;
 };
 
 function timestamp(at?: string): number | undefined {
@@ -73,7 +75,18 @@ export function chatMeta(events: MetaEvent[]) {
     }
 
     if (event.type === 'usage.observed' && event.raw) {
-      if (event.kind === 'thread-total' && event.generationId) {
+      if (event.kind === 'turn-total' && event.generationId &&
+          (event.raw.attribution || event.inputIds?.includes(event.generationId))) {
+        const turn = byGeneration.get(event.generationId);
+        if (turn) {
+          turn.turnTotal = event.raw;
+          for (const key of unifiedUsageKeys) {
+            const value = event.raw[key];
+            if (measured(value)) turn.usage[key] = value;
+            else delete turn.usage[key];
+          }
+        }
+      } else if (event.kind === 'thread-total' && event.generationId) {
         snapshots.set(event.generationId, event.raw);
       } else if (event.kind === 'result' && active && event.inputIds?.some(id => inputs.has(id))) {
         active.model ||= event.model;
@@ -132,4 +145,9 @@ export function chatMeta(events: MetaEvent[]) {
 
 export function elapsed(start?: number, end?: number) {
   return start !== undefined && end !== undefined && end >= start ? end - start : undefined;
+}
+
+export function formatUsageCost(cost?: number) {
+  if (cost === undefined || !Number.isFinite(cost) || cost < 0) return undefined;
+  return cost === 0 ? '$0.00' : cost < 0.0001 ? '<$0.0001' : `$${cost.toFixed(4)}`;
 }
