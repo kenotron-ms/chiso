@@ -2604,6 +2604,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if req.Harness == "antigravity" {
 		c.RuntimeFlavor = "agy-cli-acp"
 	}
+	adapterLock := h.adapterLock(c.ID)
+	adapterLock.Lock()
+	defer adapterLock.Unlock()
 	h.mu.Lock()
 	if h.chats[c.ID] != nil {
 		h.mu.Unlock()
@@ -2633,6 +2636,19 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if _, err = h.call(ctx, "start", startParams); err != nil {
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "error", Message: err.Error()})
 		http.Error(w, fmt.Sprintf("chat %s could not start: %v", c.ID, err), 502)
+		return
+	}
+	// Startup makes the chat visible before it can send. Re-enter through
+	// Work admission in the usual lock order to check for a concurrent Archive.
+	adapterLock.Unlock()
+	h.workSendMu.RLock()
+	defer h.workSendMu.RUnlock()
+	adapterLock.Lock()
+	h.mu.Lock()
+	started := *c
+	h.mu.Unlock()
+	if started.Archived {
+		writeSDKJSON(w, http.StatusCreated, started)
 		return
 	}
 	if idle, ok := r.Context().Value(workStartIdleChatKey{}).(bool); ok && idle {
@@ -2800,9 +2816,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				h.workSendMu.Lock()
 				defer h.workSendMu.Unlock()
 			}
-			adapterLock := h.adapterLock(id)
-			adapterLock.Lock()
-			defer adapterLock.Unlock()
 			if req.Archived != nil && *req.Archived && (humanBrowserRequest(r) || s.remoteChatBridgeRequest(r)) {
 				updated, err := h.archiveChat(id, req.Pinned)
 				if err != nil {
@@ -2812,6 +2825,9 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				writeSDKJSON(w, http.StatusOK, updated)
 				return
 			}
+			adapterLock := h.adapterLock(id)
+			adapterLock.Lock()
+			defer adapterLock.Unlock()
 			if req.Archived != nil && *req.Archived {
 				h.mu.Lock()
 				if c.Archived {

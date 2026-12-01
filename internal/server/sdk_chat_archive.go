@@ -10,7 +10,8 @@ import (
 
 const archivedByUser = "Chat archived by user"
 
-// The caller holds the Work admission lock and the chat adapter lock.
+// The caller holds the Work admission lock. Runtime cancellation is serialized
+// separately with adapter operations so a pending startup cannot delay Archive.
 func (h *sdkChatHost) archiveChat(id string, pinned *bool) (sdkChat, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -41,7 +42,7 @@ func (h *sdkChatHost) archiveChat(id string, pinned *bool) (sdkChat, error) {
 		delete(h.workInterrupted, id)
 		h.forgetChatOriginLocked(id)
 		h.notifyChatSnapshotLocked(c)
-		if resident || unifiedConnected {
+		if resident || unifiedConnected || previous.State == "starting" {
 			go h.stopArchivedChat(id, c.ArchivedAt)
 		}
 	}
