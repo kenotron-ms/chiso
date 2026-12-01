@@ -1761,7 +1761,8 @@ export class MuxSDKChat extends LitElement {
       this.voiceEntries = entries;
     }
     else if (event.type === 'question.requested' || event.type === 'question.suggested') {
-      const questions = (event.raw as {questions?:QuestionPrompt[]} | undefined)?.questions;
+      const request = event.raw as {questions?:QuestionPrompt[]; unavailable?:string} | undefined;
+      const questions = request?.questions;
       if (questions?.length && !blocks.some(block => block.kind === 'question' && block.id === event.itemId)) {
         // A question request, like a tool call, keeps preceding assistant text
         // in the in-turn timeline instead of treating it as the final reply.
@@ -1769,7 +1770,7 @@ export class MuxSDKChat extends LitElement {
         if (last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice' && !last.done)
           blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
         this.workCollapsedWhileWorking.delete(this.currentTurn);
-        blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'question', id:event.itemId, source:event.type, input:questions, text:'', at:event.at });
+        blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'question', id:event.itemId, source:event.type, input:questions, text:request?.unavailable || '', done:!!request?.unavailable, at:event.at });
       }
     }
     else if (event.type === 'question.answered' || event.type === 'question.resolved') {
@@ -2802,8 +2803,9 @@ export class MuxSDKChat extends LitElement {
     if (!this.commandFailed) this.dismissGoalifyChoice(key);
   }
   private questionCard(block: Block) {
-    return html`<mux-ui-question-form agentLabel=${this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
-      .dismissible=${this.chat?.harness === 'opencode' && block.source === 'question.requested'}
+    const permission = !!block.id?.startsWith('unified:approval:');
+    return html`<mux-ui-question-form .permission=${permission} agentLabel=${this.chat?.harness === 'amplifier-unified' ? 'Amplifier' : this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
+      .dismissible=${(this.chat?.harness === 'opencode' || this.chat?.harness === 'amplifier-unified') && block.source === 'question.requested' && !permission}
       @question-dismiss=${() => void this.submitQuestion({},block,true)}
       .pending=${this.answeringQuestion === block.id} .error=${this.questionErrorId === block.id ? this.questionError : ''}
       @question-submit=${(event:CustomEvent<Record<string,string>>) => void this.submitQuestion(event.detail,block)}></mux-ui-question-form>`;

@@ -25,7 +25,7 @@ func (s *Server) handleSDKChatQuestion(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if chat.Harness != "codex" && chat.Harness != "opencode" {
+	if chat.Harness != "codex" && chat.Harness != "opencode" && chat.Harness != "amplifier-unified" {
 		http.Error(w, "questions are unavailable for this agent", http.StatusConflict)
 		return
 	}
@@ -33,7 +33,7 @@ func (s *Server) handleSDKChatQuestion(w http.ResponseWriter, r *http.Request) {
 		Dismiss bool              `json:"dismiss"`
 		Answers map[string]string `json:"answers"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&request); err != nil || (request.Dismiss && (chat.Harness != "opencode" || len(request.Answers) != 0)) || (!request.Dismiss && (len(request.Answers) == 0 || len(request.Answers) > 3)) {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&request); err != nil || (request.Dismiss && ((chat.Harness != "opencode" && chat.Harness != "amplifier-unified") || len(request.Answers) != 0)) || (!request.Dismiss && (len(request.Answers) == 0 || len(request.Answers) > 3)) {
 		http.Error(w, "invalid answers", http.StatusBadRequest)
 		return
 	}
