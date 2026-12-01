@@ -29,6 +29,8 @@ import (
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
 type sdkChat struct {
+	ArchivedAt          time.Time  `json:"archivedAt,omitzero"`
+	ArchiveCancellation string     `json:"archiveCancellation,omitempty"`
 	ID                  string     `json:"id"`
 	SideParentID        string     `json:"sideParentId,omitempty"`
 	WorkspaceID         string     `json:"workspaceId,omitempty"`
@@ -301,6 +303,11 @@ func newSDKChatHost() *sdkChatHost {
 	}
 	h.loadMemoryPolicies()
 	h.loadWorkItems()
+	for _, chat := range h.chats {
+		if err := h.finishArchivedWorkLocked(chat); err != nil {
+			log.Printf("reconcile archived chat Work %s: %v", chat.ID, err)
+		}
+	}
 	h.recoverPendingDeliveries()
 	h.loadAgentHistory()
 	return h
@@ -395,7 +402,15 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	}
 	h.mu.Lock()
 	c := h.chats[event.SessionID]
-	if c == nil {
+	if c == nil || c.Archived {
+		if c != nil && c.ArchiveCancellation == "unconfirmed" && event.Type == "turn.cancelled" && !event.At.Before(c.ArchivedAt) && (event.CancelReason == "user" || event.Message == "Stopped by user") {
+			c.ArchiveCancellation = "confirmed"
+			if err := h.saveLocked(c); err != nil {
+				c.ArchiveCancellation = "unconfirmed"
+			} else {
+				h.notifyChatSnapshotLocked(c)
+			}
+		}
 		h.mu.Unlock()
 		return
 	}
@@ -1036,6 +1051,10 @@ func (h *sdkChatHost) observe(cmd *exec.Cmd, socket string, ready chan error) {
 	}
 }
 func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) (json.RawMessage, error) {
+	return h.callSDK(ctx, op, args, false)
+}
+
+func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]any, archive bool) (json.RawMessage, error) {
 	h.updateAdmission.RLock()
 	defer h.updateAdmission.RUnlock()
 	if h.updateUntil.Load() > time.Now().UnixNano() {
@@ -1051,7 +1070,26 @@ func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) 
 			h.mu.Unlock()
 		}
 	}
-	if err := h.ensure(harness); err != nil {
+	if archive {
+		// A cold Unified chat may still be executing remotely. Start the
+		// adapter if needed, but never refresh an existing shared runtime.
+		if op == "archive-unified-turn" {
+			h.runtimeGate.Lock()
+			h.mu.Lock()
+			running := h.running
+			h.mu.Unlock()
+			var err error
+			if !running {
+				h.lifecycleMu.Lock()
+				err = h.ensureRuntimeLocked(harness)
+				h.lifecycleMu.Unlock()
+			}
+			h.runtimeGate.Unlock()
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else if err := h.ensure(harness); err != nil {
 		return nil, err
 	}
 	h.runtimeGate.RLock()
@@ -1178,6 +1216,10 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 
 	h.mu.Lock()
 	live := h.chats[c.ID]
+	if live != nil && live.Archived {
+		h.mu.Unlock()
+		return errors.New("Chat is archived")
+	}
 	if live != nil && live != c &&
 		(sdkContinuationHarness(c.Harness) && (live.Harness != c.Harness || live.NativeID != c.NativeID)) {
 		*c = *live
@@ -2562,6 +2604,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if req.Harness == "antigravity" {
 		c.RuntimeFlavor = "agy-cli-acp"
 	}
+	adapterLock := h.adapterLock(c.ID)
+	adapterLock.Lock()
+	defer adapterLock.Unlock()
 	h.mu.Lock()
 	if h.chats[c.ID] != nil {
 		h.mu.Unlock()
@@ -2591,6 +2636,19 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if _, err = h.call(ctx, "start", startParams); err != nil {
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "error", Message: err.Error()})
 		http.Error(w, fmt.Sprintf("chat %s could not start: %v", c.ID, err), 502)
+		return
+	}
+	// Startup makes the chat visible before it can send. Re-enter through
+	// Work admission in the usual lock order to check for a concurrent Archive.
+	adapterLock.Unlock()
+	h.workSendMu.RLock()
+	defer h.workSendMu.RUnlock()
+	adapterLock.Lock()
+	h.mu.Lock()
+	started := *c
+	h.mu.Unlock()
+	if started.Archived {
+		writeSDKJSON(w, http.StatusCreated, started)
 		return
 	}
 	if idle, ok := r.Context().Value(workStartIdleChatKey{}).(bool); ok && idle {
@@ -2758,6 +2816,15 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				h.workSendMu.Lock()
 				defer h.workSendMu.Unlock()
 			}
+			if req.Archived != nil && *req.Archived && (humanBrowserRequest(r) || s.remoteChatBridgeRequest(r)) {
+				updated, err := h.archiveChat(id, req.Pinned)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+				writeSDKJSON(w, http.StatusOK, updated)
+				return
+			}
 			adapterLock := h.adapterLock(id)
 			adapterLock.Lock()
 			defer adapterLock.Unlock()
@@ -2795,6 +2862,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			needsPendingScan := false
 			if req.Archived != nil && !*req.Archived {
 				h.mu.Lock()
+				if err := h.finishArchivedWorkLocked(c); err != nil {
+					h.mu.Unlock()
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 				archived := c.Archived
 				for _, item := range h.workItems {
 					if archived && item.OwnerSessionID == id && item.Status == "active" {
@@ -2961,6 +3033,8 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		// A cold Amplifier resume can take longer than ten seconds before it can
 		// accept the input. Keep the HTTP request open until the harness returns
 		// its receipt so the browser does not invite a duplicate retry.
+		h.workSendMu.RLock()
+		defer h.workSendMu.RUnlock()
 		adapterLock := h.adapterLock(id)
 		adapterLock.Lock()
 		defer adapterLock.Unlock()
@@ -3029,16 +3103,23 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		if req.Source == "goalify" {
 			content = sdkGoalifyInput(id, content)
 		}
+		var steerTurnStartedAt time.Time
+		if req.Kind == "steer" {
+			h.mu.Lock()
+			steerTurnStartedAt = c.TurnStartedAt
+			h.mu.Unlock()
+		}
 		var boundaryTokens []sdkWorkBoundaryToken
 		if req.Kind == "user" {
-			h.workSendMu.RLock()
-			defer h.workSendMu.RUnlock()
 			var notice string
 			notice, boundaryTokens = h.pendingWorkBoundaryNotice(id)
 			content += notice
 		}
 		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": c.Model, "effort": c.Effort}})
 		if err != nil {
+			if req.Kind == "steer" && err.Error() == "No active turn to steer" {
+				h.clearStaleChatActivity(id, steerTurnStartedAt)
+			}
 			http.Error(w, err.Error(), 422)
 			return
 		}
@@ -3217,7 +3298,7 @@ func (s *Server) handleSDKChatEvents(w http.ResponseWriter, r *http.Request) {
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
-	if chat.Harness == "amplifier-unified" && chat.NativeID != "" {
+	if !chat.Archived && chat.Harness == "amplifier-unified" && chat.NativeID != "" {
 		// Opening a saved Unified chat observes its existing native session.
 		// Begin streaming the local journal first so history remains usable
 		// while Unified is slow or unreachable.
@@ -3232,18 +3313,25 @@ func (s *Server) handleSDKChatEvents(w http.ResponseWriter, r *http.Request) {
 	cursor := end
 	for {
 		select {
-		case _, ok := <-ch:
+		case event, ok := <-ch:
 			if !ok {
 				return
 			}
 			h.mu.Lock()
 			info, statErr := os.Stat(path)
+			chat = *c
 			h.mu.Unlock()
 			if statErr == nil {
 				next, err := sdkStreamLog(w, path, cursor, info.Size())
 				cursor = next
 				if err != nil {
 					return
+				}
+			}
+			if event.Type == "snapshot" {
+				fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", jsonString(chat))
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
 				}
 			}
 		case <-r.Context().Done():

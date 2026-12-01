@@ -187,6 +187,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.mu.Lock()
+	if current.Archived {
+		h.mu.Unlock()
+		http.Error(w, "Chat is archived", http.StatusConflict)
+		return
+	}
 	document, err := h.goals.update(chat, func(document *goalDocument) error {
 		for _, item := range h.workItems {
 			if item.OwnerSessionID == id && item.GoalReplacement != nil {
@@ -358,6 +363,15 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	h.goalDispatch.wg.Add(1)
 	h.goalDispatch.mu.Unlock()
 	defer h.goalDispatch.wg.Done()
+	h.workSendMu.RLock()
+	defer h.workSendMu.RUnlock()
+	h.mu.Lock()
+	currentChat := h.chats[chat.ID]
+	archived := currentChat == nil || currentChat.Archived
+	h.mu.Unlock()
+	if archived {
+		return
+	}
 	if supportsManagedWorkGoal(chat.Harness) {
 		if document, err := h.goals.update(chat, nil); err == nil && document.Mode == "muxterm-work" {
 			h.dispatchMuxtermWorkGoal(chat, receiptID, action, objective, revision, controlVersion)
@@ -376,8 +390,6 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	}
 	var result json.RawMessage
 	if err == nil && workID != "" {
-		h.workSendMu.RLock()
-		defer h.workSendMu.RUnlock()
 		h.mu.Lock()
 		item := h.workItems[workID]
 		if !h.workKickoffEligibleLocked(item) || receiptID != "work-start-goal:"+workID+":"+item.Dispatch.ClientRef || item.Dispatch.SessionID != chat.ID {
