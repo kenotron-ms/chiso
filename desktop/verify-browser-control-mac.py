@@ -173,7 +173,7 @@ try:
     for command in [
         {"action": "click", "ref": input_ref},
         {"action": "type", "ref": input_ref, "text": "hidden-target"},
-        {"action": "key", "key": "ArrowLeft"},
+        {"action": "key", "ref": input_ref, "key": "ArrowLeft"},
         {"action": "click", "ref": button_ref},
         {"action": "scroll", "deltaY": 120},
     ]:
@@ -183,11 +183,11 @@ try:
     page = wait_for("background fixture scroll", lambda: (
         page if (page := background_page()) and "Scroll: 120" in page["text"] else None
     ))
+    capture_name = "hidden-wkwebview-reduced" if os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1" else "hidden-wkwebview"
+    native("screenshot", capture(capture_name, target))
     for marker in ["hidden-target", "Browser key: ArrowLeft"]:
         assert marker in page["text"], page
     print("Hidden WKWebView state after Browser actions:", page["text"], flush=True)
-    capture_name = "hidden-wkwebview-reduced" if os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1" else "hidden-wkwebview"
-    native("screenshot", capture(capture_name, target))
     print("Verified nonblank screenshot from the never-shown native WKWebView.", flush=True)
 except Exception:
     subprocess.run(["screencapture", "-x", str(captures / "failure-app.png")], check=False)
