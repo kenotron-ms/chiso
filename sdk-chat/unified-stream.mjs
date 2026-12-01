@@ -51,6 +51,8 @@ function stageError(stage, status) {
   else if (status >= 300 && status < 400) hint = 'The API redirected; check the Unified host address in AI settings.';
   else if (stage === 'message acceptance' && (!status || status >= 500))
     hint = 'Delivery may have succeeded; open this chat and check its saved input before sending again.';
+  else if (stage === 'message acceptance' && status === 409)
+    hint = 'The turn or its settings changed. Your message was not sent.';
   else if (stage === 'session creation' && (status === 400 || status === 422))
     hint = 'Check that the project path exists on the Unified host.';
   else if (status === 404) hint = 'Check the Unified host address and version in AI settings.';
@@ -105,8 +107,8 @@ export class UnifiedStream {
     this.emittedText = new Map();
     this.emittedToolEvents = new Set();
     this.emittedQuestionEvents = new Set();
+    this.lastTerminalId = '';
     this.lastRevision = -1;
-    this.stopRequested = false;
     this.controller = null;
     this.connection = connection();
     this.ready = this.initialize(mountMcp);
@@ -362,11 +364,20 @@ export class UnifiedStream {
   }
 
   async send(input) {
+    // Capture the run and Stop fence before yielding. A later snapshot can
+    // describe a different turn by the time the command reaches Unified.
+    const row = this.lastRow;
+    const generation = row?.collaborationGeneration;
+    const steering = input.kind === 'steer';
+    if (steering && (!generation?.id || generation.terminal || row.status === 'stopping' ||
+        !Number.isInteger(row.interruptionRevision))) {
+      throw new Error('No active Amplifier turn is ready to steer. Your message was not sent.');
+    }
     await this.ready;
     await this.restoreMcp();
     if (input.attachments?.length) throw new Error('Unified attachments are not yet supported in Muxterm');
     // Persist attribution and display text before Unified can publish its snapshot.
-    const configuration = input.kind === 'steer' ? null : await this.configuration();
+    const configuration = steering ? null : await this.configuration();
     const path = this.inputPath(input.id);
     const attachment = this.session.continuationAttachment;
     const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content,
@@ -382,37 +393,45 @@ export class UnifiedStream {
     } finally {
       rmSync(temporary, { force: true });
     }
-    this.currentInputId = input.id;
-    const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
+    const sessionPath = `/api/sessions/${encodeURIComponent(this.nativeId)}`;
+    const command = {
       id: input.id, action: 'conversation.send', args: { text: input.content,
+        ...(steering ? { expectedGenerationId: generation.id,
+          expectedInterruptionRevision: row.interruptionRevision } : {}),
         ...(attachment ? { attachmentIds: [attachment] } : {}),
         ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
-    }, 'message acceptance');
-    if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
-    this.acceptInput(input.id, input.content);
-    // SSE may have delivered the completed turn before the command reply.
-    // Re-read after acknowledgement so an older snapshot cannot leave busy
-    // set forever, and never turn an accepted send into uncertain delivery.
-    this.session.busy = true;
+    };
+    let result;
     try {
-      const latest = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
-        undefined, 'session read');
-      this.applySnapshot(latest);
+      result = await this.request('POST', `${sessionPath}/commands`, command, 'message acceptance');
     } catch (error) {
-      this.session.busy = false;
-      this.emit(this.session.id, 'error', { id: `unified:send-read:${input.id}`,
-        message: error instanceof Error ? error.message : 'Unified session read failed. Check AI settings.' });
+      // A dropped response does not establish whether the native host
+      // accepted the command. Reconcile by stable input ID without resending.
+      const latest = await this.request('GET', sessionPath, undefined, 'session read').catch(() => null);
+      if (latest) this.applySnapshot(latest);
+      if (!this.emittedInputs.has(input.id)) throw error;
     }
+    if (result && !result.accepted) throw new Error('Unified did not confirm message acceptance');
+    if (result?.session) this.applySnapshot(result);
+    if (this.acceptInput(input.id, input.content)) this.currentInputId = input.id;
     return { status: 'accepted', inputId: input.id };
   }
 
   async interrupt() {
+    const row = this.lastRow;
+    const generation = row?.collaborationGeneration;
+    const inputId = this.currentInputId;
+    const activeGeneration = generation?.terminal ? undefined : generation?.id;
     await this.ready;
+    if (!this.session.busy || row?.status === 'stopping' ||
+        (activeGeneration && this.lastRow?.collaborationGeneration?.id !== activeGeneration) ||
+        (!activeGeneration && this.currentInputId !== inputId)) {
+      return { status: 'accepted' };
+    }
     const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
-      id: `muxterm-stop-${this.session.id}-${this.currentInputId || randomUUID()}`,
+      id: `muxterm-stop-${this.session.id}-${activeGeneration || inputId || randomUUID()}`,
       action: 'conversation.stop', args: {},
     }, 'turn interruption');
-    this.stopRequested = true;
     if (result.session) this.applySnapshot(result);
     return { status: 'accepted' };
   }
@@ -594,16 +613,25 @@ export class UnifiedStream {
     this.emitQuestionEvents(row.questions || []);
     this.emitApprovalEvents(row.approvals || []);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
+    const observedGeneration = row.collaborationGeneration;
+    const generation = working && observedGeneration?.terminal ? undefined : observedGeneration;
+    const inputIds = generation?.inputIds?.length ? generation.inputIds
+      : this.currentInputId ? [this.currentInputId] : [];
+    const turnId = generation?.id || this.currentInputId;
+    const eventTurnId = this.currentInputId || turnId;
+    const turn = row.execution?.turns?.findLast(item => inputIds.includes(item.inputId || item.id));
+    const completed = generation?.completed === true || turn?.phase === 'completed';
+    const terminal = !working && (generation?.terminal || replyCommitted || completed ||
+      ['stopped', 'error', 'interrupted'].includes(row.status));
+    const usageInputId = inputIds[0];
     if (working && !this.session.busy) {
       this.session.busy = true;
-      this.emit(this.session.id, 'turn.started', { id: `unified:turn:${this.currentInputId}:started`,
-        generationId: this.currentInputId || undefined,
-        inputIds: this.currentInputId ? [this.currentInputId] : [] });
+      this.emit(this.session.id, 'turn.started', { id: `unified:turn:${eventTurnId}:started`,
+        generationId: usageInputId, inputIds });
     }
-    this.emitUsage(row, working, replyCommitted);
+    this.emitUsage(row, usageInputId, terminal);
     if (row.status === 'error') {
       this.session.busy = false;
-      this.stopRequested = false;
       const error = row.error || row.activity?.label || 'Unified reported a failed turn';
       let message = error;
       if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
@@ -611,22 +639,30 @@ export class UnifiedStream {
       } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
         message += ' Unified did not discover the Muxterm session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Muxterm’s network namespace.';
       }
-      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`, message });
+      this.emit(this.session.id, 'error', { id: `unified:error:${eventTurnId || this.nativeId}`, inputIds, message });
       return;
     }
-    if (!working && this.session.busy && (replyCommitted || this.stopRequested || row.status === 'stopped')) {
-      this.session.busy = false;
-      const stopped = this.stopRequested || row.status === 'stopped';
-      this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
-        id: `unified:turn:${this.currentInputId}:${stopped ? 'cancelled' : 'completed'}`,
-        generationId: this.currentInputId || undefined,
-        inputIds: this.currentInputId ? [this.currentInputId] : [] });
-      this.stopRequested = false;
+    // A reconnect can begin with the terminal snapshot and no local busy flag.
+    if (!turnId || this.lastTerminalId === turnId || !terminal ||
+        (!generation?.terminal && !this.session.busy)) return;
+    this.session.busy = false;
+    this.lastTerminalId = turnId;
+    if (row.status === 'interrupted' && !completed) {
+      this.emit(this.session.id, 'session.uncertain', { id: `unified:turn:${eventTurnId}:interrupted`, inputIds,
+        message: 'Unified lost the active turn. Its saved inputs were not replayed.' });
+      return;
     }
+    const stopped = !completed && row.status === 'stopped';
+    const stopPrefix = `muxterm-stop-${this.session.id}-`;
+    const stopCommand = row.lastInterruption?.commandId;
+    const stoppedByUser = [turnId, ...inputIds].some(identity => stopCommand === stopPrefix + identity);
+    this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
+      id: `unified:turn:${eventTurnId}:${stopped ? 'cancelled' : 'completed'}`,
+      generationId: usageInputId, inputIds,
+      ...(stopped ? { cancelReason: stoppedByUser ? 'user' : 'agent' } : {}) });
   }
 
-  emitUsage(row, working, replyCommitted) {
-    const inputId = this.currentInputId;
+  emitUsage(row, inputId, terminal) {
     if (!inputId) return;
     const calls = new Map();
     for (const call of row.execution?.nodes || []) {
@@ -636,7 +672,6 @@ export class UnifiedStream {
     const count = value => Number.isSafeInteger(value) && value >= 0;
     const observed = [...calls.values()].filter(call => call.provider && call.model &&
       count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
-    const terminal = !working && (replyCommitted || this.stopRequested || ['stopped', 'error'].includes(row.status));
     if (!observed.length && !terminal) return;
     const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
     if (observed.length) {

@@ -168,7 +168,15 @@ adapter. It connects to an already-running Unified host through its version-1
 HTTP/SSE client contract. Unified owns execution and session history; closing a
 Muxterm chat detaches its view without stopping Unified work. The adapter sends
 text, streams assistant text, resumes its native session, and forwards Stop and
-rename. Unified's native steering handles text sent during an active turn.
+rename. Muxterm steers only the Unified generation observed when the correction
+was submitted. The command carries the generation ID and interruption revision
+so Unified can reject late corrections after completion or Stop. Unified chooses
+live provider steering when available and otherwise tries the next model request
+within the same turn. A command receipt confirms admission. The native steering
+record reports whether the correction reached a model request. After a lost
+receipt, Muxterm checks native history by input ID before reporting delivery.
+Stop requests target the conversation and Muxterm checks the native terminal
+outcome to distinguish completion from cancellation.
 
 Open Settings → AI → Amplifier Unified and choose **This computer** to install
 and connect the local Unified service. Muxterm discovers its owner-only token
