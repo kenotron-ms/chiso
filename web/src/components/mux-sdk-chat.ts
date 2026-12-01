@@ -2907,10 +2907,10 @@ export class MuxSDKChat extends LitElement {
     return html`<div class="virtual-spacer" style=${`height:${before}px`}></div>${rows.slice(start, end).map((row, offset) => {
       const block = row.block;
       if (row.work) {
-        const working = !this.turnFinished.has(block.turn);
+        const working = this.busy && block.turn === this.currentTurn && !this.turnFinished.has(block.turn);
         const open = this.workDisclosureOpen(block.turn);
         const timeline = open ? this.workTimeline(block.turn, row.work, agents) : nothing;
-        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${working ? this.streamingWorkLabel(block.turn) : this.workedLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${timeline === nothing ? nothing : html`<div class="work-items">${timeline}</div>`}</details></div>`;
+        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${working ? this.streamingWorkLabel(block.turn) : this.turnFinished.has(block.turn) ? this.workedLabel(block.turn) : this.chat?.archived ? 'Chat archived' : 'Turn activity'}</span>${icon(ChevronDown, { size: 14 })}</summary>${timeline === nothing ? nothing : html`<div class="work-items">${timeline}</div>`}</details></div>`;
       }
       return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
@@ -3458,6 +3458,8 @@ export class MuxSDKChat extends LitElement {
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<mux-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</mux-ui-feedback>`}
       ${this.error ? html`<mux-ui-feedback class="block" kind="error" appearance="panel" density="compact">${this.error}${this.reconnectFailed ? html`<mux-ui-button slot="action" variant="secondary" size="small" @click=${this.retryConnection}>Retry now</mux-ui-button>` : nothing}</mux-ui-feedback>` : nothing}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><mux-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</mux-ui-button></div>` : nothing}<div class="composer-wrap">
+      ${this.chat?.archived ? html`<mux-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</mux-ui-feedback>` : html`
+
       ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<mux-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</mux-ui-feedback>` : nothing}
       ${this.recoveryRequired ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><mux-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</mux-ui-button></div>` : nothing}
       ${sideStart ? nothing : this.activity()}
@@ -3474,6 +3476,8 @@ export class MuxSDKChat extends LitElement {
         this.amplifierVision = this.chat?.harness === 'amplifier-unified'
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
       }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></mux-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
+
+      `}
 
     </div></div></div>
       ${this.drawerOpen ? keyed(this.sessionId, this.mobileWorkDetail

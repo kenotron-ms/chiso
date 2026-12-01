@@ -481,6 +481,42 @@ export class UnifiedStream {
     return { status: 'accepted', inputId: input.id };
   }
 
+  async archiveTurn() {
+    const path = `/api/sessions/${encodeURIComponent(this.nativeId)}`;
+    const read = async () => {
+      const snapshot = await this.request('GET', path, undefined, 'archive session read');
+      if (snapshot.protocolVersion !== 1 || snapshot.session?.id !== this.nativeId)
+        throw new Error('Unified returned an invalid archive session snapshot');
+      return snapshot.session;
+    };
+    const active = row => ['working', 'starting', 'running', 'stopping'].includes(row.status);
+    const row = await read();
+    if (!active(row)) return { status: 'no-active-turn' };
+    const generation = row.collaborationGeneration;
+    const identity = (!generation?.terminal && generation?.id) || this.currentInputId;
+    const commandId = `muxterm-stop-${this.session.id}-${identity || randomUUID()}`;
+    try {
+      await this.request('POST', `${path}/commands`, {
+        id: commandId, action: 'conversation.stop', args: {},
+      }, 'archive turn interruption');
+    } catch (error) {
+      // The command can take effect even when its response is lost.
+      const latest = await read().catch(() => null);
+      if (latest?.status === 'stopped' && latest.lastInterruption?.commandId === commandId)
+        return { status: 'confirmed' };
+      throw error;
+    }
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const latest = await read();
+      if (!active(latest)) {
+        return { status: latest.status === 'stopped' && latest.lastInterruption?.commandId === commandId
+          ? 'confirmed' : 'unconfirmed' };
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return { status: 'unconfirmed' };
+  }
+
   async interrupt() {
     const row = this.lastRow;
     const generation = row?.collaborationGeneration;

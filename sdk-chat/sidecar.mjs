@@ -463,6 +463,17 @@ async function command(cmd) {
     return { sessionId, capabilities: capabilities(harness) };
   }
   const s = sessions.get(sessionId);
+  if (op === 'archive-unified-turn') {
+    if (s?.harness === 'amplifier-unified' && s.native) return s.native.archiveTurn();
+    if (!cmd.nativeId) return { status: 'unconfirmed' };
+    const source = new UnifiedStream({ id: sessionId, nativeId: cmd.nativeId }, () => {}, { mountMcp: false });
+    try {
+      await source.ready;
+      return await source.archiveTurn();
+    } finally {
+      await source.close();
+    }
+  }
   if (op === 'close' && !s) {
     if (cmd.expectedHarness === 'amplifier-unified') {
       const source = new UnifiedStream({ id: sessionId, nativeId: cmd.expectedNativeId }, () => {}, { mountMcp: false });

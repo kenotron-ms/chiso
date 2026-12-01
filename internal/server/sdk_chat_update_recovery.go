@@ -105,6 +105,7 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		h.workSendMu.RLock()
 		lock := h.adapterLock(id)
 		lock.Lock()
 		h.mu.Lock()
@@ -112,6 +113,7 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 		if chat == nil || chat.UpdateRecoveryUnix == 0 {
 			h.mu.Unlock()
 			lock.Unlock()
+			h.workSendMu.RUnlock()
 			continue
 		}
 		goalMarked := chat.UpdateRecoveryGoal
@@ -124,6 +126,7 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 			if err != nil {
 				log.Printf("update recovery: read goal for chat %s: %v", id, err)
 				lock.Unlock()
+				h.workSendMu.RUnlock()
 				continue
 			}
 			if (goalMarked || goal.RequestedRevision > 0) && !activeUpdateRecoveryGoal(goal) {
@@ -202,11 +205,12 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 			h.mu.Unlock()
 		}
 		lock.Unlock()
+		h.workSendMu.RUnlock()
 	}
 }
 
 // sendSDKRecovery is shared by the manual Continue action and update recovery.
-// The caller holds the chat adapter lock and has checked the chat state.
+// The caller holds the Work admission and chat adapter locks and has checked the chat state.
 func (s *Server) sendSDKRecovery(ctx context.Context, chat *sdkChat, inputID string, goalOnly bool, beforeSend func() error) (json.RawMessage, error) {
 	h := s.sdkChats
 	content := "Muxterm updated while your approved goal was active. Inspect the conversation and current work. Continue only unfinished work toward the approved goal, and verify before repeating an action. Briefly note the update in your response."
@@ -247,8 +251,6 @@ func (s *Server) sendSDKRecovery(ctx context.Context, chat *sdkChat, inputID str
 	if s.voiceProvider() != "" {
 		content = sdkTaskInputWithVoiceContext(content, h.recentVoiceContext(chat.ID))
 	}
-	h.workSendMu.RLock()
-	defer h.workSendMu.RUnlock()
 	notice, tokens := h.pendingWorkBoundaryNotice(chat.ID)
 	content += notice
 	result, err := h.call(ctx, "send", map[string]any{"sessionId": chat.ID, "input": map[string]any{"kind": "user", "source": "recovery", "id": inputID, "content": content, "displayContent": displayContent, "model": model, "effort": effort}})
