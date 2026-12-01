@@ -64,7 +64,7 @@ func (h *sdkChatHost) dispatchMuxtermWorkGoal(chat sdkChat, receiptID, action, o
 				return nil
 			}
 			receipt.Status = "acknowledged"
-			receipt.Detail = "Muxterm-owned Work goal control; no native OpenCode goal API was called."
+			receipt.Detail = "Muxterm recorded the Work goal control in its ledger."
 			document.State = state
 			if state == "cleared" {
 				document.AppliedRevision = 0
@@ -177,7 +177,7 @@ func (s *Server) installWorkGoal(chatID string, item *sdkWorkItem) (string, erro
 		document.Receipts = append(document.Receipts, goalReceipt{ID: receiptID, Action: "set", Objective: item.GoalCondition, Revision: document.RequestedRevision, Actor: provenance, Status: "dispatching", At: time.Now().UTC()})
 		if item.Dispatch.GoalMode == "muxterm-work" {
 			document.Mode = "muxterm-work"
-			document.Gap = "Muxterm-owned Work goal. OpenCode ACP does not expose native goal state or controls; Work status and this ledger are authoritative."
+			document.Gap = "Muxterm-owned Work goal. Work status and this ledger control execution."
 		}
 		return nil
 	})

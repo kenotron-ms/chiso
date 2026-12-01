@@ -14,7 +14,13 @@ import '../ui/range-field.js';
 
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
 type ModeOption = { name: string; description?: string; source?: string };
-type Settings = { model: string; effort: string; models: ModelOption[]; bundle?: string; provider?: string; bundles?: string[]; providers?: string[]; permission: string; mode: string; permissions: string[]; modes: string[]; modeOptions?: ModeOption[]; configurationRevision?: number };
+type UnifiedAccess = { mode: string; source: string; revision: string; overrides: { session: { mode: string } } };
+type UnifiedConfiguration = { bundle?: string; nextBundle?: string; model?: string; nextModel?: string; blockedReason?: string };
+type UnifiedModes = { available: boolean; active?: string; modes: ModeOption[] };
+type Settings = { model: string; effort: string; models: ModelOption[]; bundle?: string; provider?: string; bundles?: string[]; providers?: string[]; permission: string; mode: string; permissions: string[]; modes: string[]; modeOptions?: ModeOption[]; configurationRevision?: number;
+  unifiedAccess?: UnifiedAccess | null; unifiedConfiguration?: UnifiedConfiguration;
+  unifiedModes?: UnifiedModes; unifiedBundles?: Array<{ value: string; label: string }>;
+};
 const permissionLabels: Record<string, string> = { 'read-only':'Read only', 'workspace-write':'Workspace write', 'full-permission':'Full access' };
 const permissionHints: Record<string, string> = { 'read-only':'Inspect and plan without writing files', 'workspace-write':'Edit files in this workspace', 'full-permission':'Access the full environment' };
 // Amplifier mode names are file stems (plan, careful, explore), so they arrive
@@ -52,6 +58,9 @@ export class MuxSDKChatSettings extends LitElement {
     if (this.sessionId && !this.deferLoad && !this.settings && (changed.has('sessionId') || changed.has('remoteHost') || changed.has('deferLoad'))) {
       void this.load(this.sessionId);
     }
+    if (this.harness === 'amplifier-unified' && this.settings && changed.get('turnBusy') === true && !this.turnBusy) {
+      void this.load(this.sessionId);
+    }
   }
   private pending(value: boolean) { this.dispatchEvent(new CustomEvent('settings-pending', { detail:value, bubbles:true, composed:true })); }
   private async load(sessionId: string, provider = '') {
@@ -75,7 +84,7 @@ export class MuxSDKChatSettings extends LitElement {
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/settings`)), { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ...change, ...(this.settings.configurationRevision !== undefined ? { configurationRevision:String(this.settings.configurationRevision) } : {}) }) });
       if (!response.ok) throw new Error(await response.text());
       this.settings = await response.json() as Settings;
-      this.dispatchEvent(new CustomEvent('settings-changed', { detail:this.settings, bubbles:true, composed:true }));
+      if (!change.executionSetting) this.dispatchEvent(new CustomEvent('settings-changed', { detail:this.settings, bubbles:true, composed:true }));
     } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
     finally { this.loading = false; this.pending(false); }
   }
@@ -97,12 +106,50 @@ export class MuxSDKChatSettings extends LitElement {
   private choice(name: string, hint: string, selected: boolean, available: boolean, action: () => void) {
     return html`<mux-ui-choice-item .label=${name} .description=${available ? hint : 'Unavailable for this harness'} ?selected=${selected} ?disabled=${!available || this.loading || this.turnBusy} @click=${action}></mux-ui-choice-item>`;
   }
+  private unifiedExecution(settings: Settings) {
+    const config = settings.unifiedConfiguration;
+    const access = settings.unifiedAccess;
+    const modes = settings.unifiedModes;
+    const bundles = settings.unifiedBundles;
+    const selectedBundle = config?.nextBundle || config?.bundle;
+    const accessLabels: Record<string, string> = { inherit:'Inherit', ask:'Ask when needed', full:'Full access' };
+    const change = (executionSetting: string, value = '') =>
+      void this.select({ executionSetting, value, ...(access ? { accessRevision:access.revision } : {}) });
+    return html`
+      <mux-ui-choice-picker class="picker execution-picker" label="Unified execution settings" .summary=${modes?.active ? modeLabel(modes.active) : 'Execution'} placement="above" appearance="plain" panel-align="left">
+        <mux-ui-choice-section heading="Bundle" .description=${config?.bundle ? `Current conversation bundle: ${config.bundle}` : 'Unified chooses the default bundle.'}>
+          ${config?.nextBundle ? html`<mux-ui-feedback kind="empty" density="compact">Saved for next message: ${config.nextBundle}</mux-ui-feedback>` : nothing}
+          ${config?.blockedReason ? html`<mux-ui-feedback kind="empty" density="compact">The host is holding bundle changes for this conversation.</mux-ui-feedback>` : nothing}
+          ${bundles?.map(row => this.choice(row.label, 'Save for the next message', selectedBundle === row.value, !config?.blockedReason, () => change('bundle', row.value)))}
+          ${bundles?.length === 0 ? html`<mux-ui-feedback kind="empty" density="compact">Unified reports no registered bundle choices.</mux-ui-feedback>` : nothing}
+          <mux-ui-button variant="quiet" size="small" ?disabled=${this.loading || this.turnBusy} @click=${() => change('loadBundles')}>${bundles ? 'Refresh bundles' : 'Load bundles'}</mux-ui-button>
+        </mux-ui-choice-section>
+        <mux-ui-choice-section heading="Mode" separated .description=${modes?.available && modes.modes.length ? `Active: ${modeLabel(modes.active || '')}` : 'Modes are defined by the current bundle. Plan is available when the bundle provides it.'}>
+          ${modes?.available && modes.modes.length ? [
+            this.choice('Default', 'Clear the active mode', !modes.active, true, () => change('mode')),
+            ...modes.modes.map(row => this.choice(modeLabel(row.name), row.description || '', modes.active === row.name, true, () => change('mode', row.name))),
+          ] : nothing}
+          ${modes && (!modes.available || !modes.modes.length) ? html`<mux-ui-feedback kind="empty" density="compact">The current bundle reports no modes.</mux-ui-feedback>` : nothing}
+          <mux-ui-button variant="quiet" size="small" ?disabled=${this.loading || this.turnBusy} @click=${() => change('loadModes')}>${modes ? 'Refresh modes' : 'Load modes'}</mux-ui-button>
+        </mux-ui-choice-section>
+        <mux-ui-choice-section heading="Access policy" separated .description=${access ? `Effective: ${accessLabels[access.mode] || access.mode} · ${access.source}` : 'The connected host did not report an access policy.'}>
+          ${access ? [
+            this.choice('Inherit', 'Use the access policy resolved by Unified', access.overrides?.session?.mode === 'inherit', true, () => change('access', 'inherit')),
+            this.choice('Ask when needed', 'Unified requests approval when needed', access.overrides?.session?.mode === 'ask', true, () => change('access', 'ask')),
+            this.choice('Full access', 'Preauthorize tool and configuration approvals for this chat', access.overrides?.session?.mode === 'full', true, () => {
+              if (globalThis.confirm('Allow Unified to preauthorize tool and configuration approvals for this chat?')) change('access', 'full');
+            }),
+          ] : nothing}
+        </mux-ui-choice-section>
+        ${this.error ? html`<mux-ui-feedback kind="error" density="compact">${this.error}<mux-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</mux-ui-button></mux-ui-feedback>` : nothing}
+      </mux-ui-choice-picker>`;
+  }
   private renderUnified(settings: Settings) {
     const model = settings.models.find(row => row.id === settings.model);
     const providerAvailable = (settings.providers || []).includes(settings.provider || '');
     const unavailable = (settings.provider && !providerAvailable) || (settings.model && !model);
     const summary = [model?.label || settings.model || 'Unified model', settings.effort].filter(Boolean).join(' · ');
-    return html`<mux-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${summary} placement="above" appearance="plain" panel-align="right">
+    return html`${this.unifiedExecution(settings)}<mux-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${summary} placement="above" appearance="plain" panel-align="right">
       <mux-ui-choice-section heading="Provider">
         ${(settings.providers || []).map(value => this.choice(providerLabel(value), '', settings.provider === value, true, () => void this.load(this.sessionId, value)))}
       </mux-ui-choice-section>
@@ -115,6 +162,7 @@ export class MuxSDKChatSettings extends LitElement {
       ${model?.efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>
         ${['', ...model.efforts].map(value => this.choice(value || 'Default', '', settings.effort === value, true, () => void this.select({ provider:settings.provider || '', model:model.id, effort:value })))}
       </mux-ui-choice-section>` : nothing}
+      ${settings.unifiedConfiguration?.nextModel ? html`<mux-ui-feedback kind="empty" density="compact">Saved for next message: ${settings.unifiedConfiguration.nextModel}</mux-ui-feedback>` : nothing}
       ${unavailable ? html`<mux-ui-feedback kind="error" density="compact">The saved Unified choice is unavailable.</mux-ui-feedback>` : nothing}
       ${this.error ? html`<mux-ui-feedback kind="error" density="compact">${this.error}<mux-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</mux-ui-button></mux-ui-feedback>` : nothing}
     </mux-ui-choice-picker>`;

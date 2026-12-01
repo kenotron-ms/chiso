@@ -51,6 +51,8 @@ function stageError(stage, status) {
   else if (status >= 300 && status < 400) hint = 'The API redirected; check the Unified host address in AI settings.';
   else if (stage === 'message acceptance' && (!status || status >= 500))
     hint = 'Delivery may have succeeded; open this chat and check its saved input before sending again.';
+  else if (stage === 'message acceptance' && status === 409)
+    hint = 'The turn or its settings changed. Your message was not sent.';
   else if (stage === 'session creation' && (status === 400 || status === 422))
     hint = 'Check that the project path exists on the Unified host.';
   else if (status === 404) hint = 'Check the Unified host address and version in AI settings.';
@@ -105,8 +107,8 @@ export class UnifiedStream {
     this.emittedText = new Map();
     this.emittedToolEvents = new Set();
     this.emittedQuestionEvents = new Set();
+    this.lastTerminalId = '';
     this.lastRevision = -1;
-    this.stopRequested = false;
     this.controller = null;
     this.connection = connection();
     this.ready = this.initialize(mountMcp);
@@ -181,9 +183,9 @@ export class UnifiedStream {
     this.followPromise = this.follow(initialStream);
   }
 
-  async action(action, args) {
+  async action(action, args, id = randomUUID()) {
     const response = await this.request('POST', '/api/actions', {
-      id: randomUUID(), action, args,
+      id, action, args,
     }, action);
     return response.result;
   }
@@ -194,12 +196,19 @@ export class UnifiedStream {
 
   async options(requestedProvider = this.session.catalog ? this.session.provider : '') {
     await this.ready;
-    return this.readOptions(requestedProvider, this.session.catalog ? {} : this.configuration());
+    if (this.session.catalog) return this.readOptions(requestedProvider, {});
+    const [options, access] = await Promise.all([
+      this.readOptions(requestedProvider, this.configuration()),
+      this.action('access.get', { sessionId: this.nativeId }).catch(() => null),
+    ]);
+    return { ...options, unifiedAccess: access };
   }
 
   async readOptions(requestedProvider, configurationResult) {
+    const statePath = !this.session.nativeId ? '/api/state'
+      : `/api/state?sessionId=${encodeURIComponent(this.nativeId)}`;
     const [response, configuration] = await Promise.all([
-      this.request('GET', '/api/state', undefined, 'model catalog'),
+      this.request('GET', statePath, undefined, 'model catalog'),
       configurationResult,
     ]);
     const state = response.state || response;
@@ -220,10 +229,81 @@ export class UnifiedStream {
     return { provider, providers, models, defaultModel: '',
       model: selection.instance === provider ? selection.model || '' : '',
       effort: selection.instance === provider ? selection.effort || '' : '',
-      configurationRevision: configuration.nextMessageRevision };
+      configurationRevision: configuration.nextMessageRevision,
+      unifiedModes: configuration.bundle === this.modeReportBundle
+        ? state.runtimeControl?.[this.nativeId]?.['mode.list'] : undefined,
+      unifiedBundles: Array.isArray(state.registeredBundles)
+        ? state.registeredBundles.filter(row => typeof row.value === 'string')
+          .map(row => ({ value: row.value, label: row.label || row.value }))
+        : undefined,
+      unifiedConfiguration: {
+        bundle: configuration.bundle,
+        nextBundle: configuration.pendingBundleSelection?.bundle,
+        model: configuration.selection?.model,
+        nextModel: configuration.pendingModelSelection?.model,
+        blockedReason: configuration.blockedReason,
+      } };
+  }
+
+  async managementAction(action, args) {
+    const id = randomUUID();
+    await this.action(action, args, id);
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      const response = await this.request('GET', '/api/state', undefined, action);
+      const result = (response.state || response).managementResults?.[id];
+      if (result?.phase === 'ready') return;
+      if (result?.phase === 'error') throw new Error(result.error || `Unified ${action} failed`);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    throw new Error(`Unified ${action} is still unconfirmed. Reload settings to check the host outcome.`);
+  }
+
+  async selectExecution(cmd) {
+    await this.ready;
+    const sessionId = this.nativeId;
+    const value = cmd.value;
+    switch (cmd.executionSetting) {
+      case 'loadBundles':
+        await this.managementAction('bundles.list', {});
+        break;
+      case 'loadModes':
+      case 'mode': {
+        const { bundle } = await this.configuration();
+        const operation = cmd.executionSetting === 'loadModes'
+          ? 'mode.list' : value ? 'mode.set' : 'mode.clear';
+        await this.managementAction('runtime.control', {
+          sessionId, operation, args: operation === 'mode.set' ? { name: value } : {},
+        });
+        this.modeReportBundle = bundle;
+        break;
+      }
+      case 'bundle': {
+        const current = await this.options();
+        if (!current.unifiedBundles?.some(row => row.value === value))
+          throw new Error('Choose a bundle from the Unified catalog');
+        if (cmd.configurationRevision !== String(current.configurationRevision))
+          throw new Error('Unified settings changed. Reload the options before selecting again.');
+        await this.action('conversation.configure', {
+          sessionId, bundle: value, expectedRevision: current.configurationRevision,
+        });
+        break;
+      }
+      case 'access':
+        if (!['ask', 'inherit', 'full'].includes(value) || !cmd.accessRevision)
+          throw new Error('Choose an access policy and reload settings if they changed');
+        await this.action('access.set', {
+          sessionId, scope: 'session', mode: value, expectedRevision: cmd.accessRevision,
+        });
+        break;
+      default:
+        throw new Error('Unknown Unified execution setting');
+    }
+    return this.options();
   }
 
   async select(cmd) {
+    if (cmd.executionSetting) return this.selectExecution(cmd);
     if (cmd.mode && cmd.mode !== 'agent') throw new Error('Unified mode is managed by its bundle');
     const options = await this.options(cmd.provider);
     if (cmd.configurationRevision !== '' && cmd.configurationRevision !== undefined &&
@@ -334,10 +414,19 @@ export class UnifiedStream {
   }
 
   async send(input) {
+    // Capture the run and Stop fence before yielding. A later snapshot can
+    // describe a different turn by the time the command reaches Unified.
+    const row = this.lastRow;
+    const generation = row?.collaborationGeneration;
+    const steering = input.kind === 'steer';
+    if (steering && (!generation?.id || generation.terminal || row.status === 'stopping' ||
+        !Number.isInteger(row.interruptionRevision))) {
+      throw new Error('No active Amplifier turn is ready to steer. Your message was not sent.');
+    }
     await this.ready;
     await this.restoreMcp();
     // Persist attribution and display text before Unified can publish its snapshot.
-    const configuration = input.kind === 'steer' ? null : await this.configuration();
+    const configuration = steering ? null : await this.configuration();
     const path = this.inputPath(input.id);
     const attachment = this.session.continuationAttachment;
     const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content,
@@ -354,61 +443,59 @@ export class UnifiedStream {
     } finally {
       rmSync(temporary, { force: true });
     }
+    const sessionPath = `/api/sessions/${encodeURIComponent(this.nativeId)}`;
     const attachmentIds = attachment ? [attachment] : [];
     const continuationCount = attachmentIds.length;
     let sending = false;
+    let result;
     try {
       await this.prepareUserAttachments(input, attachmentIds, configuration);
-      this.currentInputId = input.id;
-      sending = true;
-      const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
+      const command = {
         id: input.id, action: 'conversation.send', args: { text: input.content,
+          ...(steering ? { expectedGenerationId: generation.id,
+            expectedInterruptionRevision: row.interruptionRevision } : {}),
           ...(attachmentIds.length ? { attachmentIds } : {}),
           ...(configuration ? { expectedConfigurationRevision: configuration.nextMessageRevision } : {}) },
-      }, 'message acceptance');
+      };
+      sending = true;
+      result = await this.request('POST', `${sessionPath}/commands`, command, 'message acceptance');
       if (!result.accepted) throw new Error('Unified did not confirm message acceptance');
     } catch (error) {
-      // Reconcile a lost send response before removing anything from the draft.
-      // Accepted commands consume their explicit draft IDs.
-      const stagedIds = attachmentIds.slice(continuationCount);
-      if (!stagedIds.length) throw error;
-      if (sending && !this.emittedInputs.has(input.id)) {
-        const latest = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
-          undefined, 'message acceptance recovery').catch(() => null);
-        if (!latest) throw error;
-        this.applySnapshot(latest);
-      }
+      // Reconcile a dropped send response by stable input ID before removing
+      // staged files. An accepted command consumes its draft attachment IDs.
+      const latest = sending
+        ? await this.request('GET', sessionPath, undefined, 'session read').catch(() => null)
+        : null;
+      if (latest) this.applySnapshot(latest);
       if (!this.emittedInputs.has(input.id)) {
-        for (const id of stagedIds) {
-          await this.action('attachment.remove', { sessionId: this.nativeId, id }).catch(() => {});
+        if (!sending || latest) {
+          for (const id of attachmentIds.slice(continuationCount)) {
+            await this.action('attachment.remove', { sessionId: this.nativeId, id }).catch(() => {});
+          }
         }
         throw error;
       }
     }
-    this.acceptInput(input.id, input.content);
-    // SSE may have delivered the completed turn before the command reply.
-    // Re-read after acknowledgement so an older snapshot cannot leave busy
-    // set forever, and never turn an accepted send into uncertain delivery.
-    this.session.busy = true;
-    try {
-      const latest = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
-        undefined, 'session read');
-      this.applySnapshot(latest);
-    } catch (error) {
-      this.session.busy = false;
-      this.emit(this.session.id, 'error', { id: `unified:send-read:${input.id}`,
-        message: error instanceof Error ? error.message : 'Unified session read failed. Check AI settings.' });
-    }
+    if (result?.session) this.applySnapshot(result);
+    if (this.acceptInput(input.id, input.content)) this.currentInputId = input.id;
     return { status: 'accepted', inputId: input.id };
   }
 
   async interrupt() {
+    const row = this.lastRow;
+    const generation = row?.collaborationGeneration;
+    const inputId = this.currentInputId;
+    const activeGeneration = generation?.terminal ? undefined : generation?.id;
     await this.ready;
+    if (!this.session.busy || row?.status === 'stopping' ||
+        (activeGeneration && this.lastRow?.collaborationGeneration?.id !== activeGeneration) ||
+        (!activeGeneration && this.currentInputId !== inputId)) {
+      return { status: 'accepted' };
+    }
     const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
-      id: `muxterm-stop-${this.session.id}-${this.currentInputId || randomUUID()}`,
+      id: `muxterm-stop-${this.session.id}-${activeGeneration || inputId || randomUUID()}`,
       action: 'conversation.stop', args: {},
     }, 'turn interruption');
-    this.stopRequested = true;
     if (result.session) this.applySnapshot(result);
     return { status: 'accepted' };
   }
@@ -590,16 +677,25 @@ export class UnifiedStream {
     this.emitQuestionEvents(row.questions || []);
     this.emitApprovalEvents(row.approvals || []);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
+    const observedGeneration = row.collaborationGeneration;
+    const generation = working && observedGeneration?.terminal ? undefined : observedGeneration;
+    const inputIds = generation?.inputIds?.length ? generation.inputIds
+      : this.currentInputId ? [this.currentInputId] : [];
+    const turnId = generation?.id || this.currentInputId;
+    const eventTurnId = this.currentInputId || turnId;
+    const turn = row.execution?.turns?.findLast(item => inputIds.includes(item.inputId || item.id));
+    const completed = generation?.completed === true || turn?.phase === 'completed';
+    const terminal = !working && (generation?.terminal || replyCommitted || completed ||
+      ['stopped', 'error', 'interrupted'].includes(row.status));
+    const usageInputId = inputIds[0];
     if (working && !this.session.busy) {
       this.session.busy = true;
-      this.emit(this.session.id, 'turn.started', { id: `unified:turn:${this.currentInputId}:started`,
-        generationId: this.currentInputId || undefined,
-        inputIds: this.currentInputId ? [this.currentInputId] : [] });
+      this.emit(this.session.id, 'turn.started', { id: `unified:turn:${eventTurnId}:started`,
+        generationId: usageInputId, inputIds });
     }
-    this.emitUsage(row, working, replyCommitted);
+    this.emitUsage(row, usageInputId, terminal);
     if (row.status === 'error') {
       this.session.busy = false;
-      this.stopRequested = false;
       const error = row.error || row.activity?.label || 'Unified reported a failed turn';
       let message = error;
       if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
@@ -607,22 +703,30 @@ export class UnifiedStream {
       } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
         message += ' Unified did not discover the Muxterm session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Muxterm’s network namespace.';
       }
-      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`, message });
+      this.emit(this.session.id, 'error', { id: `unified:error:${eventTurnId || this.nativeId}`, inputIds, message });
       return;
     }
-    if (!working && this.session.busy && (replyCommitted || this.stopRequested || row.status === 'stopped')) {
-      this.session.busy = false;
-      const stopped = this.stopRequested || row.status === 'stopped';
-      this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
-        id: `unified:turn:${this.currentInputId}:${stopped ? 'cancelled' : 'completed'}`,
-        generationId: this.currentInputId || undefined,
-        inputIds: this.currentInputId ? [this.currentInputId] : [] });
-      this.stopRequested = false;
+    // A reconnect can begin with the terminal snapshot and no local busy flag.
+    if (!turnId || this.lastTerminalId === turnId || !terminal ||
+        (!generation?.terminal && !this.session.busy)) return;
+    this.session.busy = false;
+    this.lastTerminalId = turnId;
+    if (row.status === 'interrupted' && !completed) {
+      this.emit(this.session.id, 'session.uncertain', { id: `unified:turn:${eventTurnId}:interrupted`, inputIds,
+        message: 'Unified lost the active turn. Its saved inputs were not replayed.' });
+      return;
     }
+    const stopped = !completed && row.status === 'stopped';
+    const stopPrefix = `muxterm-stop-${this.session.id}-`;
+    const stopCommand = row.lastInterruption?.commandId;
+    const stoppedByUser = [turnId, ...inputIds].some(identity => stopCommand === stopPrefix + identity);
+    this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
+      id: `unified:turn:${eventTurnId}:${stopped ? 'cancelled' : 'completed'}`,
+      generationId: usageInputId, inputIds,
+      ...(stopped ? { cancelReason: stoppedByUser ? 'user' : 'agent' } : {}) });
   }
 
-  emitUsage(row, working, replyCommitted) {
-    const inputId = this.currentInputId;
+  emitUsage(row, inputId, terminal) {
     if (!inputId) return;
     const calls = new Map();
     for (const call of row.execution?.nodes || []) {
@@ -632,7 +736,6 @@ export class UnifiedStream {
     const count = value => Number.isSafeInteger(value) && value >= 0;
     const observed = [...calls.values()].filter(call => call.provider && call.model &&
       count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
-    const terminal = !working && (replyCommitted || this.stopRequested || ['stopped', 'error'].includes(row.status));
     if (!observed.length && !terminal) return;
     const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
     if (observed.length) {
