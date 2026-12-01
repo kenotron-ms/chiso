@@ -1,3 +1,4 @@
+import { renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
@@ -256,8 +257,8 @@ export class MuxScheduledJobs extends LitElement {
     return html`
       <tr>
         <td data-label="Job">
-          <mux-ui-button class="job-name" size="small" variant="quiet"
-            @click=${() => this.emit('chat-open', { sessionId:job.chatId })}>${job.name}</mux-ui-button>
+          <span class="job-name">${job.name}</span>
+          ${renderChatReference({sessionId:job.chatId, host:''}, job.name)}
           <small title=${job.brief}>${job.brief}</small>
         </td>
         <td data-label="Status"><mux-ui-status-badge dot
@@ -307,8 +308,7 @@ export class MuxScheduledJobs extends LitElement {
           ${this.detail.workEvent ? html`<p>Work ${this.detail.workEvent.workId} · item revision ${this.detail.workEvent.revision}. ${this.detail.workEvent.summary || this.detail.workEvent.blockedReason || this.detail.workEvent.outcome || ''}</p>` : nothing}
           ${this.detail.knowledgeChange ? html`<p>Knowledge revision ${this.detail.knowledgeChange.revision} · ${this.detail.knowledgeChange.causeType} · ${this.detail.knowledgeChange.causeId}</p>` : nothing}
           ${this.detail.summary ? html`<p>${this.detail.summary}</p>` : nothing}
-          <mux-ui-button size="small" variant="secondary"
-            @click=${() => this.emit('chat-open', { sessionId:current.chatId })}>Open job chat</mux-ui-button>
+          ${renderChatReference({sessionId:current.chatId, host:''}, current.name, {label:title => `Open job chat: ${title}`})}
           <h3 style="margin-top:var(--ui-space-7)">Run log</h3>
           ${(this.detail.logs || []).map(log => html`<div class="log">
             <time>${new Date(log.at).toLocaleTimeString()}</time>

@@ -5,7 +5,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { Archive, ArchiveRestore, Check, Ellipsis, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, Network, Pencil, Pin, PinOff, Plus, Settings2, Trash2, X } from 'lucide';
 import { icon } from '../lib/icons.js';
-import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName, type SDKProject } from '../lib/sdk-chats.js';
+import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKProject } from '../lib/sdk-chats.js';
 import { remotesStore } from '../lib/remotes-store.js';
 import type { MuxUITextField } from '../ui/text-field.js';
 import type { MuxUIDialog } from '../ui/dialog.js';
@@ -20,21 +20,7 @@ import '../ui/list-row.js';
 import '../ui/menu.js';
 import './mux-folder-picker.js';
 import './mux-project-folder-dialog.js';
-import codexMark from '../assets/harness/codex.svg?url';
-import claudeMark from '../assets/harness/claude.svg?url';
-import copilotMark from '../assets/harness/copilot.svg?url';
-import amplifierMark from '../assets/harness/amplifier.png?url';
-import piMark from '../assets/harness/pi.svg?url';
-import opencodeMark from '../assets/harness/opencode.svg?url';
-import deepseekMark from '../assets/harness/deepseek.svg?url';
-import geminiMark from '../assets/harness/gemini.svg?url';
-
-const harnessMarks: Record<SDKHarnessName, string> = {
-  codex: codexMark, claude: claudeMark, copilot: copilotMark, amplifier: amplifierMark,
-  'amplifier-unified': amplifierMark,
-  pi: piMark, opencode: opencodeMark, deepseek: deepseekMark, gemini: geminiMark,
-  antigravity: geminiMark, 'antigravity-sdk': geminiMark,
-};
+import { harnessMarks } from '../lib/harness-marks.js';
 
 function harnessMark(chat: SDKChat, className = 'chat-icon') {
   return html`<span slot="icon" class="${className} harness-mark ${chat.state}" style=${`--harness-mark:url("${harnessMarks[chat.harness]}")`} title=${`${sdkHarnessLabel(chat.harness)} · ${chat.state}`}></span>`;
