@@ -207,14 +207,21 @@ try:
     def native(*args):
         return subprocess.check_output([helper, *args], text=True)
 
+    last_composer = None
+
     def composer(draft, caret):
+        global last_composer
         expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
         observed = json.loads(native("state"))
-        print("Mac composer state:", observed, flush=True)
+        if observed != last_composer:
+            print("Mac composer state:", observed, flush=True)
+            last_composer = observed
         return observed == expected
 
     native("composer")
+    wait_for("focused empty chat composer", lambda: composer("", 0))
     native("type", "abc")
+    wait_for("typed chat draft", lambda: composer("abc", 3))
     native("left")
     wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
 

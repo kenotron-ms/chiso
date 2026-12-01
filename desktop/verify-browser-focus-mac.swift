@@ -84,19 +84,33 @@ case "composer", "browser":
           AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
         fail("Chat composer bounds are unavailable")
     }
+    if args[1] == "composer" {
+        _ = app.activate(options: [.activateIgnoringOtherApps])
+    }
     click(CGPoint(x: point.x + min(18, dimensions.width / 2),
                   y: point.y + dimensions.height / 2))
 case "type":
-    let characters = Array(args[2].utf16)
-    guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) else {
-        fail("Could not create Mac keyboard event")
+    // Use ordinary macOS keyboard events, including Shift, for the fixture
+    // text. Unicode injection does not exercise WebKit's key event path.
+    let keyCodes: [Character: CGKeyCode] = [
+        "a": 0, "b": 11, "c": 8, "z": 6, "m": 46, "n": 45, "u": 32, "l": 37, "!": 18,
+    ]
+    for character in args[2] {
+        guard let keyCode = keyCodes[Character(character.lowercased())] else {
+            fail("Unmapped fixture key: " + String(character))
+        }
+        let shift = character.isUppercase || character == "!"
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down) else {
+                fail("Could not create Mac keyboard event")
+            }
+            if shift { event.flags = .maskShift }
+            event.postToPid(app.processIdentifier)
+        }
     }
-    event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
-    event.post(tap: .cghidEventTap)
-    CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)?.post(tap: .cghidEventTap)
 case "left":
     for down in [true, false] {
-        CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
     }
 case "state":
     guard let composer = field(browser: false) else { fail("Chat composer is missing") }
