@@ -1,4 +1,4 @@
-import { renderChatReference } from '../lib/chat-reference.js';
+import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
 import { formatUsageCost } from '../lib/chat-meta.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -1815,8 +1815,10 @@ export class MuxSDKChat extends LitElement {
     }
     else if (event.type === 'input.accepted' && (event.origin?.type === 'chat-message' || event.origin?.type === 'external-tool')) {
       const origin = event.origin;
+      // Proxied chat origins carry a sender ID but no harness or host.
+      const source = origin.type === 'chat-message' && origin.name === 'Remote chat' && !origin.harness ? 'remote-chat' : undefined;
       blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'chat-message', id:origin.chatId, name:origin.name, harness:origin.harness,
-        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', text:event.text || '', at:event.at, done:true });
+        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', source, text:event.text || '', at:event.at, done:true });
       this.busy = true;
       markStart(this.currentTurn);
     }
@@ -3365,18 +3367,36 @@ export class MuxSDKChat extends LitElement {
       .replace(/[*_`]/g, '') || 'Lane update';
     return html`<article class="lane-report-table ${expanded ? 'expanded' : ''}" aria-label=${`Report from lane ${name}`}><div class="lane-report-row"><mux-ui-button class="lane-report-toggle" variant="quiet" full-width expandable .expanded=${expanded} .controls=${detailId} accessible-label=${`${expanded ? 'Collapse' : 'Expand'} report from ${name}, ${state}`} @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}><span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span><span class="lane-report-meta"><span class="lane-report-harness">${harness}</span><mux-ui-status-badge appearance="plain" tone=${tone} dot>${state}</mux-ui-status-badge></span></span></mux-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.chat?.remoteHost || ''}, name, { variant:'icon', label:title => `Open lane chat: ${title}` }) : nothing}</div></div>${expanded ? html`<div class="lane-report-detail" id=${detailId}>${this.markdown(block, block.key)}</div>` : nothing}</article>`;
   }
+  private chatMessageTarget(block: Block): ChatReferenceTarget | undefined {
+    const sessionId = block.id;
+    if (!sessionId) return;
+    const host = this.chat?.remoteHost || '';
+    if (block.source !== 'remote-chat') return {sessionId, host};
+    const bound = this.chatReferenceBindings.get(block.key)?.get(sessionId);
+    if (bound) return {sessionId, host:bound.host};
+    if (!sdkChats.remoteInventoryReady) return;
+    const matches = sdkChats.chats.filter(chat => chat.id === sessionId);
+    if (matches.length !== 1) return;
+    const sender = matches[0];
+    const senderHost = sender.remoteHost || '';
+    if (senderHost === host || sender.archived) return;
+    const bindings = this.chatReferenceBindings.get(block.key) ?? new Map();
+    bindings.set(sessionId, {id:sessionId, host:senderHost});
+    this.chatReferenceBindings.set(block.key, bindings);
+    return {sessionId, host:senderHost};
+  }
+
   private chatMessageCard(block: Block) {
     const relation = block.relation || 'chat-to-chat';
     const name = block.name || (relation === 'external-tool' ? 'External tool' : 'Chat');
     if (relation === 'chat-to-chat') {
       const isVoice = block.source === 'voice';
-      const targetId = block.id;
-      const host = this.chat?.remoteHost || '';
+      const target = this.chatMessageTarget(block);
       return html`<article class="linked-chat-message" aria-label=${`Message from ${name}`}>
         <div class="text linked-chat-body">
           <div class="linked-chat-sender">${isVoice
             ? html`<mux-ui-button variant="quiet" size="small" @click=${this.showVoice}>Open Voice</mux-ui-button>`
-            : targetId ? renderChatReference({sessionId:targetId, host}, name)
+            : target ? renderChatReference(target, name)
             : html`<span class="md-chat-link">${icon(MessageSquare,{size:14})}<span>${name}</span></span>`}</div>
           ${this.markdown(block, block.key, true)}
         </div>
