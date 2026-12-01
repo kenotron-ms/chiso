@@ -47,6 +47,7 @@ func (h *sdkVoiceHost) interpretDelegation(ctx context.Context, main sdkChat, ne
 		h.chats.mu.Lock()
 		delete(h.chats.streams, operatorID)
 		delete(h.chats.chats, operatorID)
+		delete(h.chats.agentHistory, operatorID)
 		h.chats.forgetChatOriginLocked(operatorID)
 		h.chats.mu.Unlock()
 		_ = os.Remove(filepath.Join(h.chats.dir, operatorID+".json"))
