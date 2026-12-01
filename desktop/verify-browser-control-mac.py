@@ -178,6 +178,12 @@ try:
     if reduced:
         print("Native WKWebView reported reduced motion and rendered both action cues")
         raise SystemExit(0)
+    other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
+    wait_for("second native tab", lambda: action(str(socket_path), {"action": "tabs"}).get("active") == other_id)
+    background = action(str(socket_path), {"action": "inspect", "id": tab_id})
+    print("Unselected WKWebView inspection:", background, flush=True)
+    capture("07-unselected-tab")
+    action(str(socket_path), {"action": "select_tab", "id": tab_id})
     helper = home / "verify-browser-focus"
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
 
