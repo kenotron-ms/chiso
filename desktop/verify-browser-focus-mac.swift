@@ -28,6 +28,18 @@ func findField(_ element: AXUIElement, browser: Bool, depth: Int = 0) -> AXUIEle
     return nil
 }
 
+func findButton(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
+    guard depth < 35 else { return nil }
+    if attribute(element, kAXRoleAttribute) as? String == kAXButtonRole,
+       [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) {
+        return element
+    }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let button = findButton(child, title: title, depth: depth + 1) { return button }
+    }
+    return nil
+}
+
 func describeFields(_ element: AXUIElement, depth: Int = 0) {
     guard depth < 35 else { return }
     let role = attribute(element, kAXRoleAttribute) as? String ?? ""
@@ -70,13 +82,23 @@ func field(browser: Bool) -> AXUIElement? {
 }
 
 switch args[1] {
+case "hide-sidebar":
+    if let button = windows.lazy.compactMap({ findButton($0, title: "Hide sidebar") }).first,
+       AXUIElementPerformAction(button, kAXPressAction as CFString) != .success {
+        fail("Could not hide the sidebar in the isolated Mac app")
+    }
+case "composer-visible":
+    guard let composer = field(browser: false),
+          let size = attribute(composer, kAXSizeAttribute) else { exit(1) }
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(size as! AXValue, .cgSize, &dimensions), dimensions.width > 20 else { exit(1) }
 case "composer", "browser":
     guard let field = field(browser: args[1] == "browser"),
           let position = attribute(field, kAXPositionAttribute),
           let size = attribute(field, kAXSizeAttribute) else {
         FileHandle.standardError.write(Data("Mac accessibility windows: \(windows.count)\n".utf8))
         windows.forEach { describeFields($0) }
-        fail("Requested field is missing from the Mac accessibility tree")
+        fail("Requested field has no accessible bounds in the isolated Mac app")
     }
     var point = CGPoint.zero
     var dimensions = CGSize.zero
@@ -85,7 +107,7 @@ case "composer", "browser":
         fail("Chat composer bounds are unavailable")
     }
     if args[1] == "composer" {
-        _ = app.activate(options: [.activateIgnoringOtherApps])
+        _ = app.activate(options: [])
     }
     click(CGPoint(x: point.x + min(18, dimensions.width / 2),
                   y: point.y + dimensions.height / 2))
