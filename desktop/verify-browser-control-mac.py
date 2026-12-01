@@ -311,6 +311,7 @@ try:
         assert marker in page["text"], page
     native("screenshot", capture("08-never-shown-tab", target))
     check_foreground()
+    subprocess.run(["screencapture", "-x", str(captures / "08-foreground-chat.png")], check=True)
     action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
     action(path, {"action": "inspect"}, error="browser tab id is required")
 
@@ -323,6 +324,7 @@ try:
              and action(path, {"action": "tabs"})["visible"])
     assert "hidden-target" in background_page()["text"]
     native("screenshot", capture("09-reopened-tab", target))
+    subprocess.run(["screencapture", "-x", str(captures / "09-browser-reopened.png")], check=True)
     native("press", "Close Background fixture tab")
     wait_for("closed native view", lambda: all(
         tab["id"] != target for tab in action(path, {"action": "tabs"})["tabs"]

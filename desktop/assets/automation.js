@@ -81,12 +81,12 @@
     viewport?.addEventListener('scroll', clear, options);
 
     if (!reduced) {
-      const start = from ?? {x: Math.max(left, x - 44), y: Math.max(top, y - 24)};
+      const start = from ?? {x: Math.max(left + 7, x - 44), y: Math.max(top + 7, y - 24)};
       const lift = Math.min(36, Math.hypot(x - start.x, y - start.y) / 3);
       const frames = Array.from({length: 13}, (_, index) => {
         const t = index / 12;
         return {transform: position(start.x + (x - start.x) * t,
-          Math.max(top, start.y + (y - start.y) * t - 4 * lift * t * (1 - t)))};
+          Math.max(Math.min(y, top + 7), start.y + (y - start.y) * t - 4 * lift * t * (1 - t)))};
       });
       marker.animate(frames, {duration: 220, easing: 'ease-out'});
       badge.animate([{opacity: 0}, {opacity: 0}], {duration: 220});
