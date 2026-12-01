@@ -216,14 +216,21 @@ try:
     print("Unselected WKWebView inspection:", background, flush=True)
     capture("07-unselected-tab")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
+    last_composer = None
+
     def composer(draft, caret):
+        global last_composer
         expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
         observed = json.loads(native("state"))
-        print("Mac composer state:", observed, flush=True)
+        if observed != last_composer:
+            print("Mac composer state:", observed, flush=True)
+            last_composer = observed
         return observed == expected
 
     native("composer")
+    wait_for("focused empty chat composer", lambda: composer("", 0))
     native("type", "abc")
+    wait_for("typed chat draft", lambda: composer("abc", 3))
     native("left")
     wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
 
@@ -264,16 +271,18 @@ try:
     show_chat("b" * 32, "chat")
     wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
     native("composer")
-    native("type", "background")
+    wait_for("focused second chat composer", lambda: composer("", 0))
+    native("type", "abc")
+    wait_for("typed second chat draft", lambda: composer("abc", 3))
     native("left")
-    wait_for("second chat draft", lambda: composer("background", 9))
+    wait_for("second chat draft and caret", lambda: composer("abc", 2))
     selected = action(str(socket_path), {"action": "tabs"})["active"]
 
     def check_foreground():
         state = action(str(socket_path), {"action": "tabs"})
         assert (state["active"], state["visible"]) == (selected, False), state
         native("has-control", "Open utility pane")
-        assert composer("background", 9)
+        assert composer("abc", 2)
 
     path = str(socket_path)
     target = action(path, {"action": "new_tab", "url": url, "background": True})["id"]
@@ -314,6 +323,8 @@ try:
     subprocess.run(["screencapture", "-x", str(captures / "08-foreground-chat.png")], check=True)
     action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
     action(path, {"action": "inspect"}, error="browser tab id is required")
+    native("type", "Z")
+    wait_for("human input at the second chat’s original caret", lambda: composer("abZc", 3))
 
     show_chat("b" * 32, "split")
     wait_for("background tab control", lambda: subprocess.run(
