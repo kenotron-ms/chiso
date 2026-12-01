@@ -30,3 +30,7 @@ Harbor 3296” from the image. Reloading the same chat retained the reply and
 both attachments on desktop and in a 390 × 844 viewport.
 [Desktop capture](../verification/amplifier-parity/integrated-desktop.png) ·
 [Phone capture](../verification/amplifier-parity/integrated-phone.png)
+
+From the same chat, **Continue with another harness** switched to Codex.
+The chat URL stayed the same and Codex used the previous turn to recover the
+document phrase. [Harness continuation capture](../verification/amplifier-parity/integrated-switch.png)
