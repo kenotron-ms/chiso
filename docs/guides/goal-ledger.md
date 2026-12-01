@@ -19,6 +19,8 @@ operator. The shared ledger stays behind the UI as the authority and history sto
 | Amplifier loop-live | Coordinator goal mutation and native progress observations | Conditions and revisions are installed in the native loop. Its continuation guard prevents further automatic turns while suspended. A human-directed initial start/resume submits one input; native evaluation/continuation owns subsequent work. |
 | Claude Agent SDK | Built-in `/goal` command dispatch and `active_goal` observations | Discover the native command first. A structured `local_command_run` acknowledges dispatch, not achievement or applied condition; native observations establish application. Suspend clears the native goal while retaining the muxterm condition. Reactivation is a new native goal with reset counters, not an exact native pause/resume. A null observation cannot distinguish achieved from cleared. |
 
+Unified 0.137.5 provides native goals and saved tasks through its runtime control API. The saved-task API supports revisioned pause, resume, block, and evidence-bearing completion. In an isolated session the Unified agent resumed a task after a human paused it. Scheduled Work uses the Muxterm ledger to enforce the human pause across worker turns and reconnects.
+
 These are adapter boundaries, not claims that upstream harnesses lack features.
 Claude native command availability does not establish model authentication. A
 command may be acknowledged while subsequent execution fails; that is not an
