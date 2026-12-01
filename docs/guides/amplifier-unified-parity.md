@@ -21,3 +21,12 @@ which actions the session can actually invoke. The [paired Unified host
 revision](https://github.com/microsoft/amplifier-unified/tree/b9e30ef8c77620eec26c0b546fbd041e71abf149)
 and [web client revision](https://github.com/microsoft/amplifier-client-web/tree/deea1466dfce1664b0fea3377885319bbaf4c5e8)
 document the implementation behind the inspected catalog.
+
+## Integrated browser example
+
+A new Amplifier chat received a selected text file and a pasted image on the
+same turn. Unified returned “Cedar Lantern 8417” from the file and “Violet
+Harbor 3296” from the image. Reloading the same chat retained the reply and
+both attachments on desktop and in a 390 × 844 viewport.
+[Desktop capture](../verification/amplifier-parity/integrated-desktop.png) ·
+[Phone capture](../verification/amplifier-parity/integrated-phone.png)
