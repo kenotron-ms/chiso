@@ -99,6 +99,7 @@ export class UnifiedStream {
     this.clientId = `muxterm-${session.id}`;
     this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
     this.currentInputId = '';
+    this.usageSnapshot = '';
     this.inputDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
@@ -318,11 +319,23 @@ export class UnifiedStream {
     }
   }
 
+  async restoreMcp() {
+    if (!this.mcp || this.mcp.attached) return;
+    this.mcpReconnect ??= attachMuxtermMcp(this.connection, this.session, this.nativeId)
+      .then(async attachment => {
+        if (this.closed) {
+          await attachment.close();
+          throw new Error('Unified chat closed while restoring Muxterm tools.');
+        }
+        this.mcp = attachment;
+      })
+      .finally(() => { this.mcpReconnect = undefined; });
+    await this.mcpReconnect;
+  }
+
   async send(input) {
     await this.ready;
-    if (this.mcp && !this.mcp.attached) {
-      throw new Error('Unified lost the MCP attachment for this chat. Reopen the chat before sending.');
-    }
+    await this.restoreMcp();
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = input.kind === 'steer' ? null : await this.configuration();
     const path = this.inputPath(input.id);
@@ -414,7 +427,7 @@ export class UnifiedStream {
     }
     if (metadata.continuationContext) this.session.continuationAttachment = '';
     this.emittedInputs.add(inputId);
-    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata });
+    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata, generationId: inputId });
     return true;
   }
 
@@ -577,25 +590,74 @@ export class UnifiedStream {
     this.emitQuestionEvents(row.questions || []);
     this.emitApprovalEvents(row.approvals || []);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
-    if (row.status === 'error') {
-      this.session.busy = false;
-      this.stopRequested = false;
-      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`,
-        message: row.error || row.activity?.label || 'Unified reported a failed turn' });
-      return;
-    }
     if (working && !this.session.busy) {
       this.session.busy = true;
       this.emit(this.session.id, 'turn.started', { id: `unified:turn:${this.currentInputId}:started`,
+        generationId: this.currentInputId || undefined,
         inputIds: this.currentInputId ? [this.currentInputId] : [] });
-    } else if (!working && this.session.busy && (replyCommitted || this.stopRequested || row.status === 'stopped')) {
+    }
+    this.emitUsage(row, working, replyCommitted);
+    if (row.status === 'error') {
+      this.session.busy = false;
+      this.stopRequested = false;
+      const error = row.error || row.activity?.label || 'Unified reported a failed turn';
+      let message = error;
+      if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
+        message = 'The selected Amplifier bundle did not load Muxterm session tools. Choose a Unified bundle with amplifier-module-tool-mcp and ephemeral HTTP MCP support.';
+      } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
+        message += ' Unified did not discover the Muxterm session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Muxterm’s network namespace.';
+      }
+      this.emit(this.session.id, 'error', { id: `unified:error:${this.currentInputId || this.nativeId}`, message });
+      return;
+    }
+    if (!working && this.session.busy && (replyCommitted || this.stopRequested || row.status === 'stopped')) {
       this.session.busy = false;
       const stopped = this.stopRequested || row.status === 'stopped';
       this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
         id: `unified:turn:${this.currentInputId}:${stopped ? 'cancelled' : 'completed'}`,
+        generationId: this.currentInputId || undefined,
         inputIds: this.currentInputId ? [this.currentInputId] : [] });
       this.stopRequested = false;
     }
+  }
+
+  emitUsage(row, working, replyCommitted) {
+    const inputId = this.currentInputId;
+    if (!inputId) return;
+    const calls = new Map();
+    for (const call of row.execution?.nodes || []) {
+      if (call.id && call.kind === 'llm' && call.rootSessionId === this.nativeId &&
+          call.turnId === inputId && !['background', 'voice'].includes(call.lifecycle)) calls.set(call.id, call);
+    }
+    const count = value => Number.isSafeInteger(value) && value >= 0;
+    const observed = [...calls.values()].filter(call => call.provider && call.model &&
+      count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
+    const terminal = !working && (replyCommitted || this.stopRequested || ['stopped', 'error'].includes(row.status));
+    if (!observed.length && !terminal) return;
+    const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
+    if (observed.length) {
+      for (const [source, target] of Object.entries({
+        inputTokens: 'inputTokens', outputTokens: 'outputTokens',
+        cacheReadTokens: 'cachedInputTokens', cacheWriteTokens: 'cacheWriteInputTokens',
+      })) {
+        const values = observed.map(call => call.usage[source]);
+        if (values.every(count)) raw[target] = values.reduce((total, value) => total + value, 0);
+      }
+      // Unified Core input includes cache reads and excludes cache writes.
+      raw.inputTokens += observed.reduce((total, call) =>
+        total + (count(call.usage.cacheWriteTokens) ? call.usage.cacheWriteTokens : 0), 0);
+      raw.attribution = [...new Set(observed.map(call => `${call.provider} / ${call.model}`))];
+      if (observed.length === calls.size && observed.every(({ usage }) =>
+        ['estimated', 'reported'].includes(usage.costType) && Number.isFinite(usage.costUsd) && usage.costUsd >= 0)) {
+        const field = observed.some(call => call.usage.costType === 'estimated') ? 'estimatedCostUsd' : 'reportedCostUsd';
+        raw[field] = observed.reduce((total, call) => total + call.usage.costUsd, 0);
+      }
+    }
+    const fingerprint = JSON.stringify([inputId, raw]);
+    if (fingerprint === this.usageSnapshot) return;
+    this.usageSnapshot = fingerprint;
+    this.emit(this.session.id, 'usage.observed', { kind: 'turn-total', generationId: inputId,
+      inputIds: [inputId], raw });
   }
 
   toolsAfterMessages(row, messages) {
@@ -737,6 +799,7 @@ export class UnifiedStream {
     this.controller?.abort();
     await this.ready.catch(() => {});
     await this.followPromise?.catch(() => {});
+    await this.mcpReconnect?.catch(() => {});
     await this.mcp?.close();
     // Closing a Muxterm view never stops Unified execution.
   }
