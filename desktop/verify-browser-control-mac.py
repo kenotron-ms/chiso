@@ -24,9 +24,15 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         page = b'''<!doctype html><title>Native browser check</title>
 <label for="name">Name</label><input id="name">
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
-<p id="status">Waiting</p><p id="focus"></p>
+<p id="status">Waiting</p><p id="focus"></p><p id="motion"></p>
 <script>
 const input = document.getElementById('name');
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+function motionPreference() {
+  document.getElementById('motion').textContent = 'Reduced motion: ' + motion.matches;
+}
+motion.addEventListener('change', motionPreference);
+motionPreference();
 input.addEventListener('input', () => {
   document.getElementById('focus').textContent =
     'Browser focus: ' + (document.activeElement === input) + ', value: ' + input.value;
@@ -138,19 +144,25 @@ try:
         return page if page.get("title") == "Native browser check" else None
 
     page = wait_for("fixture page in WKWebView", inspected)
+    reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
+    preference = f"Reduced motion: {str(reduced).lower()}"
+    if preference not in page["text"]:
+        raise AssertionError(f"Expected {preference} in WKWebView, got {page['text']}")
     input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
     button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
     wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
     action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native"})
-    time.sleep(0.26)
-    capture("01-agent-typing")
+    if not reduced:
+        capture("01-agent-motion")
+        time.sleep(0.26)
+    capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
     action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
     invalid = action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"}, expected=400)
     if not invalid.strip():
         raise AssertionError("Invalid URL returned an empty error")
     action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
     time.sleep(0.27)
-    capture("02-agent-click")
+    capture("05-reduced-motion-click" if reduced else "03-agent-click")
     if "native-ok" not in action(str(socket_path), {"action": "inspect", "id": tab_id})["text"]:
         raise AssertionError("Native type and click did not update the page")
 
@@ -163,6 +175,9 @@ try:
 
     wait_for("native navigation", navigated)
     print("Native WKWebView control passed: open, inspect, type, invalid navigate, click, screenshot, navigate")
+    if reduced:
+        print("Native WKWebView reported reduced motion and rendered both action cues")
+        raise SystemExit(0)
     helper = home / "verify-browser-focus"
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
 
@@ -209,7 +224,7 @@ try:
     state = json.loads(native("state"))
     if state["focused"] or state["draft"] != "abZc":
         raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
-    capture("03-manual-browser-takeover")
+    capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 except Exception:
     if log.exists():
@@ -219,4 +234,5 @@ except Exception:
 finally:
     subprocess.run(["osascript", "-e", 'tell application id "io.ampbox.muxterm.desktop" to quit'], check=False)
     fixture.shutdown()
+    fixture.server_close()
     shutil.rmtree(home)

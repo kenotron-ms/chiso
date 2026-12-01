@@ -2,18 +2,14 @@
   const stateKey = Symbol.for('muxterm.browserAutomation');
   if (!window[stateKey]) {
     window[stateKey] = {};
-    window.addEventListener('pointerdown', event => {
+    const releaseTarget = event => {
       if (event.isTrusted) {
         delete window[stateKey].target;
         delete window[stateKey].editRange;
       }
-    }, true);
-    window.addEventListener('keydown', event => {
-      if (event.isTrusted) {
-        delete window[stateKey].target;
-        delete window[stateKey].editRange;
-      }
-    }, true);
+    };
+    window.addEventListener('pointerdown', releaseTarget, true);
+    window.addEventListener('keydown', releaseTarget, true);
   }
   const state = window[stateKey];
   const activeTarget = () => state.target?.isConnected ? state.target : document.activeElement;
@@ -66,24 +62,21 @@
       clearTimeout(timer);
       host.remove();
       delete state.clearCue;
-    };
-    const invalidate = () => {
-      clear();
       delete state.point;
     };
     const timer = setTimeout(clear, 1050);
-    state.clearCue = invalidate;
+    state.clearCue = clear;
     const options = {signal: lifecycle.signal, capture:true};
     for (const event of ['resize', 'pagehide', 'pointerdown']) {
-      window.addEventListener(event, invalidate, options);
+      window.addEventListener(event, clear, options);
     }
     window.addEventListener('scroll', () => {
       const current = target.getBoundingClientRect();
-      if (!target.isConnected || current.x !== rect.x || current.y !== rect.y) invalidate();
+      if (!target.isConnected || current.x !== rect.x || current.y !== rect.y) clear();
     }, options);
-    document.addEventListener('visibilitychange', invalidate, options);
-    viewport?.addEventListener('resize', invalidate, options);
-    viewport?.addEventListener('scroll', invalidate, options);
+    document.addEventListener('visibilitychange', clear, options);
+    viewport?.addEventListener('resize', clear, options);
+    viewport?.addEventListener('scroll', clear, options);
 
     if (!reduced) {
       const start = from ?? {x: Math.max(left, x - 44), y: Math.max(top, y - 24)};
@@ -180,7 +173,7 @@
         } else if (target.isContentEditable) {
           const selection = document.getSelection();
           const currentRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
-          const previousRange = state.target === target ? state.editRange : currentRange;
+          const previousRange = (state.target === target ? state.editRange : null) ?? currentRange;
           const range = previousRange && target.contains(previousRange.commonAncestorContainer) ?
             previousRange.cloneRange() : document.createRange();
           if (!previousRange || !target.contains(previousRange.commonAncestorContainer)) {

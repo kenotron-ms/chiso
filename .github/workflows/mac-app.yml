@@ -52,6 +52,12 @@ jobs:
       - name: Verify native browser control
         run: python3 desktop/verify-browser-control-mac.py
 
+      - name: Verify native browser with macOS Reduce Motion
+        run: |
+          trap 'defaults delete com.apple.universalaccess reduceMotion || true' EXIT
+          defaults write com.apple.universalaccess reduceMotion -bool true
+          MUXTERM_VERIFY_REDUCED_MOTION=1 python3 desktop/verify-browser-control-mac.py
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
