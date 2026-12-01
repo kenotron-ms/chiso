@@ -85,7 +85,8 @@ func composerField() -> AXUIElement? {
 }
 
 func browserInputPoint(_ path: String) -> CGPoint? {
-    guard let image = NSBitmapImageRep(contentsOf: URL(fileURLWithPath: path)) else { return nil }
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let image = NSBitmapImageRep(data: data) else { return nil }
     let display = CGDisplayBounds(CGMainDisplayID())
     let scaleX = display.width / CGFloat(image.pixelsWide)
     let scaleY = display.height / CGFloat(image.pixelsHigh)
