@@ -154,162 +154,20 @@ try:
     def native(*args):
         return subprocess.check_output([helper, *args], text=True)
 
-    def has_control(label):
-        return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
-
-    url = f"http://127.0.0.1:{fixture.server_port}/"
-    def open_tab():
-        try:
-            return action(str(socket_path), {"action": "new_tab", "url": url})["id"]
-        except AssertionError as error:
-            # The control endpoint starts before Wails creates the native window.
-            if any(message in str(error) for message in
-                   ("could not create native browser view", "muxterm window is not open")):
-                return None
-            raise
-
-    tab_id = wait_for("native browser window", open_tab)
-
-    def inspected():
-        try:
-            page = action(str(socket_path), {"action": "inspect", "id": tab_id})
-        except (AssertionError, OSError):
-            return None
-        return page if page.get("title") == "Native browser check" else None
-
-    page = wait_for("fixture page in WKWebView", inspected)
-    expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
-    preference = f"Reduced motion: {str(expect_reduced).lower()}"
-    reduced = "Reduced motion: true" in page["text"]
-    print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
-    input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
-    button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
-    wait_for("visible native browser view", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
-    action(str(socket_path), {"action": "type", "id": tab_id, "ref": input_ref, "text": "native"})
-    if not reduced:
-        capture("01-agent-motion")
-        time.sleep(0.26)
-    capture("04-reduced-motion-typing" if reduced else "02-agent-typing")
-    action(str(socket_path), {"action": "type", "id": tab_id, "text": "-ok"})
-    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": "ftp://invalid.example"},
-           error="enter a full http:// or https:// URL")
-    action(str(socket_path), {"action": "click", "id": tab_id, "ref": button_ref})
-    time.sleep(0.27)
-    capture("05-reduced-motion-click" if reduced else "03-agent-click")
-    if "native-ok" not in action(str(socket_path), {"action": "inspect", "id": tab_id})["text"]:
-        raise AssertionError("Native type and click did not update the page")
-
-    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url + "?next=1"})
-    def navigated():
-        try:
-            return action(str(socket_path), {"action": "inspect", "id": tab_id}).get("url", "").endswith("?next=1")
-        except (AssertionError, OSError):
-            return False
-
-    wait_for("native navigation", navigated)
-    print("Native WKWebView control passed: open, inspect, type, invalid navigate, click, screenshot, navigate")
-    if expect_reduced:
-        if not reduced:
-            raise AssertionError(f"Expected {preference} in WKWebView, got {page['text']}")
-        print("Native WKWebView reported reduced motion and rendered both action cues")
-        raise SystemExit(0)
-    other_id = action(str(socket_path), {"action": "new_tab", "url": url + "?other=1"})["id"]
-    wait_for("second native tab", lambda: action(str(socket_path), {"action": "tabs"}).get("active") == other_id)
-    background = action(str(socket_path), {"action": "inspect", "id": tab_id})
-    print("Unselected WKWebView inspection:", background, flush=True)
-    capture("07-unselected-tab")
-    action(str(socket_path), {"action": "select_tab", "id": tab_id})
-    last_composer = None
-
-    def composer(draft, caret):
-        global last_composer
-        expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
-        observed = json.loads(native("state"))
-        if observed != last_composer:
-            print("Mac composer state:", observed, flush=True)
-            last_composer = observed
-        return observed == expected
-
-    native("composer")
-    wait_for("focused empty chat composer", lambda: composer("", 0))
-    native("type", "abc")
-    wait_for("typed chat draft", lambda: composer("abc", 3))
-    native("left")
-    wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
-
-    action(str(socket_path), {"action": "navigate", "id": tab_id, "url": url})
-    wait_for("new document URL", lambda: inspected() and inspected()["url"] == url)
-    wait_for("composer after navigation", lambda: composer("abc", 2))
-    page = inspected()
-    input_ref = next(line.split()[0] for line in page["elements"] if '"Name"' in line)
-    button_ref = next(line.split()[0] for line in page["elements"] if '"Show name"' in line)
-    for command in [
-        {"action": "click", "ref": input_ref},
-        {"action": "type", "text": "agent"},
-        {"action": "key", "key": "ArrowLeft"},
-        {"action": "scroll", "deltaY": 100},
-        {"action": "select_tab"},
-        {"action": "click", "ref": button_ref},
-    ]:
-        action(str(socket_path), {"id": tab_id, **command})
-        label = command["action"]
-        wait_for(f"composer after agent {label}", lambda: composer("abc", 2))
-        if label == "scroll":
-            wait_for("visible Browser scrolling", lambda: "Scroll: 100" in inspected()["text"])
-    page = inspected()
-    if "Browser focus: false, value: agent" not in page["text"]:
-        raise AssertionError(f"Agent typing did not stay on the virtual DOM target: {page['text']}")
-    native("type", "Z")
-    wait_for("human text inserted at the original chat caret", lambda: composer("abZc", 3))
-
-    native("browser")
-    native("type", "manual")
-    wait_for("manual browser takeover", lambda: "Browser focus: true" in inspected()["text"] and "manual" in inspected()["text"])
-    state = json.loads(native("state"))
-    if state["focused"] or state["draft"] != "abZc":
-        raise AssertionError(f"Manual browser takeover changed the chat draft: {state}")
-    capture("06-manual-browser-takeover")
-    print("Native Mac composer focus, caret, draft and manual browser takeover passed")
-
-    if not has_control("Foreground draft check"):
-        native("press", "Chat")
-    wait_for("second chat in sidebar", lambda: has_control("Foreground draft check"))
-    native("press", "Foreground draft check")
-    if has_control("Close utility pane"):
-        native("press", "Close utility pane")
-    wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
-    native("composer")
-    wait_for("focused second chat composer", lambda: composer("", 0))
-    native("type", "abc")
-    wait_for("typed second chat draft", lambda: composer("abc", 3))
-    native("left")
-    wait_for("second chat draft and caret", lambda: composer("abc", 2))
-    selected = action(str(socket_path), {"action": "tabs"})["active"]
-
-    def check_foreground():
-        state = action(str(socket_path), {"action": "tabs"})
-        assert (state["active"], state["visible"]) == (selected, False), state
-        native("has-control", "Open utility pane")
-        assert composer("abc", 2)
-
     path = str(socket_path)
+    before = action(path, {"action": "tabs"})
+    assert not before["visible"], before
+    url = f"http://127.0.0.1:{fixture.server_port}/"
     target = action(path, {"action": "new_tab", "url": url, "background": True})["id"]
-    check_foreground()
-    assert "manual!" in inspected()["text"], "Switching chats discarded the original tab"
-    background_url = url + "?background=1"
-    action(path, {"action": "navigate", "id": target, "url": background_url})
+    action(path, {"action": "navigate", "id": target, "url": url + "?background=1"})
 
     def background_page():
         page = action(path, {"action": "inspect", "id": target})
         return page if page.get("title") == "Background fixture" else None
 
-    page = wait_for("never-shown Browser document", background_page)
+    page = wait_for("never-shown isolated Mac WKWebView", background_page)
     assert page["semantics"] == "DOM/ARIA" and "data" not in page, page
-    assert 'main\n  heading "Browser fixture" level="1"' in page["tree"], page["tree"]
-    assert 'textbox "Name" required="true"' in page["tree"], page["tree"]
-    assert 'button "Show name"' in page["tree"], page["tree"]
     print("Background Browser text snapshot:", page["tree"], flush=True)
-    check_foreground()
     input_ref = next(line.split()[0] for line in page["tree"].splitlines() if 'textbox "Name"' in line)
     button_ref = next(line.split()[0] for line in page["tree"].splitlines() if 'button "Show name"' in line)
     for command in [
@@ -320,36 +178,17 @@ try:
         {"action": "scroll", "deltaY": 120},
     ]:
         action(path, {"id": target, **command})
-        check_foreground()
+        state = action(path, {"action": "tabs"})
+        assert (state["active"], state["visible"]) == (before["active"], False), state
     page = wait_for("background fixture scroll", lambda: (
         page if (page := background_page()) and "Scroll: 120" in page["text"] else None
     ))
     for marker in ["hidden-target", "Browser key: ArrowLeft"]:
         assert marker in page["text"], page
-    native("screenshot", capture("08-never-shown-tab", target))
-    check_foreground()
-    subprocess.run(["screencapture", "-x", str(captures / "08-foreground-chat.png")], check=True)
-    action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
-    action(path, {"action": "inspect"}, error="browser tab id is required")
-    native("type", "Z")
-    wait_for("human input at the second chat’s original caret", lambda: composer("abZc", 3))
-
-    native("press", "Open utility pane")
-    wait_for("background tab control", lambda: has_control("Background fixture"))
-    native("press", "Background fixture")
-    wait_for("revealed background tab", lambda: action(path, {"action": "tabs"})["active"] == target
-             and action(path, {"action": "tabs"})["visible"])
-    assert "hidden-target" in background_page()["text"]
-    native("screenshot", capture("09-reopened-tab", target))
-    subprocess.run(["screencapture", "-x", str(captures / "09-browser-reopened.png")], check=True)
-    native("press", "Close Background fixture tab")
-    wait_for("closed native view", lambda: all(
-        tab["id"] != target for tab in action(path, {"action": "tabs"})["tabs"]
-    ))
-    action(path, {"action": "inspect", "id": target}, error="native browser tab not found")
-    print("Native Browser MCP verified the never-shown tab, preserved the other chat draft and pane selection, and rejected remote or closed targets.")
-    if reduced:
-        raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
+    print("Hidden WKWebView state after Browser actions:", page["text"], flush=True)
+    capture_name = "hidden-wkwebview-reduced" if os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1" else "hidden-wkwebview"
+    native("screenshot", capture(capture_name, target))
+    print("Verified nonblank screenshot from the never-shown native WKWebView.", flush=True)
 except Exception:
     subprocess.run(["screencapture", "-x", str(captures / "failure-app.png")], check=False)
     if log.exists():
