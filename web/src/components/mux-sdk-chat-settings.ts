@@ -58,6 +58,9 @@ export class MuxSDKChatSettings extends LitElement {
     if (this.sessionId && !this.deferLoad && !this.settings && (changed.has('sessionId') || changed.has('remoteHost') || changed.has('deferLoad'))) {
       void this.load(this.sessionId);
     }
+    if (this.harness === 'amplifier-unified' && this.settings && changed.get('turnBusy') === true && !this.turnBusy) {
+      void this.load(this.sessionId);
+    }
   }
   private pending(value: boolean) { this.dispatchEvent(new CustomEvent('settings-pending', { detail:value, bubbles:true, composed:true })); }
   private async load(sessionId: string, provider = '') {

@@ -224,7 +224,8 @@ export class UnifiedStream {
       model: selection.instance === provider ? selection.model || '' : '',
       effort: selection.instance === provider ? selection.effort || '' : '',
       configurationRevision: configuration.nextMessageRevision,
-      unifiedModes: state.runtimeControl?.[this.nativeId]?.['mode.list'],
+      unifiedModes: configuration.bundle === this.modeReportBundle
+        ? state.runtimeControl?.[this.nativeId]?.['mode.list'] : undefined,
       unifiedBundles: Array.isArray(state.registeredBundles)
         ? state.registeredBundles.filter(row => typeof row.value === 'string')
           .map(row => ({ value: row.value, label: row.label || row.value }))
@@ -261,13 +262,16 @@ export class UnifiedStream {
         await this.managementAction('bundles.list', {});
         break;
       case 'loadModes':
-        await this.managementAction('runtime.control', { sessionId, operation: 'mode.list' });
-        break;
-      case 'mode':
+      case 'mode': {
+        const { bundle } = await this.configuration();
+        const operation = cmd.executionSetting === 'loadModes'
+          ? 'mode.list' : value ? 'mode.set' : 'mode.clear';
         await this.managementAction('runtime.control', {
-          sessionId, operation: value ? 'mode.set' : 'mode.clear', args: value ? { name: value } : {},
+          sessionId, operation, args: operation === 'mode.set' ? { name: value } : {},
         });
+        this.modeReportBundle = bundle;
         break;
+      }
       case 'bundle': {
         const current = await this.options();
         if (!current.unifiedBundles?.some(row => row.value === value))
