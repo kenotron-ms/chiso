@@ -157,10 +157,16 @@ try:
     def has_control(label):
         return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
+    def select_chat(title):
+        wait_for("the Sessions sidebar", lambda: has_control("Chat") or has_control(title))
+        if not has_control(title):
+            native("press", "Chat")
+        wait_for(f"{title} in the sidebar", lambda: has_control(title))
+        native("press", title)
+
     expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
     if not expect_reduced:
-        wait_for("first chat in the sidebar", lambda: has_control("Browser control check"))
-        native("press", "Browser control check")
+        select_chat("Browser control check")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
@@ -286,10 +292,7 @@ try:
     if has_control("Show sidebar"):
         native("press", "Show sidebar")
         wait_for("shown sidebar", lambda: has_control("Hide sidebar"))
-    if not has_control("Foreground draft check"):
-        native("press", "Chat")
-    wait_for("second chat in sidebar", lambda: has_control("Foreground draft check"))
-    native("press", "Foreground draft check")
+    select_chat("Foreground draft check")
     if has_control("Close utility pane"):
         native("press", "Close utility pane")
     wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
