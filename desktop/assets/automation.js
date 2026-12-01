@@ -24,8 +24,10 @@
     const x1 = Math.max(rect.left, left);
     const y1 = Math.max(rect.top, top);
     if (right <= x1 || bottom <= y1) return;
-    const x = (x1 + right) / 2;
-    const y = (y1 + bottom) / 2;
+    const point = action === 'click' && !command.selector && Number.isFinite(command.x) && Number.isFinite(command.y);
+    const x = point ? command.x : (x1 + right) / 2;
+    const y = point ? command.y : (y1 + bottom) / 2;
+    if (x < x1 || x > right || y < y1 || y > bottom) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const from = state.point;
     state.clearCue?.();
@@ -67,7 +69,7 @@
     const timer = setTimeout(clear, 1050);
     state.clearCue = clear;
     const options = {signal: lifecycle.signal, capture:true};
-    for (const event of ['resize', 'pagehide', 'pointerdown']) {
+    for (const event of ['resize', 'pagehide', 'popstate', 'hashchange', 'pointerdown']) {
       window.addEventListener(event, clear, options);
     }
     window.addEventListener('scroll', () => {

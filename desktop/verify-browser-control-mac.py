@@ -19,7 +19,7 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 
 class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        page = b'''<!doctype html><title>Native browser check</title>
+        page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; }</style>
 <main><h1>Browser fixture</h1><label for="name">Name</label><input id="name" required>
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
 <p id="status">Waiting</p><p id="scroll">Scroll: 0</p><p id="focus"></p><p id="motion"></p>
@@ -151,7 +151,17 @@ try:
         native("press", "Browser control check")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
-    tab_id = action(str(socket_path), {"action": "new_tab", "url": url})["id"]
+    def open_tab():
+        try:
+            return action(str(socket_path), {"action": "new_tab", "url": url})["id"]
+        except AssertionError as error:
+            # The control endpoint starts before Wails creates the native window.
+            if any(message in str(error) for message in
+                   ("could not create native browser view", "muxterm window is not open")):
+                return None
+            raise
+
+    tab_id = wait_for("native browser window", open_tab)
 
     def inspected():
         try:
@@ -228,6 +238,8 @@ try:
         action(str(socket_path), {"id": tab_id, **command})
         label = command["action"]
         wait_for(f"composer after agent {label}", lambda: composer("abc", 2))
+        if label == "scroll":
+            wait_for("visible Browser scrolling", lambda: "Scroll: 100" in inspected()["text"])
     page = inspected()
     if "Browser focus: false, value: agent" not in page["text"]:
         raise AssertionError(f"Agent typing did not stay on the virtual DOM target: {page['text']}")

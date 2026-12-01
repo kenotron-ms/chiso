@@ -13,7 +13,14 @@ package main
 extern void muxtermBrowserResult(uint64_t requestID, const char* value, const char* error);
 
 static WKContentWorld* browserAutomationWorld(void) {
-    return [WKContentWorld worldWithName:@"Muxterm Browser Automation"];
+    // WebKit can recreate a named world after its last reference is released.
+    // Keep the world alive so virtual DOM targets survive across actions.
+    static WKContentWorld* world;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        world = [[WKContentWorld worldWithName:@"Muxterm Browser Automation"] retain];
+    });
+    return world;
 }
 
 static void browserEvaluate(void* pointer, const char* script, uint64_t requestID) {
