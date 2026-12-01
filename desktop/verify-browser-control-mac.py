@@ -53,14 +53,15 @@ input.addEventListener('input', () => {
         pass
 
 
-def action(path, command, error=None):
+def action(path, command, error=None, tool="browser_action"):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-               "params": {"name": "browser_action", "arguments": command}}
+               "params": {"name": tool, "arguments": command}}
     result = subprocess.run(
         [bundle / "Contents/MacOS/muxterm-server", "mcp"],
         input=json.dumps(request) + "\n",
         capture_output=True, text=True, check=True, timeout=25,
         env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
+             "XDG_RUNTIME_DIR": str(app_support / "local/runtime"),
              "MUXTERM_CHAT_MCP_LOCAL_ONLY": "1"},
     )
     response = json.loads(result.stdout)
@@ -68,7 +69,7 @@ def action(path, command, error=None):
         message = response["error"]["message"]
         if error and error in message:
             return message
-        raise AssertionError(f"Browser {command['action']} failed: {message}")
+        raise AssertionError(f"{tool} {command['action']} failed: {message}")
     if error:
         raise AssertionError(f"Browser {command['action']} unexpectedly succeeded")
     content, = response["result"]["content"]
@@ -144,11 +145,14 @@ try:
     def native(*args):
         return subprocess.check_output([helper, *args], text=True)
 
-    if os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") != "1":
-        wait_for("first chat control", lambda: subprocess.run(
-            [helper, "has-control", "Browser control check"], capture_output=True
-        ).returncode == 0)
-        native("press", "Browser control check")
+    def show_chat(session_id, mode):
+        command = {"action": "panel", "session_id": session_id, "mode": mode}
+        result = wait_for(f"connected native chat {session_id}", lambda: (
+            reply if (reply := action(str(socket_path), command, tool="navigate_app"))["browsers"] else None
+        ))
+        assert result["navigation"]["session_id"] == session_id, result
+
+    show_chat("a" * 32, "chat")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
@@ -257,11 +261,7 @@ try:
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 
-    native("press", "Foreground draft check")
-    try:
-        native("press", "Close utility pane")
-    except subprocess.CalledProcessError:
-        native("has-control", "Open utility pane")
+    show_chat("b" * 32, "chat")
     wait_for("hidden Browser pane", lambda: not action(str(socket_path), {"action": "tabs"})["visible"])
     native("composer")
     native("type", "background")
@@ -314,7 +314,7 @@ try:
     action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
     action(path, {"action": "inspect"}, error="browser tab id is required")
 
-    native("press", "Open utility pane")
+    show_chat("b" * 32, "split")
     wait_for("background tab control", lambda: subprocess.run(
         [helper, "has-control", "Background fixture"], capture_output=True
     ).returncode == 0)
@@ -332,6 +332,7 @@ try:
     if reduced:
         raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:
+    subprocess.run(["screencapture", "-x", str(captures / "failure-app.png")], check=False)
     if log.exists():
         print("Isolated Mac app log (last 4000 characters):")
         print(log.read_text(errors="replace")[-4000:])
