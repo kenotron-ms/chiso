@@ -230,6 +230,12 @@ try:
             last_composer = observed
         return observed == expected
 
+    # Hosted Mac desktops can be 1024 pixels wide. Keep the two panes visible
+    # together by closing the sidebar through its normal AppKit control.
+    native("hide-sidebar")
+    wait_for("visible composer next to browser", lambda: subprocess.run(
+        [helper, "composer-visible"], capture_output=True
+    ).returncode == 0)
     native("composer")
     wait_for("focused empty chat composer", lambda: composer("", 0))
     native("type", "abc")
@@ -271,6 +277,8 @@ try:
     capture("06-manual-browser-takeover")
     print("Native Mac composer focus, caret, draft and manual browser takeover passed")
 
+    native("press", "Show sidebar")
+    wait_for("shown sidebar", lambda: has_control("Hide sidebar"))
     if not has_control("Foreground draft check"):
         native("press", "Chat")
     wait_for("second chat in sidebar", lambda: has_control("Foreground draft check"))
@@ -334,6 +342,7 @@ try:
     native("type", "Z")
     wait_for("human input at the second chat’s original caret", lambda: composer("abZc", 3))
 
+    native("hide-sidebar")
     native("press", "Open utility pane")
     wait_for("background tab control", lambda: has_control("Background fixture"))
     native("press", "Background fixture")
