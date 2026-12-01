@@ -178,9 +178,9 @@ export class UnifiedStream {
     this.followPromise = this.follow(initialStream);
   }
 
-  async action(action, args) {
+  async action(action, args, id = randomUUID()) {
     const response = await this.request('POST', '/api/actions', {
-      id: randomUUID(), action, args,
+      id, action, args,
     }, action);
     return response.result;
   }
@@ -191,12 +191,19 @@ export class UnifiedStream {
 
   async options(requestedProvider = this.session.catalog ? this.session.provider : '') {
     await this.ready;
-    return this.readOptions(requestedProvider, this.session.catalog ? {} : this.configuration());
+    if (this.session.catalog) return this.readOptions(requestedProvider, {});
+    const [options, access] = await Promise.all([
+      this.readOptions(requestedProvider, this.configuration()),
+      this.action('access.get', { sessionId: this.nativeId }).catch(() => null),
+    ]);
+    return { ...options, unifiedAccess: access };
   }
 
   async readOptions(requestedProvider, configurationResult) {
+    const statePath = this.session.catalog ? '/api/state'
+      : `/api/state?sessionId=${encodeURIComponent(this.nativeId)}`;
     const [response, configuration] = await Promise.all([
-      this.request('GET', '/api/state', undefined, 'model catalog'),
+      this.request('GET', statePath, undefined, 'model catalog'),
       configurationResult,
     ]);
     const state = response.state || response;
@@ -216,10 +223,77 @@ export class UnifiedStream {
     return { provider, providers, models, defaultModel: '',
       model: selection.instance === provider ? selection.model || '' : '',
       effort: selection.instance === provider ? selection.effort || '' : '',
-      configurationRevision: configuration.nextMessageRevision };
+      configurationRevision: configuration.nextMessageRevision,
+      unifiedModes: state.runtimeControl?.[this.nativeId]?.['mode.list'],
+      unifiedBundles: Array.isArray(state.registeredBundles)
+        ? state.registeredBundles.filter(row => typeof row.value === 'string')
+          .map(row => ({ value: row.value, label: row.label || row.value }))
+        : undefined,
+      unifiedConfiguration: {
+        bundle: configuration.bundle,
+        nextBundle: configuration.pendingBundleSelection?.bundle,
+        model: configuration.selection?.model,
+        nextModel: configuration.pendingModelSelection?.model,
+        blockedReason: configuration.blockedReason,
+      } };
+  }
+
+  async managementAction(action, args) {
+    const id = randomUUID();
+    await this.action(action, args, id);
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      const response = await this.request('GET', '/api/state', undefined, action);
+      const result = (response.state || response).managementResults?.[id];
+      if (result?.phase === 'ready') return;
+      if (result?.phase === 'error') throw new Error(result.error || `Unified ${action} failed`);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    throw new Error(`Unified ${action} is still unconfirmed. Reload settings to check the host outcome.`);
+  }
+
+  async selectExecution(cmd) {
+    await this.ready;
+    const sessionId = this.nativeId;
+    const value = cmd.value;
+    switch (cmd.executionSetting) {
+      case 'loadBundles':
+        await this.managementAction('bundles.list', {});
+        break;
+      case 'loadModes':
+        await this.managementAction('runtime.control', { sessionId, operation: 'mode.list' });
+        break;
+      case 'mode':
+        await this.managementAction('runtime.control', {
+          sessionId, operation: value ? 'mode.set' : 'mode.clear', args: value ? { name: value } : {},
+        });
+        break;
+      case 'bundle': {
+        const current = await this.options();
+        if (!current.unifiedBundles?.some(row => row.value === value))
+          throw new Error('Choose a bundle from the Unified catalog');
+        if (cmd.configurationRevision !== String(current.configurationRevision))
+          throw new Error('Unified settings changed. Reload the options before selecting again.');
+        await this.action('conversation.configure', {
+          sessionId, bundle: value, expectedRevision: current.configurationRevision,
+        });
+        break;
+      }
+      case 'access':
+        if (!['ask', 'inherit', 'full'].includes(value) || !cmd.accessRevision)
+          throw new Error('Choose an access policy and reload settings if they changed');
+        await this.action('access.set', {
+          sessionId, scope: 'session', mode: value, expectedRevision: cmd.accessRevision,
+        });
+        break;
+      default:
+        throw new Error('Unknown Unified execution setting');
+    }
+    return this.options();
   }
 
   async select(cmd) {
+    if (cmd.executionSetting) return this.selectExecution(cmd);
     if (cmd.mode && cmd.mode !== 'agent') throw new Error('Unified mode is managed by its bundle');
     const options = await this.options(cmd.provider);
     if (cmd.configurationRevision !== '' && cmd.configurationRevision !== undefined &&

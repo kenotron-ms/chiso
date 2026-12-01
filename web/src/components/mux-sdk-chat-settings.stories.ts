@@ -58,7 +58,7 @@ const meta = {
   tags:['autodocs'],
   parameters:{ layout:'fullscreen', apiFixture:settingsFixture(codex) },
   args:{ harness:'codex', turnBusy:false },
-  argTypes:{ harness:{ control:'select', options:['codex','claude','amplifier'] } },
+  argTypes:{ harness:{ control:'select', options:['codex','claude','amplifier','amplifier-unified'] } },
   render:(args: ChatSettingsArgs) => html`
     <div style="position:fixed;inset:auto 16px 16px;box-sizing:border-box;width:calc(100% - 32px);max-width:780px;margin:auto;padding:var(--ui-space-5);border:1px solid var(--ui-border);border-radius:var(--ui-radius-xl);background:var(--ui-surface-raised)">
       <div style="min-height:52px;color:var(--ui-text-muted)">Message the agent…</div>
@@ -87,4 +87,43 @@ export const NoModels: Story = {
     }
     throw new Error('The model picker did not render');
   },
+};
+
+const unified = {
+  provider:'provider-openai',
+  providers:['provider-openai'],
+  model:'gpt-6-sol',
+  effort:'medium',
+  models:codex.models,
+  configurationRevision:3,
+  unifiedConfiguration:{ bundle:'foundation', nextBundle:'developer', model:'gpt-6-sol' },
+  unifiedBundles:[{ value:'foundation', label:'Foundation' }, { value:'developer', label:'Developer' }],
+  unifiedModes:{ available:true, active:'plan', modes:[{ name:'plan', description:'Inspect and plan before making changes.' }] },
+  unifiedAccess:{ mode:'ask', source:'workspace', revision:'storybook', overrides:{ session:{ mode:'inherit' } } },
+};
+
+async function openExecutionPicker({ canvasElement }: { canvasElement: HTMLElement }) {
+  const settings = canvasElement.querySelector('mux-sdk-chat-settings');
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const summary = settings?.shadowRoot?.querySelector('mux-ui-choice-picker.execution-picker')
+      ?.shadowRoot?.querySelector<HTMLElement>('summary');
+    if (summary) { summary.click(); return; }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('The Unified execution picker did not render');
+}
+
+export const UnifiedExecution: Story = {
+  args:{ harness:'amplifier-unified' },
+  parameters:{ apiFixture:settingsFixture(unified) },
+  play:openExecutionPicker,
+};
+
+export const UnifiedWithoutModes: Story = {
+  args:{ harness:'amplifier-unified' },
+  parameters:{ apiFixture:settingsFixture({
+    ...unified, unifiedModes:{ available:false, modes:[] }, unifiedBundles:[], unifiedAccess:null,
+    unifiedConfiguration:{ bundle:'foundation' },
+  }) },
+  play:openExecutionPicker,
 };
