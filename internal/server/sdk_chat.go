@@ -218,6 +218,7 @@ type sdkChatHost struct {
 	originTokens     map[string]string
 	originTokenChats map[string]string
 	unifiedEvents    map[string]*unifiedEventProjection
+	agentHistory     map[string]*sdkAgentHistory
 	goals            *goalLedger
 }
 
@@ -301,6 +302,7 @@ func newSDKChatHost() *sdkChatHost {
 	h.loadMemoryPolicies()
 	h.loadWorkItems()
 	h.recoverPendingDeliveries()
+	h.loadAgentHistory()
 	return h
 }
 func sdkID() string { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -523,7 +525,15 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	line, _ := json.Marshal(event)
 	f, err := os.OpenFile(filepath.Join(h.dir, c.ID+".ndjson"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err == nil {
-		_, err = f.Write(append(line, '\n'))
+		line = append(line, '\n')
+		_, err = f.Write(line)
+		if err == nil && sdkAgentHistoryCandidate(event.Type, event.ToolID) {
+			var end int64
+			end, err = f.Seek(0, io.SeekCurrent)
+			if err == nil {
+				h.indexAgentEventLocked(event, sdkAgentEventSpan{offset: end - int64(len(line)), size: len(line)})
+			}
+		}
 		if err == nil {
 			err = f.Sync()
 		}
