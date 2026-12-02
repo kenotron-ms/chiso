@@ -2,6 +2,7 @@
   if (window.__muxtermDesktopBrowser) return;
   window.__muxtermDesktopBrowser = {
     chooseChatFolder: true,
+    chatPopout: true,
     send(message) {
       window.webkit.messageHandlers.external.postMessage('muxterm.desktop:' + JSON.stringify(message));
     },

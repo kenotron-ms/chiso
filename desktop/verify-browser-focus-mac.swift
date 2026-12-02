@@ -140,6 +140,17 @@ case "press", "has-control":
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
     }
+case "focused-window-has-control", "close-popout":
+    guard let window = attribute(application, kAXFocusedWindowAttribute),
+          findButton(window as! AXUIElement, title: args[2]) != nil else {
+        fail("Expected control in the focused window: " + args[2])
+    }
+    if args[1] == "close-popout" {
+        guard let button = attribute(window as! AXUIElement, kAXCloseButtonAttribute),
+              AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success else {
+            fail("Could not close the pop-out window")
+        }
+    }
 case "window-ready":
     if windows.isEmpty { exit(1) }
 case "hide-sidebar":
@@ -229,8 +240,16 @@ case "caret":
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
         Thread.sleep(forTimeInterval: 0.04)
     }
-case "state":
-    guard let composer = composerField() else { fail("Chat composer is missing") }
+case "state", "focused-composer-state":
+    let field: AXUIElement?
+    if args[1] == "focused-composer-state" {
+        field = attribute(application, kAXFocusedWindowAttribute).flatMap {
+            findComposer($0 as! AXUIElement)
+        }
+    } else {
+        field = composerField()
+    }
+    guard let composer = field else { fail("Chat composer is missing") }
     let focused = (attribute(composer, kAXFocusedAttribute) as? Bool) ??
         (attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false)
     let value = attribute(composer, kAXValueAttribute) as? String ?? ""

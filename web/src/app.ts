@@ -596,6 +596,7 @@ export class MuxApp extends LitElement {
   private _drawerOpen = false;
 
   @state() private _sdkChatId: string | null = null;
+  private readonly _chatPopout = new URLSearchParams(window.location.search).get('view') === 'chat-popout' && !!chatFromHash();
   @state() private _deferChatSettings = false;
   private _lastSelectedSDKChatId: string | null = null;
   @state() private _terminalUtilityOpen = false;
@@ -978,7 +979,7 @@ export class MuxApp extends LitElement {
     // override the browser's native tab-close / new-tab actions so muxterm
     // feels like a native app. Installed once — not re-set on config changes.
     disposeAppShortcuts?.();
-    disposeAppShortcuts = installAppShortcuts({
+    disposeAppShortcuts = this._chatPopout ? undefined : installAppShortcuts({
       // Emits the same pre-removal pane-close intent as the custom tab button.
       closePane: () => this._dock?.closeActivePanel(),
       newPane: () => this._createPaneOptimistic(),
@@ -997,7 +998,7 @@ export class MuxApp extends LitElement {
     // Browser-as-multiplexer coordination seam: feed every inbound frozen
     // sessiond message to BOTH the store (wire-state truth) and the controller
     // (next-action decisions: bootstrap, MRU, recovery).
-    this._controller = new WorkspaceController(store, this._socket);
+    if (!this._chatPopout) this._controller = new WorkspaceController(store, this._socket);
     this._paneFocusCoordinator = new PaneFocusCoordinator(this._socket);
     // Non-authoritative clients: apply the daemon's canonical size directly,
     // without re-fitting to this client's own container (letterbox/scroll —
@@ -1546,6 +1547,11 @@ export class MuxApp extends LitElement {
   }
 
   render() {
+    if (this._chatPopout && this._sdkChatId) {
+      return html`<mux-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
+        .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
+        @work-open=${this._onWorkOpen}></mux-sdk-chat>`;
+    }
     // Exclude provisional overlay panes (negative IDs) from layout decisions.
     // They have no terminal and should not render as blank tiles.
     const panes = store.panes.filter((p) => p.paneId >= 0);
@@ -2370,6 +2376,7 @@ export class MuxApp extends LitElement {
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
+    if (this._chatPopout) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
   }
 

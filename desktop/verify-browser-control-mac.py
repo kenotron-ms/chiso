@@ -114,6 +114,7 @@ chat_dir = data_home / "muxterm/sdk-chat"
 chat_dir.mkdir(parents=True)
 for index, (chat_id, title) in enumerate([
     ("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check"),
+    ("c" * 32, "Chat pop-out check"),
 ]):
     (chat_dir / f"{chat_id}.json").write_text(json.dumps({
         "id": chat_id,
@@ -121,7 +122,7 @@ for index, (chat_id, title) in enumerate([
         "title": title,
         "harness": "codex",
         "state": "done",
-        "createdAt": f"2026-01-0{2 - index}T00:00:00Z",
+        "createdAt": f"2026-01-0{3 - index}T00:00:00Z",
     }))
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
@@ -178,8 +179,36 @@ try:
     if not expect_reduced:
         wait_for("native Muxterm window", lambda: native_ready("window-ready"))
         select_chat("Browser control check")
-        # Set the split width with the sidebar already closed.
+
+        def focused_has_control(label):
+            return subprocess.run([helper, "focused-window-has-control", label],
+                                  capture_output=True).returncode == 0
+
+        select_chat("Chat pop-out check")
+        native("composer")
+        native("type", "manual")
+        native("press", "Chat options")
+        wait_for("Pop out action", lambda: has_control("Pop out"))
+        native("press", "Pop out")
+        wait_for("focused native chat pop-out", lambda: focused_has_control("Open in main app"))
+
+        def popout_draft():
+            if not focused_has_control("Open in main app"):
+                return False
+            state = json.loads(native("focused-composer-state"))
+            return state["draft"] == "manual"
+
+        wait_for("the same chat draft in the native pop-out", popout_draft)
+        native("press", "Open utility pane")
+        wait_for("native pop-out utility", lambda: focused_has_control("Close utility pane"))
+        subprocess.run(["screencapture", "-x", str(captures / "chat-popout.png")], check=True)
+        native("press", "Close utility pane")
+        native("close-popout", "Open in main app")
+        wait_for("native main chat after pop-out closes", lambda: focused_has_control("Chat options"))
+        assert json.loads(native("state"))["draft"] == "manual"
+        select_chat("Browser control check")
         native("hide-sidebar")
+        print("Native chat pop-out opened as a focused window, restored the draft, opened the utility pane, and closed independently.")
 
     url = f"http://127.0.0.1:{fixture.server_port}/"
     def open_tab():
