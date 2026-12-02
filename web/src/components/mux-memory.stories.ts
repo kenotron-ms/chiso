@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
+import { waitFor } from 'storybook/test';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import type { MuxMemory } from './mux-memory.js';
 import './mux-memory.js';
@@ -67,7 +68,11 @@ async function chooseSource(canvas: HTMLElement, source?: string) {
   if (!view) throw new Error('Memory screen is missing');
   await view.updateComplete;
   const button = view.shadowRoot?.querySelector('.add-source mux-ui-button');
-  button?.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+  if (!button) throw new Error('Add source button is missing');
+  await waitFor(() => {
+    if (button.hasAttribute('disabled')) throw new Error('Memory sources are still loading');
+  });
+  button.dispatchEvent(new MouseEvent('click', {bubbles:true}));
   await view.updateComplete;
   if (source) {
     const items = view.shadowRoot?.querySelectorAll('mux-ui-menu-item');
@@ -105,4 +110,22 @@ export const NoRecognizedPages: Story = {
 export const NarrowSourceReview: Story = {
   ...SourceReview,
   render:() => html`<div style="width:min(320px, 100%);height:640px"><mux-memory reviewFolder="/work/knowledge"></mux-memory></div>`,
+};
+
+export const GitHubRepositoryError: Story = {
+  ...GitHubRepositorySetup,
+  parameters:{apiFixture:((request) => request.url.pathname === '/api/sdk-memory/github'
+    ? new Response('Repository or ref was not found. Check the repository and branch.', {status:404})
+    : sourceFixture()(request)) satisfies ApiFixture},
+  play:async ({canvasElement}) => {
+    await chooseSource(canvasElement, 'GitHub repository');
+    const view = canvasElement.querySelector<MuxMemory>('mux-memory')!;
+    await view.updateComplete;
+    const field = view.shadowRoot!.querySelector<HTMLElementTagNameMap['mux-ui-text-field']>('mux-ui-text-field[name=repo]')!;
+    await field.updateComplete;
+    const input = field.shadowRoot!.querySelector('input')!;
+    input.value = 'example/missing-handbook';
+    input.dispatchEvent(new InputEvent('input', {bubbles:true, composed:true}));
+    view.shadowRoot!.querySelector<HTMLFormElement>('#memory-github-form')!.requestSubmit();
+  },
 };
