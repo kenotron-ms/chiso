@@ -6,7 +6,7 @@ import { live } from 'lit/directives/live.js';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { MarkdownStream } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
-import { chatMarkdownPolicyForWork, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
+import { chatFileReference, chatMarkdownPolicyForWork, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
@@ -111,7 +111,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   return undefined;
 }
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -513,12 +513,12 @@ export class MuxSDKChat extends LitElement {
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
     :is(.text, .bubble) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
-    :is(.text, .bubble) .md-work-link { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
+    :is(.text, .bubble) :is(.md-work-link, .md-file-link) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
     .md-work-status { display:inline-flex; flex:none; align-self:center; }
     :is(.text, .bubble) .md-work-badge { white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
-    :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
+    :is(.text, .bubble) :is(.md-work-badge a, .md-file-link):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
+    :is(.text, .bubble) :is(.md-work-badge a, .md-file-link):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
     :is(.text, .bubble) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
     :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
@@ -631,6 +631,10 @@ export class MuxSDKChat extends LitElement {
     .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); animation:drawer-in .16s ease-out; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     @keyframes drawer-in { from { opacity:.55; } to { opacity:1; } }
+    .md-file-link { background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; cursor:pointer; vertical-align:baseline; white-space:nowrap; }
+    .md-file-icon { display:inline-flex; flex:none; align-self:center; }
+    .md-file-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer mux-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls mux-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
@@ -2082,6 +2086,20 @@ export class MuxSDKChat extends LitElement {
       (input.kind === 'user' || input.kind === 'interjection') &&
       /(?:^|[.!?]\s+)(?:please\s+)?(?:show|give|include|provide|print|display|return|list|what (?:is|are))\b[^.!?\n]{0,80}\b(?:raw|canonical|internal)\s+(?:work(?: item)?\s+)?ids?\b/i.test(input.text));
     const policy = this.workMarkdownPolicy(showRawIds, block);
+    const reference = policy.reference;
+    if (block.kind === 'assistant' && this.chat) policy.reference = (href, label) => {
+      const file = chatFileReference(href);
+      if (!file) return reference?.(href, label) ?? null;
+      const name = label || file.path.split('/').pop() || file.path;
+      const location = file.line ? `${file.path}, line ${file.line}` : file.path;
+      return html`<button type="button" class="md-file-link"
+        title=${location} aria-label=${`Open ${name} in Files (${location})`}
+        @click=${() => void this.openFileCitation(file.path, file.line)}>
+        <span class="md-file-icon" aria-hidden="true">${icon(FileCode,{size:15})}</span>
+        <span class="md-file-label">${name}</span>
+        ${file.line ? html`<span class="md-file-line" aria-hidden="true">L${file.line}</span>` : nothing}
+      </button>`;
+    };
     const markerStart = 'visualize';
     const markerEnd = '';
     const pieces: unknown[] = [];
@@ -2132,6 +2150,11 @@ export class MuxSDKChat extends LitElement {
     }
     pieces.push(markdownPart(block.text.slice(position)));
     return html`${pieces}`;
+  }
+  private async openFileCitation(path: string, line?: number) {
+    this.setPaneMode('split');
+    await this.updateComplete;
+    await this.renderRoot.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showCitation(path, line);
   }
   private workMarkdownPolicy(showRawIds: boolean, block: Block) {
     const host = this.chat?.remoteHost || '';

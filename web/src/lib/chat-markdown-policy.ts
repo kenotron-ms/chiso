@@ -150,6 +150,19 @@ export const chatMarkdownPolicy: MdLinkPolicy = {
   referenceText: text => linkedChatReferences(text),
 };
 
+export function chatFileReference(href: string): { path: string; line?: number } | null {
+  const match = /^(\/[^/].*?)(?::([1-9][0-9]*))?$/.exec(href);
+  if (!match) return null;
+  let path: string;
+  try { path = decodeURIComponent(match[1]); }
+  catch { return null; }
+  const line = match[2] ? Number(match[2]) : undefined;
+  if (path.startsWith('//') || path.endsWith('/') || /[\\\p{Cc}]/u.test(path) ||
+      path.split('/').some(part => part === '.' || part === '..') ||
+      (line !== undefined && !Number.isSafeInteger(line))) return null;
+  return { path, line };
+}
+
 /** The server-provided index is the authority; unknown text is left untouched. */
 export function chatMarkdownPolicyForWork(
   items: readonly WorkReference[], sessionId: string, chatHost: string,

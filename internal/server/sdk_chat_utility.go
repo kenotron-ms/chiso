@@ -313,6 +313,11 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 }
 
 func (s *Server) sdkUtilityFile(w http.ResponseWriter, r *http.Request, raw bool) {
+	path := r.URL.Query().Get("path")
+	if filepath.IsAbs(path) {
+		s.serveAbsoluteChatFile(w, r, path, raw)
+		return
+	}
 	root, _, ok := s.sdkUtilityRoot(r)
 	if !ok {
 		http.Error(w, "Project folder unavailable", 404)
@@ -320,6 +325,53 @@ func (s *Server) sdkUtilityFile(w http.ResponseWriter, r *http.Request, raw bool
 	}
 	defer root.Close()
 	serveUtilityFile(w, r, root, raw)
+}
+
+// Absolute source references reuse the project and Terminal Files home boundaries.
+func (s *Server) serveAbsoluteChatFile(w http.ResponseWriter, r *http.Request, path string, raw bool) {
+	if !humanBrowserRequest(r) && !s.remoteChatBridgeRequest(r) {
+		http.Error(w, "Absolute file references require an authenticated browser", http.StatusForbidden)
+		return
+	}
+	if filepath.Clean(path) != path {
+		http.Error(w, "Invalid file path", http.StatusBadRequest)
+		return
+	}
+	s.sdkChats.mu.Lock()
+	chat := s.sdkChats.chats[r.PathValue("id")]
+	project := ""
+	if chat != nil {
+		project = chat.ProjectPath
+	}
+	s.sdkChats.mu.Unlock()
+	if chat == nil {
+		http.Error(w, "Chat unavailable", http.StatusNotFound)
+		return
+	}
+	home, _ := os.UserHomeDir()
+	for _, folder := range []string{project, home} {
+		if !filepath.IsAbs(folder) {
+			continue
+		}
+		rel, err := filepath.Rel(folder, path)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+			continue
+		}
+		root, err := os.OpenRoot(folder)
+		if err != nil {
+			http.Error(w, "File folder unavailable", http.StatusNotFound)
+			return
+		}
+		defer root.Close()
+		query := r.URL.Query()
+		query.Set("path", rel)
+		query.Del("archive")
+		r = r.Clone(r.Context())
+		r.URL.RawQuery = query.Encode()
+		serveUtilityFile(w, r, root, raw)
+		return
+	}
+	http.Error(w, "Path is outside the project and home folders", http.StatusForbidden)
 }
 
 func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw bool) {

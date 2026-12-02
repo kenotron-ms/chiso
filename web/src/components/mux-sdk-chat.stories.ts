@@ -108,7 +108,14 @@ const settings = {
   ],
 };
 
-function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared'|'paused'|'blocked'|'uncertain'|'achieved' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references' = 'default'): ApiFixture {
+const sourceCitationTranscript: ChatEvent[] = [
+  {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'sources',text:'Where is the source?'},
+  {at:at(2),type:'assistant.delta',text:'See [Goal loop source](/home/demo/muxterm/goal%20loop.py:1800) and [an unavailable source](/outside/source.py:8). Then review [the generated dispatcher for queued requests and resumable background work](/home/demo/muxterm/very/long/generated/dispatcher-name.py:42) before retrying. See “Field notes” and Work #42 for context.'},
+  {at:at(3),type:'turn.completed',inputIds:['sources']},
+];
+
+function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', goalState:'none'|'active'|'proposal'|'cleared'|'paused'|'blocked'|'uncertain'|'achieved' = 'none', scenario:'default'|'delegated'|'goalify'|'mermaid'|'citation'|'user-stop'|'question-dismissed'|'agent-cancelled'|'inline-references'|'source-citations' = 'default'): ApiFixture {
+  const showReferences = scenario === 'inline-references' || scenario === 'source-citations';
   let historyRequests = 0;
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
   const unified = id.includes('unified-requests');
@@ -134,7 +141,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
-  let events = scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
+  let events = scenario === 'source-citations' ? sourceCitationTranscript : scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
   if (unified) events = [
     {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'review-input',text:'Review the report and ask before saving it.'},
     {at:at(2),type:'question.requested',itemId:'unified:question:layout',raw:{questions:[{
@@ -169,17 +176,25 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
-      return fixtureJSON(scenario === 'inline-references'
+      return fixtureJSON(showReferences
         ? [chat, {...chat, id:referenceChatId, title:'Field notes'},
           {...chat, id:secondReferenceChatId, title:'Publication', harness:'opencode'}]
         : [chat]);
     }
     if (review && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) return fixtureJSON({work:[proposedWork]});
     if (review && method === 'GET' && url.pathname.endsWith(`/api/sdk-work/${proposedWork.id}`)) return fixtureJSON(proposedWork);
-    if (scenario === 'inline-references' && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
+    if (showReferences && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
       return fixtureJSON({work:[referenceWork, secondReferenceWork]});
     }
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-projects')) return fixtureJSON([{id:'project-1',name:'Component library',path:'/home/demo/muxterm'}]);
+    if (scenario === 'source-citations' && method === 'GET') {
+      if (url.pathname.endsWith('/utility/files')) return fixtureJSON({path:'.',root:chat.projectPath,entries:[]});
+      if (url.pathname.endsWith('/utility/file')) {
+        if (url.searchParams.get('path') === '/outside/source.py') return new Response(null, {status:403});
+        const text = Array.from({length:1802}, (_, index) => index === 1799 ? 'def resume_goal_loop():' : '# Goal loop source').join('\n');
+        return fixtureJSON({path:'goal loop.py',name:'goal loop.py',text,kind:'text',size:text.length,maxBytes:524288});
+      }
+    }
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-jobs')) return fixtureJSON([]);
     if (method === 'GET' && url.pathname.endsWith(`/api/sdk-chats/${id}/goal`)) {
       if (id.endsWith('-command-error')) return new Response('Goal unavailable',{status:503,headers:{'Content-Type':'text/plain'}});
@@ -319,6 +334,32 @@ export const PhoneCitationUnavailable: Story = {
   parameters:{apiFixture:chatFixture('storybook-chat-phone-citation','ready','none','citation')},
   globals:{viewport:{value:'phone390',isRotated:false}},
 };
+function sourceCitationStory(id: string, label?: string): Story {
+  return {
+    args:{sessionId:id},
+    parameters:{apiFixture:chatFixture(id,'ready','none','source-citations')},
+    play:label ? async ({canvasElement}) => {
+      await sdkChats.refresh();
+      const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const button = [...(chat?.shadowRoot?.querySelectorAll<HTMLButtonElement>('.md-file-link') || [])]
+          .find(item => item.querySelector('.md-file-label')?.textContent === label);
+        if (button) { button.click(); return; }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error(`Source citation did not render: ${label}`);
+    } : undefined,
+  };
+}
+export const SourceCitations = sourceCitationStory('storybook-chat-source-citations');
+export const PhoneSourceCitations: Story = {
+  ...sourceCitationStory('storybook-chat-phone-source-citations'),
+  args:{sessionId:'storybook-chat-phone-source-citations',compact:true},
+  globals:{appMode:'light',viewport:{value:'phone390',isRotated:false}},
+};
+export const SourceCitationLine = sourceCitationStory('storybook-chat-source-line', 'Goal loop source');
+export const SourceCitationUnavailable = sourceCitationStory('storybook-chat-source-unavailable', 'an unavailable source');
+
 export const InlineReferences: Story = {
   args:{sessionId:'storybook-chat-inline-references'},
   parameters:{apiFixture:chatFixture('storybook-chat-inline-references','ready','none','inline-references')},
