@@ -4,6 +4,7 @@ import { ChevronDown, FileText, Folder, GitFork, Package, Plus, X } from 'lucide
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import '../ui/button.js';
+import '../ui/dialog.js';
 import '../ui/menu.js';
 import '../ui/switch.js';
 import '../ui/text-field.js';
@@ -49,6 +50,23 @@ export class MuxMemory extends LitElement {
   @state() private updatingSource?: MemorySource;
   @state() private removeSource?: MemorySource;
   private request = 0;
+  private sourceTrigger?: HTMLElement;
+  private readonly closeMenuOutside = (event: PointerEvent) => {
+    const menuAnchor = this.renderRoot.querySelector('.add-source');
+    if (this.addingSource && !this.sourceKind && menuAnchor && !event.composedPath().includes(menuAnchor)) {
+      this.cancelSource(false);
+    }
+  };
+
+  override connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener('pointerdown', this.closeMenuOutside);
+  }
+
+  override disconnectedCallback() {
+    document.removeEventListener('pointerdown', this.closeMenuOutside);
+    super.disconnectedCallback();
+  }
 
   static override styles = css`
     :host { display:flex; flex-direction:column; height:100%; min-height:0; min-width:0; overflow:auto; }
@@ -70,7 +88,14 @@ export class MuxMemory extends LitElement {
     form, label { display:grid; gap:var(--ui-space-2); }
     form { margin-block:var(--ui-space-4); }
     .add-source { position:relative; }
-    .acquisition { max-width:var(--ui-dialog-compact-width); margin-inline:auto; }
+    mux-ui-dialog::part(surface) { overflow:auto; overscroll-behavior:contain; }
+    .acquisition { padding:var(--ui-space-6); }
+    .acquisition [role=alert] { color:var(--ui-danger-text); overflow-wrap:anywhere; }
+    .source-options summary { cursor:pointer; padding-block:var(--ui-space-3); }
+    .source-options mux-ui-switch { margin-top:var(--ui-space-3); }
+    @media (max-width:700px) {
+      .acquisition { padding-bottom:calc(var(--ui-space-6) + env(safe-area-inset-bottom)); }
+    }
     .acquisition .heading { flex-wrap:nowrap; margin-bottom:var(--ui-space-6); }
     .acquisition .heading h2 { font-size:var(--ui-text-xl); }
     .source-identity {
@@ -98,6 +123,9 @@ export class MuxMemory extends LitElement {
   private get path() { return this.project ? `/api/sdk-projects/${encodeURIComponent(this.projectId)}/memory` : '/api/sdk-memory'; }
 
   protected override updated(changes: PropertyValues) {
+    if (changes.has('preview') && this.preview) {
+      this.renderRoot.querySelector<HTMLElement>('.acquisition h2')?.focus();
+    }
     const fromFiles = changes.has('reviewFolder') && !!this.reviewFolder && !this.project;
     if (fromFiles) {
       this.localFolder = this.reviewFolder;
@@ -114,9 +142,9 @@ export class MuxMemory extends LitElement {
     }
   }
 
-  private async load() {
+  private async load(preserveSources = false) {
     const request = ++this.request;
-    this.sources = [];
+    if (!preserveSources) this.sources = [];
     this.error = '';
     this.pending = true;
     try {
@@ -136,7 +164,7 @@ export class MuxMemory extends LitElement {
     event.preventDefault();
     const fields = new FormData(event.currentTarget as HTMLFormElement);
     const repo = String(fields.get('repo')).trim();
-    const ref = String(fields.get('ref')).trim();
+    const ref = String(fields.get('ref')).trim() || 'main';
     const folder = String(fields.get('folder')).trim();
     const query = new URLSearchParams({repo, ref, folder, connected:String(!!this.renderRoot.querySelector('mux-ui-switch')?.checked)});
     const location = folder ? `${repo}/${folder}` : repo;
@@ -253,11 +281,11 @@ export class MuxMemory extends LitElement {
     try {
       const response = await fetch(apiPath(`${this.path}/${id}?expected=${expected}&digest=${encodeURIComponent(preview.source.digest)}`), {method:'PUT', body:preview.file});
       if (!response.ok) throw new Error((await response.text()).trim() || 'The source could not be added.');
-      this.preview = undefined;
-      this.addingSource = false;
-      this.updatingSource = undefined;
       this.selected = id;
-      await this.load();
+      await this.load(true);
+      const refreshError = this.error;
+      this.cancelSource();
+      this.error = refreshError;
     } catch (error) {
       this.error = String(error instanceof Error ? error.message : error);
       this.pending = false;
@@ -390,17 +418,23 @@ export class MuxMemory extends LitElement {
     `;
   }
 
-  private cancelSource = () => {
+  private cancelSource(restoreFocus = true) {
     this.preview = undefined;
     this.addingSource = false;
+    this.sourceKind = undefined;
+    this.localFolder = '';
+    this.catalog = undefined;
     this.updatingSource = undefined;
     this.error = '';
-  };
+    const trigger = this.sourceTrigger;
+    this.sourceTrigger = undefined;
+    if (restoreFocus) void this.updateComplete.then(() => trigger?.focus({preventScroll:true}));
+  }
 
   private sourceHeading(title: string) {
     return html`<div class="heading">
-      <h2>${title}</h2>
-      <mux-ui-button size="small" variant="quiet" icon-only accessible-label="Close source" ?disabled=${this.pending} @click=${this.cancelSource}>${icon(X,{size:16})}</mux-ui-button>
+      <h2 tabindex="-1">${title}</h2>
+      <mux-ui-button size="small" variant="quiet" icon-only accessible-label="Close source" ?disabled=${this.pending} @click=${() => this.cancelSource()}>${icon(X,{size:16})}</mux-ui-button>
     </div>`;
   }
 
@@ -409,13 +443,18 @@ export class MuxMemory extends LitElement {
       <section><mux-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = false; void this.load(); }}>Back to project memory</mux-ui-button></section>
       <mux-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></mux-project-memory-settings>
     `;
-    const sourceStage = !this.project && this.addingSource && (this.sourceKind === 'local' || this.sourceKind === 'github' || !!this.preview);
+    const sourceStage = !this.project && this.addingSource && !!this.sourceKind;
+    const title = this.preview ? 'Review source'
+      : this.sourceKind === 'local' ? 'Add local folder'
+      : this.sourceKind === 'github' ? 'Add GitHub repository'
+      : this.updatingSource ? `Update ${this.updatingSource.title || this.updatingSource.id}`
+      : 'Advanced sources';
     const selected = this.sources.find(source => source.id === this.selected);
     const pages = this.sources.flatMap(source => (source.pages ?? []).map(page => ({source,page})));
     return html`
       ${this.project ? nothing : html`<mux-ui-screen-header heading="Memory" show-on-phone></mux-ui-screen-header>`}
       <section aria-busy=${String(this.pending)}>
-        ${sourceStage ? nothing : html`<div class="heading">
+        <div class="heading">
           <h2>${this.project ? 'Project memory' : 'Installed sources'}</h2>
           ${this.project ? this.projectId && !this.remoteHost ? html`
             <div>
@@ -427,14 +466,17 @@ export class MuxMemory extends LitElement {
             </div>
           ` : nothing : html`
             <div class="add-source">
-              <mux-ui-button size="small" haspopup="menu" expandable .expanded=${this.addingSource && !this.sourceKind} ?disabled=${this.pending} @click=${() => {
-                this.addingSource = !this.addingSource || !!this.sourceKind;
+              <mux-ui-button size="small" haspopup="menu" expandable .expanded=${this.addingSource && !this.sourceKind} ?disabled=${this.pending} @click=${(event: Event) => {
+                this.sourceTrigger = event.currentTarget as HTMLElement;
+                this.addingSource = !this.addingSource;
                 this.sourceKind = undefined;
                 this.preview = undefined;
                 this.updatingSource = undefined;
               }}>${icon(Plus,{size:16})} Add source ${icon(ChevronDown,{size:14})}</mux-ui-button>
               ${this.addingSource && !this.sourceKind ? html`
-                <mux-ui-menu label="Source type" @menu-dismiss=${() => { this.addingSource = false; }}>
+                <mux-ui-menu label="Source type" @menu-dismiss=${(event: CustomEvent<{restoreFocus:boolean}>) => {
+                  this.cancelSource(event.detail.restoreFocus);
+                }}>
                   <mux-ui-menu-item @click=${() => { this.sourceKind = 'local'; }}>${icon(Folder,{size:16})} Local folder</mux-ui-menu-item>
                   <mux-ui-menu-item @click=${() => { this.sourceKind = 'github'; }}>${icon(GitFork,{size:16})} GitHub repository</mux-ui-menu-item>
                   <mux-ui-menu-item @click=${() => { this.sourceKind = 'advanced'; }}>Advanced sources</mux-ui-menu-item>
@@ -443,84 +485,12 @@ export class MuxMemory extends LitElement {
             </div>
 
           `}
-        </div>`}
-        ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
+        </div>
+        ${!sourceStage && this.error ? html`<p role="alert">${this.error}</p>` : nothing}
         ${this.project && this.sharing ? this.renderShare() : nothing}
-        ${this.pending ? html`<p role="status">${sourceStage ? 'Preparing source…' : 'Loading memory…'}</p>` : nothing}
-        ${!sourceStage && !this.pending && !this.error && !(this.project ? pages.length : this.sources.length) ? html`<p>${this.project ? this.remoteHost ? 'Open this project on its host to view its memory.' : 'No project memory pages yet.' : 'Add a source to start your library.'}</p>` : nothing}
-        ${!this.project && this.addingSource && this.sourceKind === 'local' && !this.preview ? html`
-          <div class="acquisition">
-            ${this.sourceHeading('Add local folder')}
-            <mux-folder-picker field .value=${this.localFolder} @folder-selected=${(event: CustomEvent<{path: string}>) => {
-              this.localFolder = event.detail.path;
-            }}></mux-folder-picker>
-            <div class="source-actions">
-              <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${this.cancelSource}>Cancel</mux-ui-button>
-              <mux-ui-button size="small" variant="primary" ?disabled=${!this.localFolder || this.pending} @click=${this.resolveFolder}>Preview source</mux-ui-button>
-            </div>
-          </div>
-        ` : nothing}
-        ${!this.project && this.addingSource && this.sourceKind === 'github' && !this.preview ? html`
-          <div class="acquisition">
-            ${this.sourceHeading('Add GitHub repository')}
-            <form class="source-form" id="memory-github-form" @submit=${this.resolveGitHub}>
-              <mux-ui-text-field name="repo" label="Repository" placeholder="owner/repository" required></mux-ui-text-field>
-              <div class="repository-location">
-                <mux-ui-text-field name="ref" label="Branch or ref" value="main" required></mux-ui-text-field>
-                <mux-ui-text-field name="folder" label="Folder" placeholder="Repository root"></mux-ui-text-field>
-              </div>
-              <mux-ui-switch label="Use GitHub connection"></mux-ui-switch>
-              <div class="source-actions">
-                <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${this.cancelSource}>Cancel</mux-ui-button>
-                <mux-ui-button size="small" variant="primary" ?disabled=${this.pending} @click=${() => this.renderRoot.querySelector<HTMLFormElement>('#memory-github-form')?.requestSubmit()}>Preview source</mux-ui-button>
-              </div>
-            </form>
-          </div>
-        ` : nothing}
-        ${!this.project && this.addingSource && !this.preview && (this.sourceKind === 'advanced' || this.updatingSource) ? html`
-          ${this.updatingSource ? html`<h2>Update ${this.updatingSource.title || this.updatingSource.id}</h2>` : nothing}
-          <form @submit=${this.previewReference}>
-            <label>Archive, manifest, GitHub or S3 reference <input type="text" name="url" required></label>
-            <label>SHA-256 receipt (required for archives) <input name="digest" placeholder="sha256:…"></label>
-            <label class="page-choice"><input type="checkbox" name="connectedGitHub"> Use GitHub connection for a private repository</label>
-            <div>
-              <button type="submit" ?disabled=${this.pending}>Preview reference</button>
-              <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}>Choose archive</mux-ui-button>
-              <input type="file" accept=".zip,application/zip" @change=${this.previewSource}>
-            </div>
-          </form>
-          <form @submit=${this.loadCatalog}>
-            <label>Team catalog URL <input type="url" name="catalog" required></label>
-            <div><button type="submit" ?disabled=${this.pending}>Browse catalog</button></div>
-          </form>
-          ${this.catalog?.length === 0 ? html`<p>No bundles in this catalog.</p>` : nothing}
-          ${this.catalog?.map(entry => html`
-            <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.loadReference(entry.url, entry.digest)}>
-              ${entry.title} · ${entry.version}
-            </mux-ui-button>
-          `)}
-        ` : nothing}
-        ${this.preview ? html`<div class="acquisition">
-          ${this.sourceHeading('Review source')}
-          <div class="source-identity">
-            <span class="source-icon" aria-hidden="true">${icon(this.sourceKind === 'local' ? Folder : this.sourceKind === 'github' ? GitFork : Package,{size:20})}</span>
-            <div>
-              <strong>${this.preview.source.title || this.preview.file.name}</strong>
-              <p class="source-location">${this.preview.location ?? 'OKF ' + this.preview.source.formatVersion}</p>
-              ${this.preview.revision ? html`<p class="source-location">Revision ${this.preview.revision}</p>` : nothing}
-            </div>
-          </div>
-          ${this.preview.unchanged ? html`<p>This snapshot is already in Memory.</p>` : this.preview.expected ? html`<p>Updating this source keeps existing chat pins on their current revision.</p>` : nothing}
-          <ul aria-label="Included pages">${this.preview.source.markdown?.map(page => html`
-            <li class="review-file"><details><summary>${icon(FileText,{size:16})} ${page.path}</summary><pre>${page.text}</pre></details></li>
-          `) ?? this.preview.source.pages?.map(page => html`<li>${icon(FileText,{size:16})} ${page.path}</li>`)}</ul>
-          <p>${this.preview.source.markdown?.length ?? this.preview.source.pages?.length ?? 0} Markdown files · Read only</p>
-          <div class="source-actions">
-            <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${this.cancelSource}>Cancel</mux-ui-button>
-            <mux-ui-button size="small" variant="primary" ?disabled=${this.pending || this.preview.unchanged} @click=${this.addSource}>${this.updatingSource || this.preview.expected ? 'Install new revision' : 'Add to Memory'}</mux-ui-button>
-          </div>
-        </div>` : nothing}
-        ${sourceStage ? nothing : html`<ul>
+        ${!sourceStage && this.pending ? html`<p role="status">Loading memory…</p>` : nothing}
+        ${(sourceStage || (!this.pending && !this.error)) && !(this.project ? pages.length : this.sources.length) ? html`<p>${this.project ? this.remoteHost ? 'Open this project on its host to view its memory.' : 'No project memory pages yet.' : 'Add a source to start your library.'}</p>` : nothing}
+        <ul>
           ${this.project ? pages.map(({source,page}) => html`
             <li><a class="source" href=${apiPath(`${this.path}/${encodeURIComponent(source.id)}?${new URLSearchParams({revision:String(source.revision),page:page.path})}`)} target="_blank" rel="noopener">
               ${icon(FileText,{size:16})}<span class="name" title=${page.title || page.path}>${page.title || page.path}</span>
@@ -536,7 +506,8 @@ export class MuxMemory extends LitElement {
           <p>Revision ${selected.revision}${selected.formatVersion ? ` · OKF ${selected.formatVersion}` : ''}</p>
           <a href=${apiPath(`${this.path}/${encodeURIComponent(selected.id)}?revision=${selected.revision}`)}>Download archive</a>
           ${!this.project ? html`
-            <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => {
+            <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${(event: Event) => {
+              this.sourceTrigger = event.currentTarget as HTMLElement;
               this.updatingSource = selected;
               this.sourceKind = 'advanced';
               this.preview = undefined;
@@ -550,8 +521,85 @@ export class MuxMemory extends LitElement {
             <mux-ui-button size="small" ?disabled=${this.pending} @click=${this.uninstallSource}>Confirm removal</mux-ui-button>
             <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => { this.removeSource = undefined; }}>Cancel</mux-ui-button>
           ` : nothing}
-        </div>` : nothing}`}
+        </div>` : nothing}
       </section>
+      ${sourceStage ? html`
+        <mux-ui-dialog open size="compact" presentation="adaptive" .label=${title}
+          .dismissable=${!this.pending} @dismiss=${() => this.cancelSource()}>
+          <div class="acquisition">
+            ${this.sourceHeading(title)}
+            ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
+            ${this.pending ? html`<p role="status">${this.preview ? 'Adding source…' : 'Preparing source…'}</p>` : nothing}
+            ${this.sourceKind === 'local' && !this.preview ? html`
+                <mux-folder-picker inline .value=${this.localFolder} @folder-selected=${(event: CustomEvent<{path: string}>) => {
+                  this.localFolder = event.detail.path;
+                }}></mux-folder-picker>
+                <div class="source-actions">
+                  <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.cancelSource()}>Cancel</mux-ui-button>
+                  <mux-ui-button size="small" variant="primary" ?disabled=${!this.localFolder || this.pending} @click=${this.resolveFolder}>Preview source</mux-ui-button>
+                </div>
+            ` : nothing}
+            ${this.sourceKind === 'github' && !this.preview ? html`
+                <form class="source-form" id="memory-github-form" @submit=${this.resolveGitHub}>
+                  <mux-ui-text-field name="repo" label="Repository" placeholder="owner/repository" required></mux-ui-text-field>
+                  <details class="source-options">
+                    <summary>Repository options</summary>
+                    <div class="repository-location">
+                      <mux-ui-text-field name="ref" label="Branch or ref" value="main"></mux-ui-text-field>
+                      <mux-ui-text-field name="folder" label="Folder" placeholder="Repository root"></mux-ui-text-field>
+                    </div>
+                    <mux-ui-switch label="Use GitHub connection"></mux-ui-switch>
+                  </details>
+                  <div class="source-actions">
+                    <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.cancelSource()}>Cancel</mux-ui-button>
+                    <mux-ui-button size="small" variant="primary" ?disabled=${this.pending} @click=${() => this.renderRoot.querySelector<HTMLFormElement>('#memory-github-form')?.requestSubmit()}>Preview source</mux-ui-button>
+                  </div>
+                </form>
+            ` : nothing}
+            ${!this.preview && this.sourceKind === 'advanced' ? html`
+              <form @submit=${this.previewReference}>
+                <label>Archive, manifest, GitHub or S3 reference <input type="text" name="url" required></label>
+                <label>SHA-256 receipt (required for archives) <input name="digest" placeholder="sha256:…"></label>
+                <label class="page-choice"><input type="checkbox" name="connectedGitHub"> Use GitHub connection for a private repository</label>
+                <div>
+                  <button type="submit" ?disabled=${this.pending}>Preview reference</button>
+                  <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.renderRoot.querySelector<HTMLInputElement>('input[type=file]')?.click()}>Choose archive</mux-ui-button>
+                  <input type="file" accept=".zip,application/zip" @change=${this.previewSource}>
+                </div>
+              </form>
+              <form @submit=${this.loadCatalog}>
+                <label>Team catalog URL <input type="url" name="catalog" required></label>
+                <div><button type="submit" ?disabled=${this.pending}>Browse catalog</button></div>
+              </form>
+              ${this.catalog?.length === 0 ? html`<p>No bundles in this catalog.</p>` : nothing}
+              ${this.catalog?.map(entry => html`
+                <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.loadReference(entry.url, entry.digest)}>
+                  ${entry.title} · ${entry.version}
+                </mux-ui-button>
+              `)}
+            ` : nothing}
+            ${this.preview ? html`
+              <div class="source-identity">
+                <span class="source-icon" aria-hidden="true">${icon(this.sourceKind === 'local' ? Folder : this.sourceKind === 'github' ? GitFork : Package,{size:20})}</span>
+                <div>
+                  <strong>${this.preview.source.title || this.preview.file.name}</strong>
+                  <p class="source-location">${this.preview.location ?? 'OKF ' + this.preview.source.formatVersion}</p>
+                  ${this.preview.revision ? html`<p class="source-location">Revision ${this.preview.revision}</p>` : nothing}
+                </div>
+              </div>
+              ${this.preview.unchanged ? html`<p>This snapshot is already in Memory.</p>` : this.preview.expected ? html`<p>Updating this source keeps existing chat pins on their current revision.</p>` : nothing}
+              <ul aria-label="Included pages">${this.preview.source.markdown?.map(page => html`
+                <li class="review-file"><details><summary>${icon(FileText,{size:16})} ${page.path}</summary><pre>${page.text}</pre></details></li>
+              `) ?? this.preview.source.pages?.map(page => html`<li>${icon(FileText,{size:16})} ${page.path}</li>`)}</ul>
+              <p>${this.preview.source.markdown?.length ?? this.preview.source.pages?.length ?? 0} Markdown files · Read only</p>
+              <div class="source-actions">
+                <mux-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.cancelSource()}>Cancel</mux-ui-button>
+                <mux-ui-button size="small" variant="primary" ?disabled=${this.pending || this.preview.unchanged} @click=${this.addSource}>${this.updatingSource || this.preview.expected ? 'Install new revision' : 'Add to Memory'}</mux-ui-button>
+              </div>
+            ` : nothing}
+          </div>
+        </mux-ui-dialog>
+      ` : nothing}
     `;
   }
 }
