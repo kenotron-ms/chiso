@@ -8,7 +8,10 @@ import (
 
 func appendGoalObservations(transaction *sql.Tx, chatID string, observations []goalObservation) error {
 	var sequence int64
-	if err := transaction.QueryRow("SELECT coalesce(max(sequence), 0) FROM goal_observations WHERE chat_id = ?", chatID).Scan(&sequence); err != nil {
+	if err := transaction.QueryRow(`SELECT max(
+		coalesce((SELECT max(sequence) FROM goal_observations WHERE chat_id = ?), 0),
+		coalesce((SELECT max(sequence) FROM goal_compact_observations WHERE chat_id = ?), 0)
+	)`, chatID, chatID).Scan(&sequence); err != nil {
 		return err
 	}
 	for _, observation := range observations {
@@ -17,7 +20,7 @@ func appendGoalObservations(transaction *sql.Tx, chatID string, observations []g
 			return err
 		}
 		sequence++
-		if _, err = transaction.Exec("INSERT INTO goal_observations(chat_id, sequence, payload) VALUES (?, ?, ?)", chatID, sequence, string(payload)); err != nil {
+		if err = storeCompactGoalObservation(transaction, chatID, sequence, payload); err != nil {
 			return err
 		}
 	}
@@ -25,7 +28,16 @@ func appendGoalObservations(transaction *sql.Tx, chatID string, observations []g
 }
 
 func loadGoalObservations(transaction *sql.Tx, document *goalDocument) error {
-	rows, err := transaction.Query("SELECT payload FROM goal_observations WHERE chat_id = ? ORDER BY sequence", document.ChatID)
+	rows, err := transaction.Query(`
+		SELECT sequence, payload, NULL, NULL FROM goal_observations WHERE chat_id = ?
+		UNION ALL
+		SELECT observation.sequence, observation.payload, normalized.objective, native.objective
+		FROM goal_compact_observations AS observation
+		LEFT JOIN goal_objective_texts AS normalized ON normalized.id = observation.objective_id
+		LEFT JOIN goal_objective_texts AS native ON native.id = observation.native_objective_id
+		WHERE observation.chat_id = ?
+		ORDER BY sequence
+	`, document.ChatID, document.ChatID)
 	if err != nil {
 		return err
 	}
@@ -34,7 +46,13 @@ func loadGoalObservations(transaction *sql.Tx, document *goalDocument) error {
 	for rows.Next() {
 		var payload []byte
 		var observation goalObservation
-		if err := rows.Scan(&payload); err != nil {
+		var sequence int64
+		var objectives [2]sql.NullString
+		if err := rows.Scan(&sequence, &payload, &objectives[0], &objectives[1]); err != nil {
+			return err
+		}
+		payload, err = expandGoalObservation(payload, objectives)
+		if err != nil {
 			return err
 		}
 		if err := json.Unmarshal(payload, &observation); err != nil {
