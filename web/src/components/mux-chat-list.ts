@@ -1,9 +1,11 @@
+import { chatMenuItems } from '../lib/chat-menu-items.js';
+import { openChatPopout } from '../lib/chat-popout.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { apiPath } from '../lib/base-path.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { Archive, ArchiveRestore, Check, Ellipsis, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, Network, Pencil, Pin, PinOff, Plus, Settings2, Trash2, X } from 'lucide';
+import { Archive, ArchiveRestore, Check, Ellipsis, Folder, FolderOpen, FolderPlus, MessageCircle, Network, Pencil, Pin, PinOff, Plus, Settings2, Trash2, X } from 'lucide';
 import { icon } from '../lib/icons.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKProject } from '../lib/sdk-chats.js';
 import { remotesStore } from '../lib/remotes-store.js';
@@ -367,19 +369,21 @@ export class MuxChatWorkspace extends LitElement {
     </mux-ui-menu>`;
   }
   private chatMenu(chat: SDKChat) {
-    if (this.movingChatId === chat.id) return html`<mux-ui-menu .reference=${this.contextMenu ? this.contextReference : null} .placement=${this.contextMenu ? 'bottom-start' : 'bottom-end'} label="Move chat to project" @menu-dismiss=${this.dismissMenu}>
-      <mux-ui-menu-item @click=${() => { this.movingChatId = ''; }}>← Back</mux-ui-menu-item>
-      ${chat.workspaceId ? html`<mux-ui-menu-item @click=${() => void this.moveChat(chat, '')}>Move to Chat</mux-ui-menu-item>` : nothing}
-      ${sdkChats.projects.filter(project => project.id !== chat.workspaceId && (project.remoteHost || '') === (chat.remoteHost || '')).map(project => html`<mux-ui-menu-item @click=${() => void this.moveChat(chat, project.id)}>Move to ${project.name}</mux-ui-menu-item>`)}
-    </mux-ui-menu>`;
-    return html`<mux-ui-menu .reference=${this.contextMenu ? this.contextReference : null} .placement=${this.contextMenu ? 'bottom-start' : 'bottom-end'} label="Chat actions" @menu-dismiss=${this.dismissMenu}>
-      <mux-ui-menu-item @click=${() => this.openChat(chat)}>${icon(MessageSquare,{size:14})} Open chat</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => void this.pinChat(chat)}>${icon(chat.pinned ? PinOff : Pin,{size:14})} ${chat.pinned ? 'Unpin chat' : 'Pin chat'}</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => this.startRename(chat.id, chat.title)}>${icon(Pencil,{size:14})} Rename chat</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => { this.movingChatId = chat.id; }}>Move to project…</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => void this.toggleArchive(chat)}>${icon(chat.archived ? ArchiveRestore : Archive,{size:14})} ${chat.archived ? 'Restore chat' : 'Archive chat'}</mux-ui-menu-item>
+    const moving = this.movingChatId === chat.id;
+    return html`<mux-ui-menu .reference=${this.contextMenu ? this.contextReference : null} .placement=${this.contextMenu ? 'bottom-start' : 'bottom-end'} label=${moving ? 'Move chat to project' : 'Chat actions'} @menu-dismiss=${this.dismissMenu}>
+      ${chatMenuItems(chat, moving, {
+        open: () => this.openChat(chat),
+        popOut: () => { this.closeMenu(); this.error = openChatPopout({sessionId:chat.id, host:chat.remoteHost || ''}); },
+        pin: () => void this.pinChat(chat),
+        rename: () => this.startRename(chat.id, chat.title),
+        archive: () => void this.toggleArchive(chat),
+        chooseProject: () => { this.movingChatId = chat.id; },
+        move: project => void this.moveChat(chat, project),
+        back: () => { this.movingChatId = ''; },
+      })}
     </mux-ui-menu>`;
   }
+
   override render() {
     const group = this.model;
     return html`
@@ -661,19 +665,21 @@ export class MuxChatList extends LitElement {
       </mux-ui-menu>`;
     }
     const chat = item.chat;
-    if (this.pinnedMovingChatId === chat.id) return html`<mux-ui-menu .reference=${this.pinnedMenuContext ? this.pinnedContextReference : null} .placement=${this.pinnedMenuContext ? 'bottom-start' : 'bottom-end'} label="Move chat to project" @menu-dismiss=${this.dismissPinnedMenu}>
-      <mux-ui-menu-item @click=${() => { this.pinnedMovingChatId = ''; }}>← Back</mux-ui-menu-item>
-      ${chat.workspaceId ? html`<mux-ui-menu-item @click=${() => void this.movePinnedChat(chat, '')}>Move to Chat</mux-ui-menu-item>` : nothing}
-      ${sdkChats.projects.filter(project => project.id !== chat.workspaceId && (project.remoteHost || '') === (chat.remoteHost || '')).map(project => html`<mux-ui-menu-item @click=${() => void this.movePinnedChat(chat, project.id)}>Move to ${project.name}</mux-ui-menu-item>`)}
-    </mux-ui-menu>`;
-    return html`<mux-ui-menu .reference=${this.pinnedMenuContext ? this.pinnedContextReference : null} .placement=${this.pinnedMenuContext ? 'bottom-start' : 'bottom-end'} label="Chat actions" @menu-dismiss=${this.dismissPinnedMenu}>
-      <mux-ui-menu-item @click=${() => { this.closePinnedMenu(); this.dispatchEvent(new CustomEvent('chat-open', { detail:{sessionId:chat.id}, bubbles:true, composed:true })); }}>${icon(MessageSquare,{size:14})} Open chat</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => void this.unpin('chat',chat.id,chat.title)}>${icon(PinOff,{size:14})} Unpin chat</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => this.startPinnedRename(chat)}>${icon(Pencil,{size:14})} Rename chat</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => { this.pinnedMovingChatId = chat.id; }}>Move to project…</mux-ui-menu-item>
-      <mux-ui-menu-item @click=${() => void this.archivePinnedChat(chat)}>${icon(Archive,{size:14})} Archive chat</mux-ui-menu-item>
+    const moving = this.pinnedMovingChatId === chat.id;
+    return html`<mux-ui-menu .reference=${this.pinnedMenuContext ? this.pinnedContextReference : null} .placement=${this.pinnedMenuContext ? 'bottom-start' : 'bottom-end'} label=${moving ? 'Move chat to project' : 'Chat actions'} @menu-dismiss=${this.dismissPinnedMenu}>
+      ${chatMenuItems(chat, moving, {
+        open: () => { this.closePinnedMenu(); this.dispatchEvent(new CustomEvent('chat-open', { detail:{sessionId:chat.id}, bubbles:true, composed:true })); },
+        popOut: () => { this.closePinnedMenu(); this.pinError = openChatPopout({sessionId:chat.id, host:chat.remoteHost || ''}); },
+        pin: () => void this.unpin('chat',chat.id,chat.title),
+        rename: () => this.startPinnedRename(chat),
+        archive: () => void this.archivePinnedChat(chat),
+        chooseProject: () => { this.pinnedMovingChatId = chat.id; },
+        move: project => void this.movePinnedChat(chat, project),
+        back: () => { this.pinnedMovingChatId = ''; },
+      })}
     </mux-ui-menu>`;
   }
+
   private async unpin(kind: 'project' | 'chat', id: string, name: string) {
     this.closePinnedMenu();
     try {

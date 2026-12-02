@@ -1,3 +1,4 @@
+import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
 import { formatUsageCost, type UsageObservation } from '../lib/chat-meta.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -124,31 +125,16 @@ export class MuxSDKChat extends LitElement {
 
   private popOutChat() {
     if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
+    this.closeChatMenu(true);
+    this.chatActionError = openChatPopout({sessionId:this.sessionId, host:this.chat.remoteHost || chatHost(this.sessionId)});
+  }
+
+  private readonly flushPopoutDraft = (event: Event) => {
+    const target = (event as CustomEvent<ChatReferenceTarget>).detail;
+    if (target.sessionId !== this.activeSession || target.host !== (this.chat?.remoteHost || chatHost(this.activeSession))) return;
     this.flushDraft();
     this.flushAgentDraft();
-    this.closeChatMenu(true);
-    this.chatActionError = '';
-    const url = new URL(window.location.href);
-    url.searchParams.set('view', 'chat-popout');
-    const target = new URLSearchParams({ chat:this.sessionId });
-    const host = this.chat.remoteHost || chatHost(this.sessionId);
-    if (host) target.set('host', host);
-    url.hash = target.toString();
-    const desktop = window.__muxtermDesktopBrowser;
-    if (desktop) {
-      if (desktop.chatPopout) desktop.send({ type:'chat-popout', url:url.href });
-      else this.chatActionError = 'Update the Mac app to use Pop out, or open this chat in your browser.';
-      return;
-    }
-    const popup = window.open('', '_blank', 'popup,width=920,height=760');
-    if (!popup) {
-      this.chatActionError = 'Allow pop-ups for this site, then choose Pop out again.';
-      return;
-    }
-    popup.opener = null;
-    popup.location.replace(url.href);
-    popup.focus();
-  }
+  };
 
   private openMainApp() {
     this.flushDraft();
@@ -704,6 +690,7 @@ export class MuxSDKChat extends LitElement {
     window.addEventListener('drop', this.resetDrop);
     window.addEventListener('dragend', this.resetDrop);
     window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener(chatPopoutOpening, this.flushPopoutDraft);
     window.addEventListener('storage', this.onDraftStorage);
     window.addEventListener('muxterm-goal-changed', this.onGoalChanged);
     window.addEventListener('muxterm-goal-reconnected', this.onGoalReconnected);
@@ -774,6 +761,7 @@ export class MuxSDKChat extends LitElement {
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
     window.removeEventListener('pagehide', this.onPageHide);
+    window.removeEventListener(chatPopoutOpening, this.flushPopoutDraft);
     window.removeEventListener('storage', this.onDraftStorage);
     window.removeEventListener('dragover', this.preventFileNavigation);
     window.removeEventListener('drop', this.preventFileNavigation);
