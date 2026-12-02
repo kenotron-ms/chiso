@@ -109,8 +109,8 @@ func (ledger *goalLedger) initialize() error {
 		}
 	}
 	var tables int
-	err := ledger.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('goals', 'goal_observations', 'goal_observation_migrations')`).Scan(&tables)
-	if err != nil || tables == 3 {
+	err := ledger.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('goals', 'goal_observations', 'goal_observation_migrations', 'goal_objective_texts', 'goal_compact_observations')`).Scan(&tables)
+	if err != nil || tables == 5 {
 		return err
 	}
 	_, err = ledger.db.Exec(`
@@ -126,7 +126,7 @@ func (ledger *goalLedger) initialize() error {
 			payload TEXT NOT NULL CHECK(json_valid(payload)),
 			PRIMARY KEY(chat_id, sequence)
 		) WITHOUT ROWID;
-	`)
+	` + goalObjectiveSchema)
 	return err
 }
 

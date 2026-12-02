@@ -206,7 +206,7 @@ func parseCommand(args []string) (Config, error) {
 		return parseInstall(args[1:])
 	case "uninstall":
 		return Config{Mode: "uninstall"}, nil
-	case "goal-observations-backfill":
+	case "goal-observations-backfill", "goal-objectives-backfill":
 		return Config{Mode: args[0], Args: args[1:]}, nil
 	case "doctor":
 		return Config{Mode: "doctor"}, nil

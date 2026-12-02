@@ -137,11 +137,37 @@ under a SQLite write transaction. It strips the embedded array and records the
 migrated marker in that transaction without advancing the goal version. The next
 append uses the row representation. Startup performs no backfill or compaction.
 
+### Compact objective text
+
+New sequenced observations reference immutable, chat-scoped objective text.
+The normalized and native raw fields share a reference when their text matches.
+The API expands both fields in sequence order. These records are observation
+content and confer no approval. Goal revisions and approval receipts keep
+their existing representation.
+
+After completing any embedded-observation backfill, run the following command
+against the ledger with the upgraded binary. Repeat until it reports
+`compacted=0`.
+
+```sh
+muxterm goal-objectives-backfill /path/to/goals.sqlite
+```
+
+Each invocation moves up to 128 rows in one transaction. Readers accept both
+row formats, and the backfill can run alongside the upgraded server. After an
+interruption, run the same command to continue. SQLite can reuse freed pages,
+so the file may stay the same size. Startup does not run the backfill.
+
 ### Downgrade boundary
 
 Once the upgraded server creates a goal or a backfill cuts over a legacy goal,
 an older binary cannot read its row-backed observations. A pre-upgrade backup
 also omits any observations accepted since it was taken.
+
+The recovery SQL below applies to databases from before compact objective
+storage. Once a compact observation exists, preserve a consistent backup and
+use a compact-aware binary to read it. An older binary will omit compact
+observations, and the SQL below cannot reconstruct them.
 
 For downgrade, stop writers in the environment being recovered and take a
 consistent SQLite backup of the current database, including committed WAL

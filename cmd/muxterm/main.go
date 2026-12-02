@@ -110,6 +110,17 @@ func main() {
 		} else {
 			fmt.Printf("%s copied=%d migrated=%t\n", chatID, copied, migrated)
 		}
+	case "goal-objectives-backfill":
+		if len(cfg.Args) != 1 {
+			fmt.Fprintln(os.Stderr, "usage: muxterm goal-objectives-backfill /path/to/goals.sqlite")
+			os.Exit(1)
+		}
+		compacted, err := server.CompactGoalObservationObjectives(cfg.Args[0], 128)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("compacted=%d\n", compacted)
 	case "doctor":
 		if err := runDoctor(); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
