@@ -870,7 +870,8 @@ export class ACPStream {
     const effortEntries = effort?.options?.flatMap(item => item.options || [item]) || [];
     return { provider: 'configured', model: model?.currentValue || '', effort: effort?.currentValue || '',
       models: entries.map(item => ({ id: item.value, label: item.name,
-        efforts: effortEntries.map(value => value.value), defaultEffort: effort?.currentValue || '' })) };
+        efforts: item.value === model?.currentValue ? effortEntries.map(value => value.value) : [],
+        defaultEffort: item.value === model?.currentValue ? effort?.currentValue || '' : '' })) };
   }
 
   async applySelection(model, effort) {

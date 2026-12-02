@@ -216,6 +216,10 @@ export class CodexStream {
     await this.runtime.ready;
     if (this.catalogOnly) return;
     const options = { cwd: this.session.cwd, additionalDirectories: this.session.sourceFolders, approvalPolicy: 'never', sandbox: this.sandboxName(), config: mcpConfig(this.session) };
+    // Native goals can start turns without calling run(), so apply the chat's
+    // selection before the thread starts or resumes.
+    if (this.session.model) options.model = this.session.model;
+    if (this.session.effort) options.config.model_reasoning_effort = this.session.effort;
     if (this.session.continuationHistory?.length) options.persistExtendedHistory = true;
     if (this.session.developerInstructions) options.developerInstructions = this.session.developerInstructions;
     const fresh = !this.session.nativeId;
@@ -248,7 +252,7 @@ export class CodexStream {
           !config.openai_base_url && !config.service_tier && !config.model_providers?.openai;
       } catch { /* Billing is unknown when the runtime cannot identify the account or route. */ }
     }
-    this.session.effort ||= result.thread.reasoningEffort || '';
+    this.session.effort ||= result.reasoningEffort || result.thread.reasoningEffort || '';
     this.emit(this.session.id, 'session.started', { nativeId: result.thread.id,
       capabilities: { approvals: false, transcript_read: false, interrupt: true,
         live_input: false, attributed_service_input: false, native_steering: true } });
@@ -281,9 +285,9 @@ export class CodexStream {
       configuredModel = settings.config?.model || '';
     } catch { /* Older Codex builds may not expose config/read. */ }
     if (configuredModel && !models.some(model => model.id === configuredModel))
-      models.unshift({ id: configuredModel, label: configuredModel, efforts: unlistedEfforts, defaultEffort: '' });
+      models.unshift({ id: configuredModel, label: configuredModel, efforts: unlistedEfforts, defaultEffort: '', unlisted: true });
     if (this.session.model && !models.some(model => model.id === this.session.model))
-      models.unshift({ id: this.session.model, label: this.session.model, efforts: unlistedEfforts, defaultEffort: '' });
+      models.unshift({ id: this.session.model, label: this.session.model, efforts: unlistedEfforts, defaultEffort: '', unlisted: true });
     return { model: this.session.model || '', effort: this.session.effort || '', defaultModel: configuredModel, models };
   }
 
