@@ -513,12 +513,15 @@ export class MuxSDKChat extends LitElement {
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
     :is(.text, .bubble) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
-    :is(.text, .bubble) :is(.md-work-link, .md-file-link) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
+    :is(.text, .bubble) .md-work-link,
+    .text .md-file-link::part(button) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
     .md-work-status { display:inline-flex; flex:none; align-self:center; }
     :is(.text, .bubble) .md-work-badge { white-space:nowrap; }
     :is(.text, .bubble) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
-    :is(.text, .bubble) :is(.md-work-badge a, .md-file-link):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) :is(.md-work-badge a, .md-file-link):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
+    :is(.text, .bubble) .md-work-badge a:hover,
+    .text .md-file-link::part(button):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
+    :is(.text, .bubble) .md-work-badge a:focus-visible,
+    .text .md-file-link::part(button):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
     :is(.text, .bubble) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
     :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
@@ -631,7 +634,8 @@ export class MuxSDKChat extends LitElement {
     .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); animation:drawer-in .16s ease-out; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     @keyframes drawer-in { from { opacity:.55; } to { opacity:1; } }
-    .md-file-link { background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; cursor:pointer; vertical-align:baseline; white-space:nowrap; }
+    .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
+    .text .md-file-link::part(button) { min-inline-size:0; min-height:0; justify-content:flex-start; background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; }
     .md-file-icon { display:inline-flex; flex:none; align-self:center; }
     .md-file-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
@@ -2092,13 +2096,13 @@ export class MuxSDKChat extends LitElement {
       if (!file) return reference?.(href, label) ?? null;
       const name = label || file.path.split('/').pop() || file.path;
       const location = file.line ? `${file.path}, line ${file.line}` : file.path;
-      return html`<button type="button" class="md-file-link"
-        title=${location} aria-label=${`Open ${name} in Files (${location})`}
+      return html`<mux-ui-button class="md-file-link" variant="quiet"
+        .tooltip=${location} .accessibleLabel=${`Open ${name} in Files (${location})`}
         @click=${() => void this.openFileCitation(file.path, file.line)}>
         <span class="md-file-icon" aria-hidden="true">${icon(FileCode,{size:15})}</span>
         <span class="md-file-label">${name}</span>
         ${file.line ? html`<span class="md-file-line" aria-hidden="true">L${file.line}</span>` : nothing}
-      </button>`;
+      </mux-ui-button>`;
     };
     const markerStart = 'visualize';
     const markerEnd = '';

@@ -342,7 +342,7 @@ function sourceCitationStory(id: string, label?: string): Story {
       await sdkChats.refresh();
       const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
       for (let attempt = 0; attempt < 50; attempt++) {
-        const button = [...(chat?.shadowRoot?.querySelectorAll<HTMLButtonElement>('.md-file-link') || [])]
+        const button = [...(chat?.shadowRoot?.querySelectorAll<HTMLElement>('mux-ui-button.md-file-link') || [])]
           .find(item => item.querySelector('.md-file-label')?.textContent === label);
         if (button) { button.click(); return; }
         await new Promise(resolve => setTimeout(resolve, 50));
