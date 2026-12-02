@@ -519,8 +519,7 @@ export class MuxSDKChat extends LitElement {
     :is(.text, .bubble) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
     :is(.text, .bubble) .md-work-badge a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
     :is(.text, .bubble) .md-work-badge a:focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
-    .md-work-status[data-status="done"] { border-radius:50%; background:color-mix(in srgb,var(--ui-accent) 16%,transparent); }
-    :is(.text, .bubble) .md-work-owner { position:relative; display:inline-flex; align-self:stretch; align-items:center; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
+    :is(.text, .bubble) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
     :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }

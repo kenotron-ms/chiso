@@ -58,7 +58,7 @@ export class MuxChatReference extends LitElement {
     :host { display:inline-block; max-inline-size:100%; min-inline-size:0; vertical-align:baseline; }
     a { box-sizing:border-box; display:inline-flex; max-inline-size:100%; align-items:baseline;
       gap:var(--ui-space-2); padding:0 var(--ui-space-3); border-radius:var(--ui-radius-sm);
-      color:var(--ui-accent); background:color-mix(in srgb,var(--ui-accent) 10%,transparent);
+      color:var(--ui-accent); background:var(--chat-reference-background, color-mix(in srgb,var(--ui-accent) 10%,transparent));
       font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
     a:hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
     a:focus-visible { outline:2px solid var(--ui-accent); outline-offset:-2px; }
