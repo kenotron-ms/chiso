@@ -115,3 +115,61 @@ This is an application authority boundary, **not OS isolation**. A harness with
 an unrestricted shell under the same OS user can read capability files, forge
 HTTP headers, invoke other local binaries, or automate a browser outside muxterm.
 No same-user filesystem or shell sandbox is claimed.
+
+## Observation storage and backfill
+
+Goal documents retain the current state and version. For new and migrated goals,
+the ledger stores each observation in `goal_observations` with a one-based sequence
+within its chat. The goal API still returns observations in that order.
+
+After starting the upgraded server, use its matching binary with the explicit
+path to the ledger database. Each invocation copies at most 128 observations
+for one chat or verifies and cuts over one chat. Repeat until the command
+reports that no legacy goals remain.
+
+```sh
+muxterm goal-observations-backfill /path/to/goals.sqlite
+```
+
+Legacy writes continue to append to the embedded array while the chat is being
+backfilled. A cutover compares the full ordered source against the copied rows
+under a SQLite write transaction. It strips the embedded array and records the
+migrated marker in that transaction without advancing the goal version. The next
+append uses the row representation. Startup performs no backfill or compaction.
+
+### Downgrade boundary
+
+Once the upgraded server creates a goal or a backfill cuts over a legacy goal,
+an older binary cannot read its row-backed observations. A pre-upgrade backup
+also omits any observations accepted since it was taken.
+
+For downgrade, stop writers in the environment being recovered and take a
+consistent SQLite backup of the current database, including committed WAL
+transactions. Keep that backup intact and run the following on a separate
+recovery copy. The sequence check must return zero rows. SQLite 3.45 or later
+supports the ordered JSON aggregate used here.
+
+```sql
+BEGIN IMMEDIATE;
+SELECT o.chat_id
+FROM goal_observations AS o
+JOIN goal_observation_migrations AS m USING (chat_id)
+WHERE m.migrated = 1
+GROUP BY o.chat_id
+HAVING min(o.sequence) <> 1 OR max(o.sequence) <> count(*);
+
+UPDATE goals
+SET document = json_set(document, '$.observations', json((
+    SELECT json_group_array(json(o.payload) ORDER BY o.sequence)
+    FROM goal_observations AS o WHERE o.chat_id = goals.chat_id
+)))
+WHERE chat_id IN (SELECT chat_id FROM goal_observation_migrations WHERE migrated = 1);
+DROP TABLE goal_observations;
+DROP TABLE goal_observation_migrations;
+COMMIT;
+PRAGMA integrity_check;
+```
+
+Compare every recovered goal's version, state and ordered observation payloads
+with the backup before giving the copy to the older binary. Partially backfilled
+goals already contain their full history in the embedded array.
