@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/kenotron-ms/muxterm/internal/config"
 )
 
 type workHarnessOption struct {
@@ -25,6 +27,7 @@ func validWorkHarness(harness string) bool {
 
 type workModelOption struct {
 	ID            string   `json:"id"`
+	Unlisted      bool     `json:"unlisted"`
 	Efforts       []string `json:"efforts"`
 	DefaultEffort string   `json:"defaultEffort"`
 }
@@ -61,8 +64,11 @@ func supportsWorkGoalControl(harness string) bool {
 	return supportsNativeGoalControl(harness) || supportsManagedWorkGoal(harness)
 }
 
-func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle, projectPath string) (workCatalog, error) {
+func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle, projectPath, model string) (workCatalog, error) {
 	query := url.Values{"harness": {harness}, "projectPath": {projectPath}}
+	if model != "" && hasModelScopedEfforts(harness) {
+		query.Set("model", model)
+	}
 	if provider != "" {
 		query.Set("provider", provider)
 	}
@@ -82,9 +88,31 @@ func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle
 	return catalog, nil
 }
 
-func workCatalogConfig(option workHarnessOption, catalog workCatalog) (sdkWorkConfiguration, error) {
+func (s *Server) aiHarnessDefault(harness string) config.AIHarnessDefault {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.cfg.AI.HarnessDefaults[harness]
+}
+
+func (catalog workCatalog) validateSavedDefault(saved config.AIHarnessDefault) error {
+	if saved.Provider != "" && catalog.Provider != saved.Provider {
+		return fmt.Errorf("saved default provider %q is unavailable", saved.Provider)
+	}
+	for _, model := range catalog.Models {
+		if model.ID != saved.Model || model.Unlisted {
+			continue
+		}
+		if saved.Effort != "" && !slices.Contains(model.Efforts, saved.Effort) {
+			return fmt.Errorf("saved reasoning effort %q is unavailable for %q", saved.Effort, saved.Model)
+		}
+		return nil
+	}
+	return fmt.Errorf("saved default model %q is unavailable", saved.Model)
+}
+
+func workCatalogConfig(option workHarnessOption, catalog workCatalog, saved config.AIHarnessDefault) (sdkWorkConfiguration, error) {
 	config := sdkWorkConfiguration{Harness: option.Harness, Provider: option.Provider}
-	if option.Harness == "amplifier-unified" {
+	if option.Harness == "amplifier-unified" && saved.Model == "" {
 		// Unified resolves its default provider and model on the host, just
 		// as it does for a chat started with "Harness default".
 		if len(catalog.Providers) == 0 {
@@ -103,6 +131,16 @@ func workCatalogConfig(option workHarnessOption, catalog workCatalog) (sdkWorkCo
 		if catalog.Providers != nil && !slices.Contains(catalog.Providers, config.Provider) {
 			return config, errors.New("worker provider is unavailable")
 		}
+	}
+	if saved.Model != "" {
+		if err := catalog.validateSavedDefault(saved); err != nil {
+			return config, err
+		}
+		if saved.Provider != "" {
+			config.Provider = saved.Provider
+		}
+		config.Model, config.Effort = saved.Model, saved.Effort
+		return config, nil
 	}
 	if config.Model == "" {
 		config.Model = catalog.Model
@@ -167,11 +205,16 @@ func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPat
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q is unavailable or lacks a safe Work goal path; install or qualify that harness, then retry this Work item", chosen)
 	}
 	option := options[index]
-	catalog, err := s.workModelCatalog(ctx, chosen, option.Provider, "", projectPath)
+	saved := s.aiHarnessDefault(chosen)
+	provider := option.Provider
+	if saved.Model != "" && saved.Provider != "" {
+		provider = saved.Provider
+	}
+	catalog, err := s.workModelCatalog(ctx, chosen, provider, "", projectPath, saved.Model)
 	if err != nil {
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q has no available configuration: %w; fix its setup, then retry", chosen, err)
 	}
-	selected, err := workCatalogConfig(option, catalog)
+	selected, err := workCatalogConfig(option, catalog, saved)
 	if err != nil {
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q has incompatible settings: %w; update its model settings, then retry", chosen, err)
 	}

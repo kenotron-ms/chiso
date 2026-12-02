@@ -451,9 +451,16 @@ type SidebarConfig struct {
 	Preview string `toml:"preview" json:"preview"`
 }
 
-// AIConfig controls the agent preselected when a new chat opens.
+// AIConfig controls default selections for new chats and workers.
 type AIConfig struct {
-	DefaultHarness string `toml:"default_harness" json:"default_harness"`
+	DefaultHarness  string                      `toml:"default_harness" json:"default_harness"`
+	HarnessDefaults map[string]AIHarnessDefault `toml:"harness_defaults" json:"harness_defaults"`
+}
+
+type AIHarnessDefault struct {
+	Provider string `toml:"provider" json:"provider"`
+	Model    string `toml:"model" json:"model"`
+	Effort   string `toml:"effort" json:"effort"`
 }
 
 // ChatConfig controls where the server-side folder picker starts and where

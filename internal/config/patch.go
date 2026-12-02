@@ -83,6 +83,12 @@ func walkPatch(dst reflect.Value, fields map[string]json.RawMessage, prefix stri
 		}
 		field := dst.Field(index)
 		data := fields[key]
+		if path == "ai.harness_defaults" {
+			if err := patchHarnessDefaults(field, data, verify); err != nil {
+				return err
+			}
+			continue
+		}
 		if field.Kind() == reflect.Struct {
 			nested, err := patchObject(data, path)
 			if err != nil {
@@ -107,6 +113,54 @@ func walkPatch(dst reflect.Value, fields map[string]json.RawMessage, prefix stri
 		} else {
 			field.Set(value.Elem())
 		}
+	}
+	return nil
+}
+
+// Merge individual harness entries so concurrent saves for other harnesses
+// and patches for unrelated settings cannot erase them.
+func patchHarnessDefaults(field reflect.Value, data json.RawMessage, verify bool) error {
+	const path = "ai.harness_defaults"
+	entries, err := patchObject(data, path)
+	if err != nil {
+		return err
+	}
+	current := field.Interface().(map[string]AIHarnessDefault)
+	next := make(map[string]AIHarnessDefault, len(current)+len(entries))
+	for harness, choice := range current {
+		next[harness] = choice
+	}
+	for _, harness := range patchKeys(entries) {
+		switch harness {
+		case "codex", "claude", "copilot", "amplifier", "amplifier-unified", "pi", "opencode", "deepseek", "antigravity":
+		default:
+			return fmt.Errorf("%s: unsupported harness %q", path, harness)
+		}
+		var choice AIHarnessDefault
+		fields, err := patchObject(entries[harness], path+"."+harness)
+		if err != nil {
+			return err
+		}
+		if err := walkPatch(reflect.ValueOf(&choice).Elem(), fields, path+"."+harness+".", false); err != nil {
+			return err
+		}
+		if choice.Model == "" && (choice.Effort != "" || choice.Provider != "") {
+			return fmt.Errorf("%s.%s: a model is required for provider or effort", path, harness)
+		}
+		if choice.Provider != "" && harness != "amplifier-unified" {
+			return fmt.Errorf("%s.%s: provider selection is only supported by Amplifier Unified", path, harness)
+		}
+		if verify && current[harness] != choice {
+			return fmt.Errorf("%s.%s: requested default was not persisted", path, harness)
+		}
+		if choice.Model == "" {
+			delete(next, harness)
+		} else {
+			next[harness] = choice
+		}
+	}
+	if !verify {
+		field.Set(reflect.ValueOf(next))
 	}
 	return nil
 }

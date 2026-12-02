@@ -32,7 +32,7 @@ import './mux-folder-picker.js';
 type ProviderName = 'openai' | 'anthropic' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
-type ChatCatalog = { model: string; effort: string; defaultModel?: string; models: ModelOption[]; provider?: string; providers?: string[] };
+type ChatCatalog = { model: string; effort: string; defaultModel?: string; savedDefaultError?: string; models: ModelOption[]; provider?: string; providers?: string[] };
 const providerLabel = (value: string) => {
   const provider = value.replace(/^provider-/, '');
   return { openai:'OpenAI', anthropic:'Anthropic' }[provider] || provider;
@@ -63,6 +63,9 @@ export class MuxNewChat extends LitElement {
   @state() private provider = 'openai';
   @state() private model = '';
   @state() private effort = '';
+  @state() private useHarnessDefault = false;
+  private explicitChoice = false;
+  @state() private savedDefaultError = '';
   @state() private customModel = false;
   @state() private catalog?: ChatCatalog;
   @state() private catalogLoading = false;
@@ -425,6 +428,9 @@ export class MuxNewChat extends LitElement {
     this.model = '';
     this.effort = '';
     this.customModel = false;
+    this.useHarnessDefault = false;
+    this.explicitChoice = false;
+    this.savedDefaultError = '';
     void this.loadCatalog();
   }
   private async loadCatalog() {
@@ -437,7 +443,7 @@ export class MuxNewChat extends LitElement {
     this.catalogLoading = true;
     this.catalogError = '';
     this.catalog = previous;
-    const params = new URLSearchParams({ harness:this.harness, projectPath:path, provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
+    const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     try {
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)));
       if (!response.ok) throw new Error((await response.text()).trim());
@@ -447,9 +453,12 @@ export class MuxNewChat extends LitElement {
       this.catalogHarness = `${this.remoteHost}:${this.harness}`;
       this.catalogPath = path;
       this.provider = this.harness === 'amplifier-unified' ? catalog.provider || 'configured' : this.provider;
-      this.model = catalog.model || '';
-      this.effort = catalog.effort || '';
-      this.customModel = false;
+      if (!this.explicitChoice) {
+        this.model = catalog.model || '';
+        this.effort = catalog.effort || '';
+        this.customModel = false;
+        this.savedDefaultError = catalog.savedDefaultError || '';
+      }
     } catch (error) {
       if (this.isConnected && version === this.catalogVersion) {
         if (previous) {
@@ -466,9 +475,13 @@ export class MuxNewChat extends LitElement {
     return this.harness === 'amplifier-unified' && this.provider !== 'configured' && !this.model;
   }
   private onModelChange(value: string) {
+    this.savedDefaultError = '';
+    this.useHarnessDefault = !value;
+    this.explicitChoice = true;
     this.customModel = value === '__custom__';
     this.model = this.customModel ? '' : value;
     this.effort = '';
+    if (this.model && ['antigravity', 'opencode'].includes(this.harness)) void this.loadCatalog();
   }
   private pickerChoice(name: string, hint: string, selected: boolean, action: () => void) {
     return html`<mux-ui-choice-item .label=${name} .description=${hint} ?selected=${selected} ?disabled=${this.catalogLoading} @click=${action}></mux-ui-choice-item>`;
@@ -480,18 +493,18 @@ export class MuxNewChat extends LitElement {
     const providerDescription = this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent';
     return html`<mux-ui-choice-picker class="chat-picker settings-picker" label="Provider, model and thinking" .summary=${`${modelLabel}${this.effort ? ` · ${this.effort}` : ''}`} placement="above" panel-align="right">
       <mux-ui-choice-section heading="Provider" .description=${unified ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`}>
-        ${unified ? (this.catalog?.providers || []).map(value => this.pickerChoice(providerLabel(value), '', this.provider === value, () => { this.provider = value; void this.loadCatalog(); })) : nothing}
+        ${unified ? (this.catalog?.providers || []).map(value => this.pickerChoice(providerLabel(value), '', this.provider === value, () => { this.onModelChange(''); this.provider = value; void this.loadCatalog(); })) : nothing}
       </mux-ui-choice-section>
       <mux-ui-choice-section heading="Model" separated>
         <mux-ui-choice-list>
-          ${this.pickerChoice(this.catalog?.defaultModel ? `Harness default (${this.catalog.defaultModel})` : 'Harness default', '', !this.customModel && !this.model, () => { if (unified) { this.provider = 'configured'; void this.loadCatalog(); } this.onModelChange(''); })}
-          ${this.model && !selectedModel && !this.customModel ? this.pickerChoice(this.model, '', true, () => this.onModelChange(this.model)) : nothing}
+          ${this.pickerChoice(this.catalog?.defaultModel ? `Harness default (${this.catalog.defaultModel})` : 'Harness default', '', !this.customModel && !this.model, () => { this.onModelChange(''); if (unified) this.provider = 'configured'; })}
+          ${this.model && !selectedModel && !this.customModel && !this.savedDefaultError ? this.pickerChoice(this.model, '', true, () => this.onModelChange(this.model)) : nothing}
           ${models.map(item => this.pickerChoice(item.label, item.id, !this.customModel && this.model === item.id, () => this.onModelChange(item.id)))}
           ${unified ? nothing : this.pickerChoice('Other model ID…', '', this.customModel, () => this.onModelChange('__custom__'))}
         </mux-ui-choice-list>
         ${this.customModel ? html`<mux-ui-text-field class="custom-model" aria-label="Model ID" placeholder="Model ID" .value=${this.model} @input=${(event:Event) => { this.model = (event.target as MuxUITextField).value; }}></mux-ui-text-field>` : nothing}
       </mux-ui-choice-section>
-      ${unified && efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.effort = value; }))}</mux-ui-choice-section>` : efforts.length > 1 ? html`<mux-ui-choice-section separated><mux-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.effort = efforts[(event.target as MuxUIRangeField).value]; }}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
+      ${unified && efforts.length ? html`<mux-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.effort = value; this.explicitChoice = true; }))}</mux-ui-choice-section>` : efforts.length > 1 ? html`<mux-ui-choice-section separated><mux-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.effort = efforts[(event.target as MuxUIRangeField).value]; this.explicitChoice = true; }}></mux-ui-range-field></mux-ui-choice-section>` : nothing}
       ${this.catalogLoading ? html`<mux-ui-feedback kind="loading" density="compact">Loading models…</mux-ui-feedback>` : nothing}
     </mux-ui-choice-picker>`;
   }
@@ -573,12 +586,12 @@ export class MuxNewChat extends LitElement {
   private async send() {
     const draft = this.flushPrompt();
     const prompt = this.harness === 'amplifier-unified' ? draft : draft.trim();
-    if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
+    if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
     this.busy = true; this.error = '';
     try {
       await this.updateComplete;
       const workspaceId = this.projectId === 'ungrouped' ? undefined : this.projectId;
-      const chat = await sdkChats.create({ remoteHost:this.remoteHost, workspaceId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, prompt, attachments:this.attachments.map(a => a.id!) });
+      const chat = await sdkChats.create({ remoteHost:this.remoteHost, workspaceId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:this.attachments.map(a => a.id!) });
       this.dispatchEvent(new CustomEvent('chat-created', { detail:{sessionId:chat.id}, bubbles:true, composed:true }));
     } catch (error) { this.error = error instanceof Error ? error.message.trim() : String(error); }
     finally { this.busy = false; }
@@ -603,7 +616,7 @@ export class MuxNewChat extends LitElement {
     const projectName = selectedProject?.name || (this.remoteHost ? sdkChats.remoteHosts.find(host => host.id === this.remoteHost)?.name || 'Remote chat' : 'Chat');
     const models = this.catalog?.models || [];
     const selectedModel = models.find(item => item.id === this.model);
-    const efforts = selectedModel?.efforts?.length ? selectedModel.efforts : this.harness === 'codex' && this.model ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : [];
+    const efforts = selectedModel ? selectedModel.efforts || [] : !this.savedDefaultError && this.harness === 'codex' && this.model ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : [];
     if (this.startOptions?.length === 0) return html`
       ${this.renderTopbar(projectName)}
       <div class="main setup"><div class="content">
@@ -630,7 +643,7 @@ export class MuxNewChat extends LitElement {
           </mux-ui-choice-picker>` : nothing}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}
           ${this.catalogLoading ? html`<span class="loading-models" role="status">Loading models…</span>` : nothing}
-          <mux-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</mux-ui-button>
+          <mux-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</mux-ui-button>
         </div>
 
         ${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}
@@ -675,6 +688,7 @@ export class MuxNewChat extends LitElement {
         <div class="actions"><mux-ui-button variant="quiet" ?disabled=${this.projectCreating} @click=${this.closeProjectDialog}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${this.projectCreating || !this.projectParent || !this.validNewFolderName(this.projectFolderName.trim())} @click=${() => void this.createProject()}>${this.projectCreating ? 'Creating…' : 'Create project'}</mux-ui-button></div>
       </div></mux-ui-dialog>` : nothing}
       ${this.busy ? html`<div class="receipt" role="status">Message received · Creating chat…</div>` : nothing}
+      ${this.savedDefaultError ? html`<mux-ui-feedback kind="error" appearance="panel">${this.savedDefaultError}. Choose another model or update AI Settings.</mux-ui-feedback>` : nothing}
       ${this.catalogError ? html`<mux-ui-feedback kind="error" appearance="panel">Could not load models: ${this.catalogError}<mux-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</mux-ui-button></mux-ui-feedback>` : nothing}
       ${this.error ? html`<mux-ui-feedback kind="error" appearance="panel">${this.error}</mux-ui-feedback>` : nothing}
     </div></div>

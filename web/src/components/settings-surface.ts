@@ -19,8 +19,8 @@ import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/theme-choice.js';
 import { FONT_FAMILIES } from '../lib/fonts.js';
-import { newChatDefaultHarness, type ResolvedConfig } from '../lib/config.js';
-import { sdkChats, sdkHarnessLabel, SDK_HARNESSES } from '../lib/sdk-chats.js';
+import { newChatDefaultHarness, parseResolvedConfig, type AIHarnessDefault, type ResolvedConfig } from '../lib/config.js';
+import { sdkChats, sdkHarnessLabel, SDK_HARNESSES, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { apiPath } from '../lib/base-path.js';
 import { appIconImage } from '../lib/pwa-icon.js';
 import { icon } from '../lib/icons.js';
@@ -721,6 +721,14 @@ export class MuxSettingsSurface extends LitElement {
   private _runtimeTimer?: number;
   private _agentVersionRequest = 0;
   private _agentVersionRefreshQueued = false;
+  @state() private _defaultsHarness = '';
+  @state() private _defaultsDraft: AIHarnessDefault = { provider: '', model: '', effort: '' };
+  @state() private _defaultsCatalog?: { provider?: string; providers?: string[]; models: { id: string; label: string; efforts?: string[] }[] };
+  @state() private _defaultsError = '';
+  @state() private _defaultsSaveError = '';
+  @state() private _defaultsSaving = false;
+  @state() private _defaultsSaved = false;
+  private _defaultsRequest = 0;
   @state() private _readyAgents: ReadonlySet<string> | null = null;
   @state() private _agentStatusError = false;
   private _agentStatusEpoch = 0;
@@ -1630,6 +1638,104 @@ export class MuxSettingsSurface extends LitElement {
     </details>`;
   }
 
+  private async _loadHarnessDefaults(harness: string, provider?: string, model?: string) {
+    const request = ++this._defaultsRequest;
+    this._defaultsHarness = harness;
+    const saved = this.config?.ai.harnessDefaults[harness];
+    this._defaultsDraft = model !== undefined
+      ? { ...this._defaultsDraft, model, effort:'' }
+      : provider === undefined && saved ? { ...saved } : { provider: provider || '', model: '', effort: '' };
+    this._defaultsCatalog = undefined;
+    this._defaultsError = '';
+    this._defaultsSaveError = '';
+    this._defaultsSaved = false;
+    if (!harness) return;
+    const params = new URLSearchParams({ harness, provider: this._defaultsDraft.provider, model: this._defaultsDraft.model });
+    try {
+      const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`));
+      if (!response.ok) throw new Error((await response.text()).trim());
+      const catalog = await response.json() as { provider?: string; providers?: string[]; models: { id: string; label: string; efforts?: string[]; unlisted?: boolean }[] };
+      catalog.models = catalog.models.filter(model => !model.unlisted);
+      if (request === this._defaultsRequest) this._defaultsCatalog = catalog;
+    } catch (error) {
+      if (request === this._defaultsRequest) this._defaultsError = String(error);
+    }
+  }
+
+  private async _saveHarnessDefaults() {
+    const harness = this._defaultsHarness;
+    if (!this.config || !harness || this._defaultsSaving) return;
+    const { model, effort } = this._defaultsDraft;
+    const provider = model && harness === 'amplifier-unified' ? this._defaultsCatalog?.provider || '' : '';
+    this._defaultsSaving = true;
+    this._defaultsSaveError = '';
+    this._defaultsSaved = false;
+    try {
+      const response = await fetch(apiPath('/api/config'), {
+        method:'PATCH',
+        headers:{ 'Content-Type':'application/json' },
+        body:JSON.stringify({ ai:{ harness_defaults:{ [harness]:{ provider, model, effort } } } }),
+      });
+      if (!response.ok) throw new Error((await response.text()).trim());
+      const persisted = parseResolvedConfig(await response.json());
+      this.config = { ...this.config, ai:{ ...this.config.ai, harnessDefaults:persisted.ai.harnessDefaults } };
+      this._defaultsSaved = true;
+    } catch (error) {
+      this._defaultsSaveError = String(error);
+    } finally {
+      this._defaultsSaving = false;
+    }
+  }
+
+  private _renderHarnessDefaults(eligible: readonly string[]) {
+    const draft = this._defaultsDraft;
+    const catalog = this._defaultsCatalog;
+    const model = catalog?.models.find(item => item.id === draft.model);
+    const efforts = model?.efforts || [];
+    const unavailable = !!catalog && !!draft.model && !model;
+    const unsupported = !!model && !!draft.effort && !efforts.includes(draft.effort);
+    const saved = this.config?.ai.harnessDefaults[this._defaultsHarness];
+    const provider = catalog?.provider || draft.provider;
+    const changed = draft.model !== (saved?.model || '') || draft.effort !== (saved?.effort || '') ||
+      (!!draft.model && this._defaultsHarness === 'amplifier-unified' && provider !== (saved?.provider || ''));
+    const options = [...new Set([...eligible, ...Object.keys(this.config?.ai.harnessDefaults || {})])];
+    return html`
+      <p class="section-title">Model and reasoning defaults</p>
+      <mux-ui-select class="default-harness-setting" label="Harness" .value=${this._defaultsHarness} ?disabled=${this._defaultsSaving}
+        .options=${[{value:'', label:'Choose a harness'}, ...options.map(value => ({value, label:sdkHarnessLabel(value as SDKHarnessName) || value}))]}
+        @change=${(event: Event) => void this._loadHarnessDefaults((event.target as MuxUISelect).value)}></mux-ui-select>
+      ${this._defaultsHarness ? html`
+        ${this._defaultsError ? html`<mux-ui-feedback kind="error" density="compact">${this._defaultsError}</mux-ui-feedback>` :
+          !catalog ? html`<mux-ui-feedback kind="loading" density="compact">Loading models…</mux-ui-feedback>` : nothing}
+        ${catalog?.providers?.length && this._defaultsHarness === 'amplifier-unified' ? html`
+          <mux-ui-select class="default-harness-setting" label="Provider" .value=${provider} ?disabled=${this._defaultsSaving}
+            .options=${[{value:'', label:'Choose a provider', disabled:true}, ...catalog.providers.map(value => ({value, label:value}))]}
+            @change=${(event: Event) => void this._loadHarnessDefaults(this._defaultsHarness, (event.target as MuxUISelect).value)}></mux-ui-select>` : nothing}
+        <mux-ui-select class="default-harness-setting" label="Default model" .value=${draft.model} ?disabled=${this._defaultsSaving}
+          .options=${[{value:'', label:'Harness default'}, ...(catalog?.models ?? []).map(item => ({value:item.id, label:item.label || item.id})),
+            ...(draft.model && !model ? [{value:draft.model, label:`${draft.model}${unavailable ? ' (unavailable)' : ''}`}] : [])]}
+          @change=${(event: Event) => {
+            const value = (event.target as MuxUISelect).value;
+            if (value && ['antigravity', 'opencode'].includes(this._defaultsHarness)) {
+              void this._loadHarnessDefaults(this._defaultsHarness, undefined, value);
+            } else {
+              this._defaultsDraft = { ...draft, model:value, effort:'' };
+            }
+          }}></mux-ui-select>
+        ${model ? html`<mux-ui-select class="default-harness-setting" label="Default reasoning effort"
+          .value=${draft.effort} ?disabled=${this._defaultsSaving || (!efforts.length && !unsupported)}
+          .options=${[{value:'', label:efforts.length ? 'Model default' : 'No reasoning effort advertised'},
+            ...efforts.map(value => ({value, label:value})),
+            ...(unsupported ? [{value:draft.effort, label:`${draft.effort} (unavailable)`}] : [])]}
+          @change=${(event: Event) => { this._defaultsDraft = { ...draft, effort:(event.target as MuxUISelect).value }; }}></mux-ui-select>` : nothing}
+        <mux-ui-button size="small" variant="secondary" ?disabled=${this._defaultsSaving || !changed || unavailable || unsupported || (!!draft.model && !catalog)}
+          @click=${this._saveHarnessDefaults}>${this._defaultsSaving ? 'Saving…' : 'Save defaults'}</mux-ui-button>
+        ${this._defaultsSaveError ? html`<mux-ui-feedback kind="error" density="compact">${this._defaultsSaveError}</mux-ui-feedback>` :
+          this._defaultsSaved && !changed ? html`<mux-ui-feedback kind="success" density="compact">Defaults saved.</mux-ui-feedback>` : nothing}
+      ` : nothing}
+    `;
+  }
+
   private _renderAI() {
     const eligible = SDK_HARNESSES.filter(harness => this._readyAgents?.has(harness));
     const saved = this.config && newChatDefaultHarness(this.config.ai.defaultHarness);
@@ -1640,6 +1746,7 @@ export class MuxSettingsSurface extends LitElement {
         .options=${eligible.map(harness => ({value:harness,label:sdkHarnessLabel(harness)}))}
         @change=${(event: Event) => this._setDefaultHarness((event.target as MuxUISelect).value as ResolvedConfig['ai']['defaultHarness'])}></mux-ui-select>
       ${!effective ? html`<p class="agent-intro">${this._agentStatusError ? 'New-chat availability is unavailable. Try refreshing the agent scan.' : this._readyAgents === null ? 'Checking new-chat availability…' : 'No agent is ready for new chats. Check the setup and connection status below.'}</p>` : saved && saved !== effective ? html`<p class="agent-intro">Saved default ${sdkHarnessLabel(saved)} is unavailable for new chats. New chats use ${sdkHarnessLabel(effective)}.</p>` : html`<p class="agent-intro">New chats start with this agent. You can choose another available agent in the composer.</p>`}
+      ${this._renderHarnessDefaults(eligible)}
       <p class="section-title">Supported agents</p>
       <p class="agent-intro">All agents below support new chats. The default list shows which are ready on this host. Each card shows its installation or connection status.</p>
       <div class="agent-scan-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._refreshingAgentVersions} @click=${() => void this._refreshAgentVersions()}>${this._refreshingAgentVersions ? 'Scanning…' : 'Refresh agent scan'}</mux-ui-button></div>

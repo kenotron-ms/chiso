@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/muxterm/internal/amplifierchat"
+	"github.com/kenotron-ms/muxterm/internal/config"
 	"github.com/kenotron-ms/muxterm/internal/projectmemory"
 	sdkchat "github.com/kenotron-ms/muxterm/sdk-chat"
 )
@@ -2200,18 +2201,57 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	model := ""
-	if harness == "opencode" {
-		model = r.URL.Query().Get("model")
+	saved := s.aiHarnessDefault(harness)
+	useSaved := r.URL.Query().Get("savedDefaults") == "true" && saved.Model != "" && provider == ""
+	if useSaved {
+		provider = saved.Provider
 	}
-	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, model)
+	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, "")
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
 	}
+	if hasModelScopedEfforts(harness) {
+		model := r.URL.Query().Get("model")
+		if useSaved {
+			model = saved.Model
+		}
+		if model != "" {
+			var catalog workCatalog
+			if err := json.Unmarshal(result, &catalog); err != nil {
+				http.Error(w, "invalid harness catalog", 502)
+				return
+			}
+			if catalog.validateSavedDefault(config.AIHarnessDefault{Model: model}) == nil && catalog.Model != model {
+				result, err = s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, model)
+				if err != nil {
+					http.Error(w, err.Error(), 502)
+					return
+				}
+			}
+		}
+	}
+	if useSaved {
+		var catalog workCatalog
+		var payload map[string]json.RawMessage
+		if json.Unmarshal(result, &catalog) != nil || json.Unmarshal(result, &payload) != nil {
+			http.Error(w, "invalid harness catalog", 502)
+			return
+		}
+		payload["model"], _ = json.Marshal(saved.Model)
+		payload["effort"], _ = json.Marshal(saved.Effort)
+		if err := catalog.validateSavedDefault(saved); err != nil {
+			payload["savedDefaultError"], _ = json.Marshal(err.Error())
+		}
+		result, _ = json.Marshal(payload)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(result)
+}
+
+func hasModelScopedEfforts(harness string) bool {
+	return harness == "opencode" || isSDKACPHarness(harness)
 }
 
 // sdkChatCatalog uses the same runtime discovery for New chat and side chat.
@@ -2301,6 +2341,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		WorkspaceID, ProjectPath, Harness, Provider, Bundle, Model, Effort, Prompt, Goal, Approval, WorkMode, SideParentID string
+		UseHarnessDefault                                                                                                  bool     `json:"useHarnessDefault"`
 		SideConfig                                                                                                         bool     `json:"sideConfig"`
 		Attachments                                                                                                        []string `json:"attachments"`
 	}
@@ -2463,6 +2504,26 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.ProjectPath = filepath.Clean(req.ProjectPath)
+	if req.SideParentID == "" && r.Context().Value(workStartChatIDKey{}) == nil && !req.UseHarnessDefault && req.Model == "" {
+		saved := s.aiHarnessDefault(req.Harness)
+		if saved.Model != "" && (saved.Provider == "" || req.Provider == "configured" || req.Provider == saved.Provider) {
+			if saved.Provider != "" {
+				req.Provider = saved.Provider
+			}
+			if req.Effort != "" {
+				saved.Effort = req.Effort
+			}
+			catalog, err := s.workModelCatalog(r.Context(), req.Harness, req.Provider, req.Bundle, req.ProjectPath, saved.Model)
+			if err == nil {
+				err = catalog.validateSavedDefault(saved)
+			}
+			if err != nil {
+				http.Error(w, "AI default selection: "+err.Error(), 422)
+				return
+			}
+			req.Model, req.Effort = saved.Model, saved.Effort
+		}
+	}
 	// A missing runtime is a setup failure, not a conversation. Check before
 	// writing a chat record or creating a worktree.
 	if isSDKACPHarness(req.Harness) || req.Harness == "opencode" {

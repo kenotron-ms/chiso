@@ -71,6 +71,8 @@ export function patchConfig(partial: Record<string, unknown>): void {
 }
 
 // ResolvedConfig mirrors Go internal/config.Config with camelCase keys.
+export type AIHarnessDefault = { provider: string; model: string; effort: string };
+
 export interface ResolvedConfig {
   theme: { palette: string; app: 'neutral' | 'mist' | 'linden' | 'iris' | 'coral' | 'lagoon' | 'pearl' | 'cobalt' | 'plum' | 'sage' | 'champagne' | 'rose' | 'tangerine'; mode: 'light' | 'dark'; backdrop: string };
   font: { family: string; size: number };
@@ -84,7 +86,7 @@ export interface ResolvedConfig {
     /** Live workspace preview density. 'off' also stops all preview traffic. */
     preview: 'full' | 'compact' | 'off';
   };
-  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity' };
+  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity'; harnessDefaults: Record<string, AIHarnessDefault> };
   keys: {
     nextSession: string;
     split: string;
@@ -126,7 +128,7 @@ export const DEFAULT_RESOLVED_CONFIG: ResolvedConfig = {
   sidebar: {
     preview: 'full',
   },
-  ai: { defaultHarness: 'antigravity' },
+  ai: { defaultHarness: 'antigravity', harnessDefaults: {} },
   keys: {
     nextSession: 'ctrl+shift+]',
     split: 'ctrl+shift+\\',
@@ -257,7 +259,13 @@ export function parseResolvedConfig(raw: unknown): ResolvedConfig {
     sidebar: {
       preview: previewMode(sb['preview'], d.sidebar.preview),
     },
-    ai: { defaultHarness: defaultHarness(ai['default_harness']) },
+    ai: {
+      defaultHarness: defaultHarness(ai['default_harness']),
+      harnessDefaults: Object.fromEntries(Object.entries(obj(ai['harness_defaults'])).map(([harness, entry]) => {
+        const choice = obj(entry);
+        return [harness, { provider: str(choice.provider, ''), model: str(choice.model, ''), effort: str(choice.effort, '') }];
+      })),
+    },
     keys: {
       nextSession: str(k['next_session'], d.keys.nextSession),
       split: str(k['split'], d.keys.split),

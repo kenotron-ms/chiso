@@ -433,3 +433,34 @@ export const AIAmplifier: Story = {
     }) satisfies ApiFixture,
   },
 };
+
+function harnessDefaultsStory(model: string, effort: string): Story {
+  return {
+    args:{ section:'ai', config:parseResolvedConfig({ ai:{
+      default_harness:'codex', harness_defaults:{ codex:{ model, effort } },
+    } }) },
+    parameters:{
+      apiFixture: ((request: Parameters<ApiFixture>[0]) => {
+        if (request.url.pathname.endsWith('/api/sdk-chat-start-options')) return fixtureJSON([{harness:'codex',provider:'openai'}]);
+        if (request.url.pathname.endsWith('/api/sdk-chat-catalog')) return fixtureJSON({ models:[
+          {id:'gpt-6.2-sol',label:'GPT-6.2 Sol',efforts:['low','medium','high']},
+          {id:'fast-model',label:'Fast model',efforts:[]},
+        ] });
+        return fixtureForVoice(DEFAULT_VOICE_STATUS)(request);
+      }) satisfies ApiFixture,
+    },
+    play:async ({canvasElement}) => {
+      const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+      await settings?.updateComplete;
+      const harness = settings?.shadowRoot?.querySelector('mux-ui-select[label="Harness"]') as HTMLElementTagNameMap['mux-ui-select'] | undefined;
+      if (!harness) throw new Error('Harness defaults selector is missing');
+      harness.value = 'codex';
+      harness.dispatchEvent(new Event('change'));
+      await settings?.updateComplete;
+    },
+  };
+}
+
+export const AISavedHarnessDefaults = harnessDefaultsStory('gpt-6.2-sol', 'high');
+export const AIUnavailableHarnessDefault = harnessDefaultsStory('previous-model', 'high');
+export const AIModelWithoutReasoningEffort = harnessDefaultsStory('fast-model', '');
