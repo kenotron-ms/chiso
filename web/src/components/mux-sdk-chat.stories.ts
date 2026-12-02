@@ -219,7 +219,8 @@ async function showActivity(canvasElement: HTMLElement, open = false) {
   await sdkChats.refresh();
   const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
   for (let attempt = 0; attempt < 60; attempt++) {
-    if (chat?.shadowRoot?.textContent?.includes('The Linux build passed.')) {
+    // The prompt renders before the story sets the busy state and opens activity.
+    if (chat?.shadowRoot?.textContent?.includes('Verify the staging release.')) {
       await showRunningTurn({canvasElement});
       await chat.updateComplete;
       const trigger = chat.shadowRoot.querySelector<HTMLElement>('.activity-trigger');
