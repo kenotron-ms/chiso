@@ -834,6 +834,7 @@ export class MuxSDKChat extends LitElement {
     }
     if (agent && this.pendingAgentDraft === undefined) {
       this.agentDraft = value;
+      this.agentDraftHasContent = !!value.trim();
       void this.updateComplete.then(() => this.fitComposer('agent'));
     }
   };
@@ -1146,6 +1147,7 @@ export class MuxSDKChat extends LitElement {
     this.clipboardError = '';
     this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
+    this.chatActionError = '';
     if (this.mobileWorkDetail) { this.drawerOpen = false; this.previewFocused = false; }
     this.mobileWorkDetail = false; this.workReturnFocus = undefined; this.openWorkTitle = '';
     this.goalDocument = undefined; this.goalNotice = ''; this.goalifyPending = false; this.goalifyError = ''; this.dismissedGoalifyKeys.clear();
