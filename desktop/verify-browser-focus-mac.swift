@@ -74,6 +74,27 @@ func click(_ point: CGPoint) {
 }
 
 let args = CommandLine.arguments
+if args[1] == "painted-popout" {
+    guard let data = FileManager.default.contents(atPath: args[2]),
+          let image = NSBitmapImageRep(data: data) else {
+        fail("Could not read the native pop-out screenshot")
+    }
+    // Sample inside the foreground window, away from the native title bar and
+    // Dock. A blank WebKit frame cannot contain both the chat surface and text.
+    var dark = 0
+    var light = 0
+    for y in stride(from: image.pixelsHigh * 17 / 100, to: image.pixelsHigh * 85 / 100, by: 4) {
+        for x in stride(from: image.pixelsWide * 16 / 100, to: image.pixelsWide * 84 / 100, by: 4) {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            if max(color.redComponent, color.greenComponent, color.blueComponent) < 0.45 { dark += 1 }
+            if min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 { light += 1 }
+        }
+    }
+    guard dark > 1000, light > 10 else {
+        fail("The native pop-out has not painted the chat surface and controls")
+    }
+    exit(0)
+}
 if args[1] == "screenshot" {
     guard let data = FileManager.default.contents(atPath: args[2]),
           let bitmap = NSBitmapImageRep(data: data), bitmap.pixelsWide > 100, bitmap.pixelsHigh > 100 else {

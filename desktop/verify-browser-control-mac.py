@@ -198,10 +198,18 @@ try:
             state = json.loads(native("focused-composer-state"))
             return state["draft"] == "manual"
 
+        def capture_painted_popout(name):
+            destination = captures / name
+            subprocess.run(["screencapture", "-x", str(destination)], check=True)
+            return subprocess.run([helper, "painted-popout", str(destination)],
+                                  capture_output=True).returncode == 0
+
         wait_for("the same chat draft in the native pop-out", popout_draft)
+        wait_for("a painted native chat pop-out", lambda: capture_painted_popout("chat-popout.png"))
         native("press", "Open utility pane")
         wait_for("native pop-out utility", lambda: focused_has_control("Close utility pane"))
-        subprocess.run(["screencapture", "-x", str(captures / "chat-popout.png")], check=True)
+        wait_for("a painted native pop-out utility pane",
+                 lambda: capture_painted_popout("chat-popout-utility.png"))
         native("press", "Close utility pane")
         native("press", "Open in main app")
         wait_for("main window via the pop-out action", lambda: focused_has_control("Chat options"))
