@@ -114,6 +114,8 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 				if mainWindow, ok := c.app.Window.GetByName("muxterm"); ok {
 					mainWindow.Show()
 					mainWindow.Focus()
+				} else {
+					_ = c.openMuxtermURL(serverURL)
 				}
 			}
 			return

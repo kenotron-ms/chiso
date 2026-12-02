@@ -203,6 +203,12 @@ try:
         wait_for("native pop-out utility", lambda: focused_has_control("Close utility pane"))
         subprocess.run(["screencapture", "-x", str(captures / "chat-popout.png")], check=True)
         native("press", "Close utility pane")
+        native("press", "Open in main app")
+        wait_for("main window via the pop-out action", lambda: focused_has_control("Chat options"))
+        native("press", "Chat options")
+        wait_for("Pop out action in the main window", lambda: focused_has_control("Pop out"))
+        native("press", "Pop out")
+        wait_for("refocused native chat pop-out", popout_draft)
         native("close-popout", "Open in main app")
         wait_for("native main chat after pop-out closes", lambda: focused_has_control("Chat options"))
         assert json.loads(native("state"))["draft"] == "manual"

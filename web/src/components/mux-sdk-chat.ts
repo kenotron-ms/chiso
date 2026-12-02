@@ -135,8 +135,9 @@ export class MuxSDKChat extends LitElement {
     if (host) target.set('host', host);
     url.hash = target.toString();
     const desktop = window.__muxtermDesktopBrowser;
-    if (desktop?.chatPopout) {
-      desktop.send({ type:'chat-popout', url:url.href });
+    if (desktop) {
+      if (desktop.chatPopout) desktop.send({ type:'chat-popout', url:url.href });
+      else this.chatActionError = 'Update the Mac app to use Pop out, or open this chat in your browser.';
       return;
     }
     const popup = window.open('', '_blank', 'popup,width=920,height=760');
