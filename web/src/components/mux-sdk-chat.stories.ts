@@ -71,11 +71,16 @@ const referenceWork = {
   id:'2fed4b32e4e1496ea92bb9629a872cf2', reference:'Work #42',
   title:'Review the field notes', status:'active', ownerSessionId:referenceChatId,
 };
+const secondReferenceChatId = '193b424fb83a48ee826bd1f41badff916';
+const secondReferenceWork = {
+  id:'09f3f3d56229422181bda8e321189f0e', reference:'Work #43',
+  title:'Publish the field notes', status:'done', ownerSessionId:secondReferenceChatId,
+};
 const referenceTranscript: ChatEvent[] = [
   {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'reference-1',
     text:'Read “Field notes” first.\nThen check Work #42 for the review.'},
   {at:at(2),type:'assistant.delta',
-    text:'See “Field notes” for the draft.\n\nThe review is tracked in Work #42.\n\n“Unfiled notes” is still plain text.'},
+    text:'See “Field notes” for the draft.\n\nThe review is tracked in Work #42 and publication is tracked in Work #43.\n\n“Unfiled notes” is still plain text.'},
   {at:at(3),type:'turn.completed',inputIds:['reference-1']},
 ];
 const goalify: ChatEvent[] = [
@@ -165,13 +170,14 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
       return fixtureJSON(scenario === 'inline-references'
-        ? [chat, {...chat, id:referenceChatId, title:'Field notes'}]
+        ? [chat, {...chat, id:referenceChatId, title:'Field notes'},
+          {...chat, id:secondReferenceChatId, title:'Publication', harness:'opencode'}]
         : [chat]);
     }
     if (review && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) return fixtureJSON({work:[proposedWork]});
     if (review && method === 'GET' && url.pathname.endsWith(`/api/sdk-work/${proposedWork.id}`)) return fixtureJSON(proposedWork);
     if (scenario === 'inline-references' && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
-      return fixtureJSON({work:[referenceWork]});
+      return fixtureJSON({work:[referenceWork, secondReferenceWork]});
     }
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-projects')) return fixtureJSON([{id:'project-1',name:'Component library',path:'/home/demo/muxterm'}]);
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-jobs')) return fixtureJSON([]);
