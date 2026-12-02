@@ -254,7 +254,7 @@ export class MuxSDKChat extends LitElement {
   private olderTask?: Promise<boolean>;
   private rowHeights = new Map<string, number>();
   private observedRows = new Set<HTMLElement>();
-  private rowsCache?: { blocks: Block[]; rows: TranscriptRow[] };
+  private rowsCache?: { blocks: Block[]; workingTurn?: number; rows: TranscriptRow[] };
   private scrollFadeBody?: HTMLElement;
   private readonly scrollFadeObserver = new ResizeObserver(() => this.updateScrollFade());
   @state() private visibleStart = 0;
@@ -292,6 +292,9 @@ export class MuxSDKChat extends LitElement {
   private stepExpanded = new Set<string>();
   private turnStarted = new Map<number, number>();
   private turnFinished = new Map<number, number>();
+  private unsuccessfulTurns = new Map<number, string>();
+  private firstRecoveredBoundary?: number;
+  private turnGeneration?: string;
   private currentTurn = 0;
   private nextBlockKey = 0;
   private turnStart = 0;
@@ -1134,6 +1137,8 @@ export class MuxSDKChat extends LitElement {
       detailsLoaded: this.detailsLoaded, detailsError: this.detailsError, detailsDeferred: this.detailsDeferred, streamCursor: this.streamCursor,
       currentTurn: this.currentTurn, nextBlockKey: this.nextBlockKey, turnStart: this.turnStart,
       turnStarted: new Map(this.turnStarted), turnFinished: new Map(this.turnFinished),
+      unsuccessfulTurns: new Map(this.unsuccessfulTurns), firstRecoveredBoundary: this.firstRecoveredBoundary,
+      turnGeneration: this.turnGeneration,
       activityGeneration: this.activityGeneration, activityUsage: this.activityUsage,
       completedInputAnchors: new Map(this.completedInputAnchors), pendingInputs: new Map(this.pendingInputs),
       parsers: new Map(this.parsers), rowHeights: new Map(this.rowHeights),
@@ -1361,7 +1366,8 @@ export class MuxSDKChat extends LitElement {
     this.workDigestTimer = undefined;
     this.workDigest = new Map();
     this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.chatReferenceBindings.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
-    this.turnStarted.clear(); this.turnFinished.clear(); this.currentTurn = 0;
+    this.turnStarted.clear(); this.turnFinished.clear(); this.unsuccessfulTurns.clear(); this.currentTurn = 0;
+    this.firstRecoveredBoundary = undefined; this.turnGeneration = undefined;
     this.activityUsage = undefined; this.activityGeneration = undefined;
     this.nextBlockKey = 0; this.turnStart = 0; this.completedInputAnchors.clear(); this.pendingInputs.clear(); this.rowsCache = undefined;
   }
@@ -1715,6 +1721,24 @@ export class MuxSDKChat extends LitElement {
     if (index >= 0) blocks[index] = card;
     else blocks.push(card);
   }
+  private advanceTurn(blocks: Block[], start = blocks.length) {
+    this.workExpanded.delete(this.currentTurn);
+    this.workCollapsedWhileWorking.delete(this.currentTurn);
+    for (let i = this.turnStart; i < start; i++) {
+      const block = blocks[i];
+      if (block.kind === 'assistant' || block.kind === 'commentary') blocks[i] = { ...block, done:true };
+    }
+    this.currentTurn++;
+    this.turnStart = start;
+    this.turnGeneration = undefined;
+    for (let i = start; i < blocks.length; i++) blocks[i] = { ...blocks[i], turn:this.currentTurn };
+  }
+  private recoverTurnBoundary(blocks: Block[], start = blocks.length) {
+    this.advanceTurn(blocks, start);
+    // The branch API indexes recorded terminal events. After a missing
+    // terminal, those ranges no longer correspond to displayed turns.
+    this.firstRecoveredBoundary ??= this.currentTurn;
+  }
   private onEvent(event: SDKEvent) {
     if (event.type === 'thinking.delta') return;
     const harness = event.harness || this.chat?.priorNativeSegments?.[0]?.harness || this.chat?.harness;
@@ -1747,6 +1771,7 @@ export class MuxSDKChat extends LitElement {
     // block array makes a long transcript quadratic before the first paint.
     const blocks = this.replaying ? this.blocks : [...this.blocks];
     const eventTime = Date.parse(event.at || '') || Date.now();
+    let inputTurn: number | undefined;
     const markStart = (turn: number) => {
       const previous = this.turnStarted.get(turn);
       if (previous === undefined || eventTime < previous) this.turnStarted.set(turn, eventTime);
@@ -1793,6 +1818,12 @@ export class MuxSDKChat extends LitElement {
       if (index >= 0) blocks[index] = { ...blocks[index], done:true, text:event.type === 'question.resolved' ? event.message || 'Question closed' : 'Answered' };
     }
     else if (event.type === 'turn.started') {
+      if (this.turnGeneration && event.generationId && this.turnGeneration !== event.generationId) {
+        const pendingKeys = new Set(this.pendingInputs.values());
+        const pending = blocks.findIndex((block, index) => index >= this.turnStart && block.kind === 'user' && pendingKeys.has(block.key));
+        this.recoverTurnBoundary(blocks, pending < 0 ? blocks.length : pending);
+      }
+      this.turnGeneration = event.generationId || this.turnGeneration;
       if (!this.busy || this.activityGeneration !== event.generationId) {
         this.activityGeneration = event.generationId;
         this.activityUsage = undefined;
@@ -1811,6 +1842,7 @@ export class MuxSDKChat extends LitElement {
       if (event.origin?.chatId && !blocks.some(block => block.kind === 'lane-report' && block.id === event.origin?.chatId && block.text === event.text))
         this.upsertLaneCard(blocks, event, true);
       this.busy = true;
+      inputTurn = this.currentTurn;
       markStart(this.currentTurn);
     }
     else if (event.type === 'input.accepted' && (event.origin?.type === 'chat-message' || event.origin?.type === 'external-tool')) {
@@ -1820,6 +1852,7 @@ export class MuxSDKChat extends LitElement {
       blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'chat-message', id:origin.chatId, name:origin.name, harness:origin.harness,
         laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', source, text:event.text || '', at:event.at, done:true });
       this.busy = true;
+      inputTurn = this.currentTurn;
       markStart(this.currentTurn);
     }
     else if (event.type === 'input.accepted' && event.source === 'voice') {
@@ -1839,29 +1872,36 @@ export class MuxSDKChat extends LitElement {
         const pendingKey = event.inputId ? this.pendingInputs.get(event.inputId) : undefined;
         if (event.inputId) this.pendingInputs.delete(event.inputId);
         const pendingIndex = pendingKey === undefined ? -1 : blocks.findIndex(block => block.key === pendingKey);
+        const anchor = event.inputId ? this.completedInputAnchors.get(event.inputId) : undefined;
+        const start = pendingIndex < 0 ? blocks.length : pendingIndex;
+        if (event.kind === 'user' && anchor === undefined) {
+          const previous = blocks.slice(this.turnStart, start);
+          const hasInput = previous.some(block => block.kind === 'user' && block.id && block.id !== event.inputId);
+          const hasActivity = previous.some(block => block.kind === 'assistant' || block.kind === 'commentary' || block.kind === 'tool');
+          if (hasInput && hasActivity) this.recoverTurnBoundary(blocks, start);
+        }
         if (pendingIndex >= 0) {
+          inputTurn = blocks[pendingIndex].turn;
           blocks[pendingIndex] = { ...blocks[pendingIndex], kind:event.kind === 'steer' ? 'interjection' : 'user', text:event.text || blocks[pendingIndex].text, source:event.source, id:event.kind === 'user' ? event.inputId : undefined, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
         } else
         if (event.kind === 'steer') {
+          inputTurn = this.currentTurn;
           const last = blocks[blocks.length - 1];
           if (last?.kind === 'assistant') blocks[blocks.length - 1] = { ...last, done:true };
-          markStart(this.currentTurn);
           blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'interjection', id:event.inputId, at:event.at, text:event.text || '' });
         } else {
           // The harness can stream a fast reply before its send receipt arrives.
-          const anchor = event.inputId ? this.completedInputAnchors.get(event.inputId) : undefined;
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
           let at = anchor === undefined ? (blocks.slice(this.turnStart).some(b => b.channel === 'voice') ? blocks.length : this.turnStart) : blocks.findIndex(b => b.key === anchor);
           if (at < 0) at = this.turnStart;
           while (blocks[at]?.kind === 'user') at++;
           const turn = anchoredTurn ?? blocks[at]?.turn ?? this.currentTurn;
-          markStart(turn);
+          inputTurn = turn;
           blocks.splice(at, 0, { key:++this.nextBlockKey, turn, kind:'user', source:event.source, id:event.inputId, at:event.at, text:event.text || '', attachments:event.attachments || [] });
           if (at < this.turnStart) this.turnStart++;
-          if (turn === this.currentTurn) this.busy = true;
         }
-        markStart(this.currentTurn);
-        if (event.kind === 'steer') this.busy = true;
+        markStart(inputTurn);
+        if (inputTurn === this.currentTurn) this.busy = true;
       }
     }
     else if (event.type === 'assistant.delta') {
@@ -1877,67 +1917,48 @@ export class MuxSDKChat extends LitElement {
     } else if (event.type === 'assistant.interim' && !orderedAssistantText) {
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
-    } else if (event.inputId && event.toolId &&
-        (event.type === 'work.activity' || event.type === 'tool.started' || event.type === 'tool.completed')) {
-      const anchor = blocks.find(block => block.kind === 'user' && block.id === event.inputId);
-      if (anchor) {
-        const index = blocks.findIndex(block => block.kind === 'tool' && block.id === event.toolId && block.turn === anchor.turn);
-        const previous = blocks[index];
-        const completed = event.type === 'tool.completed' || event.kind === 'completed';
-        const tool: Block = {
-          ...previous, key:previous?.key ?? ++this.nextBlockKey, kind:'tool', turn:anchor.turn, id:event.toolId,
-          name:event.name || previous?.name || 'Tool', text:completed ? (event.failed ? 'Failed' : 'Completed') : 'Running',
-          done:completed, failed:event.failed, lightweight:event.type === 'work.activity',
-          input:completed ? previous?.input : event.raw,
-          output:completed ? event.raw : undefined,
-        };
-        if (index >= 0) blocks[index] = tool;
-        else {
-          // Recovered activity can arrive after its turn has already been journaled.
-          const preceding = event.itemId ? blocks.find(block =>
-            block.kind === 'assistant' && block.turn === anchor.turn && block.id === event.itemId) : undefined;
-          const anchorIndex = blocks.indexOf(preceding || anchor);
-          const after = blocks.findIndex((block, position) => position > anchorIndex &&
-            (block.turn > anchor.turn || block.turn === anchor.turn && block.kind === 'assistant'));
-          const position = after < 0 ? blocks.length : after;
-          blocks.splice(position, 0, tool);
-          if (anchor.turn < this.currentTurn) this.turnStart++;
-        }
-      }
-    } else if (event.type === 'work.activity') {
+    } else if (event.type === 'work.activity' || event.type === 'tool.started' || event.type === 'tool.completed') {
+      const compact = event.type === 'work.activity';
+      const completed = event.type === 'tool.completed' || compact && event.kind === 'completed';
+      const input = event.inputId ? blocks.find(block => block.kind === 'user' && block.id === event.inputId) : undefined;
+      const index = event.toolId ? blocks.findLastIndex(block => block.kind === 'tool' && block.id === event.toolId &&
+        (input ? block.turn === input.turn : completed || block.turn === this.currentTurn && !block.done)) : -1;
+      const previous = blocks[index];
+      const turn = input?.turn ?? previous?.turn ?? this.currentTurn;
+      if (!compact) markStart(turn);
       const last = blocks.at(-1);
-      if (orderedAssistantText && event.kind === 'completed' && last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice')
-        blocks[blocks.length - 1] = { ...last, done:true, toolBoundary:true };
-      // The compact history view knows the tool names and boundaries. Render
-      // those rows immediately so opening a chat does not insert them later.
-      const index = event.toolId ? blocks.findIndex(block => block.kind === 'tool' && block.turn === this.currentTurn && block.id === event.toolId && block.lightweight) : -1;
-      if (index >= 0) blocks[index] = { ...blocks[index], done:event.kind === 'completed', failed:event.failed || blocks[index].failed };
-      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'tool', text:'', name:event.name || 'Tool', id:event.toolId, done:event.kind === 'completed', failed:event.failed, lightweight:true });
+      if (!input && turn === this.currentTurn && last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice') {
+        if (orderedAssistantText && completed && !previous?.done)
+          blocks[blocks.length - 1] = { ...last, done:true, toolBoundary:true };
+        else if (!orderedAssistantText && !completed && !last.done)
+          blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
+      }
+      const failed = event.failed || previous?.failed;
+      const tool: Block = {
+        ...previous, key:previous?.key ?? ++this.nextBlockKey, kind:'tool', turn, id:event.toolId,
+        name:event.name || previous?.name || 'Tool', text:completed ? (failed ? 'Failed' : 'Completed') : 'Running',
+        done:completed, failed, lightweight:compact && (!previous || previous.lightweight),
+        summary:event.summary || previous?.summary,
+        input:completed ? previous?.input : event.raw ?? previous?.input,
+        output:completed ? event.raw ?? previous?.output : previous?.output,
+      };
+      if (index >= 0) blocks[index] = tool;
+      else if (input) {
+        // Recovered activity can arrive after its turn has already been journaled.
+        const preceding = event.itemId ? blocks.find(block =>
+          block.kind === 'assistant' && block.turn === turn && block.id === event.itemId) : undefined;
+        const anchor = blocks.indexOf(preceding || input);
+        const after = blocks.findIndex((block, position) => position > anchor &&
+          (block.turn > turn || block.turn === turn && block.kind === 'assistant'));
+        blocks.splice(after < 0 ? blocks.length : after, 0, tool);
+        if (turn < this.currentTurn) this.turnStart++;
+      } else blocks.push(tool);
     } else if (event.type === 'commentary.delta') {
       markStart(this.currentTurn);
       const index = event.itemId ? blocks.findIndex(block => block.kind === 'commentary' && block.turn === this.currentTurn && block.id === event.itemId) : blocks.length - 1;
       const last = blocks[index];
       if (last?.kind === 'commentary' && last.turn === this.currentTurn && !last.done && last.id === event.itemId) blocks[index] = { ...last, text:last.text + (event.text || ''), done:event.complete };
       else if (event.text) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'commentary', text:event.text, id:event.itemId, done:event.complete });
-    } else if (event.type === 'tool.started') {
-      markStart(this.currentTurn);
-      // OpenCode publishes pre-tool prose as assistant messages.
-      const last = blocks[blocks.length - 1];
-      if (!orderedAssistantText && last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
-      const existing = blocks.findIndex(b => b.kind === 'tool' && b.turn === this.currentTurn && b.id === event.toolId && !b.done);
-      if (existing >= 0) blocks[existing] = { ...blocks[existing], lightweight:false, name:event.name || blocks[existing].name, input:event.raw ?? blocks[existing].input, summary:event.summary || blocks[existing].summary };
-      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'tool', text:'Running', name:event.name || 'Tool', id:event.toolId, input:event.raw, summary:event.summary });
-    }
-    else if (event.type === 'tool.completed') {
-      markStart(this.currentTurn);
-      const last = blocks.at(-1);
-      if (orderedAssistantText && last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice')
-        blocks[blocks.length - 1] = { ...last, done:true, toolBoundary:true };
-      let index = -1; for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].kind === 'tool' && blocks[i].turn === this.currentTurn && blocks[i].id === event.toolId && !blocks[i].done) { index = i; break; }
-      if (index >= 0) blocks[index] = { ...blocks[index], done:true, lightweight:false, text:event.failed ? 'Failed' : 'Completed', failed:event.failed, summary:event.summary || blocks[index].summary,
-        output:event.raw };
-      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'tool', text:event.failed ? 'Failed' : 'Completed', name:event.name || 'Tool', id:event.toolId, done:true, failed:event.failed, summary:event.summary,
-        output:event.raw });
     } else if (event.type === 'delegate.spawned' && event.childSessionId) {
       markStart(this.currentTurn);
       const last = blocks[blocks.length - 1];
@@ -1957,31 +1978,24 @@ export class MuxSDKChat extends LitElement {
     } else if (event.type === 'turn.completed') {
       this.busy = false;
       this.turnFinished.set(this.currentTurn, eventTime);
-      this.workExpanded.delete(this.currentTurn);
-      this.workCollapsedWhileWorking.delete(this.currentTurn);
-      for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
       const anchor = blocks[this.turnStart]?.key;
       if (anchor !== undefined) for (const id of event.inputIds || []) this.completedInputAnchors.set(id, anchor);
-      this.turnStart = blocks.length;
-      this.currentTurn++;
+      this.advanceTurn(blocks);
       if (!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'turn.cancelled') {
       this.busy = false;
       this.turnFinished.set(this.currentTurn, eventTime);
-      this.workExpanded.delete(this.currentTurn);
-      this.workCollapsedWhileWorking.delete(this.currentTurn);
       this.stopping = false;
-      for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
       // Older ACP cancelled events use message='cancelled'; legacy harness Stop events have no reason.
       const status = event.cancelReason === 'question_dismissed'
         ? 'Question dismissed · partial output kept'
         : event.cancelReason === 'user' || (!event.cancelReason && event.message !== 'cancelled')
           ? 'Stopped by you · partial output kept'
         : 'Turn cancelled · partial output kept';
+      this.unsuccessfulTurns.set(this.currentTurn, status.split(' · ')[0]);
       blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:status });
-      this.turnStart = blocks.length;
-      this.currentTurn++;
+      this.advanceTurn(blocks);
       if (!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'work.attention') {
@@ -2033,11 +2047,20 @@ export class MuxSDKChat extends LitElement {
     }
     else if (event.type === 'session.harness.changed') { if (!this.replaying) void sdkChats.refresh(); }
     else if (event.type === 'session.renamed') { if (!this.replaying) void sdkChats.refresh(); }
-    else if (event.type === 'error' || event.type === 'session.uncertain') { this.turnFinished.set(this.currentTurn, eventTime); this.workExpanded.delete(this.currentTurn); this.workCollapsedWhileWorking.delete(this.currentTurn); if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' }); this.turnStart = blocks.length; this.currentTurn++; this.busy = false; if (event.type === 'session.uncertain') this.recoveryRequired = true; if (!this.replaying) void sdkChats.refresh(); }
-    if (event.type === 'input.accepted' && event.source !== 'voice' && event.source !== 'recovery') {
-      if (!blocks.some(block => block.turn === this.currentTurn && block.kind === 'progress'))
-        blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'progress', text:'Message sent · Working…', at:event.at });
-      for (const block of blocks) if (block.turn === this.currentTurn && block.kind === 'progress') block.text = 'Message sent · Working…';
+    else if (event.type === 'error' || event.type === 'session.uncertain') {
+      this.turnFinished.set(this.currentTurn, eventTime);
+      this.unsuccessfulTurns.set(this.currentTurn, event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
+      if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' });
+      else this.recoveryRequired = true;
+      this.advanceTurn(blocks);
+      this.busy = false;
+      if (!this.replaying) void sdkChats.refresh();
+    }
+    if (inputTurn !== undefined && !this.turnFinished.has(inputTurn)) {
+      const progress = blocks.findIndex(block => block.turn === inputTurn && block.kind === 'progress');
+      const text = 'Message sent · Working…';
+      if (progress < 0) blocks.push({ key:++this.nextBlockKey, turn:inputTurn, kind:'progress', text, at:event.at });
+      else blocks[progress] = { ...blocks[progress], text };
     }
     this.blocks = blocks;
     if (this.replaying) return;
@@ -2554,8 +2577,17 @@ export class MuxSDKChat extends LitElement {
     return html`<div class="work-item">No work details were reported.</div>`;
   }
   private workDisclosureOpen(turn: number) {
-    if (!this.turnFinished.has(turn)) return !this.workCollapsedWhileWorking.has(turn);
+    if (this.isWorkingTurn(turn)) return !this.workCollapsedWhileWorking.has(turn);
     return this.workExpanded.has(turn);
+  }
+  private isWorkingTurn(turn: number) {
+    return this.busy && !this.chat?.archived && turn === this.currentTurn && !this.turnFinished.has(turn);
+  }
+  private activityLabel(turn: number) {
+    if (this.isWorkingTurn(turn)) return this.streamingWorkLabel(turn);
+    return this.unsuccessfulTurns.get(turn) ?? (this.turnFinished.has(turn)
+      ? this.workedLabel(turn)
+      : this.chat?.archived ? 'Archived · outcome unknown' : 'Outcome unknown');
   }
   private streamingWorkLabel(turn: number) {
     if (this.blocks.some(block => block.turn === turn && block.kind === 'question' && block.source === 'question.requested' && !block.done)) return 'Waiting for your answer';
@@ -2574,7 +2606,8 @@ export class MuxSDKChat extends LitElement {
     return `Worked for ${this.workDuration(started, finished)}`;
   }
   private transcriptRows(): TranscriptRow[] {
-    if (this.rowsCache?.blocks === this.blocks) return this.rowsCache.rows;
+    const workingTurn = this.isWorkingTurn(this.currentTurn) ? this.currentTurn : undefined;
+    if (this.rowsCache?.blocks === this.blocks && this.rowsCache.workingTurn === workingTurn) return this.rowsCache.rows;
     // Keep whitespace in the event blocks so later text in the same segment
     // retains its intended spacing. A segment that never gains visible text
     // must not create an empty reply or progress row when a tool interrupts it.
@@ -2605,10 +2638,10 @@ export class MuxSDKChat extends LitElement {
     const isWork = (block: Block) =>
       (orderedAssistantText && block.kind === 'assistant' && block.channel !== 'voice' &&
         ((activityOrder.get(block.key) ?? block.key) <= (activityBoundary.get(block.turn) ?? -1) ||
-          (!this.turnFinished.has(block.turn) && runningTools.has(block.turn)))) ||
+          (block.turn === workingTurn && runningTools.has(block.turn)))) ||
       block.kind === 'commentary' || block.kind === 'tool' || block.kind === 'progress' || block.kind === 'interjection' || block.kind === 'voice-input' || block.kind === 'voice-output' || block.kind === 'question' || block.kind === 'delegate';
     for (const block of visibleBlocks) {
-      if (!orderedAssistantText && !this.turnFinished.has(block.turn)) {
+      if (!orderedAssistantText && block.turn === workingTurn) {
         if (block.kind === 'user') latestActiveUser.set(block.turn, block.key);
         else if (block.kind === 'work-digest') continue;
         else {
@@ -2628,7 +2661,7 @@ export class MuxSDKChat extends LitElement {
     const shown = new Set<number>();
     const rows: TranscriptRow[] = [];
     for (const block of visibleBlocks) {
-      if (!orderedAssistantText && !this.turnFinished.has(block.turn)) {
+      if (!orderedAssistantText && block.turn === workingTurn) {
         if (block.kind === 'user') rows.push({ key:`block-${block.key}`, block });
         else if (block.kind === 'work-digest') rows.push({ key:`block-${block.key}`, block });
         if (!shown.has(block.turn) && (block.key === latestActiveUser.get(block.turn) || latestActiveUser.get(block.turn) === undefined)) {
@@ -2656,7 +2689,7 @@ export class MuxSDKChat extends LitElement {
       }
     }
     const visibleRows = rows.filter(row => !(row.work?.every(item => item.kind === 'progress') && this.turnFinished.has(row.block.turn)));
-    this.rowsCache = { blocks:this.blocks, rows:visibleRows };
+    this.rowsCache = { blocks:this.blocks, workingTurn, rows:visibleRows };
     return visibleRows;
   }
   private rowHeight(row: TranscriptRow) { return this.rowHeights.get(row.key) ?? (row.work ? 50 : row.block.kind === 'user' ? 75 : 118); }
@@ -2781,7 +2814,7 @@ export class MuxSDKChat extends LitElement {
   private messageActions(block: Block) {
     const copied = this.copiedKey === block.key;
     const completed = this.turnFinished.has(block.turn) && !this.busy && this.chat?.state !== 'uncertain';
-    const canBranch = completed && !this.sideMode && !this.chat?.goal;
+    const canBranch = completed && block.turn < (this.firstRecoveredBoundary ?? Infinity) && !this.sideMode && !this.chat?.goal;
     const finalAssistant = block.kind === 'assistant' && block.channel !== 'voice' && !this.blocks.some(other => other.kind === 'assistant' && other.turn === block.turn && other.key > block.key && !!other.text.trim());
     return html`<div class="message-actions" role="group" aria-label=${`${block.kind === 'user' ? 'Your' : 'Assistant'} message actions`}>
       <mux-ui-button variant="quiet" size="small" icon-only accessible-label=${copied ? 'Message copied' : `Copy ${block.kind} message`} tooltip=${copied ? 'Copied' : 'Copy message'} @click=${(event: MouseEvent) => { event.stopPropagation(); void this.copyMessage(block); }}>${icon(copied ? Check : Copy, { size:14 })}<span class="sr-only" aria-live="polite">${copied ? 'Copied' : ''}</span></mux-ui-button>
@@ -2907,10 +2940,10 @@ export class MuxSDKChat extends LitElement {
     return html`<div class="virtual-spacer" style=${`height:${before}px`}></div>${rows.slice(start, end).map((row, offset) => {
       const block = row.block;
       if (row.work) {
-        const working = this.busy && block.turn === this.currentTurn && !this.turnFinished.has(block.turn);
+        const working = this.isWorkingTurn(block.turn);
         const open = this.workDisclosureOpen(block.turn);
         const timeline = open ? this.workTimeline(block.turn, row.work, agents) : nothing;
-        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${working ? this.streamingWorkLabel(block.turn) : this.turnFinished.has(block.turn) ? this.workedLabel(block.turn) : this.chat?.archived ? 'Chat archived' : 'Turn activity'}</span>${icon(ChevronDown, { size: 14 })}</summary>${timeline === nothing ? nothing : html`<div class="work-items">${timeline}</div>`}</details></div>`;
+        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${timeline === nothing ? nothing : html`<div class="work-items">${timeline}</div>`}</details></div>`;
       }
       return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
@@ -2920,7 +2953,7 @@ export class MuxSDKChat extends LitElement {
     const pendingQuestion = this.blocks.some(block => block.turn === turn && block.kind === 'question' && !block.done);
     if (this.workDisclosureOpen(turn)) {
       this.workExpanded.delete(turn);
-      if (!this.turnFinished.has(turn) || pendingQuestion) this.workCollapsedWhileWorking.add(turn);
+      if (this.isWorkingTurn(turn) || pendingQuestion) this.workCollapsedWhileWorking.add(turn);
     } else {
       this.workCollapsedWhileWorking.delete(turn);
       this.workExpanded.add(turn);
