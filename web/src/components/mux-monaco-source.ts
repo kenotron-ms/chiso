@@ -43,6 +43,21 @@ export function ensureMonacoStyles(root: Node, stylesheet: string): void {
 export class MuxMonacoSource extends HTMLElement {
   private sourceText = '';
   private allowEditing = false;
+  private targetLine?: number;
+
+  set line(value: number | undefined) {
+    this.targetLine = value;
+    this.editor?.updateOptions({ renderLineHighlight: value ? 'line' : 'none' });
+    this.revealLine();
+  }
+  get line() { return this.targetLine; }
+
+  private revealLine() {
+    const line = this.targetLine;
+    if (!this.editor || !this.model || !line || line > this.model.getLineCount()) return;
+    this.editor.setPosition({ lineNumber: line, column: 1 });
+    this.editor.revealLineInCenter(line);
+  }
 
   set editable(value: boolean) {
     this.allowEditing = value;
@@ -91,7 +106,8 @@ export class MuxMonacoSource extends HTMLElement {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
         fontSize: 12,
         lineNumbers: 'on',
-        renderLineHighlight: 'none',
+        renderLineHighlight: this.targetLine ? 'line' : 'none',
+        renderLineHighlightOnlyWhenFocus: false,
         accessibilitySupport: 'auto',
       });
       this.editor.onDidChangeModelContent(() => {
@@ -107,6 +123,7 @@ export class MuxMonacoSource extends HTMLElement {
       this.themeObserver = new MutationObserver(() => this.syncTheme());
       this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-app-mode'] });
       this.syncTheme();
+      this.revealLine();
     }).catch(() => {
       if (this.isConnected && generation === this.generation) host.textContent = 'Could not load source viewer.';
     });
@@ -137,8 +154,10 @@ export class MuxMonacoSource extends HTMLElement {
       this.model?.dispose();
       this.model = monaco.editor.createModel(this.sourceText, undefined, uri);
       this.editor.setModel(this.model);
+      this.revealLine();
     } else if (this.model.getValue(monaco.editor.EndOfLinePreference.TextDefined, true) !== this.sourceText) {
       this.model.setValue(this.sourceText);
+      this.revealLine();
     }
   }
 

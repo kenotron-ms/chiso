@@ -88,7 +88,7 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
   return converted.length ? converted : [{type:'paragraph'}];
 }
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'goal' | 'meta' | 'memory';
-type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; url?: string; title?: string; sideChatId?: string; draft?: string };
+type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
@@ -296,12 +296,12 @@ export class MuxSDKUtility extends LitElement {
       return;
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
+      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; fileLine?: number; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
       const valid = new Set<string>(['new','side','voice','files','status','coordination','changes','terminal','pages','meetings','web','browser','goal','meta']);
       if (saved?.tabs && saved.tabs.length <= 50 && saved.tabs.every(tab => typeof tab.id === 'string' && valid.has(tab.kind))) {
         const active = saved.tabs.find(tab => tab.id === saved.activeTabId);
         const restored = saved.tabs.filter(tab => !['new','web','terminal','status'].includes(tab.kind));
-        this.tabs = restored.map(tab => ({ id:tab.kind === 'browser' ? crypto.randomUUID() : tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.tabs = restored.map(tab => ({ id:tab.kind === 'browser' ? crypto.randomUUID() : tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
         this.activeTabId = active && !['new','web','terminal','status'].includes(active.kind) ? (this.tabs[restored.indexOf(active)]?.id || '') : saved.activeTabId === '' || active ? '' : (this.tabs[0]?.id || '');
         if (saved.tabs.length !== this.tabs.length || saved.tabs.some(tab => tab.kind === 'browser')) this.saveTabs();
       }
@@ -526,7 +526,7 @@ export class MuxSDKUtility extends LitElement {
   private endpoint(kind: string, path?: string) {
     if (this.projectMode) return apiPath(remoteChatPath(this.remoteHost, `/api/sdk-projects/${encodeURIComponent(this.projectId)}/utility/${kind}`)) + (path ? `?${new URLSearchParams({path})}` : '');
     const base = this.terminalMode ? `/api/terminal/${kind}` : `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/utility/${kind}`;
-    return apiPath(base) + (path ? `?${new URLSearchParams({path})}` : '');
+    return apiPath(remoteChatPath(this.remoteHost, base)) + (path ? `?${new URLSearchParams({path})}` : '');
   }
   showPanel(id: UtilityTabId): void {
     if (id === 'new') { this.openNewTabView(); return; }
@@ -776,6 +776,15 @@ export class MuxSDKUtility extends LitElement {
   async showFile(path: string): Promise<void> {
     await this.revealFile(path);
   }
+  async showCitation(path: string, line?: number): Promise<void> {
+    if (line) this.fileModes.set(path, 'source');
+    await this.openFile(path, false, line);
+    await this.updateComplete;
+    if (this.selected === path && this.currentTab.fileLine === line) {
+      const source = this.querySelector('mux-monaco-source');
+      if (source) source.line = line;
+    }
+  }
   private previewURL(path: string, maxBytes: number): string {
     return `${this.endpoint('raw', path)}&max_bytes=${maxBytes}`;
   }
@@ -850,7 +859,7 @@ export class MuxSDKUtility extends LitElement {
     this.expandedDirs.add(path);
     await this.loadDirectory(path);
   }
-  private async openFile(path: string, refresh = false) {
+  private async openFile(path: string, refresh = false, line?: number) {
     this.lastBrowsedFile = path;
     if (this.terminalMode) {
       this.tabs[0].filePath = path;
@@ -860,6 +869,7 @@ export class MuxSDKUtility extends LitElement {
     const current = this.currentTab;
     if (this.compactFiles && current.kind === 'files') {
       this.mobileTreeScrollTop = this.querySelector<HTMLElement>('.files-panel .file-list')?.scrollTop ?? this.mobileTreeScrollTop;
+      if (current.filePath !== path || line !== undefined) current.fileLine = line;
       current.filePath = path;
       this.saveTabs();
       const loading = this.loadFile(path, refresh);
@@ -869,8 +879,8 @@ export class MuxSDKUtility extends LitElement {
     }
     let tab = this.tabs.find(item => item.kind === 'files' && item.filePath === path);
     if (!tab) tab = current.kind === 'files' && !current.filePath ? current : this.tabs.find(item => item.kind === 'files' && !item.filePath);
-    if (tab) tab.filePath = path;
-    else { tab = { id:crypto.randomUUID(), kind:'files', filePath:path }; this.tabs = [...this.tabs,tab]; }
+    if (tab) { tab.filePath = path; if (line !== undefined) tab.fileLine = line; }
+    else { tab = { id:crypto.randomUUID(), kind:'files', filePath:path, fileLine:line }; this.tabs = [...this.tabs,tab]; }
     this.activeTabId = tab.id;
     this.saveTabs();
     const loading = this.activateTab(tab, refresh);
@@ -886,20 +896,31 @@ export class MuxSDKUtility extends LitElement {
     const controller = new AbortController();
     this.fileAbort = controller;
     this.selected = path; this.fileError = '';
-    this.fileMode = this.fileModes.get(path) || 'preview'; this.interactivePreview = false;
+    this.fileMode = this.fileModes.get(path) || (this.currentTab.fileLine ? 'source' : 'preview'); this.interactivePreview = false;
+    const absolute = path.startsWith('/');
     const snapshot = !refresh ? this.fileSnapshots.get(path) : undefined;
     if (snapshot) this.rememberFileSnapshot(path, snapshot);
     this.artifact = snapshot?.artifact;
     this.localSource = snapshot?.localSource || '';
     this.pdfBytes = snapshot?.pdfBytes || null;
-    this.expandAncestors(path.split('/').slice(0, -1).join('/') || '.');
+    if (!absolute) this.expandAncestors(path.split('/').slice(0, -1).join('/') || '.');
     const current = ++this.pendingFile;
     this.paintAll();
     try {
       const response = await fetch(this.endpoint('file', path), { signal: controller.signal });
-      if (!response.ok) throw new Error(`File unavailable (${response.status})`);
+      if (!response.ok) {
+        if (absolute) {
+          throw new Error(response.status === 403
+            ? 'Files cannot open this path. Check that it is within the project or home folder on the chat’s machine and that Files has access.'
+            : response.status === 409 && this.remoteHost
+              ? 'Reconnect the chat’s machine in Connections, then open this citation again.'
+              : 'Files could not open this path. Check that the file still exists and is readable on the chat’s machine.');
+        }
+        throw new Error(`File unavailable (${response.status})`);
+      }
       const result = await response.json() as Artifact;
       if (current !== this.pendingFile || controller.signal.aborted) return;
+      if (absolute) { result.path = path; result.revision = undefined; }
       this.artifact = result;
       this.rememberFileSnapshot(path, { artifact: result, localSource: '', pdfBytes: null });
       this.paintAll();
@@ -926,6 +947,7 @@ export class MuxSDKUtility extends LitElement {
     this.paintAll();
   }
   private rememberFileSnapshot(path: string, snapshot: FileSnapshot) {
+    if (path.startsWith('/')) return;
     this.fileSnapshots.delete(path);
     this.fileSnapshots.set(path, snapshot);
     if (this.fileSnapshots.size > MAX_FILE_SNAPSHOTS) {
@@ -1134,7 +1156,7 @@ export class MuxSDKUtility extends LitElement {
     </div>`;
   }
   private sourceView(source: string, editable = false): TemplateResult {
-    return html`<mux-monaco-source .scope=${this.sessionId || this.projectId} .path=${this.selected} .source=${source} .editable=${editable}
+    return html`<mux-monaco-source .scope=${this.sessionId || this.projectId} .path=${this.selected} .source=${source} .editable=${editable} .line=${this.currentTab.fileLine}
       aria-label=${`Source of ${this.artifact?.name || this.selected}`}
       @source-change=${(event: CustomEvent<string>) => this.changeFileDraft(event.detail)}
       @source-save=${() => void this.saveFileDraft()}></mux-monaco-source>`;
@@ -1147,9 +1169,19 @@ export class MuxSDKUtility extends LitElement {
     const draft = this.fileDraft;
     if (draft && (this.fileMode === 'source' || file?.kind === 'text')) return this.sourceView(draft.text, true);
     if (draft && file?.kind === 'markdown') return html`<mux-markdown-document .source=${draft.text} .name=${this.selected}></mux-markdown-document>`;
+    if (!file && this.fileError && this.selected.startsWith('/')) return html`<mux-ui-feedback class="file-empty" kind="error" align="center">
+      <div>${this.fileError}</div><code style="overflow-wrap:anywhere">${this.selected}</code>
+      <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.copyFilePath()}>Copy file path</mux-ui-button>
+      <div role="status">${this.fileActionNotice}</div>
+    </mux-ui-feedback>`;
     if (!file) return this.fileFeedback(this.fileError ? 'error' : this.selected ? 'loading' : 'empty', this.fileError || (this.selected ? 'Opening file…' : 'Choose a file to preview it here.'), !!this.fileError);
     if (file.tooLarge) return this.fileFeedback('warning', 'This file is too large to preview. Download it to inspect the full contents.');
     const extension = file.name.toLowerCase().split('.').pop();
+    const line = this.currentTab.fileLine;
+    if (line && !file.binary && (file.kind === 'text' || (file.kind === 'markdown' && this.fileMode === 'source'))) {
+      return line <= file.text.split('\n').length ? this.sourceView(file.text)
+        : html`<div role="status">Line ${line} is beyond the end of this file.</div>${this.sourceView(file.text)}`;
+    }
     if (this.fileMode === 'source' || (file.kind === 'text' && this.fileEditingEnabled && file.revision)) {
       if ((extension === 'html' || extension === 'htm' || extension === 'svg') && this.fileError && !this.localSource) return this.fileFeedback('error', this.fileError, true);
       return this.sourceView(!file.revision && (extension === 'html' || extension === 'htm' || extension === 'svg') ? this.localSource : file.text, this.fileEditingEnabled && !!file.revision);
@@ -1462,11 +1494,12 @@ export class MuxSDKUtility extends LitElement {
     this.setFileMode(this.fileMode === 'preview' ? 'source' : 'preview');
   }
   private filePathOnHost(path = this.selected): string {
-    if (!this.projectPath.startsWith('/') || !path || path.startsWith('/') || path.split('/').includes('..')) return '';
+    if (path.startsWith('/')) return path;
+    if (!this.projectPath.startsWith('/') || !path || path.split('/').includes('..')) return '';
     return `${this.projectPath.replace(/\/+$/, '')}/${path === '.' ? '' : path}`;
   }
   private vsCodeURL(): string {
-    if (!['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
+    if (this.remoteHost || !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
     const path = this.filePathOnHost();
     return path ? `vscode://file${path.split('/').map(encodeURIComponent).join('/')}` : '';
   }
@@ -1499,8 +1532,9 @@ export class MuxSDKUtility extends LitElement {
   private fileHeader(projectName: string, segments: string[], file: Artifact | undefined, hasAlternateView: boolean): TemplateResult {
     const canOpenInBrowser = !!file && (file.kind === 'image' || !!this.pdfBytes || (!file.tooLarge && !file.binary && (file.kind === 'markdown' || file.kind === 'text')));
     const vsCodeURL = this.vsCodeURL();
-    const pathItems = [
-      { id:'.', label:projectName, actionLabel:'Show project files' },
+    const pathItems = this.selected.startsWith('/')
+      ? [{ id:this.selected, label:this.selected }]
+      : [{ id:'.', label:projectName, actionLabel:'Show project files' },
       ...segments.map((part,index) => ({id:segments.slice(0,index+1).join('/'),label:part,actionLabel:index < segments.length-1 ? `Show ${part} in file browser` : undefined})),
     ];
     const showMenu = this.fileMenuOpen && (this.terminalMode || !this.compactFiles);
