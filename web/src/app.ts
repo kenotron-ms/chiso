@@ -8,6 +8,7 @@ import './ui/feedback.js';
 import './ui/pane-divider.js';
 import { LitElement, html, css } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import { ref } from 'lit/directives/ref.js';
 import { customElement, state } from 'lit/decorators.js';
 import { store } from './state.js';
 import { icon } from './lib/icons.js';
@@ -399,12 +400,17 @@ export class MuxApp extends LitElement {
     .sidebar-toggle-position mux-ui-button::part(button) { -webkit-app-region:no-drag; app-region:no-drag; }
     .terminal-session { flex:1; min-height:0; min-width:0; display:flex; position:relative; }
     .terminal-session > mux-dock { width:0; min-width:0; flex:1 1 auto; }
-    .terminal-utility { box-sizing:border-box; position:relative; width:min(var(--ui-terminal-utility-width),42%); min-width:var(--ui-terminal-utility-min-width); flex:none; display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); }
+    .terminal-utility { box-sizing:border-box; position:relative; width:clamp(var(--ui-terminal-utility-min-width),var(--terminal-files-width,min(var(--ui-terminal-utility-width),42%)),60%); max-width:60%; flex:none; display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); }
     .terminal-utility > mux-ui-pane-divider { position:absolute; top:0; bottom:0; left:0; z-index:var(--ui-z-local); }
+    .terminal-utility > mux-ui-pane-divider[fixed] { display:none; }
     .terminal-utility > mux-sdk-utility { min-height:0; flex:1; }
     .palette-project-panel { position:fixed; inset:0; display:flex; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--ui-surface-base); }
     .palette-project-panel > mux-sdk-utility { width:100%; height:100%; }
-    @media(max-width:767.98px) { .terminal-utility { position:absolute; z-index:var(--ui-z-utility); top:0; right:0; bottom:0; width:min(88%,var(--ui-terminal-utility-width)); min-width:0; box-shadow:var(--ui-shadow-side); } }
+    @media(max-width:767.98px) {
+      .terminal-utility { position:absolute; z-index:var(--ui-z-utility); top:0; right:0; bottom:0; width:min(88%,var(--ui-terminal-utility-width)); max-width:none; box-shadow:var(--ui-shadow-side); }
+      .terminal-utility > mux-ui-pane-divider { display:none; }
+      .terminal-utility > mux-ui-pane-divider[fixed] { display:block; }
+    }
 
     /* ── Surface 1: the workspace drawer ─────────────────────────────────
        The drawer IS <mux-sidebar>. Not a new component, not a mobile port —
@@ -593,6 +599,89 @@ export class MuxApp extends LitElement {
   @state() private _deferChatSettings = false;
   private _lastSelectedSDKChatId: string | null = null;
   @state() private _terminalUtilityOpen = false;
+  @state() private _terminalFilesWidth = this._loadTerminalFilesWidth();
+  private _terminalFilesDragOffset = 0;
+
+  private _terminalFilesResizeObserver?: ResizeObserver;
+
+  private _observeTerminalFilesDivider = (divider?: Element) => {
+    this._terminalFilesResizeObserver?.disconnect();
+    if (!divider) return;
+    void this.updateComplete.then(() => {
+      const sidebar = divider.parentElement;
+      if (!divider.isConnected || !sidebar?.parentElement) return;
+      this._terminalFilesResizeObserver = new ResizeObserver(() => {
+        const { min, max } = this._terminalFilesLimits(sidebar);
+        const width = Math.round(sidebar.getBoundingClientRect().width);
+        divider.setAttribute('aria-valuemin', String(min));
+        divider.setAttribute('aria-valuemax', String(max));
+        divider.setAttribute('aria-valuenow', String(width));
+        divider.setAttribute('aria-valuetext', `${width} pixels`);
+      });
+      this._terminalFilesResizeObserver.observe(sidebar);
+      this._terminalFilesResizeObserver.observe(sidebar.parentElement);
+    });
+  };
+
+  private _loadTerminalFilesWidth(): number | undefined {
+    try {
+      const width = Number(localStorage.getItem('muxterm.terminal-files-width'));
+      return Number.isFinite(width) && width > 0 ? width : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private _persistTerminalFilesWidth() {
+    if (this._terminalFilesWidth === undefined) return;
+    try {
+      localStorage.setItem('muxterm.terminal-files-width', String(this._terminalFilesWidth));
+    } catch {
+      // The current width still applies when storage is unavailable.
+    }
+  }
+
+  private _terminalFilesLimits(sidebar: HTMLElement) {
+    const max = Math.floor(sidebar.parentElement!.clientWidth * 0.6);
+    const preferredMin = parseFloat(getComputedStyle(sidebar).getPropertyValue('--ui-terminal-utility-min-width'));
+    return { min: Math.min(preferredMin, max), max };
+  }
+
+  private _setTerminalFilesWidth(sidebar: HTMLElement, width: number) {
+    const { min, max } = this._terminalFilesLimits(sidebar);
+    this._terminalFilesWidth = Math.max(min, Math.min(max, Math.round(width)));
+  }
+
+  private _startTerminalFilesResize(event: PointerEvent) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const divider = event.currentTarget as HTMLElement;
+    this._terminalFilesDragOffset = event.clientX - divider.getBoundingClientRect().left;
+    divider.setPointerCapture(event.pointerId);
+    divider.focus();
+    event.preventDefault();
+  }
+
+  private _moveTerminalFilesResize(event: PointerEvent) {
+    const divider = event.currentTarget as HTMLElement;
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    const sidebar = divider.parentElement!;
+    this._setTerminalFilesWidth(sidebar, sidebar.getBoundingClientRect().right - event.clientX + this._terminalFilesDragOffset);
+  }
+
+  private _keyTerminalFilesResize(event: KeyboardEvent) {
+    const sidebar = (event.currentTarget as HTMLElement).parentElement!;
+    const { min, max } = this._terminalFilesLimits(sidebar);
+    const width = sidebar.getBoundingClientRect().width;
+    switch (event.key) {
+      case 'ArrowLeft': this._setTerminalFilesWidth(sidebar, width + 20); break;
+      case 'ArrowRight': this._setTerminalFilesWidth(sidebar, width - 20); break;
+      case 'Home': this._setTerminalFilesWidth(sidebar, min); break;
+      case 'End': this._setTerminalFilesWidth(sidebar, max); break;
+      default: return;
+    }
+    event.preventDefault();
+    this._persistTerminalFilesWidth();
+  }
   @state() private _paletteOpen = false;
   @state() private _paletteScope: PaletteScope = 'all';
   @state() private _paletteProjectPanel: SDKProject | null = null;
@@ -1560,7 +1649,15 @@ export class MuxApp extends LitElement {
                   @layout-save="${this._onLayoutSave}"
                 ></mux-dock>
                 ${this._terminalUtilityOpen && !this._sdkChatId ? html`
-                  <aside class="terminal-utility" aria-label="File explorer">
+                  <aside id="terminal-files" class="terminal-utility" aria-label="File explorer"
+                    style=${this._terminalFilesWidth === undefined ? '' : `--terminal-files-width:${this._terminalFilesWidth}px`}>
+                    <mux-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
+                      aria-orientation="vertical" aria-controls="terminal-files" tabindex="0"
+                      @pointerdown=${this._startTerminalFilesResize}
+                      @pointermove=${this._moveTerminalFilesResize}
+                      @lostpointercapture=${this._persistTerminalFilesWidth}
+                      @keydown=${this._keyTerminalFilesResize}
+                    ></mux-ui-pane-divider>
                     <mux-ui-pane-divider fixed aria-hidden="true"></mux-ui-pane-divider>
                     <mux-sdk-utility terminal-mode .sessionId=${'terminal'} @close="${() => { this._terminalUtilityOpen = false; }}"></mux-sdk-utility>
                   </aside>
