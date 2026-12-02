@@ -252,7 +252,7 @@ export class CodexStream {
           !config.openai_base_url && !config.service_tier && !config.model_providers?.openai;
       } catch { /* Billing is unknown when the runtime cannot identify the account or route. */ }
     }
-    this.session.effort ||= result.reasoningEffort || result.thread.reasoningEffort || '';
+    this.session.effort ||= result.thread.reasoningEffort || '';
     this.emit(this.session.id, 'session.started', { nativeId: result.thread.id,
       capabilities: { approvals: false, transcript_read: false, interrupt: true,
         live_input: false, attributed_service_input: false, native_steering: true } });
