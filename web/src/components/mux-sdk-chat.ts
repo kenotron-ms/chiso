@@ -111,7 +111,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   return undefined;
 }
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -120,6 +120,47 @@ type Attachment = { localId: string; file: File; id?: string; kind?: string; pre
 export class MuxSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
   @property() sessionId = '';
+  @property({ type:Boolean }) standalone = false;
+
+  private popOutChat() {
+    if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
+    this.flushDraft();
+    this.flushAgentDraft();
+    this.closeChatMenu(true);
+    this.chatActionError = '';
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'chat-popout');
+    const target = new URLSearchParams({ chat:this.sessionId });
+    const host = this.chat.remoteHost || chatHost(this.sessionId);
+    if (host) target.set('host', host);
+    url.hash = target.toString();
+    const desktop = window.__muxtermDesktopBrowser;
+    if (desktop) {
+      if (desktop.chatPopout) desktop.send({ type:'chat-popout', url:url.href });
+      else this.chatActionError = 'Update the Mac app to use Pop out, or open this chat in your browser.';
+      return;
+    }
+    const popup = window.open('', '_blank', 'popup,width=920,height=760');
+    if (!popup) {
+      this.chatActionError = 'Allow pop-ups for this site, then choose Pop out again.';
+      return;
+    }
+    popup.opener = null;
+    popup.location.replace(url.href);
+    popup.focus();
+  }
+
+  private openMainApp() {
+    this.flushDraft();
+    this.flushAgentDraft();
+    const url = new URL(window.location.href);
+    if (window.__muxtermChatPopout) {
+      window.__muxtermChatPopout();
+      return;
+    }
+    url.searchParams.delete('view');
+    window.location.assign(url.href);
+  }
   @property({ type: Boolean, reflect: true, attribute: 'side-mode' }) sideMode = false;
   @property() sideParentId = '';
   @property() sideRemoteHost = '';
@@ -662,6 +703,7 @@ export class MuxSDKChat extends LitElement {
     window.addEventListener('drop', this.resetDrop);
     window.addEventListener('dragend', this.resetDrop);
     window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener('storage', this.onDraftStorage);
     window.addEventListener('muxterm-goal-changed', this.onGoalChanged);
     window.addEventListener('muxterm-goal-reconnected', this.onGoalReconnected);
     const unsubscribeTranscript = voiceInputController.onTranscript(this.onDictationTranscript);
@@ -731,6 +773,7 @@ export class MuxSDKChat extends LitElement {
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
     window.removeEventListener('pagehide', this.onPageHide);
+    window.removeEventListener('storage', this.onDraftStorage);
     window.removeEventListener('dragover', this.preventFileNavigation);
     window.removeEventListener('drop', this.preventFileNavigation);
     window.removeEventListener('drop', this.resetDrop);
@@ -774,6 +817,26 @@ export class MuxSDKChat extends LitElement {
     this.reconnectTimer = undefined;
     this.reconnectFailures = 0;
     if (this.reconnectFailed) { this.reconnectFailed = false; this.error = ''; }
+  };
+  private readonly onDraftStorage = (event: StorageEvent) => {
+    const id = this.activeSession;
+    if (this.sideMode || !id || !event.key) return;
+    const message = event.key === draftKey(id, 'message');
+    const agent = event.key === draftKey(id, 'agent');
+    if (!message && !agent) return;
+    draftCache.delete(event.key);
+    if (this.submittingSessions.has(id)) return;
+    const value = readDraft(id, message ? 'message' : 'agent');
+    if (message && this.pendingDraft === undefined) {
+      this.draft = value;
+      this.draftHasContent = !!value.trim();
+      void this.updateComplete.then(() => this.fitComposer('message'));
+    }
+    if (agent && this.pendingAgentDraft === undefined) {
+      this.agentDraft = value;
+      this.agentDraftHasContent = !!value.trim();
+      void this.updateComplete.then(() => this.fitComposer('agent'));
+    }
   };
   private readonly onPageHide = () => {
     this.flushDraft();
@@ -827,6 +890,12 @@ export class MuxSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    if (this.standalone && changed.has('chat') && this.chat) {
+      document.title = `${this.chat.title || 'Chat'} · Muxterm`;
+    }
+    if (this.standalone && changed.has('sessionId') && document.activeElement === document.body) {
+      this.focusComposer();
+    }
     if (changed.has('chat') && this.pendingWorkNavigation && this.chat?.id === this.sessionId) {
       const pending = this.pendingWorkNavigation;
       this.pendingWorkNavigation = undefined;
@@ -908,6 +977,7 @@ export class MuxSDKChat extends LitElement {
         ${chat.workspaceId ? html`<mux-ui-menu-item @click=${() => void this.runChatAction(() => sdkChats.moveChat(chat.id, ''))}>Move to Chat</mux-ui-menu-item>` : nothing}
         ${sdkChats.projects.filter(project => project.id !== chat.workspaceId).map(project => html`<mux-ui-menu-item @click=${() => void this.runChatAction(() => sdkChats.moveChat(chat.id, project.id))}>Move to ${project.name}</mux-ui-menu-item>`)}
       ` : html`
+        ${!this.standalone ? html`<mux-ui-menu-item @click=${() => this.popOutChat()}>${icon(ExternalLink,{size:14})} Pop out</mux-ui-menu-item>` : nothing}
         <mux-ui-menu-item @click=${() => void this.runChatAction(() => sdkChats.setPinned(chat.id, !chat.pinned))}>${icon(chat.pinned ? PinOff : Pin,{size:14})} ${chat.pinned ? 'Unpin chat' : 'Pin chat'}</mux-ui-menu-item>
         <mux-ui-menu-item @click=${() => { this.closeChatMenu(); this.renameChatDraft = chat.title; this.renameChatOpen = true; void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.chat-rename-field')?.focus()); }}>${icon(Pencil,{size:14})} Rename chat</mux-ui-menu-item>
         <mux-ui-menu-item @click=${() => { this.movingChat = true; }}>Move to project…</mux-ui-menu-item>
@@ -1077,6 +1147,7 @@ export class MuxSDKChat extends LitElement {
     this.clipboardError = '';
     this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
+    this.chatActionError = '';
     if (this.mobileWorkDetail) { this.drawerOpen = false; this.previewFocused = false; }
     this.mobileWorkDetail = false; this.workReturnFocus = undefined; this.openWorkTitle = '';
     this.goalDocument = undefined; this.goalNotice = ''; this.goalifyPending = false; this.goalifyError = ''; this.dismissedGoalifyKeys.clear();
@@ -3496,13 +3567,14 @@ export class MuxSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''}" style=${this.drawerOpen ? `--utility-width:${this.drawerWidth}px` : ''} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact} show-on-phone>
-      ${this.compact ? html`<mux-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</mux-ui-button>` : nothing}
+    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''}" style=${this.drawerOpen ? `--utility-width:${this.drawerWidth}px` : ''} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+      ${this.compact && !this.standalone ? html`<mux-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</mux-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
       <div slot="actions" class="topbar-actions">
-      ${this.compact ? html`<mux-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</mux-ui-button>` : nothing}
-      ${(this.compact || this.canContinueWithHarness) ? html`<div class="chat-actions-wrap"><mux-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</mux-ui-button>${this.chatActionsMenu()}</div>` : nothing}
+      ${this.compact && !this.standalone ? html`<mux-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</mux-ui-button>` : nothing}
+      ${this.standalone ? html`<mux-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</mux-ui-button>` : nothing}
+      ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><mux-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</mux-ui-button>${this.chatActionsMenu()}</div>` : nothing}
       ${this.chat && !this.chat.remoteHost ? html`<mux-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></mux-chat-library>` : nothing}
       <div class="pane-controls"><mux-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</mux-ui-button></div></div>
     </mux-ui-screen-header>

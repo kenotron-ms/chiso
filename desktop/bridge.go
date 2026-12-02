@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -42,8 +45,47 @@ func (c *Companion) evalMuxtermJS(script string) {
 	}
 }
 
+const chatPopoutWindowPrefix = "chat-popout:"
+
+var chatSessionID = regexp.MustCompile("^[0-9a-fA-F]{32}$")
+
+func (c *Companion) openChatPopout(server *url.URL, rawURL string) {
+	target, err := url.Parse(rawURL)
+	if err != nil || target.Scheme != server.Scheme || !strings.EqualFold(target.Host, server.Host) || strings.TrimSuffix(target.Path, "/") != strings.TrimSuffix(server.Path, "/") || target.User != nil {
+		return
+	}
+	params, err := url.ParseQuery(target.Fragment)
+	if err != nil || !chatSessionID.MatchString(params.Get("chat")) {
+		return
+	}
+	route := url.Values{"chat": {params.Get("chat")}}
+	if host := params.Get("host"); host != "" {
+		route.Set("host", host)
+	}
+	address := *server
+	address.Fragment = route.Encode()
+	address.RawFragment = ""
+	query := address.Query()
+	query.Set("view", "chat-popout")
+	address.RawQuery = query.Encode()
+
+	name := fmt.Sprintf("%s%x", chatPopoutWindowPrefix, sha256.Sum256([]byte(address.String())))
+	if window, ok := c.app.Window.GetByName(name); ok {
+		window.Show()
+		window.Focus()
+		return
+	}
+	window := c.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name: name, Title: "Muxterm Chat", URL: address.String(),
+		Width: 920, Height: 760, MinWidth: 360, MinHeight: 420,
+		JS: `window.__muxtermChatPopout = () => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:{"type":"chat-popout-main"}');`,
+	})
+	window.Focus()
+}
+
 func (c *Companion) browserMessage(window application.Window, raw string, origin *application.OriginInfo) {
-	if !strings.HasPrefix(raw, "muxterm.desktop:") || window.Name() != "muxterm" || origin == nil || !origin.IsMainFrame {
+	popout := strings.HasPrefix(window.Name(), chatPopoutWindowPrefix)
+	if !strings.HasPrefix(raw, "muxterm.desktop:") || (window.Name() != "muxterm" && !popout) || origin == nil || !origin.IsMainFrame {
 		return
 	}
 	var message browserMessage
@@ -64,6 +106,23 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 		messageURL, messageErr := url.Parse(originURL)
 		if serverErr != nil || messageErr != nil || server.Scheme != messageURL.Scheme || !strings.EqualFold(server.Host, messageURL.Host) {
 			c.bridgeMu.Unlock()
+			return
+		}
+		if popout {
+			c.bridgeMu.Unlock()
+			if message.Type == "chat-popout-main" {
+				if mainWindow, ok := c.app.Window.GetByName("muxterm"); ok {
+					mainWindow.Show()
+					mainWindow.Focus()
+				} else {
+					_ = c.openMuxtermURL(serverURL)
+				}
+			}
+			return
+		}
+		if message.Type == "chat-popout" {
+			defer c.bridgeMu.Unlock()
+			c.openChatPopout(server, message.URL)
 			return
 		}
 		if message.Type == "mac-update-check" || message.Type == "mac-update-install" {

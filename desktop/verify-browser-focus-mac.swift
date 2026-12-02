@@ -74,6 +74,27 @@ func click(_ point: CGPoint) {
 }
 
 let args = CommandLine.arguments
+if args[1] == "painted-popout" {
+    guard let data = FileManager.default.contents(atPath: args[2]),
+          let image = NSBitmapImageRep(data: data) else {
+        fail("Could not read the native pop-out screenshot")
+    }
+    // Sample inside the foreground window, away from the native title bar and
+    // Dock. A blank WebKit frame cannot contain both the chat surface and text.
+    var dark = 0
+    var light = 0
+    for y in stride(from: image.pixelsHigh * 17 / 100, to: image.pixelsHigh * 85 / 100, by: 4) {
+        for x in stride(from: image.pixelsWide * 16 / 100, to: image.pixelsWide * 84 / 100, by: 4) {
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            if max(color.redComponent, color.greenComponent, color.blueComponent) < 0.45 { dark += 1 }
+            if min(color.redComponent, color.greenComponent, color.blueComponent) > 0.6 { light += 1 }
+        }
+    }
+    guard dark > 1000, light > 10 else {
+        fail("The native pop-out has not painted the chat surface and controls")
+    }
+    exit(0)
+}
 if args[1] == "screenshot" {
     guard let data = FileManager.default.contents(atPath: args[2]),
           let bitmap = NSBitmapImageRep(data: data), bitmap.pixelsWide > 100, bitmap.pixelsHigh > 100 else {
@@ -139,6 +160,17 @@ case "press", "has-control":
     }
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
+    }
+case "focused-window-has-control", "close-popout":
+    guard let window = attribute(application, kAXFocusedWindowAttribute),
+          findButton(window as! AXUIElement, title: args[2]) != nil else {
+        fail("Expected control in the focused window: " + args[2])
+    }
+    if args[1] == "close-popout" {
+        guard let button = attribute(window as! AXUIElement, kAXCloseButtonAttribute),
+              AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success else {
+            fail("Could not close the pop-out window")
+        }
     }
 case "window-ready":
     if windows.isEmpty { exit(1) }
@@ -229,8 +261,16 @@ case "caret":
         CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
         Thread.sleep(forTimeInterval: 0.04)
     }
-case "state":
-    guard let composer = composerField() else { fail("Chat composer is missing") }
+case "state", "focused-composer-state":
+    let field: AXUIElement?
+    if args[1] == "focused-composer-state" {
+        field = attribute(application, kAXFocusedWindowAttribute).flatMap {
+            findComposer($0 as! AXUIElement)
+        }
+    } else {
+        field = composerField()
+    }
+    guard let composer = field else { fail("Chat composer is missing") }
     let focused = (attribute(composer, kAXFocusedAttribute) as? Bool) ??
         (attribute(application, kAXFocusedUIElementAttribute).map { CFEqual($0, composer) } ?? false)
     let value = attribute(composer, kAXValueAttribute) as? String ?? ""

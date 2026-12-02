@@ -218,13 +218,13 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   };
 }
 
-interface ChatArgs { sessionId:string; compact:boolean }
+interface ChatArgs { sessionId:string; compact:boolean; standalone?:boolean }
 
 const meta = {
   title:'Screens/Chat', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:chatFixture('storybook-chat-conversation')},
   args:{sessionId:'storybook-chat-conversation',compact:false},
-  render:(args:ChatArgs) => html`<div style="position:relative;width:100%;height:100vh"><mux-sdk-chat .sessionId=${args.sessionId} .compact=${args.compact}></mux-sdk-chat></div>`,
+  render:(args:ChatArgs) => html`<div style="position:relative;width:100%;height:100vh"><mux-sdk-chat .sessionId=${args.sessionId} .compact=${args.compact} .standalone=${args.standalone ?? false}></mux-sdk-chat></div>`,
   play:async () => { await sdkChats.refresh(); },
 } satisfies Meta<ChatArgs>;
 export default meta;
@@ -728,4 +728,15 @@ export const WorkGoalReviewResolved: Story = {
 export const UnifiedRequests: Story = {
   args:{sessionId:'storybook-chat-unified-requests'},
   parameters:{apiFixture:chatFixture('storybook-chat-unified-requests','working')},
+};
+
+export const ChatPopOut: Story = {
+  args:{sessionId:'storybook-chat-popout',standalone:true},
+  parameters:{apiFixture:chatFixture('storybook-chat-popout','working','active')},
+};
+
+export const NarrowChatPopOut: Story = {
+  ...ChatPopOut,
+  args:{...ChatPopOut.args,compact:true},
+  globals:{viewport:{value:'phone390',isRotated:false}},
 };
