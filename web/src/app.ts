@@ -612,7 +612,7 @@ export class MuxApp extends LitElement {
       if (!divider.isConnected || !sidebar?.parentElement) return;
       this._terminalFilesResizeObserver = new ResizeObserver(() => {
         const { min, max } = this._terminalFilesLimits(sidebar);
-        const width = Math.round(sidebar.getBoundingClientRect().width);
+        const width = Math.min(max, Math.round(sidebar.getBoundingClientRect().width));
         divider.setAttribute('aria-valuemin', String(min));
         divider.setAttribute('aria-valuemax', String(max));
         divider.setAttribute('aria-valuenow', String(width));
