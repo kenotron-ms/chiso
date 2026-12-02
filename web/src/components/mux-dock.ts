@@ -943,8 +943,7 @@ export class MuxDock extends LitElement {
         }
         mux-dock .mux-workspace-prefix-label { overflow:hidden; text-overflow:ellipsis; }
         mux-dock:not([workspace-actions-visible]) .mux-workspace-actions {
-          visibility: hidden;
-          pointer-events: none;
+          display: none;
         }
         mux-dock .dv-tab.dv-active-tab {
           border-top: 2px solid var(--ui-accent) !important;
@@ -1028,22 +1027,12 @@ export class MuxDock extends LitElement {
         mux-dock .mux-workspace-actions {
           display: flex;
           align-items: center;
-          gap: var(--ui-space-2);
-          flex: 0 0 var(--ui-dock-action-rail-width);
-          width: var(--ui-dock-action-rail-width);
-          height: 100%;
-          box-sizing: border-box;
-        }
-        mux-dock .mux-workspace-launcher {
-          flex: 0 0 var(--ui-control-lg);
-          width: var(--ui-control-lg);
-          height: var(--ui-control-lg);
-          min-width: var(--ui-control-lg);
-          min-height: var(--ui-control-lg);
-          box-sizing: border-box;
         }
         mux-dock .mux-workspace-launcher {
           display: inline-flex;
+          width: var(--ui-control-sm);
+          height: var(--ui-control-sm);
+          box-sizing: border-box;
           align-items: center;
           justify-content: center;
           padding: 0;
@@ -1070,6 +1059,15 @@ export class MuxDock extends LitElement {
           display: flex;
           align-items: center;
           height: 100%;
+        }
+
+        mux-dock .dv-right-actions-container {
+          flex: none;
+          gap: var(--ui-space-2);
+          padding-inline-end: var(--ui-space-2);
+        }
+        mux-dock .dv-right-actions-container .mux-header-btn {
+          margin: 0;
         }
 
         /* Inline tab rename input */
