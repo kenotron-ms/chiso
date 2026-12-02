@@ -2,10 +2,12 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -71,37 +73,86 @@ type goalLedger struct {
 
 var errGoalConflict = errors.New("goal ledger changed; refresh before trying again")
 
+func goalLedgerDSN(path string) string {
+	uri := (&url.URL{Scheme: "file", Path: path}).String()
+	return uri + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
+}
+
 func openGoalLedger(dir string) *goalLedger {
 	ledger := &goalLedger{}
 	if ledger.err = os.MkdirAll(dir, 0700); ledger.err != nil {
 		return ledger
 	}
-	ledger.db, ledger.err = sql.Open("sqlite", filepath.Join(dir, "goals.sqlite")+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
+	ledger.db, ledger.err = sql.Open("sqlite", goalLedgerDSN(filepath.Join(dir, "goals.sqlite")))
 	if ledger.err != nil {
 		return ledger
 	}
 	ledger.db.SetMaxOpenConns(1)
-	_, ledger.err = ledger.db.Exec(`CREATE TABLE IF NOT EXISTS goals (chat_id TEXT PRIMARY KEY, version INTEGER NOT NULL, document TEXT NOT NULL CHECK(json_valid(document)))`)
+	ledger.err = ledger.initialize()
 	if ledger.err == nil {
 		ledger.err = ledger.recover()
 	}
 	return ledger
 }
 
+func (ledger *goalLedger) initialize() error {
+	var journal string
+	if err := ledger.db.QueryRow("PRAGMA journal_mode").Scan(&journal); err != nil {
+		return err
+	}
+	if journal != "wal" {
+		if err := ledger.db.QueryRow("PRAGMA journal_mode=WAL").Scan(&journal); err != nil {
+			return err
+		}
+		if journal != "wal" {
+			return fmt.Errorf("goal ledger requires WAL journal mode, got %s", journal)
+		}
+	}
+	var tables int
+	err := ledger.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('goals', 'goal_observations', 'goal_observation_migrations')`).Scan(&tables)
+	if err != nil || tables == 3 {
+		return err
+	}
+	_, err = ledger.db.Exec(`
+		CREATE TABLE IF NOT EXISTS goals (chat_id TEXT PRIMARY KEY, version INTEGER NOT NULL, document TEXT NOT NULL CHECK(json_valid(document)));
+		CREATE TABLE IF NOT EXISTS goal_observation_migrations (
+			chat_id TEXT PRIMARY KEY REFERENCES goals(chat_id) ON DELETE CASCADE,
+			migrated INTEGER NOT NULL CHECK(migrated IN (0, 1)),
+			copied INTEGER NOT NULL CHECK(copied >= 0)
+		);
+		CREATE TABLE IF NOT EXISTS goal_observations (
+			chat_id TEXT NOT NULL REFERENCES goals(chat_id) ON DELETE CASCADE,
+			sequence INTEGER NOT NULL CHECK(sequence > 0),
+			payload TEXT NOT NULL CHECK(json_valid(payload)),
+			PRIMARY KEY(chat_id, sequence)
+		) WITHOUT ROWID;
+	`)
+	return err
+}
+
 func (ledger *goalLedger) documents() ([]goalDocument, error) {
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
 	if ledger.err != nil {
 		return nil, ledger.err
 	}
-	rows, err := ledger.db.Query("SELECT document FROM goals ORDER BY chat_id")
+	transaction, err := ledger.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer transaction.Rollback()
+	rows, err := transaction.Query("SELECT goals.document, coalesce(migrated, 0) FROM goals LEFT JOIN goal_observation_migrations USING(chat_id) ORDER BY goals.chat_id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	documents := []goalDocument{}
+	var migratedDocuments []int
 	for rows.Next() {
 		var data []byte
 		var document goalDocument
-		if err = rows.Scan(&data); err != nil {
+		var migrated bool
+		if err = rows.Scan(&data, &migrated); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(data, &document); err != nil {
@@ -110,18 +161,52 @@ func (ledger *goalLedger) documents() ([]goalDocument, error) {
 		if document.Schema != 1 {
 			return nil, fmt.Errorf("unsupported goal schema")
 		}
+		if migrated {
+			migratedDocuments = append(migratedDocuments, len(documents))
+		}
 		documents = append(documents, document)
 	}
-	return documents, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, index := range migratedDocuments {
+		if err = loadGoalObservations(transaction, &documents[index]); err != nil {
+			return nil, err
+		}
+	}
+	return documents, nil
 }
 
 func (ledger *goalLedger) recover() error {
-	documents, err := ledger.documents()
+	rows, err := ledger.db.Query(`
+		SELECT chat_id, json_extract(document, '$.harness')
+		FROM goals
+		WHERE json_extract(document, '$.state') IN ('active', 'continuing')
+			OR EXISTS (SELECT 1 FROM json_each(document, '$.receipts') WHERE json_extract(value, '$.status') = 'dispatching')
+	`)
 	if err != nil {
 		return err
 	}
-	for _, existing := range documents {
-		_, err = ledger.update(sdkChat{ID: existing.ChatID, Harness: existing.Harness}, func(document *goalDocument) error {
+	defer rows.Close()
+	var candidates []sdkChat
+	for rows.Next() {
+		var chat sdkChat
+		if err = rows.Scan(&chat.ID, &chat.Harness); err != nil {
+			return err
+		}
+		candidates = append(candidates, chat)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if err = rows.Close(); err != nil {
+		return err
+	}
+	for _, chat := range candidates {
+		_, err = ledger.update(chat, func(document *goalDocument) error {
 			for index := range document.Receipts {
 				if document.Receipts[index].Status == "dispatching" {
 					document.Receipts[index].Status = "uncertain"
@@ -142,20 +227,27 @@ func (ledger *goalLedger) recover() error {
 }
 
 func (ledger *goalLedger) update(chat sdkChat, change func(*goalDocument) error) (goalDocument, error) {
+	return ledger.updateGoal(chat, change, change == nil)
+}
+
+func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) error, history bool) (goalDocument, error) {
 	ledger.mu.Lock()
 	defer ledger.mu.Unlock()
 	var document goalDocument
 	if ledger.err != nil {
 		return document, ledger.err
 	}
-	transaction, err := ledger.db.Begin()
+	transaction, err := ledger.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: change == nil})
 	if err != nil {
 		return document, err
 	}
 	defer transaction.Rollback()
 	var data []byte
-	err = transaction.QueryRow("SELECT document FROM goals WHERE chat_id = ?", chat.ID).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
+	var migrated bool
+	err = transaction.QueryRow("SELECT goals.document, coalesce(migrated, 0) FROM goals LEFT JOIN goal_observation_migrations USING(chat_id) WHERE goals.chat_id = ?", chat.ID).Scan(&data, &migrated)
+	newGoal := errors.Is(err, sql.ErrNoRows)
+	if newGoal {
+		err = nil
 		document = goalDocument{Schema: 1, ChatID: chat.ID, Harness: chat.Harness, State: "not-set", Revisions: []goalRevision{}, Receipts: []goalReceipt{}, Observations: []goalObservation{}}
 	} else if err != nil {
 		return document, err
@@ -166,13 +258,17 @@ func (ledger *goalLedger) update(chat sdkChat, change func(*goalDocument) error)
 		return document, fmt.Errorf("unsupported or invalid goal document")
 	}
 	if change == nil {
-		return document, nil
+		if migrated && history {
+			err = loadGoalObservations(transaction, &document)
+		}
+		return document, err
 	}
 	beforeChange, err := json.Marshal(document)
 	if err != nil {
 		return document, err
 	}
 	previousVersion := document.Version
+	previousObservationCount := len(document.Observations)
 	if err = change(&document); err != nil {
 		return document, err
 	}
@@ -181,10 +277,24 @@ func (ledger *goalLedger) update(chat sdkChat, change func(*goalDocument) error)
 		return document, err
 	}
 	if bytes.Equal(beforeChange, unchanged) {
-		return document, nil
+		if migrated && history {
+			err = loadGoalObservations(transaction, &document)
+		}
+		return document, err
+	}
+	pending := document.Observations
+	if migrated || newGoal {
+		document.Observations = nil
 	}
 	document.Version++
-	data, err = json.Marshal(document)
+	if migrated || newGoal {
+		data, err = json.Marshal(struct {
+			goalDocument
+			Observations []goalObservation `json:"observations,omitempty"`
+		}{goalDocument: document})
+	} else {
+		data, err = marshalLegacyGoal(document, data, previousObservationCount)
+	}
 	if err != nil {
 		return document, err
 	}
@@ -198,6 +308,21 @@ func (ledger *goalLedger) update(chat sdkChat, change func(*goalDocument) error)
 	}
 	if affected != 1 {
 		return document, errGoalConflict
+	}
+	if newGoal {
+		if _, err = transaction.Exec("INSERT INTO goal_observation_migrations VALUES(?, 1, 0)", chat.ID); err != nil {
+			return document, err
+		}
+	}
+	if (migrated || newGoal) && len(pending) != 0 {
+		if err = appendGoalObservations(transaction, chat.ID, pending); err != nil {
+			return document, err
+		}
+	}
+	if (migrated || newGoal) && history {
+		if err = loadGoalObservations(transaction, &document); err != nil {
+			return document, err
+		}
 	}
 	if err = transaction.Commit(); err != nil {
 		return document, err

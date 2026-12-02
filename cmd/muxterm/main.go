@@ -95,6 +95,21 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+	case "goal-observations-backfill":
+		if len(cfg.Args) != 1 {
+			fmt.Fprintln(os.Stderr, "usage: muxterm goal-observations-backfill /path/to/goals.sqlite")
+			os.Exit(1)
+		}
+		chatID, copied, migrated, err := server.MigrateGoalObservations(cfg.Args[0], 128)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if chatID == "" {
+			fmt.Println("No legacy goals remain.")
+		} else {
+			fmt.Printf("%s copied=%d migrated=%t\n", chatID, copied, migrated)
+		}
 	case "doctor":
 		if err := runDoctor(); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)

@@ -192,7 +192,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Chat is archived", http.StatusConflict)
 		return
 	}
-	document, err := h.goals.update(chat, func(document *goalDocument) error {
+	document, err := h.goals.updateGoal(chat, func(document *goalDocument) error {
 		for _, item := range h.workItems {
 			if item.OwnerSessionID == id && item.GoalReplacement != nil {
 				return &goalRequestError{http.StatusLocked, "a Work goal replacement is awaiting reconciliation"}
@@ -291,7 +291,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		document.Receipts = append(document.Receipts, goalReceipt{ID: req.ClientRef, Action: req.Action, Objective: objective, Evidence: req.Evidence, Revision: document.RequestedRevision, Actor: actor, Status: status, ProposalID: req.ProposalID, StartBy: req.StartBy, At: time.Now().UTC()})
 		admitted = status == "dispatching"
 		return nil
-	})
+	}, true)
 	h.mu.Unlock()
 	if err != nil {
 		status := http.StatusServiceUnavailable
