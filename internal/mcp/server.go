@@ -265,7 +265,7 @@ func (s *Server) handleToolsCall(id json.RawMessage, rawParams json.RawMessage) 
 	}
 
 	if !scopedChatTool(params.Name) {
-		s.writeError(id, codeInvalidParams, "this agent tool cannot mutate terminals, topology, or alternative chat write surfaces; use scoped direct-lane controls")
+		s.writeError(id, codeInvalidParams, "this agent tool cannot mutate topology or alternative chat write surfaces; use scoped chat controls")
 		return
 	}
 	if s.localOnly {

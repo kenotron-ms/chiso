@@ -961,9 +961,10 @@ export class ACPStream {
     this.resolveElicitations('Chat closed');
     await this.ready.catch(() => {});
     this.runtime.detach(this);
-    if (this.session.harness === 'opencode') {
-      // This process belongs to one chat. Closing stdin detaches the saved
-      // session; a later resume starts a new ACP process for the same ID.
+    if (this.session.harness === 'opencode' || this.session.harness === 'antigravity') {
+      // These processes belong to one chat. Reusing Antigravity after
+      // closeSession can retain a stale MCP catalog when scoped credentials
+      // change on resume. A fresh process reloads the tools for the saved ID.
       await this.runtime.stop();
       return;
     }
