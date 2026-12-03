@@ -494,6 +494,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-work/{id}/goal-replace", protect(http.HandlerFunc(s.handleSDKWorkGoalReplace)))
 	s.mux.Handle("POST /api/sdk-work/{id}/start", protect(http.HandlerFunc(s.handleSDKWorkStart)))
 	s.mux.Handle("POST /api/sdk-work/{id}/dispatch/reset", protect(http.HandlerFunc(s.handleSDKWorkDispatchReset)))
+	s.mux.Handle("GET /api/sdk-work/{id}/blockers", protect(http.HandlerFunc(s.handleWorkBlocker)))
+	s.mux.Handle("POST /api/sdk-work/{id}/blockers", protect(http.HandlerFunc(s.handleWorkBlocker)))
 	s.mux.Handle("POST /api/sdk-work/{id}/updates", protect(http.HandlerFunc(s.handleSDKWorkUpdate)))
 	s.mux.Handle("POST /api/sdk-work/{id}/complete", protect(http.HandlerFunc(s.handleSDKWorkComplete)))
 	s.mux.Handle("POST /api/sdk-work/{id}/comments", protect(http.HandlerFunc(s.handleSDKWorkComment)))

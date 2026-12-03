@@ -24,20 +24,21 @@ type goalRevision struct {
 }
 
 type goalReceipt struct {
-	HumanIntent    *goalResumeIntent `json:"humanIntent,omitempty"`
-	ControlVersion int               `json:"controlVersion,omitempty"`
-	ID             string            `json:"id"`
-	Action         string            `json:"action"`
-	Objective      string            `json:"objective,omitempty"`
-	Revision       int               `json:"revision"`
-	Actor          string            `json:"actor"`
-	Status         string            `json:"status"`
-	Detail         string            `json:"detail,omitempty"`
-	Native         json.RawMessage   `json:"native,omitempty"`
-	Evidence       []string          `json:"evidence,omitempty"`
-	At             time.Time         `json:"at"`
-	ProposalID     string            `json:"proposalId,omitempty"`
-	StartBy        string            `json:"startBy,omitempty"`
+	Operational    *operationalResume `json:"operational,omitempty"`
+	HumanIntent    *goalResumeIntent  `json:"humanIntent,omitempty"`
+	ControlVersion int                `json:"controlVersion,omitempty"`
+	ID             string             `json:"id"`
+	Action         string             `json:"action"`
+	Objective      string             `json:"objective,omitempty"`
+	Revision       int                `json:"revision"`
+	Actor          string             `json:"actor"`
+	Status         string             `json:"status"`
+	Detail         string             `json:"detail,omitempty"`
+	Native         json.RawMessage    `json:"native,omitempty"`
+	Evidence       []string           `json:"evidence,omitempty"`
+	At             time.Time          `json:"at"`
+	ProposalID     string             `json:"proposalId,omitempty"`
+	StartBy        string             `json:"startBy,omitempty"`
 }
 
 type goalObservation struct {
@@ -47,23 +48,24 @@ type goalObservation struct {
 }
 
 type goalDocument struct {
-	Schema                      int               `json:"schema"`
-	ChatID                      string            `json:"chatId"`
-	Harness                     string            `json:"harness"`
-	Mode                        string            `json:"mode,omitempty"`
-	Version                     int               `json:"version"`
-	ControlVersion              int               `json:"controlVersion"`
-	RequestedRevision           int               `json:"requestedRevision"`
-	AppliedRevision             int               `json:"appliedRevision"`
-	HumanPaused                 bool              `json:"humanPaused"`
-	State                       string            `json:"state"`
-	ExecutionState              string            `json:"executionState,omitempty"`
-	Gap                         string            `json:"gap,omitempty"`
-	Revisions                   []goalRevision    `json:"revisions"`
-	Receipts                    []goalReceipt     `json:"receipts"`
-	Observations                []goalObservation `json:"observations"`
-	ExecutionAuthorizedRevision int               `json:"executionAuthorizedRevision,omitempty"`
-	AgentPauseRevision          int               `json:"agentPauseRevision,omitempty"`
+	Blockers                    []operationalBlocker `json:"blockers,omitempty"`
+	Schema                      int                  `json:"schema"`
+	ChatID                      string               `json:"chatId"`
+	Harness                     string               `json:"harness"`
+	Mode                        string               `json:"mode,omitempty"`
+	Version                     int                  `json:"version"`
+	ControlVersion              int                  `json:"controlVersion"`
+	RequestedRevision           int                  `json:"requestedRevision"`
+	AppliedRevision             int                  `json:"appliedRevision"`
+	HumanPaused                 bool                 `json:"humanPaused"`
+	State                       string               `json:"state"`
+	ExecutionState              string               `json:"executionState,omitempty"`
+	Gap                         string               `json:"gap,omitempty"`
+	Revisions                   []goalRevision       `json:"revisions"`
+	Receipts                    []goalReceipt        `json:"receipts"`
+	Observations                []goalObservation    `json:"observations"`
+	ExecutionAuthorizedRevision int                  `json:"executionAuthorizedRevision,omitempty"`
+	AgentPauseRevision          int                  `json:"agentPauseRevision,omitempty"`
 }
 
 type goalLedger struct {

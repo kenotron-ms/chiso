@@ -87,7 +87,9 @@ func (s *Server) workLoop(ctx context.Context) {
 func (s *Server) reconcileWork(ctx context.Context) {
 	s.reconcileWorkKickoffs(ctx)
 	s.reconcileWorkGoalCompletion(ctx)
+	s.reconcileOperationalResumeFailures()
 	s.reconcileWorkFailures()
+	s.reconcileOperationalDependencies(ctx)
 	s.reconcileWorkOwnedGoals(ctx)
 	attempted := make(map[string]bool)
 	for ctx.Err() == nil {

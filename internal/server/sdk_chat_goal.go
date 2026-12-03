@@ -333,6 +333,15 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if intent != nil && len(intent.RemainingSteps) > 0 {
 			status = "blocked"
 		}
+		if intent != nil {
+			for i := range document.Blockers {
+				b := &document.Blockers[i]
+				if b.WorkID == intent.WorkID && b.Status == "blocked" && slices.Contains(intent.BlockedSteps, b.StepID) {
+					now := time.Now().UTC()
+					b.Status, b.ResolvedAt, b.Evidence = "resolved", &now, "Explicit human resume input "+intent.InputID
+				}
+			}
+		}
 		if req.Action == "set" || (req.Action == "approve" && req.StartBy == "human") {
 			document.ExecutionAuthorizedRevision = document.RequestedRevision
 			if req.Action == "approve" {
@@ -478,7 +487,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	h.mu.Lock()
 	currentChat := h.chats[chat.ID]
 	archived := currentChat == nil || currentChat.Archived
-	fenceErr := h.checkHumanResumeDispatchLocked(chat, receiptID, revision, controlVersion)
+	fenceErr := h.checkGoalResumeDispatchLocked(chat, receiptID, revision, controlVersion)
 	h.mu.Unlock()
 	if archived {
 		return
@@ -496,7 +505,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			}
 			return nil
 		})
-		h.reconcileHumanResumeFailure(chat, receiptID)
+		h.reconcileGoalResumeFailure(chat, receiptID)
 		return
 	}
 	if supportsManagedWorkGoal(chat.Harness) {
@@ -569,7 +578,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "session.uncertain", Message: "Goal receipt persistence failed: " + saveErr.Error()})
 	}
 	if saveErr == nil {
-		h.reconcileHumanResumeFailure(chat, receiptID)
+		h.reconcileGoalResumeFailure(chat, receiptID)
 	}
 	if err == nil && saveErr == nil && !native.Unsupported {
 		var snapshot struct {

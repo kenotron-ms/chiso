@@ -265,12 +265,26 @@ func (s *Server) handleGoalResumeIntent(w http.ResponseWriter, r *http.Request) 
 // The durable intent authorizes one dispatch, never whichever owner/objective
 // happens to exist when the background goroutine finally gets scheduled.
 // Caller holds workSendMu and h.mu, in that order.
-func (h *sdkChatHost) checkHumanResumeDispatchLocked(chat sdkChat, receiptID string, revision, controlVersion int) error {
+func (h *sdkChatHost) checkGoalResumeDispatchLocked(chat sdkChat, receiptID string, revision, controlVersion int) error {
 	document, err := h.goals.update(chat, nil)
 	if err != nil {
 		return err
 	}
 	for _, receipt := range document.Receipts {
+		if receipt.ID == receiptID && receipt.Operational != nil {
+			op := receipt.Operational
+			item := h.workItems[op.WorkID]
+			current := h.chats[chat.ID]
+			if receipt.Status != "dispatching" || current == nil || current.Archived || current.Harness != chat.Harness ||
+				document.ControlVersion != controlVersion || document.RequestedRevision != revision || document.HumanPaused ||
+				item == nil || item.Status != "active" || item.BlockedReason != "" || item.NeedsHuman || item.HeldByHuman || item.Readiness != "ready" ||
+				item.OwnerSessionID != op.Owner || item.GoalRevision != op.WorkGoalRevision || item.GoalReplacement != nil ||
+				!workGoalMatches(item, chat.ID, document) || len(h.workWaitingOnLocked(item)) != 0 ||
+				slices.ContainsFunc(item.Plan, func(step sdkWorkStep) bool { return step.Status == "blocked" }) ||
+				slices.ContainsFunc(document.Blockers, func(b operationalBlocker) bool { return b.WorkID == item.ID && b.Status == "blocked" }) {
+				return errors.New("Operational resume assignment, blocker or human control changed before dispatch; no native command sent")
+			}
+		}
 		if receipt.ID != receiptID || receipt.HumanIntent == nil {
 			continue
 		}
@@ -369,7 +383,7 @@ func (h *sdkChatHost) voiceGoalResumeState(chatID, inputID string) (json.RawMess
 	return data, status, err
 }
 
-func (h *sdkChatHost) reconcileHumanResumeFailure(chat sdkChat, receiptID string) {
+func (h *sdkChatHost) reconcileGoalResumeFailure(chat sdkChat, receiptID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	document, err := h.goals.update(chat, nil)
@@ -377,22 +391,28 @@ func (h *sdkChatHost) reconcileHumanResumeFailure(chat sdkChat, receiptID string
 		return
 	}
 	for _, receipt := range document.Receipts {
-		if receipt.ID != receiptID || receipt.HumanIntent == nil || !slices.Contains([]string{"failed", "uncertain", "unsupported"}, receipt.Status) {
+		if receipt.ID != receiptID || (receipt.HumanIntent == nil && receipt.Operational == nil) || !slices.Contains([]string{"failed", "uncertain", "unsupported"}, receipt.Status) {
 			continue
 		}
-		intent := receipt.HumanIntent
-		item := h.workItems[intent.WorkID]
-		if item == nil || item.Status != "active" || item.OwnerSessionID != intent.OwnerSessionID || !workGoalMatches(item, chat.ID, document) {
+		workID, owner := "", ""
+		if receipt.HumanIntent != nil {
+			workID, owner = receipt.HumanIntent.WorkID, receipt.HumanIntent.OwnerSessionID
+		}
+		if receipt.Operational != nil {
+			workID, owner = receipt.Operational.WorkID, receipt.Operational.Owner
+		}
+		item := h.workItems[workID]
+		if item == nil || item.Status != "active" || item.OwnerSessionID != owner || !workGoalMatches(item, chat.ID, document) {
 			return
 		}
 		copy := *item
 		copy.Status, copy.NeedsHuman = "blocked", true
-		copy.BlockedReason = "Conversational resume was not confirmed (" + receipt.Status + "): " + receipt.Detail
+		copy.BlockedReason = "Goal resume was not confirmed (" + receipt.Status + "): " + receipt.Detail
 		copy.NextAction = "Inspect goal receipt " + receipt.ID + " and the native transcript before deciding whether a new human instruction is needed. Do not replay the accepted request."
 		copy.Revision++
 		copy.UpdatedAt = time.Now().UTC()
 		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "resume-failure:" + receiptID, At: copy.UpdatedAt,
-			Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Conversational resume needs inspection", Text: copy.BlockedReason, Status: "blocked", NextAction: &copy.NextAction, BlockedReason: &copy.BlockedReason})
+			Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Goal resume needs inspection", Text: copy.BlockedReason, Status: "blocked", NextAction: &copy.NextAction, BlockedReason: &copy.BlockedReason})
 		if err := h.saveWorkLocked(&copy); err != nil {
 			// Keep the native failure durable even if Work storage is unavailable.
 			// Reconciliation can inspect it without issuing another native command.

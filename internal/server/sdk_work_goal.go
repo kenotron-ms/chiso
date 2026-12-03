@@ -80,7 +80,7 @@ func (h *sdkChatHost) dispatchMuxtermWorkGoal(chat sdkChat, receiptID, action, o
 		return
 	}
 	if err != nil {
-		h.reconcileHumanResumeFailure(chat, receiptID)
+		h.reconcileGoalResumeFailure(chat, receiptID)
 		h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "session.uncertain", Message: "Work goal control uncertain: " + err.Error()})
 		return
 	}
