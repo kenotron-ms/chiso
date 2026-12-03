@@ -28,6 +28,21 @@ exits and a later turn resumes the same native session ID.
 The sidecar path defaults to the extracted copy embedded in the binary.
 `MUXTERM_SDK_CHAT_SIDECAR` can point to an explicit copy.
 
+## Terminal MCP tools
+
+Chat connectors expose the existing `get_screen`, `send_input`, and `run_command`
+tools. `get_screen` returns the real terminal grid and cursor. `send_input` sends
+literal `text` and separate named `keys`; `run_command` waits for shell completion.
+Use `list_workspaces`, `switch_workspace`, and `list_panes` to select the intended
+workspace and pane. Machine routing and pane validation remain in the shared MCP
+handlers; an unknown machine never falls back to local execution. Unified's
+session attachment remains local-only.
+
+Some harnesses defer MCP tool schemas. A tool missing from the initial prompt is
+not evidence that the server omitted it: search the harness's deferred tool
+catalog by its exact name, then inspect MCP `tools/list` if it is still absent.
+Reconnect the connector after updating the MCP binary to refresh discovery.
+
 ## Progress updates and reasoning
 
 Muxterm records user-facing progress updates, tool activity, and answers. Codex

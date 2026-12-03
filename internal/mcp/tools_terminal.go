@@ -76,6 +76,17 @@ func jsonText(v any) string {
 	return string(b)
 }
 
+// validateInputTarget uses the daemon's existing snapshot target resolution before
+// the fire-and-forget input frame. A successful socket write alone cannot tell
+// whether a pane exists in the attached workspace. This does not attach, focus,
+// resize, or grant authority to the MCP client.
+func (tt *terminalTools) validateInputTarget(paneID int) error {
+	if _, err := tt.c.conn.ScreenSnapshot(paneID); err != nil {
+		return fmt.Errorf("input target pane %d in workspace %q on machine %s: %w", paneID, tt.c.Workspace(), tt.c.Machine(), err)
+	}
+	return nil
+}
+
 // runCommand sends command to the pane identified by pane_id (required), waits
 // for the shell to emit an OSC 133 ;D marker, then returns the accumulated
 // pane output (ANSI stripped) and exit code as JSON.
@@ -97,6 +108,10 @@ func (tt *terminalTools) runCommand(args map[string]any) (string, error) {
 	timeoutMs := 30000
 	if v, intErr := argInt(args, "timeout_ms"); intErr == nil {
 		timeoutMs = v
+	}
+
+	if err := tt.validateInputTarget(paneID); err != nil {
+		return "", err
 	}
 
 	tt.c.ClearOutput(paneID)
@@ -222,6 +237,10 @@ func (tt *terminalTools) sendInput(args map[string]any) (string, error) {
 			return "", fmt.Errorf("send_input: unknown key name %q", k)
 		}
 		payload = append(payload, b...)
+	}
+
+	if err := tt.validateInputTarget(paneID); err != nil {
+		return "", err
 	}
 
 	if err := tt.c.conn.Input(uint32(paneID), payload); err != nil {

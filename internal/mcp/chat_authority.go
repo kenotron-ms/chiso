@@ -27,9 +27,11 @@ func setChatCaller(request *http.Request) error {
 
 func scopedChatTool(name string) bool {
 	switch name {
-	case "send_chat_message", "spawn_chat", "get_chat_goal", "control_chat_goal", "report_goal_evidence":
+	// Terminal interaction is an explicit capability. Keep the existing handlers
+	// and their workspace/pane validation and machine routing for chat callers.
+	case "get_screen", "send_input", "run_command", "send_chat_message", "spawn_chat", "get_chat_goal", "control_chat_goal", "report_goal_evidence":
 		return true
-	case "send_input", "run_command", "session_send", "close_pane", "close_workspace", "spawn_lane", "move_chat", "append_page_markdown", "delete_chat_page", "add_page_visualization", "create_trigger", "set_trigger_enabled", "delete_trigger":
+	case "session_send", "close_pane", "close_workspace", "spawn_lane", "move_chat", "append_page_markdown", "delete_chat_page", "add_page_visualization", "create_trigger", "set_trigger_enabled", "delete_trigger":
 		return false
 	}
 	return true
