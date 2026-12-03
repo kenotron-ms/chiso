@@ -229,10 +229,11 @@
   --ui-settings-theme-grid-width: 520px;
   --ui-tab-radius: var(--ui-radius-md);
   --ui-tab-gap: var(--ui-space-2);
-  --ui-tab-height: calc(var(--ui-control-md) - 2px);
-  --ui-tab-scrollbar-height: var(--ui-utility-scrollbar-size);
-  --ui-tab-touch-height: calc(var(--ui-control-lg) + 2px);
-  --ui-tab-touch-strip-height: calc(var(--ui-tab-touch-height) + var(--ui-tab-scrollbar-height) + 2px);
+  --ui-tab-height: var(--ui-control-md);
+  --ui-tab-scrollbar-height: 3px;
+  --ui-tab-scrollbar-color: color-mix(in srgb, var(--ui-text-muted) 58%, transparent);
+  --ui-tab-touch-height: var(--ui-control-lg);
+  --ui-tab-touch-strip-height: calc(var(--ui-tab-touch-height) + 2 * (var(--ui-tab-scrollbar-height) + 1px));
   --ui-tab-selected-border: var(--ui-shell-divider);
   --ui-tab-selected-background: var(--ui-surface-raised);
   --ui-tab-hover-background: var(--ui-surface-hover);
