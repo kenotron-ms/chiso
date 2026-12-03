@@ -131,12 +131,13 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     controlVersion:goalState === 'none' ? 0 : 3,
     requestedRevision:goalState === 'none' ? 0 : 1,
     appliedRevision:goalState === 'none' ? 0 : 1,
-    humanPaused:false, state:goalState === 'none' ? 'not-set' : goalState === 'proposal' ? 'active' : goalState,
+    humanPaused:goalState === 'paused', state:goalState === 'none' ? 'not-set' : goalState === 'proposal' ? 'active' : goalState,
     gap:'',
     revisions:goalState === 'none' ? [] : [{revision:1,condition:'Catalog every shared control, then stop after browser review.',provenance:'human',at:at(1)}],
     receipts:goalState === 'none' ? [] : [
       {id:'goal-start',action:'set',revision:1,actor:'human',status:'recorded',at:at(2)},
       ...(goalState === 'proposal' ? [{id:'goal-proposal',action:'propose',revision:2,actor:'agent',status:'recorded',objective:'Review and replace remaining chat one-offs.',at:at(3)}] : []),
+      ...(goalState === 'paused' ? [{id:'goal-conversation-resume',action:'resume',revision:1,actor:'human',status:'acknowledged',humanIntent:{source:'side-chat'},at:at(2)}, {id:'goal-human-pause',action:'pause',revision:1,actor:'human',status:'acknowledged',at:at(3)}] : []),
       ...(goalState === 'cleared' ? [{id:'goal-clear',action:'clear',revision:1,actor:'human',status:'acknowledged',at:at(3)}] : []),
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
@@ -687,6 +688,11 @@ export const GoalifyChoice: Story = {
 export const GoalTab: Story = {
   args:{sessionId:'storybook-chat-goal-tab'},
   parameters:{apiFixture:chatFixture('storybook-chat-goal-tab','ready','active')},
+  play:openGoalTab,
+};
+export const GoalPausedAfterConversationalResume: Story = {
+  args:{sessionId:'storybook-chat-paused-after-conversational-resume'},
+  parameters:{apiFixture:chatFixture('storybook-chat-paused-after-conversational-resume','ready','paused')},
   play:openGoalTab,
 };
 export const GoalRailCleared: Story = {

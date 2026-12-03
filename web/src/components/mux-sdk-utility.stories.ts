@@ -86,12 +86,12 @@ function utilityFixture(id: string, emptyPages = false): ApiFixture {
   };
 }
 
-interface UtilityArgs { sessionId:string; goalText:string; goalState:string; goalHumanPaused:boolean }
+interface UtilityArgs { sessionId:string; goalText:string; goalState:string; goalHumanPaused:boolean; goalLabel:string; goalControlPending:boolean; goalResumeReceipt?:{source:string;status:string;detail?:string} }
 const meta = {
   title:'Screens/Utility', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:utilityFixture(sessionId('files'))},
-  args:{sessionId:sessionId('files'),goalText:'',goalState:'',goalHumanPaused:false},
-  render:(args:UtilityArgs) => html`<div style="width:100%;height:100vh"><mux-sdk-utility .sessionId=${args.sessionId} .projectPath=${root} .goalText=${args.goalText} .goalState=${args.goalState} .goalHumanPaused=${args.goalHumanPaused} .touched=${['docs/design-system.md']}></mux-sdk-utility></div>`,
+  args:{sessionId:sessionId('files'),goalText:'',goalState:'',goalHumanPaused:false,goalLabel:'No goal set',goalControlPending:false},
+  render:(args:UtilityArgs) => html`<div style="width:100%;height:100vh"><mux-sdk-utility .sessionId=${args.sessionId} .projectPath=${root} .goalText=${args.goalText} .goalState=${args.goalState} .goalLabel=${args.goalLabel} .goalControlPending=${args.goalControlPending} .goalHumanPaused=${args.goalHumanPaused} .goalResumeReceipt=${args.goalResumeReceipt} .touched=${['docs/design-system.md']}></mux-sdk-utility></div>`,
 } satisfies Meta<UtilityArgs>;
 export default meta;
 type Story = StoryObj<UtilityArgs>;
@@ -134,18 +134,38 @@ export const EditableText: Story = {
   play:async ({canvasElement}) => { await target(canvasElement)?.showFile('src/app.ts'); },
 };
 export const Goal: Story = {
-  args:{sessionId:sessionId('goal'),goalState:'active',goalText:'# Goal\n\nCatalog every shared control, then stop after browser review.\n\n- Check the chat and utility layouts.\n- Record any remaining gaps.'},
+  args:{sessionId:sessionId('goal'),goalState:'active',goalLabel:'Goal active',goalText:'# Goal\n\nCatalog every shared control, then stop after browser review.\n\n- Check the chat and utility layouts.\n- Record any remaining gaps.'},
   parameters:{apiFixture:utilityFixture(sessionId('goal'))},
   play:async ({canvasElement}) => { target(canvasElement)?.showPanel('goal'); },
 };
 export const GoalPaused: Story = {
   ...Goal,
-  args:{...Goal.args,sessionId:sessionId('goal-paused'),goalState:'paused',goalHumanPaused:true},
+  args:{...Goal.args,sessionId:sessionId('goal-paused'),goalState:'paused',goalHumanPaused:true,goalLabel:'Goal paused'},
   parameters:{apiFixture:utilityFixture(sessionId('goal-paused'))},
+};
+export const GoalResumedFromChat: Story = {
+  ...Goal,
+  args:{...Goal.args,goalResumeReceipt:{source:'main-chat',status:'acknowledged'}},
+};
+export const GoalResumedFromVoice: Story = {
+  ...Goal,
+  args:{...Goal.args,goalResumeReceipt:{source:'voice',status:'acknowledged'}},
+};
+export const GoalResumePending: Story = {
+  ...Goal,
+  args:{...Goal.args,goalState:'resuming',goalLabel:'Resuming goal…',goalControlPending:true,goalResumeReceipt:{source:'side-chat',status:'dispatching'}},
+};
+export const GoalResumeUncertain: Story = {
+  ...GoalPaused,
+  args:{...GoalPaused.args,goalLabel:'Goal delivery uncertain',goalResumeReceipt:{source:'main-chat',status:'uncertain',detail:'The runtime did not confirm admission. The accepted request will not be replayed.'}},
+};
+export const GoalResumeOtherBlockers: Story = {
+  ...Goal,
+  args:{...Goal.args,goalState:'blocked',goalLabel:'Goal blocked',goalResumeReceipt:{source:'side-chat',status:'blocked'}},
 };
 export const GoalAchieved: Story = {
   ...Goal,
-  args:{...Goal.args,sessionId:sessionId('goal-achieved'),goalState:'achieved'},
+  args:{...Goal.args,sessionId:sessionId('goal-achieved'),goalState:'achieved',goalLabel:'Goal achieved'},
   parameters:{apiFixture:utilityFixture(sessionId('goal-achieved'))},
 };
 export const FileTreeUnavailable: Story = {

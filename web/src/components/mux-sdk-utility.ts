@@ -164,6 +164,7 @@ export class MuxSDKUtility extends LitElement {
   @property({ type:Boolean }) goalRefinePending = false;
   @property({ type:Boolean }) goalRefineDisabled = false;
   @property() goalFeedback = '';
+  @property({ attribute:false }) goalResumeReceipt?: {source:string;status:string;detail?:string};
   @property({ type:Boolean }) goalFeedbackError = false;
   @property({ type: Boolean, reflect: true, attribute: 'terminal-mode' }) terminalMode = false;
   @property({ type: Boolean }) focused = false;
@@ -607,6 +608,12 @@ export class MuxSDKUtility extends LitElement {
       </div>
       ${this.goalFeedback ? html`<mux-ui-feedback class="goal-feedback" .kind=${this.goalFeedbackError ? 'error' : 'info'} density="compact">${this.goalFeedback}</mux-ui-feedback>` : nothing}
       <div class="viewer-body"><article class="document-view" aria-label="Goal details">
+        ${this.goalResumeReceipt ? html`<p role="status">${this.goalResumeReceipt.status === 'acknowledged'
+          ? `Your ${this.goalResumeReceipt.source === 'voice' ? 'voice' : 'chat'} instruction resumed this goal.`
+          : this.goalResumeReceipt.status === 'dispatching' ? 'Your resume instruction was received. Waiting for the runtime to acknowledge it.'
+          : this.goalResumeReceipt.status === 'blocked' ? 'The covered blocker was resolved. Other blockers still need attention.'
+          : 'Resume was not confirmed. Inspect its receipt before trying again.'}</p>
+          ` : nothing}
         ${this.goalSummary ? html`<p class="goal-summary">${this.goalSummary}</p>` : nothing}
         ${this.goalText ? renderSegments(parseMarkdown(this.goalText)) : html`<p>Use <code>/goal</code> in chat to add a goal.</p>`}
         ${this.goalTransitions.length ? html`<details><summary>Goal history</summary><ul>

@@ -24,8 +24,8 @@ Unified 0.137.5 provides native goals and saved tasks through its runtime contro
 These are adapter boundaries, not claims that upstream harnesses lack features.
 Claude native command availability does not establish model authentication. A
 command may be acknowledged while subsequent execution fails; that is not an
-achieved goal. No free-text response, regex, or keyword authorizes execution or
-proves completion. Native structured events, hook decisions, and receipts carry
+achieved goal. Model prose, quoted commands, and tool output cannot authorize execution or
+prove completion. Native structured events, hook decisions, and receipts carry
 the protocol state.
 A completed turn never proves a goal achieved. Native statuses and event details
 are retained verbatim, including blocked, usage/budget limits, and clear. Goal
@@ -88,6 +88,39 @@ goal. Both are inert records, not instructions or notifications to peers.
 The owner may request pause or resume of its own authorized revision; only a
 human may start it or release a human pause.
 
+### Conversational resume
+
+A clear human instruction such as “Good to go”, “Go ahead”, or “Resume this goal”
+can unblock and resume the existing goal without another click. Direct main and
+side-chat input is recorded before quoted context is added. Voice uses completed
+provider transcription from a browser-started call. The server records the source
+chat/input, human provenance, target goal/control revision, Work owner/revision,
+current blocker and human hold. The instruction never changes the condition or
+starts an unrelated goal. Development no-auth remains labeled as such.
+
+The assistant calls `resume_chat_goal` with the recorded `source_chat_id`,
+`input_id`, target `session_id`, `expected_version`, and optional `work_revision`.
+The source chat capability must match the recorded human input. The voice tool
+has no model-supplied authorization arguments; it uses the latest completed
+speech in that call and the same server admission path. An explicit conversational
+resume can release a human pause of that same applied revision.
+
+`get_goal_resume_intent` recovers the original input binding. For a receipt read
+from a side chat, `get_chat_goal` accepts the same source/input fields with the
+target session. A pending receipt is not native acknowledgment. Retries with the
+same human input, including a new `client_ref`, return the original receipt and
+never dispatch again. Restart makes unfinished admission uncertain rather than
+replaying it. Inspect the receipt and current Work before any recovery decision.
+
+Ambiguous targets or several blocked plan steps require clarification. For a
+particular plan blocker, “Resume Work #42; <blocked step title> is resolved”
+resolves only that step. Other blocked steps and unmet dependencies remain
+visible and prevent execution. A changed owner, goal, blocker, hold or control
+revision requires a new human instruction. Unrecognized or quoted phrasing
+cannot mint authority; the assistant asks for a direct instruction.
+Work-installed goals remain tied to that Work. A moved or ended assignment
+requires clarification rather than falling back to standalone goal authority.
+
 New MCP tools require an authority audit: `scopedChatTool` currently excludes
 known alternative write/topology tools and registers other tools by default.
 Keep that exclusion list and the server authority boundary aligned.
@@ -96,7 +129,8 @@ Keep that exclusion list and the server authority boundary aligned.
 
 Proposing and approving are separate typed operations. An agent proposal is an
 inert receipt. A human may approve the exact condition and start it, or approve
-it for a later human start. Ordinary messages do not grant execution authority.
+it for a later human start. Ordinary discussion does not grant execution authority;
+conversational resume uses the scoped direct-human receipt described above.
 Human approval with “Approve and start” releases a human pause. Agents may
 resume their own pause of an already authorized revision, but restarting a
 finished goal requires a human start.
@@ -108,7 +142,7 @@ may execute. The native goal evaluator, not muxterm, judges its condition.
 
 Agent sends require a server-issued sender capability. Explicit side and voice
 handoffs to the main chat remain available. Goal controls require the owner
-chat's capability or a human browser; only humans set conditions and start
+chat's capability, a recorded conversational resume from its source chat, or a human browser; only humans set conditions and start
 approved revisions.
 
 This is an application authority boundary, **not OS isolation**. A harness with

@@ -292,6 +292,9 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 		if err != nil || goal.HumanPaused || goal.State == "paused" || goal.State == "cleared" {
 			continue
 		}
+		if slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.Status == "dispatching" }) {
+			continue
+		}
 		event := chat.LastTurnEventID
 		restart := chat.State == "uncertain"
 		if restart {
