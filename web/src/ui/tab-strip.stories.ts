@@ -40,5 +40,13 @@ type Story = StoryObj<Args>;
 
 export const Default: Story = {};
 export const ManyTabs: Story = { args:{many:true,activeId:'changes'} };
+export const OverflowWithKeyboardFocus: Story = {
+  args:{many:true,activeId:'notes'},
+  play:async ({canvasElement}) => {
+    const strip = canvasElement.querySelector('mux-ui-tab-strip');
+    await strip?.updateComplete;
+    strip?.shadowRoot?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+  },
+};
 export const Phone: Story = { args:{many:true,activeId:'changes'},globals:{viewport:{value:'phone390',isRotated:false}} };
 export const Light: Story = { args:{many:true,activeId:'pages'},globals:{palette:'github-light'} };

@@ -22,7 +22,7 @@ import { parseHostRef } from '../lib/host-ref.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import { visuallyHidden } from '../ui/visually-hidden.js';
-import { revealTab } from '../ui/reveal-tab.js';
+import { revealTab, scrollTabsOnWheel } from '../ui/tab-scroll.js';
 import { Folder } from 'lucide';
 
 type PaneCloseTarget = Extract<CloseTarget, { targetKind: 'pane' }>;
@@ -377,8 +377,28 @@ export class MuxDock extends LitElement {
   private _dv: DockviewComponent | null = null;
   private _panels = new Map<number, IDockviewPanel>();
   private _settingActive = false;
+  private _navigatingTabs = false;
   private _focusRestoreToken = 0;
   private _pendingFrames = new Set<number>();
+
+  private readonly _onTabWheel = (event: WheelEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const strip = target.closest<HTMLElement>('.dv-tabs-container:not(.dv-tabs-container-vertical)');
+    if (!strip) return;
+    // Dockview scrolls in two listeners. Keep its thumb, and handle wheel input
+    // here so a diagonal gesture cannot fall back to its vertical component.
+    event.stopPropagation();
+    scrollTabsOnWheel(strip, event);
+  };
+
+  private readonly _captureTabScrollbar = (event: PointerEvent): void => {
+    const thumb = event.target;
+    if (event.button === 0 && thumb instanceof HTMLElement && thumb.matches('.dv-scrollbar-horizontal')) {
+      // Keep release on the scrollbar even when the terminal stops pointer events.
+      thumb.setPointerCapture(event.pointerId);
+    }
+  };
 
   private readonly _onTabKeydown = (event: KeyboardEvent): void => {
     const tab = event.target;
@@ -389,7 +409,15 @@ export class MuxDock extends LitElement {
     let target: HTMLElement;
     switch (event.key) {
       case 'Enter':
-      case ' ': target = tab; break;
+      case ' ': {
+        event.preventDefault();
+        const panel = this._dv?.panels.find(panel => panel.view.tab.element.closest('.dv-tab') === tab);
+        if (panel) {
+          panel.api.setActive();
+          terminalRegistry.focus(parseInt(panel.id, 10));
+        }
+        return;
+      }
       case 'Home': target = siblings[0]; break;
       case 'End': target = siblings[siblings.length - 1]; break;
       case 'ArrowLeft': target = siblings[(index + siblings.length - 1) % siblings.length]; break;
@@ -398,7 +426,15 @@ export class MuxDock extends LitElement {
     }
     event.preventDefault();
     const panel = this._dv?.panels.find(panel => panel.view.tab.element.closest('.dv-tab') === target);
-    panel?.api.setActive();
+    if (!panel) return;
+    this._navigatingTabs = true;
+    try {
+      panel.api.setActive();
+      target.focus({ preventScroll: true });
+      revealTab(target.parentElement!, target);
+    } finally {
+      this._navigatingTabs = false;
+    }
   };
 
   /** A tab gesture takes priority over the short post-restore focus sequence. */
@@ -908,6 +944,7 @@ export class MuxDock extends LitElement {
            entire tab strip + panel chrome follows the selected theme. */
         mux-dock .dv-dockview {
           --dv-tabs-and-actions-container-height: 44px;
+          --ui-tab-height: var(--ui-control-sm);
           --dv-background-color: var(--ui-surface-base);
 
           /* Match xterm's surface at the edges of its character grid. */
@@ -956,10 +993,37 @@ export class MuxDock extends LitElement {
         }
         mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) {
           box-sizing: border-box;
-          align-items: flex-start;
+          align-items: center;
           gap: var(--ui-tab-gap);
-          padding-block-start: max(0px, calc((var(--dv-tabs-and-actions-container-height) - var(--ui-tab-height) - var(--ui-tab-scrollbar-height)) / 2));
+          overflow-x: auto;
           overflow-y: hidden;
+          scrollbar-width: none;
+        }
+        mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical)::-webkit-scrollbar {
+          display: none;
+        }
+        mux-dock .dv-scrollable > .dv-scrollbar.dv-scrollbar-horizontal {
+          top: 0;
+          bottom: auto;
+          height: var(--ui-tab-scrollbar-height);
+          background-color: transparent;
+          pointer-events: none;
+          touch-action: none;
+          transition: none;
+        }
+        mux-dock .dv-scrollable:hover .dv-scrollbar-horizontal,
+        mux-dock .dv-scrollable:has(:focus-visible) .dv-scrollbar-horizontal,
+        mux-dock .dv-scrollable.dv-scrollable-scrolling .dv-scrollbar-horizontal {
+          background-color: var(--ui-tab-scrollbar-color);
+          pointer-events: auto;
+        }
+        @media (pointer: coarse) {
+          mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab {
+            touch-action: pan-x;
+          }
+          mux-dock .dv-scrollable > .dv-scrollbar.dv-scrollbar-horizontal {
+            display: none;
+          }
         }
         mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab {
           box-sizing: border-box;
@@ -1231,7 +1295,9 @@ export class MuxDock extends LitElement {
     this._dockObserver = new MutationObserver(() => this._scheduleWorkspaceActions());
     this._dockObserver.observe(dockRoot, { childList: true, subtree: true });
     this.addEventListener('dblclick', this._onTabDblClick);
+    this.addEventListener('wheel', this._onTabWheel, { capture: true, passive: false });
     this.addEventListener('pointerdown', this._onTabSelectionIntent, true);
+    this.addEventListener('pointerdown', this._captureTabScrollbar, true);
     this.addEventListener('keydown', this._onTabSelectionIntent, true);
     this.addEventListener('keydown', this._onTabKeydown);
     this.addEventListener('click', this._onTabSelectionIntent, true);
@@ -1285,7 +1351,7 @@ export class MuxDock extends LitElement {
       // dockview tab-click handler fires BEFORE the browser finishes resolving
       // focus for the clicked tab element, so the browser steals it back. An rAF
       // defers until after the click event is fully processed.
-      this._nextFrame(() => terminalRegistry.focus(paneId));
+      if (!this._navigatingTabs) this._nextFrame(() => terminalRegistry.focus(paneId));
       // Persist the new active selection: onDidLayoutChange does NOT fire on a
       // pure active-tab switch, so without this the saved layout keeps a stale
       // activeView and the wrong pane is selected after a refresh.
@@ -1313,7 +1379,9 @@ export class MuxDock extends LitElement {
     this._settingActive = false;
     this._restoringLayout = false;
     this.removeEventListener('dblclick', this._onTabDblClick);
+    this.removeEventListener('wheel', this._onTabWheel, true);
     this.removeEventListener('pointerdown', this._onTabSelectionIntent, true);
+    this.removeEventListener('pointerdown', this._captureTabScrollbar, true);
     this.removeEventListener('keydown', this._onTabSelectionIntent, true);
     this.removeEventListener('keydown', this._onTabKeydown);
     this.removeEventListener('click', this._onTabSelectionIntent, true);

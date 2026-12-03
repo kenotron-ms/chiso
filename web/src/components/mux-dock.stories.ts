@@ -111,6 +111,20 @@ export const ManyTabs: Story = {
     for (let index = 0; index < 7; index++) await create(canvasElement,'New pane');
   },
 };
+export const OverflowWithKeyboardFocus: Story = {
+  ...ManyTabs,
+  play:async (context) => {
+    await ManyTabs.play?.(context);
+    const dock = await ready(context.canvasElement);
+    // Let the new terminal finish taking focus before returning it to the header.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    dock.querySelector<HTMLElement>('.dv-active-tab')?.focus({preventScroll:true});
+  },
+};
+export const OverflowInLight: Story = {
+  ...ManyTabs,
+  globals:{palette:'github-light'},
+};
 export const SplitPane: Story = {
   render:() => view(521),
   play:async ({canvasElement}) => { await create(canvasElement,'Split pane'); },
