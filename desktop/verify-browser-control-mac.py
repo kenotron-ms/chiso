@@ -124,6 +124,13 @@ for index, (chat_id, title) in enumerate([
         "state": "done",
         "createdAt": f"2026-01-0{3 - index}T00:00:00Z",
     }))
+(chat_dir / f"{'c' * 32}.ndjson").write_text(json.dumps({
+    "type": "assistant.delta",
+    "sessionId": "c" * 32,
+    "at": "2026-01-01T00:00:00Z",
+    "itemId": "popout-reference",
+    "text": "See chat:" + "b" * 32,
+}) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
 session_socket = server_url.with_name("sessiond.sock")
@@ -187,8 +194,9 @@ try:
         select_chat("Chat pop-out check")
         native("composer")
         native("type", "manual")
-        native("press", "Chat options")
-        wait_for("Pop out action", lambda: has_control("Pop out"))
+        wait_for("session sidebar actions", lambda: focused_has_control("Options for Chat pop-out check"))
+        native("press", "Options for Chat pop-out check")
+        wait_for("Pop out action in the sessions sidebar", lambda: focused_has_control("Pop out"))
         native("press", "Pop out")
         wait_for("focused native chat pop-out", lambda: focused_has_control("Open in main app"))
 
@@ -211,6 +219,16 @@ try:
         wait_for("a painted native pop-out utility pane",
                  lambda: capture_painted_popout("chat-popout-utility.png"))
         native("press", "Close utility pane")
+        reference = "Open chat: Foreground draft check"
+        wait_for("chat reference in the native pop-out", lambda: focused_has_control(reference))
+        native("right-click-focused-control", reference)
+        wait_for("chat reference Pop out action", lambda: focused_has_control("Pop out"))
+        native("press", "Pop out")
+        wait_for("focused referenced chat pop-out",
+                 lambda: focused_has_control("Open in main app") and not focused_has_control(reference))
+        native("close-popout", "Open in main app")
+        wait_for("source pop-out after closing the referenced chat", lambda: focused_has_control(reference))
+        print("Native session sidebar and chat reference menus opened their chat windows.")
         native("press", "Open in main app")
         wait_for("main window via the pop-out action", lambda: focused_has_control("Chat options"))
         native("press", "Chat options")

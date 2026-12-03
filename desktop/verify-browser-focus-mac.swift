@@ -161,6 +161,24 @@ case "press", "has-control":
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
     }
+case "right-click-focused-control":
+    guard let window = attribute(application, kAXFocusedWindowAttribute),
+          let control = findButton(window as! AXUIElement, title: args[2]),
+          let position = attribute(control, kAXPositionAttribute),
+          let size = attribute(control, kAXSizeAttribute) else {
+        fail("Control bounds are unavailable: " + args[2])
+    }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
+        fail("Could not read control bounds")
+    }
+    let center = CGPoint(x: point.x + dimensions.width / 2, y: point.y + dimensions.height / 2)
+    for kind in [CGEventType.rightMouseDown, .rightMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: center, mouseButton: .right)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
 case "focused-window-has-control", "close-popout":
     guard let window = attribute(application, kAXFocusedWindowAttribute),
           findButton(window as! AXUIElement, title: args[2]) != nil else {
