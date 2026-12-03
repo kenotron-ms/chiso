@@ -170,7 +170,7 @@ try {
       const url = `${baseURL}/iframe.html?id=${capture.id}&viewMode=story`;
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await page.locator(capture.ready).first().waitFor({ state: 'visible', timeout: 30000 });
-      if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).first().waitFor({ state: 'visible', timeout: 30000 });
+      if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(outputDir, capture.file), fullPage: true });

@@ -417,6 +417,16 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		return
 	}
 	event.Harness = c.Harness
+	// Persist selection metadata with the turn, rather than borrowing mutable
+	// chat settings when its history is replayed. Native attribution wins.
+	if event.Type == "turn.started" || event.Type == "input.accepted" {
+		if event.Model == "" {
+			event.Model = c.Model
+		}
+		if event.Provider == "" && c.Provider != "configured" {
+			event.Provider = c.Provider
+		}
+	}
 	event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
@@ -3279,14 +3289,18 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "No active turn to stop", 409)
 		return
 	}
+	requestID := sdkID()
+	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user"})
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := h.resume(ctx, &chat); err != nil {
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
 		http.Error(w, err.Error(), 502)
 		return
 	}
 	result, err := h.call(ctx, "interrupt", map[string]any{"sessionId": id})
 	if err != nil {
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
 		http.Error(w, err.Error(), 502)
 		return
 	}
