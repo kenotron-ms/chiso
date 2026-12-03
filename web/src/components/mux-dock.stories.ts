@@ -116,7 +116,9 @@ export const OverflowWithKeyboardFocus: Story = {
   play:async (context) => {
     await ManyTabs.play?.(context);
     const dock = await ready(context.canvasElement);
-    dock.querySelector<HTMLElement>('.dv-active-tab')?.focus();
+    // Let the new terminal finish taking focus before returning it to the header.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    dock.querySelector<HTMLElement>('.dv-active-tab')?.focus({preventScroll:true});
   },
 };
 export const OverflowInLight: Story = {
