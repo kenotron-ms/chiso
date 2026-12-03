@@ -1,3 +1,4 @@
+import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup } from '../lib/floating-popup.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
@@ -105,6 +106,7 @@ export class MuxNewChat extends LitElement {
   };
 
   static styles = css`
+    ${chatActivityStyles}
     ${subtleScrollbars}
     :host { position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-md)/1.5 var(--ui-font-sans); }
     mux-ui-screen-header { --ui-screen-header-background:transparent; }
@@ -630,6 +632,7 @@ export class MuxNewChat extends LitElement {
     ${this.renderTopbar(projectName)}
     <div class="main"><div class="content">
       <div class="identity"><img src=${apiPath('/icons/icon.svg')} alt="Muxterm"></div>
+      ${chatActivity()}
       <div class="composer" @paste=${this.onPaste} @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
         ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<mux-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></mux-ui-attachment>`)}</div>` : nothing}
         ${this.clipboardError ? html`<mux-ui-feedback kind="error" density="compact">${this.clipboardError}</mux-ui-feedback>` : nothing}

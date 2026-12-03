@@ -3279,14 +3279,18 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "No active turn to stop", 409)
 		return
 	}
+	requestID := sdkID()
+	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user"})
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := h.resume(ctx, &chat); err != nil {
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
 		http.Error(w, err.Error(), 502)
 		return
 	}
 	result, err := h.call(ctx, "interrupt", map[string]any{"sessionId": id})
 	if err != nil {
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
 		http.Error(w, err.Error(), 502)
 		return
 	}

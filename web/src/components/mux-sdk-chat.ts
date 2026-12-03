@@ -1,3 +1,4 @@
+import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
 import { formatUsageCost, type UsageObservation } from '../lib/chat-meta.js';
@@ -59,7 +60,9 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type TurnUsage = UsageObservation & { unavailable?: boolean };
+type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: string };
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
@@ -205,8 +208,11 @@ export class MuxSDKChat extends LitElement {
   @state() private actionPending = false;
   @state() private copiedKey = 0;
   @state() private busy = false;
-  @state() private activityUsage?: (UsageObservation & { inputTokens: number; outputTokens: number }) | 'unavailable';
-  private activityGeneration?: string;
+  // Replay rebuilds the same ownership as live delivery. A late total never belongs to the newest turn by default.
+  private turnUsage = new Map<number, TurnUsage>();
+  private turnModels = new Map<number, string[]>();
+  private generationTurns = new Map<string, number>();
+  private stopRequests = new Map<number, StopRequest>();
   @state() private stopping = false;
   @state() private drawerOpen = false;
   private workDigest = new Map<string, DigestEntry>();
@@ -603,22 +609,8 @@ export class MuxSDKChat extends LitElement {
     .recovery-row mux-ui-button { flex:none; }
     .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
-    .activity-row { anchor-name:--chat-activity; display:flex; justify-content:flex-end; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
-    .activity-trigger { max-width:100%; font:inherit; display:flex; align-items:center; gap:var(--ui-space-2); cursor:pointer; min-height:var(--ui-control-sm); box-sizing:border-box; padding:0 var(--ui-space-2); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-xs); }
-    .activity-trigger:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
-    .activity-chip-part { display:flex; align-items:center; gap:var(--ui-space-2); font-variant-numeric:tabular-nums; }
-    .activity-chip-part + .activity-chip-part { border-inline-start:1px solid var(--ui-border); padding-inline-start:var(--ui-space-2); }
-    .activity-panel { position:fixed; position-anchor:--chat-activity; inset:auto; bottom:calc(anchor(top) + var(--ui-space-2)); right:anchor(right); margin:0; box-sizing:border-box; inline-size:min(18rem,anchor-size(width)); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
-    .activity-panel dl { display:grid; grid-template-columns:1fr auto; gap:var(--ui-space-2); margin:var(--ui-space-2) 0 0; }
-    .activity-panel dt,.activity-panel p { color:var(--ui-text-muted); }
-    .activity-panel dd { margin:0; text-align:end; font-variant-numeric:tabular-nums; }
-    .activity-panel section + section { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-3); padding-top:var(--ui-space-3); }
-    .activity-goal-status { display:block; }
-    .activity-goal-icon { display:inline-flex; }
-    .activity-goal-icon[data-tone="success"] { color:var(--ui-success); }
-    .activity-goal-icon[data-tone="attention"] { color:var(--ui-warning); }
-    .activity-panel p { overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--ui-space-2) 0; }
-    .activity-panel mux-ui-button::part(button) { color:var(--ui-accent); padding-inline:0; }
+    ${chatActivityStyles}
+    .work-items .turn-metrics { font-size:var(--ui-text-sm); margin-bottom:var(--ui-space-4); }
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
     .goal-refinement-choice span { flex:1; min-width:0; }
@@ -1207,7 +1199,7 @@ export class MuxSDKChat extends LitElement {
       turnStarted: new Map(this.turnStarted), turnFinished: new Map(this.turnFinished),
       unsuccessfulTurns: new Map(this.unsuccessfulTurns), firstRecoveredBoundary: this.firstRecoveredBoundary,
       turnGeneration: this.turnGeneration,
-      activityGeneration: this.activityGeneration, activityUsage: this.activityUsage,
+      turnUsage: new Map(this.turnUsage), turnModels: new Map(this.turnModels), generationTurns: new Map(this.generationTurns), stopRequests: new Map(this.stopRequests),
       completedInputAnchors: new Map(this.completedInputAnchors), pendingInputs: new Map(this.pendingInputs),
       parsers: new Map(this.parsers), rowHeights: new Map(this.rowHeights),
       workExpanded: new Set(this.workExpanded), workCollapsedWhileWorking: new Set(this.workCollapsedWhileWorking),
@@ -1436,7 +1428,7 @@ export class MuxSDKChat extends LitElement {
     this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.chatReferenceBindings.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
     this.turnStarted.clear(); this.turnFinished.clear(); this.unsuccessfulTurns.clear(); this.currentTurn = 0;
     this.firstRecoveredBoundary = undefined; this.turnGeneration = undefined;
-    this.activityUsage = undefined; this.activityGeneration = undefined;
+    this.turnUsage.clear(); this.turnModels.clear(); this.generationTurns.clear(); this.stopRequests.clear(); this.stopping = false;
     this.nextBlockKey = 0; this.turnStart = 0; this.completedInputAnchors.clear(); this.pendingInputs.clear(); this.rowsCache = undefined;
   }
   private async loadRecent(id: string, epoch: number, signal: AbortSignal) {
@@ -1813,20 +1805,28 @@ export class MuxSDKChat extends LitElement {
     const unified = harness === 'amplifier-unified';
     const orderedAssistantText = unified || harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
-    if (unified && event.type === 'input.accepted' && event.generationId &&
-        this.activityGeneration !== event.generationId) {
-      this.activityGeneration = event.generationId;
-      this.activityUsage = undefined;
-    }
     if (event.type === 'usage.observed') {
-      if (this.busy && event.kind === 'turn-total' && event.generationId && event.generationId === this.activityGeneration) {
-        const usage = event.raw as Exclude<typeof this.activityUsage, 'unavailable'> & { unavailable?: boolean };
-        const previous = this.activityUsage;
-        if (usage?.unavailable && !previous) this.activityUsage = 'unavailable';
+      const turn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
+      if (event.kind === 'turn-total' && turn !== undefined) {
+        const usage = event.raw as TurnUsage;
+        const previous = this.turnUsage.get(turn);
+        if (usage?.unavailable && !previous) this.turnUsage.set(turn, usage);
         else if (usage && Number.isSafeInteger(usage.inputTokens) && Number.isSafeInteger(usage.outputTokens) &&
-            usage.inputTokens >= (typeof previous === 'object' ? previous.inputTokens : 0) &&
-            usage.outputTokens >= (typeof previous === 'object' ? previous.outputTokens : 0)) this.activityUsage = usage;
+            (usage.inputTokens ?? -1) >= (previous?.inputTokens ?? 0) &&
+            (usage.outputTokens ?? -1) >= (previous?.outputTokens ?? 0) &&
+            !(previous?.partial === false && usage.partial && usage.inputTokens === previous.inputTokens && usage.outputTokens === previous.outputTokens)) this.turnUsage.set(turn, usage);
+        if (event.model || event.provider) this.turnModels.set(turn, [[event.provider, event.model].filter(Boolean).join(' / ')]);
+        if (!this.replaying) this.requestUpdate();
       }
+      return;
+    }
+    const ownedTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
+    if (ownedTurn !== undefined && ownedTurn !== this.currentTurn && ['turn.cancelled', 'turn.completed'].includes(event.type)) {
+      if (event.type === 'turn.cancelled') this.unsuccessfulTurns.set(ownedTurn,
+        event.cancelReason === 'user' || (!event.cancelReason && this.stopRequests.has(ownedTurn)) ? 'Stopped by you' : 'Turn cancelled');
+      else this.unsuccessfulTurns.delete(ownedTurn);
+      this.turnFinished.set(ownedTurn, Date.parse(event.at || '') || this.turnFinished.get(ownedTurn) || Date.now());
+      if (!this.replaying) this.requestUpdate();
       return;
     }
     if (!this.replaying && this.agentEvents && (event.type.startsWith('delegate.') || event.type === 'tool.started' || event.type === 'tool.completed'))
@@ -1892,10 +1892,8 @@ export class MuxSDKChat extends LitElement {
         this.recoverTurnBoundary(blocks, pending < 0 ? blocks.length : pending);
       }
       this.turnGeneration = event.generationId || this.turnGeneration;
-      if (!this.busy || this.activityGeneration !== event.generationId) {
-        this.activityGeneration = event.generationId;
-        this.activityUsage = undefined;
-      }
+      if (event.generationId) this.generationTurns.set(event.generationId, this.currentTurn);
+      if (event.model || event.provider) this.turnModels.set(this.currentTurn, [[event.provider, event.model].filter(Boolean).join(' / ')]);
       this.busy = true;
       markStart(this.currentTurn);
       if (!blocks.some(block => block.turn === this.currentTurn && block.kind === 'progress')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'progress', text:'Working…', at:event.at });
@@ -2045,6 +2043,7 @@ export class MuxSDKChat extends LitElement {
       for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
     } else if (event.type === 'turn.completed') {
       this.busy = false;
+      this.stopping = false;
       this.turnFinished.set(this.currentTurn, eventTime);
       const anchor = blocks[this.turnStart]?.key;
       if (anchor !== undefined) for (const id of event.inputIds || []) this.completedInputAnchors.set(id, anchor);
@@ -2053,16 +2052,12 @@ export class MuxSDKChat extends LitElement {
     }
     else if (event.type === 'turn.cancelled') {
       this.busy = false;
-      this.turnFinished.set(this.currentTurn, eventTime);
       this.stopping = false;
-      // Older ACP cancelled events use message='cancelled'; legacy harness Stop events have no reason.
-      const status = event.cancelReason === 'question_dismissed'
-        ? 'Question dismissed · partial output kept'
-        : event.cancelReason === 'user' || (!event.cancelReason && event.message !== 'cancelled')
-          ? 'Stopped by you · partial output kept'
-        : 'Turn cancelled · partial output kept';
-      this.unsuccessfulTurns.set(this.currentTurn, status.split(' · ')[0]);
-      blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:status });
+      this.turnFinished.set(this.currentTurn, eventTime);
+      const status = event.cancelReason === 'question_dismissed' ? 'Question dismissed'
+        : event.cancelReason === 'user' || (!event.cancelReason && this.stopRequests.has(this.currentTurn))
+          ? 'Stopped by you' : 'Turn cancelled';
+      this.unsuccessfulTurns.set(this.currentTurn, status);
       this.advanceTurn(blocks);
       if (!this.replaying) void sdkChats.refresh();
     }
@@ -2100,7 +2095,13 @@ export class MuxSDKChat extends LitElement {
       if (!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'task.cancel.requested') {
-      blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:'Task cancellation requested.' });
+      this.stopRequests.set(this.currentTurn, {id:event.itemId, at:eventTime});
+    }
+    else if (event.type === 'task.cancel.unconfirmed') {
+      const turn = event.itemId ? [...this.stopRequests].find(([, request]) => request.id === event.itemId)?.[0] : this.currentTurn;
+      const request = turn === undefined ? undefined : this.stopRequests.get(turn);
+      if (turn !== undefined && request && !this.turnFinished.has(turn)) this.stopRequests.set(turn, {...request, unconfirmed:true, detail:event.message});
+      this.stopping = false;
     }
     else if (event.type === 'voice.session.error') {
       const message = event.message || 'Voice connection lost.';
@@ -2117,13 +2118,15 @@ export class MuxSDKChat extends LitElement {
     else if (event.type === 'session.renamed') { if (!this.replaying) void sdkChats.refresh(); }
     else if (event.type === 'error' || event.type === 'session.uncertain') {
       this.turnFinished.set(this.currentTurn, eventTime);
-      this.unsuccessfulTurns.set(this.currentTurn, event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
+      this.unsuccessfulTurns.set(this.currentTurn, this.stopRequests.has(this.currentTurn) ? 'Stop unconfirmed' : event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
+      this.stopping = false;
       if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' });
       else this.recoveryRequired = true;
       this.advanceTurn(blocks);
       this.busy = false;
       if (!this.replaying) void sdkChats.refresh();
     }
+    if (event.type === 'input.accepted' && event.generationId && inputTurn !== undefined) this.generationTurns.set(event.generationId, inputTurn);
     if (inputTurn !== undefined && !this.turnFinished.has(inputTurn)) {
       const progress = blocks.findIndex(block => block.turn === inputTurn && block.kind === 'progress');
       const text = 'Message sent · Working…';
@@ -2511,7 +2514,7 @@ export class MuxSDKChat extends LitElement {
     const agent = this.agents().find(item => item.id === this.selectedAgent);
     const originalDraft = this.flushAgentDraft();
     const message = originalDraft.trim();
-    if (!agent || !message) return;
+    if (!agent || !message || this.stopPending()) return;
     const sessionId = this.activeSession;
     const draftRevision = this.draftRevisions.get(draftKey(sessionId, 'agent')) || 0;
     const content = `Please steer delegated agent ${agent.name} (${agent.id}) with this instruction: ${message}`;
@@ -2671,10 +2674,10 @@ export class MuxSDKChat extends LitElement {
     return this.busy && !this.chat?.archived && turn === this.currentTurn && !this.turnFinished.has(turn);
   }
   private activityLabel(turn: number) {
+    if (this.stopPending(turn)) return 'Turn activity';
     if (this.isWorkingTurn(turn)) return this.streamingWorkLabel(turn);
-    return this.unsuccessfulTurns.get(turn) ?? (this.turnFinished.has(turn)
-      ? this.workedLabel(turn)
-      : this.chat?.archived ? 'Archived · outcome unknown' : 'Outcome unknown');
+    return this.turnFinished.has(turn) ? this.workedLabel(turn)
+      : this.chat?.archived ? 'Archived · outcome unknown' : 'Outcome unknown';
   }
   private streamingWorkLabel(turn: number) {
     if (this.blocks.some(block => block.turn === turn && block.kind === 'question' && block.source === 'question.requested' && !block.done)) return 'Waiting for your answer';
@@ -2762,20 +2765,19 @@ export class MuxSDKChat extends LitElement {
         if (shown.has(block.turn) || latestInput.has(block.turn)) continue;
         shown.add(block.turn);
         const items = work.get(block.turn);
-        if (this.turnFinished.has(block.turn) && items?.every(item => item.kind === 'progress')) continue;
         rows.push({ key:`work-${block.turn}`, block, work:items });
       } else {
         rows.push({ key:`block-${block.key}`, block });
         if (latestInput.get(block.turn) === block.key) {
           const items = work.get(block.turn);
-          if (items?.length && (!this.turnFinished.has(block.turn) || items.some(item => item.kind !== 'progress'))) {
+          if (items?.length) {
             shown.add(block.turn);
             rows.push({ key:`work-${block.turn}`, block:items[0], work:items });
           }
         }
       }
     }
-    const visibleRows = rows.filter(row => !(row.work?.every(item => item.kind === 'progress') && this.turnFinished.has(row.block.turn)));
+    const visibleRows = rows;
     this.rowsCache = { blocks:this.blocks, workingTurn, rows:visibleRows };
     return visibleRows;
   }
@@ -3029,8 +3031,8 @@ export class MuxSDKChat extends LitElement {
       if (row.work) {
         const working = this.isWorkingTurn(block.turn);
         const open = this.workDisclosureOpen(block.turn);
-        const timeline = open ? this.workTimeline(block.turn, row.work, agents) : nothing;
-        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${timeline === nothing ? nothing : html`<div class="work-items">${timeline}</div>`}</details></div>`;
+        const timeline = open && row.work.some(item => item.kind !== 'progress') ? this.workTimeline(block.turn, row.work, agents) : nothing;
+        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${working ? nothing : this.turnMetrics(block.turn)}${timeline}</div>` : nothing}</details></div>`;
       }
       return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
@@ -3090,49 +3092,66 @@ export class MuxSDKChat extends LitElement {
     return { label, preview, summary, glyph:achieved ? Check : attention ? CircleAlert : Target,
       tone:achieved ? 'success' : attention ? 'attention' : 'neutral', action:achieved ? 'View outcome' : 'Open Goal' };
   }
+  private activityTurn() {
+    if (this.busy || this.turnStarted.has(this.currentTurn)) return this.currentTurn;
+    return Math.max(0, this.currentTurn - 1);
+  }
+  private stopPending(turn = this.activityTurn()) {
+    return (this.stopping && turn === this.currentTurn) ||
+      (this.stopRequests.has(turn) && (!this.turnFinished.has(turn) || this.unsuccessfulTurns.get(turn) === 'Stop unconfirmed'));
+  }
+  private stopLabel(turn: number) {
+    const request = this.stopRequests.get(turn);
+    return request?.unconfirmed || (request && Date.now() - request.at >= 15000) || this.unsuccessfulTurns.get(turn) === 'Stop unconfirmed'
+      ? 'Stop unconfirmed' : 'Stopping…';
+  }
+  private turnStatus(turn: number) {
+    return this.stopPending(turn) ? this.stopLabel(turn) : this.unsuccessfulTurns.get(turn) ||
+      (this.turnFinished.has(turn) ? 'Completed' : this.isWorkingTurn(turn) ? 'Running' : 'No turn yet');
+  }
+  private turnMetrics(turn: number) {
+    const started = this.turnStarted.get(turn);
+    const finished = this.turnFinished.get(turn);
+    const usage = this.turnUsage.get(turn);
+    const running = this.isWorkingTurn(turn);
+    const tokens = usage?.inputTokens !== undefined && usage.outputTokens !== undefined ? (usage.inputTokens + usage.outputTokens).toLocaleString()
+      : usage?.unavailable || !running ? 'Unavailable'
+      : this.chat?.harness === 'claude' ? 'Pending until completion' : 'Awaiting usage';
+    const estimated = typeof usage === 'object' && usage.reportedCostUsd === undefined ? usage.estimatedCostUsd : undefined;
+    const cost = formatUsageCost(typeof usage === 'object' ? usage.reportedCostUsd ?? estimated : undefined);
+    const attribution = usage?.attribution?.length ? usage.attribution : this.turnModels.get(turn);
+    return html`<section class="turn-metrics" aria-label="Turn metrics"><dl>
+      <dt>Status</dt><dd>${this.turnStatus(turn)}</dd>
+      <dt>Elapsed</dt><dd>${started === undefined ? 'Unavailable' : this.workDuration(started, finished ?? Date.now())}</dd>
+      <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens (partial)' : 'Tokens'}</dt><dd>${tokens}</dd>
+      <dt>${estimated !== undefined ? 'Est. cost' : typeof usage === 'object' && usage.reportedCostUsd !== undefined ? 'Reported cost' : 'Cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}${cost && typeof usage === 'object' && usage.partial ? ' (partial)' : nothing}</dd>
+      ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
+    </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
+  }
   private activity() {
     const goal = this.activityGoal();
-    if (!this.busy && !goal) return nothing;
-    const started = this.turnStarted.get(this.currentTurn);
-    const elapsed = started === undefined ? 'Working' : this.workDuration(started, Date.now());
-    const usage = this.activityUsage;
-    const tokens = typeof usage === 'object' ? (usage.inputTokens + usage.outputTokens).toLocaleString()
-      : usage === 'unavailable' ? 'Unavailable'
-      : this.chat?.harness === 'claude' ? 'Pending until completion'
-      : ['codex', 'amplifier-unified'].includes(this.chat?.harness ?? '') ? 'Awaiting usage' : 'Unavailable';
-    const estimated = typeof usage === 'object' ? usage.estimatedCostUsd : undefined;
-    const cost = formatUsageCost(estimated ?? (typeof usage === 'object' ? usage.reportedCostUsd : undefined));
-    return keyed(this.sessionId, html`<div class="activity-row" @keydown=${(event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const row = event.currentTarget as HTMLElement;
-      const panel = row.querySelector<HTMLElement>('.activity-panel:popover-open');
-      if (!panel) return;
-      event.preventDefault();
-      event.stopPropagation();
-      panel.hidePopover();
-      row.querySelector<HTMLButtonElement>('.activity-trigger')?.focus();
-    }}>
-      <button class="activity-trigger" type="button" popovertarget="chat-activity"
-        aria-label="Activity" ?data-working=${this.busy}>
-        ${this.busy ? html`<span class="activity-chip-part" role="timer">${icon(Clock,{size:13})}${elapsed}</span>` : nothing}
-        ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone}>${icon(goal.glyph,{size:13})}</span>${goal.label}</span>` : nothing}
-        ${icon(ChevronDown,{size:12})}
-      </button>
-      <div class="activity-panel" id="chat-activity" popover="auto">
-        ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
-          <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
-          <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens' : 'Tokens'}</dt><dd>${tokens}</dd>
-          <dt>${estimated === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}</dd>
-          ${typeof usage === 'object' && usage.attribution?.length ? html`<dt>Provider / model</dt><dd>${usage.attribution.join(', ')}</dd>` : nothing}
-        </dl></section>` : nothing}
+    const turn = this.activityTurn();
+    const started = this.turnStarted.get(turn);
+    const finished = this.turnFinished.get(turn);
+    const elapsed = started === undefined ? '' : this.workDuration(started, finished ?? Date.now());
+    const usage = this.turnUsage.get(turn);
+    const cost = typeof usage === 'object' ? formatUsageCost(usage.reportedCostUsd ?? usage.estimatedCostUsd) : undefined;
+    const status = this.turnStatus(turn);
+    const label = this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? status : elapsed || 'Activity';
+    return keyed(this.sessionId, chatActivity({working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
+      parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}<span role=${this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? 'status' : 'timer'}>${label}</span></span>
+        ${cost ? html`<span class="activity-chip-part activity-cost">${typeof usage === 'object' && usage.partial ? 'Partial ' : ''}${typeof usage === 'object' && usage.reportedCostUsd === undefined ? 'Est. ' : ''}${cost}</span>` : nothing}
+        ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone} title=${goal.label}>${icon(goal.glyph,{size:13})}</span><span class="activity-goal-label">${goal.label}</span></span>` : nothing}
+`,
+      content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {
             (event.currentTarget as HTMLElement).closest<HTMLElement>('.activity-panel')?.hidePopover();
             this.openGoalTab();
           }}>${goal.action}</mux-ui-button>
         </section>` : nothing}
-      </div>
-    </div>`);
+`,
+    }));
   }
   private async refineGoal(condition:string) {
     if (this.goalifyPending || this.busy || this.commandPending || !this.activeSession) return;
@@ -3201,7 +3220,7 @@ export class MuxSDKChat extends LitElement {
     }
   }
   private async send() {
-    if (this.continuationOpen) return;
+    if (this.continuationOpen || this.stopPending()) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
     const trimmed = originalDraft.trim();
@@ -3223,7 +3242,7 @@ export class MuxSDKChat extends LitElement {
       return;
     }
     const content = this.chat?.harness === 'amplifier-unified' ? originalDraft : trimmed;
-    if ((!trimmed && !this.attachments.length) || this.stopping || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
+    if ((!trimmed && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
     const kind = this.busy ? 'steer' : 'user';
     const sessionId = this.activeSession;
     this.submittingSessions.add(sessionId);
@@ -3324,14 +3343,20 @@ export class MuxSDKChat extends LitElement {
     }
   }
   private async stop() {
-    if (!this.busy || this.stopping) return;
+    if (!this.busy || this.stopPending()) return;
+    const sessionId = this.sessionId;
+    const turn = this.currentTurn;
     this.stopping = true;
+    this.stopRequests.set(turn, {at:Date.now()});
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}/interrupt`), { method:'POST' });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST' });
       if (!response.ok) throw new Error(await response.text());
-      this.error = '';
-    } catch (error) { this.error = String(error); }
-    finally { this.stopping = false; }
+      if (sessionId === this.activeSession) this.error = '';
+    } catch (error) {
+      if (sessionId === this.activeSession && !this.turnFinished.has(turn)) {
+        this.stopRequests.set(turn, {at:this.stopRequests.get(turn)?.at || Date.now(), unconfirmed:true, detail:String(error)});
+      }
+    } finally { if (sessionId === this.activeSession) this.stopping = false; }
   }
   private stopDictation() {
     const capture = this.dictationCapture;
@@ -3408,12 +3433,12 @@ export class MuxSDKChat extends LitElement {
   }
   private sendVoiceButton() {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
-    const mode = this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
-    const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
+    const mode = this.stopPending() ? 'task-stop' : this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
+    const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
     const disabled = sideStart ? !this.draftHasContent || this.startingSideChat || !this.sideSelection
       : mode === 'voice-open' ? !this.voiceAvailable
-      : mode === 'task-stop' ? this.stopping
-      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopping || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
+      : mode === 'task-stop' ? this.stopPending()
+      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<mux-ui-voice-bars></mux-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
     return html`<mux-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'voice-open' ? this.showVoice() : mode === 'task-stop' ? void this.stop() : void this.send()}>${keyed(mode, html`<span class="send-icon">${glyph}</span>`)}</mux-ui-button>`;
@@ -3422,9 +3447,9 @@ export class MuxSDKChat extends LitElement {
     this.shadowRoot?.querySelector<MuxSDKUtility>('mux-sdk-utility')?.setVoiceLevels(levels);
   }
   private sendAgentButton() {
-    const mode = this.agentDraftHasContent ? 'steer' : this.busy ? 'task-stop' : 'voice-open';
-    const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? 'Stop root turn and delegated agent' : this.voiceOpenLabel();
-    const disabled = mode === 'steer' ? this.stopping || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopping : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
+    const mode = this.stopPending() ? 'task-stop' : this.agentDraftHasContent ? 'steer' : this.busy ? 'task-stop' : 'voice-open';
+    const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop root turn and delegated agent' : this.voiceOpenLabel();
+    const disabled = mode === 'steer' ? this.stopPending() || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
     return html`<mux-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'steer' ? void this.steerAgent() : mode === 'task-stop' ? void this.stop() : this.showVoice()}>${mode === 'voice-open' ? html`<mux-ui-voice-bars></mux-ui-voice-bars>` : icon(mode === 'steer' ? ArrowUp : Square,{size:16})}</mux-ui-button>`;
   }
   private readonly onGoalChanged = (event: Event) => {
@@ -3582,7 +3607,7 @@ export class MuxSDKChat extends LitElement {
       ${this.chat?.archived ? html`<mux-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</mux-ui-feedback>` : html`
 
       ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<mux-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</mux-ui-feedback>` : nothing}
-      ${this.recoveryRequired ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><mux-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</mux-ui-button></div>` : nothing}
+      ${this.recoveryRequired && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><mux-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</mux-ui-button></div>` : nothing}
       ${sideStart ? nothing : this.activity()}
       ${this.commandNotice ? html`<mux-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</mux-ui-feedback>` : nothing}
       ${this.goalNotice ? html`<mux-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</mux-ui-feedback>` : nothing}
