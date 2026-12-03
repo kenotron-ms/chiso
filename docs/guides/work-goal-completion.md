@@ -15,7 +15,7 @@ and changed owners prevent automatic completion.
 | Antigravity ACP | Revision-scoped native `GOAL_COMPLETE` marker and matching native session/control | Passed, including evidence reporting, recovery after an older evidence update advanced the control counter, and persisted pre-journal marker recovery without resuming the CLI. |
 | Legacy Amplifier | Native loop-live `achieved` receipt with session/revision/control attribution | Passed with a supported model/effort configuration. Injected missing report and stale plan recovered in 13.27 s after the verification hold was released, without another model turn. Legacy Work retains this adapter; new Amplifier chats use Unified. |
 | OpenCode | Current owner’s revision-bound Work outcome/evidence report, complete plan, and settled successful turn | Passed with the worker leaving Work active; automatic completion followed turn settlement by approximately 1 ms. |
-| Amplifier Unified | Muxterm-owned Work contract, as for OpenCode; requires same-host session tools | **Unverified host dependency:** actual workers failed during session mount because the selected bundle did not install the requested ephemeral MCP servers. Session tools were enabled and a per-session Anchors recovery was attempted; no task input executed. Work remained blocked. |
+| Amplifier Unified | Muxterm-owned Work contract, as for OpenCode; requires same-host session tools and a root bundle mounting compatible `tool-mcp` | Passed with a workspace-scoped MCP-enabled root. Worker retained active status after its bound outcome/evidence report; Work automatically finished about 1.7 ms after turn settlement. Reload retained exactly one completion update. |
 | Pi / DeepSeek | No supported Work goal lifecycle | Ineligible for Work, even when available for ordinary chat. |
 
 Latency values are observations from individual real runs, not guarantees. The
@@ -40,3 +40,13 @@ version or weakening the final authority check.
 A failed native completion read remains retryable and is exposed in Work's
 completion diagnostic. A model's final prose or a finished turn alone does not
 establish native goal achievement.
+
+Unified's original startup rejection was a configuration failure, before any task
+input executed: the selected root did not mount `tool-mcp`. Advertising HTTP MCP
+support and enabling Muxterm's session-tools setting do not install that module.
+The remaining run was verified using the supported workspace-only bundle default
+with a disposable root that included the existing Work profile and a compatible
+MCP module. The live mount plan and actual session-tool calls confirmed the
+attachment. The workspace override was cleared afterward; app/shared defaults
+and live services were unchanged. No runtime code changed for this recovery;
+the verified completion implementation is included in v0.52.267.
