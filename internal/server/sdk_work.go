@@ -98,6 +98,7 @@ type sdkWorkItem struct {
 	CommentNotice      *sdkWorkCommentNotice    `json:"commentNotice,omitempty"`
 	CommentBoundary    *sdkWorkCommentNotice    `json:"commentBoundary,omitempty"`
 	CommentAttention   *sdkWorkCommentAttention `json:"commentAttention,omitempty"`
+	CompletionError    string                   `json:"completionError,omitempty"`
 	CompletionGate     string                   `json:"completionGate,omitempty"`
 }
 
@@ -902,7 +903,7 @@ func (s *Server) handleSDKWorkItem(w http.ResponseWriter, r *http.Request) {
 		copy.ProjectIDs = slices.Clone(h.workProjectIDsLocked(item))
 		copy.WaitingOn = h.workWaitingOnLocked(item)
 		copy.GraphLinks = h.workGraphLinksLocked(item)
-		if item.GoalObservation != nil && (item.GoalObservation.State == "complete" || item.GoalObservation.State == "achieved") {
+		if item.CompletionError != "" || item.GoalObservation != nil && workGoalAchievedState(item.GoalObservation.State) {
 			_, _, _, copy.CompletionGate = h.workGoalResultLocked(item)
 		}
 	}

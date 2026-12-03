@@ -13,6 +13,7 @@ Start with the current guides:
 | [Remote projects](guides/remote-projects-and-chats.md) | Connect project machines and their chats |
 | [Agent integration](guides/agent-integration.md) | MCP setup, native session reporting, and lane approvals |
 | [Amplifier Unified and Codex coverage](guides/amplifier-unified-parity.md) | Compare chat capabilities, prerequisites, and verification evidence |
+| [Automatic goal-to-Work completion](guides/work-goal-completion.md) | Harness completion contracts, verified recovery, and runtime prerequisites |
 | [Scheduled jobs through MCP](guides/scheduled-jobs-mcp.md) | Job tools, machine routing, and safe retries |
 
 ## Contracts and decisions

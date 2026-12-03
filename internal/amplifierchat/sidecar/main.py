@@ -238,6 +238,7 @@ class SDKChatSession:
         self.finish_task = None
         self.goal_paused = False
         self.saved_goal = None
+        self.goal_context = None
         self.reminder_pending_cursor = 0
 
     @staticmethod
@@ -599,10 +600,16 @@ class SDKChatSession:
                                   context_injection_role="user", ephemeral=True)
             return cont
         async def goal_progress(event, data):
-            frame(self.id, "goal.progress", goalState=str(data.get("state") or ""),
-                  goal=str(data.get("condition") or ""),
-                  goalReason=str(data.get("reason") or ""),
-                  goalSummary=str(data.get("summary") or ""), raw=data)
+            snapshot = {"goalState": str(data.get("state") or ""),
+                        "goal": str(data.get("condition") or ""),
+                        "goalReason": str(data.get("reason") or ""),
+                        "goalSummary": str(data.get("summary") or ""), "raw": data}
+            context = self.goal_context
+            if context and context["objective"] == snapshot["goal"]:
+                snapshot["goalControlVersion"] = context["controlVersion"]
+                snapshot["raw"] = {**data, "revision": context["revision"], "source": "loop-live-goal"}
+                self.save_goal_receipt(snapshot)
+            frame(self.id, "goal.progress", **snapshot)
             return cont
         async def delegate_spawned(event, data):
             frame(self.id, "delegate.spawned", childSessionId=str(data.get("sub_session_id") or ""),
@@ -712,7 +719,25 @@ class SDKChatSession:
                            for item in attachments])
         return {"status": "accepted", "inputId": input_id}
 
-    async def goal(self, action, objective, paused=False, revision=0):
+    def save_goal_receipt(self, snapshot):
+        directory = Path(os.environ.get("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = directory / (self.id + ".json")
+        temp = path.with_suffix(".next")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as output:
+            json.dump({**snapshot, "nativeId": self.id, "harness": "amplifier"}, output)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temp, path)
+        if sys.platform != "win32":
+            directory_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+
+    async def goal(self, action, objective, paused=False, revision=0, control_version=0):
         coordinator = self.session.coordinator
         if not coordinator.get_capability("live.continuation_guard_supported"):
             return {"unsupported": True, "message": "The mounted loop lacks native goal continuation guards."}
@@ -725,6 +750,9 @@ class SDKChatSession:
             coordinator.session_state["goal"] = None
             snapshot = {"goal": objective, "goalState": "cleared" if action == "clear" else "paused"}
         elif action in ("set", "resume"):
+            if self.active:
+                raise ValueError("Finish the current Amplifier turn before starting a goal")
+            self.goal_context = {"objective": objective, "revision": revision, "controlVersion": control_version}
             goal = copy.deepcopy(previous) if previous.get("condition") == objective else {}
             goal.update(condition=objective, task_id=self.id, task_revision=revision)
             goal.setdefault("turns_used", 0)
@@ -735,7 +763,9 @@ class SDKChatSession:
             snapshot = {"goal": objective, "goalState": "active"}
         else:
             raise ValueError("unsupported native goal action")
-        frame(self.id, "goal.snapshot", **snapshot, raw={"revision": revision, "source": "loop-live-coordinator"})
+        snapshot.update(goalControlVersion=control_version, raw={"revision": revision, "source": "loop-live-coordinator"})
+        self.save_goal_receipt(snapshot)
+        frame(self.id, "goal.snapshot", **snapshot)
         if action in ("set", "resume") and not paused and not self.active:
             await self.send({"kind": "user", "id": str(uuid.uuid4()), "content": objective, "source": "user"})
         return snapshot
@@ -778,11 +808,19 @@ async def command(cmd):
             await session.build()
             SDK_CHAT_SESSIONS[sid] = session
         return {"sessionId": sid, "capabilities": CAPS}
+    if op == "goal-snapshot":
+        directory = Path(os.environ.get("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        receipt = json.loads((directory / (sid + ".json")).read_text())
+        if (receipt.get("nativeId") != cmd.get("nativeId") or
+                receipt.get("goalControlVersion") != cmd.get("goalControlVersion") or
+                receipt.get("raw", {}).get("revision") != cmd.get("revision")):
+            raise ValueError("No Amplifier goal receipt matches the current session and control revision")
+        return receipt
     session = SDK_CHAT_SESSIONS.get(sid)
     if op == "close" and session is None: return {"status": "closed"}
     if session is None: raise ValueError("Amplifier session is not resident; resume it first")
     if op == "goal":
-        return await session.goal(cmd.get("action"), cmd.get("objective") or "", bool(cmd.get("paused")), cmd.get("revision", 0))
+        return await session.goal(cmd.get("action"), cmd.get("objective") or "", bool(cmd.get("paused")), cmd.get("revision", 0), cmd.get("goalControlVersion", 0))
     if op == "title":
         from amplifier_foundation.session.metadata import SessionMetadataStore
         metadata_store = SessionMetadataStore(session.store.base_dir / sid)
