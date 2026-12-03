@@ -271,6 +271,16 @@ func (h *sdkChatHost) checkGoalResumeDispatchLocked(chat sdkChat, receiptID stri
 		return err
 	}
 	for _, receipt := range document.Receipts {
+		if receipt.ID == receiptID && receipt.Action == "resume" && receipt.Actor == chat.ID && receipt.HumanIntent == nil && receipt.Operational == nil {
+			current := h.chats[chat.ID]
+			if receipt.Status != "dispatching" || current == nil || current.Archived || current.Harness != chat.Harness ||
+				document.ControlVersion != controlVersion || document.RequestedRevision != revision || document.HumanPaused {
+				return errors.New("Agent resume control changed before dispatch; no native command sent")
+			}
+			if err := h.checkAgentWorkResumeLocked(chat.ID, document); err != nil {
+				return err
+			}
+		}
 		if receipt.ID == receiptID && receipt.Operational != nil {
 			op := receipt.Operational
 			item := h.workItems[op.WorkID]

@@ -19,6 +19,45 @@ import (
 
 type operationalDependencyContextKey struct{}
 
+// An agent's own native pause is not authority to clear Work gates. Keep the
+// generic control route fenced too, including when the assignment moved away
+// from this chat. A standalone authorized goal retains its own-pause behavior.
+// Caller holds h.mu (and the Work send fence for execution admission).
+func (h *sdkChatHost) checkAgentWorkResumeLocked(chatID string, document goalDocument) error {
+	workID := ""
+	for _, revision := range document.Revisions {
+		if revision.Revision != document.RequestedRevision {
+			continue
+		}
+		for _, prefix := range []string{"filed-work:", "human-work-approval:", "human-work-replacement:"} {
+			if strings.HasPrefix(revision.Provenance, prefix) {
+				workID = strings.TrimPrefix(revision.Provenance, prefix)
+			}
+		}
+	}
+	if workID == "" {
+		if document.Mode == "muxterm-work" {
+			return errors.New("Work goal has no confirmed assignment; generic agent resume denied")
+		}
+		return nil
+	}
+	item := h.workItems[workID]
+	if item == nil || !workGoalMatches(item, chatID, document) || item.GoalReplacement != nil {
+		return errors.New("Work owner or filed goal changed; generic agent resume denied")
+	}
+	if item.NeedsHuman || item.HeldByHuman {
+		return errors.New("Work human hold or pending decision requires verified human resume")
+	}
+	if item.Status != "active" || item.Readiness != "ready" || item.BlockedReason != "" {
+		return errors.New("Work remains stopped; use scoped blocker resolution or verified human resume")
+	}
+	if len(h.workWaitingOnLocked(item)) != 0 || slices.ContainsFunc(item.Plan, func(step sdkWorkStep) bool { return step.Status == "blocked" }) ||
+		slices.ContainsFunc(document.Blockers, func(b operationalBlocker) bool { return b.WorkID == item.ID && b.Status == "blocked" }) {
+		return errors.New("Work still has unresolved blockers or dependencies; generic agent resume denied")
+	}
+	return nil
+}
+
 // Blocker generations belong to one assignment and one approved objective.
 // Reusing an ID after resolution creates a new generation, never a new right
 // to replay an earlier continuation.

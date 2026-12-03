@@ -147,7 +147,9 @@ new execution. Quoted approval text never substitutes for these checks.
 Resolution changes only its covered blocker and plan step. Other operational or
 plan blockers, unmet dependencies, unrelated Work blocker reasons, `needsHuman`,
 human holds, and human pauses continue to prevent execution. The existing
-recorded-human-input resume flow releases human controls. Agents cannot turn an
+recorded-human-input resume flow releases human controls. Generic agent resume
+checks the same bound Work assignment and gates at admission and dispatch; an
+agent pause cannot bypass a Work hold, decision, dependency, or blocker. Agents cannot turn an
 unclassified Work blocker into a different operational reason.
 
 When every gate permits, one durable resolution receipt precedes the Work
