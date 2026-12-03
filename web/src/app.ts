@@ -334,7 +334,6 @@ export class MuxApp extends LitElement {
       }
       .popout-chrome .window-chrome {
         height:var(--popout-controls-height);
-        background:var(--chrome-bar, var(--ui-surface-nav));
       }
       .popout-chat { --wco-right-inset:0px; }
     }
