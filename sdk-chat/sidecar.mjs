@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CodexStream, codexAuthenticated, stopCodexRuntime } from './codex-stream.mjs';
 import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
+import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
 import { CopilotStream, copilotAuthenticated, stopCopilotClient } from './copilot-stream.mjs';
 import { agentCommand } from './agent-command.mjs';
 import { ACPStream, isACPHarness, prepareOpenCodeContinuation, stopACPRuntimes } from './acp-stream.mjs';
@@ -61,7 +63,10 @@ const microsoftMcpEnv = Object.fromEntries([
   ...Object.entries(instanceMcpEnv()),
   ...['PATH', 'HOME'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
 ]);
-const emit = (sessionId, type, data = {}) => broadcast({ v: 1, event: { sessionId, type, ...data } });
+const emit = (sessionId, type, data = {}) => {
+  if (type === 'goal.progress' || type === 'goal.snapshot') saveGoalReceipt(sessions.get(sessionId), data);
+  broadcast({ v: 1, event: { sessionId, type, ...data } });
+};
 const codexStream = s => new CodexStream(s, emit, () => {
   if (sessions.get(s.id) === s) { sessions.delete(s.id); forgetOriginFile(s.originFile); }
 });
@@ -225,10 +230,11 @@ async function runClaude(s) {
           });
         }
       } else if (msg.type === 'active_goal') {
+        // This event is display state only. A null value is also emitted on
+        // native error/clear, so only the transcript evaluator can prove success.
         const snapshot = msg.value
           ? { goal: msg.value.condition, goalState: 'active', goalReason: msg.value.last_reason || '' }
-          : { goalState: 'ended',
-            goalReason: 'Native goal ended or cleared; the SDK event does not distinguish the outcome.' };
+          : { goalState: 'ended', goalReason: 'Native goal ended; checking its evaluator receipt.' };
         if (msg.value) s.goalObjective = msg.value.condition;
         s.goalState = snapshot.goalState;
         emit(s.id, 'goal.progress', { ...snapshot, raw: msg });
@@ -258,7 +264,11 @@ async function runClaude(s) {
         if (control && msg.local_command_run?.command === 'goal' && msg.local_command_run.args === control.args) {
           emit(s.id, 'goal.command', { raw: msg.local_command_run });
           if (control.args === 'clear') emit(s.id, 'goal.snapshot', {
-            goalState: control.action === 'clear' ? 'cleared' : 'paused', raw: msg.local_command_run });
+            goalState: control.action === 'clear' ? 'cleared' : 'paused', goalControlVersion: control.binding.controlVersion, raw: msg.local_command_run });
+          else {
+            const snapshot = await bindClaudeGoal(s, control.binding);
+            emit(s.id, 'goal.snapshot', snapshot);
+          }
           control.resolve({ command: msg.local_command_run, awaitingNativeObservation: control.args !== 'clear' });
         }
         for (const block of msg.message?.content || []) if (block.type === 'tool_use') {
@@ -443,6 +453,12 @@ async function prepareContinuation(cmd) {
 
 async function command(cmd) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
+  if (op === 'goal-snapshot' && ['claude', 'antigravity'].includes(harness)) {
+    const receipt = readGoalReceipt(cmd);
+    if (receipt) return harness === 'claude'
+      ? await readClaudeGoal({ nativeId: cmd.nativeId, cwd: cmd.cwd }, receipt) : receipt;
+    throw new Error('No native goal receipt matches the current session and control revision');
+  }
   if (op === 'antigravity-login-status') return antigravityLoginStatus();
   if (op === 'antigravity-login-start') return startAntigravityLogin();
   if (op === 'antigravity-login-cancel') return cancelAntigravityLogin();
@@ -576,7 +592,7 @@ async function command(cmd) {
       const args = clearing ? 'clear' : cmd.objective;
       if (!clearing && (!args || args === 'clear')) throw new Error('The native command reserves clear; choose another goal condition');
       let control;
-      const acknowledgement = new Promise((resolve, reject) => { control = { args, action: cmd.action, resolve, reject }; });
+      const acknowledgement = new Promise((resolve, reject) => { control = { args, action: cmd.action, binding: { objective: cmd.objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, issuedAt: Date.now() }, resolve, reject }; });
       s.goalControl = control;
       const timer = setTimeout(() => control.reject(new Error('Native goal command acknowledgement unavailable; do not blindly retry')), 35000);
       try {

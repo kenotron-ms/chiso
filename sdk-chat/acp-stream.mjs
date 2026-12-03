@@ -574,7 +574,7 @@ export class ACPStream {
         if (state && this.nativeGoal.state !== state) {
           this.nativeGoal.state = state;
           this.emit(this.session.id, 'goal.snapshot', { goal: this.nativeGoal.objective,
-            goalState: state, raw: { revision: this.nativeGoal.revision, source: 'agy-acp-marker' } });
+            goalState: state, goalControlVersion: this.nativeGoal.controlVersion, raw: { revision: this.nativeGoal.revision, source: 'agy-acp-marker' } });
         }
         let visible = (this.goalMarkerTail || '') + messageText;
         for (const marker of ['<!-- GOAL_COMPLETE -->', '<!-- GOAL_CANCELLED -->'])
@@ -644,7 +644,7 @@ export class ACPStream {
     const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
     if (!clearing) {
       if (this.busy) throw new Error('Finish the current Antigravity turn before starting a goal');
-      this.nativeGoal = { objective, revision: cmd.revision, state: 'starting', output: '' };
+      this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'starting', output: '' };
       this.goalMarkerTail = '';
       try {
         const input = { kind: 'user', id: randomUUID(), source: 'goal-control', content: `/goal ${objective}` };
@@ -652,7 +652,7 @@ export class ACPStream {
       } catch (error) { this.nativeGoal = null; this.goalMarkerTail = ''; throw error; }
       if (this.nativeGoal.state === 'starting') {
         this.nativeGoal.state = 'active';
-        this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: 'active',
+        this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: 'active', goalControlVersion: cmd.goalControlVersion,
           raw: { revision: cmd.revision, source: 'agy-acp-command' } });
       }
       return { goal: objective, goalState: this.nativeGoal.state };
@@ -670,9 +670,9 @@ export class ACPStream {
         throw new Error('Antigravity did not confirm native goal cancellation');
     }
     const state = cmd.action === 'clear' ? 'cleared' : 'paused';
-    this.nativeGoal = { objective, revision: cmd.revision, state, output: '' };
+    this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state, output: '' };
     this.goalMarkerTail = '';
-    this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: state,
+    this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: state, goalControlVersion: cmd.goalControlVersion,
       raw: { revision: cmd.revision, source: 'agy-acp-command' } });
     return { goal: objective, goalState: state };
   }

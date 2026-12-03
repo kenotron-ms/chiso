@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -49,8 +50,11 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 		return nil, goalDocument{}, nil, "Resolve the worker dispatch before closing Work."
 	case len(h.workWaitingOnLocked(item)) != 0:
 		return nil, goalDocument{}, nil, "Finish the prerequisite Work."
-	case !workPlanComplete(item.Plan):
-		return nil, goalDocument{}, nil, "Finish or skip the remaining Work plan steps."
+	}
+	for _, step := range item.Plan {
+		if step.Status == "blocked" {
+			return nil, goalDocument{}, nil, "Resolve the blocked Work plan step: " + step.Title
+		}
 	}
 	chat := h.chats[item.OwnerSessionID]
 	if chat == nil || chat.Archived {
@@ -72,6 +76,10 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 	if goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision ||
 		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || !workGoalMatches(item, chat.ID, goal) {
 		return nil, goalDocument{}, nil, "Confirm the worker has the current authorized Work goal."
+	}
+	managed := item.Dispatch != nil && item.Dispatch.GoalMode == "muxterm-work" && goal.Mode == "muxterm-work"
+	if managed && !workPlanComplete(item.Plan) {
+		return nil, goalDocument{}, nil, "Finish or skip the remaining Work plan steps."
 	}
 	acknowledgedAt := latestAcknowledgedWorkGoalControl(goal)
 	for _, receipt := range goal.Receipts {
@@ -96,6 +104,12 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 			break
 		}
 	}
+	if !managed {
+		if item.CompletionError != "" {
+			return chat, goal, nil, item.CompletionError
+		}
+		return chat, goal, nil, "Wait for an authoritative native goal-completion receipt."
+	}
 	return nil, goalDocument{}, nil, "Record an outcome and verification evidence for the current Work and chat goal revisions."
 }
 
@@ -109,33 +123,12 @@ func latestAcknowledgedWorkGoalControl(goal goalDocument) time.Time {
 	return time.Time{}
 }
 
-func workAntigravityGoalAchieved(condition string, goal goalDocument, chat *sdkChat) bool {
-	if goal.State != "complete" {
-		return false
-	}
-	for i := len(goal.Observations) - 1; i >= 0; i-- {
-		observation := goal.Observations[i]
-		event := observation.Event
-		if event.Type != "goal.snapshot" && event.Type != "goal.progress" {
-			continue
-		}
-		var marker struct {
-			Revision int    `json:"revision"`
-			Source   string `json:"source"`
-		}
-		return event.GoalState == "complete" && event.Goal != nil && *event.Goal == condition &&
-			observation.NativeID == chat.NativeID && event.At.After(latestAcknowledgedWorkGoalControl(goal)) &&
-			json.Unmarshal(event.Raw, &marker) == nil && marker.Revision == goal.RequestedRevision && marker.Source == "agy-acp-marker"
-	}
-	return false
-}
-
 func (s *Server) reconcileWorkGoalCompletion(ctx context.Context) {
 	h := s.sdkChats
 	h.mu.Lock()
 	ids := make([]string, 0)
 	for id, item := range h.workItems {
-		if _, _, report, _ := h.workGoalResultLocked(item); report != nil {
+		if chat, _, _, _ := h.workGoalResultLocked(item); chat != nil {
 			ids = append(ids, id)
 		}
 	}
@@ -153,7 +146,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	h.mu.Lock()
 	item := h.workItems[id]
 	chat, goal, report, _ := h.workGoalResultLocked(item)
-	if report == nil {
+	if chat == nil {
 		h.mu.Unlock()
 		return
 	}
@@ -164,18 +157,25 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 		h.mu.Unlock()
 		return
 	}
+	// Preserve recovery from pre-journal Antigravity receipts already stored
+	// in the authoritative ledger. No adapter resume or model turn is needed.
 	if chat.Harness == "antigravity" {
-		if workAntigravityGoalAchieved(item.GoalCondition, goal, chat) {
-			h.saveAchievedWorkGoalLocked(item, report)
+		if receipt := persistedWorkAntigravityGoal(item.GoalCondition, goal, chat); receipt != nil {
+			raw, _ := json.Marshal(receipt)
+			confirmed := *item
+			confirmed.GoalObservation = &sdkWorkGoalObservation{EventID: receipt.Event.ID,
+				State: "complete", Summary: receipt.Event.GoalSummary, At: receipt.Event.At}
+			h.saveAchievedWorkGoalLocked(&confirmed, nativeWorkGoalReport(item, chat, goal, report,
+				"persisted-agy-goal-marker", receipt.Event.GoalSummary, raw))
+			h.mu.Unlock()
+			return
 		}
+	}
+	if !supportsNativeGoalControl(chat.Harness) {
 		h.mu.Unlock()
 		return
 	}
-	if chat.Harness != "codex" && chat.Harness != "copilot" {
-		h.mu.Unlock()
-		return
-	}
-	chatCopy, workRevision, reportID := *chat, item.Revision, report.ID
+	chatCopy, workRevision := *chat, item.Revision
 	h.mu.Unlock()
 
 	// Ask the harness itself. An old event for an identical objective can
@@ -183,32 +183,72 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	// leave the ledger active after the native goal has actually completed.
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	result, err := h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID})
-	if err != nil {
+	result, err := h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID, "goalControlVersion": nativeWorkGoalControlVersion(goal), "revision": goal.RequestedRevision, "harness": chatCopy.Harness, "nativeId": chatCopy.NativeID, "cwd": chatCopy.ProjectPath})
+	if err != nil && (chatCopy.Harness == "codex" || chatCopy.Harness == "copilot") {
 		if err := h.resume(probeCtx, &chatCopy); err != nil {
+			h.recordWorkGoalCompletionError(id, workRevision, chatCopy, goal.ControlVersion, "Could not reattach to verify native goal completion: "+err.Error())
 			return
 		}
-		result, err = h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID})
+		result, err = h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID, "goalControlVersion": nativeWorkGoalControlVersion(goal), "revision": goal.RequestedRevision, "harness": chatCopy.Harness, "nativeId": chatCopy.NativeID, "cwd": chatCopy.ProjectPath})
 	}
 	var snapshot struct {
-		Goal      string `json:"goal"`
-		GoalState string `json:"goalState"`
+		Goal               string `json:"goal"`
+		GoalState          string `json:"goalState"`
+		GoalSummary        string `json:"goalSummary"`
+		GoalReason         string `json:"goalReason"`
+		NativeID           string `json:"nativeId"`
+		GoalControlVersion *int   `json:"goalControlVersion"`
+		Raw                struct {
+			Revision int    `json:"revision"`
+			Source   string `json:"source"`
+		} `json:"raw"`
 	}
-	if err != nil || json.Unmarshal(result, &snapshot) != nil ||
-		snapshot.Goal != item.GoalCondition || (snapshot.GoalState != "complete" && snapshot.GoalState != "achieved") {
+	if err == nil {
+		err = json.Unmarshal(result, &snapshot)
+	}
+	if err == nil && snapshot.Goal != item.GoalCondition {
+		err = fmt.Errorf("native goal snapshot does not match the filed condition")
+	}
+	if err != nil {
+		h.recordWorkGoalCompletionError(id, workRevision, chatCopy, goal.ControlVersion, "Could not verify native goal completion: "+err.Error())
 		return
+	}
+	h.recordWorkGoalCompletionError(id, workRevision, chatCopy, goal.ControlVersion, "")
+	if !workGoalAchievedState(snapshot.GoalState) {
+		return
+	}
+	// Event-only adapters return a durable receipt rather than a live native
+	// query. Require its original revision and control fence, never a fresh
+	// attribution of an old event to a same-text replacement goal.
+	if chatCopy.Harness != "codex" && chatCopy.Harness != "copilot" {
+		sources := map[string]string{"claude": "claude-goal-transcript", "antigravity": "agy-acp-marker", "amplifier": "loop-live-goal"}
+		if snapshot.NativeID != chatCopy.NativeID || snapshot.GoalControlVersion == nil ||
+			*snapshot.GoalControlVersion != nativeWorkGoalControlVersion(goal) || snapshot.Raw.Revision != goal.RequestedRevision ||
+			snapshot.Raw.Source != sources[chatCopy.Harness] {
+			return
+		}
 	}
 	h.mu.Lock()
 	item = h.workItems[id]
 	chat, current, report, _ := h.workGoalResultLocked(item)
-	if report == nil || report.ID != reportID || item.Revision != workRevision || chat.NativeID != chatCopy.NativeID ||
+	if chat == nil || item.Revision != workRevision || chat.ID != chatCopy.ID || chat.NativeID != chatCopy.NativeID ||
 		chat.LastTurnEventID != chatCopy.LastTurnEventID || !chat.TurnStartedAt.Equal(chatCopy.TurnStartedAt) ||
 		current.ControlVersion != goal.ControlVersion ||
 		(current.Version != goal.Version && current.State != snapshot.GoalState) {
 		h.mu.Unlock()
 		return
 	}
-	saved := h.saveAchievedWorkGoalLocked(item, report)
+	summary := snapshot.GoalSummary
+	if strings.TrimSpace(summary) == "" {
+		summary = snapshot.GoalReason
+	}
+	verifiedReport := nativeWorkGoalReport(item, chat, current, report, "native-goal-snapshot", summary, result)
+	confirmed := *item
+	if confirmed.GoalObservation == nil || confirmed.GoalObservation.State != snapshot.GoalState {
+		confirmed.GoalObservation = &sdkWorkGoalObservation{EventID: "native-goal-snapshot:" + verifiedReport.ID,
+			State: snapshot.GoalState, Summary: snapshot.GoalSummary, At: time.Now().UTC()}
+	}
+	saved := h.saveAchievedWorkGoalLocked(&confirmed, verifiedReport)
 	h.mu.Unlock()
 	if saved && current.State != snapshot.GoalState {
 		h.appendEvent(sdkEvent{SessionID: chatCopy.ID, Type: "goal.snapshot", Goal: &snapshot.Goal,
@@ -219,6 +259,16 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 func (h *sdkChatHost) saveAchievedWorkGoalLocked(item *sdkWorkItem, report *sdkWorkUpdate) bool {
 	copy := *item
 	copy.Status = "done"
+	copy.Outcome = report.Outcome
+	copy.CompletionError = ""
+	copy.Plan = slices.Clone(item.Plan)
+	changes := []sdkWorkStepChange{}
+	for i := range copy.Plan {
+		if copy.Plan[i].Status == "pending" || copy.Plan[i].Status == "in_progress" {
+			copy.Plan[i].Status = "done"
+			changes = append(changes, sdkWorkStepChange{ID: copy.Plan[i].ID, Status: "done"})
+		}
+	}
 	copy.NextAction = ""
 	copy.Revision++
 	copy.UpdatedAt = time.Now().UTC()
@@ -226,7 +276,13 @@ func (h *sdkChatHost) saveAchievedWorkGoalLocked(item *sdkWorkItem, report *sdkW
 		ID: sdkID(), ClientRef: "work-goal-complete:" + report.ID, At: copy.UpdatedAt,
 		Actor: sdkWorkActor{Kind: "external-tool"}, SessionID: item.OwnerSessionID,
 		Summary: "Filed Work goal achieved", Status: "done", Outcome: report.Outcome,
-		Evidence: slices.Clone(report.Evidence),
+		Evidence: slices.Clone(report.Evidence), StepUpdates: changes,
+		ResultWorkGoalRevision: report.ResultWorkGoalRevision, ResultChatGoalRevision: report.ResultChatGoalRevision,
+	}
+	if len(changes) != 0 {
+		update.PlanBefore = slices.Clone(item.Plan)
+		update.PlanAfter = slices.Clone(copy.Plan)
+		update.PlanReason = "Reconciled from the achieved current authorized filed goal; native completion is the execution contract."
 	}
 	update.JobEvent = newJobWorkEvent(&copy, &update)
 	copy.Updates = append(slices.Clone(item.Updates), update)
@@ -235,4 +291,122 @@ func (h *sdkChatHost) saveAchievedWorkGoalLocked(item *sdkWorkItem, report *sdkW
 		return false
 	}
 	return true
+}
+
+// Harness status spelling is part of its receipt contract. Copilot's terminal
+// success is "completed"; "ended" is deliberately not a success receipt.
+func workGoalAchievedState(state string) bool {
+	return state == "complete" || state == "completed" || state == "achieved"
+}
+
+// Called only after verifying native success under the current authority fence.
+// The native receipt documents achievement even when the worker omitted its
+// separate report. Never manufacture success from assistant text or turn end.
+func nativeWorkGoalReport(item *sdkWorkItem, chat *sdkChat, goal goalDocument, report *sdkWorkUpdate, source, summary string, raw json.RawMessage) *sdkWorkUpdate {
+	result := sdkWorkUpdate{ID: sdkID(), Outcome: strings.TrimSpace(summary),
+		ResultWorkGoalRevision: item.GoalRevision, ResultChatGoalRevision: goal.RequestedRevision}
+	if report != nil {
+		result.Outcome = report.Outcome
+		result.Evidence = slices.Clone(report.Evidence)
+	}
+	if result.Outcome == "" {
+		result.Outcome = "Native " + chat.Harness + " verified the filed condition:\n\n" + item.GoalCondition
+	}
+	receipt, _ := json.Marshal(map[string]any{"source": source, "harness": chat.Harness, "sessionId": chat.ID,
+		"nativeId": chat.NativeID, "workGoalRevision": item.GoalRevision, "chatGoalRevision": goal.RequestedRevision,
+		"controlVersion": goal.ControlVersion, "nativeReceipt": raw})
+	result.Evidence = append(result.Evidence, fmt.Sprintf("Verified current authorized goal completion: %s", receipt))
+	return &result
+}
+
+// Diagnostic metadata, like GoalObservation, does not advance the Work revision.
+// A failed probe remains retryable and never changes a hold or starts a goal.
+func (h *sdkChatHost) recordWorkGoalCompletionError(id string, revision int, chat sdkChat, controlVersion int, detail string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	item := h.workItems[id]
+	current := h.chats[chat.ID]
+	if item == nil || item.Revision != revision || item.OwnerSessionID != chat.ID ||
+		current == nil || current.NativeID != chat.NativeID || item.CompletionError == detail {
+		return
+	}
+	goal, err := h.goals.update(*current, nil)
+	if err != nil || goal.ControlVersion != controlVersion || !workGoalMatches(item, chat.ID, goal) {
+		return
+	}
+	copy := *item
+	copy.CompletionError = detail
+	if err := h.saveWorkLocked(&copy); err != nil {
+		log.Printf("record Work goal completion check %s: %v", id, err)
+	}
+}
+
+// Older evidence-only updates advanced controlVersion even though no native
+// goal operation ran. Discount only those known metadata increments after the
+// last acknowledged native control. Never lower the ledger's authority fence:
+// the caller still rechecks the actual current controlVersion before saving.
+func nativeWorkGoalControlVersion(goal goalDocument) int {
+	version := goal.ControlVersion
+	acknowledged := latestAcknowledgedWorkGoalControl(goal)
+	for _, receipt := range goal.Receipts {
+		if receipt.Action == "evidence" && receipt.Status == "recorded" && receipt.ControlVersion == 0 &&
+			receipt.Revision == goal.RequestedRevision && receipt.At.After(acknowledged) {
+			version--
+		}
+	}
+	if version < 1 {
+		return goal.ControlVersion
+	}
+	return version
+}
+
+// Legacy CLI markers did not carry controlVersion. They are usable only for
+// the single initial acknowledged activation of this revision, before any
+// later non-evidence control. New markers must match their original fence.
+func persistedWorkAntigravityGoal(condition string, goal goalDocument, chat *sdkChat) *goalObservation {
+	acknowledged := latestAcknowledgedWorkGoalControl(goal)
+	if acknowledged.IsZero() {
+		return nil
+	}
+	for i := len(goal.Observations) - 1; i >= 0; i-- {
+		observation := &goal.Observations[i]
+		event := observation.Event
+		if event.Type != "goal.snapshot" && event.Type != "goal.progress" {
+			continue
+		}
+		if event.GoalState != "complete" || event.Goal == nil || *event.Goal != condition ||
+			observation.NativeID != chat.NativeID || !event.At.After(acknowledged) {
+			return nil
+		}
+		var marker struct {
+			Revision int    `json:"revision"`
+			Source   string `json:"source"`
+		}
+		if json.Unmarshal(event.Raw, &marker) != nil || marker.Revision != goal.RequestedRevision || marker.Source != "agy-acp-marker" {
+			return nil
+		}
+		if event.GoalControlVersion != nil {
+			if *event.GoalControlVersion != nativeWorkGoalControlVersion(goal) {
+				return nil
+			}
+		} else {
+			controls := 0
+			for _, receipt := range goal.Receipts {
+				if receipt.Revision != goal.RequestedRevision || receipt.Action == "evidence" {
+					continue
+				}
+				if receipt.At.After(acknowledged) {
+					return nil
+				}
+				if receipt.Status == "acknowledged" {
+					controls++
+				}
+			}
+			if controls != 1 {
+				return nil
+			}
+		}
+		return observation
+	}
+	return nil
 }

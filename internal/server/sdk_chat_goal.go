@@ -271,7 +271,10 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if human && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
 		}
-		document.ControlVersion++
+		// Evidence records execution facts without changing goal authority.
+		if req.Action != "evidence" {
+			document.ControlVersion++
+		}
 		if document.Mode != "muxterm-work" {
 			document.Gap = goalCapabilityGap(chat.Harness)
 		}
@@ -288,7 +291,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 				nativeAction = "resume"
 			}
 		}
-		document.Receipts = append(document.Receipts, goalReceipt{ID: req.ClientRef, Action: req.Action, Objective: objective, Evidence: req.Evidence, Revision: document.RequestedRevision, Actor: actor, Status: status, ProposalID: req.ProposalID, StartBy: req.StartBy, At: time.Now().UTC()})
+		document.Receipts = append(document.Receipts, goalReceipt{ID: req.ClientRef, ControlVersion: document.ControlVersion, Action: req.Action, Objective: objective, Evidence: req.Evidence, Revision: document.RequestedRevision, Actor: actor, Status: status, ProposalID: req.ProposalID, StartBy: req.StartBy, At: time.Now().UTC()})
 		admitted = status == "dispatching"
 		return nil
 	}, true)
