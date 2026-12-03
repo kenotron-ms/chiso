@@ -42,6 +42,8 @@ Some harnesses defer MCP tool schemas. A tool missing from the initial prompt is
 not evidence that the server omitted it: search the harness's deferred tool
 catalog by its exact name, then inspect MCP `tools/list` if it is still absent.
 Reconnect the connector after updating the MCP binary to refresh discovery.
+OpenCode and Antigravity close their per-chat ACP process when the chat closes;
+reopening resumes the saved native conversation with fresh MCP discovery.
 
 ## Progress updates and reasoning
 
