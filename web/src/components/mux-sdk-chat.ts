@@ -2127,6 +2127,8 @@ export class MuxSDKChat extends LitElement {
       if (!this.replaying) void sdkChats.refresh();
     }
     if (event.type === 'input.accepted' && event.generationId && inputTurn !== undefined) this.generationTurns.set(event.generationId, inputTurn);
+    if (event.type === 'input.accepted' && inputTurn !== undefined && !this.turnModels.has(inputTurn) && (event.model || event.provider))
+      this.turnModels.set(inputTurn, [[event.provider, event.model].filter(Boolean).join(' / ')]);
     if (inputTurn !== undefined && !this.turnFinished.has(inputTurn)) {
       const progress = blocks.findIndex(block => block.turn === inputTurn && block.kind === 'progress');
       const text = 'Message sent · Working…';
