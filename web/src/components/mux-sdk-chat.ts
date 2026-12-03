@@ -3124,7 +3124,7 @@ export class MuxSDKChat extends LitElement {
     const attribution = usage?.attribution?.length ? usage.attribution : this.turnModels.get(turn);
     return html`<section class="turn-metrics" aria-label="Turn metrics"><dl>
       <dt>Status</dt><dd>${this.turnStatus(turn)}</dd>
-      <dt>Elapsed</dt><dd>${started === undefined ? 'Unavailable' : this.workDuration(started, finished ?? Date.now())}</dd>
+      <dt>Elapsed</dt><dd role="timer">${started === undefined ? 'Unavailable' : this.workDuration(started, finished ?? Date.now())}</dd>
       <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens (partial)' : 'Tokens'}</dt><dd>${tokens}</dd>
       <dt>${estimated !== undefined ? 'Est. cost' : typeof usage === 'object' && usage.reportedCostUsd !== undefined ? 'Reported cost' : 'Cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}${cost && typeof usage === 'object' && usage.partial ? ' (partial)' : nothing}</dd>
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
