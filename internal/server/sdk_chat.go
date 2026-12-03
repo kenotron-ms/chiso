@@ -182,47 +182,48 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 }
 
 type sdkChatHost struct {
-	memoryJobChats   sync.Map // job chat ID to registered Job provenance
-	mu               sync.Mutex
-	updateAdmission  sync.RWMutex
-	updateUntil      atomic.Int64 // Unix nanos; zero or expired permits new turns.
-	runtimeGate      sync.RWMutex
-	lifecycleMu      sync.Mutex
-	goalDispatch     goalDispatchState
-	workSendMu       sync.RWMutex // Linearizes agent send admission with Work ownership transitions.
-	inboxDeliveryMu  sync.Mutex
-	nameLocks        map[string]*sync.Mutex
-	adapterLocks     map[string]*sync.Mutex
-	migrationLocks   map[string]*sync.Mutex
-	dir              string
-	socket           string
-	process          *exec.Cmd
-	done             chan struct{}
-	running          bool
-	manualStopped    bool
-	ampStopped       bool
-	ampVersion       string
-	sidecarVersions  map[string]string
-	ampSup           *amplifierchat.Host
-	ampMu            sync.Mutex
-	chats            map[string]*sdkChat
-	projects         map[string]*sdkProject
-	memoryPolicies   map[string]projectmemory.CaptureSettings
-	streams          map[string]map[chan sdkEvent]struct{}
-	subscriptions    map[string]*sdkChatSubscription
-	inboxStreams     map[string]map[chan struct{}]struct{}
-	workItems        map[string]*sdkWorkItem
-	workInterrupted  map[string]struct{}
-	onWorkChange     func()
-	onWorkResume     func(string, int)
-	nameStreams      map[chan string]struct{}
-	naming           map[string]bool
-	onEvent          func(sdkEvent)
-	originTokens     map[string]string
-	originTokenChats map[string]string
-	unifiedEvents    map[string]*unifiedEventProjection
-	agentHistory     map[string]*sdkAgentHistory
-	goals            *goalLedger
+	memoryJobChats    sync.Map // job chat ID to registered Job provenance
+	mu                sync.Mutex
+	updateAdmission   sync.RWMutex
+	updateUntil       atomic.Int64 // Unix nanos; zero or expired permits new turns.
+	runtimeGate       sync.RWMutex
+	lifecycleMu       sync.Mutex
+	goalDispatch      goalDispatchState
+	workSendMu        sync.RWMutex // Linearizes agent send admission with Work ownership transitions.
+	inboxDeliveryMu   sync.Mutex
+	nameLocks         map[string]*sync.Mutex
+	adapterLocks      map[string]*sync.Mutex
+	migrationLocks    map[string]*sync.Mutex
+	dir               string
+	socket            string
+	process           *exec.Cmd
+	done              chan struct{}
+	running           bool
+	manualStopped     bool
+	ampStopped        bool
+	ampVersion        string
+	sidecarVersions   map[string]string
+	ampSup            *amplifierchat.Host
+	ampMu             sync.Mutex
+	chats             map[string]*sdkChat
+	projects          map[string]*sdkProject
+	memoryPolicies    map[string]projectmemory.CaptureSettings
+	streams           map[string]map[chan sdkEvent]struct{}
+	subscriptions     map[string]*sdkChatSubscription
+	inboxStreams      map[string]map[chan struct{}]struct{}
+	workItems         map[string]*sdkWorkItem
+	workInterrupted   map[string]struct{}
+	onWorkChange      func()
+	onWorkResume      func(string, int)
+	onHumanGoalResume func(context.Context, goalResumeIntent) (json.RawMessage, error)
+	nameStreams       map[chan string]struct{}
+	naming            map[string]bool
+	onEvent           func(sdkEvent)
+	originTokens      map[string]string
+	originTokenChats  map[string]string
+	unifiedEvents     map[string]*unifiedEventProjection
+	agentHistory      map[string]*sdkAgentHistory
+	goals             *goalLedger
 }
 
 type unifiedEventProjection struct {
@@ -1286,11 +1287,12 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		resumeParams["claudeContinuationHistory"] = history
 	}
 	if resumeHarness == "codex" {
+		resumeParams["developerInstructions"] = goalResumeToolInstructions
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
 		h.mu.Unlock()
 		if isWorkOwner {
-			resumeParams["developerInstructions"] = nativeWorkInstructions
+			resumeParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
 		}
 	}
 	if _, err = h.call(ctx, "resume", resumeParams); err != nil {
@@ -2691,8 +2693,11 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
-	if c.Harness == "codex" && r.Context().Value(workStartIdleChatKey{}) == true {
-		startParams["developerInstructions"] = nativeWorkInstructions
+	if c.Harness == "codex" {
+		startParams["developerInstructions"] = goalResumeToolInstructions
+		if r.Context().Value(workStartIdleChatKey{}) == true {
+			startParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
+		}
 	}
 	if _, err = h.call(ctx, "start", startParams); err != nil {
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "error", Message: err.Error()})
@@ -2722,6 +2727,18 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	openingContent := req.Prompt
 	if sideContext != "" {
 		openingContent = sideContext + "\n\nSide question: " + req.Prompt
+	}
+	if humanBrowserRequest(r) {
+		source := "main-chat"
+		if c.SideParentID != "" {
+			source = "side-chat"
+		}
+		notice, err := h.recordGoalResumeIntent(c.ID, openingID, source, s.goalHumanActor(r), req.Prompt)
+		if err != nil {
+			http.Error(w, "record opening human goal intent: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		openingContent += notice
 	}
 	result, err := h.call(ctx, "send", map[string]any{"sessionId": c.ID, "input": map[string]any{"kind": "user", "source": "browser", "id": openingID, "content": openingContent, "displayContent": req.Prompt, "goal": req.Goal, "attachments": attachments, "model": c.Model, "effort": c.Effort}})
 	if err == nil {
@@ -3135,6 +3152,18 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		}
 		content := req.Content
 		displayContent := req.Content
+		if (req.Kind == "user" || req.Kind == "steer") && (req.Source == "" || req.Source == "browser") {
+			source := "main-chat"
+			if c.SideParentID != "" {
+				source = "side-chat"
+			}
+			notice, err := h.recordGoalResumeIntent(id, req.ID, source, s.goalHumanActor(r), req.Content)
+			if err != nil {
+				http.Error(w, "record human goal intent: "+err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			content += notice
+		}
 		if req.Source == "goalify" {
 			displayContent = "Refine goal with goalify"
 		}

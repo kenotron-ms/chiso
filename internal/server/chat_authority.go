@@ -205,7 +205,7 @@ func (s *Server) chatAuthorityBoundary(next http.Handler) http.Handler {
 				origin, valid = s.sdkChats.controlOriginLocked(token, origin.ChatID)
 			}
 			s.sdkChats.mu.Unlock()
-			if token == "" || !valid || origin.ChatID != r.PathValue("id") {
+			if token == "" || !valid || (origin.ChatID != r.PathValue("id") && !s.sdkChats.humanResumeOriginRequest(r, origin.ChatID)) {
 				http.Error(w, "owner chat capability required", 403)
 				return
 			}

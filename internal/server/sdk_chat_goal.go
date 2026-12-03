@@ -35,6 +35,19 @@ func humanBrowserRequest(r *http.Request) bool {
 	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
 }
 
+func (s *Server) goalHumanActor(r *http.Request) string {
+	actor := "human-browser:local-auth-bypass"
+	if s.noAuth {
+		actor = "human-browser:development-no-auth"
+	}
+	if cookie, err := r.Cookie(SessionCookieName); err == nil && s.authSrv != nil {
+		if info, err := s.authSrv.Manager().LoadAccessToken(r.Context(), cookie.Value); err == nil {
+			actor = "human:" + info.GetUserID()
+		}
+	}
+	return actor
+}
+
 func (s *Server) handleGoalLedger(w http.ResponseWriter, r *http.Request) {
 	if !humanBrowserRequest(r) {
 		http.Error(w, "shared ledger requires a human browser; use scoped goal reads", 403)
@@ -89,22 +102,38 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		Evidence        []string `json:"evidence"`
 		ProposalID      string   `json:"proposalId"`
 		StartBy         string   `json:"startBy"`
+		SourceChatID    string   `json:"sourceChatId"`
+		InputID         string   `json:"inputId"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil || req.ClientRef == "" || len(req.ClientRef) > 200 || req.ExpectedVersion == nil {
 		http.Error(w, "action, clientRef and expectedVersion are required", 400)
 		return
 	}
 	human := humanBrowserRequest(r)
+	var intent *goalResumeIntent
+	if req.SourceChatID != "" || req.InputID != "" {
+		h.mu.Lock()
+		origin, valid := h.controlOriginLocked(r.Header.Get("X-Muxterm-Origin"), id)
+		h.mu.Unlock()
+		voiceIntent, fromVoice := r.Context().Value(goalResumeVoiceContextKey{}).(goalResumeIntent)
+		voiceSource := fromVoice && voiceIntent.Source == "voice" && voiceIntent.SourceChatID == req.SourceChatID && voiceIntent.InputID == req.InputID
+		if ((!valid || origin.Type != "chat-message" || origin.ChatID != req.SourceChatID) && !voiceSource) || req.Action != "resume" {
+			http.Error(w, "conversational resume requires the source chat capability and a resume action", http.StatusForbidden)
+			return
+		}
+		recorded, err := h.readGoalResumeIntent(req.SourceChatID, req.InputID)
+		if err != nil || recorded.ChatID != id || recorded.Clarification != "" || recorded.ControlVersion != *req.ExpectedVersion ||
+			(recorded.WorkID != "" && (req.WorkRevision == nil || *req.WorkRevision != recorded.WorkRevision)) {
+			http.Error(w, "No matching unambiguous human resume intent; read the source intent and ask for clarification", http.StatusForbidden)
+			return
+		}
+		intent, human, workID = &recorded, true, recorded.WorkID
+	}
 	actor := "human-browser"
 	if human {
-		actor = "human-browser:local-auth-bypass"
-		if s.noAuth {
-			actor = "human-browser:development-no-auth"
-		}
-		if cookie, err := r.Cookie(SessionCookieName); err == nil && s.authSrv != nil {
-			if info, err := s.authSrv.Manager().LoadAccessToken(r.Context(), cookie.Value); err == nil {
-				actor = "human:" + info.GetUserID()
-			}
+		actor = s.goalHumanActor(r)
+		if intent != nil {
+			actor = intent.Actor
 		}
 	}
 	if !human {
@@ -140,7 +169,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workOwned := supportsManagedWorkGoal(chat.Harness) && currentGoal.Mode == "muxterm-work"
-	if workOwned || human {
+	if workOwned || human || (req.Action != "evidence" && req.Action != "propose") {
 		// Work sends hold the read side through admission. A human pause
 		// waits for in-flight admission, then closes the gate before another
 		// Work continuation can enter the adapter.
@@ -174,7 +203,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Work goal control requires a human pause or resume", http.StatusForbidden)
 		return
 	}
-	var admitted bool
+	var admitted, recorded bool
 	nativeAction := req.Action
 	if len(req.Evidence) > 32 || len(objective) > 16000 {
 		http.Error(w, "report is too large", 400)
@@ -193,6 +222,15 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	document, err := h.goals.updateGoal(chat, func(document *goalDocument) error {
+		for _, receipt := range document.Receipts {
+			if receipt.ID == req.ClientRef || (intent != nil && receipt.HumanIntent != nil && receipt.HumanIntent.SourceChatID == intent.SourceChatID && receipt.HumanIntent.InputID == intent.InputID) {
+				sameIntent := intent == nil && receipt.HumanIntent == nil || intent != nil && receipt.HumanIntent != nil && intent.SourceChatID == receipt.HumanIntent.SourceChatID && intent.InputID == receipt.HumanIntent.InputID
+				if !sameIntent || receipt.Actor != actor || receipt.Action != req.Action || (req.Action != "approve" && receipt.Objective != objective) || receipt.ProposalID != req.ProposalID || receipt.StartBy != req.StartBy || !slices.Equal(receipt.Evidence, req.Evidence) {
+					return &goalRequestError{http.StatusBadRequest, "clientRef already used for another request"}
+				}
+				return nil
+			}
+		}
 		for _, item := range h.workItems {
 			if item.OwnerSessionID == id && item.GoalReplacement != nil {
 				return &goalRequestError{http.StatusLocked, "a Work goal replacement is awaiting reconciliation"}
@@ -206,16 +244,21 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 				return &goalRequestError{http.StatusConflict, "Work changed; refresh before controlling its goal"}
 			}
 		}
-		for _, receipt := range document.Receipts {
-			if receipt.ID == req.ClientRef {
-				if receipt.Actor != actor || receipt.Action != req.Action || (req.Action != "approve" && receipt.Objective != objective) || receipt.ProposalID != req.ProposalID || receipt.StartBy != req.StartBy || !slices.Equal(receipt.Evidence, req.Evidence) {
-					return &goalRequestError{http.StatusBadRequest, "clientRef already used for another request"}
-				}
-				return nil
-			}
-		}
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
+		}
+		if intent != nil {
+			if time.Since(intent.At) > 30*time.Minute || document.RequestedRevision != intent.GoalRevision || document.HumanPaused != intent.HumanPaused || document.AppliedRevision != intent.GoalRevision ||
+				document.Revisions[len(document.Revisions)-1].Condition != intent.Condition {
+				return &goalRequestError{http.StatusConflict, "The goal or pause changed since the human instruction. Ask for a new instruction."}
+			}
+			if intent.WorkID != "" {
+				item := h.workItems[intent.WorkID]
+				if item == nil || !workGoalMatches(item, id, *document) || item.Revision != intent.WorkRevision || item.GoalRevision != intent.WorkGoalRevision ||
+					item.OwnerSessionID != intent.OwnerSessionID || item.BlockedReason != intent.BlockedReason || item.HeldByHuman != intent.HeldByHuman || len(h.workWaitingOnLocked(item)) != 0 || item.GoalReplacement != nil {
+					return &goalRequestError{http.StatusConflict, "Work ownership, blockers, hold or filed goal changed. Ask for a new instruction."}
+				}
+			}
 		}
 		if req.Action == "resume" && document.HumanPaused && document.AppliedRevision != document.RequestedRevision {
 			return &goalRequestError{http.StatusConflict, "confirm the requested goal is applied before releasing the human pause"}
@@ -255,8 +298,10 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			if !human && (req.Action == "start" || document.AgentPauseRevision != document.RequestedRevision || document.ExecutionAuthorizedRevision != document.RequestedRevision) {
 				return &goalRequestError{http.StatusForbidden, "only a human may start or resume this goal"}
 			}
-			document.ExecutionAuthorizedRevision = document.RequestedRevision
-			document.AgentPauseRevision = 0
+			if intent == nil || len(intent.RemainingSteps) == 0 {
+				document.ExecutionAuthorizedRevision = document.RequestedRevision
+				document.AgentPauseRevision = 0
+			}
 			nativeAction = "resume"
 		}
 		if human && req.Action == "pause" {
@@ -268,7 +313,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if req.Action == "clear" {
 			document.AgentPauseRevision = 0
 		}
-		if human && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
+		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
 		}
 		// Evidence records execution facts without changing goal authority.
@@ -285,16 +330,68 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if req.Action == "evidence" || req.Action == "propose" {
 			status = "recorded"
 		}
+		if intent != nil && len(intent.RemainingSteps) > 0 {
+			status = "blocked"
+		}
 		if req.Action == "set" || (req.Action == "approve" && req.StartBy == "human") {
 			document.ExecutionAuthorizedRevision = document.RequestedRevision
 			if req.Action == "approve" {
 				nativeAction = "resume"
 			}
 		}
-		document.Receipts = append(document.Receipts, goalReceipt{ID: req.ClientRef, ControlVersion: document.ControlVersion, Action: req.Action, Objective: objective, Evidence: req.Evidence, Revision: document.RequestedRevision, Actor: actor, Status: status, ProposalID: req.ProposalID, StartBy: req.StartBy, At: time.Now().UTC()})
+		document.Receipts = append(document.Receipts, goalReceipt{ID: req.ClientRef, HumanIntent: intent, ControlVersion: document.ControlVersion, Action: req.Action, Objective: objective, Evidence: req.Evidence, Revision: document.RequestedRevision, Actor: actor, Status: status, ProposalID: req.ProposalID, StartBy: req.StartBy, At: time.Now().UTC()})
+		recorded = true
+		if intent != nil && len(intent.RemainingSteps) == 0 {
+			document.State = "resuming"
+		}
 		admitted = status == "dispatching"
 		return nil
 	}, true)
+	if err == nil && recorded && intent != nil && intent.WorkID != "" {
+		item := h.workItems[intent.WorkID]
+		copy := *item
+		copy.Status, copy.BlockedReason, copy.NeedsHuman = "active", "", false
+		if len(intent.RemainingSteps) > 0 {
+			copy.Status, copy.BlockedReason, copy.NeedsHuman = item.Status, item.BlockedReason, item.NeedsHuman
+		}
+		if intent.HeldByHuman && len(intent.RemainingSteps) == 0 {
+			copy.HeldByHuman, copy.Readiness = false, "ready"
+		}
+		copy.Plan = slices.Clone(item.Plan)
+		for index := range copy.Plan {
+			if slices.Contains(intent.BlockedSteps, copy.Plan[index].ID) {
+				copy.Plan[index].Status = "in_progress"
+			}
+		}
+		if len(intent.BlockedSteps) > 0 {
+			copy.PlanRevision++
+		}
+		copy.Revision++
+		copy.UpdatedAt = time.Now().UTC()
+		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "human-resume:" + req.ClientRef,
+			At: copy.UpdatedAt, Actor: sdkWorkActor{Kind: "human"}, Summary: "Human instruction resolved the covered blocker and requested resume",
+			Text: "Source " + intent.Source + ", input " + intent.InputID + "; goal control receipt " + req.ClientRef + ". Native acknowledgement is recorded separately in the goal ledger.", Status: copy.Status})
+		if saveErr := h.saveWorkLocked(&copy); saveErr != nil {
+			admitted = false
+			document, err = h.goals.update(chat, func(document *goalDocument) error {
+				for index := range document.Receipts {
+					if document.Receipts[index].ID == req.ClientRef {
+						document.Receipts[index].Status = "failed"
+						document.Receipts[index].Detail = "Work synchronization failed before native dispatch: " + saveErr.Error()
+					}
+				}
+				document.State, document.HumanPaused = "uncertain", intent.HumanPaused
+				return nil
+			})
+		}
+	}
+	var resumedWork *sdkWorkItem
+	if intent != nil && intent.WorkID != "" {
+		if item := h.workItems[intent.WorkID]; item != nil {
+			copy := *item
+			resumedWork = &copy
+		}
+	}
 	h.mu.Unlock()
 	if err != nil {
 		status := http.StatusServiceUnavailable
@@ -316,6 +413,16 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		preserveStop := req.Action == "set" && document.RequestedRevision > 1 && slices.Contains([]string{"complete", "achieved", "stalled", "cap_hit", "cancelled", "error", "ended", "cleared", "uncertain"}, document.State)
 		go h.dispatchGoal(chat, req.ClientRef, nativeAction, condition, document.HumanPaused || (document.State == "paused" && nativeAction != "resume") || preserveStop, document.RequestedRevision, document.ControlVersion, "")
+	}
+	if intent != nil {
+		status := "pending"
+		for _, receipt := range document.Receipts {
+			if receipt.HumanIntent != nil && receipt.HumanIntent.SourceChatID == intent.SourceChatID && receipt.HumanIntent.InputID == intent.InputID {
+				status = receipt.Status
+			}
+		}
+		writeSDKJSON(w, http.StatusAccepted, map[string]any{"status": status, "goal": document, "work": resumedWork})
+		return
 	}
 	writeSDKJSON(w, http.StatusAccepted, document)
 }
@@ -371,8 +478,25 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	h.mu.Lock()
 	currentChat := h.chats[chat.ID]
 	archived := currentChat == nil || currentChat.Archived
+	fenceErr := h.checkHumanResumeDispatchLocked(chat, receiptID, revision, controlVersion)
 	h.mu.Unlock()
 	if archived {
+		return
+	}
+	if fenceErr != nil {
+		_, _ = h.goals.update(chat, func(document *goalDocument) error {
+			for index := range document.Receipts {
+				if document.Receipts[index].ID == receiptID && document.Receipts[index].Status == "dispatching" {
+					document.Receipts[index].Status = "failed"
+					document.Receipts[index].Detail = fenceErr.Error()
+				}
+			}
+			if document.ControlVersion == controlVersion {
+				document.State = "uncertain"
+			}
+			return nil
+		})
+		h.reconcileHumanResumeFailure(chat, receiptID)
 		return
 	}
 	if supportsManagedWorkGoal(chat.Harness) {
@@ -443,5 +567,17 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	})
 	if saveErr != nil {
 		h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "session.uncertain", Message: "Goal receipt persistence failed: " + saveErr.Error()})
+	}
+	if saveErr == nil {
+		h.reconcileHumanResumeFailure(chat, receiptID)
+	}
+	if err == nil && saveErr == nil && !native.Unsupported {
+		var snapshot struct {
+			Goal      string `json:"goal"`
+			GoalState string `json:"goalState"`
+		}
+		if json.Unmarshal(result, &snapshot) == nil && snapshot.GoalState != "" {
+			h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "goal.snapshot", Goal: &snapshot.Goal, GoalState: snapshot.GoalState, GoalControlVersion: &controlVersion, Raw: result})
+		}
 	}
 }

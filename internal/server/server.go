@@ -198,6 +198,7 @@ func New(cfg Config) *Server {
 	// Keep it non-blocking and never acquire that mutex here.
 	s.sdkChats.onWorkChange = s.wakeWork
 	s.sdkChats.onWorkResume = s.resumeUnclaimedWorkKickoff
+	s.sdkChats.onHumanGoalResume = s.resumeVoiceGoalIntent
 	s.agentVersions = &codingAgentVersionCache{}
 	s.sdkChats.goals.onChange = s.hub.BroadcastGoalChanged
 	s.sdkJobs = newSDKJobs(s.sdkChats)
@@ -571,6 +572,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/sdk-chats/{id}/goal", protect(http.HandlerFunc(s.handleSDKGoal)))
 	s.mux.Handle("GET /api/sdk-goal-ledger", protect(http.HandlerFunc(s.handleGoalLedger)))
 	s.mux.Handle("PATCH /api/sdk-chats/{id}/goal", protect(http.HandlerFunc(s.handleSDKGoal)))
+	s.mux.Handle("GET /api/sdk-chats/{id}/goal-resume-intent", protect(http.HandlerFunc(s.handleGoalResumeIntent)))
 	s.mux.Handle("GET /ws", protect(http.HandlerFunc(s.handleWS)))
 
 	if cfg.StaticFS != nil {
