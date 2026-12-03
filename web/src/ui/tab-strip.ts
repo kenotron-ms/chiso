@@ -47,8 +47,8 @@ export class MuxUITabStrip extends LitElement {
     .add { width:var(--ui-control-md); min-height:var(--ui-control-md); }
     @media (display-mode:window-controls-overlay) { :host { -webkit-app-region:no-drag; app-region:no-drag; } }
     @media (pointer:coarse) {
-      :host { --ui-tab-height:calc(var(--ui-control-lg) + 2px); height:calc(var(--ui-tab-height) + 8px); }
-      .tabs { padding-block-start:1px; }
+      :host { --ui-tab-height:var(--ui-tab-touch-height); height:var(--ui-tab-touch-strip-height); }
+      .tabs { padding-block-start:calc((var(--ui-tab-touch-strip-height) - var(--ui-tab-height) - var(--ui-tab-scrollbar-height)) / 2); }
       .select,.close,.add { min-height:var(--ui-control-lg); }
       .close,.add { width:var(--ui-control-lg); }
       .close { visibility:visible; }
