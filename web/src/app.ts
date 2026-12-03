@@ -325,6 +325,19 @@ export class MuxApp extends LitElement {
     .empty-workspace mux-ui-button { margin-top:var(--ui-space-4); }
 
     .window-chrome { display: none; }
+    .popout-chrome { display:flex; flex:1; flex-direction:column; min-height:0; }
+    .popout-chat { position:relative; flex:1; min-height:0; }
+
+    @media (display-mode: window-controls-overlay) {
+      .popout-chrome {
+        --popout-controls-height: max(var(--ui-control-lg), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, var(--ui-control-lg))));
+      }
+      .popout-chrome .window-chrome {
+        height:var(--popout-controls-height);
+      }
+      .popout-chat { --wco-right-inset:0px; }
+    }
+
 
     @media (display-mode: window-controls-overlay) {
       .window-chrome {
@@ -1548,9 +1561,14 @@ export class MuxApp extends LitElement {
 
   render() {
     if (this._chatPopout && this._sdkChatId) {
-      return html`<mux-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
-        .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
-        @work-open=${this._onWorkOpen}></mux-sdk-chat>`;
+      return html`<div class="popout-chrome">
+        <div class="window-chrome" aria-hidden="true"></div>
+        <div class="popout-chat">
+          <mux-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
+            .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
+            @work-open=${this._onWorkOpen}></mux-sdk-chat>
+        </div>
+      </div>`;
     }
     // Exclude provisional overlay panes (negative IDs) from layout decisions.
     // They have no terminal and should not render as blank tiles.

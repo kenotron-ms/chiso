@@ -5,7 +5,14 @@ import { icon } from './icons.js';
 import { harnessMarks } from './harness-marks.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
 import { apiPath } from './base-path.js';
-import { remoteChatPath } from './remote-chat-routes.js';
+import { chatMenuItems } from './chat-menu-items.js';
+import { openChatPopout } from './chat-popout.js';
+import { pointReference, type PopupReference } from './floating-popup.js';
+import type { MuxUITextField } from '../ui/text-field.js';
+import '../ui/dialog.js';
+import '../ui/button.js';
+import '../ui/text-field.js';
+import { rememberChatHost, remoteChatPath } from './remote-chat-routes.js';
 
 export interface ChatReferenceTarget {
   sessionId: string;
@@ -51,6 +58,13 @@ export class MuxChatReference extends LitElement {
   @property() variant: 'inline' | 'icon' = 'inline';
   @property({attribute:false}) activate?: (source: HTMLElement) => void;
   @state() private notice = '';
+  @state() private menuReference: PopupReference | null = null;
+  @state() private moving = false;
+  @state() private menuChat?: SDKChat;
+  @state() private renameTarget?: SDKChat;
+  @state() private renameDraft: string | null = null;
+  @state() private renameError = '';
+  @state() private renaming = false;
   private unsubscribe?: () => void;
   private navigation?: AbortController;
 
@@ -66,6 +80,8 @@ export class MuxChatReference extends LitElement {
     .mark { display:inline-flex; flex:none; align-self:center; }
     .harness { display:block; width:15px; height:15px; background:currentColor; mask:var(--mark) center/contain no-repeat; }
     :host([variant="icon"]) a { min-inline-size:var(--ui-space-8); justify-content:center; }
+    .rename-form { display:grid; gap:var(--ui-space-5); padding:var(--ui-space-7); }
+    .rename-actions { display:flex; justify-content:flex-end; gap:var(--ui-space-3); }
     .notice { margin-inline-start:var(--ui-space-2); }
   `;
 
@@ -77,6 +93,7 @@ export class MuxChatReference extends LitElement {
   override disconnectedCallback() {
     this.unsubscribe?.();
     this.navigation?.abort();
+    this.closeMenu();
     super.disconnectedCallback();
   }
 
@@ -84,6 +101,10 @@ export class MuxChatReference extends LitElement {
     if (ambiguousTarget(this.target)) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    await this.openTarget();
+  }
+
+  private async openTarget() {
     if (this.activate) { this.activate(this); return; }
     this.navigation?.abort();
     const navigation = this.navigation = new AbortController();
@@ -98,20 +119,129 @@ export class MuxChatReference extends LitElement {
     openChatReference(this, target);
   }
 
+  private showMenu(event: MouseEvent | KeyboardEvent) {
+    if (event instanceof KeyboardEvent && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    if (ambiguousTarget(this.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const anchor = event.currentTarget as HTMLElement;
+    this.moving = false;
+    this.notice = '';
+    const reference = event instanceof MouseEvent && (event.clientX || event.clientY)
+      ? pointReference(event, anchor) : anchor;
+    const target = this.target;
+    this.menuReference = reference;
+    this.menuChat = undefined;
+    document.addEventListener('pointerdown', this.dismissOutside);
+    if (!this.findChat()) {
+      void readChatReference(target).catch(() => undefined).then(chat => {
+        if (this.menuReference !== reference || this.target.sessionId !== target.sessionId || this.target.host !== target.host) return;
+        if (chat) this.menuChat = {...chat, remoteHost:target.host || undefined};
+        else {
+          this.closeMenu(true);
+          this.notice = 'This chat is unavailable.';
+        }
+      });
+    }
+  }
+
+  private readonly dismissOutside = (event: PointerEvent) => {
+    if (!event.composedPath().includes(this)) this.closeMenu();
+  };
+
+  private closeMenu(restoreFocus = false) {
+    this.menuReference = null;
+    this.menuChat = undefined;
+    document.removeEventListener('pointerdown', this.dismissOutside);
+    if (restoreFocus) this.renderRoot.querySelector<HTMLElement>('a')?.focus();
+  }
+
+  private findChat(): SDKChat | undefined {
+    const {sessionId, host} = this.target;
+    return sdkChats.chats.find(item => item.id === sessionId && (item.remoteHost || '') === host);
+  }
+
+  private async runAction(chat: SDKChat, action: () => Promise<unknown>) {
+    this.closeMenu(true);
+    this.notice = '';
+    rememberChatHost(chat.id, chat.remoteHost || '');
+    try { await action(); }
+    catch (error) { this.notice = error instanceof Error ? error.message : String(error); }
+  }
+
+  private startRename(chat: SDKChat) {
+    this.closeMenu();
+    this.renameTarget = chat;
+    this.renameDraft = chat.title;
+    this.renameError = '';
+    void this.updateComplete.then(() => this.renderRoot.querySelector<MuxUITextField>('.rename-form mux-ui-text-field')?.focus());
+  }
+
+  private closeRename() {
+    this.renameDraft = null;
+    this.renameTarget = undefined;
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('a')?.focus());
+  }
+
+  private async saveRename(chat: SDKChat) {
+    const title = this.renameDraft?.trim();
+    if (!title || this.renaming) return;
+    this.renaming = true;
+    this.renameError = '';
+    rememberChatHost(chat.id, chat.remoteHost || '');
+    try {
+      await sdkChats.rename(chat.id, title);
+      this.closeRename();
+    } catch (error) {
+      this.renameError = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.renaming = false;
+    }
+  }
+
   override render() {
     if (!this.target) return nothing;
     const {sessionId, host} = this.target;
-    const chat = sdkChats.chats.find(item => item.id === sessionId && (item.remoteHost || '') === host);
+    const chat = this.findChat();
     const title = chat?.title || this.fallbackTitle || sessionId.slice(0, 8);
     const label = this.label(title) + (host ? ` on ${host}` : '');
+    const menuChat = chat ?? this.menuChat;
+    const renameTarget = this.renameTarget;
     const mark = chat && harnessMarks[chat.harness];
     const ambiguous = ambiguousTarget(this.target);
     return html`<a href=${ambiguous ? nothing : chatReferenceHref(this.target)}
       role=${ambiguous ? 'link' : nothing} aria-disabled=${ambiguous ? 'true' : nothing} draggable="false"
-      title=${label} aria-label=${label} @click=${this.open}>
+      title=${label} aria-label=${label} @click=${this.open} @contextmenu=${this.showMenu} @keydown=${this.showMenu}>
       <span class="mark" aria-hidden="true">${mark ? html`<span class="harness" style=${`--mark:url("${mark}")`}></span>` : icon(MessageSquare, {size:15})}</span>
       ${this.variant === 'icon' ? nothing : html`<span class="title">${title}</span>`}
-    </a>${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}`;
+    </a>
+    ${menuChat && !ambiguous && this.menuReference ? html`<mux-ui-menu .reference=${this.menuReference} placement="bottom-start"
+      label=${this.moving ? 'Move chat to project' : 'Chat actions'}
+      @menu-dismiss=${(event: CustomEvent<{restoreFocus:boolean}>) => this.closeMenu(event.detail.restoreFocus)}>
+      ${chatMenuItems(menuChat, this.moving, {
+        open: () => { this.closeMenu(); void this.openTarget(); },
+        popOut: () => { this.closeMenu(true); this.notice = openChatPopout(this.target); },
+        pin: () => void this.runAction(menuChat, () => sdkChats.setPinned(menuChat.id, !menuChat.pinned)),
+        rename: () => this.startRename(menuChat),
+        archive: () => void this.runAction(menuChat, () => sdkChats.setArchived(menuChat.id, !menuChat.archived)),
+        chooseProject: () => { this.moving = true; },
+        move: project => void this.runAction(menuChat, () => sdkChats.moveChat(menuChat.id, project)),
+        back: () => { this.moving = false; },
+      })}
+    </mux-ui-menu>` : nothing}
+    ${renameTarget && !ambiguous && this.renameDraft !== null ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open
+      @dismiss=${this.closeRename}>
+      <div class="rename-form">
+        <mux-ui-text-field label="Chat name" .value=${this.renameDraft} @input=${(event: Event) => { this.renameDraft = (event.target as MuxUITextField).value; }}
+          @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); void this.saveRename(renameTarget); } }}></mux-ui-text-field>
+        ${this.renameError ? html`<span role="alert">${this.renameError}</span>` : nothing}
+        <div class="rename-actions">
+          <mux-ui-button variant="quiet" @click=${this.closeRename}>Cancel</mux-ui-button>
+          <mux-ui-button variant="primary" ?disabled=${this.renaming || !this.renameDraft.trim()} @click=${() => void this.saveRename(renameTarget)}>Save</mux-ui-button>
+        </div>
+      </div>
+    </mux-ui-dialog>` : nothing}
+    ${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}`;
   }
 }
 

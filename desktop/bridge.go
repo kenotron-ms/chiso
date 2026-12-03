@@ -78,7 +78,8 @@ func (c *Companion) openChatPopout(server *url.URL, rawURL string) {
 	window := c.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: name, Title: "Muxterm Chat", URL: address.String(),
 		Width: 920, Height: 760, MinWidth: 360, MinHeight: 420,
-		JS: `window.__muxtermChatPopout = () => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:{"type":"chat-popout-main"}');`,
+		JS: `window.__muxtermChatPopout = () => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:{"type":"chat-popout-main"}');
+		window.__muxtermOpenChatPopout = url => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:' + JSON.stringify({type:'chat-popout',url}));`,
 	})
 	window.Focus()
 }
@@ -108,6 +109,11 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			c.bridgeMu.Unlock()
 			return
 		}
+		if message.Type == "chat-popout" {
+			defer c.bridgeMu.Unlock()
+			c.openChatPopout(server, message.URL)
+			return
+		}
 		if popout {
 			c.bridgeMu.Unlock()
 			if message.Type == "chat-popout-main" {
@@ -118,11 +124,6 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 					_ = c.openMuxtermURL(serverURL)
 				}
 			}
-			return
-		}
-		if message.Type == "chat-popout" {
-			defer c.bridgeMu.Unlock()
-			c.openChatPopout(server, message.URL)
 			return
 		}
 		if message.Type == "mac-update-check" || message.Type == "mac-update-install" {
