@@ -295,6 +295,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			document.AgentPauseRevision = 0
 		}
 		if req.Action == "start" || req.Action == "resume" {
+			if !human && req.Action == "resume" {
+				if err := h.checkAgentWorkResumeLocked(id, *document); err != nil {
+					return &goalRequestError{http.StatusForbidden, err.Error()}
+				}
+			}
 			if !human && (req.Action == "start" || document.AgentPauseRevision != document.RequestedRevision || document.ExecutionAuthorizedRevision != document.RequestedRevision) {
 				return &goalRequestError{http.StatusForbidden, "only a human may start or resume this goal"}
 			}
