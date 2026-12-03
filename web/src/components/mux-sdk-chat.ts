@@ -1,5 +1,5 @@
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
-import { formatUsageCost } from '../lib/chat-meta.js';
+import { formatUsageCost, type UsageObservation } from '../lib/chat-meta.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
@@ -218,7 +218,7 @@ export class MuxSDKChat extends LitElement {
   @state() private actionPending = false;
   @state() private copiedKey = 0;
   @state() private busy = false;
-  @state() private activityUsage?: { inputTokens: number; outputTokens: number; estimatedCostUsd?: number; reportedCostUsd?: number; partial?: boolean; attribution?: string[] } | 'unavailable';
+  @state() private activityUsage?: (UsageObservation & { inputTokens: number; outputTokens: number }) | 'unavailable';
   private activityGeneration?: string;
   @state() private stopping = false;
   @state() private drawerOpen = false;
@@ -3132,7 +3132,7 @@ export class MuxSDKChat extends LitElement {
         ${this.busy ? html`<section aria-label="This turn"><strong>This turn</strong><dl>
           <dt>Elapsed</dt><dd role="timer">${elapsed}</dd>
           <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens' : 'Tokens'}</dt><dd>${tokens}</dd>
-          <dt>${estimated === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost ?? 'Unavailable'}</dd>
+          <dt>${estimated === undefined ? 'Cost' : 'Est. cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}</dd>
           ${typeof usage === 'object' && usage.attribution?.length ? html`<dt>Provider / model</dt><dd>${usage.attribution.join(', ')}</dd>` : nothing}
         </dl></section>` : nothing}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>

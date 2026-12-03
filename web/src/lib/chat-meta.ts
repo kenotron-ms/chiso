@@ -7,13 +7,24 @@ export type MetaEvent = {
   inputIds?: string[];
   toolId?: string;
   model?: string;
-  raw?: Usage & { partial?: boolean; attribution?: string[]; estimatedCostUsd?: number; reportedCostUsd?: number };
+  raw?: UsageObservation;
 };
 
 export const usageKeys = ['inputTokens', 'outputTokens', 'cachedInputTokens'] as const;
-export const unifiedUsageKeys = [...usageKeys, 'cacheWriteInputTokens'] as const;
+export const unifiedUsageKeys = [...usageKeys, 'cacheWriteInputTokens', 'reasoningOutputTokens'] as const;
 type UsageKey = typeof unifiedUsageKeys[number];
 type Usage = Partial<Record<UsageKey, number>>;
+export type UsageObservation = Usage & {
+  totalTokens?: number;
+  partial?: boolean;
+  attribution?: string[];
+  tokenSource?: 'reported';
+  costSource?: 'reported' | 'estimated' | 'unavailable';
+  costUnavailableReason?: string;
+  estimatedCostUsd?: number;
+  reportedCostUsd?: number;
+  pricing?: { source: string; asOf: string; unit: string; tier: string; basis: string; tierSource?: string; cacheWriteTtl?: string };
+};
 
 export type MetaTurn = {
   started?: number;
@@ -132,7 +143,7 @@ export function chatMeta(events: MetaEvent[]) {
   let previous: Usage | undefined;
   for (const [id, turn] of byGeneration) {
     const total = snapshots.get(id);
-    if (total && previous && turn.outcome) {
+    if (total && previous && turn.outcome && !turn.turnTotal) {
       for (const key of usageKeys) {
         const before = previous[key], after = total[key];
         if (measured(before) && measured(after) && after >= before) turn.usage[key] = after - before;
