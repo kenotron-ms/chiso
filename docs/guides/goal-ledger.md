@@ -125,6 +125,46 @@ New MCP tools require an authority audit: `scopedChatTool` currently excludes
 known alternative write/topology tools and registers other tools by default.
 Keep that exclusion list and the server authority boundary aligned.
 
+## Operational blockers
+
+`record_work_blocker`, `get_work_blockers`, and `resolve_work_blocker` share the
+existing Work/goal controls across harnesses. The current owner records a named
+blocker generation against an unfinished plan step, the current Work revision,
+and goal control version. A dependency names an existing Work prerequisite; a
+service names an HTTP(S) health URL whose recovery means HTTP 200. Recording
+blocks Work. For native goals the owner then requests an operational agent pause;
+managed Work goals stop with Work automatically.
+
+The owner, creator, or a linked participant may resolve that exact generation
+with a concrete observation and RFC3339 timestamp. Evidence must follow blocker
+recording and be at most five minutes old. The server independently checks the
+prerequisite is Done or probes the original health URL without credentials,
+redirects, or ambient proxy configuration. A fresh health probe rechecks Work and
+goal fences before admission. Stale revisions, changed ownership/objective,
+unknown generations, pending admission, and unconfirmed native controls refuse
+new execution. Quoted approval text never substitutes for these checks.
+
+Resolution changes only its covered blocker and plan step. Other operational or
+plan blockers, unmet dependencies, unrelated Work blocker reasons, `needsHuman`,
+human holds, and human pauses continue to prevent execution. The existing
+recorded-human-input resume flow releases human controls. Agents cannot turn an
+unclassified Work blocker into a different operational reason.
+
+When every gate permits, one durable resolution receipt precedes the Work
+transition to Active and native or managed continuation. `dispatching` is pending,
+not acknowledgement. `get_work_blockers` exposes current gates and exact receipts
+to participating observers; owners can also inspect `get_chat_goal`. A repeated
+generation returns its original receipt, including with a different client
+reference. Reusing a client reference for another operation is rejected.
+Recurrence increments the blocker generation; an old resolution cannot clear it.
+
+The Work reconciliation loop observes completed prerequisites after idle periods
+or restart through the same admission path. Pending controls become uncertain on
+restart and are never replayed. Failed/uncertain operational admission projects
+an inspection blocker and exact receipt reference onto Work. A late native event
+may show the original command was accepted; it does not authorize another send.
+Inspect its durable receipt and transcript before using the human resume flow.
+
 ## Proposals and changeable policy
 
 Proposing and approving are separate typed operations. An agent proposal is an
