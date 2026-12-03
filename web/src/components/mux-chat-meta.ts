@@ -11,6 +11,7 @@ const usageLabels = {
   outputTokens: 'Output tokens',
   cachedInputTokens: 'Cached input tokens',
   cacheWriteInputTokens: 'Cache write input tokens',
+  reasoningOutputTokens: 'Reasoning tokens (included in output)',
 };
 
 function duration(value: number) {
@@ -142,7 +143,7 @@ export class MuxChatMeta extends LitElement {
               <dl>
                 ${this.metric(turn.turnTotal ? 'Provider / model' : 'Model', turn.turnTotal?.attribution?.join(', ') || turn.model)}
                 ${turn.turnTotal ? this.metric(turn.turnTotal.estimatedCostUsd === undefined ? 'Cost' : 'Est. cost',
-                  formatUsageCost(turn.turnTotal.estimatedCostUsd ?? turn.turnTotal.reportedCostUsd)) : nothing}
+                  formatUsageCost(turn.turnTotal.estimatedCostUsd ?? turn.turnTotal.reportedCostUsd) ?? turn.turnTotal.costUnavailableReason) : nothing}
                 ${this.metric('Elapsed time', elapsedTime === undefined ? undefined : duration(elapsedTime))}
                 ${this.metric('First visible output', firstOutput === undefined ? undefined : duration(firstOutput))}
                 ${this.metric('Tool calls observed', number.format(turn.tools.size))}
