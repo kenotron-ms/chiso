@@ -77,6 +77,7 @@ export class CopilotStream {
     this.emit = emit;
     this.onDead = onDead;
     this.seenText = new Map();
+    this.usageCalls = new Map();
     this.inputIds = [];
     this.goalControlPending = false;
     this.ready = this.initialize().catch(error => { adapters.delete(this); throw error; });
@@ -217,6 +218,7 @@ export class CopilotStream {
     if (this.goalControlPending) throw new Error('Wait for native goal control to finish before sending another message');
     if (this.session.busy) throw new Error('Finish the current Copilot turn before sending another message');
     if (input.kind !== 'user') throw new Error(`Copilot does not support ${input.kind} input`);
+    this.usageCalls.clear();
     this.session.busy = true;
     this.session.cancelRequested = false;
     this.admitting = true;
@@ -267,6 +269,24 @@ export class CopilotStream {
     if (this.reminder && !data.aborted) try { await acknowledgeInboxReminder(this.session.id, this.reminder.cursor, this.session.originFile); }
     catch (error) { console.error(`Copilot inbox acknowledgement: ${error}`); }
     this.reminder = null;
+    for (const { data: usage, agentId } of this.usageCalls.values()) {
+      if (!inputIds.length) break;
+      const { model, modelProvider, isByok, byokKind } = usage;
+      this.emit(this.session.id, 'usage.observed', {
+        kind: 'result', inputIds, model,
+        raw: {
+          agentId,
+          inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+          cachedInputTokens: usage.cacheReadTokens, cacheWriteInputTokens: usage.cacheWriteTokens,
+          reasoningOutputTokens: usage.reasoningTokens, tokenSource: 'reported',
+          attribution: [`${modelProvider || (isByok ? 'BYOK' : 'GitHub Copilot')} / ${model}`],
+          billingContext: isByok ? byokKind || 'BYOK' : 'GitHub Copilot',
+          costSource: 'unavailable',
+          costUnavailableReason: 'Copilot assistant usage does not report a USD charge for this call.',
+        },
+      });
+    }
+    this.usageCalls.clear();
     this.inputIds = [];
     this.pendingIdle = null;
     this.emit(this.session.id, data.aborted || this.session.cancelRequested ? 'turn.cancelled' : 'turn.completed', { inputIds });
@@ -275,7 +295,10 @@ export class CopilotStream {
   async onEvent(event) {
     const data = event.data || {};
     const id = this.session.id;
-    if (event.type === 'assistant.message_delta') {
+    if (event.type === 'assistant.usage' && this.session.busy) {
+      const receiptId = data.apiCallId || event.id;
+      if (receiptId) this.usageCalls.set(receiptId, { data, agentId: event.agentId });
+    } else if (event.type === 'assistant.message_delta') {
       this.seenText.set(data.messageId, (this.seenText.get(data.messageId) || '') + (data.deltaContent || ''));
       if (data.deltaContent) this.emit(id, 'assistant.delta', { text: data.deltaContent });
     } else if (event.type === 'assistant.message') {

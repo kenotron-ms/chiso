@@ -266,17 +266,42 @@ async function runClaude(s) {
         for (const id of accepted) s.inFlightInputs.delete(id);
         if (s.cancelRequested || msg.subtype !== 'success') s.inFlightInputs.clear();
         s.busy = s.inFlightInputs.size > 0;
-        if (msg.usage) {
-          const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = msg.usage;
+        const modelUsage = Object.entries(msg.modelUsage || {});
+        const attribution = modelUsage.map(([model, usage]) =>
+          usage.provider ? `${usage.provider} / ${model}` : model);
+        if (msg.usage && accepted.length) {
+          const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens,
+            output_tokens_details } = msg.usage;
+          const inputs = [input_tokens, cache_read_input_tokens, cache_creation_input_tokens];
+          const inputTokens = inputs.every(value => Number.isSafeInteger(value) && value >= 0)
+            ? inputs.reduce((total, value) => total + value, 0) : undefined;
           emit(s.id, 'usage.observed', {
             inputIds: accepted,
             kind: 'result',
-            model: Object.keys(msg.modelUsage || {}).join(', '),
+            model: modelUsage.map(([model]) => model).join(', '),
             raw: {
-              inputTokens: [input_tokens, cache_read_input_tokens, cache_creation_input_tokens].every(Number.isSafeInteger)
-                ? input_tokens + cache_read_input_tokens + cache_creation_input_tokens : undefined,
+              inputTokens,
               outputTokens: output_tokens,
               cachedInputTokens: cache_read_input_tokens,
+              cacheWriteInputTokens: cache_creation_input_tokens,
+              reasoningOutputTokens: output_tokens_details?.thinking_tokens,
+              tokenSource: 'reported',
+              costSource: 'unavailable',
+              costUnavailableReason: 'Claude reports cumulative session cost without a separately attributed turn charge.',
+            },
+          });
+        }
+        if (Number.isFinite(msg.total_cost_usd) && msg.total_cost_usd >= 0) {
+          emit(s.id, 'usage.observed', {
+            kind: 'session-cost',
+            inputIds: accepted,
+            raw: {
+              reportedCostUsd: msg.total_cost_usd,
+              costSource: 'reported',
+              attribution,
+              billingContext: 'Claude Agent SDK session cost. Billing depends on the authenticated route.',
+              pricingSource: 'Claude Agent SDK result.total_cost_usd',
+              costBases: [...new Set(modelUsage.map(([, usage]) => usage.costBasis).filter(Boolean))],
             },
           });
         }

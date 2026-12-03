@@ -16,6 +16,10 @@ type UsageKey = typeof unifiedUsageKeys[number];
 type Usage = Partial<Record<UsageKey, number>>;
 export type UsageObservation = Usage & {
   totalTokens?: number;
+  contextUsedTokens?: number;
+  contextWindowTokens?: number;
+  sessionCost?: { amount: number; currency: string };
+  billingContext?: string;
   partial?: boolean;
   attribution?: string[];
   tokenSource?: 'reported';
@@ -34,6 +38,7 @@ export type MetaTurn = {
   model?: string;
   tools: Set<string>;
   usage: Usage;
+  costUnavailableReason?: string;
   turnTotal?: NonNullable<MetaEvent['raw']>;
 };
 
@@ -50,6 +55,8 @@ export function chatMeta(events: MetaEvent[]) {
   const turns: MetaTurn[] = [];
   const byGeneration = new Map<string, MetaTurn>();
   const snapshots = new Map<string, Usage>();
+  let sessionCost: UsageObservation | undefined;
+  let sessionContext: UsageObservation | undefined;
   let active: MetaTurn | undefined;
   let generation: string | undefined;
   let inputs = new Set<string>();
@@ -86,7 +93,11 @@ export function chatMeta(events: MetaEvent[]) {
     }
 
     if (event.type === 'usage.observed' && event.raw) {
-      if (event.kind === 'turn-total' && event.generationId &&
+      if (event.kind === 'session-cost') {
+        sessionCost = event.raw;
+      } else if (event.kind === 'session-context') {
+        sessionContext = event.raw;
+      } else if (event.kind === 'turn-total' && event.generationId &&
           (event.raw.attribution || event.inputIds?.includes(event.generationId))) {
         const turn = byGeneration.get(event.generationId);
         if (turn) {
@@ -101,7 +112,8 @@ export function chatMeta(events: MetaEvent[]) {
         snapshots.set(event.generationId, event.raw);
       } else if (event.kind === 'result' && active && event.inputIds?.some(id => inputs.has(id))) {
         active.model ||= event.model;
-        for (const key of usageKeys) {
+        active.costUnavailableReason ||= event.raw.costUnavailableReason;
+        for (const key of unifiedUsageKeys) {
           const value = event.raw[key];
           if (measured(value)) active.usage[key] = (active.usage[key] ?? 0) + value;
         }
@@ -151,7 +163,7 @@ export function chatMeta(events: MetaEvent[]) {
     }
     previous = turn.outcome ? total : undefined;
   }
-  return {turns, orphanTools: unassignedTools.size + unidentifiedStarts};
+  return {turns, sessionCost, sessionContext, orphanTools: unassignedTools.size + unidentifiedStarts};
 }
 
 export function elapsed(start?: number, end?: number) {
