@@ -2,7 +2,7 @@ import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
-import { chatMeta, elapsed, formatUsageCost, unifiedUsageKeys, usageKeys, type MetaEvent } from '../lib/chat-meta.js';
+import { chatMeta, elapsed, formatUsageCost, unifiedUsageKeys, type MetaEvent } from '../lib/chat-meta.js';
 
 const number = new Intl.NumberFormat();
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -117,7 +117,14 @@ export class MuxChatMeta extends LitElement {
           ${total('Elapsed turn time', durations, duration)}
           ${this.metric('Tool calls observed', number.format(calls))}
           ${this.metric('Tool calls per recorded turn', turns.length ? decimal.format(assignedCalls / turns.length) : undefined)}
-          ${usageKeys.map(key => total(usageLabels[key], turns.map(turn => turn.usage[key]), number.format))}
+          ${unifiedUsageKeys.map(key => total(usageLabels[key], turns.map(turn => turn.usage[key]), number.format))}
+          ${this.metrics.sessionContext ? this.metric('Current context', this.metrics.sessionContext.contextUsedTokens === undefined
+            ? undefined : number.format(this.metrics.sessionContext.contextUsedTokens)) : nothing}
+          ${this.metrics.sessionCost || this.metrics.sessionContext ? this.metric('Reported session cost',
+            formatUsageCost((this.metrics.sessionCost ?? this.metrics.sessionContext)?.reportedCostUsd) ??
+            (this.metrics.sessionContext?.sessionCost
+              ? `${this.metrics.sessionContext.sessionCost.amount} ${this.metrics.sessionContext.sessionCost.currency}`
+              : this.metrics.sessionContext?.costUnavailableReason)) : nothing}
         </dl>
         <p class="muted">Elapsed time includes tools and waits. The recorded events do not isolate generation time for a tokens-per-second rate.</p>
         ${this.metrics.orphanTools ? html`<p class="muted">${this.metrics.orphanTools} observed tool calls could not be assigned to a turn.</p>` : nothing}
@@ -143,12 +150,12 @@ export class MuxChatMeta extends LitElement {
               <dl>
                 ${this.metric(turn.turnTotal ? 'Provider / model' : 'Model', turn.turnTotal?.attribution?.join(', ') || turn.model)}
                 ${turn.turnTotal ? this.metric(turn.turnTotal.estimatedCostUsd === undefined ? 'Cost' : 'Est. cost',
-                  formatUsageCost(turn.turnTotal.estimatedCostUsd ?? turn.turnTotal.reportedCostUsd) ?? turn.turnTotal.costUnavailableReason) : nothing}
+                  formatUsageCost(turn.turnTotal.estimatedCostUsd ?? turn.turnTotal.reportedCostUsd) ?? turn.turnTotal.costUnavailableReason) : turn.costUnavailableReason ? this.metric('Cost', turn.costUnavailableReason) : nothing}
                 ${this.metric('Elapsed time', elapsedTime === undefined ? undefined : duration(elapsedTime))}
                 ${this.metric('First visible output', firstOutput === undefined ? undefined : duration(firstOutput))}
                 ${this.metric('Tool calls observed', number.format(turn.tools.size))}
                 ${turn.turnTotal?.partial ? html`<dt>Usage coverage</dt><dd>Partial</dd>` : nothing}
-                ${(turn.turnTotal ? unifiedUsageKeys : usageKeys).map(key => this.metric(usageLabels[key], turn.usage[key] === undefined ? undefined : number.format(turn.usage[key])))}
+                ${unifiedUsageKeys.map(key => this.metric(usageLabels[key], turn.usage[key] === undefined ? undefined : number.format(turn.usage[key])))}
               </dl>
             </details>`;
           }).reverse()}`

@@ -520,6 +520,31 @@ export class ACPStream {
       this.goalCommandReady?.();
     }
     if (this.loading) return;
+    if (update.sessionUpdate === 'usage_update') {
+      const { used, size, cost } = update;
+      if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(size) || size < 0) return;
+      const observation = { contextUsedTokens: used, contextWindowTokens: size };
+      if (cost === null) this.sessionUsageCost = undefined;
+      else if (Number.isFinite(cost?.amount) && cost.amount >= 0 && typeof cost.currency === 'string' && cost.currency) {
+        this.sessionUsageCost = { amount: cost.amount, currency: cost.currency };
+      }
+      const sessionCost = this.sessionUsageCost;
+      const raw = {
+        ...observation,
+        sessionCost,
+        reportedCostUsd: sessionCost?.currency === 'USD' ? sessionCost.amount : undefined,
+        costSource: sessionCost ? 'reported' : 'unavailable',
+        costUnavailableReason: sessionCost ? undefined : 'The ACP agent did not report a session cost.',
+        pricingSource: sessionCost ? 'ACP usage_update.cost' : undefined,
+        billingContext: 'Cumulative ACP session usage, including any descendants reported by the agent.',
+      };
+      const fingerprint = JSON.stringify(raw);
+      if (fingerprint !== this.sessionUsageSnapshot) {
+        this.sessionUsageSnapshot = fingerprint;
+        this.emit(this.session.id, 'usage.observed', { kind: 'session-context', raw });
+      }
+      return;
+    }
     // ACP may split a native startup banner across text chunks.
     let messageText = update.content?.text;
     if (this.startupInfo && update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') {
@@ -539,7 +564,7 @@ export class ACPStream {
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && !messageText) return;
     if (this.busy && ['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan'].includes(update.sessionUpdate))
       this.turnActivity = true;
-    if (this.busy && (['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan', 'usage_update'].includes(update.sessionUpdate)
+    if (this.busy && (['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan'].includes(update.sessionUpdate)
       || (update.sessionUpdate === 'session_info_update' && update._meta?.piAcp?.running === true))) this.confirmAccepted?.();
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && messageText) {
       if (this.nativeGoal) {
@@ -740,6 +765,39 @@ export class ACPStream {
     }
   }
 
+  emitPromptUsage(result, inputIds) {
+    const { usage } = result;
+    const { harness, id } = this.session;
+    const model = this.options().model || this.session.model;
+    if (!usage || !['opencode', 'antigravity'].includes(harness)) return;
+    const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+    const cachedInputTokens = count(usage.cachedReadTokens);
+    const cacheWriteInputTokens = count(usage.cachedWriteTokens);
+    const reasoningOutputTokens = count(usage.thoughtTokens);
+    let inputTokens = count(usage.inputTokens);
+    let outputTokens = count(usage.outputTokens);
+    const totalTokens = count(usage.totalTokens);
+    // Both agents report cache tokens separately from uncached input.
+    // Only OpenCode reports reasoning separately from output.
+    inputTokens = inputTokens === undefined ? undefined
+      : inputTokens + (cachedInputTokens ?? 0) + (cacheWriteInputTokens ?? 0);
+    if (harness === 'opencode' && outputTokens !== undefined) outputTokens += reasoningOutputTokens ?? 0;
+    if (totalTokens === undefined || totalTokens !== inputTokens + outputTokens) {
+      inputTokens = undefined;
+      outputTokens = undefined;
+    }
+    this.emit(id, 'usage.observed', {
+      kind: 'result', inputIds, model,
+      raw: {
+        inputTokens, outputTokens, totalTokens, cachedInputTokens, cacheWriteInputTokens, reasoningOutputTokens,
+        tokenSource: 'reported',
+        partial: result.stopReason !== 'end_turn',
+        costSource: 'unavailable',
+        costUnavailableReason: 'The ACP prompt result has no attributable turn cost.',
+      },
+    });
+  }
+
   async steerAntigravity(input, prompt) {
     // agy acp 1.5.15 accepts a concurrent session/prompt as a correction to
     // the running turn. Keep Muxterm's turn open until the steering RPC settles.
@@ -756,6 +814,7 @@ export class ACPStream {
       // steering guard until its own completion handler has run.
       await this.turnPromise;
       this.emitAccepted(input);
+      this.emitPromptUsage(result, inputIds);
       this.emit(this.session.id, 'turn.completed', { inputIds, message: result.stopReason });
       return { status: 'accepted', inputId: input.id };
     } catch (error) {
@@ -799,6 +858,7 @@ export class ACPStream {
       // Wait for its injected/promptRequired answer before committing the
       // completion event and its input IDs.
       if (this.steerDecision) await this.steerDecision;
+      if (!this.antigravitySteering) this.emitPromptUsage(result, this.turnInputIds);
       if (this.antigravitySteering) {
         if (this.stopDuringSteer || result.stopReason === 'cancelled') this.emitAntigravityStop();
         else this.emit(this.session.id, 'turn.continued');

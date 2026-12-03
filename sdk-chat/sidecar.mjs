@@ -165,6 +165,20 @@ function portableConversation(history) {
 async function runClaude(s) {
   const toolNames = new Map();
   const agentTools = new Set();
+  const delegateUsage = new Map();
+  const turnModels = new Set();
+  const claudeTokens = usage => {
+    const inputs = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens];
+    return {
+      inputTokens: inputs.every(value => Number.isSafeInteger(value) && value >= 0)
+        ? inputs.reduce((total, value) => total + value, 0) : undefined,
+      outputTokens: usage.output_tokens,
+      cachedInputTokens: usage.cache_read_input_tokens,
+      cacheWriteInputTokens: usage.cache_creation_input_tokens,
+      reasoningOutputTokens: usage.output_tokens_details?.thinking_tokens,
+      tokenSource: 'reported',
+    };
+  };
   try {
     const continuing = s.claudeContinuationHistory?.length;
     const preallocated = continuing && s.nativeId && !await getSessionInfo(s.nativeId, { dir: s.cwd });
@@ -199,6 +213,17 @@ async function runClaude(s) {
         }
         s.claudeReady?.resolve();
         emit(s.id, 'session.started', { nativeId: s.nativeId, capabilities: capabilities('claude') });
+      } else if (msg.type === 'system' && msg.subtype === 'task_notification') {
+        const totalTokens = msg.usage?.total_tokens;
+        if (msg.tool_use_id && Number.isSafeInteger(totalTokens) && totalTokens >= 0) {
+          emit(s.id, 'usage.observed', {
+            kind: 'delegate-total', childSessionId: msg.tool_use_id,
+            raw: {
+              totalTokens, tokenSource: 'reported', partial: msg.status !== 'completed',
+              costSource: 'unavailable', costUnavailableReason: 'Claude reports USD cost at session scope.',
+            },
+          });
+        }
       } else if (msg.type === 'active_goal') {
         const snapshot = msg.value
           ? { goal: msg.value.condition, goalState: 'active', goalReason: msg.value.last_reason || '' }
@@ -225,6 +250,9 @@ async function runClaude(s) {
             }
             emit(s.id, 'tool.started', { toolId: event.content_block.id, name: event.content_block.name, raw: event.content_block.input }); }
       } else if (msg.type === 'assistant') {
+        if (msg.parent_tool_use_id && msg.message?.id && msg.message.usage)
+          delegateUsage.set(msg.message.id, { childSessionId: msg.parent_tool_use_id, message: msg.message });
+        if (!msg.parent_tool_use_id && msg.message?.usage && msg.message.model) turnModels.add(msg.message.model);
         confirmClaudeSteer(s, msg.user_message_uuids || (msg.user_message_uuid ? [msg.user_message_uuid] : []));
         const control = s.goalControl;
         if (control && msg.local_command_run?.command === 'goal' && msg.local_command_run.args === control.args) {
@@ -266,17 +294,44 @@ async function runClaude(s) {
         for (const id of accepted) s.inFlightInputs.delete(id);
         if (s.cancelRequested || msg.subtype !== 'success') s.inFlightInputs.clear();
         s.busy = s.inFlightInputs.size > 0;
-        if (msg.usage) {
-          const { input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens } = msg.usage;
+        for (const { childSessionId, message } of delegateUsage.values()) {
+          emit(s.id, 'usage.observed', {
+            kind: 'delegate-call', childSessionId, inputIds: accepted, model: message.model,
+            raw: {
+              ...claudeTokens(message.usage),
+              costSource: 'unavailable',
+              costUnavailableReason: 'Claude reports USD cost at session scope.',
+            },
+          });
+        }
+        delegateUsage.clear();
+        const modelUsage = Object.entries(msg.modelUsage || {});
+        const attribution = modelUsage.map(([model, usage]) =>
+          usage.provider ? `${usage.provider} / ${model}` : model);
+        if (msg.usage && accepted.length) {
           emit(s.id, 'usage.observed', {
             inputIds: accepted,
             kind: 'result',
-            model: Object.keys(msg.modelUsage || {}).join(', '),
+            model: [...turnModels].join(', '),
             raw: {
-              inputTokens: [input_tokens, cache_read_input_tokens, cache_creation_input_tokens].every(Number.isSafeInteger)
-                ? input_tokens + cache_read_input_tokens + cache_creation_input_tokens : undefined,
-              outputTokens: output_tokens,
-              cachedInputTokens: cache_read_input_tokens,
+              ...claudeTokens(msg.usage),
+              costSource: 'unavailable',
+              costUnavailableReason: 'Claude reports cumulative session cost without a separately attributed turn charge.',
+            },
+          });
+        }
+        turnModels.clear();
+        if (Number.isFinite(msg.total_cost_usd) && msg.total_cost_usd >= 0) {
+          emit(s.id, 'usage.observed', {
+            kind: 'session-cost',
+            inputIds: accepted,
+            raw: {
+              reportedCostUsd: msg.total_cost_usd,
+              costSource: 'reported',
+              attribution,
+              billingContext: 'Claude Agent SDK session cost. Billing depends on the authenticated route.',
+              pricingSource: 'Claude Agent SDK result.total_cost_usd',
+              costBases: [...new Set(modelUsage.map(([, usage]) => usage.costBasis).filter(Boolean))],
             },
           });
         }

@@ -770,27 +770,40 @@ export class UnifiedStream {
           call.turnId === inputId && !['background', 'voice'].includes(call.lifecycle)) calls.set(call.id, call);
     }
     const count = value => Number.isSafeInteger(value) && value >= 0;
-    const observed = [...calls.values()].filter(call => call.provider && call.model &&
-      count(call.usage?.inputTokens) && count(call.usage?.outputTokens));
-    if (!observed.length && !terminal) return;
-    const raw = { unavailable: !observed.length, partial: observed.length > 0 && observed.length < calls.size };
+    const receipts = [...calls.values()].filter(call => call.provider && call.model && call.usage);
+    const observed = receipts.filter(call => count(call.usage.inputTokens) && count(call.usage.outputTokens));
+    if (!receipts.length && !terminal) return;
+    const raw = {
+      unavailable: !observed.length,
+      partial: !terminal || observed.length < calls.size,
+      costSource: 'unavailable',
+      costUnavailableReason: 'Unified did not report a USD cost for every attributed model call.',
+    };
     if (observed.length) {
       for (const [source, target] of Object.entries({
-        inputTokens: 'inputTokens', outputTokens: 'outputTokens',
-        cacheReadTokens: 'cachedInputTokens', cacheWriteTokens: 'cacheWriteInputTokens',
+        outputTokens: 'outputTokens', cacheReadTokens: 'cachedInputTokens',
+        cacheWriteTokens: 'cacheWriteInputTokens', reasoningTokens: 'reasoningOutputTokens',
       })) {
         const values = observed.map(call => call.usage[source]);
         if (values.every(count)) raw[target] = values.reduce((total, value) => total + value, 0);
       }
       // Unified Core input includes cache reads and excludes cache writes.
-      raw.inputTokens += observed.reduce((total, call) =>
-        total + (count(call.usage.cacheWriteTokens) ? call.usage.cacheWriteTokens : 0), 0);
-      raw.attribution = [...new Set(observed.map(call => `${call.provider} / ${call.model}`))];
-      if (observed.length === calls.size && observed.every(({ usage }) =>
-        ['estimated', 'reported'].includes(usage.costType) && Number.isFinite(usage.costUsd) && usage.costUsd >= 0)) {
-        const field = observed.some(call => call.usage.costType === 'estimated') ? 'estimatedCostUsd' : 'reportedCostUsd';
-        raw[field] = observed.reduce((total, call) => total + call.usage.costUsd, 0);
-      }
+      raw.inputTokens = observed.reduce((total, { usage }) => total +
+        (count(usage.grossInputTokens) ? usage.grossInputTokens : usage.inputTokens + (usage.cacheWriteTokens ?? 0)), 0);
+      raw.totalTokens = raw.inputTokens + raw.outputTokens;
+      raw.tokenSource = 'reported';
+    }
+    raw.attribution = [...new Set(receipts.map(call => `${call.provider} / ${call.model}`))];
+    if (receipts.length && receipts.length === calls.size && receipts.every(({ usage }) =>
+      ['estimated', 'reported'].includes(usage.costType) && Number.isFinite(usage.costUsd) && usage.costUsd >= 0)) {
+      raw.costSource = receipts.some(call => call.usage.costType === 'estimated') ? 'estimated' : 'reported';
+      const field = raw.costSource === 'estimated' ? 'estimatedCostUsd' : 'reportedCostUsd';
+      raw[field] = receipts.reduce((total, call) => total + call.usage.costUsd, 0);
+      raw.pricingSources = [...new Set(receipts.map(call => call.usage.costSource || 'Unified execution node usage'))];
+      raw.billingContext = 'USD cost attributed by the Unified provider adapter.';
+      delete raw.costUnavailableReason;
+    } else {
+      raw.nativeCostUnavailableReasons = [...new Set(receipts.map(call => call.usage.costUnavailableReason).filter(Boolean))];
     }
     const fingerprint = JSON.stringify([inputId, raw]);
     if (fingerprint === this.usageSnapshot) return;

@@ -122,6 +122,26 @@ export class PiStream {
       this.emit(id, 'assistant.delta', { text: event.assistantMessageEvent.delta });
     if (event.type === 'message_end' && event.message?.role === 'assistant' &&
       event.message.stopReason === 'error') this.failure = event.message.errorMessage || 'Pi model request failed';
+    if (event.type === 'message_end' && event.message?.role === 'assistant' && this.session.busy) {
+      const { usage, provider, model, stopReason } = event.message;
+      if (usage && stopReason !== 'error' && stopReason !== 'aborted') {
+        const { input, output, cacheRead, cacheWrite, reasoning, totalTokens } = usage;
+        const inputs = [input, cacheRead, cacheWrite];
+        const inputTokens = inputs.every(value => Number.isSafeInteger(value) && value >= 0)
+          ? input + cacheRead + cacheWrite : undefined;
+        this.emit(id, 'usage.observed', {
+          kind: 'result', inputIds: this.inputIds, model,
+          raw: {
+            inputTokens, outputTokens: output, cachedInputTokens: cacheRead,
+            cacheWriteInputTokens: cacheWrite, reasoningOutputTokens: reasoning, totalTokens,
+            attribution: [`${provider} / ${model}`],
+            tokenSource: 'reported',
+            costSource: 'unavailable',
+            costUnavailableReason: 'Pi supplies a catalog estimate without an authoritative price or billing route for this call.',
+          },
+        });
+      }
+    }
     if (event.type === 'tool_execution_start')
       this.emit(id, 'tool.started', { toolId: event.toolCallId, name: event.toolName, raw: event.args });
     if (event.type === 'tool_execution_end')
