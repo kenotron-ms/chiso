@@ -8,8 +8,11 @@ A gap between the cumulative change and the last request leaves the turn
 partially measured and its price unavailable.
 
 Output includes reasoning tokens. Input includes cache reads and writes.
-Codex 0.172.0 specifies a zero default for the optional cache-write field.
-Compaction can change the context window without resetting cumulative use.
+Codex 0.172.0 defines a decode default of zero for the cache-write field and
+serializes the field even at zero. An older sender can omit the field because
+it cannot measure cache writes. For models with separate cache-write rates,
+an omitted count leaves cost unavailable. Compaction can change the context
+window without resetting cumulative use.
 
 The Meta tab shows an API text-token estimate when the app-server identifies
 the built-in OpenAI route with API-key authentication and Standard settings.

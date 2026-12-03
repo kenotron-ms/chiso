@@ -11,7 +11,8 @@ const tokenFields = ['inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens'
 
 function usageCounters(raw) {
   if (!raw) return;
-  // The app-server schema defines an omitted cache-write count as zero.
+  // Keep comparisons compatible with older app servers. Pricing and display
+  // separately check whether a billable cache-write count was supplied.
   const usage = Object.fromEntries(tokenFields.map(field => [field, raw[field]]));
   usage.cacheWriteInputTokens = raw.cacheWriteInputTokens === undefined ? 0 : raw.cacheWriteInputTokens;
   if (!tokenFields.every(field => Number.isSafeInteger(usage[field]) && usage[field] >= 0) ||
@@ -39,12 +40,14 @@ const standardPricing = new Map([
   ['gpt-5.4-mini-2026-03-17', miniPricing],
 ]);
 
-function priceRequest(model, usage, route) {
+function priceRequest(model, usage, route, cacheWritesUnknown) {
   if (route?.reason) return { reason: route.reason };
   if (!route) return { reason: 'OpenAI API billing could not be established.' };
   const price = standardPricing.get(model);
   if (!price) return { reason: 'No documented token rate is configured for this model.' };
   const { inputTokens, cachedInputTokens, cacheWriteInputTokens, outputTokens } = usage;
+  if (cacheWritesUnknown && price.write !== undefined)
+    return { reason: 'Codex did not report the cache-write count required to estimate this model.' };
   if (cacheWriteInputTokens && price.write === undefined)
     return { reason: 'The receipt includes cache writes without a documented rate.' };
   const long = price.longContext !== undefined && inputTokens > price.longContext;
@@ -474,7 +477,8 @@ export class CodexStream {
     const reason = turn.reason || (!usage ? 'Codex has not reported token usage for this turn.' : undefined);
     this.emit(this.session.id, 'usage.observed', {
       generationId: id, kind: 'turn-total', model, provider: this.modelProvider,
-      raw: { ...usage, unavailable: usage ? undefined : true, partial: !turn.final || !!turn.incomplete,
+      raw: { ...usage, ...(turn.cacheWritesUnknown ? { cacheWriteInputTokens: undefined } : {}),
+        unavailable: usage ? undefined : true, partial: !turn.final || !!turn.incomplete,
         tokenSource: usage ? 'reported' : undefined,
         attribution: [[this.modelProvider, model].filter(Boolean).join(' / ')].filter(Boolean),
         costSource: reason ? 'unavailable' : 'estimated', costUnavailableReason: reason,
@@ -502,7 +506,8 @@ export class CodexStream {
     turn ||= this.rememberUsageTurn(active);
     this.threadUsage = total;
     this.emit(this.session.id, 'usage.observed', {
-      generationId: turnId, kind: 'thread-total', raw: { ...total, tokenSource: 'reported' },
+      generationId: turnId, kind: 'thread-total', raw: { ...total, tokenSource: 'reported',
+        cacheWriteInputTokens: tokenUsage.total.cacheWriteInputTokens },
     });
     // A cumulative jump can include responses whose model or turn is unknown.
     const contiguous = tokenFields.every(field => change[field] === last[field]);
@@ -510,10 +515,11 @@ export class CodexStream {
     if (!turn.usage) turn.usage = { ...measured };
     else for (const field of tokenFields) turn.usage[field] += measured[field];
     turn.incomplete ||= !contiguous;
+    turn.cacheWritesUnknown ||= tokenUsage.last.cacheWriteInputTokens === undefined;
     const route = this.usagePricing;
     const cost = route?.nonstandardModels?.has(turn.model)
       ? { reason: 'Codex advertises a different default tier for this model.' }
-      : priceRequest(turn.model, last, route);
+      : priceRequest(turn.model, last, route, turn.cacheWritesUnknown);
     turn.reason ||= !contiguous ? 'One or more responses could not be attributed to this turn.' : cost.reason;
     if (!turn.reason) {
       turn.usd += cost.usd;
