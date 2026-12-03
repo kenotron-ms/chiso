@@ -20,7 +20,7 @@ const meta = {
   args:{many:false,activeId:'readme'},
   render:(args:Args) => {
     const items = args.many ? [...tabs,{id:'design',label:'design-system.md',icon:icon(FileText,{size:14})},{id:'notes',label:'Review notes',icon:icon(NotebookPen,{size:14})}] : tabs.slice(0,3);
-    return html`<mux-ui-tab-strip accessible-label="Review tools" .tabs=${items} .activeId=${args.activeId}
+    return html`<div style="max-width:${args.many ? 520 : 900}px"><mux-ui-tab-strip accessible-label="Review tools" .tabs=${items} .activeId=${args.activeId}
       @tab-select=${(event:CustomEvent<{id:string}>) => { (event.currentTarget as MuxUITabStrip).activeId = event.detail.id; }}
       @tab-close=${(event:CustomEvent<{id:string}>) => {
         const strip = event.currentTarget as MuxUITabStrip;
@@ -32,7 +32,7 @@ const meta = {
         const strip = event.currentTarget as MuxUITabStrip;
         const id = `new-${strip.tabs.length}`;
         strip.tabs = [...strip.tabs,{id,label:'New tab'}]; strip.activeId = id;
-      }}></mux-ui-tab-strip>`;
+      }}></mux-ui-tab-strip></div>`;
   },
 } satisfies Meta<Args>;
 export default meta;

@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { customElement, property } from 'lit/decorators.js';
 import { Plus, X } from 'lucide';
 import { icon } from '../lib/icons.js';
+import { revealTab } from './reveal-tab.js';
 
 export interface TabStripItem {
   id: string;
@@ -20,16 +21,25 @@ export class MuxUITabStrip extends LitElement {
 
   static override styles = css`
     :host { box-sizing:border-box; display:flex; align-items:center; flex:none; gap:var(--ui-space-2); min-width:0; height:var(--ui-nav-height); padding:0 max(var(--ui-space-4),var(--wco-right-inset,0px)) 0 var(--ui-space-4); background:var(--ui-tab-strip-background,var(--ui-surface-nav)); color:var(--ui-text); font:var(--ui-text-sm) var(--ui-font-sans); }
-    .tabs { display:flex; align-items:center; flex:1; min-width:0; gap:var(--ui-space-2); overflow-x:auto; }
-    .tab { box-sizing:border-box; display:flex; align-items:center; flex:0 1 var(--ui-tab-max-width); min-width:var(--ui-tab-min-width); min-height:var(--ui-control-md); border:1px solid transparent; border-radius:var(--ui-radius-md); color:var(--ui-text-muted); }
-    .tab.active { border-color:var(--ui-shell-divider); background:var(--ui-surface-raised); }
-    .tab:not(.active):hover { background:var(--ui-surface-hover); }
+    /* Keep the tab position independent of the native scrollbar. */
+    .tabs { display:flex; box-sizing:border-box; align-items:flex-start; flex:1; min-width:0; height:100%; gap:var(--ui-tab-gap); padding-block-start:max(0px,calc((var(--ui-nav-height) - var(--ui-tab-height) - var(--ui-tab-scrollbar-height)) / 2)); overflow-x:auto; overflow-y:hidden; overscroll-behavior-inline:contain; }
+    /* Inherited scrollbar-color would override the WebKit scrollbar dimensions. */
+    .tabs { scrollbar-color:auto; }
+    .tabs::-webkit-scrollbar { height:var(--ui-tab-scrollbar-height); }
+    .tabs::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--ui-text-muted) 34%,transparent); border-radius:var(--ui-radius-pill); }
+    .tabs::-webkit-scrollbar-thumb:hover { background:color-mix(in srgb,var(--ui-text-muted) 58%,transparent); }
+    @supports (-moz-appearance:none) {
+      .tabs { scrollbar-width:thin; scrollbar-color:color-mix(in srgb,var(--ui-text-muted) 34%,transparent) transparent; }
+    }
+    .tab { box-sizing:border-box; display:flex; align-items:center; flex:0 1 var(--ui-tab-max-width); min-width:var(--ui-tab-min-width); height:var(--ui-tab-height); border:1px solid transparent; border-radius:var(--ui-tab-radius); color:var(--ui-text-muted); }
+    .tab.active { border-color:var(--ui-tab-selected-border); background:var(--ui-tab-selected-background); }
+    .tab:not(.active):hover { background:var(--ui-tab-hover-background); }
     .tab:hover,.tab.active { color:var(--ui-text); }
     .tab.active .select { font-weight:600; }
     button { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; flex:none; min-height:var(--ui-control-sm); padding:0; border:0; border-radius:var(--ui-radius-md); background:transparent; color:inherit; font:inherit; cursor:pointer; -webkit-user-select:none; user-select:none; }
     button:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
     .add:hover { background:var(--ui-surface-hover); }
-    .select { flex:1; justify-content:flex-start; gap:var(--ui-space-4); min-width:0; min-height:var(--ui-control-md); padding:0 var(--ui-space-3) 0 var(--ui-space-5); font-weight:500; }
+    .select { flex:1; justify-content:flex-start; gap:var(--ui-space-4); min-width:0; min-height:0; height:100%; padding:0 var(--ui-space-3) 0 var(--ui-space-5); font-weight:500; }
     .select svg { flex:none; }
     .select span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .close { width:var(--ui-control-sm); visibility:hidden; }
@@ -37,8 +47,9 @@ export class MuxUITabStrip extends LitElement {
     .add { width:var(--ui-control-md); min-height:var(--ui-control-md); }
     @media (display-mode:window-controls-overlay) { :host { -webkit-app-region:no-drag; app-region:no-drag; } }
     @media (pointer:coarse) {
-      :host { height:auto; min-height:var(--ui-control-lg); }
-      .tab,.select,.close,.add { min-height:var(--ui-control-lg); }
+      :host { --ui-tab-height:calc(var(--ui-control-lg) + 2px); height:calc(var(--ui-tab-height) + 8px); }
+      .tabs { padding-block-start:1px; }
+      .select,.close,.add { min-height:var(--ui-control-lg); }
       .close,.add { width:var(--ui-control-lg); }
       .close { visibility:visible; }
     }
@@ -52,13 +63,19 @@ export class MuxUITabStrip extends LitElement {
     void this.updateComplete.then(() => {
       if (!this.isConnected) return;
       for (const button of this.renderRoot.querySelectorAll<HTMLButtonElement>('button[role="tab"]')) {
-        if (button.dataset.id === id) { button.focus(); button.scrollIntoView({block:'nearest',inline:'nearest'}); break; }
+        if (button.dataset.id === id) { button.focus({preventScroll:true}); this.revealActiveTab(); break; }
       }
     });
   }
 
+  private revealActiveTab() {
+    const strip = this.renderRoot.querySelector<HTMLElement>('.tabs');
+    const active = strip?.querySelector('.tab.active');
+    if (strip && active) revealTab(strip, active);
+  }
+
   protected override updated(changed: PropertyValues<this>) {
-    if (changed.has('activeId')) this.renderRoot.querySelector('.tab.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if (changed.has('activeId') || changed.has('tabs')) this.revealActiveTab();
   }
 
   private focusSelectedAfterChange() {

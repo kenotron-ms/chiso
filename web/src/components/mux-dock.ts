@@ -22,6 +22,7 @@ import { parseHostRef } from '../lib/host-ref.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import { visuallyHidden } from '../ui/visually-hidden.js';
+import { revealTab } from '../ui/reveal-tab.js';
 import { Folder } from 'lucide';
 
 type PaneCloseTarget = Extract<CloseTarget, { targetKind: 'pane' }>;
@@ -379,11 +380,32 @@ export class MuxDock extends LitElement {
   private _focusRestoreToken = 0;
   private _pendingFrames = new Set<number>();
 
+  private readonly _onTabKeydown = (event: KeyboardEvent): void => {
+    const tab = event.target;
+    if (!(tab instanceof HTMLElement) || !tab.matches('.dv-tabs-container > .dv-tab')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const siblings = [...tab.parentElement!.querySelectorAll<HTMLElement>(':scope > .dv-tab')];
+    const index = siblings.indexOf(tab);
+    let target: HTMLElement;
+    switch (event.key) {
+      case 'Enter':
+      case ' ': target = tab; break;
+      case 'Home': target = siblings[0]; break;
+      case 'End': target = siblings[siblings.length - 1]; break;
+      case 'ArrowLeft': target = siblings[(index + siblings.length - 1) % siblings.length]; break;
+      case 'ArrowRight': target = siblings[(index + 1) % siblings.length]; break;
+      default: return;
+    }
+    event.preventDefault();
+    const panel = this._dv?.panels.find(panel => panel.view.tab.element.closest('.dv-tab') === target);
+    panel?.api.setActive();
+  };
+
   /** A tab gesture takes priority over the short post-restore focus sequence. */
   private readonly _onTabSelectionIntent = (event: Event): void => {
     if (!this._settingActive) return;
     if (event instanceof KeyboardEvent && !['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    if (!event.composedPath().some(target => target instanceof Element && target.classList.contains('dv-default-tab'))) return;
+    if (!event.composedPath().some(target => target instanceof Element && target.matches('.dv-tab, .dv-default-tab'))) return;
     this._focusRestoreToken++;
     this._settingActive = false;
   };
@@ -683,19 +705,33 @@ export class MuxDock extends LitElement {
 
   private _rehomeWorkspaceActions(): void {
     if (!this._workspaceActions || this.narrow || !this._dockRoot) return;
-    let target: HTMLElement | null = null;
-    let bestTop = Number.POSITIVE_INFINITY;
-    let bestRight = Number.NEGATIVE_INFINITY;
-    for (const group of this.querySelectorAll<HTMLElement>('.dv-groupview')) {
-      const tabs = group.querySelector<HTMLElement>(':scope > .dv-tabs-and-actions-container');
-      if (!tabs || tabs.offsetParent === null) continue;
-      const rect = group.getBoundingClientRect();
-      if (rect.top < bestTop - 1 || (Math.abs(rect.top - bestTop) <= 1 && rect.right > bestRight)) {
-        target = tabs.querySelector<HTMLElement>(':scope > .dv-right-actions-container');
-        bestTop = rect.top;
-        bestRight = rect.right;
+    // Dockview branches can contain multiple rows. Use the visible header positions.
+    let leftHeader: HTMLElement | undefined;
+    let rightHeader: HTMLElement | undefined;
+    let top = Infinity;
+    let left = Infinity;
+    let right = -Infinity;
+    const headers = this._dockRoot.querySelectorAll<HTMLElement>('.dv-groupview > .dv-tabs-and-actions-container');
+    for (const header of headers) {
+      if (header.offsetParent === null) continue;
+      const rect = header.getBoundingClientRect();
+      if (rect.top < top - 1) {
+        top = rect.top;
+        left = Infinity;
+        right = -Infinity;
+      }
+      if (Math.abs(rect.top - top) > 1) continue;
+      if (rect.left < left) {
+        left = rect.left;
+        leftHeader = header;
+      }
+      if (rect.right > right) {
+        right = rect.right;
+        rightHeader = header;
       }
     }
+    for (const header of headers) header.toggleAttribute('data-sidebar-trigger-owner', header === leftHeader);
+    const target = rightHeader?.querySelector(':scope > .dv-right-actions-container');
     if (target && this._workspaceActions.parentElement !== target) target.appendChild(this._workspaceActions);
   }
 
@@ -881,11 +917,11 @@ export class MuxDock extends LitElement {
              continuous band. */
           --dv-tabs-and-actions-container-background-color: var(--ui-surface-nav);
 
-          /* Active group: selected tab merges into the body, others into the bar. */
-          --dv-activegroup-visiblepanel-tab-background-color: var(--ui-surface-base);
+          /* Selected tabs in every split use the shared raised surface. */
+          --dv-activegroup-visiblepanel-tab-background-color: var(--ui-tab-selected-background);
           --dv-activegroup-hiddenpanel-tab-background-color: var(--ui-surface-nav);
           /* Inactive group (unfocused split): same hierarchy, no extra dimming. */
-          --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-surface-base);
+          --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-tab-selected-background);
           --dv-inactivegroup-hiddenpanel-tab-background-color: var(--ui-surface-nav);
 
           /* Text: selected bright, unselected dim. */
@@ -915,38 +951,42 @@ export class MuxDock extends LitElement {
           }
         }
 
-        /* Chrome-like tab sizing.
-           Dockview DOM order: [scrollable+tabs] [left-actions (+)] [void] [right-actions (split)]
-           The void has flex-grow:1 by default — it fills the gap so split lands far right.
-           The problem was tabs had flex-shrink:1 so they compressed into whatever space the
-           void left. Fix: tabs get flex-shrink:0 so they stay 180px. When many tabs overflow
-           the scrollable, Dockview's horizontal scroll handles it. Void stays at default
-           flex-grow:1 — no override needed. */
-
-        /* Tabs stay at 180px — no grow, no shrink */
-        mux-dock .dv-tab {
-          -webkit-user-select: none;
-          user-select: none;
-          border-top: 2px solid transparent;
-          flex-grow: 0 !important;   /* beats dv-single-tab full-width rule */
-          flex-shrink: 0 !important; /* beats dv-tab { flex-shrink:0 } default; no compression */
-          flex-basis: var(--ui-dock-tab-width);
-          padding: var(--ui-space-2) var(--ui-space-4) !important; /* restored — dv-single-tab zeros it */
+        mux-dock .dv-tabs-and-actions-container:not(.dv-groupview-header-vertical) {
+          padding-inline-start: var(--ui-space-4);
+        }
+        mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) {
+          box-sizing: border-box;
+          align-items: flex-start;
+          gap: var(--ui-tab-gap);
+          padding-block-start: max(0px, calc((var(--dv-tabs-and-actions-container-height) - var(--ui-tab-height) - var(--ui-tab-scrollbar-height)) / 2));
+          overflow-y: hidden;
+        }
+        mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab {
+          box-sizing: border-box;
+          flex: 0 0 var(--ui-dock-tab-width) !important;
           min-width: var(--ui-dock-tab-min-width);
+          height: var(--ui-tab-height);
           max-width: var(--ui-dock-tab-width);
+          padding: 0 var(--ui-space-3) 0 var(--ui-space-5) !important;
+          border: 1px solid transparent;
+          border-radius: var(--ui-tab-radius);
           overflow: hidden;
-          text-overflow: ellipsis;
           white-space: nowrap;
         }
-        mux-dock .dv-tabs-container > .dv-tab:first-child {
-          padding-inline-start: var(--ui-space-4) !important;
+        mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab::before {
+          display: none;
+        }
+        mux-dock .dv-groupview > .dv-tabs-and-actions-container .dv-tabs-container > .dv-tab.dv-inactive-tab:hover {
+          background-color: var(--ui-tab-hover-background);
+          color: var(--ui-text);
         }
         mux-dock .mux-workspace-prefix-label { overflow:hidden; text-overflow:ellipsis; }
         mux-dock:not([workspace-actions-visible]) .mux-workspace-actions {
           display: none;
         }
-        mux-dock .dv-tab.dv-active-tab {
-          border-top: 2px solid var(--ui-accent) !important;
+        mux-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab.dv-active-tab {
+          border-color: var(--ui-tab-selected-border);
+          font-weight: 600;
         }
 
         /* Close button — show on hover + always on active tab */
@@ -980,6 +1020,7 @@ export class MuxDock extends LitElement {
           fill: var(--ui-text);
         }
         mux-dock .dv-tab:hover .dv-default-tab-action,
+        mux-dock .dv-tab:focus-within .dv-default-tab-action,
         mux-dock .dv-tab.dv-active-tab .dv-default-tab-action {
           opacity: 1;
         }
@@ -1192,6 +1233,7 @@ export class MuxDock extends LitElement {
     this.addEventListener('dblclick', this._onTabDblClick);
     this.addEventListener('pointerdown', this._onTabSelectionIntent, true);
     this.addEventListener('keydown', this._onTabSelectionIntent, true);
+    this.addEventListener('keydown', this._onTabKeydown);
     this.addEventListener('click', this._onTabSelectionIntent, true);
     this._dv = new DockviewComponent(dockRoot, {
       // Total by construction: EVERY component name resolves to a
@@ -1229,6 +1271,11 @@ export class MuxDock extends LitElement {
     });
     this._dv.onDidLayoutChange(() => { this._scheduleLayoutSave(); this._scheduleWorkspaceActions(); });
     this._dv.onDidActivePanelChange((panel) => {
+      this._nextFrame(() => {
+        const tabs = this.querySelector<HTMLElement>('.dv-active-group .dv-tabs-container');
+        const active = tabs?.querySelector('.dv-active-tab');
+        if (tabs && active) revealTab(tabs, active);
+      });
       if (this._settingActive) return;
       if (!panel) return;
       const paneId = parseInt(panel.id, 10);
@@ -1268,6 +1315,7 @@ export class MuxDock extends LitElement {
     this.removeEventListener('dblclick', this._onTabDblClick);
     this.removeEventListener('pointerdown', this._onTabSelectionIntent, true);
     this.removeEventListener('keydown', this._onTabSelectionIntent, true);
+    this.removeEventListener('keydown', this._onTabKeydown);
     this.removeEventListener('click', this._onTabSelectionIntent, true);
     this._unsubSessions?.();
     this._unsubSessions = null;

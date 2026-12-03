@@ -227,6 +227,13 @@
   --ui-settings-content-width: 480px;
   --ui-settings-section-nav-height: 48px;
   --ui-settings-theme-grid-width: 520px;
+  --ui-tab-radius: var(--ui-radius-md);
+  --ui-tab-gap: var(--ui-space-2);
+  --ui-tab-height: calc(var(--ui-control-md) - 2px);
+  --ui-tab-scrollbar-height: 6px;
+  --ui-tab-selected-border: var(--ui-shell-divider);
+  --ui-tab-selected-background: var(--ui-surface-raised);
+  --ui-tab-hover-background: var(--ui-surface-hover);
   --ui-tab-min-width: 120px;
   --ui-tab-max-width: 210px;
   --ui-choice-list-max-height: 180px;

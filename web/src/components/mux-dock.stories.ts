@@ -106,7 +106,7 @@ export const Tabs: Story = {
   play:async ({canvasElement}) => { await create(canvasElement,'New pane'); },
 };
 export const ManyTabs: Story = {
-  render:() => view(516),
+  render:() => html`<div style="max-width:760px">${view(516)}</div>`,
   play:async ({canvasElement}) => {
     for (let index = 0; index < 7; index++) await create(canvasElement,'New pane');
   },
@@ -114,6 +114,17 @@ export const ManyTabs: Story = {
 export const SplitPane: Story = {
   render:() => view(521),
   play:async ({canvasElement}) => { await create(canvasElement,'Split pane'); },
+};
+export const StackedGroups: Story = {
+  render:() => view(526),
+  play:async ({canvasElement}) => {
+    const dock = await ready(canvasElement);
+    terminal(527, 'Build logs');
+    dock.preparePlacementForPaneAdded('split-below', 526);
+    dock.panes = [...dock.panes, pane(527, 'Build logs')];
+    dock.activePaneId = 527;
+    await dock.updateComplete;
+  },
 };
 export const CloseIntent: Story = {
   render:() => view(531),

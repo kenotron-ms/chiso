@@ -380,7 +380,7 @@ export class MuxApp extends LitElement {
         padding-left:0;
       }
     }
-    .main-pane.sidebar-toggle-visible mux-dock .dv-dockview > .dv-branch-node > .dv-split-view-container > .dv-view-container > .dv-view:first-child .dv-tabs-and-actions-container {
+    .main-pane.sidebar-toggle-visible mux-dock .dv-tabs-and-actions-container[data-sidebar-trigger-owner] {
       box-sizing:border-box;
       padding-left:var(--ui-screen-header-padding-left);
     }
