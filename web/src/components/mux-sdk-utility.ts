@@ -1,3 +1,4 @@
+import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
 import './mux-memory.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -88,7 +89,7 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
   return converted.length ? converted : [{type:'paragraph'}];
 }
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'goal' | 'meta' | 'memory';
-type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; url?: string; title?: string; sideChatId?: string; draft?: string };
+type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __muxtermChatPopout?: () => void; __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
@@ -263,6 +264,7 @@ export class MuxSDKUtility extends LitElement {
   override createRenderRoot() { return this; }
   override connectedCallback() {
     super.connectedCallback();
+    this.addEventListener(fileReferenceOpen, this.openFileReference);
     document.addEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
     document.addEventListener('click', this.suppressTreeLongPressClick, true);
     void this.updateComplete.then(() => {
@@ -297,12 +299,12 @@ export class MuxSDKUtility extends LitElement {
       return;
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; fileLine?: number; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
+      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
       const valid = new Set<string>(['new','side','voice','files','status','coordination','changes','terminal','pages','meetings','web','browser','goal','meta']);
       if (saved?.tabs && saved.tabs.length <= 50 && saved.tabs.every(tab => typeof tab.id === 'string' && valid.has(tab.kind))) {
         const active = saved.tabs.find(tab => tab.id === saved.activeTabId);
         const restored = saved.tabs.filter(tab => !['new','web','terminal','status'].includes(tab.kind));
-        this.tabs = restored.map(tab => ({ id:tab.kind === 'browser' ? crypto.randomUUID() : tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.tabs = restored.map(tab => ({ id:tab.kind === 'browser' ? crypto.randomUUID() : tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
         this.activeTabId = active && !['new','web','terminal','status'].includes(active.kind) ? (this.tabs[restored.indexOf(active)]?.id || '') : saved.activeTabId === '' || active ? '' : (this.tabs[0]?.id || '');
         if (saved.tabs.length !== this.tabs.length || saved.tabs.some(tab => tab.kind === 'browser')) this.saveTabs();
       }
@@ -328,6 +330,7 @@ export class MuxSDKUtility extends LitElement {
     this.pagesPollTimer = window.setInterval(() => { if (this.activeTab === 'pages' && this.pages && !this.pageSaving && !this.pagesConflict) void this.refreshPages(); }, 2500);
   }
   override disconnectedCallback() {
+    this.removeEventListener(fileReferenceOpen, this.openFileReference);
     this.utilityWidthObserver?.disconnect();
     this.utilityWidthObserver = undefined;
     this.fileAbort?.abort();
@@ -410,7 +413,15 @@ export class MuxSDKUtility extends LitElement {
     if (tab.kind === 'browser') return tab.title || (tab.url ? new URL(tab.url).hostname : 'Browser');
     return ({ coordination:'Work', changes:'Changes', goal:'Goal', meta:'Meta', memory:'Memory' } as Record<string,string>)[tab.kind] || 'Tab';
   }
-  private saveTabs() { if (this.terminalMode) return; try { localStorage.setItem(TABS_KEY + this.sessionId, JSON.stringify({ tabs:this.tabs, activeTabId:this.activeTabId })); } catch { /* private browsing */ } }
+  private saveTabs() {
+    // Detached elements no longer have a measurable viewport. Capture the
+    // outgoing side conversation while it still has its live layout.
+    const side = this.querySelector<MuxSideChat>('mux-side-chat');
+    if (side && side.tabId !== this.activeTabId) side.prepareForDetach();
+    if (this.terminalMode) return;
+    try { localStorage.setItem(TABS_KEY + this.sessionId, JSON.stringify({tabs:this.tabs, activeTabId:this.activeTabId})); }
+    catch { /* private browsing */ }
+  }
   private async restoreSideChats() {
     const parent = this.sessionId;
     if (!parent) return;
@@ -524,7 +535,25 @@ export class MuxSDKUtility extends LitElement {
     if (tab.kind === 'browser') this.activateBrowser(tab);
     return fileLoad;
   }
+  private readonly openFileReference = (event: Event) => {
+    if (!(event instanceof CustomEvent) || !event.cancelable || this.terminalMode || this.projectMode) return;
+    const reference = event.detail as FileReferenceNavigation;
+    event.preventDefault();
+    event.stopPropagation();
+    void this.showCitation(reference.path, reference.line, reference);
+  };
+  private get fileContext(): FileReferenceContext {
+    return this.currentTab.fileContext || {sessionId:this.sessionId, remoteHost:this.remoteHost, projectPath:this.projectPath};
+  }
+  private fileIdentity(path: string, context = this.fileContext): string {
+    const absolute = path.startsWith('/') ? path : `${context.projectPath.replace(/\/$/, '')}/${path}`;
+    return JSON.stringify([context.remoteHost, absolute]);
+  }
   private endpoint(kind: string, path?: string) {
+    if (['file','raw','markdown'].includes(kind) && this.currentTab.fileContext) {
+      const context = this.fileContext;
+      return apiPath(remoteChatPath(context.remoteHost, `/api/sdk-chats/${encodeURIComponent(context.sessionId)}/utility/${kind}`)) + (path ? `?${new URLSearchParams({path})}` : '');
+    }
     if (this.projectMode) return apiPath(remoteChatPath(this.remoteHost, `/api/sdk-projects/${encodeURIComponent(this.projectId)}/utility/${kind}`)) + (path ? `?${new URLSearchParams({path})}` : '');
     const base = this.terminalMode ? `/api/terminal/${kind}` : `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/utility/${kind}`;
     return apiPath(remoteChatPath(this.remoteHost, base)) + (path ? `?${new URLSearchParams({path})}` : '');
@@ -783,9 +812,9 @@ export class MuxSDKUtility extends LitElement {
   async showFile(path: string): Promise<void> {
     await this.revealFile(path);
   }
-  async showCitation(path: string, line?: number): Promise<void> {
+  async showCitation(path: string, line?: number, context?: FileReferenceContext): Promise<void> {
     if (line) this.fileModes.set(path, 'source');
-    await this.openFile(path, false, line);
+    await this.openFile(path, false, line, context, true);
     await this.updateComplete;
     if (this.selected === path && this.currentTab.fileLine === line) {
       const source = this.querySelector('mux-monaco-source');
@@ -866,7 +895,7 @@ export class MuxSDKUtility extends LitElement {
     this.expandedDirs.add(path);
     await this.loadDirectory(path);
   }
-  private async openFile(path: string, refresh = false, line?: number) {
+  private async openFile(path: string, refresh = false, line?: number, context?: FileReferenceContext, citation = false) {
     this.lastBrowsedFile = path;
     if (this.terminalMode) {
       this.tabs[0].filePath = path;
@@ -874,7 +903,7 @@ export class MuxSDKUtility extends LitElement {
       return;
     }
     const current = this.currentTab;
-    if (this.compactFiles && current.kind === 'files') {
+    if (!citation && this.compactFiles && current.kind === 'files') {
       this.mobileTreeScrollTop = this.querySelector<HTMLElement>('.files-panel .file-list')?.scrollTop ?? this.mobileTreeScrollTop;
       if (current.filePath !== path || line !== undefined) current.fileLine = line;
       current.filePath = path;
@@ -884,11 +913,16 @@ export class MuxSDKUtility extends LitElement {
       await loading;
       return;
     }
-    let tab = this.tabs.find(item => item.kind === 'files' && item.filePath === path);
+    const hostContext = {sessionId:this.sessionId, remoteHost:this.remoteHost, projectPath:this.projectPath};
+    const identity = this.fileIdentity(path, context || hostContext);
+    let tab = this.tabs.find(item => item.kind === 'files' && item.filePath &&
+      this.fileIdentity(item.filePath, item.fileContext || hostContext) === identity);
     if (!tab) tab = current.kind === 'files' && !current.filePath ? current : this.tabs.find(item => item.kind === 'files' && !item.filePath);
     if (tab) { tab.filePath = path; if (line !== undefined) tab.fileLine = line; }
     else { tab = { id:crypto.randomUUID(), kind:'files', filePath:path, fileLine:line }; this.tabs = [...this.tabs,tab]; }
+    tab.fileContext = context || tab.fileContext;
     this.activeTabId = tab.id;
+    if (citation) this.filesRailOpen = false;
     this.saveTabs();
     const loading = this.activateTab(tab, refresh);
     if (this.compactFiles) this.focusMobileFilesBack();
@@ -919,7 +953,7 @@ export class MuxSDKUtility extends LitElement {
         if (absolute) {
           throw new Error(response.status === 403
             ? 'Files cannot open this path. Check that it is within the project or home folder on the chat’s machine and that Files has access.'
-            : response.status === 409 && this.remoteHost
+            : response.status === 409 && this.fileContext.remoteHost
               ? 'Reconnect the chat’s machine in Connections, then open this citation again.'
               : 'Files could not open this path. Check that the file still exists and is readable on the chat’s machine.');
         }
@@ -1032,7 +1066,7 @@ export class MuxSDKUtility extends LitElement {
     } }));
   }
   private get fileEditingEnabled(): boolean {
-    return !this.terminalMode && !this.remoteHost && Boolean(this.sessionId || this.projectId);
+    return !this.terminalMode && !this.fileContext.remoteHost && Boolean(this.fileContext.sessionId || this.projectId);
   }
   private fileWriteURL(path = this.selected): string {
     return this.endpoint('markdown', path);
@@ -1163,7 +1197,7 @@ export class MuxSDKUtility extends LitElement {
     </div>`;
   }
   private sourceView(source: string, editable = false): TemplateResult {
-    return html`<mux-monaco-source .scope=${this.sessionId || this.projectId} .path=${this.selected} .source=${source} .editable=${editable} .line=${this.currentTab.fileLine}
+    return html`<mux-monaco-source .scope=${JSON.stringify([this.fileContext.remoteHost, this.fileContext.sessionId || this.projectId])} .path=${this.selected} .source=${source} .editable=${editable} .line=${this.currentTab.fileLine}
       aria-label=${`Source of ${this.artifact?.name || this.selected}`}
       @source-change=${(event: CustomEvent<string>) => this.changeFileDraft(event.detail)}
       @source-save=${() => void this.saveFileDraft()}></mux-monaco-source>`;
@@ -1506,7 +1540,7 @@ export class MuxSDKUtility extends LitElement {
     return `${this.projectPath.replace(/\/+$/, '')}/${path === '.' ? '' : path}`;
   }
   private vsCodeURL(): string {
-    if (this.remoteHost || !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
+    if (this.fileContext.remoteHost || !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
     const path = this.filePathOnHost();
     return path ? `vscode://file${path.split('/').map(encodeURIComponent).join('/')}` : '';
   }

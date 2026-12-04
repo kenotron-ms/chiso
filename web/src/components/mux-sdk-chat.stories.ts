@@ -361,6 +361,39 @@ export const PhoneSourceCitations: Story = {
 export const SourceCitationLine = sourceCitationStory('storybook-chat-source-line', 'Goal loop source');
 export const SourceCitationUnavailable = sourceCitationStory('storybook-chat-source-unavailable', 'an unavailable source');
 
+function embeddedSourceCitationStory(id: string, label?: string): Story {
+  return {
+    args:{sessionId:id},
+    parameters:{apiFixture:chatFixture(`${id}-side`,'ready','none','source-citations')},
+    render:() => {
+      localStorage.setItem(`muxterm.sdk.utility.tabs.${id}`, JSON.stringify({
+        tabs:[{id:'source-side',kind:'side',sideChatId:`${id}-side`,title:'Source discussion'}],
+        activeTabId:'source-side',
+      }));
+      localStorage.setItem(`muxterm.sdk.utility.tabs.${id}.side-chat-migrated`, '1');
+      return html`<div style="height:100vh"><mux-sdk-utility .sessionId=${id} projectPath="/home/demo/muxterm"></mux-sdk-utility></div>`;
+    },
+    play:async ({canvasElement}) => {
+      await sdkChats.refresh();
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const side = canvasElement.querySelector('mux-side-chat')?.shadowRoot?.querySelector<MuxSDKChat>('mux-sdk-chat');
+        const buttons = [...(side?.shadowRoot?.querySelectorAll<HTMLElement>('.md-file-link') || [])];
+        const button = buttons.find(item => item.querySelector('.md-file-label')?.textContent === (label || 'Goal loop source'));
+        if (button) { if (label) button.click(); return; }
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error('Embedded source discussion did not render');
+    },
+  };
+}
+export const SideChatSourceCitations = embeddedSourceCitationStory('storybook-side-source');
+export const SideChatSourceFile = embeddedSourceCitationStory('storybook-side-source-file', 'Goal loop source');
+export const SideChatSourceUnavailable = embeddedSourceCitationStory('storybook-side-source-unavailable', 'an unavailable source');
+export const PhoneSideChatSourceFile: Story = {
+  ...embeddedSourceCitationStory('storybook-phone-side-source-file', 'Goal loop source'),
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+
 export const InlineReferences: Story = {
   args:{sessionId:'storybook-chat-inline-references'},
   parameters:{apiFixture:chatFixture('storybook-chat-inline-references','ready','none','inline-references')},

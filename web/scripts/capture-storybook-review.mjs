@@ -6,6 +6,10 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file: 'side-chat-source-citations.png', id: 'screens-chat--side-chat-source-citations', width: 1200, height: 900, ready: 'mux-side-chat mux-sdk-chat .md-file-link' },
+  { file: 'side-chat-source-file.png', id: 'screens-chat--side-chat-source-file', width: 1200, height: 900, ready: 'mux-monaco-source .monaco-editor' },
+  { file: 'side-chat-source-unavailable.png', id: 'screens-chat--side-chat-source-unavailable', width: 1200, height: 900, ready: 'mux-ui-feedback[kind="error"]' },
+  { file: 'side-chat-source-file-phone.png', id: 'screens-chat--phone-side-chat-source-file', width: 390, height: 844, ready: 'mux-monaco-source .monaco-editor' },
   { file: 'theme-lab-desktop.png', id: 'foundations-theme-lab--custom-palette', width: 1200, height: 800, ready: 'mux-ui-page-intro', readyText: 'Project workspace' },
   { file: 'tokens-layer-order.png', id: 'foundations-tokens--semantic-scale', width: 1200, height: 900, ready: 'section', readyText: 'Layer order' },
   { file: 'screen-header-desktop.png', id: 'patterns-screen-header--standard', width: 1200, height: 600, ready: 'mux-ui-screen-header', readyText: 'Skills' },

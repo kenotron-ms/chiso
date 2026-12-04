@@ -19,6 +19,10 @@ export class MuxSideChat extends LitElement {
     mux-sdk-chat { flex:1; min-width:0; }
   `;
 
+  prepareForDetach(): void {
+    this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat')?.prepareForDetach();
+  }
+
   focusQuestion() {
     void this.updateComplete.then(() => this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat')?.focusComposer());
   }
