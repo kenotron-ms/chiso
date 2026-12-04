@@ -9,7 +9,7 @@ export const chatActivityStyles = css`
     .activity-trigger:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .activity-chip-part { display:flex; align-items:center; gap:var(--ui-space-2); font-variant-numeric:tabular-nums; }
     .activity-chip-part + .activity-chip-part { border-inline-start:1px solid var(--ui-border); padding-inline-start:var(--ui-space-2); }
-    .activity-panel { position:fixed; position-anchor:--chat-activity; inset:auto; bottom:calc(anchor(top) + var(--ui-space-2)); right:anchor(right); margin:0; box-sizing:border-box; inline-size:min(18rem,anchor-size(width)); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
+    .activity-panel { position:fixed; position-anchor:--chat-activity; inset:auto; bottom:calc(anchor(top) + var(--ui-space-2)); right:anchor(right); margin:0; box-sizing:border-box; inline-size:min(22rem,calc(100vw - 2rem)); max-block-size:calc(100dvh - 2rem); overflow:auto; padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); color:var(--ui-text); font-size:var(--ui-text-sm); box-shadow:var(--ui-shadow-menu); }
     .turn-metrics dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.6fr); gap:var(--ui-space-2); margin:var(--ui-space-2) 0 0; }
     .turn-metrics dt,.activity-panel p,.turn-metrics p { color:var(--ui-text-muted); }
     .turn-metrics dd { min-width:0; overflow-wrap:anywhere; margin:0; text-align:end; font-variant-numeric:tabular-nums; }
@@ -23,7 +23,9 @@ export const chatActivityStyles = css`
       .activity-goal-label { display:none; }
       .activity-trigger[data-stopping] .activity-cost { display:none; }
     }
-    .activity-panel mux-ui-button::part(button) { color:var(--ui-accent); padding-inline:0; }
+    .activity-panel .activity-goal-help,.activity-panel .activity-goal-feedback { display:block; overflow:visible; font-size:var(--ui-text-xs); }
+    .activity-panel .activity-goal-feedback { color:var(--ui-text); }
+    .activity-panel .activity-goal-details::part(button) { color:var(--ui-accent); padding-inline:0; }
 `;
 
 export function chatActivity(options: {working?:boolean; stopping?:boolean; parts?:TemplateResult; content?:TemplateResult} = {}) {

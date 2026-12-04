@@ -122,20 +122,23 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
     projectPath:'/home/demo/muxterm',
-    harness:unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
+    harness:id.endsWith('-unsupported') ? 'opencode' : unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
   const goal = {
-    schema:1, chatId:id, harness:'codex', version:goalState === 'none' ? 0 : 3,
+    schema:1, chatId:id, harness:chat.harness, version:goalState === 'none' ? 0 : 3,
     controlVersion:goalState === 'none' ? 0 : 3,
     requestedRevision:goalState === 'none' ? 0 : 1,
     appliedRevision:goalState === 'none' ? 0 : 1,
     humanPaused:goalState === 'paused', state:goalState === 'none' ? 'not-set' : goalState === 'proposal' ? 'active' : goalState,
-    gap:'',
+    gap:id.endsWith('-unsupported') ? 'Native goal controls are unavailable for this harness.' : '',
     revisions:goalState === 'none' ? [] : [{revision:1,condition:'Catalog every shared control, then stop after browser review.',provenance:'human',at:at(1)}],
     receipts:goalState === 'none' ? [] : [
-      {id:'goal-start',action:'set',revision:1,actor:'human',status:'recorded',at:at(2)},
+      {id:'goal-start',action:'set',revision:1,actor:'human',status:'acknowledged',at:at(2)},
+      ...(id.endsWith('-control-pending') ? [{id:'goal-pause',action:'pause',revision:1,actor:'human',status:'dispatching',at:at(3)}] : []),
+      ...(id.endsWith('-control-failed') ? [{id:'goal-pause',action:'pause',revision:1,actor:'human',status:'failed',detail:'Runtime connection failed. Reconnect, then try again.',at:at(3)}] : []),
+      ...(id.endsWith('-control-uncertain') ? [{id:'goal-pause',action:'pause',revision:1,actor:'human',status:'uncertain',at:at(3)}] : []),
       ...(goalState === 'proposal' ? [{id:'goal-proposal',action:'propose',revision:2,actor:'agent',status:'recorded',objective:'Review and replace remaining chat one-offs.',at:at(3)}] : []),
       ...(goalState === 'paused' ? [{id:'goal-conversation-resume',action:'resume',revision:1,actor:'human',status:'acknowledged',humanIntent:{source:'side-chat'},at:at(2)}, {id:'goal-human-pause',action:'pause',revision:1,actor:'human',status:'acknowledged',at:at(3)}] : []),
       ...(goalState === 'cleared' ? [{id:'goal-clear',action:'clear',revision:1,actor:'human',status:'acknowledged',at:at(3)}] : []),
@@ -752,6 +755,23 @@ export const ActivityGoalPaused = goalLifecycleStory('paused');
 export const ActivityGoalBlocked = goalLifecycleStory('blocked');
 export const ActivityGoalUncertain = goalLifecycleStory('uncertain');
 export const ActivityGoalAchieved = goalLifecycleStory('achieved');
+
+function goalControlStory(suffix:string): Story {
+  const id = `storybook-chat-activity-${suffix}`;
+  return {...ActivityBetweenTurns,args:{sessionId:id},parameters:{apiFixture:chatFixture(id,'ready','active')}};
+}
+export const ActivityGoalControlPending = goalControlStory('control-pending');
+export const ActivityGoalControlFailed = goalControlStory('control-failed');
+export const ActivityGoalControlUncertain = goalControlStory('control-uncertain');
+export const ActivityGoalUnsupported = goalControlStory('unsupported');
+export const ActivityGoalCleared: Story = {
+  ...ActivityBetweenTurns,args:{sessionId:'storybook-chat-activity-cleared'},
+  parameters:{apiFixture:chatFixture('storybook-chat-activity-cleared','ready','cleared')},
+};
+export const PhoneActivityGoalPaused: Story = {
+  ...ActivityGoalPaused,globals:{viewport:{value:'phone390',isRotated:false}},
+};
+
 
 export const WorkGoalReviewPending: Story = {
   args:{sessionId:'storybook-chat-work-review-pending'},

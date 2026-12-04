@@ -5,8 +5,12 @@ tab, which renders the current stop condition as markdown with controls to
 refine, pause, resume or reset, and clear it. The `/goal` command sets, inspects,
 pauses, resumes, and clears the goal. A human can keep the condition as-is or
 ask the goalify skill for a refined draft in the Goal tab, then choose whether
-to apply that draft in chat. Reset restarts the current approved condition after
-the native goal has finished.
+to apply that draft in chat. The activity popup offers compact Pause or Resume controls, or Reset after the
+native goal has finished, alongside Clear and Open Goal. Reset uses the existing
+Resume control to restart the same approved condition; it preserves the condition
+revision, receipt history and Work binding. Native counter behavior belongs to the
+adapter. Pending or uncertain delivery disables the popup actions until it can be
+confirmed or inspected in Goal.
 Ordinary messages do not revise the stop condition. Standalone chats need no
 operator. The shared ledger stays behind the UI as the authority and history store.
 
@@ -33,8 +37,9 @@ outcomes appear in the composer status instead of adding transcript status rows.
 Native clear is not rollback or proof that the current turn was interrupted.
 Clear retains human revisions; explicit resume can recreate the saved condition
 as a new native goal. Completed goals likewise require explicit resume.
-The composer goal status disappears when the native goal is cleared; its
-revision and control history remain in the shared ledger.
+After Clear, the activity popup retains an Open Goal path to the saved revision
+and control history. A confirmed, versioned native Clear also updates the matched
+Work goal observation; it does not complete or cancel the Work item.
 
 ## Storage and receipts
 

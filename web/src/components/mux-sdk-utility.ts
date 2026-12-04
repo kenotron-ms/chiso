@@ -1,3 +1,4 @@
+import { goalControl } from '../lib/goal-controls.js';
 import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
 import './mux-memory.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
@@ -620,13 +621,8 @@ export class MuxSDKUtility extends LitElement {
     </div></div></section>`;
   }
   private goalView(): TemplateResult {
-    const paused = this.goalHumanPaused || this.goalState === 'paused';
-    const blocked = this.goalState === 'blocked';
-    const limited = ['usage_limited','budget_limited','cap_hit'].includes(this.goalState);
-    const finished = ['complete','completed','achieved','ended','stalled','cancelled','error','uncertain'].includes(this.goalState) || limited;
-    const action = paused || blocked || finished ? 'resume' : 'pause';
-    const label = paused || blocked ? 'Resume' : finished ? 'Reset' : 'Pause';
-    const glyph = paused || blocked ? Play : finished ? RotateCcw : Pause;
+    const {action,label} = goalControl(this.goalState,this.goalHumanPaused);
+    const glyph = label === 'Reset' ? RotateCcw : action === 'resume' ? Play : Pause;
     return html`<div class="viewer goal-viewer">
       <div class="goal-toolbar"><div class="goal-toolbar-title"><strong>${this.goalLabel}</strong></div>
         ${this.goalText ? html`<div class="goal-toolbar-actions" role="group" aria-label="Goal actions">

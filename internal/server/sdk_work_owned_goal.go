@@ -118,12 +118,27 @@ func (h *sdkChatHost) projectWorkGoalObservationLocked(chat *sdkChat, event sdkE
 		return
 	}
 	document, err := h.goals.update(*chat, nil)
-	if err != nil || document.RequestedRevision == 0 || document.AppliedRevision != document.RequestedRevision ||
+	if err != nil || document.RequestedRevision == 0 ||
 		(event.GoalControlVersion != nil && *event.GoalControlVersion != document.ControlVersion) {
 		return
 	}
+	// A confirmed clear has an empty native objective. Its versioned receipt
+	// identifies the approved goal whose observation should become cleared.
+	confirmedClear := false
+	if event.GoalState == "cleared" && *event.Goal == "" && event.GoalControlVersion != nil {
+		for i := len(document.Receipts) - 1; i >= 0; i-- {
+			receipt := document.Receipts[i]
+			if receipt.ControlVersion == *event.GoalControlVersion && receipt.Action == "clear" && receipt.Status == "acknowledged" {
+				confirmedClear = true
+				break
+			}
+		}
+	}
+	if document.AppliedRevision != document.RequestedRevision && !confirmedClear {
+		return
+	}
 	for _, item := range h.workItems {
-		if item.GoalCondition != *event.Goal || !workGoalMatches(item, chat.ID, document) ||
+		if (!confirmedClear && item.GoalCondition != *event.Goal) || !workGoalMatches(item, chat.ID, document) ||
 			(item.Status != "active" && item.Status != "blocked" && item.Status != "review") {
 			continue
 		}

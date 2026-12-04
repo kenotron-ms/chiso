@@ -34,6 +34,8 @@ import './mux-chat-visualization.js';
 import type { MuxSDKUtility } from './mux-sdk-utility.js';
 import type { MuxUITextField } from '../ui/text-field.js';
 import '../ui/button.js';
+import { goalControl } from '../lib/goal-controls.js';
+import { pillActionGroupStyles } from '../ui/pill-action-group.js';
 import type { MuxUIButton } from '../ui/button.js';
 import '../ui/attachment.js';
 import '../ui/choice-item.js';
@@ -119,7 +121,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
 import { icon } from '../lib/icons.js';
 import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
 
-type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
+type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
 type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
 @customElement('mux-sdk-chat')
@@ -611,6 +613,7 @@ export class MuxSDKChat extends LitElement {
     .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     ${chatActivityStyles}
+    ${pillActionGroupStyles}
     .work-items .turn-metrics { font-size:var(--ui-text-sm); margin-bottom:var(--ui-space-4); }
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
@@ -3086,7 +3089,7 @@ export class MuxSDKChat extends LitElement {
     const control = this.latestGoalControl();
     const uncertain = control?.status === 'uncertain';
     const failed = control?.status === 'failed' || control?.status === 'unsupported';
-    if (!condition && !uncertain && !failed && control?.status !== 'dispatching') return undefined;
+    if (!condition && !uncertain && !failed && control?.status !== 'dispatching' && !record?.revisions.length) return undefined;
     const goalState = record?.state || this.chat?.goalState || '';
     const label = control?.status === 'dispatching'
       ? control.action === 'pause' ? 'Pausing goal…'
@@ -3094,6 +3097,7 @@ export class MuxSDKChat extends LitElement {
         : control.action === 'clear' ? 'Clearing goal…' : 'Applying goal change…'
       : uncertain ? 'Goal delivery uncertain'
       : failed ? control?.status === 'unsupported' ? 'Goal change unsupported' : 'Goal change failed'
+      : goalState === 'cleared' ? 'Goal cleared'
       : record?.humanPaused ? 'Goal paused'
       : record && record.requestedRevision > record.appliedRevision ? 'Goal change requested'
       : goalStateLabels[goalState] || 'Goal set';
@@ -3105,7 +3109,7 @@ export class MuxSDKChat extends LitElement {
     const summary = (uncertain ? 'The chat runtime did not confirm the goal change.' : failed ? control?.detail : '') ||
       observation?.event.goalSummary || observation?.event.goalReason ||
       (!revisionAt ? this.chat?.goalSummary || this.chat?.goalReason : '') || '';
-    const preview = (summary || condition).replace(/^\s*#{1,6}\s*/gm, '').replace(/\s+/g, ' ').trim();
+    const preview = (summary || condition || 'Goal history is available in the Goal tab.').replace(/^\s*#{1,6}\s*/gm, '').replace(/\s+/g, ' ').trim();
     const achieved = label === 'Goal achieved';
     const attention = uncertain || failed || ['blocked','stalled','cap_hit','error','uncertain','usage_limited','budget_limited'].includes(goalState);
     return { label, preview, summary, glyph:achieved ? Check : attention ? CircleAlert : Target,
@@ -3164,13 +3168,35 @@ export class MuxSDKChat extends LitElement {
 `,
       content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
-          <mux-ui-button variant="quiet" size="small" @click=${(event: Event) => {
+          ${this.activityGoalControls()}
+          <mux-ui-button class="activity-goal-details" variant="quiet" size="small" @click=${(event: Event) => {
             (event.currentTarget as HTMLElement).closest<HTMLElement>('.activity-panel')?.hidePopover();
             this.openGoalTab();
           }}>${goal.action}</mux-ui-button>
         </section>` : nothing}
 `,
     }));
+  }
+  private activityGoalControls() {
+    const record = this.goalDocument;
+    if (!record || !this.currentGoalText(record)) return nothing;
+    const native = ['codex','claude','copilot','amplifier','antigravity'].includes(record.harness);
+    const supported = native || record.mode === 'muxterm-work';
+    const control = this.latestGoalControl();
+    const pending = this.commandPending || record.receipts.some(receipt => receipt.status === 'dispatching');
+    const uncertain = control?.status === 'uncertain';
+    const {action,label} = goalControl(record.state,record.humanPaused);
+    const target = {version:record.controlVersion, revision:record.requestedRevision};
+    const run = (action:'pause'|'resume'|'clear') => void this.executeChatCommand({name:'goal',action}, undefined, target);
+    const feedback = this.goalNotice || (this.commandFailed ? this.commandNotice : '') ||
+      (pending ? 'Waiting for goal control confirmation…' : uncertain ? 'Delivery is uncertain. Open Goal to inspect before trying again.' :
+        control && ['failed','unsupported'].includes(control.status) ? control.detail || 'Goal change failed. Open Goal to inspect, then try again.' : '');
+    return html`<div class="pill-action-group" role="group" aria-label="Goal controls" aria-busy=${pending}>
+      <mux-ui-button size="small" ?disabled=${pending || uncertain || !supported} tooltip=${label === 'Reset' ? 'Restart the same approved objective; keep goal history.' : ''} @click=${() => run(action)}>${label}</mux-ui-button>
+      <mux-ui-button size="small" tone="danger" ?disabled=${pending || uncertain || !supported || record.harness === 'copilot'} @click=${() => run('clear')}>Clear</mux-ui-button>
+    </div>
+    ${!supported || label === 'Reset' || record.harness === 'copilot' ? html`<p class="activity-goal-help">${!supported ? record.gap || 'Goal controls are unavailable for this runtime.' : label === 'Reset' ? 'Reset restarts the same approved objective and keeps history.' : ''}${record.harness === 'copilot' ? ' Clear is unavailable for Copilot.' : ''}</p>` : nothing}
+    ${feedback ? html`<p class="activity-goal-feedback" role="status">${feedback}</p>` : nothing}`;
   }
   private async refineGoal(condition:string) {
     if (this.goalifyPending || this.busy || this.commandPending || !this.activeSession) return;
@@ -3185,7 +3211,7 @@ export class MuxSDKChat extends LitElement {
     } catch (error) { if (sessionId === this.activeSession) this.goalifyError = String(error instanceof Error ? error.message : error); }
     finally { this.submittingSessions.delete(sessionId); if (sessionId === this.activeSession) this.goalifyPending = false; }
   }
-  private async executeChatCommand(command: ChatCommandInvocation, originalDraft?: string) {
+  private async executeChatCommand(command: ChatCommandInvocation, originalDraft?: string, target?:{version:number;revision:number}) {
     if (this.commandPending) {
       this.commandFailed = true;
       this.commandNotice = 'A goal command is still processing. Try again in a moment.';
@@ -3207,6 +3233,8 @@ export class MuxSDKChat extends LitElement {
       const current = await read.json() as GoalDocument;
       if (generation !== this.commandGeneration || sessionId !== this.activeSession) return;
       this.goalDocument = current;
+      if (target && (current.controlVersion !== target.version || current.requestedRevision !== target.revision)) throw new Error('The goal changed. Review the current goal before trying again.');
+      if (target && current.receipts.some(receipt => ['dispatching','uncertain'].includes(receipt.status))) throw new Error('A goal change needs confirmation. Open Goal to inspect before trying again.');
       if (command.action === 'inspect') {
         this.commandFailed = false;
         if (this.currentGoalText(current)) this.openGoalTab();
