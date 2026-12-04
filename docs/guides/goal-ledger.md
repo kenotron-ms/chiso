@@ -5,8 +5,9 @@ tab, which renders the current stop condition as markdown with controls to
 refine, pause, resume or reset, and clear it. The `/goal` command sets, inspects,
 pauses, resumes, and clears the goal. A human can keep the condition as-is or
 ask the goalify skill for a refined draft in the Goal tab, then choose whether
-to apply that draft in chat. The activity popup offers compact Pause or Resume controls, or Reset after the
-native goal has finished, alongside Clear and Open Goal. Reset uses the existing
+to apply that draft in chat. The activity popup offers a compact joined icon group for Pause/Resume, Reset
+and Clear, with accessible names and tooltips. Reset becomes available after the
+native goal finishes; Open Goal remains below the group. Reset uses the existing
 Resume control to restart the same approved condition; it preserves the condition
 revision, receipt history and Work binding. Native counter behavior belongs to the
 adapter. Pending or uncertain delivery disables the popup actions until it can be

@@ -25,6 +25,8 @@ export const chatActivityStyles = css`
     }
     .activity-panel .activity-goal-help,.activity-panel .activity-goal-feedback { display:block; overflow:visible; font-size:var(--ui-text-xs); }
     .activity-panel .activity-goal-feedback { color:var(--ui-text); }
+    .activity-goal-controls .goal-primary::part(button) { color:var(--ui-accent); }
+    .activity-panel .activity-goal-details { display:flex; width:max-content; }
     .activity-panel .activity-goal-details::part(button) { color:var(--ui-accent); padding-inline:0; }
 `;
 

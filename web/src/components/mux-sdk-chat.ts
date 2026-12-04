@@ -35,7 +35,7 @@ import type { MuxSDKUtility } from './mux-sdk-utility.js';
 import type { MuxUITextField } from '../ui/text-field.js';
 import '../ui/button.js';
 import { goalControl } from '../lib/goal-controls.js';
-import { pillActionGroupStyles } from '../ui/pill-action-group.js';
+import { buttonGroupStyles } from '../ui/button-group.js';
 import type { MuxUIButton } from '../ui/button.js';
 import '../ui/attachment.js';
 import '../ui/choice-item.js';
@@ -119,7 +119,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
   return undefined;
 }
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pencil, Pin, PinOff, Search, Square, Target, Terminal, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pause, Pencil, Pin, PinOff, Play, RotateCcw, Search, Square, Target, Terminal, Trash2, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -613,7 +613,7 @@ export class MuxSDKChat extends LitElement {
     .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     ${chatActivityStyles}
-    ${pillActionGroupStyles}
+    ${buttonGroupStyles}
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
     .goal-refinement-choice span { flex:1; min-width:0; }
@@ -3185,16 +3185,20 @@ export class MuxSDKChat extends LitElement {
     const pending = this.commandPending || record.receipts.some(receipt => receipt.status === 'dispatching');
     const uncertain = control?.status === 'uncertain';
     const {action,label} = goalControl(record.state,record.humanPaused);
+    const finished = label === 'Reset';
+    const primaryLabel = action === 'pause' ? 'Pause goal' : 'Resume goal';
+    const disabled = pending || uncertain || !supported;
     const target = {version:record.controlVersion, revision:record.requestedRevision};
     const run = (action:'pause'|'resume'|'clear') => void this.executeChatCommand({name:'goal',action}, undefined, target);
     const feedback = this.goalNotice || (this.commandFailed ? this.commandNotice : '') ||
       (pending ? 'Waiting for goal control confirmation…' : uncertain ? 'Delivery is uncertain. Open Goal to inspect before trying again.' :
         control && ['failed','unsupported'].includes(control.status) ? control.detail || 'Goal change failed. Open Goal to inspect, then try again.' : '');
-    return html`<div class="pill-action-group" role="group" aria-label="Goal controls" aria-busy=${pending}>
-      <mux-ui-button size="small" ?disabled=${pending || uncertain || !supported} tooltip=${label === 'Reset' ? 'Restart the same approved objective; keep goal history.' : ''} @click=${() => run(action)}>${label}</mux-ui-button>
-      <mux-ui-button size="small" tone="danger" ?disabled=${pending || uncertain || !supported || record.harness === 'copilot'} @click=${() => run('clear')}>Clear</mux-ui-button>
+    return html`<div class="button-group activity-goal-controls" role="group" aria-label="Goal controls" aria-busy=${pending}>
+      <mux-ui-button class="goal-primary" size="small" variant="quiet" icon-only accessible-label=${primaryLabel} tooltip=${finished ? 'Goal finished. Use Reset to restart it.' : primaryLabel} ?disabled=${disabled || finished} @click=${() => run(action)}>${icon(action === 'pause' ? Pause : Play,{size:14})}</mux-ui-button>
+      <mux-ui-button size="small" variant="quiet" icon-only accessible-label="Reset goal" tooltip=${finished ? 'Restart the same approved objective; keep goal history.' : 'Reset is available after the goal finishes.'} ?disabled=${disabled || !finished} @click=${() => run('resume')}>${icon(RotateCcw,{size:14})}</mux-ui-button>
+      <mux-ui-button size="small" variant="quiet" tone="danger" icon-only accessible-label="Clear goal" tooltip=${record.harness === 'copilot' ? 'Clear is unavailable for Copilot.' : 'Clear goal'} ?disabled=${disabled || record.harness === 'copilot'} @click=${() => run('clear')}>${icon(Trash2,{size:14})}</mux-ui-button>
     </div>
-    ${!supported || label === 'Reset' || record.harness === 'copilot' ? html`<p class="activity-goal-help">${!supported ? record.gap || 'Goal controls are unavailable for this runtime.' : label === 'Reset' ? 'Reset restarts the same approved objective and keeps history.' : ''}${record.harness === 'copilot' ? ' Clear is unavailable for Copilot.' : ''}</p>` : nothing}
+    ${!supported || record.harness === 'copilot' ? html`<p class="activity-goal-help">${!supported ? record.gap || 'Goal controls are unavailable for this runtime.' : 'Clear is unavailable for Copilot.'}</p>` : nothing}
     ${feedback ? html`<p class="activity-goal-feedback" role="status">${feedback}</p>` : nothing}`;
   }
   private async refineGoal(condition:string) {
