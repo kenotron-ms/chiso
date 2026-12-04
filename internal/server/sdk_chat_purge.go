@@ -335,9 +335,19 @@ func (s *Server) purgeArchivedChat(batch *chatPurgeBatch, item *chatPurgeItem) e
 	if c == nil {
 		// The chat record is removed last. An existing tombstone proves a lost
 		// acknowledgement; an arbitrary missing record does not prove cleanup.
-		if _, err := os.Stat(filepath.Join(h.dir, "purged-chats", item.ID+".json")); err != nil {
-			return errors.New("chat missing without purge receipt")
+		data, err := os.ReadFile(filepath.Join(h.dir, "purged-chats", item.ID+".json"))
+		if err != nil {
+			return errors.New("chat missing without readable purge receipt")
 		}
+		var receipt struct {
+			ID     string `json:"id"`
+			Native string `json:"native"`
+		}
+		if json.Unmarshal(data, &receipt) != nil || receipt.ID != item.ID || receipt.Native == "" {
+			return errors.New("chat purge receipt is invalid")
+		}
+		item.Native = receipt.Native
+		item.Detail = "Already removed by a confirmed purge; original native outcome preserved"
 		item.State = "purged"
 		item.Title = ""
 		item.AttachmentIDs = nil
