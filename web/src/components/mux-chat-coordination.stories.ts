@@ -31,7 +31,7 @@ const work = [
   {...base, id:'session-cases', title:'Inspect linked session references', brief:'Known, unloaded, archived and unavailable conversations.', status:'active', readiness:'ready', ownerSessionId:longSession, reviewerSessionId:'', sessionIds:[builder, unloadedSession, archivedSession, 'unavailable-session']},
   { ...base, id:'invite-copy', title:'Review invitation wording', brief:'Check the welcome invitation before the pilot goes out.', status:'review', readiness:'ready', progress:'Copy and examples are ready to inspect.', labels:['onboarding','pilot'], updates:[{id:'review-update',at:now,actor:{kind:'chat',sessionId:builder},status:'review',text:'Drafted two versions and shared the preview.',evidence:['Preview in worker chat']}] },
   { ...base, id:'launch-date', title:'Choose a launch date', brief:'The invitation schedule needs a date.', status:'blocked', readiness:'ready', needsHuman:true, blockedReason:'Choose which week the pilot should begin.', labels:['pilot'] },
-  { ...base, id:'build-invites', title:'Build invitation flow', brief:'Let members accept an invitation and finish their welcome.', status:'active', readiness:'ready', ownerSessionId:builder, reviewerSessionId:reviewer, progress:'The first browser flow is running.', nextAction:'Verify the invite link on mobile.', dependsOn:['signup'], labels:['onboarding','frontend'], dispatch:{clientRef:'storybook-build-dispatch',sessionId:builder,state:'sent',selectionReason:'Reused the worker from completed prerequisite Build signup form.',contextWorkId:'signup',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}}, updates:[
+  { ...base, id:'build-invites', title:'Build invitation flow', brief:'Let members accept an invitation and finish their welcome.', status:'active', readiness:'ready', ownerSessionId:builder, reviewerSessionId:reviewer, progress:'The first browser flow is running.', nextAction:'Verify the invite link on mobile.', dependsOn:['signup'], labels:['labels','navigation','work','needs review','C++ / UI & QA #1','labels'], dispatch:{clientRef:'storybook-build-dispatch',sessionId:builder,state:'sent',selectionReason:'Reused the worker from completed prerequisite Build signup form.',contextWorkId:'signup',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}}, updates:[
     {id:'build-update',at:'2026-11-18T18:10:00Z',actor:{kind:'chat',sessionId:builder},status:'active',text:'Started the invitation flow.'},
     {id:'legacy-update',at:'2026-11-18T18:20:00Z',actor:{kind:'chat',sessionId:builder},text:'The invitation form is wired to the project service, but an existing pilot account still uses the earlier email template. I am checking the template migration before I ask for review. The desktop browser path passed; the phone path is still waiting for the test account to be refreshed.'},
     {id:'review-followup',at:now,actor:{kind:'chat',sessionId:builder},summary:'Review found an older email template; I’m updating existing pilot accounts.',text:'**Review finding:** New invitations use the updated email, but existing pilot accounts still have the older template.\n\n- Updated the invitation form and checked the desktop flow.\n- Updating the existing accounts before rerunning the phone flow.\n- Next: verify both flows in the browser, then request review.',evidence:['Desktop browser run in worker chat']},
@@ -204,4 +204,14 @@ export const SessionsMenu: Story = {play:async context => {
   const view = context.canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination')!;
   const link = view.shadowRoot!.querySelector('.session-roles mux-chat-ref')!.shadowRoot!.querySelector('a')!;
   link.dispatchEvent(new KeyboardEvent('keydown', {key:'ContextMenu', bubbles:true, composed:true}));
+}};
+
+export const LabelPlan: Story = {play:async context => {
+  await openDetail('Build invitation flow')(context);
+  await activate('#work-tab-plan')(context);
+}};
+export const LabelPlanPhone: Story = {args:{narrow:true}, play:LabelPlan.play};
+export const LabelFiltered: Story = {play:async context => {
+  await openDetail('Build invitation flow')(context);
+  await activate('.tag', 'navigation')(context);
 }};
