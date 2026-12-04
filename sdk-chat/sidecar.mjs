@@ -4,18 +4,18 @@ import { unlink } from 'node:fs/promises';
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { CodexStream, codexAuthenticated, stopCodexRuntime } from './codex-stream.mjs';
+import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread } from './codex-stream.mjs';
 import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
-import { CopilotStream, copilotAuthenticated, stopCopilotClient } from './copilot-stream.mjs';
+import { CopilotStream, copilotAuthenticated, stopCopilotClient, purgeCopilotSession } from './copilot-stream.mjs';
 import { agentCommand } from './agent-command.mjs';
-import { ACPStream, isACPHarness, prepareOpenCodeContinuation, stopACPRuntimes } from './acp-stream.mjs';
+import { ACPStream, isACPHarness, prepareOpenCodeContinuation, stopACPRuntimes, purgeOpenCodeSession, acpPurgeCapability } from './acp-stream.mjs';
 import { PiStream } from './pi-stream.mjs';
 import { DeepSeekStream } from './deepseek-stream.mjs';
 import { UnifiedStream } from './unified-stream.mjs';
 import { antigravityLoginStatus, startAntigravityLogin, cancelAntigravityLogin, finishAntigravityLogin } from './antigravity-login.mjs';
-import { query, getSessionInfo, renameSession } from '@anthropic-ai/claude-agent-sdk';
+import { query, getSessionInfo, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 
 const socketPath = process.argv[2];
 if (!socketPath) throw new Error('Unix socket path required');
@@ -467,6 +467,29 @@ async function command(cmd) {
   if (op === 'runtime-busy') return { sessionIds: [...sessions.values()]
     .filter(s => s.busy || s.acp?.busy || s.pendingInputs?.size || s.inFlightInputs?.size)
     .map(s => s.id) };
+  if (op === 'native-purge-capability' && harness === 'antigravity') return acpPurgeCapability({id:sessionId,harness,cwd});
+  if (op === 'purge-native') {
+    if (!cmd.exclusivelyOwned || !nativeId) throw new Error('Native ownership is not established');
+    const resident = sessions.get(sessionId);
+    if (resident) {
+      if (resident.busy || resident.pendingInputs?.size) throw new Error('Native session is still active');
+      await resident.native?.close(); await resident.acp?.close(); await resident.copilot?.close();
+      await resident.codex?.close(); await resident.query?.close?.();
+      sessions.delete(sessionId); forgetOriginFile(resident.originFile);
+    }
+    if (harness === 'codex') return purgeCodexThread(nativeId);
+    if (harness === 'copilot') return purgeCopilotSession(nativeId);
+    if (harness === 'opencode') return purgeOpenCodeSession({ cwd, nativeId });
+    if (harness === 'claude') {
+      const options = { dir: cwd };
+      if (!(await getSessionInfo(nativeId, options))) return { status: 'absent' };
+      try { await deleteSession(nativeId, options); }
+      catch (error) { if (await getSessionInfo(nativeId, options)) throw error; }
+      if (await getSessionInfo(nativeId, options)) throw new Error('Claude still reports the deleted session');
+      return { status: 'deleted' };
+    }
+    throw new Error('No supported native deletion adapter');
+  }
   if (op === 'capabilities') return { capabilities: sessions.get(sessionId)?.acp?.capabilities() || capabilities(harness) };
   if (op === 'copilot-auth-status') return { authenticated: await copilotAuthenticated() };
   if (op === 'codex-auth-status') return { authenticated: await codexAuthenticated() };

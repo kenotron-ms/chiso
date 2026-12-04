@@ -972,3 +972,36 @@ export class ACPStream {
       await this.withExit(this.connection.closeSession({ sessionId: this.session.nativeId }));
   }
 }
+
+export async function purgeOpenCodeSession(session) {
+  const command = openCodeCommand();
+  const run = async args => {
+    try { return (await execOpenCode(command, args, { cwd: session.cwd,
+      env: opencodeEnvironment([]), timeout: 25000, maxBuffer: 32 << 20 })).stdout; }
+    catch { throw new Error('OpenCode native deletion could not be verified'); }
+  };
+  const present = async () => {
+    const rows = JSON.parse(await run(['session', 'list', '--standalone', '--max-count', '100000', '--format', 'json']));
+    if (!Array.isArray(rows) || rows.length >= 100000) throw new Error('OpenCode native session inventory is incomplete');
+    return rows.some(row => row.id === session.nativeId);
+  };
+  if (!(await present())) return { status: 'absent' };
+  const help = await run(['session', 'delete', '--help']);
+  const flags = help.includes('--standalone') ? ['--standalone'] : [];
+  try { await run(['session', 'delete', ...flags, session.nativeId]); }
+  catch (error) { if (await present()) throw error; }
+  if (await present()) throw new Error('OpenCode still reports the deleted session');
+  return { status: 'deleted' };
+}
+
+// Capability negotiation does not create or load a conversation. Use a private
+// ACP connection, and require listing so deletion can be verified after a lost
+// response. A missing capability retains native history.
+export async function acpPurgeCapability(session) {
+  const host = runtime(session.harness, { ...session, runtimeKey:`purge-probe:${session.id}` }, []);
+  try {
+    const initialized = await host.ready;
+    const caps = initialized.agentCapabilities?.sessionCapabilities;
+    return { supported:Boolean(caps?.delete && caps?.list), deleteAdvertised:Boolean(caps?.delete), listAdvertised:Boolean(caps?.list) };
+  } finally { await host.stop(); }
+}

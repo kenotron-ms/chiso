@@ -23,9 +23,15 @@
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-chat-library.ts": { "nativeControls": 1 },
-  "components/mux-memory.ts": { "nativeControls": 17 },
-  "components/mux-chat-coordination.ts": { "nativeControls": 2 },
+  "components/mux-chat-library.ts": {
+    "nativeControls": 1
+  },
+  "components/mux-memory.ts": {
+    "nativeControls": 17
+  },
+  "components/mux-chat-coordination.ts": {
+    "nativeControls": 2
+  },
   "components/mux-chat-list.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
@@ -89,7 +95,9 @@
     "literalScale": 0,
     "nativeControls": 5
   },
-  "components/mux-project-folder-dialog.ts": { "nativeControls": 8 },
+  "components/mux-project-folder-dialog.ts": {
+    "nativeControls": 8
+  },
   "components/mux-notes-meetings-concept.ts": {
     "legacyTokens": 0,
     "literalColors": 52,
@@ -115,7 +123,9 @@
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/chat-activity.ts": { "nativeControls": 1 },
+  "components/chat-activity.ts": {
+    "nativeControls": 1
+  },
   "components/mux-sdk-chat.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
@@ -169,5 +179,12 @@
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
+  },
+  "components/mux-chat-purge.ts": {
+    "legacyTokens": 0,
+    "literalColors": 0,
+    "literalScale": 0,
+    "literalDimensions": 0,
+    "nativeControls": 3
   }
 }

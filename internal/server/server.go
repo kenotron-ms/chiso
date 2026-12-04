@@ -236,7 +236,7 @@ func New(cfg Config) *Server {
 
 	authMW := NewAuthMiddleware(cfg.AuthServer, cfg.NoAuth, cfg.BehindReverseProxy, cfg.LocalToken)
 	protect := func(h http.Handler) http.Handler {
-		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(h)))
+		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.chatPurgeBoundary(h))))
 	}
 
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: muxterm does not yet
@@ -401,6 +401,10 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/remotes/{id}/provision", protect(http.HandlerFunc(s.handleRemotesProvision)))
 
 	s.mux.Handle("/api/remote-chat/{id}/", protect(http.HandlerFunc(s.handleRemoteChatProxy)))
+	s.mux.Handle("GET /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
+	s.mux.Handle("POST /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
+	s.mux.Handle("GET /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
+	s.mux.Handle("POST /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("GET /api/sdk-chats", protect(http.HandlerFunc(s.handleSDKChats)))
 	s.mux.Handle("GET /api/skills", protect(http.HandlerFunc(s.handleSkillsList)))
 	s.mux.Handle("GET /api/connections", protect(http.HandlerFunc(s.handleConnections)))

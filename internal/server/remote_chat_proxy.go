@@ -48,6 +48,9 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headerTimeout := 30 * time.Second
+	if strings.HasPrefix(rest, "/api/sdk-chat-purges/") {
+		headerTimeout = 60 * time.Second
+	}
 	chatID, isChatPath := strings.CutPrefix(rest, "/api/sdk-chats/")
 	directChatPath := isChatPath && chatID != "" && !strings.Contains(chatID, "/")
 	if r.Method == http.MethodPost && (rest == "/api/sdk-chats" || directChatPath || strings.HasSuffix(rest, "/control-send")) {

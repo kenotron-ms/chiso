@@ -207,3 +207,32 @@ func (s *Store) remove(id string) error {
 	}
 	return os.RemoveAll(filepath.Join(s.root, id))
 }
+
+// RemoveUnreferenced removes a validated ID after the caller has serialized
+// chat admission and verified that no surviving record references the upload.
+func (s *Store) RemoveUnreferenced(id string) (int64, error) {
+	if !idPattern.MatchString(id) {
+		return 0, ErrInvalidID
+	}
+	var size int64
+	err := filepath.WalkDir(filepath.Join(s.root, id), func(_ string, entry os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			info, e := entry.Info()
+			if e != nil {
+				return e
+			}
+			size += info.Size()
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return size, s.remove(id)
+}

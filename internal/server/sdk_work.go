@@ -30,6 +30,7 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	PurgedSessionIDs   []string                 `json:"purgedSessionIds,omitempty"`
 	MemoryCapture      *sdkMemoryCapture        `json:"memoryCapture,omitempty"`
 	GraphID            string                   `json:"graphId,omitempty"`
 	GraphIntegrationID string                   `json:"graphIntegrationId,omitempty"`

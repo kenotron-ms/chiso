@@ -30,6 +30,9 @@ import (
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
 type sdkChat struct {
+	PurgedSideParentID  string     `json:"purgedSideParentId,omitempty"`
+	Purging             string     `json:"purging,omitempty"`
+	NativeOwned         bool       `json:"nativeOwned,omitempty"`
 	ArchivedAt          time.Time  `json:"archivedAt,omitzero"`
 	ArchiveCancellation string     `json:"archiveCancellation,omitempty"`
 	ID                  string     `json:"id"`
@@ -183,6 +186,7 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 
 type sdkChatHost struct {
 	memoryJobChats    sync.Map // job chat ID to registered Job provenance
+	purgeAdmission    sync.RWMutex
 	mu                sync.Mutex
 	updateAdmission   sync.RWMutex
 	updateUntil       atomic.Int64 // Unix nanos; zero or expired permits new turns.
@@ -340,6 +344,11 @@ func (h *sdkChatHost) migrationLock(id string) *sync.Mutex {
 	return h.migrationLocks[id]
 }
 func (h *sdkChatHost) saveLocked(c *sdkChat) error {
+	if _, err := os.Stat(filepath.Join(h.dir, "purged-chats", c.ID+".json")); err == nil {
+		return errors.New("chat was permanently purged")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := os.MkdirAll(h.dir, 0700); err != nil {
 		return err
 	}
@@ -450,6 +459,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	if event.NativeID != "" {
+		if c.NativeID == "" && event.Type == "session.started" {
+			c.NativeOwned = true
+		}
 		c.NativeID = event.NativeID
 	}
 	c.UpdatedAt = time.Now().UTC()
@@ -2859,6 +2871,10 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if c.Purging != "" {
+		http.Error(w, "Chat is being permanently purged", http.StatusGone)
+		return
+	}
 	switch r.Method {
 	case "GET":
 		writeSDKJSON(w, 200, c)
@@ -2976,6 +2992,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			h.mu.Lock()
+			if h.chats[id] != c || c.Purging != "" {
+				h.mu.Unlock()
+				http.Error(w, "Chat is being permanently purged", http.StatusGone)
+				return
+			}
 			previousArchived, previousPinned := c.Archived, c.Pinned
 			if req.Archived != nil {
 				c.Archived = *req.Archived
