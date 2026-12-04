@@ -274,6 +274,7 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		Model: source.Model, Effort: source.Effort, EndedAt: time.Now().UTC(),
 	})
 	updated.Harness, updated.NativeID = req.Harness, target.NativeID
+	updated.NativeOwned = true
 	updated.Provider = map[string]string{"codex": "openai", "opencode": "configured", "claude": "anthropic"}[req.Harness]
 	if req.Harness == "amplifier-unified" {
 		updated.Provider = target.Provider

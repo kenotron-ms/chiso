@@ -709,3 +709,29 @@ export class CodexStream {
     this.onFailure?.();
   }
 }
+
+// Archive is reversible; thread/delete is the permanent API. Inspect both
+// catalogs before retrying a lost acknowledgement, without resuming the thread.
+export async function purgeCodexThread(nativeId) {
+  const host = runtime();
+  await host.ready;
+  const sources = ['cli','vscode','exec','appServer','subAgent','subAgentReview',
+    'subAgentCompact','subAgentThreadSpawn','subAgentOther','unknown'];
+  const locate = async () => {
+    for (const archived of [false,true]) {
+      const result = await host.request('thread/list', { includedThreadIds:[nativeId],
+        limit:100, archived, sourceKinds:sources, modelProviders:[] });
+      if (!Array.isArray(result.data) || result.nextCursor)
+        throw new Error('Codex native deletion inventory is incomplete');
+      if (result.data.some(thread => thread.id === nativeId)) return { archived };
+    }
+    return null;
+  };
+  const found = await locate();
+  if (!found) return { status:'absent' };
+  if (!found.archived) await host.request('thread/archive', { threadId:nativeId });
+  try { await host.request('thread/delete', { threadId:nativeId }); }
+  catch (error) { if (await locate()) throw error; }
+  if (await locate()) throw new Error('Codex still reports the deleted thread');
+  return { status:'deleted' };
+}

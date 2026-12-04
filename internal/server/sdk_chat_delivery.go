@@ -193,7 +193,7 @@ func (h *sdkChatHost) recoverPendingDeliveries() {
 	}
 	sort.Slice(plans, func(i, j int) bool { return plans[i].Event.At.Before(plans[j].Event.At) })
 	for _, plan := range plans {
-		if h.chats[plan.Event.SessionID] == nil {
+		if h.chats[plan.Event.SessionID] == nil || h.chats[plan.Event.SessionID].Purging != "" {
 			log.Printf("pending chat delivery %s has unknown source session", plan.Event.ID)
 			if err := h.removePendingDelivery(plan.Event.ID); err != nil {
 				log.Printf("remove orphaned chat delivery %s: %v", plan.Event.ID, err)
@@ -207,7 +207,7 @@ func (h *sdkChatHost) recoverPendingDeliveries() {
 		}
 		failed := false
 		for _, recipient := range plan.Inbox {
-			if h.chats[recipient.OwnerSessionID] == nil {
+			if h.chats[recipient.OwnerSessionID] == nil || h.chats[recipient.OwnerSessionID].Purging != "" {
 				log.Printf("pending chat delivery %s skips deleted recipient %s", plan.Event.ID, recipient.OwnerSessionID)
 				continue
 			}

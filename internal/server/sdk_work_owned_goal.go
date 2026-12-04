@@ -176,7 +176,7 @@ func (h *sdkChatHost) syncWorkOwnedTerminalGoalLocked(item *sdkWorkItem) {
 		return
 	}
 	chat := h.chats[item.OwnerSessionID]
-	if chat == nil {
+	if chat == nil || chat.Purging != "" {
 		return
 	}
 	document, err := h.goals.update(*chat, nil)

@@ -357,3 +357,14 @@ export class CopilotStream {
     this.onDead?.();
   }
 }
+
+// Read before delete and after an uncertain response; reconnecting must never
+// recreate a session simply to remove it.
+export async function purgeCopilotSession(nativeId) {
+  const client = await copilotClient();
+  if (!(await client.getSessionMetadata(nativeId))) return { status: 'absent' };
+  try { await client.deleteSession(nativeId); }
+  catch (error) { if (await client.getSessionMetadata(nativeId)) throw error; }
+  if (await client.getSessionMetadata(nativeId)) throw new Error('Copilot still reports the deleted session');
+  return { status: 'deleted' };
+}

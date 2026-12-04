@@ -21,6 +21,7 @@ import '../ui/feedback.js';
 import '../ui/list-row.js';
 import '../ui/menu.js';
 import './mux-folder-picker.js';
+import './mux-chat-purge.js';
 import './mux-project-folder-dialog.js';
 import { harnessMarks } from '../lib/harness-marks.js';
 
@@ -70,6 +71,7 @@ export class MuxChatWorkspace extends LitElement {
   @property({ type: Boolean, reflect: true }) drawer = false;
   @property({ type: Boolean }) filtered = false;
   @state() private open = true;
+  @state() private purgeOpen = false;
   private projectDisclosure?: boolean;
   @state() private menuFor = '';
   @state() private contextMenu = false;
@@ -392,6 +394,7 @@ export class MuxChatWorkspace extends LitElement {
           <span slot="icon" class="folder">${icon(group.project?.remoteHost || group.remoteHost ? Network : group.archived ? Archive : group.id === 'ungrouped' ? MessageCircle : this.open ? FolderOpen : Folder, { size: 16 })}</span>
         </mux-ui-list-row>
           ${group.project?.remoteHost || group.remoteHost ? html`<span class="host-label" title=${`Remote project on ${group.project?.remoteHost || group.remoteHost}`}><span>${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.name || group.project?.remoteHost || group.remoteHost}</span><span class="host-dot ${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.state || ''}" aria-label=${sdkChats.remoteHosts.find(host => host.id === (group.project?.remoteHost || group.remoteHost))?.state || 'unavailable'}></span></span>` : nothing}
+          ${group.archived ? html`<mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Purge old archived chats" tooltip="Purge old archived chats" @click=${() => {this.purgeOpen=true;}}>${icon(Trash2,{size:15})}</mux-ui-button>` : nothing}
           ${!group.archived ? html`<mux-ui-button class="action new-chat" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`New chat in ${group.name}`} tooltip=${`New chat in ${group.name}`} @click=${() => this.newProjectChat()}>${icon(Plus,{size:15})}</mux-ui-button>` : nothing}
           ${group.project ? html`
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`${group.project.pinned ? 'Unpin' : 'Pin'} ${group.name}`} tooltip=${group.project.pinned ? 'Unpin project' : 'Pin project'} @click=${() => void this.pinProject()}>${icon(group.project.pinned ? PinOff : Pin,{size:14})}</mux-ui-button>
@@ -399,6 +402,7 @@ export class MuxChatWorkspace extends LitElement {
             <mux-ui-button class="action more" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`Project options for ${group.name}`} tooltip="Project options" haspopup="menu" .expanded=${this.menuFor === 'project'} @click=${() => { this.menuFor = this.menuFor === 'project' ? '' : 'project'; this.contextMenu = false; }}>${icon(Ellipsis,{size:16})}</mux-ui-button>` : group.remoteHost ? html`<mux-ui-button class="action more" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`Remote options for ${group.remoteHost}`} tooltip="Remote options" haspopup="menu" .expanded=${this.menuFor === 'project'} @click=${() => { this.menuFor = this.menuFor === 'project' ? '' : 'project'; this.contextMenu = false; }}>${icon(Ellipsis,{size:16})}</mux-ui-button>` : nothing}
         ${this.menuFor === 'project' ? group.project ? this.projectMenu() : group.remoteHost ? this.remoteMenu() : nothing : nothing}
       </div>
+      ${group.archived ? html`<mux-chat-purge .open=${this.purgeOpen} @dismiss=${() => {this.purgeOpen=false;}} @purge-progress=${() => this.dispatchEvent(new CustomEvent('archive-open',{bubbles:true,composed:true}))}></mux-chat-purge>` : nothing}
       ${this.editing && group.project ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Edit folder" open @dismiss=${() => { this.editing=false; this.error=''; }}><div class="editor">
         <div class="editor-head"><h2>Edit folder</h2><mux-ui-button variant="quiet" size="small" icon-only accessible-label="Close folder editor" @click=${() => { this.editing=false; this.error=''; }}>${icon(X,{size:18})}</mux-ui-button></div>
         <mux-ui-text-field label="Project name" aria-label="Edit project name" .value=${this.editName} @input=${(e:Event) => { this.editName = (e.target as MuxUITextField).value; }}></mux-ui-text-field>
@@ -422,6 +426,7 @@ export class MuxChatWorkspace extends LitElement {
               ${this.drawer ? html`<span slot="icon" class="chat-icon" aria-hidden="true"></span>` : nothing}
               ${chat.remoteHost ? html`<span slot="label" class="chat-label-copy"><span class="chat-title">${chat.title}</span><span class="chat-host">${sdkChats.remoteHosts.find(host => host.id === chat.remoteHost)?.name || chat.remoteHost}</span></span>` : nothing}
             </mux-ui-list-row>
+            ${chat.purgedSideParentId ? html`<span class="result-meta" title=${`Original parent ${chat.purgedSideParentId} was permanently purged`}>Parent purged</span>` : nothing}
             ${this.filtered && chat.archived ? html`<span class="result-meta" title="Archived session">Archived</span>` : nothing}
             ${this.drawer ? this.chatHarnessButton(chat) : nothing}
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`${chat.pinned ? 'Unpin' : 'Pin'} ${chat.title}`} tooltip=${chat.pinned ? 'Unpin chat' : 'Pin chat'} @click=${() => void this.pinChat(chat)}>${icon(chat.pinned ? PinOff : Pin,{size:14})}</mux-ui-button>
