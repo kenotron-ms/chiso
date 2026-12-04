@@ -170,6 +170,16 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       ...(id.endsWith('-pending') ? [] : [{at:new Date(now - 2_000).toISOString(),type:'usage.observed',kind:'turn-total',generationId:'activity-turn',raw:{inputTokens:18120,outputTokens:280,estimatedCostUsd:0.0149}}]),
     ];
   }
+  if (id.includes('turn-details')) events = [
+    {at:at(1),type:'turn.started',generationId:'details-turn'},
+    {at:at(2),type:'input.accepted',kind:'user',source:'browser',inputId:'details-input',text:'Check the component catalog.'},
+    {at:at(3),type:'commentary.delta',itemId:'details-comment',text:'I’m checking the catalog and its shared controls.',complete:true},
+    {at:at(4),type:'tool.started',toolId:'details-tool',name:'functions.exec',raw:{cmd:'rg "Activity" docs/design-system/inventory.md'}},
+    {at:at(5),type:'tool.completed',toolId:'details-tool',name:'functions.exec',raw:{type:'commandExecution',exitCode:0,status:'completed',aggregatedOutput:'Chat activity chip and disclosure are cataloged.'}},
+    {at:at(6),type:'usage.observed',kind:'turn-total',generationId:'details-turn',raw:{inputTokens:18120,outputTokens:280,attribution:['openai / gpt-6-sol'],...(id.includes('stopped') ? {partial:true,costUnavailableReason:'Pricing is unavailable for this model.'} : {estimatedCostUsd:0.0149})}},
+    {at:at(7),type:'assistant.delta',text:'The catalog includes the activity chip and its tool timeline.'},
+    id.includes('stopped') ? {at:at(8),type:'turn.cancelled',inputIds:['details-input'],cancelReason:'user'} : {at:at(8),type:'turn.completed',inputIds:['details-input']},
+  ];
   const review = id.includes('-work-review');
   const proposedWork = {...referenceWork, status:'open', ownerSessionId:undefined, readiness:id.endsWith('-resolved') ? 'ready' : 'draft',
     revision:5, goalRevision:3, goalFiledRevision:id.endsWith('-resolved') ? 3 : 0};
@@ -289,6 +299,49 @@ export const ActivityBetweenTurns: Story = {
     }
     throw new Error('Goal activity did not render');
   },
+};
+
+async function showTurnDetails(canvasElement: HTMLElement, popup = false) {
+  await sdkChats.refresh();
+  const chat = canvasElement.querySelector<MuxSDKChat>('mux-sdk-chat');
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const summary = chat?.shadowRoot?.querySelector<HTMLElement>('.work-disclosure > summary');
+    if (summary) {
+      summary.click();
+      await chat!.updateComplete;
+      if (popup) chat!.shadowRoot!.querySelector<HTMLElement>('.activity-trigger')!.click();
+      return;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 50));
+  }
+  throw new Error('Turn disclosure did not render');
+}
+
+export const TurnDetailsCompleted: Story = {
+  args:{sessionId:'storybook-chat-turn-details-completed'},
+  parameters:{apiFixture:chatFixture('storybook-chat-turn-details-completed')},
+  play:({canvasElement}) => showTurnDetails(canvasElement),
+};
+export const TurnDetailsCompletedPopup: Story = {
+  ...TurnDetailsCompleted,
+  play:({canvasElement}) => showTurnDetails(canvasElement, true),
+};
+export const TurnDetailsStopped: Story = {
+  args:{sessionId:'storybook-chat-turn-details-stopped'},
+  parameters:{apiFixture:chatFixture('storybook-chat-turn-details-stopped')},
+  play:({canvasElement}) => showTurnDetails(canvasElement),
+};
+export const TurnDetailsStoppedPopup: Story = {
+  ...TurnDetailsStopped,
+  play:({canvasElement}) => showTurnDetails(canvasElement, true),
+};
+export const PhoneTurnDetailsCompletedPopup: Story = {
+  ...TurnDetailsCompletedPopup,
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const PhoneTurnDetailsStopped: Story = {
+  ...TurnDetailsStopped,
+  globals:{viewport:{value:'phone390',isRotated:false}},
 };
 
 export const PhoneActivityOpen: Story = {

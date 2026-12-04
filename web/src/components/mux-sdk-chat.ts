@@ -614,7 +614,6 @@ export class MuxSDKChat extends LitElement {
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     ${chatActivityStyles}
     ${pillActionGroupStyles}
-    .work-items .turn-metrics { font-size:var(--ui-text-sm); margin-bottom:var(--ui-space-4); }
     .goal-notice { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:0 auto var(--ui-space-3); }
     .goal-refinement-choice { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); margin-top:var(--ui-space-4); padding:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); font-size:var(--ui-text-sm); }
     .goal-refinement-choice span { flex:1; min-width:0; }
@@ -3054,7 +3053,7 @@ export class MuxSDKChat extends LitElement {
         const working = this.isWorkingTurn(block.turn);
         const open = this.workDisclosureOpen(block.turn);
         const timeline = open && row.work.some(item => item.kind !== 'progress') ? this.workTimeline(block.turn, row.work, agents) : nothing;
-        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${working ? nothing : this.turnMetrics(block.turn)}${timeline}</div>` : nothing}</details></div>`;
+        return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${timeline}</div>` : nothing}</details></div>`;
       }
       return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
