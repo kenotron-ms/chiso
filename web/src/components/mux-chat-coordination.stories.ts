@@ -11,16 +11,24 @@ const builder = 'storybook-work-builder';
 const reviewer = 'storybook-work-reviewer';
 const openCodeWorker = 'storybook-work-opencode';
 const unifiedWorker = 'storybook-work-unified';
+const longTitle = 'Trace the invitation delivery across the worker, remote deployment and archived launch conversations';
+const longSession = 'storybook-long-session';
+const unloadedSession = 'storybook-unloaded-session';
+const archivedSession = 'storybook-archived-session';
 const now = '2026-11-18T18:30:00Z';
 const chats: SDKChat[] = [
+  {id:longSession, workspaceId:projectId, title:longTitle, harness:'codex', state:'ready', projectPath:'/work/member-welcome', createdAt:now},
   { id:unifiedWorker, workspaceId:projectId, title:'Amplifier Unified verification', harness:'amplifier-unified', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
   { id:intake, workspaceId:projectId, title:'Member welcome planning', harness:'codex', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
   { id:builder, workspaceId:projectId, title:'Build invitations', harness:'codex', state:'working', projectPath:'/work/member-welcome', createdAt:now },
   { id:reviewer, workspaceId:projectId, title:'Review onboarding', harness:'codex', state:'ready', projectPath:'/work/member-welcome', createdAt:now },
   { id:openCodeWorker, workspaceId:projectId, title:'OpenCode implementation', harness:'opencode', state:'working', projectPath:'/work/member-welcome', createdAt:now },
 ];
+const unloadedChat: SDKChat = {...chats[0]!, id:unloadedSession, title:'Unloaded delivery investigation'};
+const archivedChat: SDKChat = {...chats[0]!, id:archivedSession, title:'Archived launch discussion', archived:true};
 const base = { createdBy:{kind:'chat',sessionId:intake}, reviewerSessionId:'', sessionIds:[], projectIds:[projectId], labels:[], dependsOn:[], waitingOn:[], ownerSessionId:'', revision:2, createdAt:now, updatedAt:now, updates:[] };
 const work = [
+  {...base, id:'session-cases', title:'Inspect linked session references', brief:'Known, unloaded, archived and unavailable conversations.', status:'active', readiness:'ready', ownerSessionId:longSession, reviewerSessionId:'', sessionIds:[builder, unloadedSession, archivedSession, 'unavailable-session']},
   { ...base, id:'invite-copy', title:'Review invitation wording', brief:'Check the welcome invitation before the pilot goes out.', status:'review', readiness:'ready', progress:'Copy and examples are ready to inspect.', labels:['onboarding','pilot'], updates:[{id:'review-update',at:now,actor:{kind:'chat',sessionId:builder},status:'review',text:'Drafted two versions and shared the preview.',evidence:['Preview in worker chat']}] },
   { ...base, id:'launch-date', title:'Choose a launch date', brief:'The invitation schedule needs a date.', status:'blocked', readiness:'ready', needsHuman:true, blockedReason:'Choose which week the pilot should begin.', labels:['pilot'] },
   { ...base, id:'build-invites', title:'Build invitation flow', brief:'Let members accept an invitation and finish their welcome.', status:'active', readiness:'ready', ownerSessionId:builder, reviewerSessionId:reviewer, progress:'The first browser flow is running.', nextAction:'Verify the invite link on mobile.', dependsOn:['signup'], labels:['onboarding','frontend'], dispatch:{clientRef:'storybook-build-dispatch',sessionId:builder,state:'sent',selectionReason:'Reused the worker from completed prerequisite Build signup form.',contextWorkId:'signup',configuration:{harness:'codex',provider:'openai',bundle:'',model:'gpt-6-sol',effort:'medium'}}, updates:[
@@ -42,11 +50,13 @@ const work = [
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control = {projectId, paused:false, parallelism:4, version:1, active:1};
 const fixture: ApiFixture = ({url,method,init}) => {
+  url = new URL(url);
+  url.pathname = url.pathname.replace('/api/remote-chat/build-host', '');
   if (url.pathname === `/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId') === 'build-invites') {
     return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'active',humanPaused:false,receipts:[]});
   }
   if (url.pathname.endsWith('/goal')) return fixtureJSON({error:'No matching goal'},409);
-  if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON(chats.find(chat => chat.id === url.pathname.split('/').at(-1)));
+  if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON([...chats, unloadedChat, archivedChat].find(chat => chat.id === url.pathname.split('/').at(-1)) || {error:'Chat not found'}, [...chats, unloadedChat, archivedChat].some(chat => chat.id === url.pathname.split('/').at(-1)) ? 200 : 404);
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
   if (url.pathname === `/api/sdk-projects/${projectId}/work-control`) {
@@ -174,3 +184,24 @@ export const SessionsWithDependencies: Story = {play:async context => {
   await activate('#work-tab-sessions')(context);
 }};
 export const NarrowDetail: Story = {args:{narrow:true},play:finishedOverview};
+
+const sessionsDetail = (title:string):NonNullable<Story['play']> => async context => {
+  await openDetail(title)(context);
+  await activate('#work-tab-sessions')(context);
+};
+export const SessionsMixed: Story = {play:sessionsDetail('Inspect linked session references')};
+export const SessionsUnassigned: Story = {play:sessionsDetail('Review invitation wording')};
+export const SessionsRemote: Story = {
+  render:() => {
+    sdkChats.chats = chats.map(chat => ({...chat, remoteHost:'build-host'}));
+    sdkChats.projects = [{id:projectId,name:'Member welcome',path:'/work/member-welcome',remoteHost:'build-host'}];
+    return html`<mux-chat-coordination style="height:100vh" .sessionId=${intake} .projectId=${projectId} remoteHost="build-host"></mux-chat-coordination>`;
+  },
+  play:SessionsMixed.play,
+};
+export const SessionsMenu: Story = {play:async context => {
+  await sessionsDetail('Build invitation flow')(context);
+  const view = context.canvasElement.querySelector<MuxChatCoordination>('mux-chat-coordination')!;
+  const link = view.shadowRoot!.querySelector('.session-roles mux-chat-ref')!.shadowRoot!.querySelector('a')!;
+  link.dispatchEvent(new KeyboardEvent('keydown', {key:'ContextMenu', bubbles:true, composed:true}));
+}};

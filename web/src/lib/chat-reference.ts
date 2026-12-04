@@ -69,7 +69,9 @@ export class MuxChatReference extends LitElement {
   private navigation?: AbortController;
 
   static override styles = css`
-    :host { display:inline-block; max-inline-size:100%; min-inline-size:0; vertical-align:baseline; }
+    /* References appear in prose that preserves user-entered newlines.
+       Keep template whitespace out of the badge, notices and action menu. */
+    :host { white-space:normal; display:inline-block; max-inline-size:100%; min-inline-size:0; vertical-align:baseline; }
     a { box-sizing:border-box; display:inline-flex; max-inline-size:100%; align-items:baseline;
       gap:var(--ui-space-2); padding:0 var(--ui-space-3); border-radius:var(--ui-radius-sm);
       color:var(--ui-accent); background:var(--chat-reference-background, color-mix(in srgb,var(--ui-accent) 10%,transparent));
