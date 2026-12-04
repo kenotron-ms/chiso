@@ -1,3 +1,4 @@
+import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
@@ -1187,6 +1188,11 @@ export class MuxSDKChat extends LitElement {
       void this.loadRecent(this.sessionId, epoch, this.historyAbort.signal);
     }
   }
+  private detachingScroll?: { top:number; follow:boolean };
+  prepareForDetach(): void {
+    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
+    if (body) this.detachingScroll = {top:body.scrollTop, follow:body.scrollHeight - body.scrollTop - body.clientHeight < 100};
+  }
   private retainChatView() {
     if (!this.activeSession || !this.loadedEvents.length) return;
     const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
@@ -1212,9 +1218,10 @@ export class MuxSDKChat extends LitElement {
     retainedChatViews.delete(this.activeSession);
     retainedChatViews.set(this.activeSession, {
       restore: view => { Object.assign(view, state); },
-      scrollTop: body?.scrollTop || 0,
-      follow: !body || body.scrollHeight - body.scrollTop - body.clientHeight < 100,
+      scrollTop: this.detachingScroll?.top ?? body?.scrollTop ?? 0,
+      follow: this.detachingScroll?.follow ?? (!body || body.scrollHeight - body.scrollTop - body.clientHeight < 100),
     });
+    this.detachingScroll = undefined;
     while (retainedChatViews.size > 4) retainedChatViews.delete(retainedChatViews.keys().next().value!);
   }
   private async restoreRetainedScroll(epoch: number, top: number, follow: boolean) {
@@ -2222,9 +2229,19 @@ export class MuxSDKChat extends LitElement {
     return html`${pieces}`;
   }
   private async openFileCitation(path: string, line?: number) {
+    const detail: FileReferenceNavigation = {
+      path, line, sessionId:this.sessionId,
+      remoteHost:this.chat?.remoteHost || this.sideRemoteHost || '',
+      projectPath:this.chat?.projectPath || '',
+    };
+    // An embedded chat offers navigation to its enclosing utility host first.
+    // A main chat or pop-out has no enclosing host and opens its own file tab.
+    if (!this.dispatchEvent(new CustomEvent(fileReferenceOpen, {
+      detail, bubbles:true, composed:true, cancelable:true,
+    }))) return;
     this.setPaneMode('split');
     await this.updateComplete;
-    await this.renderRoot.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showCitation(path, line);
+    await this.renderRoot.querySelector<MuxSDKUtility>('mux-sdk-utility')?.showCitation(path, line, detail);
   }
   private workMarkdownPolicy(showRawIds: boolean, block: Block) {
     const host = this.chat?.remoteHost || '';
