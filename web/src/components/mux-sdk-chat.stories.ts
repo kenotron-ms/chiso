@@ -824,6 +824,13 @@ export const ActivityGoalCleared: Story = {
 export const PhoneActivityGoalPaused: Story = {
   ...ActivityGoalPaused,globals:{viewport:{value:'phone390',isRotated:false}},
 };
+export const ActivityGoalIconsLight: Story = {
+  ...ActivityGoalPaused,globals:{appMode:'light'},
+};
+export const PhoneActivityGoalReset: Story = {
+  ...ActivityGoalAchieved,globals:{viewport:{value:'phone390',isRotated:false}},
+};
+
 
 
 export const WorkGoalReviewPending: Story = {
