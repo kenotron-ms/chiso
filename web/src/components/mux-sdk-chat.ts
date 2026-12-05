@@ -1,3 +1,4 @@
+import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
@@ -218,6 +219,8 @@ export class MuxSDKChat extends LitElement {
   private stopRequests = new Map<number, StopRequest>();
   @state() private stopping = false;
   @state() private drawerOpen = false;
+  private drawerMounted = false;
+  private drawerMotion = false;
   private workDigest = new Map<string, DigestEntry>();
   private workDigestTimer?: number;
   private workReturnFocus?: HTMLElement;
@@ -340,10 +343,13 @@ export class MuxSDKChat extends LitElement {
   private parentScrollTop = 0;
   static styles = css`
     ${subtleScrollbars}
+    ${utilityPaneMotion}
     ${scrollEdgeFadeStyles}
     :host([side-mode]) .chat-screen-header { display:none; }
     :host { position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-content-font-size)/1.55 var(--ui-content-font-family); }
-    .chat-screen-header { --ui-screen-header-background:transparent; }
+    .chat-screen-header { --ui-screen-header-background:transparent; width:100%; }
+    .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
+    @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
     .chat-screen-header.with-utility { width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
@@ -377,7 +383,7 @@ export class MuxSDKChat extends LitElement {
     .chat-title h1 { min-width:0; }
     .operator-crumb { display:inline-flex; flex:none; color:var(--ui-text-muted); }
     .chat-title small { display:block; color:var(--ui-text-muted); font-size:var(--ui-content-font-size); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .layout { display:flex; flex:1; min-height:0; position:relative; }
+    .layout { overflow-x:clip; display:flex; flex:1; min-height:0; position:relative; }
     .layout.preview-focused .chat { display:none; }
     .layout.preview-focused .drawer { width:100%; flex:1; border-left:0; }
     .layout.preview-focused .drawer-resizer { display:none; }
@@ -654,9 +660,8 @@ export class MuxSDKChat extends LitElement {
     }
     @media (prefers-reduced-motion:reduce) { .send-icon { animation:none; } }
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
-    .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); animation:drawer-in .16s ease-out; }
+    .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
-    @keyframes drawer-in { from { opacity:.55; } to { opacity:1; } }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
     .text .md-file-link::part(button) { min-inline-size:0; min-height:0; justify-content:flex-start; background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; }
     .md-file-icon { display:inline-flex; flex:none; align-self:center; }
@@ -847,7 +852,12 @@ export class MuxSDKChat extends LitElement {
     this.retryConnection();
   };
   override willUpdate(changed: Map<string, unknown>) {
-    if (changed.has('sessionId')) { this.connect(); void this.loadScheduledJob(); }
+    // Only open/close animates the header. Dragging or clamping the pane on
+    // viewport resize must keep header controls aligned with the chat immediately.
+    if (changed.has('drawerOpen')) this.drawerMotion = true;
+    else if (changed.has('drawerWidth')) this.drawerMotion = false;
+    if (changed.has('sessionId')) { this.drawerMounted = false; this.connect(); void this.loadScheduledJob(); }
+    if (this.drawerOpen) this.drawerMounted = true;
     if (changed.has('chat') || changed.has('sessionId')) {
       const scope = this.chat?.id === this.sessionId ? `${this.sessionId}|${this.chat.remoteHost || ''}` : '';
       if (scope !== this.workReferenceScope) {
@@ -1003,7 +1013,7 @@ export class MuxSDKChat extends LitElement {
   private setPaneMode(mode: 'chat' | 'split' | 'preview') {
     if (mode === 'chat') {
       this.drawerOpen = false; this.previewFocused = false; this.mobileWorkDetail = false;
-      const trigger = this.workReturnFocus;
+      const trigger = this.workReturnFocus || (this.shadowRoot?.querySelector('.drawer')?.contains(this.shadowRoot.activeElement) ? this.shadowRoot.querySelector<HTMLElement>('.pane-controls mux-ui-button') : undefined);
       this.workReturnFocus = undefined;
       if (trigger) void this.updateComplete.then(() => { if (trigger.isConnected) trigger.focus(); });
       return;
@@ -3632,7 +3642,7 @@ export class MuxSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''}" style=${this.drawerOpen ? `--utility-width:${this.drawerWidth}px` : ''} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+    <mux-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''} ${this.drawerMotion ? 'pane-motion' : ''}" style=${`--utility-width:${this.drawerWidth}px`} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
       ${this.compact && !this.standalone ? html`<mux-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</mux-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
@@ -3676,9 +3686,9 @@ export class MuxSDKChat extends LitElement {
       </div>`}
 
     </div></div>
-      ${this.drawerOpen ? keyed(this.sessionId, this.mobileWorkDetail
+      ${this.drawerOpen || this.drawerMounted ? keyed(this.sessionId, this.mobileWorkDetail
         ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.setPaneMode('chat'); }}><mux-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${() => this.setPaneMode('chat')}>← Back to chat</mux-ui-button>${this.utilityContent()}</dialog>`
-        : html`<aside class="drawer" aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><mux-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></mux-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
+        : html`<aside class="drawer utility-motion" ?data-open=${this.drawerOpen} ?inert=${!this.drawerOpen} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><mux-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></mux-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
     </div>${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}`;
   }
 }
