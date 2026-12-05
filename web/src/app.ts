@@ -1,4 +1,4 @@
-import { utilityPaneMotion } from './ui/utility-pane-motion.js';
+import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
 import { popupPresence } from './lib/popup-presence.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
 import { BASE_PATH } from './lib/base-path.js';
@@ -85,8 +85,9 @@ import Split from 'split.js';
 import type { Instance as SplitInstance } from 'split.js';
 import {
   restoreSidebarWidth,
+  restoreSidebarCollapsed,
+  persistSidebarCollapsed,
   persistSidebarWidth,
-  SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_MAX_WIDTH,
 } from './lib/sidebar-width.js';
@@ -226,6 +227,7 @@ export class MuxApp extends LitElement {
   static styles = css`
     ${subtleScrollbars}
     ${utilityPaneMotion}
+    ${navigationPaneMotion}
     :host {
       --main-header-inline-padding: var(--ui-space-8);
       display: flex;
@@ -823,8 +825,8 @@ export class MuxApp extends LitElement {
   private _resizeObserver: ResizeObserver | null = null;
   /** The fixed pixel width the sidebar should render at; updated only in
    *  onDragEnd, otherwise held constant across container resizes. */
-  private _sidebarWidthPx = SIDEBAR_DEFAULT_WIDTH;
-  @state() private _sidebarCollapsed = false;
+  private _sidebarWidthPx = restoreSidebarWidth();
+  @state() private _sidebarCollapsed = restoreSidebarCollapsed();
   /** True while a Split.js drag gesture is in progress; consulted by the
    *  ResizeObserver callback (skip recompute mid-drag) and by
    *  _destroySplit() (force a synthetic mouseup before teardown). */
@@ -1402,7 +1404,7 @@ export class MuxApp extends LitElement {
     // given and writes inline widths onto it; releasing it here is what stops
     // those widths, and Split's global drag listeners, from following the
     // sidebar into a drawer that has no gutter and no second pane.
-    if (((changedProperties.has('_layoutMode') && this._layoutMode === 'narrow') || (changedProperties.has('_sidebarCollapsed') && this._sidebarCollapsed)) && this._split) {
+    if (changedProperties.has('_layoutMode') && this._layoutMode === 'narrow' && this._split) {
       this._destroySplit();
     }
   }
@@ -1416,7 +1418,7 @@ export class MuxApp extends LitElement {
     // Narrow→wide: init Split.js AFTER Lit has placed the sidebar/main-pane
     // elements back in the DOM (updated fires post-render) — see
     // docs/designs/2026-08-01-sidebar-resize-splitjs-design.md Architecture.
-    if ((changed.has('_layoutMode') || changed.has('_sidebarCollapsed')) && this._layoutMode === 'wide' && !this._sidebarCollapsed && !this._split) {
+    if (this._layoutMode === 'wide' && !this._split) {
       this._initSplit();
     }
     // An overlay panel opening dismisses the drawer.
@@ -1481,7 +1483,7 @@ export class MuxApp extends LitElement {
     const contentAreaEl = this.renderRoot.querySelector<HTMLElement>('.content-area');
     if (!sidebarEl || !mainPaneEl || !contentAreaEl || this._split) return;
 
-    this._sidebarWidthPx = restoreSidebarWidth();
+    contentAreaEl.style.setProperty('--navigation-motion-width', `${this._sidebarWidthPx}px`);
     const pct = widthPxToSplitPercent(this._sidebarWidthPx, contentAreaEl.clientWidth, SIDEBAR_GUTTER_SIZE);
 
     this._split = Split([sidebarEl, mainPaneEl], {
@@ -1519,6 +1521,7 @@ export class MuxApp extends LitElement {
           SIDEBAR_GUTTER_SIZE,
         );
         this._split?.setSizes([settledPct, 100 - settledPct]);
+        contentAreaEl.style.setProperty('--navigation-motion-width', `${this._sidebarWidthPx}px`);
         persistSidebarWidth(this._sidebarWidthPx);
       },
     });
@@ -1616,8 +1619,12 @@ export class MuxApp extends LitElement {
         @voice-transcript="${this._onVoiceTranscript}"
       ></mux-title-bar>` : ''}
       <div class="content-area" ?inert=${settingsPage || !!this._paletteProjectPanel}>
-        ${isWide && !this._sidebarCollapsed ? html`
+        ${isWide ? html`
           <mux-sidebar
+            class="navigation-motion"
+            ?data-open=${!this._sidebarCollapsed}
+            ?inert=${this._sidebarCollapsed}
+            aria-hidden=${this._sidebarCollapsed}
             .newChatActive="${this._sdkChatId === 'new'}"
             .terminalActive="${this._sdkChatId === null}"
             .jobsActive="${this._sdkChatId === 'jobs'}"
@@ -1641,7 +1648,7 @@ export class MuxApp extends LitElement {
           ></mux-sidebar>
         ` : ''}
         <div class="main-pane ${isWide ? 'sidebar-toggle-visible' : ''} ${isWide && this._sidebarCollapsed ? 'sidebar-collapsed' : ''}">
-          ${isWide ? html`<div class="sidebar-toggle-position"><mux-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; }}>${icon(PanelLeft,{size:17})}</mux-ui-button></div>` : ''}
+          ${isWide ? html`<div class="sidebar-toggle-position"><mux-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; persistSidebarCollapsed(this._sidebarCollapsed); }}>${icon(PanelLeft,{size:17})}</mux-ui-button></div>` : ''}
           ${isWide && !this._sdkChatId && panes.length === 0
             ? html`<mux-title-bar
                 desktop

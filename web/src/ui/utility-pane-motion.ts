@@ -29,3 +29,23 @@ export const utilityPaneMotion = css`
     .utility-motion { transition: none; }
   }
 `;
+
+/** The left navigation keeps its Split.js width and mounted subtree while the
+ * negative margin returns that space (including the seam) to the main pane.
+ * No starting-style: restored navigation must paint directly in its saved state. */
+export const navigationPaneMotion = css`
+  .navigation-motion {
+    margin-left: calc(-1 * (var(--navigation-motion-width) + var(--ui-divider-thickness)));
+    visibility: hidden;
+    transition: margin-left var(--ui-motion-fast) ease,
+      visibility var(--ui-motion-fast) allow-discrete;
+  }
+  .navigation-motion[data-open] { margin-left: 0; visibility: visible; }
+  .navigation-motion:not([data-open]) + mux-ui-pane-divider {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .navigation-motion { transition: none; }
+  }
+`;

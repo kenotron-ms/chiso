@@ -45,3 +45,15 @@ export function persistSidebarWidth(px: number): void {
     // Ignore localStorage errors.
   }
 }
+
+const SIDEBAR_COLLAPSED_KEY = 'mux-sidebar-collapsed';
+
+export function restoreSidebarCollapsed(): boolean {
+  try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true'; }
+  catch { return false; }
+}
+
+export function persistSidebarCollapsed(collapsed: boolean): void {
+  try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed)); }
+  catch { /* storage unavailable */ }
+}
