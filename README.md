@@ -23,8 +23,10 @@ Start a chat with an agent you use, then give separate tasks to other agents as 
 
 ```bash
 brew install kenotron-ms/tap/muxterm
-muxterm
+chiso
 ```
+
+The Homebrew formula keeps its existing name for upgrades; `muxterm` remains a compatibility alias.
 
 **Linux**
 

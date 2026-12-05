@@ -5,11 +5,12 @@
 ### macOS — Homebrew
 ```bash
 brew install kenotron-ms/tap/muxterm
-muxterm
+chiso
 ```
 
-The existing Homebrew formula and `muxterm` command remain available for upgrades.
-Linux and source installs also provide the canonical `chiso` command.
+The existing Homebrew formula name remains for upgrades. It installs the canonical
+`chiso` command and the legacy `muxterm` alias. Linux and source installs provide
+the same two commands.
 
 ### Linux
 

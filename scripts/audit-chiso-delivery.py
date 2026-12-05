@@ -19,7 +19,8 @@ source = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source)
 
 HISTORICAL = {
-    'docs/design': 'Historical design/proposal and its original identifiers; preserved for design history, not current setup guidance.',
+    'docs/designs/': 'Historical dated design/proposal and its original identifiers; preserved for design history, not current setup guidance.',
+    'docs/design/': 'Historical design/proposal and its original identifiers; preserved for design history, not current setup guidance.',
     'docs/plans/': 'Historical implementation plan or associated mockup; original commands, paths and evidence remain attributable.',
     'docs/verification/': 'Existing verification record/capture; preserves the exact interface, command and identity observed at the time.',
     'docs/research/': 'Historical investigation or experiment; original identifiers preserve the recorded observation.',
@@ -148,9 +149,9 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
     patterns = {
         '.goreleaser.yaml': [r'^\s*binary:\s*(?P<legacy>muxterm)$', r'^\s*- id:\s*(?P<legacy>muxterm-(?:linux|darwin|compat))$'],
         'scripts/render-homebrew-formula.py': [r'class (?P<legacy>Muxterm) < Formula', r'bin[.]install "chiso", "(?P<legacy>muxterm)"', r'system "#\{bin\}/(?P<legacy>muxterm)"'],
-        'README.md': [r'^(?P<legacy>muxterm)$'],
-        'docs/user/installation.md': [r'^(?P<legacy>muxterm)$'],
-        'docs/guides/installation-and-updates.md': [r'^(?P<legacy>muxterm)$', r'`(?P<legacy>muxterm)` command'],
+        'README.md': [r'`(?P<legacy>muxterm)` remains a compatibility alias'],
+        'docs/user/installation.md': [r'`(?P<legacy>muxterm)` remains a compatibility alias'],
+        'docs/guides/installation-and-updates.md': [r'legacy `(?P<legacy>muxterm)` alias', r'`(?P<legacy>muxterm)` environment'],
     }
     for value in patterns.get(path, []):
         for match in re.finditer(value, text):

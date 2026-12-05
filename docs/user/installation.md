@@ -10,10 +10,10 @@ If you use Homebrew, you can install and open Chiso from Terminal:
 
 ```sh
 brew install kenotron-ms/tap/muxterm
-muxterm
+chiso
 ```
 
-The native app displays **Chiso**; its installed filename remains `Muxterm.app` so existing updates keep working. The Homebrew formula and launch command also retain their existing name.
+The native app displays **Chiso**; its installed filename remains `Muxterm.app` so existing updates keep working. The Homebrew formula retains its existing name. Use `chiso` to launch; `muxterm` remains a compatibility alias.
 
 ## Install on Linux
 
