@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit';
-import { Archive, ArchiveRestore, ExternalLink, MessageSquare, Pencil, Pin, PinOff } from 'lucide';
+import { Archive, ArchiveRestore, ExternalLink, MessageSquare, Pencil, Pin, PinOff, Trash2 } from 'lucide';
 import { icon } from './icons.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
 import '../ui/menu.js';
@@ -13,6 +13,7 @@ interface ChatMenuActions {
   chooseProject: () => void;
   move: (projectId: string) => void;
   back: () => void;
+  deletePermanently?: () => void;
 }
 
 export function chatMenuItems(chat: SDKChat, moving: boolean, actions: ChatMenuActions) {
@@ -27,6 +28,7 @@ export function chatMenuItems(chat: SDKChat, moving: boolean, actions: ChatMenuA
     <mux-ui-menu-item @click=${actions.pin}>${icon(chat.pinned ? PinOff : Pin,{size:14})} ${chat.pinned ? 'Unpin chat' : 'Pin chat'}</mux-ui-menu-item>
     <mux-ui-menu-item @click=${actions.rename}>${icon(Pencil,{size:14})} Rename chat</mux-ui-menu-item>
     <mux-ui-menu-item @click=${actions.chooseProject}>Move to project…</mux-ui-menu-item>
+    ${chat.archived && actions.deletePermanently ? html`<mux-ui-menu-item tone="danger" @click=${actions.deletePermanently}>${icon(Trash2,{size:14})} Delete permanently…</mux-ui-menu-item>` : nothing}
     <mux-ui-menu-item @click=${actions.archive}>${icon(chat.archived ? ArchiveRestore : Archive,{size:14})} ${chat.archived ? 'Restore chat' : 'Archive chat'}</mux-ui-menu-item>
   `;
 }
