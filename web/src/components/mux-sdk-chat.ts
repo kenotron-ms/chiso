@@ -348,10 +348,10 @@ export class MuxSDKChat extends LitElement {
     ${scrollEdgeFadeStyles}
     :host([side-mode]) .chat-screen-header { display:none; }
     :host { position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-content-font-size)/1.55 var(--ui-content-font-family); }
-    .chat-screen-header { --ui-screen-header-background:transparent; width:100%; }
+    .chat-screen-header { --ui-screen-header-background:transparent; }
     .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
     @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
-    .chat-screen-header.with-utility { width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
+    .chat-screen-header.with-utility { --ui-screen-header-width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
     .chat-action-error { padding:var(--ui-space-3) var(--ui-space-5); }
@@ -668,9 +668,9 @@ export class MuxSDKChat extends LitElement {
     .md-file-icon { display:inline-flex; flex:none; align-self:center; }
     .md-file-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
-    @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
+    @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer mux-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls mux-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
-    @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--popout-controls-height,0px); height:calc(100dvh - var(--popout-controls-height,0px)); } }
+    @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--ui-window-chrome-height,0px); height:calc(100dvh - var(--ui-window-chrome-height,0px)); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
     .work-detail-return { flex:none; }
