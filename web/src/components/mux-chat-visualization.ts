@@ -144,14 +144,6 @@ export class MuxChatVisualization extends LitElement {
     if (this.isConnected && shouldLoad) void this.load();
   }
 
-  private relativePath(): string | null {
-    const root = this.projectPath.replace(/\/+$/, '');
-    const prefix = root ? `${root}/` : this.projectPath === '/' ? '/' : '';
-    if (!prefix || !this.path.startsWith(prefix)) return null;
-    const relative = this.path.slice(prefix.length);
-    return relative && !relative.split('/').includes('..') && /\.html?$/i.test(relative) ? relative : null;
-  }
-
   private sendTheme() {
     this.renderRoot.querySelector('iframe')?.contentWindow?.postMessage({ type: 'muxterm.visualization.theme', css: this.theme }, '*');
   }
@@ -167,18 +159,31 @@ export class MuxChatVisualization extends LitElement {
     this.request?.abort();
     this.source = '';
     this.error = '';
-    const relative = this.relativePath();
-    if (!relative || !this.sessionId) { this.error = 'This visualization is outside the chat project or is not an HTML file.'; return; }
+    if (!/\.html?$/i.test(this.path)) { this.error = 'This visualization must be an HTML file (.html or .htm).'; return; }
+    if (!this.path.startsWith('/')) { this.error = 'This visualization needs an absolute file path.'; return; }
+    if (!this.sessionId) { this.error = 'The chat for this visualization is unavailable.'; return; }
     const request = new AbortController();
     this.request = request;
     const base = `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/utility/raw`;
-    const url = apiPath(remoteChatPath(this.remoteHost, base)) + `?${new URLSearchParams({ path: relative, max_bytes: String(MAX_HTML_BYTES) })}`;
+    const url = apiPath(remoteChatPath(this.remoteHost, base)) + `?${new URLSearchParams({ path: this.path, max_bytes: String(MAX_HTML_BYTES) })}`;
     try {
       const response = await fetch(url, { signal: request.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error(response.status === 413 ? 'The HTML file is too large to preview.' : `File unavailable (${response.status}).`);
+      if (!response.ok) {
+        const messages: Record<number, string> = {
+          400: 'This visualization has an invalid file path.',
+          401: 'Sign in to load this visualization.',
+          403: 'The HTML file is not readable or is outside the authorized project and home folders.',
+          404: 'The HTML file could not be found.',
+          409: 'Connect the source machine to load this visualization.',
+          413: 'The HTML file is too large to preview (maximum 2 MiB).',
+        };
+        throw new Error(messages[response.status] || `Could not load the HTML file (${response.status}).`);
+      }
       const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > MAX_HTML_BYTES) throw new Error('The HTML file is too large to preview.');
-      const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (bytes.byteLength > MAX_HTML_BYTES) throw new Error('The HTML file is too large to preview (maximum 2 MiB).');
+      let source: string;
+      try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch { throw new Error('The HTML file is not valid UTF-8 text.'); }
       if (!request.signal.aborted) this.source = previewDocument(source, this.theme);
     } catch (error) {
       if (!request.signal.aborted) this.error = error instanceof Error ? error.message : 'Could not load visualization.';
