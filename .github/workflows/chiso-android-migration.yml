@@ -1,6 +1,17 @@
 name: Chiso Android migration preview
 
 on:
+  workflow_call:
+    inputs:
+      baseline_tag:
+        default: v0.52.289
+        required: false
+        type: string
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_BASE64:
+        required: true
+      ANDROID_RELEASE_KEYSTORE_PASSWORD:
+        required: true
   workflow_dispatch:
     inputs:
       baseline_tag:

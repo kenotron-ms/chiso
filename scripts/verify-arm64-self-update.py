@@ -89,7 +89,9 @@ with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
     shutil.copy2(source, binary)
     binary.chmod(0o755)
     original_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
-    if not (FIXTURE / ASSET).exists() or subprocess.check_output([str(binary), "version"], text=True).startswith("muxterm "):
+    source_is_legacy = subprocess.check_output([str(binary), "version"], text=True).startswith("muxterm ")
+    requested_asset = "muxterm_linux_arm64.tar.gz" if source_is_legacy else "chiso_linux_arm64.tar.gz"
+    if not (FIXTURE / ASSET).exists() or source_is_legacy:
         ASSET = "muxterm_linux_arm64.tar.gz"
     config = root / "config" / "muxterm"
     config.mkdir(parents=True)
@@ -127,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
         assert status["latestVersion"] == TARGET_VERSION, status
         print("actionable status:", json.dumps(status, sort_keys=True), flush=True)
 
-        expect_apply_failure('has no asset "' + ASSET + '"', original_hash)
+        expect_apply_failure('has no asset "' + requested_asset + '"', original_hash)
         set_mode("bad")
         request("/api/update/check", "POST")
         expect_apply_failure("checksum mismatch", original_hash)
