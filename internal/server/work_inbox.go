@@ -88,6 +88,7 @@ type workInbox struct {
 	Dispositions map[string]workInboxDisposition `json:"dispositions"`
 	Pages        map[string]workInboxPage        `json:"pages"`
 	MutationNext map[string]time.Time            `json:"mutationNext"`
+	RateFailures map[string]int                  `json:"rateFailures"`
 	RateUntil    map[string]time.Time            `json:"rateUntil"`
 	AccountNext  map[string]time.Time            `json:"accountNext"`
 	Events       []workInboxEvent                `json:"events"`
@@ -115,6 +116,9 @@ func loadWorkInbox(dir string) *workInbox {
 	}
 	if b.MutationNext == nil {
 		b.MutationNext = map[string]time.Time{}
+	}
+	if b.RateFailures == nil {
+		b.RateFailures = map[string]int{}
 	}
 	if b.RateUntil == nil {
 		b.RateUntil = map[string]time.Time{}
@@ -493,6 +497,8 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	}
 	source := *ptr
 	previousError := source.Error
+	previousRequests := source.Requests
+	limited := false
 	oldIDs := map[int64]bool{}
 	for _, issue := range source.Issues {
 		oldIDs[issue.ID] = true
@@ -582,7 +588,14 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 				cached = workInboxPage{ETag: response.Header.Get("ETag"), Issues: issues, More: strings.Contains(response.Header.Get("Link"), `rel="next"`), Fetched: time.Now()}
 				incoming = append(incoming, issues...)
 			} else {
-				err = fmt.Errorf("GitHub HTTP %d; check account permissions in Connections", response.StatusCode)
+				if response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden && (response.Header.Get("Retry-After") != "" || strings.Contains(strings.ToLower(string(data)), "rate limit"))) {
+					limited = true
+					err = fmt.Errorf("GitHub rate limited retrieval (HTTP %d); waiting for the shared rate budget", response.StatusCode)
+				} else if response.StatusCode == http.StatusUnauthorized {
+					err = fmt.Errorf("GitHub authentication expired; reconnect in Connections")
+				} else {
+					err = fmt.Errorf("GitHub HTTP %d; check account permissions in Connections", response.StatusCode)
+				}
 				break
 			}
 			b.mu.Lock()
@@ -628,6 +641,19 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	h.mu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if limited {
+		b.RateFailures[accountKey]++
+		until := time.Now().Add(time.Minute * time.Duration(1<<min(b.RateFailures[accountKey], 6)))
+		if until.After(next) {
+			next = until
+		}
+		if next.After(b.RateUntil[accountKey]) {
+			b.RateUntil[accountKey] = next
+		}
+	} else if err == nil && source.Requests > previousRequests {
+		b.RateFailures[accountKey] = 0
+	}
+	source.NextSync = next
 	b.Sources[id] = &source
 	if err != nil && next.After(b.AccountNext[accountKey]) {
 		b.AccountNext[accountKey] = next
@@ -818,7 +844,11 @@ func (s *Server) handleGitHubInboxItem(w http.ResponseWriter, r *http.Request) {
 		}
 		if e != nil {
 			ack.Claim = "failed"
-			ack.Error = e.Error() + ". Retry available after " + ack.Attempted.Add(time.Minute).Format(time.RFC3339)
+			retryAt := ack.Attempted.Add(time.Minute)
+			if until.After(retryAt) {
+				retryAt = until
+			}
+			ack.Error = e.Error() + ". Retry available after " + retryAt.Format(time.RFC3339)
 		} else {
 			ack.Claim = "upstream"
 			ack.Error = ""
