@@ -36,10 +36,16 @@ export class MuxUIScreenHeader extends LitElement {
     }
     @media (display-mode:window-controls-overlay) { header,.section,.divider,.heading { -webkit-app-region:drag; } }
     @media (display-mode:window-controls-overlay) and (min-width:768px) {
-      /* Own the final width here: a caller's width override would retain the
-         left clearance but move the actions under native window controls. */
-      :host { margin-left:var(--ui-screen-header-clearance,0px); width:calc(var(--ui-screen-header-width,100%) - var(--ui-screen-header-clearance,0px)); }
-      header { padding-left:var(--ui-screen-header-wco-padding-left,var(--ui-screen-header-padding-left,var(--ui-space-6))); }
+      /* Keep the native reservation outside the animated width. Switching
+         padding when a utility opens would expose controls for the first
+         animation frames. max-width also clamps changing native geometry. */
+      :host {
+        --ui-screen-header-safe-width:calc(100% - max(0px,calc(var(--wco-right-inset,0px) - var(--ui-space-5))));
+        margin-left:var(--ui-screen-header-clearance,0px);
+        width:calc(min(var(--ui-screen-header-width,100%),var(--ui-screen-header-safe-width)) - var(--ui-screen-header-clearance,0px));
+        max-width:calc(var(--ui-screen-header-safe-width) - var(--ui-screen-header-clearance,0px));
+      }
+      header { padding-left:var(--ui-screen-header-wco-padding-left,var(--ui-screen-header-padding-left,var(--ui-space-6))); padding-right:var(--ui-screen-header-padding-right,var(--ui-space-5)); }
     }
     @media (display-mode:window-controls-overlay) { slot[name='actions']::slotted(*),slot[name='leading']::slotted(*) { -webkit-app-region:no-drag; } }
   `;
