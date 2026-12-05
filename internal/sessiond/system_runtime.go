@@ -20,7 +20,7 @@ func RegisterSystemRuntime(socket string) (func(), error) {
 		return func() {}, nil
 	}
 	path := filepath.Join(snapshotDir(), ".system-sessiond-runtime")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func ClientSocketPath() (string, error) {
 	if runtime != "" && runtime != fmt.Sprintf("/run/user/%d", os.Getuid()) {
 		return preferred, nil
 	}
-	file, err := os.OpenFile(filepath.Join(snapshotDir(), ".system-sessiond-runtime"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(filepath.Join(snapshotDir(), ".system-sessiond-runtime"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if os.IsNotExist(err) {
 		return preferred, nil
 	}

@@ -229,7 +229,7 @@ func runDoctor() error {
 	fmt.Printf("chiso %s\n\n", version)
 
 	// Daemon
-	sock, err := sessiond.SocketPath()
+	sock, err := sessiond.ClientSocketPath()
 	if err != nil {
 		fmt.Printf("  %s  daemon:  could not determine socket path: %v\n", fail, err)
 	} else {

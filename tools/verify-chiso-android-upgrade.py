@@ -197,7 +197,6 @@ try:
         raise RuntimeError('FAIL-Android-post-upgrade-terminal: native keyboard input produced no sessiond output')
     (work / 'post-upgrade-sessiond-screen.json').write_text(json.dumps(observed, indent=2)+'\n')
     result['postUpgradeTerminal'] = {'keyboardInput': True, 'sessiondOutput': marker, 'workspaceId': observed['workspaceId'], 'paneId': observed['paneId']}
-    device('shell', 'input', 'keyevent', '4')
     capture('chiso-terminal-after-upgrade')
     for _ in range(5):
         device('shell', 'input', 'keyevent', '4')
@@ -216,6 +215,10 @@ try:
     # Exercise a web popover on the same old WebView that previously threw
     # on the notification library's unguarded showPopover call.
     tap_label({'CANCEL', 'Cancel'})
+    if 'New Chat' not in (tree() or ''):
+        tap_label({'Show sidebar', 'Open sidebar'})
+    capture('chiso-web-navigation')
+    tap_label({'New Chat'})
     tap_label({'Activity'})
     activity_xml = tree() or ''
     if 'No turn yet.' not in activity_xml:

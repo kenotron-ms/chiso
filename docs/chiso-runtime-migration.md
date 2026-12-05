@@ -101,7 +101,11 @@ by the current UID; the destination runtime must also be private and owned.
 Custom `XDG_RUNTIME_DIR` values never fall back, and a receipt without its live
 lock is ignored. This avoids moving system sockets into a login directory that
 can disappear at logout. Server/daemon writers retain their own runtime and
-lifetime data fences; discovery does not authorize another writer.
+lifetime data fences; discovery does not authorize another writer. A historical
+root deployment that uses `/.config` / `/.local/share` continues using those
+roots. Explicit CLI use against that store requires the same
+`XDG_CONFIG_HOME=/.config XDG_DATA_HOME=/.local/share` settings as its units;
+no independent root-account store is silently selected or merged.
 
 HTTP requests accept both `X-Chiso-` and `X-Muxterm-` versions of `Agent`,
 `Origin`, `Remote-Chat`, `Remote-Origin-Chat`, `Chat-Attachment`,
