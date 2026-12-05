@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -15,6 +17,7 @@ export type WorkGoalReviewItem = { id:string; title:string; brief?:string; accep
 
 @customElement('mux-work-goal-review')
 export class MuxWorkGoalReview extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({attribute:false}) item?: WorkGoalReviewItem;
   @property({type:Boolean, reflect:true}) compact = false;
   @property() workId = '';

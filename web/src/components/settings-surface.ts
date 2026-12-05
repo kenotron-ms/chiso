@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';

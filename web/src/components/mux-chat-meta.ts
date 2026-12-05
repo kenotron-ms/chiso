@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { css, html, LitElement, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
@@ -20,6 +22,7 @@ function duration(value: number) {
 
 @customElement('mux-chat-meta')
 export class MuxChatMeta extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property() sessionId = '';
   @property() remoteHost = '';
   @state() private metrics?: ReturnType<typeof chatMeta>;

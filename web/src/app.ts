@@ -1,4 +1,7 @@
-import { startWorkInboxNotifications } from './lib/work-inbox.js';
+import type { MuxChatCoordination } from './components/mux-chat-coordination.js';
+import './ui/notification-host.js';
+import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
+import { notificationFetch as fetch } from './lib/app-notifications.js';
 import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
 import { popupPresence } from './lib/popup-presence.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
@@ -942,7 +945,10 @@ export class MuxApp extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    startWorkInboxNotifications();
+    startAppNotifications();
+    if (!document.querySelector('mux-notification-host')) document.body.append(document.createElement('mux-notification-host'));
+    window.addEventListener('mux-notification-open', this._onNotificationOpen);
+
     this.addEventListener('memory-add-folder', this._onMemoryAddFolder);
     window.addEventListener('muxterm-update-started', this._onUpdateStarted);
     window.addEventListener('muxterm-update-failed', this._onUpdateFailed);
@@ -1262,6 +1268,8 @@ export class MuxApp extends LitElement {
       this._routePaneOutput(paneId, data);
     });
     this._socket.onControlMessage((msg: Record<string, unknown>) => {
+      if (msg.type === SessiondType.Error) void reportAppError('Terminal request failed', String(msg.message || msg.error || msg.code || 'The terminal request could not complete.'));
+
       if (typeof msg.goalChanged === 'string') window.dispatchEvent(new CustomEvent('muxterm-goal-changed', { detail: msg.goalChanged }));
       this._handleControlMessage(msg);
     });
@@ -1368,6 +1376,7 @@ export class MuxApp extends LitElement {
     this.removeEventListener('workspace-close', this._onWorkspaceCloseIntent);
     window.removeEventListener('keydown', this._onOverlayPanelEscape, true);
     window.removeEventListener('keydown', this._onPaletteShortcut, true);
+    window.removeEventListener('mux-notification-open', this._onNotificationOpen);
     this.removeEventListener('sdk-file-terminal', this._onFileTerminalOpen as EventListener);
     this.removeEventListener('palette-open', this._onPaletteOpen as EventListener);
     this._disposePaneFocusListeners?.();
@@ -2597,6 +2606,39 @@ export class MuxApp extends LitElement {
     const source = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
     if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true, link.ownerOnly, link.goalRevision);
   }
+
+  private _onNotificationOpen = async (event: Event): Promise<void> => {
+    const n = (event as CustomEvent<AppNotification>).detail;
+    const host = n.host || '';
+    if (n.workId) {
+      let source = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+      if (!source) {
+        const response=await fetch(BASE_PATH+remoteChatPath(host,`/api/sdk-work/${encodeURIComponent(n.workId)}`).slice(1),{cache:'no-store'});
+        if(response.ok) {
+          const item=await response.json() as {ownerSessionId?:string};
+          if(item.ownerSessionId) {
+            const owner=await readChatReference({sessionId:item.ownerSessionId,host}).catch(()=>undefined);
+            if(owner && !owner.archived) { await this._showChatReference({sessionId:item.ownerSessionId,host}); await this.updateComplete; source=this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat'); }
+          }
+        }
+      }
+      if (source) { await this._navigateWork(n.workId, host, source); return; }
+    }
+    if (n.sessionId && !n.workId) { await this._showChatReference({sessionId:n.sessionId,host}); return; }
+    const dialog = document.createElement('mux-ui-dialog');
+    dialog.label=n.repo || n.sourceId ? 'Inbox' : 'Work item';
+    dialog.size='wide';
+    const close=document.createElement('mux-ui-button'); close.textContent='Close'; close.addEventListener('click',()=>dialog.remove());
+    dialog.addEventListener('dismiss',()=>dialog.remove());
+    dialog.addEventListener('chat-open',event=>{void this._onChatOpen(event);dialog.remove();});
+    const panel=document.createElement('mux-chat-coordination') as MuxChatCoordination;
+    panel.style.cssText='display:block;height:min(72dvh,var(--ui-dialog-wide-height))';
+    panel.remoteHost=host;
+    if(n.projectId) panel.projectId=n.projectId;
+    dialog.append(close,panel); document.body.append(dialog); dialog.open=true; await panel.updateComplete;
+    if (n.workId) panel.showWorkItem(n.workId);
+    else if (n.repo || n.sourceId) await panel.showInbox(n.sourceId || '');
+  };
 
   private _workNavigation?: AbortController;
 

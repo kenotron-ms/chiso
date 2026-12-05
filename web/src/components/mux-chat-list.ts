@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { chatMenuItems } from '../lib/chat-menu-items.js';
 import { openChatPopout } from '../lib/chat-popout.js';
@@ -71,6 +73,7 @@ function errorMessage(error: unknown): string {
 
 @customElement('mux-chat-workspace')
 export class MuxChatWorkspace extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({ attribute: false }) model!: ChatGroup;
   @property() selectedSession = '';
   @property({ type: Boolean, reflect: true }) drawer = false;
@@ -461,6 +464,7 @@ export class MuxChatWorkspace extends LitElement {
 
 @customElement('mux-chat-list')
 export class MuxChatList extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @state() private version = 0;
   @state() private pinError = '';
   @state() private pinnedMenuFor = '';

@@ -524,6 +524,10 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		return err
 	}
 	path := h.workPath(item.ID)
+	var previous sdkWorkItem
+	if old, readErr := os.ReadFile(path); readErr == nil {
+		_ = json.Unmarshal(old, &previous)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -531,6 +535,16 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		return err
 	}
 	h.workItems[item.ID] = item
+	if previous.Status != item.Status {
+		severity := "info"
+		if item.Status == "done" {
+			severity = "success"
+		}
+		if item.Status == "blocked" {
+			severity = "warning"
+		}
+		h.notifyApplicationLocked(appNotification{ID: fmt.Sprintf("work:%s:%d", item.ID, item.Revision), Type: "work.state", Severity: severity, Title: item.Reference + " · " + item.Status, Detail: item.Title, WorkID: item.ID, SessionID: item.OwnerSessionID})
+	}
 	h.syncWorkOwnedTerminalGoalLocked(item)
 	if h.onWorkChange != nil {
 		h.onWorkChange()

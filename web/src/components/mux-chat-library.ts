@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -12,6 +14,7 @@ type LibrarySelection = { sources:string[]; useDefaults:boolean; hasProject:bool
 
 @customElement('mux-chat-library')
 export class MuxChatLibrary extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property() sessionId = '';
   @property({type:Boolean}) compact = false;
   @state() private open = false;

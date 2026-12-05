@@ -122,6 +122,12 @@ func (s *Server) handleWorkGitHubSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No signed-in GitHub account could read this repository’s issues", http.StatusBadGateway)
 		return
 	}
+	h := s.sdkChats
+	h.mu.Lock()
+	for _, issue := range incoming {
+		h.notifyApplicationLocked(appNotification{ID: "github:" + strconv.FormatInt(issue.ID, 10), Type: "inbox.arrival", Severity: "info", Title: "New Inbox item", Detail: issue.Title, Repo: owner + "/" + repo})
+	}
+	h.mu.Unlock()
 	writeSDKJSON(w, http.StatusOK, map[string]any{"issues": incoming})
 }
 

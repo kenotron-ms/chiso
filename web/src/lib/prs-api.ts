@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 // ── Collected pull requests client ────────────────────────────────────────
 //
 // The pull requests muxterm's own sessions opened, kept after those sessions

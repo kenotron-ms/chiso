@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -29,6 +31,7 @@ type CatalogEntry = { title: string; version: string; url: string; digest: strin
 
 @customElement('mux-memory')
 export class MuxMemory extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({type:Boolean}) project = false;
   @property() projectId = '';
   @property() sessionId = '';
