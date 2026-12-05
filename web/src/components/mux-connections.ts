@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
@@ -347,9 +348,9 @@ If I already have a connection, check its status first. Do not remove or replace
         <mux-ui-nav-item label="GitHub" status-tone=${this.providerStatusTone('github')} status-label=${this.providerStatusLabel('github')} ?active=${this.selected==='github'} @click=${()=>this.selectService('github')}></mux-ui-nav-item></nav>
         <main><div class="detail">${this.error?html`<mux-ui-feedback kind="error" appearance="panel">${this.error}<mux-ui-button slot="action" variant="secondary" @click=${this.retry}>Try again</mux-ui-button></mux-ui-feedback>`:nothing}
           ${!this.data||!this.remotes||!this.microsoft?this.error?nothing:html`<mux-ui-feedback kind="loading">Loading connections…</mux-ui-feedback>`:this.selected==='github'?this.githubDetail(this.data.github):this.selected==='microsoft'?this.microsoftDetail():this.googleProviderDetail()}</div></main></div>
-      ${this.confirmation?html`<mux-ui-confirmation open .heading=${this.confirmation.heading} .description=${this.confirmation.description}
+      ${popupPresence(this.confirmation?html`<mux-ui-confirmation open .heading=${this.confirmation.heading} .description=${this.confirmation.description}
         .confirmLabel=${this.confirmation.confirmLabel} .busy=${!!this.busy}
-        @confirmation-cancel=${this.cancelConfirmation} @confirmation-confirm=${this.confirmConfirmation}></mux-ui-confirmation>`:nothing}`;
+        @confirmation-cancel=${this.cancelConfirmation} @confirmation-confirm=${this.confirmConfirmation}></mux-ui-confirmation>`:nothing)}`;
   }
 }
 

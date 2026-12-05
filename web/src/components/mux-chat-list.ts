@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { chatMenuItems } from '../lib/chat-menu-items.js';
 import { openChatPopout } from '../lib/chat-popout.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
@@ -400,21 +401,21 @@ export class MuxChatWorkspace extends LitElement {
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`${group.project.pinned ? 'Unpin' : 'Pin'} ${group.name}`} tooltip=${group.project.pinned ? 'Unpin project' : 'Pin project'} @click=${() => void this.pinProject()}>${icon(group.project.pinned ? PinOff : Pin,{size:14})}</mux-ui-button>
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`Edit ${group.name}`} tooltip="Edit project" @click=${() => this.startEdit()}>${icon(Pencil,{size:14})}</mux-ui-button>
             <mux-ui-button class="action more" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`Project options for ${group.name}`} tooltip="Project options" haspopup="menu" .expanded=${this.menuFor === 'project'} @click=${() => { this.menuFor = this.menuFor === 'project' ? '' : 'project'; this.contextMenu = false; }}>${icon(Ellipsis,{size:16})}</mux-ui-button>` : group.remoteHost ? html`<mux-ui-button class="action more" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`Remote options for ${group.remoteHost}`} tooltip="Remote options" haspopup="menu" .expanded=${this.menuFor === 'project'} @click=${() => { this.menuFor = this.menuFor === 'project' ? '' : 'project'; this.contextMenu = false; }}>${icon(Ellipsis,{size:16})}</mux-ui-button>` : nothing}
-        ${this.menuFor === 'project' ? group.project ? this.projectMenu() : group.remoteHost ? this.remoteMenu() : nothing : nothing}
+        ${popupPresence(this.menuFor === 'project' ? group.project ? this.projectMenu() : group.remoteHost ? this.remoteMenu() : nothing : nothing)}
       </div>
       ${group.archived ? html`<mux-chat-purge .open=${this.purgeOpen} @dismiss=${() => {this.purgeOpen=false;}} @purge-progress=${() => this.dispatchEvent(new CustomEvent('archive-open',{bubbles:true,composed:true}))}></mux-chat-purge>` : nothing}
-      ${this.editing && group.project ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Edit folder" open @dismiss=${() => { this.editing=false; this.error=''; }}><div class="editor">
+      ${popupPresence(this.editing && group.project ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Edit folder" open @dismiss=${() => { this.editing=false; this.error=''; }}><div class="editor">
         <div class="editor-head"><h2>Edit folder</h2><mux-ui-button variant="quiet" size="small" icon-only accessible-label="Close folder editor" @click=${() => { this.editing=false; this.error=''; }}>${icon(X,{size:18})}</mux-ui-button></div>
         <mux-ui-text-field label="Project name" aria-label="Edit project name" .value=${this.editName} @input=${(e:Event) => { this.editName = (e.target as MuxUITextField).value; }}></mux-ui-text-field>
         ${group.project.managedFolder ? html`<p class="editor-intro">This project uses Muxterm’s private storage.</p>` : html`<label class="field-label">Project folder<mux-folder-picker field label="Project folder" .remoteHost=${group.project.remoteHost || ''} .value=${this.editPath} .base=${this.editPath} @folder-selected=${(event:CustomEvent<{path:string}>) => { this.editPath = event.detail.path; }}></mux-folder-picker></label>`}
         ${this.error ? html`<mux-ui-feedback kind="error" appearance="panel" density="compact">${this.error}</mux-ui-feedback>` : nothing}
         <div class="editor-actions"><mux-ui-button size="small" variant="quiet" @click=${() => { this.editing=false; this.error=''; }}>Cancel</mux-ui-button><mux-ui-button size="small" variant="primary" ?disabled=${!this.editName.trim() || (!group.project.managedFolder && !this.editPath.trim())} @click=${() => void this.saveProject()}>Save folder</mux-ui-button></div>
-      </div></mux-ui-dialog>` : nothing}
-      ${this.pendingConfirmation ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Remove project" open @dismiss=${() => { this.pendingConfirmation=undefined; }}><div class="confirmation">
+      </div></mux-ui-dialog>` : nothing)}
+      ${popupPresence(this.pendingConfirmation ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Remove project" open @dismiss=${() => { this.pendingConfirmation=undefined; }}><div class="confirmation">
         <h2>Remove project?</h2>
         <p>Remove “${this.pendingConfirmation.name}” from Sessions? Its chats will move to Chat. The folder stays on disk.</p>
         <div class="confirmation-actions"><mux-ui-button variant="secondary" @click=${() => { this.pendingConfirmation=undefined; }}>Cancel</mux-ui-button><mux-ui-button variant="danger" @click=${() => void this.confirmPendingAction()}>Remove project</mux-ui-button></div>
-      </div></mux-ui-dialog>` : nothing}
+      </div></mux-ui-dialog>` : nothing)}
       ${this.error && !this.editing ? html`<mux-ui-feedback kind="error" appearance="panel" density="compact">${this.error}</mux-ui-feedback>` : nothing}
       ${this.open ? html`<div class=${group.archived ? 'chats archive-list' : 'chats'} role=${group.archived ? 'region' : nothing} aria-label=${group.archived ? 'Archived sessions' : nothing}>
         ${group.archived ? html`<div class="archive-spacer" style=${`height:${(group.archiveStart || 0) * ARCHIVE_ROW_HEIGHT}px`}></div>` : nothing}
@@ -432,7 +433,7 @@ export class MuxChatWorkspace extends LitElement {
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`${chat.pinned ? 'Unpin' : 'Pin'} ${chat.title}`} tooltip=${chat.pinned ? 'Unpin chat' : 'Pin chat'} @click=${() => void this.pinChat(chat)}>${icon(chat.pinned ? PinOff : Pin,{size:14})}</mux-ui-button>
             <mux-ui-button class="action" icon-only size="small" variant="quiet" tone="muted" accessible-label=${`${chat.archived ? 'Restore' : 'Archive'} ${chat.title}`} tooltip=${chat.archived ? 'Restore chat' : 'Archive chat'} @click=${() => void this.toggleArchive(chat)}>${icon(chat.archived ? ArchiveRestore : Archive,{size:14})}</mux-ui-button>`}
 
-          ${this.menuFor === chat.id ? this.chatMenu(chat) : nothing}
+          ${popupPresence(this.menuFor === chat.id ? this.chatMenu(chat) : nothing)}
         </div>`)}
         ${group.archived ? html`<div class="archive-spacer" style=${`height:${Math.max(0,(group.total || 0) - (group.archiveStart || 0) - group.chats.length) * ARCHIVE_ROW_HEIGHT}px`}></div>${group.loading ? html`<div class="archive-status" role="status">Loading archived sessions…</div>` : group.archiveError ? html`<div class="archive-status" role="alert">${group.archiveError}</div>` : !group.total ? html`<div class="archive-status">No archived sessions</div>` : nothing}` : nothing}
       </div>` : nothing}
@@ -731,7 +732,7 @@ export class MuxChatList extends LitElement {
               `}
               <mux-ui-button class="pin-action more" icon-only size="small" variant="quiet" tone="muted" data-pin-menu=${`${item.kind}:${item.id}`} accessible-label=${`${item.kind === 'project' ? 'Project' : 'Chat'} options for ${item.name}`} tooltip=${item.kind === 'project' ? 'Project options' : 'Chat options'} haspopup="menu" .expanded=${this.pinnedMenuFor === `${item.kind}:${item.id}`} @click=${() => { const key = `${item.kind}:${item.id}`; this.pinnedMenuFor = this.pinnedMenuFor === key ? '' : key; this.pinnedMenuContext = false; this.pinnedMovingChatId = ''; }}>${icon(Ellipsis,{size:16})}</mux-ui-button>
             `}
-            ${this.pinnedMenuFor === `${item.kind}:${item.id}` ? this.pinnedMenu(item) : nothing}
+            ${popupPresence(this.pinnedMenuFor === `${item.kind}:${item.id}` ? this.pinnedMenu(item) : nothing)}
           </div>`)}
       </div>` : nothing}
       ${this.pinError ? html`<mux-ui-feedback class="pin-feedback" kind="error" appearance="panel" density="compact">${this.pinError}</mux-ui-feedback>` : nothing}

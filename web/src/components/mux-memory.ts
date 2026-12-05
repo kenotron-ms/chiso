@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ChevronDown, FileText, Folder, GitFork, Package, Plus, X } from 'lucide';
@@ -473,7 +474,7 @@ export class MuxMemory extends LitElement {
                 this.preview = undefined;
                 this.updatingSource = undefined;
               }}>${icon(Plus,{size:16})} Add source ${icon(ChevronDown,{size:14})}</mux-ui-button>
-              ${this.addingSource && !this.sourceKind ? html`
+              ${popupPresence(this.addingSource && !this.sourceKind ? html`
                 <mux-ui-menu label="Source type" @menu-dismiss=${(event: CustomEvent<{restoreFocus:boolean}>) => {
                   this.cancelSource(event.detail.restoreFocus);
                 }}>
@@ -481,7 +482,7 @@ export class MuxMemory extends LitElement {
                   <mux-ui-menu-item @click=${() => { this.sourceKind = 'github'; }}>${icon(GitFork,{size:16})} GitHub repository</mux-ui-menu-item>
                   <mux-ui-menu-item @click=${() => { this.sourceKind = 'advanced'; }}>Advanced sources</mux-ui-menu-item>
                 </mux-ui-menu>
-              ` : nothing}
+              ` : nothing)}
             </div>
 
           `}
@@ -523,7 +524,7 @@ export class MuxMemory extends LitElement {
           ` : nothing}
         </div>` : nothing}
       </section>
-      ${sourceStage ? html`
+      ${popupPresence(sourceStage ? html`
         <mux-ui-dialog open size="compact" presentation="adaptive" .label=${title}
           .dismissable=${!this.pending} @dismiss=${() => this.cancelSource()}>
           <div class="acquisition">
@@ -599,7 +600,7 @@ export class MuxMemory extends LitElement {
             ` : nothing}
           </div>
         </mux-ui-dialog>
-      ` : nothing}
+      ` : nothing)}
     `;
   }
 }

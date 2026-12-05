@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { visuallyHidden } from './visually-hidden.js';
+import { sheetMotion, dismissSheet, resumeSheet, revealSheet, trackSheetViewport, popupFocusTarget } from '../lib/sheet-motion.js';
 
 export type DialogSize = 'standard' | 'compact' | 'wide';
 export type DialogPresentation = 'centered' | 'adaptive';
@@ -16,8 +17,20 @@ export class MuxUIDialog extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ type:Boolean }) dismissable = true;
+  private motionGeneration = 0;
+  private stopViewport?: () => void;
+  private returnFocusTarget: HTMLElement | null = null;
+  private readonly phone = matchMedia('(max-width:700px)');
+  private readonly viewportChanged = (): void => { this.requestUpdate(); };
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.stopViewport = trackSheetViewport(this);
+    this.phone.addEventListener('change', this.viewportChanged);
+  }
 
   static override styles = css`
+    ${sheetMotion}
     :host { display: contents; }
     dialog {
       box-sizing: border-box;
@@ -55,7 +68,8 @@ export class MuxUIDialog extends LitElement {
       :host([presentation='adaptive']) dialog {
         width: 100vw;
         max-width: none;
-        max-height: calc(100dvh - env(safe-area-inset-top) - var(--ui-space-8));
+        max-height: calc(var(--ui-sheet-viewport-height,100dvh) - env(safe-area-inset-top) - var(--ui-space-8));
+        bottom: var(--ui-sheet-bottom,0px);
         height: fit-content;
         margin: auto 0 0;
         border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
@@ -73,7 +87,7 @@ export class MuxUIDialog extends LitElement {
       }
       :host([presentation='adaptive'][size='compact']) dialog {
         width: 100vw;
-        max-height: calc(100dvh - env(safe-area-inset-top) - var(--ui-space-8));
+        max-height: calc(var(--ui-sheet-viewport-height,100dvh) - env(safe-area-inset-top) - var(--ui-space-8));
       }
     }
     ::slotted(*) { min-height: 0; }
@@ -82,13 +96,41 @@ export class MuxUIDialog extends LitElement {
   protected override updated(): void {
     const dialog = this._dialog;
     if (!dialog?.isConnected) return;
-    if (this.open && !dialog.open) dialog.showModal();
-    if (!this.open && dialog.open) dialog.close();
+    dialog.toggleAttribute('data-sheet', this.presentation === 'adaptive' && this.phone.matches);
+    if (this.open) {
+      this.motionGeneration++;
+      resumeSheet(dialog);
+      if (!dialog.open) {
+        this.returnFocusTarget = popupFocusTarget();
+        revealSheet(dialog, () => dialog.showModal());
+      }
+    } else if (dialog.open) {
+      const generation = ++this.motionGeneration;
+      void this.dismissMotion().then(() => {
+        if (!this.open && generation === this.motionGeneration) this.closeDialog();
+      });
+    }
+  }
+
+  async dismissMotion(): Promise<void> {
+    if (this._dialog?.hasAttribute('data-sheet')) await dismissSheet(this._dialog);
+  }
+  resumeMotion(): void {
+    this.motionGeneration++;
+    if (this._dialog) resumeSheet(this._dialog);
   }
 
   override disconnectedCallback(): void {
-    if (this._dialog?.open) this._dialog.close();
+    this.stopViewport?.();
+    this.phone.removeEventListener('change', this.viewportChanged);
+    this.closeDialog();
     super.disconnectedCallback();
+  }
+
+  private closeDialog(): void {
+    if (!this._dialog?.open) return;
+    this._dialog.close();
+    if (this.returnFocusTarget?.isConnected) this.returnFocusTarget.focus({preventScroll:true});
   }
 
   private get _dialog(): HTMLDialogElement | null {

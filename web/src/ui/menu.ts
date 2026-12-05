@@ -3,6 +3,7 @@ import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
 import './menu-item.js';
+import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, popupFocusTarget, watchPopupClose } from '../lib/sheet-motion.js';
 
 /** An action menu for shared Menu Items. */
 @customElement('mux-ui-menu')
@@ -11,8 +12,44 @@ export class MuxUIMenu extends LitElement {
   @property({ attribute:false }) reference: PopupReference | null = null;
   @property() placement: 'bottom-start' | 'bottom-end' = 'bottom-end';
   private stopFloating?: () => void;
+  private stopCloseWatcher?: () => void;
+  private stopViewport?: () => void;
+  popupFocusTarget: HTMLElement | null = null;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.popupFocusTarget = this.reference instanceof HTMLElement ? this.reference
+      : this.reference && 'contextElement' in this.reference && this.reference.contextElement instanceof HTMLElement ? this.reference.contextElement
+      : this.previousElementSibling instanceof HTMLElement ? this.previousElementSibling : popupFocusTarget();
+    this.stopViewport = trackSheetViewport(this);
+    document.addEventListener('pointerdown', this.onOutsidePointer, true);
+    this.addEventListener('click', this.onSurfaceClick, true);
+    this.watchClose();
+  }
+
+  private watchClose(): void {
+    this.stopCloseWatcher ??= watchPopupClose(() => { this.stopCloseWatcher = undefined; this.dismiss(); });
+  }
+
+  private dismiss(): void {
+    this.dispatchEvent(new CustomEvent('menu-dismiss', { bubbles:true, composed:true, detail:{restoreFocus:true} }));
+  }
+
+  private readonly onOutsidePointer = (event: PointerEvent): void => {
+    if (!this.hasAttribute('data-sheet') || event.composedPath().includes(this)) return;
+    consumeOutsideGesture(event);
+    if (!this.hasAttribute('data-closing')) this.dismiss();
+  };
+
+  private readonly onSurfaceClick = (event: MouseEvent): void => {
+    if (this.hasAttribute('data-closing')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
 
   static override styles = css`
+    ${sheetMotion}
     ${subtleScrollbars}
     :host {
       box-sizing:border-box; display:block; position:absolute; z-index:var(--ui-z-menu);
@@ -27,8 +64,8 @@ export class MuxUIMenu extends LitElement {
     ::slotted([role='separator']) { display:block; height:var(--ui-divider-thickness); margin:var(--ui-space-3) var(--ui-space-2); background:var(--ui-border); }
     @media(max-width:700px) {
       :host {
-        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 0; width:100vw; min-width:0; max-width:none;
-        max-height:min(78dvh,var(--ui-dialog-height)); padding:var(--ui-space-6) var(--ui-space-6) calc(var(--ui-space-6) + env(safe-area-inset-bottom));
+        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 var(--ui-sheet-bottom,0px); width:100vw; min-width:0; max-width:none;
+        max-height:min(78dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)),var(--ui-dialog-height)); padding:var(--ui-space-6) var(--ui-space-6) calc(var(--ui-space-6) + env(safe-area-inset-bottom));
         border-radius:var(--ui-radius-xl) var(--ui-radius-xl) 0 0; border-bottom:0; box-shadow:var(--ui-shadow-sheet);
       }
       :host::before { content:''; display:block; width:var(--ui-control-md); height:var(--ui-space-2); margin:0 auto var(--ui-space-5); border-radius:var(--ui-radius-pill); background:var(--ui-border); }
@@ -42,7 +79,18 @@ export class MuxUIMenu extends LitElement {
       if (reference) this.stopFloating = floatPopup(reference, this, this.placement);
     }
   }
+  async dismissMotion(): Promise<void> {
+    this.stopCloseWatcher?.();
+    this.stopCloseWatcher = undefined;
+    await dismissSheet(this);
+  }
+  resumeMotion(): void { resumeSheet(this); this.watchClose(); }
   override disconnectedCallback(): void {
+    this.stopViewport?.();
+    document.removeEventListener('pointerdown', this.onOutsidePointer, true);
+    this.removeEventListener('click', this.onSurfaceClick, true);
+    this.stopCloseWatcher?.();
+    this.stopCloseWatcher = undefined;
     this.stopFloating?.();
     this.stopFloating = undefined;
     super.disconnectedCallback();
@@ -65,6 +113,7 @@ export class MuxUIMenu extends LitElement {
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = items.length - 1;
     else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.stopPropagation();
       if (event.key === 'Escape') event.preventDefault();
       this.dispatchEvent(new CustomEvent('menu-dismiss', { bubbles:true, composed:true, detail:{ restoreFocus:event.key === 'Escape' } }));
       return;

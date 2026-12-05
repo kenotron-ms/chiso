@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -1010,7 +1011,7 @@ export class MuxChatCoordination extends LitElement {
         if (this.workActionsTrigger) this.closeWorkActions(true);
         else this.workActionsTrigger = event.currentTarget as HTMLButtonElement;
       }}>Actions ${icon('chevron')}</button>
-      ${this.workActionsTrigger ? html`<mux-ui-menu class="work-actions-menu" .reference=${this.workActionsTrigger}
+      ${popupPresence(this.workActionsTrigger ? html`<mux-ui-menu class="work-actions-menu" .reference=${this.workActionsTrigger}
         @menu-dismiss=${(event: CustomEvent<{restoreFocus: boolean}>) => {
           event.stopPropagation();
           this.closeWorkActions(event.detail.restoreFocus);
@@ -1035,7 +1036,7 @@ export class MuxChatCoordination extends LitElement {
             }
           }}>${icon('check')}Mark complete</mux-ui-menu-item>
         `}
-      </mux-ui-menu>` : nothing}
+      </mux-ui-menu>` : nothing)}
     `;
   }
 

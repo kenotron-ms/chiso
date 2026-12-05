@@ -1,4 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size, type Placement, type VirtualElement } from '@floating-ui/dom';
+import { revealSheet } from './sheet-motion.js';
 
 export type PopupReference = Element | VirtualElement;
 
@@ -37,9 +38,11 @@ export function floatPopup(reference: PopupReference, popup: HTMLElement, placem
     popup.setAttribute('popover', 'manual');
     popup.style.margin = '0';
     if (phone.matches && phoneSheet) {
-      popup.showPopover();
+      popup.setAttribute('data-sheet', '');
+      revealSheet(popup, () => popup.showPopover());
       return;
     }
+    popup.removeAttribute('data-sheet');
     const cssMaxHeight = parseFloat(getComputedStyle(popup).maxHeight);
     const maxHeight = Number.isFinite(cssMaxHeight) ? cssMaxHeight : Infinity;
     const current = generation;

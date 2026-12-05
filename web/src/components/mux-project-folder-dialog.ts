@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ArrowLeft, Check, ChevronRight, Folder, Plus, X } from 'lucide';
@@ -190,7 +191,7 @@ export class MuxProjectFolderDialog extends LitElement {
 
   override render() {
     return html`
-      ${this.folderDialogOpen ? html`<mux-ui-dialog open size="compact" presentation="adaptive" label="Choose a folder" .dismissable=${!this.selecting} @dismiss=${this.close}><div class="folder-dialog">
+      ${popupPresence(this.folderDialogOpen ? html`<mux-ui-dialog open size="compact" presentation="adaptive" label="Choose a folder" .dismissable=${!this.selecting} @dismiss=${this.close}><div class="folder-dialog">
         <h2>Choose a folder</h2>
         <div class="folder-path"><button class="folder-up" type="button" aria-label="Parent folder" ?disabled=${this.selecting || !this.folderDialogListing || this.folderDialogListing.path === this.folderDialogListing.parent} @click=${() => void this.browseFolder(this.folderDialogListing?.parent || '')}>${icon(ArrowLeft,{size:17})}</button><input autofocus aria-label="Folder path" ?disabled=${this.selecting} .value=${this.folderDialogPath} @input=${(event:Event) => { this.folderDialogPath = (event.target as HTMLInputElement).value; }} @keydown=${(event:KeyboardEvent) => { if (event.key === 'Enter') void this.browseFolder(this.folderDialogPath); }}><mux-ui-button size="small" variant="secondary" ?disabled=${this.selecting} @click=${() => void this.browseFolder(this.folderDialogPath)}>Go</mux-ui-button></div>
         <div class="folder-list-toolbar"><span>Folders</span><button class="folder-new" type="button" ?disabled=${!this.folderDialogListing || this.folderDialogLoading || this.selecting || this.newFolderOpen} @click=${this.openNewFolder}>${icon(Plus,{size:15})}<span>New folder</span></button></div>
@@ -201,7 +202,7 @@ export class MuxProjectFolderDialog extends LitElement {
         <div class="folder-options"><label><input type="checkbox" .checked=${this.showHiddenFolders} @change=${(event:Event) => { this.showHiddenFolders = (event.target as HTMLInputElement).checked; }}>Show hidden folders</label></div>
         ${this.folderDialogError ? html`<mux-ui-feedback kind="error" density="compact">${this.folderDialogError}</mux-ui-feedback>` : nothing}
         <div class="folder-actions"><mux-ui-button variant="quiet" ?disabled=${this.selecting} @click=${this.close}>Cancel</mux-ui-button><mux-ui-button variant="primary" ?disabled=${!this.folderDialogPath.trim() || this.folderDialogLoading || this.selecting || this.newFolderOpen} @click=${() => void this.confirmFolder()}>${this.pendingFolder?.path === this.folderDialogPath.trim() ? 'Create and use folder' : 'Use this folder'}</mux-ui-button></div>
-      </div></mux-ui-dialog>` : nothing}
+      </div></mux-ui-dialog>` : nothing)}
     `;
   }
 }

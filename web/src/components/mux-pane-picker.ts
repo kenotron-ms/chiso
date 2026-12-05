@@ -1,4 +1,5 @@
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
+import { trackSheetViewport } from '../lib/sheet-motion.js';
 /**
  * mux-pane-picker.ts — the narrow-mode breadcrumb, and the PANE SHEET it opens.
  *
@@ -60,14 +61,6 @@ export class MuxPanePicker extends LitElement {
       }
     }
 
-    /* Someone who asked for less motion asked for less motion. The sheet
-       still opens and closes — instantly. */
-    @media (prefers-reduced-motion: reduce) {
-      .sheet {
-        transition: none;
-      }
-    }
-
     .breadcrumb {
       background: transparent;
       border: none;
@@ -122,7 +115,7 @@ export class MuxPanePicker extends LitElement {
 
     .sheet {
       position: fixed;
-      inset: auto 0 0 0;
+      inset: auto 0 var(--ui-sheet-bottom,0px) 0;
       width: auto;
       max-width: none;
       margin: 0;
@@ -135,7 +128,7 @@ export class MuxPanePicker extends LitElement {
          with no pane sheet on it. */
       flex-direction: column;
       overflow: hidden;
-      max-height: 60dvh;
+      max-height: min(60dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)));
       background: var(--ui-surface-raised);
       color: var(--ui-text);
       border: 1px solid var(--ui-border);
@@ -146,9 +139,9 @@ export class MuxPanePicker extends LitElement {
       box-shadow: var(--ui-shadow-sheet);
       translate: 0 100%;
       transition:
-        translate var(--ui-motion-fast) ease,
-        display var(--ui-motion-fast) allow-discrete,
-        overlay var(--ui-motion-fast) allow-discrete;
+        translate var(--ui-motion-surface) var(--ui-ease-surface),
+        display var(--ui-motion-surface) allow-discrete,
+        overlay var(--ui-motion-surface) allow-discrete;
     }
 
     .sheet:popover-open {
@@ -164,6 +157,15 @@ export class MuxPanePicker extends LitElement {
 
     .sheet::backdrop {
       background: var(--ui-backdrop-sheet);
+      opacity: 0;
+      transition: opacity var(--ui-motion-surface) var(--ui-ease-surface),
+        display var(--ui-motion-surface) allow-discrete,
+        overlay var(--ui-motion-surface) allow-discrete;
+    }
+    .sheet:popover-open::backdrop { opacity: 1; }
+    @starting-style { .sheet:popover-open::backdrop { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sheet, .sheet::backdrop { transition: none; }
     }
 
     /* The pinned block: grab handle, heading, "+ New pane". flex: none, so it
@@ -315,6 +317,7 @@ export class MuxPanePicker extends LitElement {
   @state() private _version = 0;
 
   private _unsubscribe: (() => void) | null = null;
+  private stopViewport?: () => void;
 
   private _subscribeStore(): void {
     this._unsubscribe?.();
@@ -325,6 +328,7 @@ export class MuxPanePicker extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.stopViewport = trackSheetViewport(this);
     this._subscribeStore();
   }
 
@@ -333,6 +337,7 @@ export class MuxPanePicker extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.stopViewport?.();
     super.disconnectedCallback();
     this._unsubscribe?.();
     this._unsubscribe = null;
