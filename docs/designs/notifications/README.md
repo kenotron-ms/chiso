@@ -47,3 +47,5 @@ Application request callers use the common verified fetch boundary: app shell/na
 Only Work state snapshots coalesce by Work ID; actionable Inbox errors retain their own identity even when they target that Work. Durable server events keep their IDs, and each completed UI action receives one forwarding identity. A browser window retains its app-owned context identity through reload; a pop-out receives a separate identity despite copied session storage. Web Locks serialize shared history/claim changes across windows.
 
 The visible queue is bounded to three desktop notices or one narrow notice. History retains queued and dismissed receipts. Errors/warnings require dismissal, and successful transient notices pause while hovered or keyboard-focused. Object actions resolve the current Work owner or saved project/source. Native-modal announcements remain within the modal's accessible scope while the visual host remains an app-level overlay.
+
+Final platform evidence includes an installed Chrome152 desktop PWA, real Android15/Chrome124 software-keyboard geometry at393CSSpx, light/dark surfaces, reduced motion, native modal announcements and actual chat pop-outs.
