@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // Harness-agnostic transcript reading: what a lane actually SAID, as opposed to
@@ -167,7 +167,7 @@ func readTranscriptOn(fsys transcriptFS, row sessiond.SessionState, n int) (Tran
 		return Transcript{}, fmt.Errorf("session %q declares no harness, so there is no transcript format to read "+
 			"(readable: %s)", row.SessionID, readableHarnesses)
 	default:
-		return Transcript{}, fmt.Errorf("session %q runs harness %q, whose transcript format muxterm does not know "+
+		return Transcript{}, fmt.Errorf("session %q runs harness %q, whose transcript format chiso does not know "+
 			"(readable: %s)", row.SessionID, row.Harness, readableHarnesses)
 	}
 }
@@ -183,7 +183,7 @@ var readableHarnesses = strings.Join([]string{
 // name Amplifier files a project under: "/" and "\" become "-", ":" is
 // dropped, and the result is forced to start with "-".
 //
-//	/home/ken/workspace/muxterm  ->  -home-ken-workspace-muxterm
+//	/home/ken/workspace/chiso  ->  -home-ken-workspace-chiso
 func amplifierProjectSlug(cwd string) string {
 	s := strings.NewReplacer("/", "-", "\\", "-", ":", "").Replace(cwd)
 	if !strings.HasPrefix(s, "-") {
@@ -665,13 +665,13 @@ func claudeTurn(raw []byte) (TranscriptTurn, bool) {
 // the filename, so the project a row carries says nothing about where to look.
 //
 // Codex does maintain an index -- ~/.codex/state_5.sqlite has a `threads` table
-// whose `rollout_path` column is the exact answer -- and muxterm deliberately
+// whose `rollout_path` column is the exact answer -- and chiso deliberately
 // does not read it. Three reasons, in order of weight: it would put a SQLite
 // driver in go.mod for one lookup; the database is written live by another
 // process with WAL enabled, so reading it safely is not merely "open the file";
 // and the same source that documents the paginated-history migration states
 // that the JSONL is the durable record and SQLite is a REBUILDABLE PROJECTION
-// of it. Reading the derived copy of a file muxterm can simply open would be
+// of it. Reading the derived copy of a file chiso can simply open would be
 // the fragile choice, not the sophisticated one.
 //
 // So the day is derived from the row's own UpdatedAt and walked backwards. A
@@ -883,7 +883,7 @@ func codexItemTurn(raw []byte) (TranscriptTurn, bool) {
 		turn.Tool = item.Type
 		turn.Text = clip(strings.Join(item.Command, " "))
 	default:
-		// An item kind this version of muxterm has never seen. Reported as a
+		// An item kind this version of chiso has never seen. Reported as a
 		// tool turn carrying the RAW TYPE NAME, which is the same bargain
 		// claudeState makes with an unrecognised status: the reader learns
 		// that something happened and what Codex calls it, and whoever extends

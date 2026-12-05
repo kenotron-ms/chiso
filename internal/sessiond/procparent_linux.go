@@ -12,7 +12,7 @@ import (
 //
 // This exists so the daemon can answer "which pane is this Amplifier session
 // running in?". The session's hook knows only its own pid (teaching it about
-// muxterm's pane model would put the same knowledge in two places), and the
+// chiso's pane model would put the same knowledge in two places), and the
 // registry knows only each pane's root shell pid. Walking up from the former
 // to the latter is the join, and the parent link is the only primitive it
 // needs.

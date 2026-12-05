@@ -41,7 +41,7 @@ playwright-cli open --browser=chromium http://localhost:8080
 Assert only one region is rendered before triggering the dock:
 
 ```bash
-playwright-cli --raw eval "document.querySelector('mux-app').shadowRoot.querySelector('mux-workspace').shadowRoot.querySelectorAll('mux-region').length"
+playwright-cli --raw eval "document.querySelector('chiso-app').shadowRoot.querySelector('chiso-workspace').shadowRoot.querySelectorAll('chiso-region').length"
 ```
 
 Expected: `1`
@@ -53,7 +53,7 @@ Expected: `1`
 Mount a second region and assert the workspace now has two:
 
 ```bash
-playwright-cli --raw eval "(() => { const app = document.querySelector('mux-app'); app.openRegionForTest('work', 2); return app.shadowRoot.querySelector('mux-workspace').shadowRoot.querySelectorAll('mux-region').length; })()"
+playwright-cli --raw eval "(() => { const app = document.querySelector('chiso-app'); app.openRegionForTest('work', 2); return app.shadowRoot.querySelector('chiso-workspace').shadowRoot.querySelectorAll('chiso-region').length; })()"
 ```
 
 Expected: `2`
@@ -63,7 +63,7 @@ Expected: `2`
 ## Step 5 — Confirm divider
 
 ```bash
-playwright-cli --raw eval "document.querySelector('mux-app').shadowRoot.querySelector('mux-workspace').shadowRoot.querySelectorAll('mux-region-divider').length"
+playwright-cli --raw eval "document.querySelector('chiso-app').shadowRoot.querySelector('chiso-workspace').shadowRoot.querySelectorAll('chiso-region-divider').length"
 ```
 
 Expected: `1`
@@ -78,7 +78,7 @@ Expected: `1`
 assert_content () {  # $1 = pane %N
   pane="$1"
   tmux capture-pane -p -t "%$pane" | sed 's/[[:space:]]*$//' > /tmp/tmux_$pane.txt
-  playwright-cli --raw eval "JSON.stringify(window.__muxterm.snapshot($pane).rows.map(r => r.replace(/\\s+$/,'')))" \
+  playwright-cli --raw eval "JSON.stringify(window.__chiso.snapshot($pane).rows.map(r => r.replace(/\\s+$/,'')))" \
     | jq -r '.[]' > /tmp/xterm_$pane.txt
   diff /tmp/tmux_$pane.txt /tmp/xterm_$pane.txt && echo "CONTENT OK pane $pane" || { echo "CONTENT MISMATCH pane $pane"; exit 1; }
 }
@@ -108,7 +108,7 @@ Capture xterm snapshot dims for pane 2, compare against rendered body geometry.
 ### Fetch snapshot dimensions for pane 2
 
 ```bash
-playwright-cli --raw eval "JSON.stringify((function(){ const s = window.__muxterm.snapshot(2); return { cols: s.cols, rows: s.rows }; })())"
+playwright-cli --raw eval "JSON.stringify((function(){ const s = window.__chiso.snapshot(2); return { cols: s.cols, rows: s.rows }; })())"
 ```
 
 ### Measure rendered body geometry
@@ -135,8 +135,8 @@ regression testing.
 | Content fidelity pane 2 | `CONTENT OK pane 2` from diff assertion |
 | Layout fidelity cols    | snapshot.cols ≈ floor(bodyWidth / cellWidth) |
 | Layout fidelity rows    | snapshot.rows ≈ floor(bodyHeight / cellHeight) |
-| DOM structure — regions | 2 `mux-region` elements in workspace shadowRoot |
-| DOM structure — divider | 1 `mux-region-divider` element in workspace shadowRoot |
+| DOM structure — regions | 2 `chiso-region` elements in workspace shadowRoot |
+| DOM structure — divider | 1 `chiso-region-divider` element in workspace shadowRoot |
 
 ---
 

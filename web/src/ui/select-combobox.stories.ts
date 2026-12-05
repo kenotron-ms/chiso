@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { Folder, Plus } from 'lucide';
 import { icon } from '../lib/icons.js';
-import type { MuxUISelectCombobox, SelectComboboxOption } from './select-combobox.js';
+import type { ChisoUISelectCombobox, SelectComboboxOption } from './select-combobox.js';
 import './select-combobox.js';
 
 const options: SelectComboboxOption[] = [
@@ -15,7 +15,7 @@ interface ComboboxArgs { value:string; options:SelectComboboxOption[]; disabled:
 const meta = {
   title:'Components/Select Combobox', tags:['autodocs'],
   args:{value:'atlas',options,disabled:false,appearance:'tinted' as const},
-  render:(args:ComboboxArgs) => html`<div style="box-sizing:border-box;min-height:430px;padding:var(--ui-space-8);background:var(--ui-surface-base);color:var(--ui-text)"><mux-ui-select-combobox label="Project" .value=${args.value} .options=${args.options} .disabled=${args.disabled} .appearance=${args.appearance} @change=${(event:CustomEvent<{value:string}>) => { (event.target as MuxUISelectCombobox).value = event.detail.value; }}></mux-ui-select-combobox></div>`,
+  render:(args:ComboboxArgs) => html`<div style="box-sizing:border-box;min-height:430px;padding:var(--ui-space-8);background:var(--ui-surface-base);color:var(--ui-text)"><chiso-ui-select-combobox label="Project" .value=${args.value} .options=${args.options} .disabled=${args.disabled} .appearance=${args.appearance} @change=${(event:CustomEvent<{value:string}>) => { (event.target as ChisoUISelectCombobox).value = event.detail.value; }}></chiso-ui-select-combobox></div>`,
 } satisfies Meta<ComboboxArgs>;
 export default meta;
 type Story = StoryObj<ComboboxArgs>;

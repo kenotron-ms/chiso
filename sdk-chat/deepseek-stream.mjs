@@ -19,7 +19,7 @@ export class DeepSeekStream {
     const servers = nativeConnectors(s);
     mkdirSync(patchDir, { recursive: true, mode: 0o700 });
     this.patch = join(patchDir, `${s.id}.json`);
-    const insert = servers.map(item => ({ id: `muxterm-mcp-${item.name}`,
+    const insert = servers.map(item => ({ id: `chiso-mcp-${item.name}`,
       name: '@deepseek-ai/dsh-mcp-client', config: {
         serverName: item.name, transport: 'stdio', command: item.command, args: item.args,
         env: Object.fromEntries(item.env.map(value => [value.name, value.value])) } }));

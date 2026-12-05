@@ -22,10 +22,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/amplifierchat"
-	"github.com/kenotron-ms/muxterm/internal/config"
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
-	sdkchat "github.com/kenotron-ms/muxterm/sdk-chat"
+	"github.com/kenotron-ms/chiso/internal/amplifierchat"
+	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
+	sdkchat "github.com/kenotron-ms/chiso/sdk-chat"
 )
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
@@ -629,7 +629,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 }
 
 // Unified sends full snapshots. Reconstruct the display projection from the
-// existing journal after a Muxterm restart, then append only unseen text and
+// existing journal after a Chiso restart, then append only unseen text and
 // discrete events. The harness remains the conversation-history authority.
 func (h *sdkChatHost) acceptUnifiedEventLocked(event *sdkEvent) bool {
 	projection := h.unifiedEvents[event.SessionID]
@@ -719,15 +719,15 @@ func sdkExecutablePath(command string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// isMuxtermSandboxPath reports whether value points inside a muxterm instance
-// sandbox: any path segment starting with "muxterm-" (the desktop app's
-// <config>/muxterm-desktop/local/*, make dev's ${TMPDIR}/muxterm-dev*/...).
-func isMuxtermSandboxPath(value string) bool {
+// isChisoSandboxPath reports whether value points inside a chiso instance
+// sandbox: any path segment starting with "chiso-" (the desktop app's
+// <config>/muxterm-desktop/local/*, make dev's ${TMPDIR}/chiso-dev*/...).
+func isChisoSandboxPath(value string) bool {
 	if value == "" {
 		return false
 	}
 	for _, segment := range strings.FieldsFunc(value, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if strings.HasPrefix(segment, "muxterm-") {
+		if strings.HasPrefix(segment, "chiso-") || strings.HasPrefix(segment, "muxterm-") {
 			return true
 		}
 	}
@@ -740,15 +740,15 @@ func isMuxtermSandboxPath(value string) bool {
 // (opencode, codex, claude, copilot, pi, deepseek, antigravity)
 // inherits, and those CLIs resolve their config, credentials, and session
 // history from XDG_CONFIG_HOME/XDG_DATA_HOME. When an instance sandboxes those
-// values (the desktop app does, to keep its muxterm state apart from a
+// values (the desktop app does, to keep its chiso state apart from a
 // separately installed instance), the agents would look at an empty private
 // copy and never see the user's real providers, models, and logins. So
 // sandboxed values are replaced with the standard HOME-based locations the
 // user's agent CLIs use from their terminals.
 //
-// Muxterm's own state must stay sandboxed: the instance's original values
+// Chiso's own state must stay sandboxed: the instance's original values
 // travel as MUXTERM_INSTANCE_XDG_*, and the sidecar uses them for its own files
-// and for routing `muxterm mcp` back to this instance (sdk-chat/instance-xdg.mjs).
+// and for routing `chiso mcp` back to this instance (sdk-chat/instance-xdg.mjs).
 // For an unsandboxed instance the two are identical, so nothing changes.
 func sdkSidecarXDGEnv() []string {
 	home, _ := os.UserHomeDir()
@@ -764,7 +764,7 @@ func sdkSidecarXDGEnv() []string {
 		if instance != "" {
 			entries = append(entries, "MUXTERM_INSTANCE_XDG_"+name+"="+instance)
 		}
-		if isMuxtermSandboxPath(instance) {
+		if isChisoSandboxPath(instance) {
 			entries = append(entries, "XDG_"+name+"="+userValue)
 		}
 	}
@@ -854,7 +854,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	cmd.Dir = filepath.Dir(path)
 	cmd.Stderr = os.Stderr
 	// Give SDK chats the MCP server belonging to this serve process. Looking up
-	// `muxterm` on PATH can connect a dev chat to the installed production server.
+	// `chiso` on PATH can connect a dev chat to the installed production server.
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -1082,7 +1082,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 	h.updateAdmission.RLock()
 	defer h.updateAdmission.RUnlock()
 	if h.updateUntil.Load() > time.Now().UnixNano() {
-		return nil, errors.New("Muxterm is preparing an automatic update; retry the chat action shortly")
+		return nil, errors.New("Chiso is preparing an automatic update; retry the chat action shortly")
 	}
 	harness, _ := args["harness"].(string)
 	if harness == "" {
@@ -1372,14 +1372,14 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	goal := snapshot.Goal
 	reason := snapshot.GoalReason
 	if mismatch {
-		reason = "The native Copilot goal differs from the approved Muxterm goal. The live chat was restored from the native snapshot without changing the approved condition or releasing a human pause."
+		reason = "The native Copilot goal differs from the approved Chiso goal. The live chat was restored from the native snapshot without changing the approved condition or releasing a human pause."
 	}
 	h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.snapshot", Goal: &goal, GoalState: snapshot.GoalState, GoalReason: reason, GoalSummary: snapshot.GoalSummary, GoalControlVersion: &controlVersion})
 	if c.Harness == "copilot" {
 		if mismatch {
 			_, err = h.goals.update(*c, func(document *goalDocument) error {
 				if document.ControlVersion == controlVersion {
-					document.Gap = "The native Copilot goal differs from the approved Muxterm goal. The chat is available; review the goal ledger before starting or resuming the objective."
+					document.Gap = "The native Copilot goal differs from the approved Chiso goal. The chat is available; review the goal ledger before starting or resuming the objective."
 				}
 				return nil
 			})
@@ -1979,7 +1979,7 @@ func (s *Server) handleSDKProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	// Only muxterm's metadata changes. The folder and native session remain intact.
+	// Only chiso's metadata changes. The folder and native session remain intact.
 	// The catalog is committed first so a stale chat record cannot recreate a
 	// removed project after a crash or an individual chat write failure.
 	for _, c := range h.chats {
@@ -2664,7 +2664,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the project's primary folder must be a Git repository root to create a worktree", 400)
 			return
 		}
-		worktree := filepath.Join(filepath.Dir(req.ProjectPath), filepath.Base(req.ProjectPath)+"-worktrees", "muxterm-"+chatID[:8])
+		worktree := filepath.Join(filepath.Dir(req.ProjectPath), filepath.Base(req.ProjectPath)+"-worktrees", "chiso-"+chatID[:8])
 		if err := os.MkdirAll(filepath.Dir(worktree), 0755); err != nil {
 			http.Error(w, err.Error(), 500)
 			return

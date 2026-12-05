@@ -97,7 +97,7 @@ const singleFileVariant = (): Plugin => ({
  *
  * DELIBERATELY SEPARATE from vite.config.ts. Adding a second HTML input there
  * would put the demo inside dist/, which web/embed.go compiles into the
- * muxterm binary — the preview would then ship to every user. Its own config
+ * chiso binary — the preview would then ship to every user. Its own config
  * and its own outDir keeps the production build byte-for-byte unchanged.
  *
  *   npx vite build --config vite.demo.config.ts      # from web/

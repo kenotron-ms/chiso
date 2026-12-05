@@ -2,7 +2,7 @@ package mcp
 
 import (
 	"fmt"
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // layoutTools groups the MCP pane-layout tool handlers and holds a reference

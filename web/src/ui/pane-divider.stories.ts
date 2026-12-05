@@ -11,22 +11,22 @@ const meta = {
       <div>Every pane seam occupies one pixel, with a transparent resize target extending to either side.</div>
       <div style="display:grid;grid-template-columns:32% var(--ui-divider-thickness) minmax(0,1fr);height:100px;border:1px solid var(--ui-border)">
         <section style="background:var(--ui-surface-raised);padding:16px">Sidebar</section>
-        <mux-ui-pane-divider role="separator" aria-label="Resize sidebar" aria-orientation="vertical"></mux-ui-pane-divider>
+        <chiso-ui-pane-divider role="separator" aria-label="Resize sidebar" aria-orientation="vertical"></chiso-ui-pane-divider>
         <section style="background:var(--ui-surface-base);padding:16px">Main pane</section>
       </div>
       <div style="display:flex;height:220px;border:1px solid var(--ui-border)">
         <section style="flex:1;background:var(--ui-surface-base);padding:16px">Chat pane</section>
-        <mux-ui-pane-divider role="separator" aria-label="Resize utility pane" aria-orientation="vertical" tabindex="0"></mux-ui-pane-divider>
+        <chiso-ui-pane-divider role="separator" aria-label="Resize utility pane" aria-orientation="vertical" tabindex="0"></chiso-ui-pane-divider>
         <section style="flex:1;background:var(--ui-surface-raised);padding:16px">Utility pane</section>
       </div>
       <div style="display:grid;grid-template-columns:minmax(0,1fr) var(--ui-divider-thickness) 32%;height:220px;border:1px solid var(--ui-border)">
         <section style="background:var(--ui-surface-base);padding:16px">File viewer</section>
-        <mux-ui-pane-divider role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0"></mux-ui-pane-divider>
+        <chiso-ui-pane-divider role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0"></chiso-ui-pane-divider>
         <section style="background:var(--ui-surface-base);padding:16px">Explorer rail</section>
       </div>
       <div style="display:grid;grid-template-columns:minmax(0,1fr) var(--ui-divider-thickness) 32%;height:100px;border:1px solid var(--ui-border)">
         <section style="padding:16px">Meeting viewer</section>
-        <mux-ui-pane-divider fixed aria-hidden="true"></mux-ui-pane-divider>
+        <chiso-ui-pane-divider fixed aria-hidden="true"></chiso-ui-pane-divider>
         <section style="padding:16px">Context rail</section>
       </div>
     </div>

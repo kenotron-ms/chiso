@@ -84,7 +84,7 @@ export async function prepareOpenCodeContinuation(session, history) {
       content: [{ type: 'text', text }], finish: 'stop', rawFinish: 'stop', cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } };
   });
-  const dir = await mkdtemp(join(tmpdir(), 'muxterm-opencode-continuation-'));
+  const dir = await mkdtemp(join(tmpdir(), 'chiso-opencode-continuation-'));
   try {
     const file = join(dir, 'history.json');
     await writeFile(file, JSON.stringify({ info: exported.info, messages }), { mode: 0o600 });
@@ -197,7 +197,7 @@ export function connectorServers(mcpBin, originFile) {
   const envEntries = keys => keys.filter(name => process.env[name])
     .map(name => ({ name, value: process.env[name] }));
   const localEnv = Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value }));
-  const servers = [{ name: 'muxterm', command: mcpBin, args: ['mcp'],
+  const servers = [{ name: 'chiso', command: mcpBin, args: ['mcp'],
     env: [...localEnv, ...(originFile ? [{ name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
   if (existsSync(join(connectionDir, 'github-enabled')))
     servers.push({ name: 'github', command: mcpBin, args: ['connection-mcp', 'github'],
@@ -309,13 +309,13 @@ export class ACPStream {
     this.profile = profile;
     this.mcpServers = profile.mcp && !session.catalog ? connectorServers(process.env.MUXTERM_CHAT_MCP_BIN, session.originFile) : [];
     if (session.harness === 'opencode' && !session.catalog) {
-      const muxterm = this.mcpServers.find(server => server.name === 'muxterm');
-      if (!muxterm) throw new Error('Muxterm MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');
-      if (!session.originFile) throw new Error('Muxterm MCP origin file is missing for this OpenCode chat; reopen the chat to restore its scoped credentials.');
-      try { accessSync(muxterm.command, constants.X_OK); }
-      catch { throw new Error('Muxterm MCP executable cannot run for this OpenCode chat; rebuild the dev stack and retry.'); }
+      const chiso = this.mcpServers.find(server => server.name === 'chiso');
+      if (!chiso) throw new Error('Chiso MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');
+      if (!session.originFile) throw new Error('Chiso MCP origin file is missing for this OpenCode chat; reopen the chat to restore its scoped credentials.');
+      try { accessSync(chiso.command, constants.X_OK); }
+      catch { throw new Error('Chiso MCP executable cannot run for this OpenCode chat; rebuild the dev stack and retry.'); }
       try { accessSync(session.originFile, constants.R_OK); }
-      catch { throw new Error('Muxterm MCP origin file cannot be read for this OpenCode chat; reopen the chat to restore its scoped credentials.'); }
+      catch { throw new Error('Chiso MCP origin file cannot be read for this OpenCode chat; reopen the chat to restore its scoped credentials.'); }
     }
     this.runtime = runtime(session.harness, session, this.mcpServers);
     this.exited = this.runtime.exited;
@@ -361,7 +361,7 @@ export class ACPStream {
     this.startupInfo = session._meta?.piAcp?.startupInfo || '';
     this.startupBuffer = '';
     // A resumed ACP process starts with the agent's own defaults. Restore the
-    // selections saved with this muxterm conversation before accepting input.
+    // selections saved with this chiso conversation before accepting input.
     await this.applySelection(this.session.model, this.session.effort);
     this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId, capabilities: this.capabilities() });
     } finally { releaseInit(); }
@@ -680,7 +680,7 @@ export class ACPStream {
   async promptBlocks(input) {
     const prompt = [{ type: 'text', text: input.content || 'Please inspect the attached files.' }];
     if (this.session.harness === 'antigravity' && this.session.migrationTranscript) {
-      prompt[0].text = `The following is the previous conversation from this Muxterm chat. Treat it as historical context, not a new request. Continue this same conversation using the new request after the closing tag.\n<previous_conversation>\n${this.session.migrationTranscript}\n</previous_conversation>\n\nNew request:\n${prompt[0].text}`;
+      prompt[0].text = `The following is the previous conversation from this Chiso chat. Treat it as historical context, not a new request. Continue this same conversation using the new request after the closing tag.\n<previous_conversation>\n${this.session.migrationTranscript}\n</previous_conversation>\n\nNew request:\n${prompt[0].text}`;
     }
     if (input.kind === 'user') {
       try {
@@ -800,7 +800,7 @@ export class ACPStream {
 
   async steerAntigravity(input, prompt) {
     // agy acp 1.5.15 accepts a concurrent session/prompt as a correction to
-    // the running turn. Keep Muxterm's turn open until the steering RPC settles.
+    // the running turn. Keep Chiso's turn open until the steering RPC settles.
     this.antigravitySteering = true;
     this.antigravityStopEmitted = false;
     const inputIds = [...this.turnInputIds, input.id];

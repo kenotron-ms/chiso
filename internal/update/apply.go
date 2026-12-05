@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 const (
@@ -77,7 +77,7 @@ func ApplyWithPreInstall(ctx context.Context, rel *Release, preInstall func() er
 
 	// Download the tarball beside the target binary so the final rename stays
 	// on one filesystem, hashing as it streams rather than buffering in memory.
-	tmpTar, err := os.CreateTemp(dir, ".muxterm-update-*")
+	tmpTar, err := os.CreateTemp(dir, ".chiso-update-*")
 	if err != nil {
 		return fmt.Errorf("create temp file in %s: %w", dir, err)
 	}
@@ -181,7 +181,7 @@ func fetchChecksum(ctx context.Context, url, asset string) (string, error) {
 	return "", fmt.Errorf("%s has no entry for %s", checksumsAsset, asset)
 }
 
-// extractBinary pulls the muxterm binary out of a .tar.gz into a temp file in
+// extractBinary pulls the chiso binary out of a .tar.gz into a temp file in
 // destDir, marks it executable, and returns its path. The caller owns cleanup.
 func extractBinary(tarPath, destDir string) (string, error) {
 	f, err := os.Open(tarPath)
@@ -212,7 +212,7 @@ func extractBinary(tarPath, destDir string) (string, error) {
 			continue
 		}
 
-		out, err := os.CreateTemp(destDir, ".muxterm-update-bin-*")
+		out, err := os.CreateTemp(destDir, ".chiso-update-bin-*")
 		if err != nil {
 			return "", fmt.Errorf("create temp file in %s: %w", destDir, err)
 		}
@@ -273,7 +273,7 @@ func Restart(restore RestoreCapability) error {
 	if os.Getenv("INVOCATION_ID") != "" {
 		// Running under systemd (INVOCATION_ID is set for every unit it
 		// starts -- the same detection sessiond uses). `systemctl --user
-		// restart muxterm` is the verb install.sh already relies on for
+		// restart chiso` is the verb install.sh already relies on for
 		// upgrades. Start it detached and do not Wait: the restart kills this
 		// process, so Wait would never return.
 		args := []string{"--user", "restart", "muxterm"}

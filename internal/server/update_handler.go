@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/update"
+	"github.com/kenotron-ms/chiso/internal/update"
 )
 
-// The /api/update/* family lets the owner upgrade muxterm from the browser.
+// The /api/update/* family lets the owner upgrade chiso from the browser.
 // Both routes are protected by AuthMiddleware at mux registration, exactly
 // like the config and AI routes: applying an update rewrites the binary this
 // process is running from, so it is an owner-only operation.

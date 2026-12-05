@@ -2,7 +2,7 @@
 // same servers with Pi's native extension API for this chat process.
 export default function (pi) {
   if (typeof pi.registerMcpServer !== 'function')
-    throw new Error('This Pi version cannot register muxterm connector servers');
+    throw new Error('This Pi version cannot register chiso connector servers');
   for (const server of JSON.parse(process.env.MUXTERM_ACP_MCP_SERVERS || '[]')) {
     pi.registerMcpServer(server.name, {
       command: server.command,

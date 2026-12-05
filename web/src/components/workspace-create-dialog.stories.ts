@@ -6,7 +6,7 @@ interface WorkspaceCreateArgs { busy:boolean }
 const meta = {
   title:'Composites/Workspace create dialog', tags:['autodocs'],
   args:{busy:false},
-  render:(args:WorkspaceCreateArgs) => html`<div style="min-height:600px;background:var(--ui-surface-base);color:var(--ui-text)"><mux-workspace-create-dialog open .busy=${args.busy}></mux-workspace-create-dialog></div>`,
+  render:(args:WorkspaceCreateArgs) => html`<div style="min-height:600px;background:var(--ui-surface-base);color:var(--ui-text)"><chiso-workspace-create-dialog open .busy=${args.busy}></chiso-workspace-create-dialog></div>`,
 } satisfies Meta<WorkspaceCreateArgs>;
 export default meta;
 type Story = StoryObj<WorkspaceCreateArgs>;

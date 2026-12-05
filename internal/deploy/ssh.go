@@ -20,7 +20,7 @@ func (e *execRunner) Run(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).CombinedOutput()
 }
 
-// Deployer handles deploying muxterm to a remote host via SSH.
+// Deployer handles deploying chiso to a remote host via SSH.
 type Deployer struct {
 	runner     Runner
 	binaryPath string
@@ -38,16 +38,16 @@ func New() (*Deployer, error) {
 	}, nil
 }
 
-// Deploy copies the muxterm binary to the target host, sets up a systemd
+// Deploy copies the chiso binary to the target host, sets up a systemd
 // service, and starts it.
 func (d *Deployer) Deploy(target string) error {
-	// 1. SCP binary to target:/usr/local/bin/muxterm
-	if _, err := d.runner.Run("scp", d.binaryPath, target+":/usr/local/bin/muxterm"); err != nil {
+	// 1. SCP binary to target:/usr/local/bin/chiso
+	if _, err := d.runner.Run("scp", d.binaryPath, target+":/usr/local/bin/chiso"); err != nil {
 		return fmt.Errorf("copy binary: %w", err)
 	}
 
 	// 2. SSH chmod +x the binary
-	if _, err := d.runner.Run("ssh", target, "chmod", "+x", "/usr/local/bin/muxterm"); err != nil {
+	if _, err := d.runner.Run("ssh", target, "chmod", "+x", "/usr/local/bin/chiso"); err != nil {
 		return fmt.Errorf("chmod binary: %w", err)
 	}
 
@@ -69,14 +69,14 @@ func (d *Deployer) Deploy(target string) error {
 		hostname = parts[1]
 	}
 
-	log.Printf("muxterm deployed to %s", target)
+	log.Printf("chiso deployed to %s", target)
 	log.Printf("URL: http://%s%s", hostname, remotePortSuffix)
-	// Deliberately no credential printed here. muxterm authenticates
+	// Deliberately no credential printed here. chiso authenticates
 	// browser sessions through its own login flow, not through a shared
 	// string; the value this used to print was generated, embedded in the
 	// unit, and read by nothing.
 	log.Printf("Sign in at that URL. If it is reached through a reverse proxy or a public")
-	log.Printf("hostname, set public_origin and behind_reverse_proxy in muxterm's config")
+	log.Printf("hostname, set public_origin and behind_reverse_proxy in chiso's config")
 	log.Printf("file ON THE REMOTE HOST -- this unit intentionally carries no policy.")
 
 	return nil
@@ -93,17 +93,17 @@ const (
 	remotePortSuffix = ":8080"
 )
 
-// systemdUnit generates a systemd unit file for the muxterm service.
+// systemdUnit generates a systemd unit file for the chiso service.
 //
 // This is a SECOND, independent unit template -- internal/service renders
-// the one used by `muxterm install`. The two are not shared and do not track
+// the one used by `chiso install`. The two are not shared and do not track
 // each other; a change to either must be considered for both.
 //
 // THE PUBLIC ORIGIN IS NOT CARRIED BY THIS UNIT, DELIBERATELY.
 //
 // public_origin / behind_reverse_proxy are config-file settings, exactly as
-// they are for `muxterm install` (see writeInstallServerConfig in
-// cmd/muxterm). Do not add --public-origin to the ExecStart below. Three
+// they are for `chiso install` (see writeInstallServerConfig in
+// cmd/chiso). Do not add --public-origin to the ExecStart below. Three
 // reasons, all of which apply here too:
 //
 //   - Injection: this unit is built with fmt.Sprintf and no escaping at all,
@@ -115,9 +115,9 @@ const (
 //     would naturally edit (resolveServerConfig gives flags precedence),
 //     with nothing in the config file to say why it is being ignored.
 //
-// CONSEQUENCE, KNOWN AND UNFIXED HERE: `muxterm deploy` never writes a
+// CONSEQUENCE, KNOWN AND UNFIXED HERE: `chiso deploy` never writes a
 // config file on the remote host, so a pushed deployment always starts with
-// public_origin unset -- muxterm derives its public URLs from --addr, and a
+// public_origin unset -- chiso derives its public URLs from --addr, and a
 // browser arriving through a fronting reverse proxy gets redirected to the
 // remote's own listen address. Configuring a public origin on a deploy
 // target is a MANUAL step on that host.
@@ -132,11 +132,11 @@ const (
 // to this unit) or the file will be silently ignored.
 func systemdUnit(addr string) string {
 	return fmt.Sprintf(`[Unit]
-Description=muxterm remote terminal
+Description=chiso remote terminal
 After=network.target
 
 [Service]
-ExecStart=/usr/local/bin/muxterm serve --addr %s
+ExecStart=/usr/local/bin/chiso serve --addr %s
 Restart=on-failure
 RestartSec=5
 

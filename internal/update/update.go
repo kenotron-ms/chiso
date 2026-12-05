@@ -17,7 +17,7 @@ import (
 const (
 	// repo is the GitHub repository the release assets are published to. It
 	// matches install.sh's REPO.
-	repo = "kenotron-ms/muxterm"
+	repo = "kenotron-ms/chiso"
 
 	// defaultAPIURL is the GitHub API endpoint install.sh uses to resolve the
 	// latest tag.
@@ -33,7 +33,7 @@ const (
 
 	// binaryName is the file inside the tarball that becomes the installed
 	// binary (goreleaser's builds[].binary).
-	binaryName = "muxterm"
+	binaryName = "chiso"
 
 	// apiURLEnv overrides the release-source endpoint. Set it to a URL that
 	// serves the same GitHub release JSON contract to exercise the update path
@@ -47,14 +47,14 @@ const (
 // own, much longer, client (see apply.go).
 var apiClient = &http.Client{Timeout: 15 * time.Second}
 
-// Release is a published muxterm release and its downloadable assets.
+// Release is a published chiso release and its downloadable assets.
 type Release struct {
 	Tag    string            // e.g. "v0.12.0"
 	Assets map[string]string // asset name -> download URL
 }
 
 // AssetName returns the release tarball name for the running platform, e.g.
-// "muxterm_linux_amd64.tar.gz".
+// "chiso_linux_amd64.tar.gz".
 func AssetName() string {
 	return fmt.Sprintf("%s_%s_%s.tar.gz", binaryName, runtime.GOOS, runtime.GOARCH)
 }

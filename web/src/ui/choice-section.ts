@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A labelled group and optional divider inside a Choice Picker. */
-@customElement('mux-ui-choice-section')
-export class MuxUIChoiceSection extends LitElement {
+@customElement('chiso-ui-choice-section')
+export class ChisoUIChoiceSection extends LitElement {
   @property() heading = '';
   @property() description = '';
   @property({ type:Boolean, reflect:true }) separated = false;
@@ -29,4 +29,4 @@ export class MuxUIChoiceSection extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-choice-section': MuxUIChoiceSection } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-choice-section': ChisoUIChoiceSection } }

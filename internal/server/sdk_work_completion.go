@@ -22,7 +22,7 @@ type sdkWorkResolution struct {
 }
 
 func (s *Server) handleSDKWorkComplete(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("X-Muxterm-Origin") != "" || (!humanBrowserRequest(r) && !s.remoteChatBridgeRequest(r)) {
+	if r.Header.Get("X-Chiso-Origin") != "" || (!humanBrowserRequest(r) && !s.remoteChatBridgeRequest(r)) {
 		http.Error(w, "Mark complete requires an authorized human in the Work pane", http.StatusForbidden)
 		return
 	}

@@ -1,4 +1,4 @@
-// chat-attachments-proof runs the attachment routes without starting muxterm,
+// chat-attachments-proof runs the attachment routes without starting chiso,
 // sessiond, a chat sidecar, or any production service. It is for HTTP proof.
 package main
 
@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/chatattachments"
+	"github.com/kenotron-ms/chiso/internal/chatattachments"
 )
 
 func main() {

@@ -14,7 +14,7 @@ import (
 
 // Session-restore snapshotting: periodic capture of every live workspace and
 // pane's cwd, argv, agent identity, and recent output to disk, plus
-// boot-time restore from the most recent snapshot. This is muxterm's
+// boot-time restore from the most recent snapshot. This is chiso's
 // equivalent of tmux-resurrect + tmux-continuum: it does NOT re-adopt or
 // resume the original OS process (there is none to resume -- the daemon
 // restarted). It restores pane cwd, relaunches a recognized coding agent's
@@ -92,7 +92,7 @@ type PaneSnapshot struct {
 
 	// SessionID is a resumable Amplifier session id, when known. Populated
 	// one of two ways, in priority order:
-	//  1. Tier 1 (reliable): the hooks-muxterm-session hook stamped it into
+	//  1. Tier 1 (reliable): the hooks-chiso-session hook stamped it into
 	//     this pane's own process title via setproctitle -- see
 	//     matchAmplifierSessionID.
 	//  2. Tier 2 (best-effort): no hook installed; scraped from the pane's
@@ -271,7 +271,7 @@ func capturePaneSnapshot(p *Pane) PaneSnapshot {
 	out.Argv = argv
 
 	if id, matched := matchAmplifierSessionID(argv); matched {
-		// Tier 1: the hooks-muxterm-session hook stamped the real session
+		// Tier 1: the hooks-chiso-session hook stamped the real session
 		// id into this pane's own process title. Argv here is that
 		// cosmetic title string, not a real invocation -- ArgvIsCosmetic
 		// tells restorePane never to exec it verbatim.
@@ -301,7 +301,7 @@ func capturePaneSnapshot(p *Pane) PaneSnapshot {
 //	~/.amplifier/projects/<slug>/sessions/<id>/events.jsonl
 //
 // where slug is cwd with every "/" replaced by "-" (e.g. cwd
-// "/home/ken/workspace/muxterm" -> slug "-home-ken-workspace-muxterm").
+// "/home/ken/workspace/chiso" -> slug "-home-ken-workspace-chiso").
 //
 // Checking for events.jsonl specifically, rather than just the bare
 // sessions/<id>/ directory, matters: a session directory can in principle
@@ -333,7 +333,7 @@ var ansiEscapeRE = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[a-zA-Z]|\][^\x07\x1b]*(
 
 // sessionIDBlockRE matches amplifier's FULL interactive-session startup
 // banner block -- not just a bare "Session ID: <uuid>" line. Verified
-// against a real running amplifier's actual output (captured via muxterm's
+// against a real running amplifier's actual output (captured via chiso's
 // own read-screen in a DTU), not inferred:
 //
 //	╭──────────────────────────────────────────────────╮
@@ -380,7 +380,7 @@ var sessionIDBlockRE = regexp.MustCompile(
 )
 
 // scrapeAmplifierSessionID is the tier-2, best-effort fallback for panes
-// running amplifier without the hooks-muxterm-session hook installed (see
+// running amplifier without the hooks-chiso-session hook installed (see
 // matchAmplifierSessionID for the reliable, hook-based tier 1 path). It
 // strips ANSI escapes from fullReplay -- the pane's FULL captured replay,
 // never the budget-capped Replay field -- and looks for the full banner
@@ -785,12 +785,12 @@ func buildRestoreSeed(paneSnap PaneSnapshot, resuming bool) []byte {
 		via := "unknown mechanism"
 		switch paneSnap.SessionIDSource {
 		case "hook":
-			via = "via muxterm bundle hook"
+			via = "via chiso bundle hook"
 		case "scan":
 			via = "via scan of captured output"
 		}
 		divider = fmt.Sprintf(
-			"\r\n\x1b[2m── muxterm: restored · resuming amplifier session %s (%s) · last seen %s · cwd %s ──\x1b[0m\r\n\r\n",
+			"\r\n\x1b[2m── chiso: restored · resuming amplifier session %s (%s) · last seen %s · cwd %s ──\x1b[0m\r\n\r\n",
 			paneSnap.SessionID, via, when, cwd,
 		)
 	} else {
@@ -799,7 +799,7 @@ func buildRestoreSeed(paneSnap PaneSnapshot, resuming bool) []byte {
 			agent = "shell"
 		}
 		divider = fmt.Sprintf(
-			"\r\n\x1b[2m── muxterm: restored · was running %s · last seen %s · cwd %s ──\x1b[0m\r\n\r\n",
+			"\r\n\x1b[2m── chiso: restored · was running %s · last seen %s · cwd %s ──\x1b[0m\r\n\r\n",
 			agent, when, cwd,
 		)
 	}

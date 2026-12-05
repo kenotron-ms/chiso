@@ -7,15 +7,15 @@ surface's xterm grid shrinks, a `refresh-client` reaches tmux (the window's
 reported size changes), and content/layout fidelity hold after settle.
 
 Continues in the same browser session as Task 12 (two regions docked,
-`mux-region-divider` visible).  Uses Phase-2 harness; no OCR.
+`chiso-region-divider` visible).  Uses Phase-2 harness; no OCR.
 
 ---
 
 ## Prerequisites
 
 1. **Two-region session** — complete [dock-mount.e2e.md](./dock-mount.e2e.md)
-   first; the browser must have two `mux-region` elements and one
-   `mux-region-divider` in the workspace shadow DOM.
+   first; the browser must have two `chiso-region` elements and one
+   `chiso-region-divider` in the workspace shadow DOM.
 2. **`jq` available** — `jq --version` must succeed (used to compare `cols`
    numerically in Step 4).
 3. **playwright-cli attached** — browser session still open from Task 12.
@@ -24,7 +24,7 @@ Continues in the same browser session as Task 12 (two regions docked,
 
 ## Background — Two-Clock Model
 
-Resize in muxterm uses two clocks:
+Resize in chiso uses two clocks:
 
 | Clock | Trigger | Purpose |
 |-------|---------|---------|
@@ -43,7 +43,7 @@ Record the xterm grid dimensions for pane 2 **and** the tmux-reported window
 size before any drag occurs.
 
 ```bash
-playwright-cli --raw eval "JSON.stringify({cols: window.__muxterm.snapshot(2).cols, rows: window.__muxterm.snapshot(2).rows})" > /tmp/before.json
+playwright-cli --raw eval "JSON.stringify({cols: window.__chiso.snapshot(2).cols, rows: window.__chiso.snapshot(2).rows})" > /tmp/before.json
 tmux display-message -p -t '@2' '#{window_width}x#{window_height}' > /tmp/tmux_before.txt
 cat /tmp/before.json /tmp/tmux_before.txt
 ```
@@ -61,11 +61,11 @@ Both numbers must be non-zero; the tmux `WIDTHxHEIGHT` must equal the xterm
 
 ## Step 2 — Get Divider Centre Position
 
-Query the bounding rect of the `mux-region-divider` to find the drag
+Query the bounding rect of the `chiso-region-divider` to find the drag
 start-point (centre of the handle).
 
 ```bash
-playwright-cli --raw eval "(() => { const d = document.querySelector('mux-app').shadowRoot.querySelector('mux-workspace').shadowRoot.querySelector('mux-region-divider'); const b = d.getBoundingClientRect(); return JSON.stringify({x: Math.round(b.x + b.width/2), y: Math.round(b.y + b.height/2)}); })()"
+playwright-cli --raw eval "(() => { const d = document.querySelector('chiso-app').shadowRoot.querySelector('chiso-workspace').shadowRoot.querySelector('chiso-region-divider'); const b = d.getBoundingClientRect(); return JSON.stringify({x: Math.round(b.x + b.width/2), y: Math.round(b.y + b.height/2)}); })()"
 ```
 
 Expected: an integer `{x, y}` near the horizontal centre of the viewport.
@@ -105,7 +105,7 @@ Capture the new xterm dimensions and tmux-reported size, then verify:
 2. **tmux window width equals new `cols`** — `refresh-client` reached tmux.
 
 ```bash
-playwright-cli --raw eval "JSON.stringify({cols: window.__muxterm.snapshot(2).cols, rows: window.__muxterm.snapshot(2).rows})" > /tmp/after.json
+playwright-cli --raw eval "JSON.stringify({cols: window.__chiso.snapshot(2).cols, rows: window.__chiso.snapshot(2).rows})" > /tmp/after.json
 tmux display-message -p -t '@2' '#{window_width}x#{window_height}' > /tmp/tmux_after.txt
 echo "BEFORE:"; cat /tmp/before.json; echo "AFTER:"; cat /tmp/after.json
 echo "TMUX before/after:"; cat /tmp/tmux_before.txt /tmp/tmux_after.txt

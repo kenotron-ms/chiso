@@ -14,7 +14,7 @@ import (
 //
 // WHY NOT config.Write. Write re-encodes the whole Config struct, so it
 // rewrites the entire file from a struct that has no idea comments ever
-// existed. Every comment, every blank line, every hand-authored key muxterm
+// existed. Every comment, every blank line, every hand-authored key chiso
 // does not model is gone the moment a font size changes. That is the current
 // cost of PATCH /api/config and it is not one worth extending to the section
 // an operator is most likely to have annotated -- the one with the endpoint
@@ -199,7 +199,7 @@ func isVoiceHeader(trimmed string) bool {
 // TOML allows `voice.enabled = true` at the top level, which defines the same
 // table this function's caller is about to append a [voice] header for --
 // yielding a duplicate-key error on the next load. Rather than rewrite a form
-// muxterm has never written, refuse and say so: the operator who authored it
+// chiso has never written, refuse and say so: the operator who authored it
 // by hand can resolve it by hand.
 func refuseDottedVoiceKeys(body string) error {
 	for _, line := range strings.Split(body, "\n") {

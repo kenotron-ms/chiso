@@ -1,9 +1,9 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
-/** One action in mux-ui-menu. Links retain native navigation and download behavior. */
-@customElement('mux-ui-menu-item')
-export class MuxUIMenuItem extends LitElement {
+/** One action in chiso-ui-menu. Links retain native navigation and download behavior. */
+@customElement('chiso-ui-menu-item')
+export class ChisoUIMenuItem extends LitElement {
   @property() href = '';
   @property() download = '';
   @property() target = '';
@@ -48,4 +48,4 @@ export class MuxUIMenuItem extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-menu-item': MuxUIMenuItem } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-menu-item': ChisoUIMenuItem } }

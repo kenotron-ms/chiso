@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * files-publish.mjs -- the Files applet's publish affordance, driven in a REAL
- * BROWSER against a RUNNING muxterm.
+ * BROWSER against a RUNNING chiso.
  *
  * WHAT IT PROVES:
  *   F1 a file row offers `publish`, and the offer is quiet until the row is
@@ -210,14 +210,14 @@ async function main() {
   // Land on the app, point the Files applet at the fixture directory through
   // its OWN persistence key, then reload so it opens there.
   await cdp.goto(`${BASE}/`);
-  await cdp.eval(`localStorage.setItem('muxterm.applet.files.path', ${JSON.stringify(DIR)}), true`);
+  await cdp.eval(`localStorage.setItem('chiso.applet.files.path', ${JSON.stringify(DIR)}), true`);
   await cdp.goto(`${BASE}/`);
   await cdp.eval(HELPERS);
 
   // Open the Dashboard the way the sidebar does.
   await cdp.eval(`
     (() => {
-      const sb = window.__deep('mux-sidebar');
+      const sb = window.__deep('chiso-sidebar');
       (sb ?? document.body).dispatchEvent(
         new CustomEvent('home-show', { bubbles: true, composed: true })
       );
@@ -230,7 +230,7 @@ async function main() {
   // Make sure the Files tab is the active applet.
   await cdp.eval(`
     (() => {
-      const host = window.__deep('mux-applets');
+      const host = window.__deep('chiso-applets');
       if (!host || !host.shadowRoot) return 'no host';
       const tab = [...host.shadowRoot.querySelectorAll('button')]
         .find((b) => b.textContent.trim().toLowerCase() === 'files');

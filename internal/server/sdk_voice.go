@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/kenotron-ms/muxterm/internal/config"
-	"github.com/kenotron-ms/muxterm/internal/voice"
+	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/voice"
 )
 
 // maxOfferBytes bounds an SDP offer. Real offers are a few kilobytes.

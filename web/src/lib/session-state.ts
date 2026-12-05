@@ -1,5 +1,5 @@
 /**
- * Session state contract for the muxterm "home" view.
+ * Session state contract for the chiso "home" view.
  *
  * This file is the browser-side mirror of internal/sessiond/sessionstate.go.
  * It is committed to the base commit ahead of implementation so the backend and
@@ -8,7 +8,7 @@
  *
  * This contract is HARNESS-AGNOSTIC. Nothing here names a specific
  * coding-agent CLI: an Amplifier lane, a Claude Code session, and a shell
- * script that shelled out to `muxterm session report` are all just rows. The
+ * script that shelled out to `chiso session report` are all just rows. The
  * producer contract lives in docs/session-state-protocol.md.
  *
  * Vocabulary note: the six nouns in play are workspace, pane, terminal,
@@ -54,7 +54,7 @@ export type WaitingFor =
 export type SessionMode = 'interactive' | 'autonomous';
 
 /**
- * Coding-agent CLIs muxterm recognizes by name, mirroring the Harness*
+ * Coding-agent CLIs chiso recognizes by name, mirroring the Harness*
  * constants in internal/sessiond/sessionstate.go (which are in turn the agent
  * catalog's names -- one vocabulary, not two).
  */
@@ -67,15 +67,15 @@ export type KnownHarness = (typeof KNOWN_HARNESSES)[number];
  *
  * Deliberately OPEN, not a closed union: any producer may declare any harness
  * string (see docs/session-state-protocol.md). `KnownHarness | (string & {})`
- * keeps editor autocomplete for the four muxterm knows about while still
+ * keeps editor autocomplete for the four chiso knows about while still
  * accepting a fifth nobody has written yet. A value not in KNOWN_HARNESSES gets
  * a neutral badge and is NEVER dropped -- refusing to show a session because
- * muxterm has not heard of its runner would make the fleet view lie about the
+ * chiso has not heard of its runner would make the fleet view lie about the
  * fleet.
  */
 export type Harness = KnownHarness | (string & {});
 
-/** Whether a declared harness is one muxterm has a name for. */
+/** Whether a declared harness is one chiso has a name for. */
 export function isKnownHarness(h: string | undefined): h is KnownHarness {
   return !!h && (KNOWN_HARNESSES as readonly string[]).includes(h);
 }
@@ -113,9 +113,9 @@ export interface TodoProgress {
 export interface SessionState {
   /** The producer's own session id. */
   sessionId: string;
-  /** muxterm pane holding this session's terminal, or null when unattached. */
+  /** chiso pane holding this session's terminal, or null when unattached. */
   paneId: number | null;
-  /** muxterm workspace containing that pane, or null when unattached. */
+  /** chiso workspace containing that pane, or null when unattached. */
   workspaceId: string | null;
   /** Which agent CLI is running this. Absent means nothing was declared. */
   harness?: Harness;
@@ -183,7 +183,7 @@ export interface SessionState {
   pr?: number;
   /** Unix timestamp (seconds) of the last state change. */
   updatedAt: number;
-  /** Delivery health for the muxterm-owned hook path, separate from run state. */
+  /** Delivery health for the chiso-owned hook path, separate from run state. */
   reporting?: string;
   /** Native events covered by this launch; hosted tools may be excluded. */
   reportingCoverage?: string;
@@ -292,7 +292,7 @@ export function needsInputByWorkspace(
   return out;
 }
 
-/** Shorten an absolute project path for display, e.g. "~/workspace/muxterm". */
+/** Shorten an absolute project path for display, e.g. "~/workspace/chiso". */
 export function shortProject(project: string | undefined): string {
   if (!project) return '';
   const parts = project.replace(/\/+$/, '').split('/');
@@ -372,7 +372,7 @@ export function progressLine(s: SessionState): string {
  * daemon-side producer exists; delete the import once live data flows.
  *
  * Deliberately a MIXED FLEET: four harnesses, one of them a made-up name no
- * version of muxterm will ever recognize. The home view is a fleet view for
+ * version of chiso will ever recognize. The home view is a fleet view for
  * any coding-agent CLI, and a fixture that showed only Amplifier rows would let
  * a harness-specific assumption creep back in unnoticed. The `ci-runner` row is
  * the neutral-badge case, and it is here on purpose.
@@ -383,7 +383,7 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     paneId: 1,
     workspaceId: 'parity',
     harness: 'amplifier',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'extract-muxops',
     mode: 'autonomous',
     state: 'blocked',
@@ -391,9 +391,9 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     doing: 'loop stopped, awaiting a decision',
     doneMeans: 'CLI and MCP dispatch through one layer; go build clean',
     knows: [
-      '/home/ken/workspace/muxterm/internal/mcp/run.go',
-      '/home/ken/workspace/muxterm/cmd/muxterm/pane_cmd.go',
-      '/home/ken/workspace/muxterm/AGENTS.md',
+      '/home/ken/workspace/chiso/internal/mcp/run.go',
+      '/home/ken/workspace/chiso/cmd/chiso/pane_cmd.go',
+      '/home/ken/workspace/chiso/AGENTS.md',
     ],
     updatedAt: 0,
   },
@@ -402,7 +402,7 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     paneId: 9,
     workspaceId: 'infra',
     harness: 'claude',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'pr-412-rebase',
     mode: 'autonomous',
     state: 'blocked',
@@ -415,7 +415,7 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     paneId: 2,
     workspaceId: 'parity',
     harness: 'amplifier',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'pane-send-cli',
     mode: 'autonomous',
     state: 'working',
@@ -427,7 +427,7 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     paneId: 3,
     workspaceId: 'parity',
     harness: 'codex',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'scrollback-parity',
     mode: 'autonomous',
     state: 'done',
@@ -439,10 +439,10 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     sessionId: 'fx-nightly-smoke',
     paneId: 4,
     workspaceId: 'infra',
-    // Not a harness muxterm has ever heard of -- a shell script reporting via
-    // `muxterm session report --harness ci-runner`. Neutral badge, real row.
+    // Not a harness chiso has ever heard of -- a shell script reporting via
+    // `chiso session report --harness ci-runner`. Neutral badge, real row.
     harness: 'ci-runner',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'nightly-smoke',
     mode: 'autonomous',
     state: 'working',
@@ -455,7 +455,7 @@ export const FIXTURE_SESSIONS: SessionState[] = [
     paneId: 7,
     workspaceId: 'demo',
     harness: 'claude',
-    project: '/home/ken/workspace/muxterm',
+    project: '/home/ken/workspace/chiso',
     name: 'design-notes',
     mode: 'interactive',
     state: 'stopped',

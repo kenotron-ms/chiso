@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// Marker syntax for a muxterm-managed block.
+// Marker syntax for a chiso-managed block.
 //
 // Each managed host gets its OWN begin/end pair rather than one big
-// muxterm-owned region, so a block can be rewritten or deleted without
+// chiso-owned region, so a block can be rewritten or deleted without
 // disturbing its neighbours, and so a hand edit to one entry cannot cascade
 // into the others.
 //
@@ -75,7 +75,7 @@ func lineSpans(content string) []span {
 // On a malformed managed region (an unterminated begin marker, an end marker
 // with no begin, a mismatched pair) it returns a non-nil error ALONG WITH the
 // blocks it had already located. Writers must treat the error as fatal — the
-// file is in a state muxterm did not create and cannot safely splice — while
+// file is in a state chiso did not create and cannot safely splice — while
 // read-only callers can use the partial result to know which lines are already
 // spoken for.
 func findBlocks(content string) ([]block, error) {
@@ -87,17 +87,17 @@ func findBlocks(content string) ([]block, error) {
 		line := strings.TrimSpace(content[sp.start:sp.end])
 		if name, ok := markerName(line, beginPrefix, beginSuffix); ok {
 			if open != nil {
-				return blocks, fmt.Errorf("line %d: muxterm block %q begins inside unterminated block %q (begun at line %d)", i+1, name, open.name, open.line)
+				return blocks, fmt.Errorf("line %d: chiso block %q begins inside unterminated block %q (begun at line %d)", i+1, name, open.name, open.line)
 			}
 			open = &block{name: name, start: sp.start, line: i + 1}
 			continue
 		}
 		if name, ok := markerName(line, endPrefix, endSuffix); ok {
 			if open == nil {
-				return blocks, fmt.Errorf("line %d: end marker for muxterm block %q with no matching begin marker", i+1, name)
+				return blocks, fmt.Errorf("line %d: end marker for chiso block %q with no matching begin marker", i+1, name)
 			}
 			if !strings.EqualFold(name, open.name) {
-				return blocks, fmt.Errorf("line %d: end marker for muxterm block %q closes block %q (begun at line %d)", i+1, name, open.name, open.line)
+				return blocks, fmt.Errorf("line %d: end marker for chiso block %q closes block %q (begun at line %d)", i+1, name, open.name, open.line)
 			}
 			open.end = sp.end
 			blocks = append(blocks, *open)
@@ -105,7 +105,7 @@ func findBlocks(content string) ([]block, error) {
 		}
 	}
 	if open != nil {
-		return blocks, fmt.Errorf("unterminated muxterm block %q begun at line %d", open.name, open.line)
+		return blocks, fmt.Errorf("unterminated chiso block %q begun at line %d", open.name, open.line)
 	}
 	return blocks, nil
 }
@@ -162,8 +162,8 @@ type hostDecl struct {
 // following Include directives.
 //
 // Includes are followed because a hijack does not need to be in the same file:
-// if the user declares `Host boxb` in an Include'd file and muxterm writes its
-// own `Host boxb` into the main config, muxterm's block is read first and ssh's
+// if the user declares `Host boxb` in an Include'd file and chiso writes its
+// own `Host boxb` into the main config, chiso's block is read first and ssh's
 // first-value-wins rule silently overrides the user's settings. Refusing that
 // requires seeing the included files.
 //
@@ -247,7 +247,7 @@ func collidingHost(decls []hostDecl, name string) (hostDecl, bool) {
 	return hostDecl{}, false
 }
 
-// parseEntry reads back the fields muxterm itself wrote into a managed block.
+// parseEntry reads back the fields chiso itself wrote into a managed block.
 // The name comes from the marker rather than the Host line because the marker
 // is what identifies the block.
 func parseEntry(name, text string) Entry {

@@ -92,7 +92,7 @@ func newTriggerEngine(srv *Server, store *triggerStore) *triggerEngine {
 //
 // ARMING IS RELATIVE TO NOW, AND THAT IS THE MISSED-FIRE POLICY. Every enabled
 // schedule's next fire is computed from the moment the daemon starts, so an
-// occurrence that fell in a window when muxterm was down is MISSED, not run
+// occurrence that fell in a window when chiso was down is MISSED, not run
 // late. Catching up would mean an `@every 5m` trigger that was down for eight
 // hours owing 96 lanes at startup, each of which costs money. At most one
 // occurrence is lost. This is stated in the create_trigger tool description as

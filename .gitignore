@@ -1,7 +1,7 @@
 # Binaries
 bin/
 /dist-arm64/
-/muxterm
+/chiso
 /bridge-poc
 *.exe
 *.dll

@@ -23,7 +23,7 @@
  */
 import { html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
-import '../components/mux-chat-remote-image.js';
+import '../components/chiso-chat-remote-image.js';
 import type { MdSegment, Token } from './markdown-stream';
 
 /**
@@ -31,7 +31,7 @@ import type { MdSegment, Token } from './markdown-stream';
  *
  * `javascript:` and `data:` URLs are script delivery, not navigation, and this
  * app is served from the same origin as a live terminal multiplexer. A link
- * that silently means "somewhere inside muxterm" is not something a chat
+ * that silently means "somewhere inside chiso" is not something a chat
  * message should be able to say either, so relative and protocol-relative
  * forms are refused too.
  */
@@ -51,7 +51,7 @@ export function isSafeHref(url: string): boolean {
  * and a screenshot has to actually appear. Both are relative references, and
  * both are refused outright by the rules above -- correctly, in the chat pane
  * this module was written for, where a relative link means "somewhere inside
- * muxterm" and a model-chosen image URL is a beacon.
+ * chiso" and a model-chosen image URL is a beacon.
  *
  * WHY IT IS A PARAMETER AND NOT A FLAG OR A MODULE-LEVEL SETTING. Threading it
  * costs a few signatures; a mutable module-level policy would be one global
@@ -174,7 +174,7 @@ function renderInlineToken(t: AnyToken, policy?: MdLinkPolicy): unknown {
           : picture;
       }
       if (policy?.remoteImages && /^https?:\/\//i.test(href.trim())) {
-        return html`<mux-chat-remote-image .src="${href.trim()}" .alt="${t.text ?? ''}"></mux-chat-remote-image>`;
+        return html`<chiso-chat-remote-image .src="${href.trim()}" .alt="${t.text ?? ''}"></chiso-chat-remote-image>`;
       }
       return html`<span class="md-nolink">${t.text ?? ''}</span>`;
     }
@@ -220,10 +220,10 @@ function renderBlockToken(t: AnyToken, streaming: boolean, policy?: MdLinkPolicy
 
     case 'code':
       if (t.lang?.trim().toLowerCase() === 'mermaid' && policy?.diagrams) {
-        return html`<mux-mermaid-diagram
+        return html`<chiso-mermaid-diagram
           .source=${t.text ?? ''}
           .streaming=${streaming}
-        ></mux-mermaid-diagram>`;
+        ></chiso-mermaid-diagram>`;
       }
       // data-streaming marks a fence whose closer has not arrived. It is a
       // real signal (tests assert on it) and a styling hook, not decoration.

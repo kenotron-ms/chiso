@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 )
 
 // currentSDKVoice returns a host whose lifetime extends through a request.
@@ -45,7 +45,7 @@ func (s *Server) requireVoiceProvider(w http.ResponseWriter, r *http.Request, pr
 
 // prepareVoiceHost runs before persisting a new config. A bad enabled config
 // cannot replace the working host or be reported as successfully applied.
-func (s *Server) prepareVoiceHost(v muxcfg.VoiceConfig) (*sdkVoiceHost, error) {
+func (s *Server) prepareVoiceHost(v chisocfg.VoiceConfig) (*sdkVoiceHost, error) {
 	if !v.Enabled {
 		return nil, nil
 	}
@@ -58,7 +58,7 @@ func (s *Server) prepareVoiceHost(v muxcfg.VoiceConfig) (*sdkVoiceHost, error) {
 		}
 		return nil, nil
 	}
-	if v.AuthMode == muxcfg.VoiceAuthAPIKey && !s.voiceKeyPresent(v) {
+	if v.AuthMode == chisocfg.VoiceAuthAPIKey && !s.voiceKeyPresent(v) {
 		return nil, fmt.Errorf("Voice cannot be turned on yet: no key is saved for this mode")
 	}
 	return newSDKVoiceHost(v, s.sdkChats)
@@ -67,7 +67,7 @@ func (s *Server) prepareVoiceHost(v muxcfg.VoiceConfig) (*sdkVoiceHost, error) {
 // applyVoiceConfig publishes the new provider and retires active calls.
 // Settings mutations are serialized by voiceSettingsMu; request readers use
 // voiceMu or cfgMu and never observe an unsynchronized host pointer.
-func (s *Server) applyVoiceConfig(v muxcfg.VoiceConfig, next *sdkVoiceHost) {
+func (s *Server) applyVoiceConfig(v chisocfg.VoiceConfig, next *sdkVoiceHost) {
 	s.voiceMu.Lock()
 	old := s.sdkVoice
 	s.sdkVoice = next

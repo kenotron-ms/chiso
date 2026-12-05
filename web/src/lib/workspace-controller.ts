@@ -3,12 +3,12 @@
 //
 // This controller owns NO wire state of its own beyond client-local bookkeeping
 // (MRU order, in-flight recovery target). It reads composition/attachment truth
-// from the MuxStore and turns the frozen sessiond message vocabulary into the
+// from the ChisoStore and turns the frozen sessiond message vocabulary into the
 // next socket action. Keyed entirely off the frozen message/error-code
 // constants -- never hardcoded strings -- so it speaks the same vocabulary as
 // sessiond.
 
-import type { MuxStore } from '../state.js';
+import type { ChisoStore } from '../state.js';
 import { SessiondType, SessiondErrorCode, type SessiondMessage } from '../types';
 import { WorkspaceMru } from './workspace-mru.js';
 import { chooseRecoveryTarget } from './workspace-recovery.js';
@@ -18,7 +18,7 @@ import { voiceInputController } from './voice-input-controller.js';
 const LAST_WS_KEY = 'muxterm.lastWorkspaceId';
 
 /**
- * Test-mockable subset of MuxSocket the controller drives. Keeping this narrow
+ * Test-mockable subset of ChisoSocket the controller drives. Keeping this narrow
  * lets tests inject a fakeSocket of plain spies without the full socket.
  */
 export interface WorkspaceSocket {
@@ -39,11 +39,11 @@ export class WorkspaceController {
   // workspace-closed) from triggering a spurious second attach. Without this
   // guard, two compositions arrive: the first correctly restores the saved
   // active pane, but the second resets _activePaneId = panes[0], causing
-  // Case 3 in mux-dock to switch away from the restored pane.
+  // Case 3 in chiso-dock to switch away from the restored pane.
   private _attachInFlight = false;
 
   constructor(
-    private store: MuxStore,
+    private store: ChisoStore,
     private socket: WorkspaceSocket,
   ) {}
 

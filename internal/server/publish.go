@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 )
 
 // Publishing one local file to an anonymous, unguessable URL.
@@ -113,7 +113,7 @@ const (
 	kindText publicationKind = "text"
 	// kindImage serves inline with a real image content type.
 	kindImage publicationKind = "image"
-	// kindDownload never renders in muxterm's origin: HTML, SVG, and every
+	// kindDownload never renders in chiso's origin: HTML, SVG, and every
 	// unrecognised type land here and are sent as an attachment.
 	kindDownload publicationKind = "download"
 )
@@ -586,35 +586,35 @@ func resolvePublishPath(path string) (string, error) {
 	if err := ensureNoSymlinkComponents(resolved); err != nil {
 		return "", err
 	}
-	if err := refuseMuxtermConfigDir(resolved); err != nil {
+	if err := refuseChisoConfigDir(resolved); err != nil {
 		return "", err
 	}
 	return resolved, nil
 }
 
-// refuseMuxtermConfigDir keeps muxterm's own credential directory off the
+// refuseChisoConfigDir keeps chiso's own credential directory off the
 // public internet.
 //
-// This function is here because of what settings can now do. muxterm accepts
+// This function is here because of what settings can now do. chiso accepts
 // an API key through the browser and writes it to
 // $XDG_CONFIG_HOME/muxterm/voice_api_key -- a file with a perfectly ordinary
 // name, in a directory whose name starts with a dot only by convention.
 // Neither publish path stops it: the single-file path has no name-based
 // deny-list at all, and the folder path's dotfile rule is applied to CHILDREN
 // of the published root and never to the root itself, so `publish_folder
-// ~/.config/muxterm` would serve config.toml, voice_api_key, anthropic_key
+// ~/.config/chiso` would serve config.toml, voice_api_key, anthropic_key
 // and keys.env to anyone holding the link.
 //
 // Placed in resolvePublishPath deliberately: that is the ONE funnel both
 // publish_file and publish_folder go through, so this cannot be bypassed by
 // picking the other route.
 //
-// This is a narrow guard on muxterm's own secrets, NOT a fix for the general
+// This is a narrow guard on chiso's own secrets, NOT a fix for the general
 // problem -- a dot-directory is still publishable as a root, and any other
 // credential file on the machine is still one call away from a public URL.
 // See the PR body.
-func refuseMuxtermConfigDir(resolved string) error {
-	dir := filepath.Dir(muxcfg.DefaultPath())
+func refuseChisoConfigDir(resolved string) error {
+	dir := filepath.Dir(chisocfg.DefaultPath())
 	// Compare against the real path: a symlinked config dir must not be a
 	// way around this.
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
@@ -630,7 +630,7 @@ func refuseMuxtermConfigDir(resolved string) error {
 	if resolved == dir ||
 		strings.HasPrefix(resolved, dir+string(os.PathSeparator)) ||
 		containsConfigDir {
-		return fmt.Errorf("refusing to publish %s: that is muxterm's own configuration directory, which holds API keys and session tokens", resolved)
+		return fmt.Errorf("refusing to publish %s: that is chiso's own configuration directory, which holds API keys and session tokens", resolved)
 	}
 	return nil
 }
@@ -772,7 +772,7 @@ func readPinned(p *publication) ([]byte, os.FileInfo, error) {
 //     the characters it is;
 //   - text serves as text/plain under nosniff, so a file that turns into HTML
 //     is displayed, not executed;
-//   - HTML and SVG carry script and would run in muxterm's OWN origin, next to
+//   - HTML and SVG carry script and would run in chiso's OWN origin, next to
 //     a live terminal multiplexer, so they never render: they download.
 //
 // Sniffing the bytes instead was rejected for the same reason: a sniffer that

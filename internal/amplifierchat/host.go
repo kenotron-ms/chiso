@@ -122,7 +122,7 @@ func (h *Host) Start(mcpBinary string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("muxterm-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
+	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
 	cmd.Dir = cwd
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {

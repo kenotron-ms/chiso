@@ -21,7 +21,7 @@ import (
 // log file. It follows the XDG Base Directory spec for the runtime dir:
 //   - If XDG_RUNTIME_DIR is set, uses $XDG_RUNTIME_DIR/muxterm.
 //   - Otherwise falls back to a uid-scoped directory under the system temp
-//     dir (e.g. /tmp/muxterm-1000) so two users never collide.
+//     dir (e.g. /tmp/chiso-1000) so two users never collide.
 func socketDir() string {
 	if base := os.Getenv("XDG_RUNTIME_DIR"); base != "" {
 		return filepath.Join(base, "muxterm")
@@ -161,7 +161,7 @@ func acquireSpawnLock(timeout time.Duration) (func(), error) {
 // The liveness check now comes FIRST, ahead of the systemd gate. Ordering them
 // the other way round meant a process that merely inherited INVOCATION_ID
 // returned "fine" without ever asking whether a daemon existed, which is how a
-// dev instance in a muxterm pane came up with a serve and no sessiond at all.
+// dev instance in a chiso pane came up with a serve and no sessiond at all.
 func EnsureDaemon(socketPath, logPath string) error {
 	if IsAlive(socketPath) {
 		return nil
@@ -196,7 +196,7 @@ func EnsureDaemon(socketPath, logPath string) error {
 // by the lock acquisition, and a daemon that came up in that window would
 // otherwise have its socket unlinked out from under it. The spawn lock does not
 // close that window on its own -- it only serialises callers that TAKE the
-// lock, and a bare `muxterm sessiond` does not.
+// lock, and a bare `chiso sessiond` does not.
 func ensureDaemonLocked(socketPath, logPath string) error {
 	if err := ClaimSocket(socketPath); err != nil {
 		return err
@@ -236,7 +236,7 @@ func serverURLPath() string {
 // serverInfo is the on-disk handoff from the serve process to same-user
 // local helper processes (today: the MCP server). It lives at
 // serverURLPath() with mode 0600 inside the 0700 socket dir, so the file
-// permissions ARE the trust boundary: only the user running muxterm can
+// permissions ARE the trust boundary: only the user running chiso can
 // read it.
 type serverInfo struct {
 	URL string `json:"url"`
@@ -281,7 +281,7 @@ func WriteServerURL(addr, token string) error {
 	// so the 0o700 above guarantees nothing when the path already exists.
 	// That matters now that this file carries a credential and not just a
 	// URL: with XDG_RUNTIME_DIR unset, socketDir() is the predictable
-	// /tmp/muxterm-<uid>, which an adversary can pre-create world-writable
+	// /tmp/chiso-<uid>, which an adversary can pre-create world-writable
 	// and then read the token out of. Verify rather than assume.
 	if err := ensurePrivateDir(dir); err != nil {
 		return err
@@ -340,12 +340,12 @@ func ensurePrivateDir(dir string) error {
 
 // readServerInfo loads the serve-layer handoff file. A file that is not JSON
 // is treated as a bare URL with no token: that is exactly what an older
-// muxterm serve process still running across an upgrade will have written,
+// chiso serve process still running across an upgrade will have written,
 // and callers must keep working against it rather than hard-failing.
 func readServerInfo() (serverInfo, error) {
 	data, err := os.ReadFile(serverURLPath())
 	if err != nil {
-		return serverInfo{}, fmt.Errorf("server URL file (%s): %w (is muxterm serve running?)", serverURLPath(), err)
+		return serverInfo{}, fmt.Errorf("server URL file (%s): %w (is chiso serve running?)", serverURLPath(), err)
 	}
 	var info serverInfo
 	if err := json.Unmarshal(data, &info); err != nil || info.URL == "" {
@@ -356,12 +356,12 @@ func readServerInfo() (serverInfo, error) {
 	// with `unsupported protocol scheme ""` -- an error that points
 	// nowhere near the cause. Name the real problem instead.
 	if info.URL == "" {
-		return serverInfo{}, fmt.Errorf("server URL file (%s) is empty (is muxterm serve running?)", serverURLPath())
+		return serverInfo{}, fmt.Errorf("server URL file (%s) is empty (is chiso serve running?)", serverURLPath())
 	}
 	return info, nil
 }
 
-// ServerURL returns the HTTP base URL of the running muxterm serve layer. It
+// ServerURL returns the HTTP base URL of the running chiso serve layer. It
 // reads the URL written by WriteServerURL at serve startup. Returns an error
 // when the file does not exist (serve process not running) or cannot be read.
 func ServerURL() (string, error) {

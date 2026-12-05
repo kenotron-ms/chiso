@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kenotron-ms/muxterm/internal/secretfile"
+	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
 type meetingTURNConfig struct {

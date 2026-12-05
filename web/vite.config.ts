@@ -33,7 +33,7 @@ export default defineConfig({
   // Relative base: every build-time URL Vite emits (the module bundle, the
   // manifest link, public assets referenced from index.html) is written
   // document-relative instead of origin-absolute, so the app also loads when
-  // it is served under a path prefix — muxterm's own /t/<id>/ tunnel route, or
+  // it is served under a path prefix — chiso's own /t/<id>/ tunnel route, or
   // any reverse proxy that strips a prefix before forwarding. At the origin
   // root './assets/x.js' resolves to exactly the same '/assets/x.js' request
   // the absolute form produced.

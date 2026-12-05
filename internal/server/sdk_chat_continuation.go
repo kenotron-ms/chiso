@@ -135,7 +135,7 @@ func continuationExchangeSize(messages []sdkChatContinuationMessage) int {
 }
 
 func (s *Server) localContinuationMCPRequest(r *http.Request) bool {
-	return r.Header.Get("X-Muxterm-Origin") == "" && r.Header.Get("X-Muxterm-Remote-Chat") == "" &&
+	return r.Header.Get("X-Chiso-Origin") == "" && r.Header.Get("X-Chiso-Remote-Chat") == "" &&
 		strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && strings.HasSuffix(r.URL.Path, "/continue") &&
 		s.agentChatRequest(r)
 }
@@ -143,7 +143,7 @@ func (s *Server) localContinuationMCPRequest(r *http.Request) bool {
 func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Request) {
 	localMCP := s.localContinuationMCPRequest(r)
 	if !humanBrowserRequest(r) && !localMCP {
-		http.Error(w, "Switch harnesses from a signed-in browser or the authenticated local Muxterm MCP client.", http.StatusForbidden)
+		http.Error(w, "Switch harnesses from a signed-in browser or the authenticated local Chiso MCP client.", http.StatusForbidden)
 		return
 	}
 	if r.Method == http.MethodGet {

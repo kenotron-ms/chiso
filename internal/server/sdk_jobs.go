@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 	"github.com/robfig/cron/v3"
 )
 

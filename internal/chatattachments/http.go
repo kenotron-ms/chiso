@@ -23,7 +23,7 @@ func fail(w http.ResponseWriter, status int, code, reason string) {
 	_ = json.NewEncoder(w).Encode(apiError{Error: code, Reason: reason})
 }
 
-// RegisterRoutes mounts the browser API. protect must be muxterm's existing
+// RegisterRoutes mounts the browser API. protect must be chiso's existing
 // authentication middleware; a nil protect function is rejected. Both routes
 // are owner-only, and uploads also require a same-origin request header.
 func RegisterRoutes(mux *http.ServeMux, store *Store, protect func(http.Handler) http.Handler) error {
@@ -38,8 +38,8 @@ func RegisterRoutes(mux *http.ServeMux, store *Store, protect func(http.Handler)
 func (s *Store) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// Browsers cannot set this header in a cross-origin form post. Together
 	// with the owner's auth middleware, this prevents ambient-cookie CSRF.
-	if r.Header.Get("X-Muxterm-Chat-Attachment") != "1" {
-		fail(w, http.StatusForbidden, "upload_header_required", "X-Muxterm-Chat-Attachment: 1 is required")
+	if r.Header.Get("X-Chiso-Chat-Attachment") != "1" {
+		fail(w, http.StatusForbidden, "upload_header_required", "X-Chiso-Chat-Attachment: 1 is required")
 		return
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

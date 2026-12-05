@@ -17,7 +17,7 @@ const meta = {
   args: { size: 'standard', presentation:'centered', label: 'Example settings',description:'Change application preferences.',dismissable:true },
   argTypes: { size: { control: 'select', options: ['standard', 'compact', 'wide'] }, presentation:{control:'select',options:['centered','adaptive']} },
   render: (args: DialogArgs) => html`
-    <mux-ui-dialog open .size=${args.size} .presentation=${args.presentation} .label=${args.label} .description=${args.description} .dismissable=${args.dismissable}>
+    <chiso-ui-dialog open .size=${args.size} .presentation=${args.presentation} .label=${args.label} .description=${args.description} .dismissable=${args.dismissable}>
       <section style=${`display:flex;flex-direction:column;min-height:0;${args.size !== 'compact' ? 'flex:1' : ''}`}>
         <header style="padding:var(--ui-space-6);border-bottom:1px solid var(--ui-border)">
           <h2 style="margin:0;font-size:var(--ui-text-xl)">${args.label}</h2>
@@ -27,10 +27,10 @@ const meta = {
           backdrop dismissal, and Escape behavior.
         </div>
         <footer style="display:flex;justify-content:flex-end;gap:var(--ui-space-4);padding:var(--ui-space-6);border-top:1px solid var(--ui-border)">
-          <mux-ui-button @click=${(event: Event) => (event.currentTarget as HTMLElement).closest('mux-ui-dialog')?.removeAttribute('open')}>Done</mux-ui-button>
+          <chiso-ui-button @click=${(event: Event) => (event.currentTarget as HTMLElement).closest('chiso-ui-dialog')?.removeAttribute('open')}>Done</chiso-ui-button>
         </footer>
       </section>
-    </mux-ui-dialog>
+    </chiso-ui-dialog>
   `,
 } satisfies Meta<DialogArgs>;
 

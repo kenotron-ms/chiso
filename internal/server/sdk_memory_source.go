@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 // Resolve the folder into an archive in memory. Installation uses the exact

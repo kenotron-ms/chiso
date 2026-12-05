@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { MuxStore } from '../state';
+import { ChisoStore } from '../state';
 import { SessiondType } from '../types';
 
-// Build a MuxStore seeded with a known workspace list + composition so each
+// Build a ChisoStore seeded with a known workspace list + composition so each
 // test starts from the same authoritative base state.
-function seeded(): MuxStore {
-  const store = new MuxStore();
+function seeded(): ChisoStore {
+  const store = new ChisoStore();
   store.applySessiond({
     type: SessiondType.WorkspaceList,
     workspaces: [
@@ -21,7 +21,7 @@ function seeded(): MuxStore {
   return store;
 }
 
-describe('MuxStore base immutability', () => {
+describe('ChisoStore base immutability', () => {
   it('pushing to store.workspaces does not change length', () => {
     const store = seeded();
     store.workspaces.push({ workspaceId: 'wX', paneCount: 9 });

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
-import './mux-blocknote-page.js';
+import './chiso-blocknote-page.js';
 
 type Args = { chartType: 'bar' | 'line'; palette: 'paper' | 'ink' };
 
@@ -19,10 +19,10 @@ const meta = {
   args: { chartType: 'bar', palette: 'paper' },
   render: (args: Args) => html`
     <div style=${`${args.palette === 'ink' ? ink : ''}box-sizing:border-box;min-height:440px;max-width:760px;padding:var(--ui-space-8);background:var(--ui-document-surface);color:var(--ui-document-text)`}>
-      <mux-blocknote-page
+      <chiso-blocknote-page
         .content=${[{ type: 'visualization', props: { title: 'Requests handled', caption: 'Daily totals from the current project', chartType: args.chartType, points: JSON.stringify(points) } }]}
         .pageId=${`story-${args.chartType}-${args.palette}`}
-      ></mux-blocknote-page>
+      ></chiso-blocknote-page>
     </div>`,
 } satisfies Meta<Args>;
 

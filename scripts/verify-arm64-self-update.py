@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise a Linux ARM64 muxterm binary against a published release in a container."""
+"""Exercise a Linux ARM64 chiso binary against a published release in a container."""
 
 import hashlib
 import json
@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
-ASSET = "muxterm_linux_arm64.tar.gz"
+ASSET = "chiso_linux_arm64.tar.gz"
 SOURCE_VERSION = os.environ.get("MUXTERM_SOURCE_VERSION", "0.52.149")
 TARGET_VERSION = os.environ.get("MUXTERM_TARGET_VERSION", "0.52.150")
 TAG = "v" + TARGET_VERSION
@@ -79,10 +79,10 @@ def expect_apply_failure(fragment, before):
 
 
 assert os.uname().machine == "aarch64", os.uname().machine
-with tempfile.TemporaryDirectory(prefix="muxterm-arm64-update-") as root:
+with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
     root = Path(root)
-    binary = root / "muxterm"
-    shutil.copy2(FIXTURE / "older-muxterm", binary)
+    binary = root / "chiso"
+    shutil.copy2(FIXTURE / "older-chiso", binary)
     binary.chmod(0o755)
     original_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
     config = root / "config" / "muxterm"
@@ -107,14 +107,14 @@ with tempfile.TemporaryDirectory(prefix="muxterm-arm64-update-") as root:
     try:
         for _ in range(60):
             if process.poll() is not None:
-                raise RuntimeError("muxterm exited: " + process.stderr.read().decode())
+                raise RuntimeError("chiso exited: " + process.stderr.read().decode())
             try:
                 _, status = request("/api/update/status")
                 break
             except URLError:
                 time.sleep(0.5)
         else:
-            raise RuntimeError("muxterm did not start")
+            raise RuntimeError("chiso did not start")
         assert status["method"] == "binary", status
         assert status["updateAvailable"] and status["canUpdate"], status
         assert status["currentVersion"] == SOURCE_VERSION, status
@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix="muxterm-arm64-update-") as root:
         code, applied = request("/api/update/apply", "POST")
         assert code == 200 and applied["version"] == TARGET_VERSION, applied
         assert hashlib.sha256(binary.read_bytes()).hexdigest() != original_hash
-        assert subprocess.check_output([str(binary), "version"], text=True).startswith("muxterm " + TARGET_VERSION + " ")
+        assert subprocess.check_output([str(binary), "version"], text=True).startswith("chiso " + TARGET_VERSION + " ")
         print("published archive installed:", subprocess.check_output([str(binary), "version"], text=True).strip(), flush=True)
         for _ in range(60):
             try:

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // HostState is the relay-level connection state for one host as seen by ONE
@@ -37,17 +37,17 @@ const (
 	HostNeverConnected HostState = "never-connected"
 )
 
-// ProbeReport is the transport-neutral shape of "is muxterm usable there".
+// ProbeReport is the transport-neutral shape of "is chiso usable there".
 //
 // internal/server deliberately does not import internal/transport/ssh (or
-// internal/deploy): cmd/muxterm adapts the concrete transport to
+// internal/deploy): cmd/chiso adapts the concrete transport to
 // RemoteTransport below. That indirection is what keeps the transport boundary
 // the design asks for from collapsing the first time a second transport
 // arrives.
 type ProbeReport struct {
 	// State is "present" | "login-shell-only" | "absent" | "unknown".
 	State string
-	// Path is the resolved remote muxterm path, empty when absent.
+	// Path is the resolved remote chiso path, empty when absent.
 	Path string
 	// User is the login the probe authenticated as, for the connect trace.
 	User string
@@ -61,7 +61,7 @@ type RemoteTransport interface {
 	Dial(ctx context.Context, h transport.HostRef) (net.Conn, error)
 	Discover(ctx context.Context) ([]transport.HostRef, error)
 	Probe(ctx context.Context, h transport.HostRef) (ProbeReport, error)
-	// Install gets muxterm onto the far side ("Install & connect").
+	// Install gets chiso onto the far side ("Install & connect").
 	Install(ctx context.Context, h transport.HostRef) error
 }
 

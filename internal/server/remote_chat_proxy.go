@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 type remoteChatDialer interface {
@@ -71,19 +71,19 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	out.Header = r.Header.Clone()
 	out.Header.Del("Cookie")
 	out.Header.Del("Authorization")
-	out.Header.Del("X-Muxterm-Remote-Origin-Chat")
+	out.Header.Del("X-Chiso-Remote-Origin-Chat")
 	if agentRequest {
 		// The local capability is only valid here. Resolve it before the SSH
 		// hop and overwrite any caller-supplied remote identity.
 		s.sdkChats.mu.Lock()
-		senderID := s.sdkChats.originTokenChats[r.Header.Get("X-Muxterm-Origin")]
+		senderID := s.sdkChats.originTokenChats[r.Header.Get("X-Chiso-Origin")]
 		s.sdkChats.mu.Unlock()
 		if senderID == "" {
 			http.Error(w, "valid sending chat capability required", http.StatusForbidden)
 			return
 		}
-		out.Header.Set("X-Muxterm-Remote-Origin-Chat", senderID)
-		out.Header.Del("X-Muxterm-Origin")
+		out.Header.Set("X-Chiso-Remote-Origin-Chat", senderID)
+		out.Header.Del("X-Chiso-Origin")
 	}
 	response, err := transport.RoundTrip(out)
 	if err != nil {

@@ -49,7 +49,7 @@ const meta = {
   tags: ['autodocs'],
   render: () => html`
     <section style="max-width:780px">
-      <h1 style="font-size:var(--ui-text-3xl);margin:0 0 var(--ui-space-4)">Muxterm tokens</h1>
+      <h1 style="font-size:var(--ui-text-3xl);margin:0 0 var(--ui-space-4)">Chiso tokens</h1>
       <p style="color:var(--ui-text-muted);margin:0 0 var(--ui-space-8)">Change the palette in the toolbar. Components inherit these semantic values through shadow roots.</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:var(--ui-space-5)">
         ${colorTokens.map(([label, token]) => html`<div style="border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);overflow:hidden;background:var(--ui-surface-raised)">
@@ -85,7 +85,7 @@ const meta = {
           <div style="position:absolute;inset:0;background:var(--ui-backdrop-sheet)"></div>
           <div style="position:relative;padding:var(--ui-space-4);border:1px solid var(--ui-border-strong);border-radius:var(--ui-radius-lg);background:var(--ui-surface-raised);box-shadow:var(--ui-shadow-sheet)">Sheet and tinted backdrop</div>
         </div>
-        <mux-ui-feedback kind="error" appearance="panel" align="center" style="min-width:var(--ui-toast-min-width);box-shadow:var(--ui-shadow-menu)">Toast feedback surface</mux-ui-feedback>
+        <chiso-ui-feedback kind="error" appearance="panel" align="center" style="min-width:var(--ui-toast-min-width);box-shadow:var(--ui-shadow-menu)">Toast feedback surface</chiso-ui-feedback>
       </div>
       <h2 style="font-size:var(--ui-text-2xl);margin:var(--ui-space-9) 0 var(--ui-space-5)">Layer order</h2>
       <p style="color:var(--ui-text-muted);margin:0 0 var(--ui-space-5)">Local layers share a screen context. App-wide layers sit above screens. Modal dialogs use the browser top layer.</p>

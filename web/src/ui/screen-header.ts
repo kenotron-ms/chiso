@@ -4,8 +4,8 @@ import { customElement, property } from 'lit/decorators.js';
 /** Shared screen location and control row. Most screens hide it on phones,
  * where the app title bar supplies location. Active Chat controls can keep it
  * visible there without repeating the workspace section. */
-@customElement('mux-ui-screen-header')
-export class MuxUIScreenHeader extends LitElement {
+@customElement('chiso-ui-screen-header')
+export class ChisoUIScreenHeader extends LitElement {
   @property() section = '';
   @property() heading = '';
   @property() label = '';
@@ -55,4 +55,4 @@ export class MuxUIScreenHeader extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-screen-header': MuxUIScreenHeader } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-screen-header': ChisoUIScreenHeader } }

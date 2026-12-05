@@ -10,29 +10,29 @@ package sessiond
 // for hours after their own work had already merged. Both were structurally
 // detectable from the condition text before either lane started.
 //
-// WHERE THE RULES COME FROM. They are muxterm's mechanical subset of the
+// WHERE THE RULES COME FROM. They are chiso's mechanical subset of the
 // `goalify` skill's Phase 3 lint (L0-L7, W1-W4), whose rules each trace to a
-// named /goal run that failed to terminate. muxterm cannot run that lint: it is
+// named /goal run that failed to terminate. chiso cannot run that lint: it is
 // a judgement pass over a whole document, performed by a model that read the
-// conversation the condition came from. What muxterm CAN do is the part that is
+// conversation the condition came from. What chiso CAN do is the part that is
 // decidable from the text alone, at the moment a human or an agent is present
 // to be told. The rule ids below are goalify's, deliberately, so a refusal here
 // and a lint table there name the same thing.
 //
-// THE ONE RULE MUXTERM KNOWS BETTER THAN GOALIFY IS ATTENDANCE. goalify lints a
-// condition without knowing how it will be launched. muxterm knows: a trigger
+// THE ONE RULE CHISO KNOWS BETTER THAN GOALIFY IS ATTENDANCE. goalify lints a
+// condition without knowing how it will be launched. chiso knows: a trigger
 // fires with nobody attached, by construction (trigger.go). So a condition that
 // waits on a person is a WARNING on an interactive spawn -- a human may well be
 // sitting there -- and a BLOCKER on a trigger, where the awaited event can
-// never arrive. Same text, different verdict, because muxterm owns the fact
+// never arrive. Same text, different verdict, because chiso owns the fact
 // that decides it. That asymmetry is the reason this file is here rather than
 // upstream in the skill.
 //
 // SEVERITY IS DELIBERATELY LOPSIDED. goalify's own provenance sets the bar for
 // promoting a rule to BLOCKER -- a scored corpus, and one of its rules was
-// DEMOTED on measurement. muxterm has no corpus. So only findings that are
+// DEMOTED on measurement. chiso has no corpus. So only findings that are
 // token-exact (a named verb is present and its mandatory fallback is not; the
-// condition literally restates "/goal") or that muxterm can decide from its own
+// condition literally restates "/goal") or that chiso can decide from its own
 // launch facts (attendance) are allowed to refuse. Everything else is reported
 // verbatim to the caller and launches anyway. A lint that cries wolf gets
 // routed around, and a launch path nobody uses protects nothing.
@@ -42,7 +42,7 @@ package sessiond
 // mode triggers are built to avoid (trigger.go: "losing triggers means nothing
 // fires, which is a bad day"), and the author is not there to be told why. The
 // lint runs where somebody can act on it: create_trigger, spawn_lane, and
-// `muxterm spawn-lane`. list_triggers re-runs it on every listing, so a trigger
+// `chiso spawn-lane`. list_triggers re-runs it on every listing, so a trigger
 // created before today still shows its findings when a human next looks.
 
 import (
@@ -105,7 +105,7 @@ func LintGoal(goal string, unattended bool) []GoalFinding {
 
 	// --- M1: the condition restates the command that wraps it. -------------
 	//
-	// muxterm's own rule, not goalify's: the goal-lane wrapper runs
+	// chiso's own rule, not goalify's: the goal-lane wrapper runs
 	// `amplifier run "/goal $goal"` (goallane.go), so a condition beginning
 	// "/goal" produces `/goal /goal ...` and the loop arms on a condition that
 	// opens with a slash command. Token-exact, so it refuses.
@@ -113,7 +113,7 @@ func LintGoal(goal string, unattended bool) []GoalFinding {
 		add(GoalFinding{
 			Rule:     "M1",
 			Severity: GoalBlocker,
-			Reason: "the condition begins with \"/goal\", which muxterm already prepends: this lane would run " +
+			Reason: "the condition begins with \"/goal\", which chiso already prepends: this lane would run " +
 				"`/goal /goal ...` and the loop would arm on a condition that opens with a slash command. " +
 				"Pass the condition alone",
 			Quote: goalQuote(text, 0),
@@ -146,7 +146,7 @@ func LintGoal(goal string, unattended bool) []GoalFinding {
 	//
 	// A condition-checking loop cannot produce the event it is waiting for.
 	// Attended, that is a caution: somebody may be watching this pane. For a
-	// trigger it is fatal and muxterm is the only party that knows it.
+	// trigger it is fatal and chiso is the only party that knows it.
 	if idx, quote := matchPhrase(text, goalPhrasesHumanWait); idx >= 0 {
 		f := GoalFinding{Rule: "L4", Quote: quote}
 		if unattended {

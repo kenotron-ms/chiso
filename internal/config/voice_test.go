@@ -94,7 +94,7 @@ func TestVoiceResolvedFillsOptionals(t *testing.T) {
 }
 
 // [voice] names an outbound endpoint and an auth mode. A browser PATCH
-// /api/config must not be able to repoint muxterm's credential at a host of
+// /api/config must not be able to repoint chiso's credential at a host of
 // the caller's choosing, so Merge -- which backs that route -- must ignore
 // the whole section, exactly as it ignores [server].
 func TestVoiceIsNotMergeableFromTheBrowser(t *testing.T) {

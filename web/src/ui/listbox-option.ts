@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A labelled listbox option with an optional icon and descriptive second line. */
-@customElement('mux-ui-listbox-option')
-export class MuxUIListboxOption extends LitElement {
+@customElement('chiso-ui-listbox-option')
+export class ChisoUIListboxOption extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ type:Boolean, reflect:true }) selected = false;
@@ -54,4 +54,4 @@ export class MuxUIListboxOption extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-listbox-option': MuxUIListboxOption } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-listbox-option': ChisoUIListboxOption } }

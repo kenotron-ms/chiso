@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 type sdkJobKnowledgeTrigger struct {

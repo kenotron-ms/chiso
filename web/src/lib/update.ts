@@ -145,10 +145,10 @@ const UPDATE_RECONNECT_ATTEMPTS = 180;
 
 export function installUpdate(previousVersion: string): Promise<void> {
   if (!installing) {
-    window.dispatchEvent(new Event('muxterm-update-started'));
+    window.dispatchEvent(new Event('chiso-update-started'));
     installing = waitForUpdate(previousVersion)
       .catch(error => {
-        window.dispatchEvent(new Event('muxterm-update-failed'));
+        window.dispatchEvent(new Event('chiso-update-failed'));
         throw error;
       })
       .finally(() => { installing = null; });

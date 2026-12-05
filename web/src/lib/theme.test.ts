@@ -17,20 +17,20 @@ describe('resolvePalette', () => {
 });
 
 describe('paletteToCSSVars', () => {
-  it('emits --mux-* CSS variables for a palette', () => {
+  it('emits --chiso-* CSS variables for a palette', () => {
     const vars = paletteToCSSVars(resolvePalette('tokyo-night'));
-    expect(vars['--mux-bg']).toBe('#1a1b26');
-    expect(vars['--mux-fg']).toBe('#a9b1d6');
-    expect(vars['--mux-accent']).toBe('#7aa2f7');
+    expect(vars['--chiso-bg']).toBe('#1a1b26');
+    expect(vars['--chiso-fg']).toBe('#a9b1d6');
+    expect(vars['--chiso-accent']).toBe('#7aa2f7');
   });
 
   it('emits attention management and dock design tokens', () => {
     const vars = paletteToCSSVars(resolvePalette('tokyo-night'));
-    expect(vars['--mux-bell']).toBe('var(--mux-warn)');
-    expect(vars['--mux-dock-height']).toBe('44px');
-    expect(vars['--mux-dock-item-padding']).toBe('0 16px');
-    expect(vars['--mux-dock-font-size']).toBe('var(--mux-font-size,16px)');
-    expect(vars['--mux-dock-active-weight']).toBe('600');
+    expect(vars['--chiso-bell']).toBe('var(--chiso-warn)');
+    expect(vars['--chiso-dock-height']).toBe('44px');
+    expect(vars['--chiso-dock-item-padding']).toBe('0 16px');
+    expect(vars['--chiso-dock-font-size']).toBe('var(--chiso-font-size,16px)');
+    expect(vars['--chiso-dock-active-weight']).toBe('600');
   });
 
   // D3. The title bar and the sidebar header must not be able to drift apart,
@@ -40,6 +40,6 @@ describe('paletteToCSSVars', () => {
   // worth asserting, not just its current value.
   it('emits one shared top-chrome height token', () => {
     const vars = paletteToCSSVars(resolvePalette('tokyo-night'));
-    expect(vars['--mux-titlebar-height']).toBe('var(--mux-dock-height, 44px)');
+    expect(vars['--chiso-titlebar-height']).toBe('var(--chiso-dock-height, 44px)');
   });
 });

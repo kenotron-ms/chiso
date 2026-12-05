@@ -15,10 +15,10 @@ import "os"
 // to write a fresh goal that re-derives everything.
 //
 // THE FIX, AND WHY IT IS SHAPED LIKE THIS. The two phases are chained in the
-// pane's own command rather than in muxterm's pane lifecycle:
+// pane's own command rather than in chiso's pane lifecycle:
 //
-//	phase 1  muxterm amplifier run "/goal <condition>"   headless, loops, exits
-//	phase 2  muxterm amplifier run --resume <session-id> interactive, same session
+//	phase 1  chiso amplifier run "/goal <condition>"   headless, loops, exits
+//	phase 2  chiso amplifier run --resume <session-id> interactive, same session
 //
 // Phase 2 is not a second lane and not a fresh session: `amplifier resume` (see
 // amplifier_app_cli/commands/session.py, `sessions_resume`) loads the stored
@@ -55,7 +55,7 @@ import (
 // promptFromArgv (autolabel.go) tells a goal lane's argv from any other
 // `bash -c` and finds the goal text to label the pane with. A pane launched
 // this way would otherwise be titled after nothing at all.
-const GoalLaneArgv0 = "muxterm-goal-lane"
+const GoalLaneArgv0 = "chiso-goal-lane"
 
 // goalLaneArgvLen is the exact length of the argv GoalLaneArgv builds, and
 // goalLaneGoalIndex is where the goal condition sits in it. Named so the
@@ -85,7 +85,7 @@ func GoalLaneArgv(goal string) ([]string, error) {
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return nil, fmt.Errorf("resolve muxterm wrapper: %w", err)
+		return nil, fmt.Errorf("resolve chiso wrapper: %w", err)
 	}
 	return []string{"bash", "-c", goalLaneScript, GoalLaneArgv0, goal, self}, nil
 }
@@ -109,13 +109,13 @@ func goalLaneGoal(argv []string) (string, bool) {
 // goalLaneScript is phase 1, the handover, and phase 2.
 //
 // Deliberately POSIX shell and deliberately dependency-free: it runs in the
-// user's pane, on whatever machine muxterm was installed on, and a goal lane
+// user's pane, on whatever machine chiso was installed on, and a goal lane
 // that dies because `jq` is missing is worse than no chaining at all. It reads
 // two things off disk and greps both.
 //
 // FINDING THE SESSION ID is the whole difficulty, and it is solved with
-// muxterm's own session-state spool rather than by guessing at amplifier's
-// storage layout. The hook (modules/hooks-muxterm-session) writes
+// chiso's own session-state spool rather than by guessing at amplifier's
+// storage layout. The hook (modules/hooks-chiso-session) writes
 // <spool>/<session-id>.json for every amplifier session and records in it the
 // POSIX session id of the process. A pane's root shell -- this script -- leads
 // its own POSIX session (the pty is started with setsid), so every amplifier
@@ -145,7 +145,7 @@ set -u
 goal=${1:-}
 wrapper=${2:-}
 if [ -z "$goal" ] || [ -z "$wrapper" ]; then
-  echo "muxterm: goal lane started with no stop condition" >&2
+  echo "chiso: goal lane started with no stop condition" >&2
   exec "${SHELL:-/bin/sh}"
 fi
 
@@ -157,12 +157,12 @@ rc=$?
 #
 #   MUXTERM_SESSION_STATE_DIR set -> that directory, verbatim
 #   XDG_RUNTIME_DIR set           -> $XDG_RUNTIME_DIR/muxterm/session-state
-#   neither                       -> <tmp>/muxterm-<uid>/session-state
+#   neither                       -> <tmp>/chiso-<uid>/session-state
 #
 # The uid in the last arm is load-bearing and was missing here: socketDir()
-# falls back to os.TempDir()/muxterm-<uid> and spool_dir() to
-# tempfile.gettempdir()/muxterm-<uid>, both uid-scoped so two users on one
-# machine cannot collide. A bare /tmp/muxterm/session-state matches neither, so
+# falls back to os.TempDir()/chiso-<uid> and spool_dir() to
+# tempfile.gettempdir()/chiso-<uid>, both uid-scoped so two users on one
+# machine cannot collide. A bare /tmp/chiso/session-state matches neither, so
 # on a host with no XDG_RUNTIME_DIR -- a plain headless server, the case this
 # arm exists for -- the scan below would read an empty directory and the lane
 # would fall through to the shell reporting "no finished goal run", which is
@@ -172,7 +172,7 @@ if [ -n "${MUXTERM_SESSION_STATE_DIR:-}" ]; then
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
   spool=$XDG_RUNTIME_DIR/muxterm/session-state
 else
-  spool=${TMPDIR:-/tmp}/muxterm-$(id -u)/session-state
+  spool=${TMPDIR:-/tmp}/chiso-$(id -u)/session-state
 fi
 
 session=""

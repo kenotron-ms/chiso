@@ -13,8 +13,8 @@ type GoalCheck = { goalRevision:number; passed:boolean; findings:GoalFinding[]; 
 type GoalDraft = { goalCondition?:string; goalRevision?:number; at:string };
 export type WorkGoalReviewItem = { id:string; title:string; brief?:string; acceptanceCriteria?:string; labels?:string[]; uiWork?:boolean; createdBy?:{kind:string;sessionId?:string}; revision:number; status:string; readiness?:string; ownerSessionId?:string; dispatch?:unknown; reviewVersion?:number; designPreview?:DesignPreview; goalCondition?:string; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number; goalCheck?:GoalCheck; updates?:GoalDraft[] };
 
-@customElement('mux-work-goal-review')
-export class MuxWorkGoalReview extends LitElement {
+@customElement('chiso-work-goal-review')
+export class ChisoWorkGoalReview extends LitElement {
   @property({attribute:false}) item?: WorkGoalReviewItem;
   @property({type:Boolean, reflect:true}) compact = false;
   @property() workId = '';
@@ -71,7 +71,7 @@ export class MuxWorkGoalReview extends LitElement {
     .goal-check .verdict { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
     .goal-check > .muted { margin-top:var(--ui-space-4); }
     .goal-source { padding-top:var(--ui-space-6); border-top:1px solid var(--ui-border); margin-top:var(--ui-space-6); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--ui-space-4); }
-    .goal-source mux-ui-button::part(button) { min-height:0; padding:0; }
+    .goal-source chiso-ui-button::part(button) { min-height:0; padding:0; }
     .history { margin-top:var(--ui-space-6); padding-top:var(--ui-space-5); border-top:1px solid var(--ui-border); }
     .history summary { cursor:pointer; color:var(--ui-text-muted); }
     .history-item { padding:var(--ui-space-5) 0; border-top:1px solid var(--ui-border); }
@@ -92,7 +92,7 @@ export class MuxWorkGoalReview extends LitElement {
     .actions a { align-self:center; color:var(--ui-accent); }
     .error { padding:var(--ui-space-5); color:var(--ui-danger); overflow-wrap:anywhere; }
     :focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
-    @media(max-width:560px) { .sheet { gap:var(--ui-space-5); } .panel { padding:var(--ui-space-6); } .preview-grid { grid-template-columns:1fr; } .preview.phone img { aspect-ratio:9/10; } .decision { align-items:stretch; flex-direction:column; } .actions { justify-content:stretch; } .actions mux-ui-button { flex:1 1 auto; } }
+    @media(max-width:560px) { .sheet { gap:var(--ui-space-5); } .panel { padding:var(--ui-space-6); } .preview-grid { grid-template-columns:1fr; } .preview.phone img { aspect-ratio:9/10; } .decision { align-items:stretch; flex-direction:column; } .actions { justify-content:stretch; } .actions chiso-ui-button { flex:1 1 auto; } }
     @media(max-width:350px) { .panel { padding:var(--ui-space-6); } .actions { flex-direction:column; } }
   `;
 
@@ -142,7 +142,7 @@ export class MuxWorkGoalReview extends LitElement {
   }
   override render() {
     const item=this.current || this.item;
-    if (!item) return this.error ? html`<p class="error" role="alert">${this.error} <mux-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</mux-ui-button></p>` : nothing;
+    if (!item) return this.error ? html`<p class="error" role="alert">${this.error} <chiso-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</chiso-ui-button></p>` : nothing;
     const authorized=!!item.goalCondition && !!item.goalRevision && (item.goalRevision === item.goalFiledRevision || item.goalRevision === item.goalApprovedRevision);
     const filed=authorized && item.readiness === 'ready';
     const held=item.readiness === 'held';
@@ -159,15 +159,15 @@ export class MuxWorkGoalReview extends LitElement {
         ${previewReady ? html`<div class="preview-grid">${preview.desktopImageUrl ? html`<a class="preview" href=${preview.desktopImageUrl} target="_blank" rel="noopener noreferrer"><span>Desktop preview</span><img src=${preview.desktopImageUrl} alt="Proposed desktop experience" loading="lazy"></a>` : nothing}${preview.phoneImageUrl ? html`<a class="preview phone" href=${preview.phoneImageUrl} target="_blank" rel="noopener noreferrer"><span>Phone preview</span><img src=${preview.phoneImageUrl} alt="Proposed phone experience" loading="lazy"></a>` : nothing}</div><a class="preview-link" href=${preview.artifactUrl} target="_blank" rel="noopener noreferrer">Open full design</a>` : html`<p class="missing" role="status">The attached design preview needs a valid artifact link and screenshots for each affected screen.</p>`}
       </section>` : nothing}
       ${item.goalCondition || item.status === 'open' ? html`<section class="panel" aria-labelledby="goal-heading"><div class="head"><div><h3 id="goal-heading">Goal for the worker</h3></div><span class="meta">Revision ${item.goalRevision || 0}</span></div>
-        ${item.goalCondition ? html`${this.raw ? html`<pre class="raw">${item.goalCondition}</pre>` : html`<div class="copy">${this.markdown(item.goalCondition)}</div>`}<div class="goal-source"><span class="meta">${filed ? 'The worker receives this exact condition.' : 'Changes create a new revision.'}</span><mux-ui-button variant="quiet" size="small" @click=${() => {this.raw=!this.raw;}}>${this.raw ? 'Show formatted goal' : 'Show raw text'}</mux-ui-button></div>` : html`<p class="muted">Ask the creating chat to draft a clear stopping condition.</p>`}
+        ${item.goalCondition ? html`${this.raw ? html`<pre class="raw">${item.goalCondition}</pre>` : html`<div class="copy">${this.markdown(item.goalCondition)}</div>`}<div class="goal-source"><span class="meta">${filed ? 'The worker receives this exact condition.' : 'Changes create a new revision.'}</span><chiso-ui-button variant="quiet" size="small" @click=${() => {this.raw=!this.raw;}}>${this.raw ? 'Show formatted goal' : 'Show raw text'}</chiso-ui-button></div>` : html`<p class="muted">Ask the creating chat to draft a clear stopping condition.</p>`}
         ${drafts.length ? html`<details class="history"><summary>Previous goal drafts (${drafts.length})</summary>${drafts.map(draft => html`<div class="history-item"><strong>Revision ${draft.goalRevision}</strong><pre>${draft.goalCondition}</pre></div>`)}</details>` : nothing}
         <section class="goal-check" aria-labelledby="check-heading"><div class="head"><h3 id="check-heading">Goal check</h3></div>
         ${!item.goalCondition ? html`<div class="verdict pending">Waiting for a goal draft</div>` : !item.reviewVersion ? html`<div class="verdict pending">Legacy Work · review the goal manually</div>` : !checked ? html`<div class="verdict pending" role="status">Check pending for revision ${item.goalRevision}</div>` : item.goalCheck?.passed ? html`<div class="verdict pass" role="status">${filed ? 'Checked and filed' : 'Ready to file'} · revision ${item.goalRevision}</div>` : html`<div class="verdict fail" role="status">Changes needed · revision ${item.goalRevision}</div>`}
         ${checked && item.goalCheck?.findings?.length ? html`<ul class="findings">${item.goalCheck.findings.map(finding => html`<li><strong>${finding.rule}: ${finding.message}</strong>${finding.quote ? html`<q>${finding.quote}</q>` : nothing}<span>${finding.suggestion}</span></li>`)}</ul>` : nothing}
-        ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><mux-ui-button variant="secondary" ?disabled=${this.pending} @click=${() => void this.check()}>Check this revision</mux-ui-button></div>` : nothing}
+        ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><chiso-ui-button variant="secondary" ?disabled=${this.pending} @click=${() => void this.check()}>Check this revision</chiso-ui-button></div>` : nothing}
         </section>
       </section>` : nothing}
-      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Muxterm schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<mux-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</mux-ui-button></div>` : nothing}</section>` : nothing}
+      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Chiso schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<chiso-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</chiso-ui-button></div>` : nothing}</section>` : nothing}
     `;
     return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
       <section class="panel brief-panel" aria-labelledby="brief-heading">
@@ -180,9 +180,9 @@ export class MuxWorkGoalReview extends LitElement {
           ? html`<details class="goal-details" ?open=${canAct}><summary>Goal and acceptance criteria</summary><div class="sheet">${criteria}${goalSections}</div></details>`
           : nothing
         : goalSections}
-      ${this.error ? html`<p class="error" role="alert">${this.error} <mux-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</mux-ui-button></p>` : nothing}
+      ${this.error ? html`<p class="error" role="alert">${this.error} <chiso-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</chiso-ui-button></p>` : nothing}
     </div>`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-work-goal-review': MuxWorkGoalReview } }
+declare global { interface HTMLElementTagNameMap { 'chiso-work-goal-review': ChisoWorkGoalReview } }

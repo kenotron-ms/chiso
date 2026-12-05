@@ -10,12 +10,12 @@ import '../ui/button.js';
 import '../ui/feedback.js';
 import '../ui/nav-item.js';
 import '../ui/radio-group.js';
-import type { MuxUIRangeField } from '../ui/range-field.js';
+import type { ChisoUIRangeField } from '../ui/range-field.js';
 import '../ui/range-field.js';
 import '../ui/select.js';
 import '../ui/status-badge.js';
-import type { MuxUISelect } from '../ui/select.js';
-import type { MuxUITextField } from '../ui/text-field.js';
+import type { ChisoUISelect } from '../ui/select.js';
+import type { ChisoUITextField } from '../ui/text-field.js';
 import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/theme-choice.js';
@@ -129,7 +129,7 @@ interface RemoteRow {
   target: string;
   /** Section heading key (ux D7). */
   transport: string;
-  /** Written by muxterm between its own markers, so muxterm may remove it. */
+  /** Written by chiso between its own markers, so chiso may remove it. */
   managed: boolean;
   state: HostConnState;
   probe: 'present' | 'login-shell-only' | 'absent' | 'unknown';
@@ -236,7 +236,7 @@ async function remoteErrorText(res: Response): Promise<string> {
 }
 
 /**
- * mux-settings-surface — Phase 5 two-column settings panel.
+ * chiso-settings-surface — Phase 5 two-column settings panel.
  *
  * Layout: narrow sidebar (Appearance / Notifications) + content area.
  * Changes apply immediately and are persisted via the parent's PATCH call.
@@ -245,8 +245,8 @@ async function remoteErrorText(res: Response): Promise<string> {
  *   config-change  { config: ResolvedConfig }  — emitted on every user change
  *   close                                       — emitted when × is clicked
  */
-@customElement('mux-settings-surface')
-export class MuxSettingsSurface extends LitElement {
+@customElement('chiso-settings-surface')
+export class ChisoSettingsSurface extends LitElement {
   static styles = css`
     ${subtleScrollbars}
     :host {
@@ -345,13 +345,13 @@ export class MuxSettingsSurface extends LitElement {
     .mode-toggle { display:flex; flex:none; padding:var(--ui-space-1); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-raised); }
     .typography { display:grid; gap:var(--ui-space-5); min-width:0; margin-bottom:var(--ui-space-8); }
     .typography-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--ui-space-5); }
-    .typography mux-ui-range-field { padding:0; }
+    .typography chiso-ui-range-field { padding:0; }
     .typography-preview { border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); padding:var(--ui-space-5); font:var(--ui-text-lg)/1.68 var(--ui-content-font-family); overflow-wrap:anywhere; }
     .typography-preview p { margin:var(--ui-space-2) 0 0; }
     .typography-reset { justify-self:start; }
-    .mode-toggle mux-ui-button::part(button) { min-height:0; border:0; border-radius:var(--ui-radius-sm); padding:var(--ui-space-3) var(--ui-space-5); background:transparent; color:var(--ui-text-muted); font:600 var(--ui-text-sm) var(--ui-font-sans); }
-    .mode-toggle mux-ui-button[pressed]::part(button) { background:var(--ui-nav-selected); color:var(--ui-text); }
-    .mode-toggle mux-ui-button::part(button):focus-visible,.appearance-choice::part(button):focus-visible,.terminal-theme-details summary:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
+    .mode-toggle chiso-ui-button::part(button) { min-height:0; border:0; border-radius:var(--ui-radius-sm); padding:var(--ui-space-3) var(--ui-space-5); background:transparent; color:var(--ui-text-muted); font:600 var(--ui-text-sm) var(--ui-font-sans); }
+    .mode-toggle chiso-ui-button[pressed]::part(button) { background:var(--ui-nav-selected); color:var(--ui-text); }
+    .mode-toggle chiso-ui-button::part(button):focus-visible,.appearance-choice::part(button):focus-visible,.terminal-theme-details summary:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
     .appearance-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--ui-space-5); }
     .appearance-choice { display:block; min-width:0; }
     .appearance-choice::part(button) { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:0; min-height:0; width:100%; height:100%; padding:var(--ui-space-2); border:2px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); text-align:left; white-space:normal; font:inherit; }
@@ -387,7 +387,7 @@ export class MuxSettingsSurface extends LitElement {
     .app-icon-guidance p { margin:var(--ui-space-2) 0; }
 
     /* ── Font size slider ── */
-    mux-ui-range-field.font-size { margin-top:var(--ui-space-2); }
+    chiso-ui-range-field.font-size { margin-top:var(--ui-space-2); }
 
     /* ── Font preview line ── */
     .font-preview {
@@ -521,8 +521,8 @@ export class MuxSettingsSurface extends LitElement {
       margin-top: var(--ui-space-6);
     }
 
-    mux-ui-switch.v-toggle { display:block; margin-bottom:var(--ui-space-7); }
-    mux-ui-radio-group.v-modes { margin-bottom:var(--ui-space-2); }
+    chiso-ui-switch.v-toggle { display:block; margin-bottom:var(--ui-space-7); }
+    chiso-ui-radio-group.v-modes { margin-bottom:var(--ui-space-2); }
 
     .v-label {
       display: block;
@@ -648,11 +648,11 @@ export class MuxSettingsSurface extends LitElement {
     .application-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-5); margin:var(--ui-space-6) 0; }
     .automatic-update-setting { margin:var(--ui-space-7) 0; padding:var(--ui-space-6) 0; border-top:1px solid var(--ui-border); border-bottom:1px solid var(--ui-border); }
     .automatic-update-setting p { margin:var(--ui-space-3) 0 0; color:var(--ui-text-muted); line-height:1.5; }
-    .automatic-update-setting mux-ui-feedback { display:block; margin-top:var(--ui-space-4); }
+    .automatic-update-setting chiso-ui-feedback { display:block; margin-top:var(--ui-space-4); }
     .application-shortcuts { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--ui-space-6); align-items:baseline; }
     .application-shortcuts dd { margin:0; text-align:right; }
     .application-shortcuts kbd { font:inherit; color:var(--ui-text); }
-    .r-row mux-ui-button { flex-shrink: 0; }
+    .r-row chiso-ui-button { flex-shrink: 0; }
     .r-actions { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: var(--ui-space-4); }
 
     @media (max-width: 767.98px) {
@@ -860,12 +860,12 @@ export class MuxSettingsSurface extends LitElement {
   private async _scrollActiveSection(): Promise<void> {
     const nav = this.renderRoot.querySelector<HTMLElement>('.sidebar');
     if (!nav) return;
-    await Promise.all(Array.from(nav.querySelectorAll('mux-ui-nav-item'), item => item.updateComplete));
+    await Promise.all(Array.from(nav.querySelectorAll('chiso-ui-nav-item'), item => item.updateComplete));
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
     if (this._lastScrolledSection === this._section) return;
     this._lastScrolledSection = this._section;
     if (nav.scrollWidth > nav.clientWidth) {
-      nav.querySelector<HTMLElement>('mux-ui-nav-item[active]')
+      nav.querySelector<HTMLElement>('chiso-ui-nav-item[active]')
         ?.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
   }
@@ -910,7 +910,7 @@ export class MuxSettingsSurface extends LitElement {
         return;
       }
       this._updateStatus = await (force ? checkUpdateNow() : fetchUpdateStatus());
-      window.dispatchEvent(new CustomEvent('muxterm-update-checked', { detail: this._updateStatus }));
+      window.dispatchEvent(new CustomEvent('chiso-update-checked', { detail: this._updateStatus }));
     } catch (error) {
       this._updateError = macAppVersion() && error instanceof Error ? error.message : 'Could not check the version. Try again.';
     } finally {
@@ -974,35 +974,35 @@ export class MuxSettingsSurface extends LitElement {
       : macStatus?.phase === 'available' ? `Mac app version ${macStatus.latestVersion} is available.`
       : macStatus?.phase === 'downloading' ? 'Downloading the Mac app update…'
       : macStatus?.phase === 'verifying' ? 'Verifying the Mac app update…'
-      : macStatus?.phase === 'restarting' ? 'Update ready. Muxterm is restarting…'
+      : macStatus?.phase === 'restarting' ? 'Update ready. Chiso is restarting…'
       : macStatus?.phase === 'up-to-date' ? 'You’re up to date.'
       : macStatus?.error || 'Check for the latest Mac app version.')
-      : this._installingUpdate ? 'Installing update. Muxterm will reconnect when it is ready.'
+      : this._installingUpdate ? 'Installing update. Chiso will reconnect when it is ready.'
       : this._checkingVersion ? 'Checking version…'
       : this._updateError || (status?.error ? `Could not check: ${status.error}`
       : status?.devBuild ? 'Development build. Updates are managed by your build.'
       : status?.updateAvailable ? `Version ${status.latestVersion} is available.${status.canUpdate ? '' : ` ${status.reason || 'Update through your package manager.'}`}`
       : status?.latestVersion ? 'You’re up to date.' : 'Check for the latest version.');
     return html`
-      <h3>About muxterm</h3>
-      <p>muxterm brings your terminals and agent chats into one workspace.</p>
+      <h3>About chiso</h3>
+      <p>chiso brings your terminals and agent chats into one workspace.</p>
       <div class="application-version">${macVersion ? `Mac app v${macVersion}` : status?.currentVersion ? `v${status.currentVersion.startsWith('v') ? status.currentVersion.slice(1) : status.currentVersion}` : 'Version unavailable'}</div>
       <div class="application-actions">
         ${macVersion ? html`
-          <mux-ui-button variant="secondary" ?busy=${this._checkingVersion} ?disabled=${this._installingUpdate} @click=${() => void this._checkVersion()}>Check version</mux-ui-button>
-          <mux-ui-button variant="primary" ?busy=${this._installingUpdate} ?disabled=${this._checkingVersion || this._installingUpdate || macStatus?.phase !== 'available'} @click=${() => void this._installUpdate()}>Update and restart</mux-ui-button>` : html`
-          <mux-ui-button variant="secondary" ?busy=${this._checkingVersion} ?disabled=${this._installingUpdate} @click=${() => void this._checkVersion(true)}>Check version</mux-ui-button>
-          <mux-ui-button variant="primary" ?busy=${this._installingUpdate} ?disabled=${!status?.canUpdate || this._checkingVersion} @click=${() => void this._installUpdate()}>Update</mux-ui-button>`}
+          <chiso-ui-button variant="secondary" ?busy=${this._checkingVersion} ?disabled=${this._installingUpdate} @click=${() => void this._checkVersion()}>Check version</chiso-ui-button>
+          <chiso-ui-button variant="primary" ?busy=${this._installingUpdate} ?disabled=${this._checkingVersion || this._installingUpdate || macStatus?.phase !== 'available'} @click=${() => void this._installUpdate()}>Update and restart</chiso-ui-button>` : html`
+          <chiso-ui-button variant="secondary" ?busy=${this._checkingVersion} ?disabled=${this._installingUpdate} @click=${() => void this._checkVersion(true)}>Check version</chiso-ui-button>
+          <chiso-ui-button variant="primary" ?busy=${this._installingUpdate} ?disabled=${!status?.canUpdate || this._checkingVersion} @click=${() => void this._installUpdate()}>Update</chiso-ui-button>`}
       </div>
-      <mux-ui-feedback class="settings-feedback" kind=${macVersion ? this._updateError || macStatus?.phase === 'error' ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : macStatus?.phase === 'available' ? 'info' : 'success' : this._updateError || status?.error ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : status?.updateAvailable ? 'info' : 'success'} density="compact">${message}</mux-ui-feedback>
+      <chiso-ui-feedback class="settings-feedback" kind=${macVersion ? this._updateError || macStatus?.phase === 'error' ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : macStatus?.phase === 'available' ? 'info' : 'success' : this._updateError || status?.error ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : status?.updateAvailable ? 'info' : 'success'} density="compact">${message}</chiso-ui-feedback>
       <div class="automatic-update-setting">
-        <mux-ui-switch layout="row" label="Automatic updates" .checked=${automatic?.enabled ?? false}
+        <chiso-ui-switch layout="row" label="Automatic updates" .checked=${automatic?.enabled ?? false}
           ?disabled=${(!automatic?.eligible && !automatic?.enabled) || this._automaticUpdateBusy}
-          @change=${(event: CustomEvent<{checked:boolean}>) => void this._setAutomaticUpdates(event.detail.checked)}></mux-ui-switch>
+          @change=${(event: CustomEvent<{checked:boolean}>) => void this._setAutomaticUpdates(event.detail.checked)}></chiso-ui-switch>
         <p>${automatic?.eligible ? 'Checks for published releases even when this page is closed. Installs only when your terminals and chats are safe to restart.' : automatic?.reason || 'Checking whether this installation can update automatically…'}</p>
         ${automatic?.message ? html`<p>${automatic.message}</p>` : ''}
         ${automatic ? html`<p>Last checked: ${checkedAt}<br>Last updated: ${updatedAt}</p>` : ''}
-        ${this._automaticUpdateError ? html`<mux-ui-feedback kind="error" density="compact">${this._automaticUpdateError}</mux-ui-feedback>` : ''}
+        ${this._automaticUpdateError ? html`<chiso-ui-feedback kind="error" density="compact">${this._automaticUpdateError}</chiso-ui-feedback>` : ''}
       </div>
       <p>Build <code>${__GIT_SHA__}</code></p>
       <p>Config file: <code>~/.config/muxterm/config.toml</code></p>`;
@@ -1078,13 +1078,13 @@ export class MuxSettingsSurface extends LitElement {
 
   private _sendTestNotification(): void {
     try {
-      new Notification('muxterm', {
+      new Notification('chiso', {
         body: 'Notifications are working! You\'ll see this when a terminal bell fires in a background pane.',
-        tag: 'muxterm-test',
+        tag: 'chiso-test',
         silent: false,
       });
     } catch (e) {
-      console.error('muxterm: test notification failed:', e);
+      console.error('chiso: test notification failed:', e);
     }
   }
 
@@ -1106,8 +1106,8 @@ export class MuxSettingsSurface extends LitElement {
   private _renderThemeGroup(cards: ThemeCard[], current: string) {
     return cards.map(card => {
       const palette = PALETTES[card.id];
-      return palette ? html`<mux-ui-theme-choice label=${card.label} .preview=${palette}
-        ?selected=${current === card.id} @click=${() => this._setTheme(card.id)}></mux-ui-theme-choice>` : html``;
+      return palette ? html`<chiso-ui-theme-choice label=${card.label} .preview=${palette}
+        ?selected=${current === card.id} @click=${() => this._setTheme(card.id)}></chiso-ui-theme-choice>` : html``;
     });
   }
 
@@ -1131,12 +1131,12 @@ export class MuxSettingsSurface extends LitElement {
     const size = cfg.font.size;
 
     return html`
-      <mux-ui-radio-group aria-label="Terminal font family" name="font-family" .value=${family}
+      <chiso-ui-radio-group aria-label="Terminal font family" name="font-family" .value=${family}
         .options=${FONT_FAMILIES.map(f => ({value:f.id,label:f.label,fontFamily:f.id}))}
-        @change=${(event: CustomEvent<{value:string}>) => this._setFontFamily(event.detail.value)}></mux-ui-radio-group>
-      <mux-ui-range-field class="font-size" layout="inline" label="Size" accessible-label="Terminal font size"
+        @change=${(event: CustomEvent<{value:string}>) => this._setFontFamily(event.detail.value)}></chiso-ui-radio-group>
+      <chiso-ui-range-field class="font-size" layout="inline" label="Size" accessible-label="Terminal font size"
         unit=" px" .min=${8} .max=${24} .value=${size}
-        @input=${(event:Event) => this._setFontSize((event.target as MuxUIRangeField).value)}></mux-ui-range-field>
+        @input=${(event:Event) => this._setFontSize((event.target as ChisoUIRangeField).value)}></chiso-ui-range-field>
       <div
         class="font-preview"
         style="font-family:'${family}',monospace;font-size:${size}px"
@@ -1149,19 +1149,19 @@ export class MuxSettingsSurface extends LitElement {
 
     if (perm === 'unsupported') {
       return html`
-        <mux-ui-feedback kind="info" appearance="panel" density="compact">
+        <chiso-ui-feedback kind="info" appearance="panel" density="compact">
           Desktop notifications are not supported in this browser.
-        </mux-ui-feedback>
+        </chiso-ui-feedback>
       `;
     }
 
     if (perm === 'granted') {
       return html`
         <div class="notif-permission-actions">
-          <mux-ui-status-badge tone="success" dot>Enabled</mux-ui-status-badge>
-          <mux-ui-button size="small" variant="secondary" @click="${() => this._sendTestNotification()}">
+          <chiso-ui-status-badge tone="success" dot>Enabled</chiso-ui-status-badge>
+          <chiso-ui-button size="small" variant="secondary" @click="${() => this._sendTestNotification()}">
             Send test notification
-          </mux-ui-button>
+          </chiso-ui-button>
         </div>
         <p class="notif-hint">
           Notifications appear when a background pane needs your attention.
@@ -1172,21 +1172,21 @@ export class MuxSettingsSurface extends LitElement {
 
     if (perm === 'denied') {
       return html`
-        <mux-ui-feedback kind="warning" appearance="panel" density="compact">
+        <chiso-ui-feedback kind="warning" appearance="panel" density="compact">
           Notifications are blocked for this site. Allow them in your browser's site settings.
-          <mux-ui-button slot="action" size="small" variant="secondary" @click=${() => this._refreshNotifPermission()}>Check again</mux-ui-button>
-        </mux-ui-feedback>
+          <chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => this._refreshNotifPermission()}>Check again</chiso-ui-button>
+        </chiso-ui-feedback>
       `;
     }
 
     // default: not yet requested (or dismissed without choosing)
     return html`
-      <mux-ui-button
+      <chiso-ui-button
         variant="primary"
         size="small"
         ?disabled="${this._notifRequesting}"
         @click="${() => this._requestNotificationPermission()}"
-      >${this._notifRequesting ? 'Waiting for browser…' : 'Enable Desktop Notifications'}</mux-ui-button>
+      >${this._notifRequesting ? 'Waiting for browser…' : 'Enable Desktop Notifications'}</chiso-ui-button>
       ${this._notifRequesting ? html`
         <p class="notif-hint">
           Look for a permission prompt in your browser's address bar or toolbar.
@@ -1206,25 +1206,25 @@ export class MuxSettingsSurface extends LitElement {
       <section class="typography" aria-labelledby="typography-heading">
         <h2 class="section-title" id="typography-heading">Typography</h2>
         <div class="typography-controls">
-          <mux-ui-select label="App font" .value=${font}
+          <chiso-ui-select label="App font" .value=${font}
             .options=${APP_FONTS.map(option => ({ value: option.id, label: option.label }))}
             @change=${(event: Event) => {
-              const choice = APP_FONTS.find(option => option.id === (event.target as MuxUISelect).value);
+              const choice = APP_FONTS.find(option => option.id === (event.target as ChisoUISelect).value);
               if (choice) this._setTypography({ font: choice.id, size });
             }}
-          ></mux-ui-select>
-          <mux-ui-range-field label="Text size" min-label="Smaller" max-label="Larger" hide-value
+          ></chiso-ui-select>
+          <chiso-ui-range-field label="Text size" min-label="Smaller" max-label="Larger" hide-value
             .min=${0} .max=${TEXT_SIZES.length - 1} .value=${size}
             .valueLabels=${TEXT_SIZES.map(option => option.label)}
             @input=${(event: CustomEvent<{ value: number }>) => this._setTypography({ font, size: event.detail.value })}
-          ></mux-ui-range-field>
+          ></chiso-ui-range-field>
         </div>
         <div class="typography-preview">
           <strong>Chat preview</strong>
           <p>I’ll check the workspace, summarize what changed, and send you the next steps.</p>
         </div>
-        <mux-ui-button class="typography-reset" variant="quiet" size="small"
-          @click=${() => this._setTypography(DEFAULT_TYPOGRAPHY)}>Reset typography</mux-ui-button>
+        <chiso-ui-button class="typography-reset" variant="quiet" size="small"
+          @click=${() => this._setTypography(DEFAULT_TYPOGRAPHY)}>Reset typography</chiso-ui-button>
       </section>
     `;
   }
@@ -1250,18 +1250,18 @@ export class MuxSettingsSurface extends LitElement {
       <div class="appearance-heading">
         <div><p class="section-title">Color palette</p><p class="appearance-help">Choose colors for chats, navigation, and utility panels.</p></div>
         <div class="mode-toggle" role="group" aria-label="App color mode">
-          <mux-ui-button variant="quiet" size="small" toggle ?pressed=${mode === 'light'} @click=${() => this._setAppMode('light')}>Light</mux-ui-button>
-          <mux-ui-button variant="quiet" size="small" toggle ?pressed=${mode === 'dark'} @click=${() => this._setAppMode('dark')}>Dark</mux-ui-button>
+          <chiso-ui-button variant="quiet" size="small" toggle ?pressed=${mode === 'light'} @click=${() => this._setAppMode('light')}>Light</chiso-ui-button>
+          <chiso-ui-button variant="quiet" size="small" toggle ?pressed=${mode === 'dark'} @click=${() => this._setAppMode('dark')}>Dark</chiso-ui-button>
         </div>
       </div>
       <div class="appearance-grid" role="group" aria-label="Color palette">
         ${APP_THEMES.map(theme => {
           const sample = appThemeScheme(theme.id, mode);
           const preview = `--preview-chat:${sample.chat};--preview-side:${sample.raised};--preview-border:${sample.border};--preview-accent:${sample.accent};--preview-user:${sample.user};--preview-assistant:${sample.assistant};--preview-text:${sample.text};--preview-assistant-text:${sample.assistantText};--preview-art:color-mix(in srgb, ${sample.accent} ${mode === 'light' ? 10 : 12}%, transparent);--preview-mask:${cfg.theme.backdrop === 'none' ? 'none' : `url("${backdropImage(cfg.theme.backdrop)}")`}`;
-          return html`<mux-ui-button class="appearance-choice" style=${preview} toggle ?pressed=${cfg.theme.app === theme.id} @click=${() => this._setAppTheme(theme.id)}>
+          return html`<chiso-ui-button class="appearance-choice" style=${preview} toggle ?pressed=${cfg.theme.app === theme.id} @click=${() => this._setAppTheme(theme.id)}>
             <span class="appearance-preview" aria-hidden="true"><span class="appearance-preview-side"><span></span><span></span><span></span></span><span class="appearance-preview-chat"><span class="appearance-preview-user">Hello there</span><span class="appearance-preview-reply">Happy to help</span><span class="appearance-preview-composer"></span></span></span>
             <span class="appearance-choice-label">${theme.label}</span><span class="appearance-choice-description">${theme.description}</span>
-          </mux-ui-button>`;
+          </chiso-ui-button>`;
         })}
       </div>
       <div class="appearance-heading backdrop-heading">
@@ -1271,9 +1271,9 @@ export class MuxSettingsSurface extends LitElement {
         ${BACKDROPS.map(backdrop => {
           const sample = appThemeScheme(cfg.theme.app, mode);
           const preview = `--preview-chat:${sample.chat};--preview-art:color-mix(in srgb, ${sample.accent} ${mode === 'light' ? 15 : 18}%, transparent);--preview-mask:${backdrop.image ? `url("${backdrop.image}")` : 'none'}`;
-          return html`<mux-ui-button class="appearance-choice backdrop-choice" style=${preview} toggle ?pressed=${cfg.theme.backdrop === backdrop.id} @click=${() => this._setBackdrop(backdrop.id)}>
+          return html`<chiso-ui-button class="appearance-choice backdrop-choice" style=${preview} toggle ?pressed=${cfg.theme.backdrop === backdrop.id} @click=${() => this._setBackdrop(backdrop.id)}>
             <span class="backdrop-preview" aria-hidden="true"></span><span class="backdrop-choice-label"><img src=${appIconImage(backdrop.id, 'icon-192.png')} alt=""><span class="appearance-choice-label">${backdrop.label}</span></span><span class="appearance-choice-description">${backdrop.description}</span>
-          </mux-ui-button>`;
+          </chiso-ui-button>`;
         })}
       </div>
     `;
@@ -1290,13 +1290,13 @@ export class MuxSettingsSurface extends LitElement {
 
       <div class="section-gap">
         <p class="section-title">Bell</p>
-        <mux-ui-radio-group aria-label="Bell" name="bell" .value=${cfg.terminal.bell}
+        <chiso-ui-radio-group aria-label="Bell" name="bell" .value=${cfg.terminal.bell}
           .options=${[
             {value:'visual',label:'Visual',description:'Flash the pane tab'},
             {value:'audible',label:'Audible',description:'Play the system bell sound'},
             {value:'off',label:'Off',description:'Silence all bell events'},
           ]}
-          @change=${(event: CustomEvent<{value:string}>) => this._setBell(event.detail.value as ResolvedConfig['terminal']['bell'])}></mux-ui-radio-group>
+          @change=${(event: CustomEvent<{value:string}>) => this._setBell(event.detail.value as ResolvedConfig['terminal']['bell'])}></chiso-ui-radio-group>
       </div>
     `;
   }
@@ -1306,7 +1306,7 @@ export class MuxSettingsSurface extends LitElement {
       <div class="notif-block">
         <p class="section-title">Desktop Alerts</p>
         <p class="notif-description">
-          Allow muxterm to send desktop notifications when a terminal needs your attention.
+          Allow chiso to send desktop notifications when a terminal needs your attention.
         </p>
         ${this._renderNotifPermission()}
       </div>
@@ -1396,16 +1396,16 @@ export class MuxSettingsSurface extends LitElement {
     const active = runtime?.activeChats ?? 0;
     const canForceRestart = !!runtime && (runtime.state === 'running' || active > 0);
     return html`<div class="agent-runtime">
-      <div class="agent-runtime-heading"><span>Chat runtime</span><mux-ui-status-badge appearance="plain" tone=${!changing && runtime?.state === 'running' ? 'success' : 'neutral'} dot>${state}</mux-ui-status-badge></div>
-      <p>${shared ? 'Restart and Stop affect all SDK and ACP chats in Muxterm. The legacy Amplifier runtime stays separate.' : 'Restart and Stop affect legacy Amplifier chats only.'} ${harness === 'amplifier-unified' ? 'The Unified host keeps running.' : ''} Idle chats resume when the runtime starts again.</p>
+      <div class="agent-runtime-heading"><span>Chat runtime</span><chiso-ui-status-badge appearance="plain" tone=${!changing && runtime?.state === 'running' ? 'success' : 'neutral'} dot>${state}</chiso-ui-status-badge></div>
+      <p>${shared ? 'Restart and Stop affect all SDK and ACP chats in Chiso. The legacy Amplifier runtime stays separate.' : 'Restart and Stop affect legacy Amplifier chats only.'} ${harness === 'amplifier-unified' ? 'The Unified host keeps running.' : ''} Idle chats resume when the runtime starts again.</p>
       ${active ? html`<p>${runtime?.activeChatsExact === false ? `At least ${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported; the exact count could not be confirmed.` : `${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported.`} Ordinary Restart and Stop stay disabled while these turns are active. Force restart marks interrupted accepted input uncertain and never replays it.</p>` : nothing}
       <div class="agent-runtime-actions">
-        <mux-ui-button size="small" variant="secondary" accessible-label=${`Restart ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0} @click=${() => void this._runRuntimeAction(harness, 'restart')}>Restart</mux-ui-button>
-        <mux-ui-button size="small" variant="secondary" accessible-label=${`Stop ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0 || runtime.state === 'stopped'} @click=${() => void this._runRuntimeAction(harness, 'stop')}>Stop</mux-ui-button>
-        <mux-ui-button size="small" variant="danger" accessible-label=${`Force restart ${scope}`} ?disabled=${!available || !runtime || busy || !canForceRestart} @click=${() => { this._runtimeConfirmation = { harness, name, scope, activeChats: active, activeChatsExact: runtime?.activeChatsExact !== false }; }}>Force restart</mux-ui-button>
+        <chiso-ui-button size="small" variant="secondary" accessible-label=${`Restart ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0} @click=${() => void this._runRuntimeAction(harness, 'restart')}>Restart</chiso-ui-button>
+        <chiso-ui-button size="small" variant="secondary" accessible-label=${`Stop ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0 || runtime.state === 'stopped'} @click=${() => void this._runRuntimeAction(harness, 'stop')}>Stop</chiso-ui-button>
+        <chiso-ui-button size="small" variant="danger" accessible-label=${`Force restart ${scope}`} ?disabled=${!available || !runtime || busy || !canForceRestart} @click=${() => { this._runtimeConfirmation = { harness, name, scope, activeChats: active, activeChatsExact: runtime?.activeChatsExact !== false }; }}>Force restart</chiso-ui-button>
       </div>
-      ${this._runtimeError && this._runtimeErrorHarness === harness ? html`<mux-ui-feedback kind="error" density="compact">${this._runtimeError}</mux-ui-feedback>` : nothing}
-      ${this._runtimeMessage && this._runtimeMessageHarness === harness ? html`<mux-ui-feedback kind="success" density="compact">${this._runtimeMessage}</mux-ui-feedback>` : nothing}
+      ${this._runtimeError && this._runtimeErrorHarness === harness ? html`<chiso-ui-feedback kind="error" density="compact">${this._runtimeError}</chiso-ui-feedback>` : nothing}
+      ${this._runtimeMessage && this._runtimeMessageHarness === harness ? html`<chiso-ui-feedback kind="success" density="compact">${this._runtimeMessage}</chiso-ui-feedback>` : nothing}
     </div>`;
   }
 
@@ -1487,7 +1487,7 @@ export class MuxSettingsSurface extends LitElement {
       : updateAvailable ? 'Update available'
       : !known ? this._agentVersionError ? 'Scan unavailable' : 'Checking'
       : installed ? 'Installed' : 'Not installed';
-    return html`<mux-ui-status-badge appearance="plain" tone=${ready && !stopped ? 'success' : 'neutral'} dot>${label}</mux-ui-status-badge>`;
+    return html`<chiso-ui-status-badge appearance="plain" tone=${ready && !stopped ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge>`;
   }
 
   private async _loadAntigravity(): Promise<void> {
@@ -1611,28 +1611,28 @@ export class MuxSettingsSurface extends LitElement {
       : this._antigravityStatus === 'missing' ? 'Not installed'
       : signingIn ? 'Signing in' : this._antigravityStatus === 'checking' ? 'Checking' : this._antigravityStatus === 'error' ? 'Status unavailable' : 'Sign in needed';
     return html`<details class="agent-card ai-harness">
-      <summary><span class="ai-harness-mark" style=${`--gemini-mark:url("${geminiMark}")`} aria-hidden="true"></span><span class="agent-identity"><span class="agent-title">Google Antigravity</span><span class="agent-description">agy acp · live steering, goals, and native history</span></span><mux-ui-status-badge appearance="plain" tone=${ready ? 'success' : 'neutral'} dot>${label}</mux-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
+      <summary><span class="ai-harness-mark" style=${`--gemini-mark:url("${geminiMark}")`} aria-hidden="true"></span><span class="agent-identity"><span class="agent-title">Google Antigravity</span><span class="agent-description">agy acp · live steering, goals, and native history</span></span><chiso-ui-status-badge appearance="plain" tone=${ready ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
       <div class="agent-body">
       <p>New Antigravity chats use agy CLI ACP with native session history. Existing Antigravity chats continue in agy with their saved conversation carried into the first message.</p>
-      <mux-ui-switch class="ai-auth-switch" layout="row" label="Use API key"
+      <chiso-ui-switch class="ai-auth-switch" layout="row" label="Use API key"
         description=${mode === 'api-key' ? 'API key selected' : 'Google sign-in selected'}
         .checked=${mode === 'api-key'}
         ?disabled=${this._antigravityBusy || signingIn || (!apiKeyDetected && mode !== 'api-key')}
-        @change=${(event: CustomEvent<{checked:boolean}>) => void this._setAntigravityAuth(event.detail.checked ? 'api-key' : 'google')}></mux-ui-switch>
+        @change=${(event: CustomEvent<{checked:boolean}>) => void this._setAntigravityAuth(event.detail.checked ? 'api-key' : 'google')}></chiso-ui-switch>
       <p>${apiKeyDetected ? 'GEMINI_API_KEY detected; its value stays hidden.' : 'No GEMINI_API_KEY detected.'}</p>
-      ${!installed ? html`<p>Install the verified Antigravity CLI for this computer, or use <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noopener noreferrer">Google's CLI instructions ↗</a>.</p>${installSupported ? html`<mux-ui-button size="small" variant="primary" ?disabled=${this._antigravityInstalling} @click=${() => void this._installAntigravity()}>${this._antigravityInstalling ? 'Installing…' : 'Install'}</mux-ui-button>` : html`<p>${this._antigravityAuth.installUnsupportedReason || 'Automatic installation is unavailable on this platform. Install agy 1.5.14 manually and check the connection.'}</p>`}` : nothing}
-      ${this._antigravityInstalling ? html`<mux-ui-feedback kind="loading" density="compact">Downloading and verifying Antigravity for this computer…</mux-ui-feedback>` : nothing}
-      ${this._antigravityInstalledNow && installed ? html`<mux-ui-feedback kind="success" density="compact">Installed for this Muxterm user. Sign in to start chatting.</mux-ui-feedback>` : nothing}
+      ${!installed ? html`<p>Install the verified Antigravity CLI for this computer, or use <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noopener noreferrer">Google's CLI instructions ↗</a>.</p>${installSupported ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityInstalling} @click=${() => void this._installAntigravity()}>${this._antigravityInstalling ? 'Installing…' : 'Install'}</chiso-ui-button>` : html`<p>${this._antigravityAuth.installUnsupportedReason || 'Automatic installation is unavailable on this platform. Install agy 1.5.14 manually and check the connection.'}</p>`}` : nothing}
+      ${this._antigravityInstalling ? html`<chiso-ui-feedback kind="loading" density="compact">Downloading and verifying Antigravity for this computer…</chiso-ui-feedback>` : nothing}
+      ${this._antigravityInstalledNow && installed ? html`<chiso-ui-feedback kind="success" density="compact">Installed for this Chiso user. Sign in to start chatting.</chiso-ui-feedback>` : nothing}
       ${login.state === 'starting' ? html`<p>Starting Antigravity sign-in…</p>` : nothing}
-      ${login.state === 'awaiting_code' && login.url ? html`<p>Muxterm is running the supported \`agy acp --login\` flow without terminal echo. Open Google's sign-in page in a browser, then paste the authorization code here, or paste the complete localhost callback URL. The code is sent directly to Muxterm and is not shown in chat or terminal history.</p><a class="ai-login-link" href=${login.url} target="_blank" rel="noopener noreferrer">Open Google sign-in ↗</a><mux-ui-text-field class="ai-login-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Google authorization code or localhost callback URL" placeholder="Authorization code or localhost callback URL" .value=${this._antigravityCallback} @input=${(event: Event) => { this._antigravityCallback = (event.target as MuxUITextField).value; }}></mux-ui-text-field>` : nothing}
+      ${login.state === 'awaiting_code' && login.url ? html`<p>Chiso is running the supported \`agy acp --login\` flow without terminal echo. Open Google's sign-in page in a browser, then paste the authorization code here, or paste the complete localhost callback URL. The code is sent directly to Chiso and is not shown in chat or terminal history.</p><a class="ai-login-link" href=${login.url} target="_blank" rel="noopener noreferrer">Open Google sign-in ↗</a><chiso-ui-text-field class="ai-login-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Google authorization code or localhost callback URL" placeholder="Authorization code or localhost callback URL" .value=${this._antigravityCallback} @input=${(event: Event) => { this._antigravityCallback = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>` : nothing}
       ${login.state === 'verifying' ? html`<p>Checking Google sign-in…</p>` : nothing}
-      ${login.state === 'error' && this._antigravityStatus !== 'connected' ? html`<mux-ui-feedback kind="error" density="compact">${login.message || 'Antigravity sign-in failed.'}</mux-ui-feedback>` : nothing}
-      ${this._antigravityError && this._antigravityStatus !== 'connected' ? html`<mux-ui-feedback kind="error" density="compact">${this._antigravityError}</mux-ui-feedback>` : nothing}
+      ${login.state === 'error' && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${login.message || 'Antigravity sign-in failed.'}</chiso-ui-feedback>` : nothing}
+      ${this._antigravityError && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${this._antigravityError}</chiso-ui-feedback>` : nothing}
       <div class="ai-harness-actions">
-        ${installed && this._antigravityStatus !== 'connected' && !signingIn ? html`<mux-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('POST')}>${mode === 'google' ? 'Sign in with Google' : 'Connect API key'}</mux-ui-button>` : nothing}
-        ${login.state === 'awaiting_code' ? html`<mux-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy || !this._antigravityCallback.trim()} @click=${() => void this._antigravityLoginRequest('POST', this._antigravityCallback)}>Finish sign-in</mux-ui-button>` : nothing}
-        ${signingIn ? html`<mux-ui-button size="small" variant="secondary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('DELETE')}>Cancel</mux-ui-button>` : nothing}
-        <mux-ui-button size="small" variant="secondary" @click=${() => void this._loadAntigravity()}>Check connection</mux-ui-button>
+        ${installed && this._antigravityStatus !== 'connected' && !signingIn ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('POST')}>${mode === 'google' ? 'Sign in with Google' : 'Connect API key'}</chiso-ui-button>` : nothing}
+        ${login.state === 'awaiting_code' ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy || !this._antigravityCallback.trim()} @click=${() => void this._antigravityLoginRequest('POST', this._antigravityCallback)}>Finish sign-in</chiso-ui-button>` : nothing}
+        ${signingIn ? html`<chiso-ui-button size="small" variant="secondary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('DELETE')}>Cancel</chiso-ui-button>` : nothing}
+        <chiso-ui-button size="small" variant="secondary" @click=${() => void this._loadAntigravity()}>Check connection</chiso-ui-button>
       </div>
       ${this._renderRuntimeControls('antigravity', 'Antigravity', installed)}
       </div>
@@ -1702,37 +1702,37 @@ export class MuxSettingsSurface extends LitElement {
     const options = [...new Set([...eligible, ...Object.keys(this.config?.ai.harnessDefaults || {})])];
     return html`
       <p class="section-title">Model and reasoning defaults</p>
-      <mux-ui-select class="default-harness-setting" label="Harness" .value=${this._defaultsHarness} ?disabled=${this._defaultsSaving}
+      <chiso-ui-select class="default-harness-setting" label="Harness" .value=${this._defaultsHarness} ?disabled=${this._defaultsSaving}
         .options=${[{value:'', label:'Choose a harness'}, ...options.map(value => ({value, label:sdkHarnessLabel(value as SDKHarnessName) || value}))]}
-        @change=${(event: Event) => void this._loadHarnessDefaults((event.target as MuxUISelect).value)}></mux-ui-select>
+        @change=${(event: Event) => void this._loadHarnessDefaults((event.target as ChisoUISelect).value)}></chiso-ui-select>
       ${this._defaultsHarness ? html`
-        ${this._defaultsError ? html`<mux-ui-feedback kind="error" density="compact">${this._defaultsError}</mux-ui-feedback>` :
-          !catalog ? html`<mux-ui-feedback kind="loading" density="compact">Loading models…</mux-ui-feedback>` : nothing}
+        ${this._defaultsError ? html`<chiso-ui-feedback kind="error" density="compact">${this._defaultsError}</chiso-ui-feedback>` :
+          !catalog ? html`<chiso-ui-feedback kind="loading" density="compact">Loading models…</chiso-ui-feedback>` : nothing}
         ${catalog?.providers?.length && this._defaultsHarness === 'amplifier-unified' ? html`
-          <mux-ui-select class="default-harness-setting" label="Provider" .value=${provider} ?disabled=${this._defaultsSaving}
+          <chiso-ui-select class="default-harness-setting" label="Provider" .value=${provider} ?disabled=${this._defaultsSaving}
             .options=${[{value:'', label:'Choose a provider', disabled:true}, ...catalog.providers.map(value => ({value, label:value}))]}
-            @change=${(event: Event) => void this._loadHarnessDefaults(this._defaultsHarness, (event.target as MuxUISelect).value)}></mux-ui-select>` : nothing}
-        <mux-ui-select class="default-harness-setting" label="Default model" .value=${draft.model} ?disabled=${this._defaultsSaving}
+            @change=${(event: Event) => void this._loadHarnessDefaults(this._defaultsHarness, (event.target as ChisoUISelect).value)}></chiso-ui-select>` : nothing}
+        <chiso-ui-select class="default-harness-setting" label="Default model" .value=${draft.model} ?disabled=${this._defaultsSaving}
           .options=${[{value:'', label:'Harness default'}, ...(catalog?.models ?? []).map(item => ({value:item.id, label:item.label || item.id})),
             ...(draft.model && !model ? [{value:draft.model, label:`${draft.model}${unavailable ? ' (unavailable)' : ''}`}] : [])]}
           @change=${(event: Event) => {
-            const value = (event.target as MuxUISelect).value;
+            const value = (event.target as ChisoUISelect).value;
             if (value && ['antigravity', 'opencode'].includes(this._defaultsHarness)) {
               void this._loadHarnessDefaults(this._defaultsHarness, undefined, value);
             } else {
               this._defaultsDraft = { ...draft, model:value, effort:'' };
             }
-          }}></mux-ui-select>
-        ${model ? html`<mux-ui-select class="default-harness-setting" label="Default reasoning effort"
+          }}></chiso-ui-select>
+        ${model ? html`<chiso-ui-select class="default-harness-setting" label="Default reasoning effort"
           .value=${draft.effort} ?disabled=${this._defaultsSaving || (!efforts.length && !unsupported)}
           .options=${[{value:'', label:efforts.length ? 'Model default' : 'No reasoning effort advertised'},
             ...efforts.map(value => ({value, label:value})),
             ...(unsupported ? [{value:draft.effort, label:`${draft.effort} (unavailable)`}] : [])]}
-          @change=${(event: Event) => { this._defaultsDraft = { ...draft, effort:(event.target as MuxUISelect).value }; }}></mux-ui-select>` : nothing}
-        <mux-ui-button size="small" variant="secondary" ?disabled=${this._defaultsSaving || !changed || unavailable || unsupported || (!!draft.model && !catalog)}
-          @click=${this._saveHarnessDefaults}>${this._defaultsSaving ? 'Saving…' : 'Save defaults'}</mux-ui-button>
-        ${this._defaultsSaveError ? html`<mux-ui-feedback kind="error" density="compact">${this._defaultsSaveError}</mux-ui-feedback>` :
-          this._defaultsSaved && !changed ? html`<mux-ui-feedback kind="success" density="compact">Defaults saved.</mux-ui-feedback>` : nothing}
+          @change=${(event: Event) => { this._defaultsDraft = { ...draft, effort:(event.target as ChisoUISelect).value }; }}></chiso-ui-select>` : nothing}
+        <chiso-ui-button size="small" variant="secondary" ?disabled=${this._defaultsSaving || !changed || unavailable || unsupported || (!!draft.model && !catalog)}
+          @click=${this._saveHarnessDefaults}>${this._defaultsSaving ? 'Saving…' : 'Save defaults'}</chiso-ui-button>
+        ${this._defaultsSaveError ? html`<chiso-ui-feedback kind="error" density="compact">${this._defaultsSaveError}</chiso-ui-feedback>` :
+          this._defaultsSaved && !changed ? html`<chiso-ui-feedback kind="success" density="compact">Defaults saved.</chiso-ui-feedback>` : nothing}
       ` : nothing}
     `;
   }
@@ -1743,28 +1743,28 @@ export class MuxSettingsSurface extends LitElement {
     const effective = eligible.find(harness => harness === saved) || eligible[0] || '';
     return html`
       <p class="section-title">New chats</p>
-      <mux-ui-select class="default-harness-setting" label="Default agent" .value=${effective} ?disabled=${!effective}
+      <chiso-ui-select class="default-harness-setting" label="Default agent" .value=${effective} ?disabled=${!effective}
         .options=${eligible.map(harness => ({value:harness,label:sdkHarnessLabel(harness)}))}
-        @change=${(event: Event) => this._setDefaultHarness((event.target as MuxUISelect).value as ResolvedConfig['ai']['defaultHarness'])}></mux-ui-select>
+        @change=${(event: Event) => this._setDefaultHarness((event.target as ChisoUISelect).value as ResolvedConfig['ai']['defaultHarness'])}></chiso-ui-select>
       ${!effective ? html`<p class="agent-intro">${this._agentStatusError ? 'New-chat availability is unavailable. Try refreshing the agent scan.' : this._readyAgents === null ? 'Checking new-chat availability…' : 'No agent is ready for new chats. Check the setup and connection status below.'}</p>` : saved && saved !== effective ? html`<p class="agent-intro">Saved default ${sdkHarnessLabel(saved)} is unavailable for new chats. New chats use ${sdkHarnessLabel(effective)}.</p>` : html`<p class="agent-intro">New chats start with this agent. You can choose another available agent in the composer.</p>`}
       ${this._renderHarnessDefaults(eligible)}
       <p class="section-title">Supported agents</p>
       <p class="agent-intro">All agents below support new chats. The default list shows which are ready on this host. Each card shows its installation or connection status.</p>
-      <div class="agent-scan-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._refreshingAgentVersions} @click=${() => void this._refreshAgentVersions()}>${this._refreshingAgentVersions ? 'Scanning…' : 'Refresh agent scan'}</mux-ui-button></div>
-      ${this._agentVersionError ? html`<mux-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._agentVersionError}</mux-ui-feedback>` : nothing}
+      <div class="agent-scan-actions"><chiso-ui-button size="small" variant="secondary" ?disabled=${this._refreshingAgentVersions} @click=${() => void this._refreshAgentVersions()}>${this._refreshingAgentVersions ? 'Scanning…' : 'Refresh agent scan'}</chiso-ui-button></div>
+      ${this._agentVersionError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._agentVersionError}</chiso-ui-feedback>` : nothing}
       <div class="agent-list">
         ${this._renderAntigravity()}
         ${SETUP_AGENTS.map(agent => this._renderSetupAgent(agent))}
         ${this._renderUnified()}
       </div>
-      ${this._runtimeError && !this._runtimeErrorHarness ? html`<mux-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._runtimeError}</mux-ui-feedback>` : nothing}
-      ${popupPresence(this._runtimeConfirmation ? html`<mux-ui-confirmation open .heading=${'Force restart chat runtime?'}
+      ${this._runtimeError && !this._runtimeErrorHarness ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._runtimeError}</chiso-ui-feedback>` : nothing}
+      ${popupPresence(this._runtimeConfirmation ? html`<chiso-ui-confirmation open .heading=${'Force restart chat runtime?'}
         .description=${this._runtimeConfirmation.activeChatsExact
           ? `This restarts the ${this._runtimeConfirmation.scope} and may interrupt ${this._runtimeConfirmation.activeChats} active ${this._runtimeConfirmation.activeChats === 1 ? 'chat' : 'chats'}. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact; inspect affected chats before deciding whether to resend.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`
           : `The ${this._runtimeConfirmation.scope} did not confirm an exact active-chat count. At least ${this._runtimeConfirmation.activeChats} locally known ${this._runtimeConfirmation.activeChats === 1 ? 'chat is' : 'chats are'} active; additional shared chats may also be interrupted. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`}
         confirmLabel="Force restart" cancelLabel="Cancel" .busy=${this._runtimeBusy !== ''}
         @confirmation-cancel=${() => { if (!this._runtimeBusy) this._runtimeConfirmation = null; }}
-        @confirmation-confirm=${this._confirmRuntimeForceRestart}></mux-ui-confirmation>` : nothing)}
+        @confirmation-confirm=${this._confirmRuntimeForceRestart}></chiso-ui-confirmation>` : nothing)}
     `;
   }
 
@@ -1776,36 +1776,36 @@ export class MuxSettingsSurface extends LitElement {
     const available = this._readyAgents?.has('amplifier-unified') ?? false;
     const label = this._agentRuntimes.get('amplifier-unified')?.state === 'stopped' && ready ? 'Runtime stopped' : available ? 'Ready for new chats' : status === null ? this._unifiedError ? 'Status unavailable' : 'Checking' : status.connected ? 'Connected' : status.tokenConfigured && this._readyAgents ? 'Check connection' : ready ? 'Configured' : 'Set up';
     return html`<details class="agent-card ai-harness">
-      <summary><span class="agent-identity"><span class="agent-title">Amplifier</span><span class="agent-description">Powered by the Unified host</span></span><mux-ui-status-badge appearance="plain" tone=${available ? 'success' : 'neutral'} dot>${label}</mux-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
+      <summary><span class="agent-identity"><span class="agent-title">Amplifier</span><span class="agent-description">Powered by the Unified host</span></span><chiso-ui-status-badge appearance="plain" tone=${available ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
       <div class="agent-body">
-        <p>Unified runs its own service and keeps its own sessions. Install it here or connect an existing host to start new chats; it can update independently of Muxterm.</p>
-        <mux-ui-radio-group aria-label="Unified location" name="unified-location" .value=${this._unifiedMode}
+        <p>Unified runs its own service and keeps its own sessions. Install it here or connect an existing host to start new chats; it can update independently of Chiso.</p>
+        <chiso-ui-radio-group aria-label="Unified location" name="unified-location" .value=${this._unifiedMode}
           .options=${[{value:'local',label:'This computer',description:'Install and connect automatically'}, {value:'existing',label:'Existing host',description:'Enter its address and control token'}]}
           ?disabled=${this._unifiedBusy}
-          @change=${(event: CustomEvent<{value:string}>) => { this._unifiedMode = event.detail.value as 'local' | 'existing'; this._unifiedToken = ''; this._unifiedMessage = ''; this._unifiedError = ''; }}></mux-ui-radio-group>
+          @change=${(event: CustomEvent<{value:string}>) => { this._unifiedMode = event.detail.value as 'local' | 'existing'; this._unifiedToken = ''; this._unifiedMessage = ''; this._unifiedError = ''; }}></chiso-ui-radio-group>
         ${this._unifiedMode === 'local' ? html`
-          <p>${status?.installed ? 'Amplifier Unified is installed on this computer.' : 'Muxterm will install Amplifier Unified and start its background service.'} ${status?.tokenConfigured && status.mode === 'local' ? 'Local credentials were found.' : ''}</p>
-          <div class="agent-card-actions"><mux-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !status?.installSupported} @click=${() => void this._installUnified()}>${this._unifiedBusy ? 'Connecting…' : status?.installed ? 'Start and connect' : 'Install and connect'}</mux-ui-button></div>
-          ${status && !status.installSupported ? html`<p>Automatic installation is available in a deployed Linux or macOS Muxterm instance.</p>` : nothing}
+          <p>${status?.installed ? 'Amplifier Unified is installed on this computer.' : 'Chiso will install Amplifier Unified and start its background service.'} ${status?.tokenConfigured && status.mode === 'local' ? 'Local credentials were found.' : ''}</p>
+          <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !status?.installSupported} @click=${() => void this._installUnified()}>${this._unifiedBusy ? 'Connecting…' : status?.installed ? 'Start and connect' : 'Install and connect'}</chiso-ui-button></div>
+          ${status && !status.installSupported ? html`<p>Automatic installation is available in a deployed Linux or macOS Chiso instance.</p>` : nothing}
         ` : html`
-          <mux-ui-text-field label="Unified host URL" type="url" placeholder="https://unified.example.com" .value=${this._unifiedURL} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedURL = (event.target as MuxUITextField).value; }}></mux-ui-text-field>
-          <mux-ui-text-field label="Control token" type="password" autocomplete="off" placeholder=${status?.mode === 'existing' && status.tokenConfigured ? 'Saved token (leave blank to keep)' : 'Paste the host control token'} .value=${this._unifiedToken} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedToken = (event.target as MuxUITextField).value; }}></mux-ui-text-field>
-          <p>Remote hosts require HTTPS. The project path must exist on the Unified host. Muxterm stores the token privately and does not show it again.</p>
-          <div class="agent-card-actions"><mux-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !this._unifiedURL.trim()} @click=${() => void this._saveUnified()}>${this._unifiedBusy ? 'Saving…' : 'Save connection'}</mux-ui-button></div>
+          <chiso-ui-text-field label="Unified host URL" type="url" placeholder="https://unified.example.com" .value=${this._unifiedURL} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedURL = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
+          <chiso-ui-text-field label="Control token" type="password" autocomplete="off" placeholder=${status?.mode === 'existing' && status.tokenConfigured ? 'Saved token (leave blank to keep)' : 'Paste the host control token'} .value=${this._unifiedToken} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedToken = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
+          <p>Remote hosts require HTTPS. The project path must exist on the Unified host. Chiso stores the token privately and does not show it again.</p>
+          <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !this._unifiedURL.trim()} @click=${() => void this._saveUnified()}>${this._unifiedBusy ? 'Saving…' : 'Save connection'}</chiso-ui-button></div>
         `}
         ${savedChoiceShown && status?.sessionMcpLocal ? html`
-          <mux-ui-switch layout="row" label="Muxterm tools in Amplifier chats"
-            description="Requires the Unified worker to share Muxterm’s network namespace and use a bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
+          <chiso-ui-switch layout="row" label="Chiso tools in Amplifier chats"
+            description="Requires the Unified worker to share Chiso’s network namespace and use a bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
             .checked=${live(status.sessionMcp ?? false)}
             ?disabled=${this._unifiedBusy || !status.tokenConfigured}
-            @change=${(event: CustomEvent<{checked:boolean}>) => void this._setUnifiedSessionMcp(event.detail.checked)}></mux-ui-switch>
+            @change=${(event: CustomEvent<{checked:boolean}>) => void this._setUnifiedSessionMcp(event.detail.checked)}></chiso-ui-switch>
         ` : savedChoiceShown && status ? html`
-          <p>Muxterm tools in Amplifier chats require a same-host loopback connection. Connect to Unified on the same network namespace as Muxterm to enable them.</p>
+          <p>Chiso tools in Amplifier chats require a same-host loopback connection. Connect to Unified on the same network namespace as Chiso to enable them.</p>
         ` : nothing}
-        ${this._unifiedError ? html`<mux-ui-feedback kind="error" density="compact">${this._unifiedError}</mux-ui-feedback>` : nothing}
-        ${this._unifiedMessage ? html`<mux-ui-feedback kind="success" density="compact">${this._unifiedMessage}</mux-ui-feedback>` : nothing}
-        <div class="agent-card-actions"><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</mux-ui-button><mux-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</mux-ui-button></div>
-        <p>Amplifier Unified uses Muxterm-owned goals for scheduled Work.</p>
+        ${this._unifiedError ? html`<chiso-ui-feedback kind="error" density="compact">${this._unifiedError}</chiso-ui-feedback>` : nothing}
+        ${this._unifiedMessage ? html`<chiso-ui-feedback kind="success" density="compact">${this._unifiedMessage}</chiso-ui-feedback>` : nothing}
+        <div class="agent-card-actions"><chiso-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</chiso-ui-button><chiso-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</chiso-ui-button></div>
+        <p>Amplifier Unified uses Chiso-owned goals for scheduled Work.</p>
         ${this._renderRuntimeControls('amplifier-unified', 'Amplifier', ready)}
       </div>
     </details>`;
@@ -1899,7 +1899,7 @@ export class MuxSettingsSurface extends LitElement {
         <p>${!known ? this._agentVersionError ? 'Installation status unavailable.' : 'Checking installation…' : installed ? `CLI installed ${version.version ? `v${version.version}` : '(version unavailable)'}.` : agent.harness === 'opencode' && version?.version?.startsWith('1.') ? `OpenCode v${version.version} found. Install OpenCode 2 to use chat.` : 'CLI not installed on this computer.'}${version?.latestVersion ? ` Latest v${version.latestVersion}.` : ''}</p>
         <p>${ready ? `${agent.name} is ready for new chats.` : this._agentStatusError ? 'New-chat availability is unavailable.' : this._readyAgents === null ? 'Checking new-chat availability…' : `${agent.name} supports new chats when its runtime is set up and available.`}</p>
         <p>${installed ? 'Update in a terminal pane when you choose.' : `Install ${agent.name} in a terminal pane.`} ${agent.harness === 'copilot' ? ready ? '' : 'Run copilot login to connect an authorized Copilot account.' : agent.harness === 'opencode' ? 'Run opencode auth login to connect provider models; built-in free models need no sign-in.' : 'The agent will guide you through sign-in.'} Refresh agent scan after installation or sign-in.</p>
-        <div class="agent-card-actions"><mux-ui-button size="small" variant="primary" ?disabled=${!known} @click=${() => this._runAgentCommand(agent, installed ? 'update' : 'install')}>${installed ? 'Update in terminal' : 'Install'}</mux-ui-button><a href=${agent.docs} target="_blank" rel="noopener noreferrer">Setup guide ↗</a></div>
+        <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${!known} @click=${() => this._runAgentCommand(agent, installed ? 'update' : 'install')}>${installed ? 'Update in terminal' : 'Install'}</chiso-ui-button><a href=${agent.docs} target="_blank" rel="noopener noreferrer">Setup guide ↗</a></div>
         ${this._renderRuntimeControls(agent.harness, agent.name, installed || ready)}
       </div>
     </details>`;
@@ -2095,92 +2095,92 @@ export class MuxSettingsSurface extends LitElement {
         ? this._vLine('bad', 'The config file changed outside Settings. Save these settings to apply them.')
         : ''}
 
-      <mux-ui-switch class="v-toggle" layout="row" label="Enable voice" .checked=${this._vEnabled}
-        @change=${(event: CustomEvent<{checked:boolean}>) => { this._vEnabled = event.detail.checked; }}></mux-ui-switch>
+      <chiso-ui-switch class="v-toggle" layout="row" label="Enable voice" .checked=${this._vEnabled}
+        @change=${(event: CustomEvent<{checked:boolean}>) => { this._vEnabled = event.detail.checked; }}></chiso-ui-switch>
 
       <p class="v-label">Voice provider</p>
-      <mux-ui-radio-group class="v-modes" aria-label="Voice provider" name="voice-provider" .value=${this._vProvider}
+      <chiso-ui-radio-group class="v-modes" aria-label="Voice provider" name="voice-provider" .value=${this._vProvider}
         .options=${[
           {value:'openai',label:'OpenAI GPT-Live',description:'Realtime speech with OpenAI or an Azure OpenAI endpoint.'},
           {value:'gemini',label:'Gemini Live',description:'Native Gemini streaming audio with spoken interruptions.'},
         ]}
-        @change=${(event: CustomEvent<{value:string}>) => { this._vProvider = event.detail.value as 'openai' | 'gemini'; this._vKeyInput = ''; this._voiceMessage = ''; }}></mux-ui-radio-group>
+        @change=${(event: CustomEvent<{value:string}>) => { this._vProvider = event.detail.value as 'openai' | 'gemini'; this._vKeyInput = ''; this._voiceMessage = ''; }}></chiso-ui-radio-group>
 
       ${isGemini ? html`
         <p class="v-hint">Gemini Live can read task chat context. To direct task actions by voice, choose OpenAI GPT-Live.</p>
         <div class="v-field">
-          <mux-ui-text-field label="Gemini Live model" type="text" autocomplete="off"
+          <chiso-ui-text-field label="Gemini Live model" type="text" autocomplete="off"
             .value=${this._vGeminiModel}
-            @input=${(e: Event) => { this._vGeminiModel = (e.target as HTMLInputElement).value; }}></mux-ui-text-field>
+            @input=${(e: Event) => { this._vGeminiModel = (e.target as HTMLInputElement).value; }}></chiso-ui-text-field>
           <p class="v-hint">Gemini Live uses Google's streaming endpoint. OpenAI and Azure settings stay saved when you switch providers.</p>
         </div>
         <div class="v-field">
-          <mux-ui-text-field label=${savedKeyApplies ? 'Replace Gemini key' : 'Gemini API key'} type="password" autocomplete="off"
+          <chiso-ui-text-field label=${savedKeyApplies ? 'Replace Gemini key' : 'Gemini API key'} type="password" autocomplete="off"
             placeholder=${savedKeyApplies ? 'Leave blank to keep the saved key' : 'Paste the key'}
             .value=${this._vKeyInput}
-            @input=${(e: Event) => { this._vKeyInput = (e.target as HTMLInputElement).value; }}></mux-ui-text-field>
+            @input=${(e: Event) => { this._vKeyInput = (e.target as HTMLInputElement).value; }}></chiso-ui-text-field>
           <p class="v-hint">The key is write-only. The browser receives a short-lived Gemini token when voice starts.</p>
         </div>
       ` : html`
 
       <p class="v-label">How voice signs in</p>
-      <mux-ui-radio-group class="v-modes" aria-label="How voice signs in" name="voice-mode" .value=${this._vMode}
+      <chiso-ui-radio-group class="v-modes" aria-label="How voice signs in" name="voice-mode" .value=${this._vMode}
         .options=${[
           {value:'azure_entra',label:'Azure OpenAI — Entra sign-in',description:'Uses your signed-in identity. No key to store.'},
           {value:'azure_key',label:'Azure OpenAI — access key',description:'A key from your Azure OpenAI resource.'},
           {value:'openai_key',label:'OpenAI — API key',description:'A key from platform.openai.com.'},
         ]}
-        @change=${(event: CustomEvent<{value:string}>) => this._setVoiceMode(event.detail.value as VoiceMode)}></mux-ui-radio-group>
+        @change=${(event: CustomEvent<{value:string}>) => this._setVoiceMode(event.detail.value as VoiceMode)}></chiso-ui-radio-group>
 
       ${isOpenAI
         ? html`
             <div class="v-field">
-              <mux-ui-text-field label="Endpoint" type="url" readonly .value="${OPENAI_ENDPOINT}"></mux-ui-text-field>
+              <chiso-ui-text-field label="Endpoint" type="url" readonly .value="${OPENAI_ENDPOINT}"></chiso-ui-text-field>
               <p class="v-hint">OpenAI has one endpoint, so it is fixed.</p>
             </div>
           `
         : html`
             <div class="v-field">
-              <mux-ui-text-field
+              <chiso-ui-text-field
                 label="Endpoint"
                 type="url"
                 autocomplete="off"
                 placeholder="https://NAME.openai.azure.com/openai/v1"
                 .value="${this._vEndpoint}"
                 @input="${(e: Event) => { this._vEndpoint = (e.target as HTMLInputElement).value; }}"
-              ></mux-ui-text-field>
+              ></chiso-ui-text-field>
             </div>
           `}
 
       <div class="v-field">
-        <mux-ui-text-field
+        <chiso-ui-text-field
           label="Live voice model"
           type="text"
           autocomplete="off"
           placeholder="gpt-realtime-2.1-mini"
           .value="${this._vModel}"
           @input="${(e: Event) => { this._vModel = (e.target as HTMLInputElement).value; }}"
-        ></mux-ui-text-field>
+        ></chiso-ui-text-field>
       </div>
 
       <div class="v-field">
-        <mux-ui-text-field
+        <chiso-ui-text-field
           label="Meeting transcription model"
           type="text"
           autocomplete="off"
           placeholder="${isOpenAI ? 'gpt-transcribe' : 'Your Azure transcription deployment'}"
           .value="${this._vTranscriptionModel}"
           @input="${(e: Event) => { this._vTranscriptionModel = (e.target as HTMLInputElement).value; }}"
-        ></mux-ui-text-field>
-        <p class="v-hint">Saved meetings need a file transcription model separate from live voice. ${isOpenAI ? 'Leave blank to use gpt-transcribe.' : 'Enter the name of a transcription deployment on this Azure resource.'} Choosing the provider in Meetings sends saved audio to ${isOpenAI ? 'OpenAI' : 'Azure OpenAI'}; Muxterm stores the transcript.</p>
+        ></chiso-ui-text-field>
+        <p class="v-hint">Saved meetings need a file transcription model separate from live voice. ${isOpenAI ? 'Leave blank to use gpt-transcribe.' : 'Enter the name of a transcription deployment on this Azure resource.'} Choosing the provider in Meetings sends saved audio to ${isOpenAI ? 'OpenAI' : 'Azure OpenAI'}; Chiso stores the transcript.</p>
       </div>
 
       ${isEntra
         ? html`
             <div class="v-field">
-              <mux-ui-select label="Entra scope" .value=${this._vScope}
+              <chiso-ui-select label="Entra scope" .value=${this._vScope}
                 .options=${(st.allowedScopes.length ? st.allowedScopes : [this._vScope]).map(s => ({value:s,label:s}))}
-                @change=${(event: Event) => { this._vScope = (event.target as MuxUISelect).value; }}></mux-ui-select>
+                @change=${(event: Event) => { this._vScope = (event.target as ChisoUISelect).value; }}></chiso-ui-select>
               <p class="v-hint">
                 The token audience. AI Foundry resources take the first; Cognitive
                 Services resources take the second.
@@ -2189,14 +2189,14 @@ export class MuxSettingsSurface extends LitElement {
           `
         : html`
             <div class="v-field">
-              <mux-ui-text-field
+              <chiso-ui-text-field
                 label="${savedKeyApplies ? 'Replace key' : 'Key'}"
                 type="password"
                 autocomplete="off"
                 placeholder="${savedKeyApplies ? 'Leave blank to keep the saved key' : 'Paste the key'}"
                 .value="${this._vKeyInput}"
                 @input="${(e: Event) => { this._vKeyInput = (e.target as HTMLInputElement).value; }}"
-              ></mux-ui-text-field>
+              ></chiso-ui-text-field>
               <p class="v-hint">
                 Write-only. Once saved it is never sent back to this page, so it can
                 be replaced or removed but not read.
@@ -2206,10 +2206,10 @@ export class MuxSettingsSurface extends LitElement {
       `}
 
       <div class="v-actions">
-        <mux-ui-button size="small" variant="primary" ?disabled="${this._voiceBusy}" @click="${this._saveVoice}">Save</mux-ui-button>
-        <mux-ui-button size="small" ?disabled="${this._voiceBusy}" @click="${this._checkVoice}">Check sign-in</mux-ui-button>
+        <chiso-ui-button size="small" variant="primary" ?disabled="${this._voiceBusy}" @click="${this._saveVoice}">Save</chiso-ui-button>
+        <chiso-ui-button size="small" ?disabled="${this._voiceBusy}" @click="${this._checkVoice}">Check sign-in</chiso-ui-button>
         ${savedKeyApplies && selectedSource === 'stored'
-          ? html`<mux-ui-button size="small" variant="danger" ?disabled="${this._voiceBusy}" @click="${this._clearVoiceKey}">Remove key</mux-ui-button>`
+          ? html`<chiso-ui-button size="small" variant="danger" ?disabled="${this._voiceBusy}" @click="${this._clearVoiceKey}">Remove key</chiso-ui-button>`
           : ''}
       </div>
 
@@ -2313,10 +2313,10 @@ export class MuxSettingsSurface extends LitElement {
     const useLocalSecret = status?.localSecretAvailable && this._turnServer.trim() === 'turn.ampbox.io';
     const needsSecret = !useLocalSecret && (!status?.authConfigured || this._turnServer.trim() !== status.server);
     const secretField = html`<div class="v-field">
-      <mux-ui-text-field label="Shared secret" type="password" autocomplete="off"
+      <chiso-ui-text-field label="Shared secret" type="password" autocomplete="off"
         placeholder="Paste the coturn REST shared secret"
         .value=${this._turnSecret}
-        @input=${(event: Event) => { this._turnSecret = (event.target as HTMLInputElement).value; }}></mux-ui-text-field>
+        @input=${(event: Event) => { this._turnSecret = (event.target as HTMLInputElement).value; }}></chiso-ui-text-field>
       <p class="v-hint">The secret is write-only and is never shown again in settings.</p>
     </div>`;
     return html`
@@ -2327,33 +2327,33 @@ export class MuxSettingsSurface extends LitElement {
           ? `TURN fallback is ready for new calls${status.source === 'environment' ? ' through the service environment' : ''}.`
           : usingService ? 'Add your TURN service API key to enable the fallback.'
             : useLocalSecret ? 'The local coturn shared secret is available.' : 'A shared secret is needed for this server.')}
-      <mux-ui-switch label="Use a TURN service account" .checked=${usingService}
-        @change=${(event: CustomEvent<{checked:boolean}>) => { this._turnMode = event.detail.checked ? 'service' : 'shared-secret'; }}></mux-ui-switch>
+      <chiso-ui-switch label="Use a TURN service account" .checked=${usingService}
+        @change=${(event: CustomEvent<{checked:boolean}>) => { this._turnMode = event.detail.checked ? 'service' : 'shared-secret'; }}></chiso-ui-switch>
       ${usingService ? html`
-        <p class="v-hint">Create an API key at <a href="https://turn.ampbox.io/" target="_blank" rel="noopener noreferrer">turn.ampbox.io</a>. Muxterm stores it on this server and requests temporary credentials for each call.</p>
-        <div class="v-field"><mux-ui-text-field label="API key" type="password" autocomplete="off"
+        <p class="v-hint">Create an API key at <a href="https://turn.ampbox.io/" target="_blank" rel="noopener noreferrer">turn.ampbox.io</a>. Chiso stores it on this server and requests temporary credentials for each call.</p>
+        <div class="v-field"><chiso-ui-text-field label="API key" type="password" autocomplete="off"
           placeholder=${status?.mode === 'service' && status.authConfigured && this._turnAPIURL.trim() === (status.apiUrl || 'https://turn.ampbox.io') ? 'Leave blank to keep the saved key' : 'Paste your API key'}
           .value=${this._turnAPIKey}
-          @input=${(event: Event) => { this._turnAPIKey = (event.target as HTMLInputElement).value; }}></mux-ui-text-field></div>
+          @input=${(event: Event) => { this._turnAPIKey = (event.target as HTMLInputElement).value; }}></chiso-ui-text-field></div>
         <details class="turn-advanced" ?open=${this._turnAPIURL !== 'https://turn.ampbox.io'}><summary>Use another TURN service</summary>
-          <div class="v-field"><mux-ui-text-field label="Service address" type="url" autocomplete="off"
+          <div class="v-field"><chiso-ui-text-field label="Service address" type="url" autocomplete="off"
             placeholder="https://turn.ampbox.io" .value=${this._turnAPIURL}
-            @input=${(event: Event) => { this._turnAPIURL = (event.target as HTMLInputElement).value; }}></mux-ui-text-field></div>
+            @input=${(event: Event) => { this._turnAPIURL = (event.target as HTMLInputElement).value; }}></chiso-ui-text-field></div>
         </details>
       ` : html`
       <div class="v-field">
-        <mux-ui-text-field label="TURN server" type="text" autocomplete="off"
+        <chiso-ui-text-field label="TURN server" type="text" autocomplete="off"
           placeholder="turn.ampbox.io" .value=${this._turnServer}
-          @input=${(event: Event) => { this._turnServer = (event.target as HTMLInputElement).value; }}></mux-ui-text-field>
-        <p class="v-hint">Enter a server name only. Muxterm uses port 3478 over UDP and TCP automatically.</p>
+          @input=${(event: Event) => { this._turnServer = (event.target as HTMLInputElement).value; }}></chiso-ui-text-field>
+        <p class="v-hint">Enter a server name only. Chiso uses port 3478 over UDP and TCP automatically.</p>
       </div>
       ${needsSecret ? secretField : html`<details class="turn-advanced"><summary>Use a different shared secret</summary>${secretField}</details>`}
       `}
       <div class="v-actions">
-        <mux-ui-button size="small" variant="primary" ?disabled=${this._turnBusy} @click=${() => void this._saveTURN()}>${currentModeConfigured ? 'Save TURN fallback' : 'Enable TURN fallback'}</mux-ui-button>
-        ${status?.source === 'stored' ? html`<mux-ui-button size="small" variant="danger" ?disabled=${this._turnBusy} @click=${() => void this._clearTURN()}>Remove saved settings</mux-ui-button>` : ''}
+        <chiso-ui-button size="small" variant="primary" ?disabled=${this._turnBusy} @click=${() => void this._saveTURN()}>${currentModeConfigured ? 'Save TURN fallback' : 'Enable TURN fallback'}</chiso-ui-button>
+        ${status?.source === 'stored' ? html`<chiso-ui-button size="small" variant="danger" ?disabled=${this._turnBusy} @click=${() => void this._clearTURN()}>Remove saved settings</chiso-ui-button>` : ''}
       </div>
-      ${this._turnMessage ? html`<mux-ui-feedback class="settings-feedback" kind=${this._turnError ? 'error' : 'success'} density="compact">${this._turnMessage}</mux-ui-feedback>` : ''}
+      ${this._turnMessage ? html`<chiso-ui-feedback class="settings-feedback" kind=${this._turnError ? 'error' : 'success'} density="compact">${this._turnMessage}</chiso-ui-feedback>` : ''}
     `;
   }
 
@@ -2460,7 +2460,7 @@ export class MuxSettingsSurface extends LitElement {
 
   /**
    * Retry repeats the action the row's probe implies: a host we know has no
-   * muxterm needs installing, not another dial that can only fail the same
+   * chiso needs installing, not another dial that can only fail the same
    * way. Everything else — including every host we have never probed — dials.
    */
   private _retry(row: RemoteRow): void {
@@ -2498,15 +2498,15 @@ export class MuxSettingsSurface extends LitElement {
     }
   }
 
-  /** Only entries muxterm wrote between its own markers can be removed. */
+  /** Only entries chiso wrote between its own markers can be removed. */
   private _renderRemoveBtn(row: RemoteRow) {
     if (!row.managed) return '';
     return html`
-      <mux-ui-button
+      <chiso-ui-button
         size="small" variant="danger"
         ?disabled="${this._pending.has(row.id)}"
         @click="${() => this._remove(row)}"
-      >Remove</mux-ui-button>
+      >Remove</chiso-ui-button>
     `;
   }
 
@@ -2522,8 +2522,8 @@ export class MuxSettingsSurface extends LitElement {
         </div>
         <div class="r-actions">
           ${dropped ? html`<span class="r-state">reconnecting</span>` : ''}
-          ${dropped ? html`<mux-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._retry(row)}">Retry</mux-ui-button>` : ''}
-          <mux-ui-button size="small" variant="danger" ?disabled="${busy}" @click="${() => this._disconnect(row)}">Disconnect</mux-ui-button>
+          ${dropped ? html`<chiso-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._retry(row)}">Retry</chiso-ui-button>` : ''}
+          <chiso-ui-button size="small" variant="danger" ?disabled="${busy}" @click="${() => this._disconnect(row)}">Disconnect</chiso-ui-button>
           ${this._renderRemoveBtn(row)}
         </div>
       </div>
@@ -2546,7 +2546,7 @@ export class MuxSettingsSurface extends LitElement {
             <div class="r-sub err">${error}</div>
           </div>
           <div class="r-actions">
-            <mux-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._retry(row)}">Retry</mux-ui-button>
+            <chiso-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._retry(row)}">Retry</chiso-ui-button>
             ${this._renderRemoveBtn(row)}
           </div>
         </div>
@@ -2554,7 +2554,7 @@ export class MuxSettingsSurface extends LitElement {
     }
 
     // "absent" is the one probe result that changes the verb: connecting a
-    // host with no muxterm on it can only fail.
+    // host with no chiso on it can only fail.
     const install = row.probe === 'absent';
     return html`
       <div class="r-row">
@@ -2565,8 +2565,8 @@ export class MuxSettingsSurface extends LitElement {
         </div>
         <div class="r-actions">
           ${install
-            ? html`<mux-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._provision(row)}">Install &amp; connect</mux-ui-button>`
-            : html`<mux-ui-button size="small" variant="primary" ?disabled="${busy}" @click="${() => this._connect(row)}">Connect</mux-ui-button>`}
+            ? html`<chiso-ui-button size="small" variant="secondary" ?disabled="${busy}" @click="${() => this._provision(row)}">Install &amp; connect</chiso-ui-button>`
+            : html`<chiso-ui-button size="small" variant="primary" ?disabled="${busy}" @click="${() => this._connect(row)}">Connect</chiso-ui-button>`}
           ${this._renderRemoveBtn(row)}
         </div>
       </div>
@@ -2585,7 +2585,7 @@ export class MuxSettingsSurface extends LitElement {
     let first = connected.length === 0;
 
     return html`
-      ${this._remotesError ? html`<mux-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._remotesError}<mux-ui-button slot="action" size="small" variant="secondary" @click=${() => void this._loadRemotes()}>Retry</mux-ui-button></mux-ui-feedback>` : ''}
+      ${this._remotesError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._remotesError}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this._loadRemotes()}>Retry</chiso-ui-button></chiso-ui-feedback>` : ''}
       ${connected.length > 0
         ? html`
             <div class="section-title">Connected</div>
@@ -2604,7 +2604,7 @@ export class MuxSettingsSurface extends LitElement {
       })}
       <div class="divider"></div>
       <div class="section-title">Add a host</div>
-      <mux-ui-text-field
+      <chiso-ui-text-field
         type="text"
         aria-label="Host address"
         autocomplete="off"
@@ -2612,9 +2612,9 @@ export class MuxSettingsSurface extends LitElement {
         .value="${this._addTarget}"
         @input="${(e: Event) => { this._addTarget = (e.target as HTMLInputElement).value; this.requestUpdate(); }}"
         @keydown="${(e: KeyboardEvent) => { if (e.key === 'Enter') void this._addHost(); }}"
-      ></mux-ui-text-field>
-      <div class="ai-actions"><mux-ui-button variant="primary" ?disabled=${!this._addTarget.trim() || this._pending.has(ADD_HOST_KEY)} @click=${() => void this._addHost()}>Add host</mux-ui-button></div>
-      ${this._addError ? html`<mux-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._addError}</mux-ui-feedback>` : ''}
+      ></chiso-ui-text-field>
+      <div class="ai-actions"><chiso-ui-button variant="primary" ?disabled=${!this._addTarget.trim() || this._pending.has(ADD_HOST_KEY)} @click=${() => void this._addHost()}>Add host</chiso-ui-button></div>
+      ${this._addError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._addError}</chiso-ui-feedback>` : ''}
     `;
   }
 
@@ -2623,13 +2623,13 @@ export class MuxSettingsSurface extends LitElement {
 
     return html`
       <div class="header">
-        ${this.pageMode ? html`<mux-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</mux-ui-button>` : ''}
+        ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
         <h2>Settings</h2>
-        ${this.pageMode ? '' : html`<mux-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</mux-ui-button>`}
+        ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
       </div>
       <div class="body">
         <nav class="sidebar" aria-label="Settings sections">
-          ${SETTINGS_SECTIONS.map(section => html`<mux-ui-nav-item variant="section" label=${section.label} ?active=${this._section === section.id} @click=${() => this._selectSection(section.id)}></mux-ui-nav-item>`)}
+          ${SETTINGS_SECTIONS.map(section => html`<chiso-ui-nav-item variant="section" label=${section.label} ?active=${this._section === section.id} @click=${() => this._selectSection(section.id)}></chiso-ui-nav-item>`)}
         </nav>
         <div class="content">
           ${this._section === 'appearance'
@@ -2657,6 +2657,6 @@ export class MuxSettingsSurface extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mux-settings-surface': MuxSettingsSurface;
+    'chiso-settings-surface': ChisoSettingsSurface;
   }
 }

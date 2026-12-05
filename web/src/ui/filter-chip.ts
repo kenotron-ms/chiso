@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A compact, countable filter with native button keyboard and pressed semantics. */
-@customElement('mux-ui-filter-chip')
-export class MuxUIFilterChip extends LitElement {
+@customElement('chiso-ui-filter-chip')
+export class ChisoUIFilterChip extends LitElement {
   @property({ type:Boolean, reflect:true }) pressed = false;
   @property({ type:Boolean, reflect:true }) disabled = false;
   @property({ type:Number }) count = -1;
@@ -41,4 +41,4 @@ export class MuxUIFilterChip extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-filter-chip': MuxUIFilterChip } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-filter-chip': ChisoUIFilterChip } }

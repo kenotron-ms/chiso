@@ -120,7 +120,7 @@ func copyUtilityEntry(ctx context.Context, fromDir int, from string, toDir int, 
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	stage := ".muxterm-copy-" + hex.EncodeToString(nonce[:])
+	stage := ".chiso-copy-" + hex.EncodeToString(nonce[:])
 	if err := unix.Mkdirat(toDir, stage, 0700); err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func copyUtilityTree(ctx context.Context, fromDir int, from string, toDir int, t
 		for {
 			names, err := source.Readdirnames(128)
 			for _, name := range names {
-				if name == ".git" || strings.HasPrefix(name, ".muxterm-") {
+				if name == ".git" || strings.HasPrefix(name, ".chiso-") {
 					continue
 				}
 				if err := copyUtilityTree(ctx, fd, name, dest, name); err != nil {

@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/secretfile"
+	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
-// Unified owns its host and token. Muxterm stores only the choice of host and,
+// Unified owns its host and token. Chiso stores only the choice of host and,
 // for an existing host, a write-only token in its own instance data directory.
 // The local choice discovers Unified's normal owner-only token automatically.
 const unifiedLocalURL = "http://127.0.0.1:8941"
@@ -225,7 +225,7 @@ func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Reque
 	if settings.Mode == "existing" && settings.SessionMCP {
 		address, _ := url.Parse(settings.URL) // Validated above.
 		if !unifiedLoopback(address) {
-			http.Error(w, "Session tools require the Unified worker and Muxterm to share a network namespace. Connect to a same-host loopback Unified origin.", http.StatusBadRequest)
+			http.Error(w, "Session tools require the Unified worker and Chiso to share a network namespace. Connect to a same-host loopback Unified origin.", http.StatusBadRequest)
 			return
 		}
 	}
@@ -285,14 +285,14 @@ func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Req
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/clients/attach",
-		bytes.NewBufferString(`{"clientId":"muxterm-connection-check","kind":"native","protocolVersion":1,"includeState":false}`))
+		bytes.NewBufferString(`{"clientId":"chiso-connection-check","kind":"native","protocolVersion":1,"includeState":false}`))
 	if err != nil {
 		http.Error(w, "Invalid Unified host", http.StatusBadRequest)
 		return
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Amplifier-Client", "muxterm-connection-check")
+	request.Header.Set("X-Amplifier-Client", "chiso-connection-check")
 	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
@@ -319,7 +319,7 @@ func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Req
 
 func (s *Server) handleUnifiedInstall(w http.ResponseWriter, r *http.Request) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || os.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
-		http.Error(w, "Install Unified from a deployed Linux or macOS Muxterm instance", http.StatusBadRequest)
+		http.Error(w, "Install Unified from a deployed Linux or macOS Chiso instance", http.StatusBadRequest)
 		return
 	}
 	unifiedInstallMu.Lock()
@@ -334,7 +334,7 @@ func (s *Server) handleUnifiedInstall(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The curl installer is unavailable on this computer", http.StatusBadRequest)
 			return
 		}
-		installer, createErr := os.CreateTemp("", "muxterm-unified-install-*.sh")
+		installer, createErr := os.CreateTemp("", "chiso-unified-install-*.sh")
 		if createErr != nil {
 			http.Error(w, "Could not prepare the Unified installer", http.StatusInternalServerError)
 			return

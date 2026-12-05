@@ -17,16 +17,16 @@ import (
 
 // EnvPaneID is stamped into every pane process's environment with that pane's
 // local id, and is the marker that says "this process is running inside a
-// muxterm pane".
+// chiso pane".
 //
 // It exists because an agent session cannot otherwise tell. The MCP server a
-// harness starts (`muxterm mcp`) is a plain child process: it sees the same
+// harness starts (`chiso mcp`) is a plain child process: it sees the same
 // world whether its parent is a lane in a pane, a chat adapter, or
 // a shell on a laptop. That distinction decides whether the session is allowed
 // to hold close_workspace and close_pane (internal/mcp/run.go), so something
 // has to carry it, and the pane's own environment is the only channel every
 // harness already forwards -- verified against a live amplifier session, whose
-// `muxterm mcp` child inherits the full parent environment rather than the MCP
+// `chiso mcp` child inherits the full parent environment rather than the MCP
 // SDK's safe subset.
 //
 // It is ADVISORY, not a security boundary: any process can set or unset it.
@@ -130,7 +130,7 @@ type Pane struct {
 // ~/.bash_profile, ~/.profile etc., giving users the same environment they get
 // in Ghostty, iTerm2, tmux, and SSH interactive sessions. Without -l, PATH
 // additions from tools like brew, nvm, pyenv and rbenv are missing — especially
-// important when muxterm runs as a launchd service with a sparse environment.
+// important when chiso runs as a launchd service with a sparse environment.
 //
 // bash special-case: a bash login shell (bash -l) sources the profile chain
 // (~/.bash_profile, ~/.bash_login, or ~/.profile — whichever is found first)

@@ -26,7 +26,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 }
 
 // TestPaneExitReapIsLogged pins the answer to the question this file exists
-// for: when a lane's agent process exits, muxterm removes the pane and -- if
+// for: when a lane's agent process exits, chiso removes the pane and -- if
 // that was the workspace's last pane -- the workspace with it, WITHOUT anyone
 // having asked. That behaviour is deliberate and stays. What is not acceptable
 // is that it used to happen in total silence, which made a lane that crashed

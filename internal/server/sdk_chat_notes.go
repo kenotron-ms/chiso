@@ -28,7 +28,7 @@ func (s *Server) handleSDKNoteControl(w http.ResponseWriter, r *http.Request) {
 	s.sdkChats.mu.Lock()
 	exists := s.sdkChats.chats[chatID] != nil
 	if exists && !humanBrowserRequest(r) {
-		token := r.Header.Get("X-Muxterm-Origin")
+		token := r.Header.Get("X-Chiso-Origin")
 		_, valid := s.sdkChats.authorizedChatSenderLocked(token, chatID)
 		exists = token != "" && valid
 	}

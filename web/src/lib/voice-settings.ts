@@ -177,7 +177,7 @@ export async function saveVoiceSettings(input: VoiceSettingsInput): Promise<Voic
   });
   if (!res.ok) throw new Error(await errorText(res, `Save failed (HTTP ${res.status}).`));
   const status = parseVoiceStatus(await res.json());
-  window.dispatchEvent(new CustomEvent('muxterm-voice-settings-applied', { detail: status }));
+  window.dispatchEvent(new CustomEvent('chiso-voice-settings-applied', { detail: status }));
   return status;
 }
 
@@ -186,7 +186,7 @@ export async function clearVoiceKey(provider: 'openai' | 'gemini'): Promise<Voic
   const res = await fetch(apiPath(`/api/voice/key?provider=${provider}`), { method: 'DELETE' });
   if (!res.ok) throw new Error(await errorText(res, `Could not remove the key (HTTP ${res.status}).`));
   const status = parseVoiceStatus(await res.json());
-  window.dispatchEvent(new CustomEvent('muxterm-voice-settings-applied', { detail: status }));
+  window.dispatchEvent(new CustomEvent('chiso-voice-settings-applied', { detail: status }));
   return status;
 }
 

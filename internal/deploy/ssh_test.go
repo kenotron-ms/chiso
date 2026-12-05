@@ -28,7 +28,7 @@ func (m *mockRunner) Run(name string, args ...string) ([]byte, error) {
 
 func TestDeploy_SCPsBinary(t *testing.T) {
 	mock := &mockRunner{}
-	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/muxterm"}
+	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/chiso"}
 
 	if err := d.Deploy("root@example.com"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
@@ -43,17 +43,17 @@ func TestDeploy_SCPsBinary(t *testing.T) {
 		t.Fatalf("first command = %q, want scp", cmd.name)
 	}
 	args := strings.Join(cmd.args, " ")
-	if !strings.Contains(args, "/usr/local/bin/muxterm") {
+	if !strings.Contains(args, "/usr/local/bin/chiso") {
 		t.Errorf("scp args missing binary path: %v", cmd.args)
 	}
-	if !strings.Contains(args, "root@example.com:/usr/local/bin/muxterm") {
+	if !strings.Contains(args, "root@example.com:/usr/local/bin/chiso") {
 		t.Errorf("scp args missing target: %v", cmd.args)
 	}
 }
 
 func TestDeploy_CreatesSystemdUnit(t *testing.T) {
 	mock := &mockRunner{}
-	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/muxterm"}
+	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/chiso"}
 
 	if err := d.Deploy("root@example.com"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
@@ -76,7 +76,7 @@ func TestDeploy_CreatesSystemdUnit(t *testing.T) {
 
 func TestDeploy_StartsService(t *testing.T) {
 	mock := &mockRunner{}
-	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/muxterm"}
+	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/chiso"}
 
 	if err := d.Deploy("root@example.com"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
@@ -99,7 +99,7 @@ func TestDeploy_StartsService(t *testing.T) {
 
 func TestDeploy_SCPFailure(t *testing.T) {
 	mock := &mockRunner{err: fmt.Errorf("connection refused")}
-	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/muxterm"}
+	d := &Deployer{runner: mock, binaryPath: "/usr/local/bin/chiso"}
 
 	err := d.Deploy("root@example.com")
 	if err == nil {
@@ -114,14 +114,14 @@ func TestDeploy_SCPFailure(t *testing.T) {
 // this unit deliberately makes: --addr STAYS in the deploy unit, no credential
 // ever goes in.
 //
-// --addr stays because a deploy target has no muxterm config file at all --
-// unlike `muxterm install`, which persists the address to the config file and
+// --addr stays because a deploy target has no chiso config file at all --
+// unlike `chiso install`, which persists the address to the config file and
 // renders a bare `serve`. This unit is regenerated wholesale on every deploy
 // and nobody hand-edits it, so there is nothing here for an ExecStart value to
 // silently discard. Without --addr the remote would fall back to a loopback
 // default and be unreachable at the URL this command prints.
 //
-// The credential is gone because muxterm authenticates browser sessions
+// The credential is gone because chiso authenticates browser sessions
 // through its own login flow; the value this unit used to embed was generated,
 // written, and read by nothing.
 func TestSystemdUnit_CarriesAddrNotSecret(t *testing.T) {
@@ -131,8 +131,8 @@ func TestSystemdUnit_CarriesAddrNotSecret(t *testing.T) {
 	if !strings.Contains(unit, addr) {
 		t.Errorf("unit does not contain addr %q, got:\n%s", addr, unit)
 	}
-	if !strings.Contains(unit, "muxterm serve") {
-		t.Errorf("unit does not contain 'muxterm serve', got:\n%s", unit)
+	if !strings.Contains(unit, "chiso serve") {
+		t.Errorf("unit does not contain 'chiso serve', got:\n%s", unit)
 	}
 	if strings.Contains(unit, "--secret") {
 		t.Errorf("unit must not carry a credential in ExecStart, got:\n%s", unit)

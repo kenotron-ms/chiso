@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Reproduce the source rename and enumerate every retained legacy occurrence.
+
+Run from a clean checkout of the baseline with --apply, then --inventory DIR.
+Inventory output is transient evidence and belongs outside the repository.
+"""
+import argparse
+import collections
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SELF = 'scripts/rename-chiso.py'
+LEGACY = re.compile(r'(?i:muxterm)|(?<![\w])(?:mux-|MUX-|Mux(?=[A-Z])|mux(?=[A-Z]))')
+# Separate delivery nodes own these surfaces. Every occurrence is still inventoried.
+DEFERRED = {
+    'docs/design': 'historical design record',
+    'docs/plans/': 'historical implementation plan',
+    'docs/verification/': 'historical verification evidence',
+    'docs/': 'current documentation owned by Work #191',
+    'site/': 'marketing-and-publication owned by Work #191',
+    '.github/': 'release-and-publication owned by Work #191',
+    'android/': 'native-client-identity owned by Work #190',
+    'desktop/': 'native-client-identity owned by Work #190',
+}
+FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed names',
+               'LICENSE': 'historical copyright attribution',
+               'README.md': 'public documentation owned by Work #191',
+               'install.sh': 'installation compatibility owned by Work #190',
+               '.goreleaser.yaml': 'release artifacts owned by Work #191',
+               'docs/chiso-source-rename.md': 'rename specification and compatibility handoff',
+               SELF: 'reproducible rename specification'}
+# Wire/storage identities stay byte-for-byte compatible until Work #190 migrates them.
+# Unlike a file exclusion, each protected occurrence gets its own residual entry.
+COMPAT = re.compile(
+    r'MUXTERM_[A-Z0-9_]*|'
+    r'__muxtermDesktop\w*|__muxterm(?:Browser\w*|PendingBrowserOpens|OpenChatPopout)|muxtermDesktopVersion|'
+    r'io\.ampbox\.muxterm(?:\.desktop)?|com\.muxterm(?:[-.][\w-]+)?|'
+    r'muxterm(?:\.sdk\.[\w.-]*|\.(?:lastWorkspaceId|lastMainSurface|terminal-files-width|dashboard\.split|palette\.recent|desktop\.[\w.]+|browserAutomation|visualization\.[\w.]+))|'
+    r'muxtermMainSurface|muxterm:(?!\s)|'
+    r'muxterm-(?:chat-draft|chat-transcript|goalify-choice|side-chat-selection|guest-lease|amplifier-unified-v1)|'
+    r'(?<![\w])muxterm_(?:session|pkce|remote_oauth)|'
+    r'muxterm(?:-sessiond)?\.service|muxterm-desktop|'
+    r'muxterm\.ampbox\.io|muxterm-dev\.ampbox\.io|'
+    r'muxterm-(?:agent|work|close-assessment-v1|turn)(?![\w-])|'
+    r'muxterm-browser-(?:open|ready|state)|muxterm-mac-(?:auto-update|update)|'
+    r'mux-(?:theme-palette|app-theme|app-mode)|muxDebug|muxSelectedSDKChat'
+)
+
+
+def tracked():
+    return sorted(p for p in subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0') if p)
+
+
+def deferred(path):
+    if path in FIXED_FILES:
+        return FIXED_FILES[path]
+    return next((v for k, v in DEFERRED.items() if path.startswith(k)), '')
+
+
+def transform(text, path=''):
+    if path == 'desktop/assets/browser.js':
+        # DOM selectors are frontend consumers; native bridge wire names stay stable.
+        return text.replace('mux-', 'chiso-')
+    protected = []
+
+    def keep(match):
+        protected.append(match.group())
+        return f'\x00KEEP{len(protected)-1}\x00'
+
+    # Persisted directory roots and SSH config markers must survive this source rename.
+    text = re.sub(r'''(?<=["'])muxterm(?=["'])''',
+                  lambda m: keep(m) if re.search(r'\b(?:filepath\.Join|join|path\.join)\(|/\s*["\x27]$', text[text.rfind('\n', 0, m.start()):m.start()]) else m.group(), text)
+    if path.startswith('internal/authserver/'):
+        text = re.sub(r'muxterm-(?:mcp|web)', keep, text)
+    text = COMPAT.sub(keep, text)
+    text = re.sub(r'(?:\.config|\.local/share|XDG_(?:CONFIG|DATA|RUNTIME)_(?:HOME|DIR)\}?|runtime|/run/user/\d+|/tmp/xdg)/muxterm(?=[/"\s.]|$)', keep, text)
+    text = re.sub(r'(?<!kenotron-ms/)muxterm/sdk-chat(?:/goal-receipts)?', keep, text)
+    text = re.sub(r'# (?:>>>|<<<) muxterm remote:', keep, text)
+    text = re.sub(r'muxterm-%d', keep, text)  # fallback runtime directory, keyed by UID
+    text = re.sub(r'muxterm-\{os\.getuid\(\)\}', keep, text)
+    if path == 'internal/update/apply.go':
+        text = re.sub(r'(?<="restart", )"muxterm"', keep, text)
+    text = re.sub(r'muxterm', lambda m: 'CHISO' if m.group().isupper() else 'Chiso' if m.group()[0].isupper() else 'chiso', text, flags=re.I)
+    text = re.sub(r'(?<![\w])Mux(?=[A-Z])', 'Chiso', text)
+    text = re.sub(r'(?<![\w])mux(?=[A-Z])', 'chiso', text)
+    text = re.sub(r'(?<![\w])mux-', 'chiso-', text)
+    text = re.sub(r'(?<![\w])MUX-', 'CHISO-', text)
+    for i, value in enumerate(protected):
+        text = text.replace(f'\x00KEEP{i}\x00', value)
+    if path == 'internal/server/sdk_chat.go':
+        text = text.replace('strings.HasPrefix(segment, "chiso-")', 'strings.HasPrefix(segment, "chiso-") || strings.HasPrefix(segment, "muxterm-")')
+    if path == 'internal/sessiond/lane_approval.go':
+        text = text.replace('strings.HasPrefix(harness, "chiso")', '(strings.HasPrefix(harness, "chiso") || strings.HasPrefix(harness, "muxterm"))')
+    text = re.sub(r'\bmuxcfg\b', 'chisocfg', text)
+    if path == 'scripts/verify-arm64-self-update.py':
+        text = text.replace('binary = root / "muxterm"', 'binary = root / "chiso"')
+    if path == 'web/src/lib/terminal-registry.ts':
+        assert text.endswith("  };\n}\n")
+        text = text[:-2] + "  // Existing verification clients may still use the original browser hook.\n  (window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm =\n    (window as unknown as { __chiso?: Record<string, unknown> }).__chiso;\n}\n"
+    if path == 'modules/hooks-muxterm-session/pyproject.toml':
+        text = text.replace('hooks-chiso-session = "amplifier_module_hooks_chiso_session:mount"', 'hooks-chiso-session = "amplifier_module_hooks_chiso_session:mount"\nhooks-muxterm-session = "amplifier_module_hooks_chiso_session:mount"')
+    return text
+
+
+def newpath(path):
+    if deferred(path):
+        return path
+    return re.sub('muxterm|(?<=/)mux(?=-)', lambda m: 'Chiso' if m.group()[0].isupper() else 'chiso', path, flags=re.I)
+
+
+def inventory(destination, baseline=None):
+    files, paths, counts = [], [], collections.Counter()
+    names = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', baseline], cwd=ROOT).decode().splitlines() if baseline else tracked()
+    for name in names:
+        p = ROOT / name
+        reason = deferred(name)
+        if LEGACY.search(name):
+            paths.append({'path': name, 'reason': reason or 'compatibility source path; inspect before delivery'})
+        try:
+            raw = subprocess.check_output(['git', 'show', baseline+':'+name], cwd=ROOT) if baseline else p.readlink().as_posix().encode() if p.is_symlink() else p.read_bytes()
+            text = raw.decode()
+        except (UnicodeError, OSError):
+            continue
+        matches = []
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for m in LEGACY.finditer(line):
+                why = reason
+                if not why:
+                    why = 'compatibility-contract' if COMPAT.search(line) or re.search(r'(?:Join|join)\(.*[\x22\x27]muxterm[\x22\x27]|/\s*[\x22\x27]muxterm[\x22\x27]|(?:\.config|\.local/share|XDG_(?:CONFIG|DATA|RUNTIME)_(?:HOME|DIR)|/run/user/\d+|/tmp/xdg)/muxterm|muxterm-%d|muxterm-\{os\.getuid\(\)\}|muxterm/sdk-chat|# (?:>>>|<<<) muxterm remote:|HasPrefix\((?:segment|harness), \x22muxterm|__muxterm|hooks-muxterm-session', line) or (name.startswith('internal/authserver/') and re.search('muxterm-(?:web|mcp)', line)) or (name == 'internal/update/apply.go' and '"restart", "muxterm"' in line) else 'UNCLASSIFIED'
+                matches.append({'line': lineno, 'column': m.start()+1, 'token': m.group(), 'text': line, 'reason': why})
+                counts[why] += 1
+        if matches:
+            files.append({'path': name, 'sha256': hashlib.sha256(raw).hexdigest(), 'occurrences': matches})
+    destination.mkdir(parents=True, exist_ok=True)
+    report = {'head': subprocess.check_output(['git', 'rev-parse', baseline or 'HEAD'], cwd=ROOT).decode().strip(),
+              'files': files, 'namedPaths': paths, 'counts': dict(sorted(counts.items())),
+              'legacyTermCount': sum(m['token'].lower() == 'muxterm' for f in files for m in f['occurrences'])}
+    if not baseline:
+        report['visualResiduals'] = [
+            {'path': name, 'status': 'BLOCKED-app-monogram', 'owner': 'Work #191',
+             'reason': 'Inherited M glyph remains visible; branding phase must resolve the mark and regenerate affected outputs.'}
+            for name in ['web/public/icons/icon.svg', 'web/public/icons/icon-maskable.svg']
+            if 'M214 719V307l298 286 298-286v412' in (ROOT / name).read_text()
+        ]
+    (destination / 'inventory.json').write_text(json.dumps(report, indent=2)+'\n')
+    print(json.dumps({'files': len(files), 'namedPaths': len(paths), 'counts': report['counts']}, indent=2))
+    return report
+
+
+def compare(destination, baseline, after):
+    before = inventory(destination / 'before', baseline)
+    prior = {f['path']: f for f in before['files']}
+    current = {f['path']: f for f in after['files']}
+    names = sorted(set(prior) | {p['path'] for p in before['namedPaths']})
+    dispositions = []
+    for old in names:
+        new = newpath(old)
+        reason = deferred(old)
+        residual = current.get(new, {}).get('occurrences', [])
+        if not ((ROOT / new).exists() or (ROOT / new).is_symlink()):
+            status = 'FAIL-missing-path'
+        elif any(m['reason'] == 'UNCLASSIFIED' for m in residual):
+            status = 'FAIL-unclassified'
+        elif 'owned by Work #190' in reason:
+            status = 'BLOCKED-native-migration-190'
+        elif 'owned by Work #191' in reason:
+            status = 'BLOCKED-delivery-191'
+        elif reason:
+            status = 'PASS-retained-explained'
+        elif residual:
+            status = 'PASS-compatibility-preserved'
+        else:
+            status = 'PASS-renamed'
+        dispositions.append({'oldPath': old, 'newPath': new, 'status': status,
+                             'reason': reason or ('wire/storage compatibility; migrate through Work #190' if residual else 'application source rename'),
+                             'beforeOccurrences': len(prior.get(old, {}).get('occurrences', [])),
+                             'afterOccurrences': len(residual)})
+    (destination / 'dispositions.json').write_text(json.dumps(dispositions, indent=2)+'\n')
+    print('Per-file dispositions:', json.dumps(dict(collections.Counter(d['status'] for d in dispositions)), sort_keys=True))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--baseline', help='Rebuild the transformation deterministically from this Git revision')
+    parser.add_argument('--inventory', type=pathlib.Path)
+    parser.add_argument('--compare', help='Include before/after per-file dispositions against this revision')
+    args = parser.parse_args()
+    if args.apply:
+        moves = []
+        source_paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', args.baseline], cwd=ROOT).decode().splitlines() if args.baseline else tracked()
+        for name in source_paths:
+            if deferred(name) and name != 'desktop/assets/browser.js':
+                continue
+            old_path = ROOT / name
+            p = ROOT / (newpath(name) if args.baseline and not (old_path.exists() or old_path.is_symlink()) else name)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if p.is_symlink():
+                target = p.readlink().as_posix()
+                renamed = transform(target)
+                if renamed != target:
+                    p.unlink()
+                    p.symlink_to(renamed)
+            else:
+                try:
+                    original = subprocess.check_output(['git', 'show', args.baseline+':'+name], cwd=ROOT).decode() if args.baseline else p.read_text()
+                except (UnicodeError, OSError):
+                    continue
+                changed = transform(original, name)
+                if changed != original or args.baseline:
+                    p.write_text(changed)
+            target = newpath(name)
+            if target != name and (old_path.exists() or old_path.is_symlink()):
+                moves.append((name, target))
+        for old, new in moves:
+            (ROOT / new).parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['git', 'mv', old, new], cwd=ROOT, check=True)
+        print(f'Moved {len(moves)} tracked paths')
+    if args.inventory:
+        report = inventory(args.inventory, None if args.apply else args.baseline)
+        if args.compare:
+            compare(args.inventory, args.compare, report)
+
+
+if __name__ == '__main__':
+    main()

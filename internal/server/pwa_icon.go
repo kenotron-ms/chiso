@@ -57,7 +57,7 @@ func (s *Server) handlePWAManifest(w http.ResponseWriter, _ *http.Request) {
 		{"src": "pwa/icon-maskable-512.png?v=" + version, "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
 	}
 	manifest := map[string]any{
-		"name": "muxterm", "short_name": "muxterm",
+		"name": "chiso", "short_name": "chiso",
 		"description": "A terminal multiplexer in your browser.",
 		"id":          "/", "start_url": "/", "scope": "/",
 		"display": "standalone", "display_override": []string{"window-controls-overlay"},

@@ -31,7 +31,7 @@
  *
  * Prerequisites:
  *   playwright-cli installed: npm install -g @playwright/cli@latest
- *   (muxterm server is NOT required — this fixture is purely static HTML)
+ *   (chiso server is NOT required — this fixture is purely static HTML)
  */
 
 import { execFileSync } from 'node:child_process';
@@ -177,7 +177,7 @@ async function main() {
     const localPath = urlArg.slice(7);
     if (!existsSync(localPath)) {
       console.error(`ERROR: fixture not found at ${localPath}`);
-      console.error('Run from the muxterm root directory.');
+      console.error('Run from the chiso root directory.');
       process.exit(2);
     }
   }

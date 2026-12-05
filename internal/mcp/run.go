@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // Refusal reasons for tools that are deliberately not machine-scoped. They are
@@ -56,7 +56,7 @@ func registerRemoteReadTools(srv *Server, wrap func(func(*Client, map[string]any
 //     namespace only preserves it if every producer and every consumer agree
 //     forever.
 //  3. The project has already answered this question the same way for the CLI.
-//     cmd/muxterm/cli_daemon.go:66 states it: "--remote SELECTS a daemon, it
+//     cmd/chiso/cli_daemon.go:66 states it: "--remote SELECTS a daemon, it
 //     does not merge two, so there is nothing here to namespace... Namespacing
 //     exists only at the browser edge, because only the browser sees more than
 //     one daemon at once." A tool call selects a daemon too.
@@ -83,7 +83,7 @@ func withMachine(props map[string]any) map[string]any {
 func registerMachineTools(srv *Server, m *machines) {
 	srv.Register(
 		"list_machines",
-		"list every machine this session can address -- the local one plus every remote muxterm daemon reachable through the configured transport. Each row: machine (the durable id to pass as the machine argument of other tools), display_name, transport, addr, reachable, connected, and error when a probe failed. probe (default true) actually dials each machine to test reachability; probe:false lists candidates without spending a round trip. This is how you find machines; nobody has to tell you they exist.",
+		"list every machine this session can address -- the local one plus every remote chiso daemon reachable through the configured transport. Each row: machine (the durable id to pass as the machine argument of other tools), display_name, transport, addr, reachable, connected, and error when a probe failed. probe (default true) actually dials each machine to test reachability; probe:false lists candidates without spending a round trip. This is how you find machines; nobody has to tell you they exist.",
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -136,7 +136,7 @@ func (lc *lazyClient) get() (*Client, error) {
 	return lc.c, lc.err
 }
 
-// insidePane reports whether this MCP server is running inside a muxterm pane,
+// insidePane reports whether this MCP server is running inside a chiso pane,
 // which is what makes its client a lane rather than a manager.
 //
 // sessiond stamps sessiond.EnvPaneID into every pane's environment (see the
@@ -144,8 +144,8 @@ func (lc *lazyClient) get() (*Client, error) {
 // and a harness forwards its environment to the MCP server it starts, so the
 // variable is present for a lane and absent for everything else:
 //
-//	lane in a pane   muxterm mcp <- amplifier/claude <- pane process   SET
-//	a shell anywhere muxterm mcp <- whatever started it                unset
+//	lane in a pane   chiso mcp <- amplifier/claude <- pane process   SET
+//	a shell anywhere chiso mcp <- whatever started it                unset
 //
 // Deliberately a presence test, not a parse: the value is a pane id, but
 // nothing here needs the id, and a malformed one still means "inside a pane".
@@ -243,7 +243,7 @@ func callWithin(machine string, bound time.Duration, fn func() (string, error)) 
 
 // NewStdioServer creates a Server wired to os.Stdin/Stdout and registers the
 // MCP tools this session is entitled to: all 24 normally, and 22 inside a
-// muxterm pane, where close_workspace and close_pane are withheld (see
+// chiso pane, where close_workspace and close_pane are withheld (see
 // registerAllTools). The sessiond client is dialed lazily on the first tool
 // call, so initialize and tools/list work without a running daemon.
 //
@@ -419,7 +419,7 @@ func registerWithLazy(srv *Server, pool *clientPool) {
 //	Delegation: spawn_lane
 //	Fleet:      fleet_status, lane_transcript, session_send
 //
-// * Withheld when insidePane() reports this server is running in a muxterm
+// * Withheld when insidePane() reports this server is running in a chiso
 // pane, leaving 14 here. Read the comment at each of the two
 // registrations before changing that.
 //
@@ -718,7 +718,7 @@ func registerAllTools(
 				"approval": map[string]any{
 					"type":        "string",
 					"enum":        []string{"prompt", "never"},
-					"description": "Override destination muxterm lanes.approval for this lane only; omit to inherit (default prompt). Codex/Claude only; 'never' disables approvals and Codex sandboxing.",
+					"description": "Override destination chiso lanes.approval for this lane only; omit to inherit (default prompt). Codex/Claude only; 'never' disables approvals and Codex sandboxing.",
 				},
 				"placement": map[string]any{
 					"type": "string",
@@ -872,7 +872,7 @@ func registerTriggerTools(
 ) {
 	const remoteRefusal = "triggers are managed on the local machine only: a trigger creates unattended " +
 		"work, and creating it on a machine you are not looking at is a follow-on, not this tool. " +
-		"Run this against that machine's own muxterm"
+		"Run this against that machine's own chiso"
 
 	// register unless this server runs inside a pane. See the header comment:
 	// a lane may READ the trigger list and may not start, stop or delete one.
@@ -892,7 +892,7 @@ func registerTriggerTools(
 			"CRON_TZ says otherwise. A watch trigger needs `path`: watched recursively, with .git, node_modules "+
 			"and friends excluded, coalescing a burst of changes into ONE fire after 2s of quiet. "+
 			"workspace/harness/prompt/goal are exactly spawn_lane's -- the trigger's action IS spawn_lane. "+
-			"A FIRE MISSED WHILE MUXTERM WAS DOWN IS MISSED, never run late: the next fire is computed from "+
+			"A FIRE MISSED WHILE CHISO WAS DOWN IS MISSED, never run late: the next fire is computed from "+
 			"startup, so a daemon that was off overnight does not owe you a stampede of lanes in the morning. "+
 			"Safety, all automatic: a fire is SKIPPED (and recorded) while this trigger's previous lane is "+
 			"still working, skipped past 3 concurrent trigger lanes machine-wide, and the trigger DISABLES "+
@@ -1019,8 +1019,8 @@ func registerTunnelTools(srv *Server) {
 	srv.Register(
 		"create_tunnel",
 		"create a new port-forward tunnel for the given local port (1-65535); returns id, port, and url. "+
-			"url is absolute only when muxterm is configured with a public origin; otherwise it is the "+
-			"relative path /t/{id}/, which the caller resolves against whatever origin it reached muxterm on. "+
+			"url is absolute only when chiso is configured with a public origin; otherwise it is the "+
+			"relative path /t/{id}/, which the caller resolves against whatever origin it reached chiso on. "+
 			"The tunnel is auth-protected: it is reachable by this already-authenticated user, not shareable as an anonymous link",
 		map[string]any{
 			"type": "object",

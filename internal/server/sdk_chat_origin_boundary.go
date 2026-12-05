@@ -15,8 +15,8 @@ func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		token := r.Header.Get("X-Muxterm-Origin")
-		if token == "" && r.Header.Get("X-Muxterm-Agent") != "1" {
+		token := r.Header.Get("X-Chiso-Origin")
+		if token == "" && r.Header.Get("X-Chiso-Agent") != "1" {
 			next.ServeHTTP(w, r)
 			return
 		}

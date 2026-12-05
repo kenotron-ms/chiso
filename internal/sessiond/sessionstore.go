@@ -19,7 +19,7 @@ import (
 // This file knows NOTHING about which coding-agent CLI wrote a snapshot. A
 // producer writes one atomically-replaced JSON snapshot per session into a
 // spool directory; this reads that directory. The shipped producers are the
-// Amplifier hook (modules/hooks-muxterm-session), the `muxterm session report`
+// Amplifier hook (modules/hooks-chiso-session), the `chiso session report`
 // verb, and the common durable hook-report ingress, but the
 // contract in docs/session-state-protocol.md is open to anything that can
 // write a file. See sessionstate.go for why a declared channel has to exist at
@@ -29,7 +29,7 @@ import (
 //
 // Division of labour, and why it falls this way:
 //
-//   - A producer knows its own pid and nothing about muxterm. Teaching it about
+//   - A producer knows its own pid and nothing about chiso. Teaching it about
 //     panes would duplicate knowledge the registry already owns, in every
 //     language anybody ever writes a producer in.
 //   - The daemon knows which pane owns which process. It performs the join.
@@ -69,12 +69,12 @@ const sessionSnapshotVersion = 1
 // SessionStateDir returns the directory session-state snapshots are spooled in.
 //
 // Exported because it is a PUBLIC INTEGRATION CONTRACT, not an implementation
-// detail: `muxterm session report` writes here, third-party producers write
+// detail: `chiso session report` writes here, third-party producers write
 // here, and docs/session-state-protocol.md documents it. Resolution order:
 //
 //   - $MUXTERM_SESSION_STATE_DIR       (explicit override, tests and odd deploys)
 //   - $XDG_RUNTIME_DIR/muxterm/session-state
-//   - <tmp>/muxterm-<uid>/session-state
+//   - <tmp>/chiso-<uid>/session-state
 //
 // The XDG-derived default is what makes `make dev-local` isolation automatic:
 // that target overrides XDG_RUNTIME_DIR, sessiond inherits it, panes inherit it
@@ -123,7 +123,7 @@ type sessionSnapshot struct {
 	// to pid-only behaviour rather than dropping every row.
 	PIDStart uint64 `json:"pidStart,omitempty"`
 	// SID is the writer's POSIX session id, which for anything started inside
-	// a muxterm pane is that pane's root shell pid -- the exact key the owners
+	// a chiso pane is that pane's root shell pid -- the exact key the owners
 	// map is built on. See processSessionID.
 	//
 	// Recorded by the producer rather than derived by the reader because the
@@ -560,7 +560,7 @@ type pendingRow struct {
 // here for the same reason: a session knows what it is doing and has no way to
 // know that a trigger called `nightly-review` started it, or that the condition
 // it is running is the same condition another lane in another workspace is
-// running. Both are muxterm's own launch record, and both are stamped over
+// running. Both are chiso's own launch record, and both are stamped over
 // whatever the producer wrote -- a producer cannot be authoritative about the
 // command line it was started with.
 func stampPane(row SessionState, pane paneRef) SessionState {

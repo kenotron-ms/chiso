@@ -8,9 +8,9 @@ import (
 )
 
 func setChatCaller(request *http.Request) error {
-	request.Header.Set("X-Muxterm-Agent", "1")
+	request.Header.Set("X-Chiso-Agent", "1")
 	if token := os.Getenv("MUXTERM_CHAT_ORIGIN_TOKEN"); token != "" {
-		request.Header.Set("X-Muxterm-Origin", token)
+		request.Header.Set("X-Chiso-Origin", token)
 	}
 	if path := os.Getenv("MUXTERM_CHAT_ORIGIN_FILE"); path != "" {
 		data, err := os.ReadFile(path)
@@ -20,7 +20,7 @@ func setChatCaller(request *http.Request) error {
 		if strings.TrimSpace(string(data)) == "" {
 			return fmt.Errorf("empty caller capability")
 		}
-		request.Header.Set("X-Muxterm-Origin", strings.TrimSpace(string(data)))
+		request.Header.Set("X-Chiso-Origin", strings.TrimSpace(string(data)))
 	}
 	return nil
 }

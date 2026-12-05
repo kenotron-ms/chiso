@@ -20,7 +20,7 @@ func startTestServer(t *testing.T) (srv *Server, socketPath string, errCh <-chan
 	// Nest the socket inside a subdir so MkdirAll/Chmod 0700 is exercised and
 	// the permissions test can observe the parent directory mode.
 	socketPath = filepath.Join(t.TempDir(), "run", "sessiond.sock")
-	// ISOLATE THE DURABLE STORES. Both default to $XDG_DATA_HOME/muxterm, so
+	// ISOLATE THE DURABLE STORES. Both default to $XDG_DATA_HOME/chiso, so
 	// without this a test that lets a pane exit APPENDS TO THE DEVELOPER'S REAL
 	// completion log -- observed, with junk records carrying 1970 timestamps
 	// landing in a live file and evicting real history through its capacity

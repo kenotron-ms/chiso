@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 var memoryReferenceClient = safeRemoteHTTPClient(30 * time.Second)

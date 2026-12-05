@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
-	"github.com/kenotron-ms/muxterm/internal/secretfile"
+	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
 // A Credential is the long-lived authentication this process holds. It never
@@ -76,7 +76,7 @@ func NewCredential(cfg config.VoiceConfig, keyPath string) (Credential, error) {
 	}
 }
 
-// storedCredential reads the key from muxterm's owner-only credential file.
+// storedCredential reads the key from chiso's owner-only credential file.
 //
 // Read per call for the same reason envCredential is: a value that is never
 // held in a field is a value that cannot be dumped by a struct printf, and
@@ -101,7 +101,7 @@ func (c *storedCredential) Token(context.Context) (string, error) {
 // envCredential reads a static key from the environment at every use.
 //
 // Read per call, never cached in a field: an operator who rotates a key by
-// restarting the shell that exported it should not have to restart muxterm,
+// restarting the shell that exported it should not have to restart chiso,
 // and a value that is never held is a value that cannot be dumped by a
 // struct printf.
 type envCredential struct{ env string }

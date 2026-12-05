@@ -64,14 +64,14 @@ func LaneArgv(harness, prompt, goal string) ([]string, error) {
 		}
 		self, err := os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("resolve muxterm wrapper: %w", err)
+			return nil, fmt.Errorf("resolve chiso wrapper: %w", err)
 		}
 		return []string{self, "claude", "--", prompt}, nil
 
 	case HarnessCodex:
 		// Codex has no goal mode either. It does carry a `thread_goals` table
 		// internally on 0.149.0, but nothing on the CLI starts a session
-		// against one, so muxterm cannot launch a loop that declares its own
+		// against one, so chiso cannot launch a loop that declares its own
 		// stop condition. Refused rather than dropped, for HarnessClaude's
 		// reason: a lane that looks delegated but declares no intent is worse
 		// than a lane that did not start.
@@ -89,7 +89,7 @@ func LaneArgv(harness, prompt, goal string) ([]string, error) {
 		// one turn -- the same failure `--mode chat` exists to prevent on the
 		// amplifier branch.
 		//
-		// THE `--` IS LOAD-BEARING, and this is the one place in muxterm that
+		// THE `--` IS LOAD-BEARING, and this is the one place in chiso that
 		// has it. Codex parses its command line with clap, so a prompt
 		// beginning with "-" is read as an unknown FLAG: verified on 0.149.0,
 		// where `codex exec "-hello world"` prints usage and exits while
@@ -101,7 +101,7 @@ func LaneArgv(harness, prompt, goal string) ([]string, error) {
 		// launches so both receive the identical invocation-scoped hook layer.
 		self, err := os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("resolve muxterm wrapper: %w", err)
+			return nil, fmt.Errorf("resolve chiso wrapper: %w", err)
 		}
 		return []string{self, "codex", "--", prompt}, nil
 
@@ -127,7 +127,7 @@ func LaneArgv(harness, prompt, goal string) ([]string, error) {
 		// wrong in the goal branch above.
 		self, err := os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("resolve muxterm wrapper: %w", err)
+			return nil, fmt.Errorf("resolve chiso wrapper: %w", err)
 		}
 		return []string{self, "amplifier", "run", prompt, "--mode", "chat"}, nil
 

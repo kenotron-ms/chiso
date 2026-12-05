@@ -14,28 +14,28 @@ package sessiond
 // event, declared by the session about itself, which is the same category of
 // signal the Amplifier hook produces and a strictly better one than a poll.
 //
-// So muxterm does not poll Codex and does not run `codex` as a subprocess at
-// all. It asks Codex to call muxterm.
+// So chiso does not poll Codex and does not run `codex` as a subprocess at
+// all. It asks Codex to call chiso.
 //
 // HOW THE HOOK GETS CONFIGURED, AND WHY IT IS NOT A DOCUMENTED SETUP STEP.
 // Codex accepts `-c key=value` on the command line, overriding config.toml for
-// that invocation only. muxterm builds the lane's argv (lane_argv.go), so it
+// that invocation only. chiso builds the lane's argv (lane_argv.go), so it
 // injects its own notifier there:
 //
-//	codex -c notify=["<muxterm>","session","codex-notify"] <prompt>
+//	codex -c notify=["<chiso>","session","codex-notify"] <prompt>
 //
 // A lane therefore reports itself with NO user configuration whatsoever, on a
 // machine where ~/.codex/config.toml has never been edited. The alternative --
 // a README paragraph asking people to add a notify line by hand -- is the
 // default-off bridge that silently omits every Codex session: the
 // practical effect is a fleet view that silently omits every Codex session on
-// every machine nobody remembered to configure, which reads as "muxterm cannot
-// see Codex" rather than "muxterm was not switched on".
+// every machine nobody remembered to configure, which reads as "chiso cannot
+// see Codex" rather than "chiso was not switched on".
 //
 // WHAT THIS COSTS, STATED PLAINLY. `-c notify=...` REPLACES the user's own
 // notify program for the lifetime of that lane, because `-c` overrides
 // config.toml rather than appending to it. Somebody who has wired notify to a
-// desktop notification will not get one from a lane muxterm started. That is a
+// desktop notification will not get one from a lane chiso started. That is a
 // real loss, it has an off switch (codexNotifyEnv), and it is not hidden.
 //
 // VERIFIED against codex-cli 0.155.1 on this machine: the shipped binary
@@ -54,7 +54,7 @@ package sessiond
 // documentation. First, the keys are KEBAB-case, not snake_case. Second, the
 // notify program is spawned as a DIRECT CHILD of the codex process -- the
 // captured ancestry was [notify script] -> [codex] -> [pane shell] -- which is
-// what makes muxterm's ordinary pid-to-pane attribution work here with no
+// what makes chiso's ordinary pid-to-pane attribution work here with no
 // special case at all. Had Codex dispatched it from the shared app-server
 // daemon instead, the row could never have been placed in a pane.
 //
@@ -66,7 +66,7 @@ package sessiond
 //     is therefore visible as "resting" or not visible at all.
 //   - A lane has NO ROW AT ALL until its first turn finishes. Nothing is
 //     written at launch, because the thread id that identifies the session does
-//     not exist until Codex creates it and does not reach muxterm until the
+//     not exist until Codex creates it and does not reach chiso until the
 //     first notify fires.
 //   - `blocked` is never observable. A Codex session sitting on an approval
 //     prompt has not completed a turn, so it looks exactly like one resting.
@@ -137,7 +137,7 @@ type CodexNotify struct {
 	CWD      string `json:"cwd"`
 	// Client is which Codex front-end ran the turn ("codex_exec" for
 	// `codex exec`, and the TUI's own spelling for an interactive session).
-	// Carried because it is the one field that distinguishes a lane muxterm
+	// Carried because it is the one field that distinguishes a lane chiso
 	// launched from a one-shot script that happens to share the notify
 	// program; nothing branches on it today.
 	Client string `json:"client"`
@@ -166,7 +166,7 @@ func ParseCodexNotify(raw string) (CodexNotify, error) {
 	return n, nil
 }
 
-// CodexNotifyEnabled reports whether lane argv should carry muxterm's notify
+// CodexNotifyEnabled reports whether lane argv should carry chiso's notify
 // override: true unless the operator explicitly opted out.
 //
 // Any other value -- including an unparseable one -- means enabled, which is
@@ -180,30 +180,30 @@ func CodexNotifyEnabled() bool {
 	return true
 }
 
-// muxtermExecutable returns the path to THIS muxterm binary, for Codex to call
+// chisoExecutable returns the path to THIS chiso binary, for Codex to call
 // back into.
 //
-// os.Executable() rather than the bare name "muxterm", and the difference is
+// os.Executable() rather than the bare name "chiso", and the difference is
 // not cosmetic. The snapshot a notify call writes has a schema version and
 // lands in an XDG-derived spool; the binary that writes it must be the same
 // build as the daemon that reads it. A `make dev-local` instance running
-// bin/muxterm-dev would otherwise ask the PRODUCTION muxterm on PATH to write
+// bin/chiso-dev would otherwise ask the PRODUCTION chiso on PATH to write
 // its lanes' snapshots -- the exact cross-instance contamination the dev-local
 // isolation exists to prevent.
 //
 // The fallback is the bare name, for the case where the executable path cannot
 // be determined at all: PATH resolution is a worse answer than the real path
 // but a much better one than an argv with an empty program in it.
-func muxtermExecutable() string {
+func chisoExecutable() string {
 	exe, err := os.Executable()
 	if err != nil || exe == "" {
-		return "muxterm"
+		return "chiso"
 	}
 	return exe
 }
 
 // CodexNotifyOverride returns the `-c notify=[...]` argument pair that points
-// Codex's turn-complete hook at this muxterm binary, or nil when the operator
+// Codex's turn-complete hook at this chiso binary, or nil when the operator
 // has opted out.
 //
 // Returned as a SLICE to be spliced into argv rather than as a string, because
@@ -216,7 +216,7 @@ func CodexNotifyOverride() []string {
 		return nil
 	}
 	return []string{"-c", "notify=" + tomlStringArray(
-		muxtermExecutable(), "session", "codex-notify",
+		chisoExecutable(), "session", "codex-notify",
 	)}
 }
 
@@ -224,7 +224,7 @@ func CodexNotifyOverride() []string {
 //
 // The VALUE of `-c key=value` is parsed as TOML by Codex, so this has to be
 // real TOML and not a plausible-looking approximation. It matters because the
-// first element is a filesystem path that muxterm did not choose -- it is
+// first element is a filesystem path that chiso did not choose -- it is
 // wherever the binary happens to be installed -- and a path containing a
 // backslash or a quote would otherwise produce either a parse error (the lane
 // starts with no reporting and nobody knows why) or, worse, a value that parses
@@ -279,12 +279,12 @@ func tomlBasicString(s string) string {
 	return b.String()
 }
 
-// CodexRowFor maps one notify payload onto a muxterm session row.
+// CodexRowFor maps one notify payload onto a chiso session row.
 //
-// ok=false means the payload named nothing muxterm can publish -- an event type
+// ok=false means the payload named nothing chiso can publish -- an event type
 // this version does not understand, a missing thread id, or an internal thread
 // with no persisted rollout. Dropping it is the
-// honest outcome: a row keyed on an id muxterm invented would be a row that
+// honest outcome: a row keyed on an id chiso invented would be a row that
 // never updates again and never reconciles with the session it claims to be.
 func CodexRowFor(n CodexNotify) (SessionState, bool) {
 	if n.Type != codexNotifyType || n.ThreadID == "" {
@@ -300,12 +300,12 @@ func CodexRowFor(n CodexNotify) (SessionState, bool) {
 		Harness:   HarnessCodex,
 		Project:   n.CWD,
 		Name:      codexName(n),
-		// ALWAYS INTERACTIVE, and this is a claim about muxterm rather than
+		// ALWAYS INTERACTIVE, and this is a claim about chiso rather than
 		// about Codex. Mode answers one question -- does this session going
-		// quiet mean it broke, or that it is resting? -- and muxterm has no way
+		// quiet mean it broke, or that it is resting? -- and chiso has no way
 		// to launch a Codex session that runs unattended toward a stop
 		// condition of its own (see lane_argv.go, which refuses a goal). Every
-		// Codex session muxterm can start ends its turn and waits for a human,
+		// Codex session chiso can start ends its turn and waits for a human,
 		// which is the definition of interactive. Declaring autonomous would
 		// make every resting lane an alarm.
 		Mode: ModeInteractive,
@@ -314,7 +314,7 @@ func CodexRowFor(n CodexNotify) (SessionState, bool) {
 		// somebody types -- exactly what the native harness hooks publish for
 		// the same condition.
 		// `done` would be a verdict, and no verdict was given: Codex does not
-		// tell muxterm whether the work is finished or merely paused.
+		// tell chiso whether the work is finished or merely paused.
 		State:     SessionStateStopped,
 		Doing:     truncateRunes(firstMeaningfulLine(n.LastAssistantMessage), codexDoingBytes),
 		Summary:   n.LastAssistantMessage,

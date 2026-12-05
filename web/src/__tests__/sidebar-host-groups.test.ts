@@ -18,7 +18,7 @@
  *   user actually sees and what the rule is written about.
  *
  * WHAT MAKES THIS A REGRESSION TEST
- *   Restore `origin/main`'s mux-sidebar.ts under this file and S1 and S2 fail
+ *   Restore `origin/main`'s chiso-sidebar.ts under this file and S1 and S2 fail
  *   with `buttonsOutsideAnyGroup` = 1 -- which is the reported bug, measured.
  */
 
@@ -27,7 +27,7 @@ import { store } from '../state';
 import { SessiondType } from '../types';
 import type { SessiondMessage } from '../types';
 import { remotesStore } from '../lib/remotes-store';
-import '../components/mux-sidebar';
+import '../components/chiso-sidebar';
 
 // ---------------------------------------------------------------------------
 // Driving mock multi-machine state
@@ -182,7 +182,7 @@ async function settle(el: Updatable): Promise<void> {
 }
 
 async function mount(): Promise<Updatable> {
-  const el = document.createElement('mux-sidebar') as Updatable;
+  const el = document.createElement('chiso-sidebar') as Updatable;
   document.body.appendChild(el);
   await settle(el);
   return el;

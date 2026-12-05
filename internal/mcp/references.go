@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 func displayName(name, fallback string) string {

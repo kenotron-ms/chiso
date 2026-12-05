@@ -278,7 +278,7 @@ export function resolvePalette(name: string): Palette {
  * 8-15 the bright variants of the same.
  *
  * Exported so consumers that speak in terminal colours (the sidebar preview
- * renderer) can take a Palette directly instead of reading --mux-ansi-* back
+ * renderer) can take a Palette directly instead of reading --chiso-ansi-* back
  * out of the DOM.
  */
 export function paletteAnsiArray(p: Palette): string[] {
@@ -289,43 +289,43 @@ export function paletteAnsiArray(p: Palette): string[] {
   ];
 }
 
-/** Maps a Palette to canonical --mux-* CSS custom property names. */
+/** Maps a Palette to canonical --chiso-* CSS custom property names. */
 export function paletteToCSSVars(p: Palette): Record<string, string> {
   const vars: Record<string, string> = {
-    '--mux-font-size': '16px',
-    '--mux-font-family': 'system-ui, sans-serif',
-    '--mux-bg': p.background,
-    '--mux-fg': p.foreground,
-    '--mux-accent': p.blue,
-    '--mux-border': p.brightBlack,
-    '--mux-selection': p.selectionBackground,
-    '--mux-warn': p.yellow,
-    '--mux-error': p.red,
-    '--mux-ok': p.green,
+    '--chiso-font-size': '16px',
+    '--chiso-font-family': 'system-ui, sans-serif',
+    '--chiso-bg': p.background,
+    '--chiso-fg': p.foreground,
+    '--chiso-accent': p.blue,
+    '--chiso-border': p.brightBlack,
+    '--chiso-selection': p.selectionBackground,
+    '--chiso-warn': p.yellow,
+    '--chiso-error': p.red,
+    '--chiso-ok': p.green,
     // New tokens for attention management + dock redesign
-    '--mux-bell':               'var(--mux-warn)',  // bell indicator dot color
-    '--mux-dock-height':        '44px',             // dock bar row height / touch target
-    // ONE height for the app's top chrome. The narrow-mode <mux-title-bar> and
-    // <mux-sidebar>'s .header BOTH read this token and nothing else, so the two
+    '--chiso-bell':               'var(--chiso-warn)',  // bell indicator dot color
+    '--chiso-dock-height':        '44px',             // dock bar row height / touch target
+    // ONE height for the app's top chrome. The narrow-mode <chiso-title-bar> and
+    // <chiso-sidebar>'s .header BOTH read this token and nothing else, so the two
     // cannot drift apart the way they did when the sidebar header's height was
     // content-driven (padding + font-size) and the title bar's was declared.
     // Derived from the dock height so the top row and the dock row stay one
     // touch target, but it is a SEPARATE name because "how tall is the title
     // bar" and "how tall is a dock slot" are different questions.
-    '--mux-titlebar-height':    'var(--mux-dock-height, 44px)',
-    '--mux-dock-item-padding':  '0 16px',           // horizontal padding on each dock slot
-    '--mux-dock-font-size':     'var(--mux-font-size,16px)',
-    '--mux-dock-active-weight': '600',              // active workspace label font weight
+    '--chiso-titlebar-height':    'var(--chiso-dock-height, 44px)',
+    '--chiso-dock-item-padding':  '0 16px',           // horizontal padding on each dock slot
+    '--chiso-dock-font-size':     'var(--chiso-font-size,16px)',
+    '--chiso-dock-active-weight': '600',              // active workspace label font weight
   };
   // All 16 ANSI colours. Only 8 of 21 palette entries were exposed before,
   // which is not enough to colour a terminal tile.
   paletteAnsiArray(p).forEach((colour, i) => {
-    vars[`--mux-ansi-${i}`] = colour;
+    vars[`--chiso-ansi-${i}`] = colour;
   });
   return vars;
 }
 
-/** Applies --mux-* CSS variables from a Palette to the given root element. */
+/** Applies --chiso-* CSS variables from a Palette to the given root element. */
 export function applyThemeTokens(
   p: Palette,
   root: HTMLElement = document.documentElement,
@@ -350,8 +350,8 @@ export function applyChromeTokens(
   const scheme = isLightTheme(paletteName) ? 'light' : 'dark';
   root.style.colorScheme = scheme;
   document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.setAttribute('content', scheme);
-  root.style.setProperty('--mux-page-bg', tokens.body);
-  root.style.setProperty('--mux-page-fg', tokens.textBright);
+  root.style.setProperty('--chiso-page-bg', tokens.body);
+  root.style.setProperty('--chiso-page-fg', tokens.textBright);
   try {
     localStorage.setItem('mux-theme-palette', paletteName);
   } catch {

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// KeyFileName is the name of the file (within the muxterm config directory)
+// KeyFileName is the name of the file (within the chiso config directory)
 // that stores the Anthropic API key.
 const KeyFileName = "anthropic_key"
 
@@ -24,7 +24,7 @@ func DefaultKeyPath() string {
 }
 
 // keyStore is a file-backed store for the Anthropic API key, sized for
-// muxterm's actual load (a single OS account, occasional key changes) --
+// chiso's actual load (a single OS account, occasional key changes) --
 // not a high-throughput secret store. Modeled on
 // internal/authserver/tokenstore.go's atomic-write conventions.
 type keyStore struct {

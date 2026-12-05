@@ -11,8 +11,8 @@ export interface RadioOption {
 }
 
 /** One native radio group for mutually exclusive settings choices. */
-@customElement('mux-ui-radio-group')
-export class MuxUIRadioGroup extends LitElement {
+@customElement('chiso-ui-radio-group')
+export class ChisoUIRadioGroup extends LitElement {
   static formAssociated = true;
 
   @property() label = '';
@@ -69,4 +69,4 @@ export class MuxUIRadioGroup extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-radio-group': MuxUIRadioGroup } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-radio-group': ChisoUIRadioGroup } }

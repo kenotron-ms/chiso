@@ -2,7 +2,7 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import './mux-pane-picker.js';
+import './chiso-pane-picker.js';
 import './mic-button.js';
 import '../ui/button.js';
 import { icon } from '../lib/icons.js';
@@ -10,17 +10,17 @@ import { Folder, FolderOpen, Menu, Search, Settings } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { homeSessions } from '../lib/home-sessions.js';
 import { needsInputCount } from '../lib/session-state.js';
-import { store, type MuxStore } from '../state.js';
+import { store, type ChisoStore } from '../state.js';
 import { voiceInputController } from '../lib/voice-input-controller.js';
 import type { VoiceInputPort } from './mic-button.js';
 
-@customElement('mux-title-bar')
-export class MuxTitleBar extends LitElement {
-  @property({ attribute: false }) paneStore: MuxStore = store;
+@customElement('chiso-title-bar')
+export class ChisoTitleBar extends LitElement {
+  @property({ attribute: false }) paneStore: ChisoStore = store;
   @property({ attribute: false }) voiceController: VoiceInputPort = voiceInputController;
   static styles = css`
     :host {
-      /* D3. The ONE top-chrome height token, shared with <mux-sidebar>'s
+      /* D3. The ONE top-chrome height token, shared with <chiso-sidebar>'s
          .header. The semantic alias preserves that shared source. */
 
       display: flex;
@@ -57,9 +57,9 @@ export class MuxTitleBar extends LitElement {
       -webkit-app-region: drag;
       app-region: drag;
     }
-    :host([window-chrome]) mux-ui-button,
-    :host([window-chrome]) mux-pane-picker,
-    :host([window-chrome]) mux-mic-button {
+    :host([window-chrome]) chiso-ui-button,
+    :host([window-chrome]) chiso-pane-picker,
+    :host([window-chrome]) chiso-mic-button {
       -webkit-app-region: no-drag;
       app-region: no-drag;
     }
@@ -68,7 +68,7 @@ export class MuxTitleBar extends LitElement {
     :host([window-chrome]) .brand-sha { display: none; }
     @media (display-mode: window-controls-overlay) {
       :host, .brand, .chat-title { -webkit-app-region: drag; }
-      mux-ui-button, mux-pane-picker, mux-mic-button {
+      chiso-ui-button, chiso-pane-picker, chiso-mic-button {
         -webkit-app-region: no-drag;
       }
     }
@@ -168,8 +168,8 @@ export class MuxTitleBar extends LitElement {
   `;
 
   /**
-   * True while the workspace drawer is open. Owned by <mux-app> (the drawer
-   * is its <mux-sidebar>); this element only reports it as `aria-expanded`.
+   * True while the workspace drawer is open. Owned by <chiso-app> (the drawer
+   * is its <chiso-sidebar>); this element only reports it as `aria-expanded`.
    */
   @property({ type: Boolean }) drawerOpen = false;
 
@@ -210,7 +210,7 @@ export class MuxTitleBar extends LitElement {
   }
 
   /**
-   * The drawer is <mux-sidebar> inside a popover in <mux-app>'s shadow root,
+   * The drawer is <chiso-sidebar> inside a popover in <chiso-app>'s shadow root,
    * so `popovertarget` cannot reach it from here — the attribute resolves ids
    * within the INVOKER's root. The intent goes up instead and app.ts calls
    * togglePopover(); everything the Popover API provides (top layer, light
@@ -231,7 +231,7 @@ export class MuxTitleBar extends LitElement {
     return html`
       ${this.desktop
         ? ''
-        : html`<mux-ui-button
+        : html`<chiso-ui-button
             class="drawer-action"
             icon-only size="large" variant="quiet"
             accessible-label="${needs
@@ -242,30 +242,30 @@ export class MuxTitleBar extends LitElement {
           >
             ${icon(Menu, { size: 20 })}
             ${needs ? html`<span class="needs-dot" aria-hidden="true"></span>` : ''}
-          </mux-ui-button>`}
+          </chiso-ui-button>`}
       ${this.chatTitle
         ? html`<span class="chat-title">${this.chatTitle}</span>`
         : html`<div class="brand">
             <img class="brand-logo" src="${apiPath('/icons/icon.svg')}" alt="">
-            <span>Muxterm</span>
+            <span>Chiso</span>
             <span class="brand-sha">${__GIT_SHA__}</span>
-          </div><mux-pane-picker .paneStore=${this.paneStore}></mux-pane-picker>`}
+          </div><chiso-pane-picker .paneStore=${this.paneStore}></chiso-pane-picker>`}
       <div class="right">
-        ${!this.desktop ? html`<mux-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</mux-ui-button>` : ''}
-        ${!this.desktop && !this.chatTitle && this.terminalActive ? html`<mux-ui-button
+        ${!this.desktop ? html`<chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</chiso-ui-button>` : ''}
+        ${!this.desktop && !this.chatTitle && this.terminalActive ? html`<chiso-ui-button
           icon-only size="large" variant="quiet" toggle .pressed=${this.filesOpen}
           tooltip="${this.filesOpen ? 'Hide file explorer' : 'Show file explorer'}"
           accessible-label="${this.filesOpen ? 'Hide file explorer' : 'Show file explorer'}"
           @click=${() => this.dispatchEvent(new CustomEvent('file-explorer-toggle', { bubbles:true, composed:true }))}
-        >${icon(this.filesOpen ? FolderOpen : Folder, { size:17 })}</mux-ui-button>` : ''}
-        ${this.desktop || this.chatTitle ? '' : html`<mux-mic-button .paneStore=${this.paneStore} .voiceController=${this.voiceController}></mux-mic-button>`}
+        >${icon(this.filesOpen ? FolderOpen : Folder, { size:17 })}</chiso-ui-button>` : ''}
+        ${this.desktop || this.chatTitle ? '' : html`<chiso-mic-button .paneStore=${this.paneStore} .voiceController=${this.voiceController}></chiso-mic-button>`}
         ${!this.showLauncher || (this.desktop && this.dockActionsVisible)
           ? ''
-          : html`<mux-ui-button
+          : html`<chiso-ui-button
                 icon-only size="large" variant="quiet"
                 tooltip="Settings" accessible-label="Open settings"
                 @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}
-              >${icon(Settings, { size: 16 })}</mux-ui-button>`}
+              >${icon(Settings, { size: 16 })}</chiso-ui-button>`}
       </div>
     `;
   }
@@ -273,6 +273,6 @@ export class MuxTitleBar extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mux-title-bar': MuxTitleBar;
+    'chiso-title-bar': ChisoTitleBar;
   }
 }

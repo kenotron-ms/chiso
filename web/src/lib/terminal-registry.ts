@@ -18,7 +18,7 @@ import { WebFontsAddon } from '@xterm/addon-web-fonts';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { paletteAnsiArray, resolvePalette } from './theme.js';
-import { muxLog } from './mux-log.js';
+import { chisoLog } from './chiso-log.js';
 import { TERMINAL_FONT_FAMILY } from './fonts.js';
 import { ansiFromXterm256, nearestAnsi } from './ansi-approx.js';
 import { cropToTile } from './preview-tile.js';
@@ -389,7 +389,7 @@ export const terminalRegistry = {
   /**
    * Idempotent: creates a Terminal for paneId if one does not exist.
    * Call this for every known pane on every state update so that terminals
-   * are ready before their mux-pane shell connects to the DOM.
+   * are ready before their chiso-pane shell connects to the DOM.
    */
   ensure(paneId: number, handlers: PaneHandlers): void {
     const key = _key(paneId);
@@ -481,7 +481,7 @@ export const terminalRegistry = {
       _settleWaitStart: 0,
     };
 
-    muxLog('registry ensure', `created pane=${paneId}`, { key });
+    chisoLog('registry ensure', `created pane=${paneId}`, { key });
 
     // Forward text input (keystrokes + SGR mouse) as UTF-8 bytes.
     // Gate on entry.ready: xterm.js processes writes asynchronously, so when
@@ -504,13 +504,13 @@ export const terminalRegistry = {
       if (!entry.ready) {
         // Escape sequences in data → log first 40 chars for diagnosis
         if (/\x1b/.test(data)) {
-          muxLog('registry onData', `SUPPRESSED (not ready) pane=${paneId}`,
+          chisoLog('registry onData', `SUPPRESSED (not ready) pane=${paneId}`,
             { preview: JSON.stringify(data.slice(0, 60)) });
         }
         return;
       }
       if (/\x1b/.test(data)) {
-        muxLog('registry onData', `FORWARDED (ready) pane=${paneId}`,
+        chisoLog('registry onData', `FORWARDED (ready) pane=${paneId}`,
           { preview: JSON.stringify(data.slice(0, 60)) });
       }
       entry.handlers.onInput(_encoder.encode(data));
@@ -552,9 +552,9 @@ export const terminalRegistry = {
       // system sound when bell is set to "audible".
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try {
-          new Notification('muxterm', {
+          new Notification('chiso', {
             body: `Activity in pane ${paneId}`,
-            tag: `muxterm-pane-${paneId}`,
+            tag: `chiso-pane-${paneId}`,
             silent: true,
           });
         } catch {
@@ -587,7 +587,7 @@ export const terminalRegistry = {
         return Promise.resolve('');
       },
       writeText: (_selection: string, text: string) => {
-        muxLog('registry osc52', `clipboard write pane=${paneId}`, { bytes: text.length });
+        chisoLog('registry osc52', `clipboard write pane=${paneId}`, { bytes: text.length });
         // A terminal escape sequence must never be able to throw an
         // uncaught error into the app — writeText() requires a secure
         // context and can reject (insecure context, permission denied,
@@ -732,7 +732,7 @@ export const terminalRegistry = {
     if (!entry) return;
 
     if (!entry.opened) {
-      muxLog('registry attach', `term.open pane=${paneId} focus=${focus}`,
+      chisoLog('registry attach', `term.open pane=${paneId} focus=${focus}`,
         { pending: entry.pendingData.length, seqBytes: entry.seqBytes });
       // Official xterm.js WebFontsAddon pattern: insert into DOM before open()
       // so xterm measures glyph dimensions with a non-zero container size, then
@@ -753,15 +753,15 @@ export const terminalRegistry = {
       // Fall back to opening immediately if the font fails to load (e.g. offline).
       entry.webFontsAddon.loadFonts([TERMINAL_FONT_FAMILY]).then(openTerminal, openTerminal);
     } else {
-      muxLog('registry attach', `re-attach pane=${paneId} focus=${focus}`,
+      chisoLog('registry attach', `re-attach pane=${paneId} focus=${focus}`,
         { pending: entry.pendingData.length, ready: entry.ready });
       // Move host element into the new container.
       container.appendChild(entry.hostEl);
       if (focus) entry.term.focus();
     }
 
-    // NOTE: xterm.js's stylesheet is injected deterministically into mux-app's
-    // ShadowRoot by mux-dock at connect time (before any terminal attaches), so
+    // NOTE: xterm.js's stylesheet is injected deterministically into chiso-app's
+    // ShadowRoot by chiso-dock at connect time (before any terminal attaches), so
     // it is already present in the root where this terminal renders. We no
     // longer inject it lazily here — doing so via the container's getRootNode()
     // raced with dockview's fromJSON restore and could land in document.head.
@@ -812,7 +812,7 @@ export const terminalRegistry = {
       terminalRegistry.attach(paneId, container, focus);
     } else {
       // Entry not yet created — store and attach when ensure() runs.
-      muxLog('registry setContainer', `deferred pane=${paneId}`, { key });
+      chisoLog('registry setContainer', `deferred pane=${paneId}`, { key });
       _pendingContainers.set(key, { container, focus });
     }
   },
@@ -858,7 +858,7 @@ export const terminalRegistry = {
     if (entry.hostEl.offsetWidth <= 0 || entry.hostEl.offsetHeight <= 0) return;
 
     if (!_fitIfPlausible(entry)) {
-      muxLog('registry settle', `pane=${paneId} NOT plausible size yet`,
+      chisoLog('registry settle', `pane=${paneId} NOT plausible size yet`,
         { w: entry.hostEl.offsetWidth, h: entry.hostEl.offsetHeight });
       // Retry on the next frame — the ResizeObserver debounce also retries,
       // but an extra rAF costs nothing and catches the case where the container
@@ -882,18 +882,18 @@ export const terminalRegistry = {
       if (entry._settleWaitStart === 0) entry._settleWaitStart = now;
       const waited = now - entry._settleWaitStart;
       if (waited < 3000) {
-        muxLog('registry settle', `pane=${paneId} waiting for replay`,
+        chisoLog('registry settle', `pane=${paneId} waiting for replay`,
           { seqBytes: entry.seqBytes, expectedReplayBytes: entry.expectedReplayBytes,
             waitedMs: Math.round(waited) });
         requestAnimationFrame(() => terminalRegistry._settleAndDrain(paneId));
         return;
       }
-      muxLog('registry settle', `pane=${paneId} RC-1 TIMEOUT — draining with partial replay`,
+      chisoLog('registry settle', `pane=${paneId} RC-1 TIMEOUT — draining with partial replay`,
         { seqBytes: entry.seqBytes, expectedReplayBytes: entry.expectedReplayBytes });
     }
 
     const pending = entry.pendingData.splice(0);
-    muxLog('registry settle', `pane=${paneId} settling`,
+    chisoLog('registry settle', `pane=${paneId} settling`,
       { pendingChunks: pending.length,
         pendingBytes: pending.reduce((s, c) => s + (typeof c === 'string' ? c.length : c.byteLength), 0),
         seqBytes: entry.seqBytes, expected: entry.expectedReplayBytes,
@@ -905,7 +905,7 @@ export const terminalRegistry = {
       // or panes where all replay data arrived before open() was called (opened
       // straight from pendingData queue via ensure pre-buffer path). Safe to
       // mark ready immediately.
-      muxLog('registry ready', `pane=${paneId} READY (no pending — fresh or pre-buffered)`,
+      chisoLog('registry ready', `pane=${paneId} READY (no pending — fresh or pre-buffered)`,
         { seqBytes: entry.seqBytes });
       entry.ready = true;
       entry.handlers.onSettled?.();
@@ -922,7 +922,7 @@ export const terminalRegistry = {
       // Stale callback — pane was closed or reset while writes were in-flight.
       if (entry.generation !== myGeneration) return;
       if (--remaining !== 0) return;
-      muxLog('registry ready', `pane=${paneId} READY (after drain)`,
+      chisoLog('registry ready', `pane=${paneId} READY (after drain)`,
         { seqBytes: entry.seqBytes });
       entry.ready = true;
       entry.handlers.onSettled?.();
@@ -930,7 +930,7 @@ export const terminalRegistry = {
       // Drain any live PTY data that arrived during the drain window.
       const live = entry.pendingData.splice(0);
       if (live.length > 0) {
-        muxLog('registry settle', `pane=${paneId} draining live data after replay`,
+        chisoLog('registry settle', `pane=${paneId} draining live data after replay`,
           { chunks: live.length });
       }
       for (const chunk of live) entry.term.write(chunk);
@@ -1055,7 +1055,7 @@ export const terminalRegistry = {
         // Log only the first few direct writes so we can see if replay arrives post-ready
         if (entry._directWriteLog < 5) {
           entry._directWriteLog++;
-          muxLog('registry write', `DIRECT #${entry._directWriteLog} pane=${paneId} bytes=${bytes}`,
+          chisoLog('registry write', `DIRECT #${entry._directWriteLog} pane=${paneId} bytes=${bytes}`,
             { seqBytes: entry.seqBytes });
         }
         // When the PTY chunk signals a full-area redraw (clear screen or significant
@@ -1072,7 +1072,7 @@ export const terminalRegistry = {
         // Queued until the layout settles + initial drain.
         // Only log first 5 buffered writes to avoid spam
         if (entry.pendingData.length < 5) {
-          muxLog('registry write', `BUFFERED pane=${paneId} bytes=${bytes} pending=${entry.pendingData.length}`,
+          chisoLog('registry write', `BUFFERED pane=${paneId} bytes=${bytes} pending=${entry.pendingData.length}`,
             { opened: entry.opened, seqBytes: entry.seqBytes });
         }
         entry.pendingData.push(data);
@@ -1118,7 +1118,7 @@ export const terminalRegistry = {
     // seqBytes to 0 would make the RC-1 barrier wait forever for data that has
     // already arrived. Keep seqBytes as-is so the barrier correctly detects
     // "all replay received" when seqBytes >= expectedReplayBytes.
-    muxLog('registry anchor', `pane=${paneId} expectedReplayBytes=${replayLen}`,
+    chisoLog('registry anchor', `pane=${paneId} expectedReplayBytes=${replayLen}`,
       { pendingData: entry.pendingData.length, seqBytes: entry.seqBytes, ready: entry.ready });
     entry.expectedReplayBytes = replayLen;
   },
@@ -1132,7 +1132,7 @@ export const terminalRegistry = {
   resetForReattach(paneId: number): void {
     const entry = _map.get(_key(paneId));
     if (!entry) return;
-    muxLog('registry reset', `pane=${paneId} resetting for reattach`,
+    chisoLog('registry reset', `pane=${paneId} resetting for reattach`,
       { ready: entry.ready, draining: entry.draining, generation: entry.generation });
     entry.ready = false;
     entry.draining = false;
@@ -1144,7 +1144,7 @@ export const terminalRegistry = {
     entry._settleWaitStart = 0;  // reset timeout so fresh reconnect gets a full 3s window
   },
 
-  /** Whether term.open() has been called for paneId. Used by mux-dock BUG-C fix. */
+  /** Whether term.open() has been called for paneId. Used by chiso-dock BUG-C fix. */
   isOpened(paneId: number): boolean {
     return _map.get(_key(paneId))?.opened ?? false;
   },
@@ -1215,7 +1215,7 @@ export const terminalRegistry = {
 
   /**
    * Return the Terminal instance for a pane in the current workspace, or null
-   * if not ensured. Used by mux-dock for getTerminalContent().
+   * if not ensured. Used by chiso-dock for getTerminalContent().
    */
   getTerminal(paneId: number): Terminal | null {
     return _map.get(_key(paneId))?.term ?? null;
@@ -1253,9 +1253,12 @@ export const terminalRegistry = {
 };
 
 if (typeof window !== 'undefined') {
-  (window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm = {
-    ...(window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm,
+  (window as unknown as { __chiso?: Record<string, unknown> }).__chiso = {
+    ...(window as unknown as { __chiso?: Record<string, unknown> }).__chiso,
     snapshot: (paneId: number) => terminalRegistry.snapshot(paneId),
     isAuthoritative: (paneId: number) => terminalRegistry.isAuthoritative(paneId),
   };
+  // Existing verification clients may still use the original browser hook.
+  (window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm =
+    (window as unknown as { __chiso?: Record<string, unknown> }).__chiso;
 }

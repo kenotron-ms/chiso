@@ -43,7 +43,7 @@ type Attachment struct {
 
 type Store struct{ root string }
 
-// DefaultRoot follows muxterm's XDG data directory and never uses a project.
+// DefaultRoot follows chiso's XDG data directory and never uses a project.
 func DefaultRoot() (string, error) {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {

@@ -1,10 +1,10 @@
-// Package transport defines how muxterm reaches a sessiond daemon that is not
+// Package transport defines how chiso reaches a sessiond daemon that is not
 // on this machine.
 //
-// muxterm needs exactly one thing from a remote: a bidirectional, binary-clean
+// chiso needs exactly one thing from a remote: a bidirectional, binary-clean
 // byte stream to a Unix socket inside the far machine. How that stream is
 // obtained — an ssh subprocess, a WebSocket to an authenticated ingress, an
-// exec API — is not muxterm's business, and nothing above this package may
+// exec API — is not chiso's business, and nothing above this package may
 // assume it. The frozen sessiond protocol is self-describing framing that
 // carries no socket assumptions, so any such stream is enough:
 // sessiond.DialConn turns one into a working client.
@@ -93,7 +93,7 @@ type Transport interface {
 	// and failed, which is different from having nothing to report.
 	Discover(ctx context.Context) ([]HostRef, error)
 
-	// Provision gets muxterm onto the far side, or reports precisely why it
+	// Provision gets chiso onto the far side, or reports precisely why it
 	// is not usable there. Implementations should return a typed error so a
 	// caller can tell distinct remediable states apart rather than showing one
 	// generic failure.

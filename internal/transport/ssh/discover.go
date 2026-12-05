@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/sshconfig"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sshconfig"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // Discover enumerates the Host blocks in ~/.ssh/config, following Include

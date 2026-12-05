@@ -23,5 +23,5 @@ export function agentCommand(name, override) {
     }
     catch { /* Try the next PATH entry. */ }
   }
-  throw new Error(`${name} CLI is unavailable. Install ${name}, sign in, then refresh installed agents in Muxterm.`);
+  throw new Error(`${name} CLI is unavailable. Install ${name}, sign in, then refresh installed agents in Chiso.`);
 }

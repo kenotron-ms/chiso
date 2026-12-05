@@ -26,8 +26,8 @@ import '../ui/button.js';
  * tokens so it is legible in light and dark, and it lays out in a narrow
  * column so it survives a phone-width window.
  */
-@customElement('mux-reconnect-overlay')
-export class MuxReconnectOverlay extends LitElement {
+@customElement('chiso-reconnect-overlay')
+export class ChisoReconnectOverlay extends LitElement {
   static styles = css`
     ${subtleScrollbars}
     .overlay {
@@ -244,8 +244,8 @@ export class MuxReconnectOverlay extends LitElement {
         <div class="overlay" role="status" aria-live="polite">
           <div class="container">
             <div class="spinner"></div>
-            <div class="message">Updating muxterm</div>
-            <div class="detail">This may take a few minutes. Muxterm will reconnect automatically when it is ready.</div>
+            <div class="message">Updating chiso</div>
+            <div class="detail">This may take a few minutes. Chiso will reconnect automatically when it is ready.</div>
           </div>
         </div>
       `;
@@ -258,11 +258,11 @@ export class MuxReconnectOverlay extends LitElement {
           <div class="detail">${this._detail()}</div>
           ${this.phase === 'offline'
             ? nothing
-            : html`<mux-ui-button
+            : html`<chiso-ui-button
                 id="retry-now"
                 ?disabled=${busy}
                 @click=${this._retryNow}
-              >Retry now</mux-ui-button>`}
+              >Retry now</chiso-ui-button>`}
         </div>
       </div>
     `;
@@ -271,6 +271,6 @@ export class MuxReconnectOverlay extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mux-reconnect-overlay': MuxReconnectOverlay;
+    'chiso-reconnect-overlay': ChisoReconnectOverlay;
   }
 }

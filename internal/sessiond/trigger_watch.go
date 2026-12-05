@@ -9,7 +9,7 @@ package sessiond
 //   IGNORES    watching a repo without excluding .git and node_modules buries
 //              you in events and can pin a CPU.
 //   LIMITS     inotify has a per-user watch cap, and exhausting it breaks
-//              OTHER SOFTWARE on the machine, not just muxterm.
+//              OTHER SOFTWARE on the machine, not just chiso.
 //
 // loom -- the closest prior art, and the reason this list is not guesswork --
 // has the debounce and neither of the other two.
@@ -43,7 +43,7 @@ const (
 	//
 	// fs.inotify.max_user_watches is a PER-USER limit shared with every editor,
 	// language server and file indexer the user is running. Blowing through it
-	// makes those tools fail in ways that look nothing like a muxterm bug.
+	// makes those tools fail in ways that look nothing like a chiso bug.
 	triggerWatchDirCap = 2000
 )
 

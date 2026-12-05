@@ -11,12 +11,12 @@ const options:SelectOption[] = [
 const meta = {
   title:'Foundations/Forms/Select', tags:['autodocs'],
   args:{label:'Status',description:'Filter scheduled jobs by status.',error:'',value:'',disabled:false,required:false},
-  render:(args:SelectArgs)=>html`<div style="width:min(320px,100%)"><mux-ui-select .label=${args.label} .description=${args.description} .error=${args.error} .value=${args.value} .options=${options} ?disabled=${args.disabled} ?required=${args.required}></mux-ui-select></div>`,
+  render:(args:SelectArgs)=>html`<div style="width:min(320px,100%)"><chiso-ui-select .label=${args.label} .description=${args.description} .error=${args.error} .value=${args.value} .options=${options} ?disabled=${args.disabled} ?required=${args.required}></chiso-ui-select></div>`,
 } satisfies Meta<SelectArgs>;
 export default meta;
 type Story = StoryObj<SelectArgs>;
 export const Default:Story = {};
 export const Selected:Story = {args:{value:'active'}};
-export const Compact:Story = {render:()=>html`<div style="width:120px"><mux-ui-select size="small" aria-label="Sort files" .options=${[{value:'name',label:'Name'},{value:'recent',label:'Recent'},{value:'size',label:'Size'}]} value="name"></mux-ui-select></div>`};
+export const Compact:Story = {render:()=>html`<div style="width:120px"><chiso-ui-select size="small" aria-label="Sort files" .options=${[{value:'name',label:'Name'},{value:'recent',label:'Recent'},{value:'size',label:'Size'}]} value="name"></chiso-ui-select></div>`};
 export const Error:Story = {args:{error:'Choose a status.',required:true}};
 export const Disabled:Story = {args:{value:'paused',disabled:true}};

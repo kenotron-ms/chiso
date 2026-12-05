@@ -7,16 +7,16 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // sshExitFailure is the exit status ssh itself uses when the connection fails
 // (unreachable host, rejected key, unknown host key). It has to be told apart
-// from a remote command's own nonzero exit, or "host is down" and "muxterm is
+// from a remote command's own nonzero exit, or "host is down" and "chiso is
 // not installed" collapse into the same useless message.
 const sshExitFailure = 255
 
-// ProbeState is the outcome of looking for muxterm on the far side. The three
+// ProbeState is the outcome of looking for chiso on the far side. The three
 // states are deliberately distinct because each needs different UI: one is
 // ready, one works but should be reported, one needs an install.
 type ProbeState int
@@ -25,15 +25,15 @@ const (
 	// ProbeUnknown is the zero value, used only when the probe did not
 	// complete (it returned an error).
 	ProbeUnknown ProbeState = iota
-	// ProbePresent means muxterm is on the NON-interactive PATH: the plain
-	// `ssh host muxterm …` form works. This is the good case.
+	// ProbePresent means chiso is on the NON-interactive PATH: the plain
+	// `ssh host chiso …` form works. This is the good case.
 	ProbePresent
-	// ProbeLoginShellOnly means muxterm exists and a login shell finds it, but
+	// ProbeLoginShellOnly means chiso exists and a login shell finds it, but
 	// a non-interactive ssh does not. This is the common install (~/.local/bin,
 	// which non-interactive ssh's PATH omits). Dial handles it — that is why
 	// Dial goes through `bash -lc` — so it is reported, not fatal.
 	ProbeLoginShellOnly
-	// ProbeAbsent means neither probe found muxterm: it is not installed.
+	// ProbeAbsent means neither probe found chiso: it is not installed.
 	ProbeAbsent
 )
 
@@ -55,7 +55,7 @@ func (s ProbeState) String() string {
 type ProbeResult struct {
 	// State is the three-way outcome.
 	State ProbeState
-	// Path is the resolved remote path to muxterm, empty when absent.
+	// Path is the resolved remote path to chiso, empty when absent.
 	Path string
 }
 
@@ -80,17 +80,17 @@ type ProvisionError struct {
 func (e *ProvisionError) Error() string {
 	switch e.State {
 	case ProbeLoginShellOnly:
-		return fmt.Sprintf("muxterm on %s is at %s, which only a login shell finds (not on the non-interactive ssh PATH)",
+		return fmt.Sprintf("chiso on %s is at %s, which only a login shell finds (not on the non-interactive ssh PATH)",
 			e.Host.DisplayName, e.Path)
 	case ProbeAbsent:
-		return fmt.Sprintf("muxterm is not installed on %s — install it there, e.g. `muxterm deploy %s`",
+		return fmt.Sprintf("chiso is not installed on %s — install it there, e.g. `chiso deploy %s`",
 			e.Host.DisplayName, e.Host.Addr)
 	default:
-		return fmt.Sprintf("muxterm on %s: probe state %s", e.Host.DisplayName, e.State)
+		return fmt.Sprintf("chiso on %s: probe state %s", e.Host.DisplayName, e.State)
 	}
 }
 
-// Probe reports whether muxterm is reachable on host and how.
+// Probe reports whether chiso is reachable on host and how.
 //
 // It costs one ssh round trip in the good case and two otherwise: the
 // non-interactive PATH is checked first, and only when that misses is the
@@ -102,13 +102,13 @@ func (t *Transport) Probe(ctx context.Context, host transport.HostRef) (ProbeRes
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	name := "muxterm"
+	name := "chiso"
 	if t.RemoteBinary != "" {
 		name = t.RemoteBinary
 	}
 	lookup := "command -v " + shellQuote(name)
 
-	// 1. Non-interactive PATH — what a plain `ssh host muxterm …` would get.
+	// 1. Non-interactive PATH — what a plain `ssh host chiso …` would get.
 	r, err := runSSH(ctx, target, lookup)
 	if err != nil {
 		return ProbeResult{}, err
@@ -138,14 +138,14 @@ func (t *Transport) Probe(ctx context.Context, host transport.HostRef) (ProbeRes
 	return ProbeResult{State: ProbeAbsent}, nil
 }
 
-// Provision reports whether muxterm is usable on host, distinguishing the three
+// Provision reports whether chiso is usable on host, distinguishing the three
 // probe outcomes rather than collapsing them into one failure: nil when the
 // remote is fully ready, and a *ProvisionError carrying the State otherwise.
 // Use Probe directly when the structured result is wanted without the error
 // dance.
 //
 // It does not install anything. Getting the binary onto a host is
-// `muxterm deploy <host>` (internal/deploy), which already exists and is not
+// `chiso deploy <host>` (internal/deploy), which already exists and is not
 // duplicated here.
 func (t *Transport) Provision(ctx context.Context, host transport.HostRef) error {
 	res, err := t.Probe(ctx, host)

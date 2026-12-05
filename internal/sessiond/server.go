@@ -23,7 +23,7 @@ import (
 const (
 	ClientKindInteractive = "interactive" // browser / human
 	ClientKindAgent       = "agent"       // MCP / automation, long-lived
-	ClientKindCLI         = "cli"         // muxterm <subcommand>, one-shot; also skips attach replay
+	ClientKindCLI         = "cli"         // chiso <subcommand>, one-shot; also skips attach replay
 )
 
 // Server owns the daemon's Unix control socket, the workspace Registry, and the
@@ -132,7 +132,7 @@ func (s *Server) Registry() *Registry { return s.reg }
 // It REFUSES to start when another daemon is already listening on the socket
 // path (ClaimSocket returns ErrSocketOwned). This is the one guard that cannot
 // be bypassed: every way of starting a daemon -- systemd, EnsureDaemon, a dev
-// shim, or a bare `muxterm sessiond` typed by hand -- binds through here.
+// shim, or a bare `chiso sessiond` typed by hand -- binds through here.
 //
 // It is the Unix-socket half only: everything from the cold-start workspace
 // onward lives in Serve, which is listener-agnostic.
@@ -288,7 +288,7 @@ func (s *Server) attachConn(c *conn, wsID string, cid uint64, breakpoint string)
 			continue
 		}
 		info := p.Info()
-		// A "cli" conn is a one-shot query client (muxterm read-screen and
+		// A "cli" conn is a one-shot query client (chiso read-screen and
 		// friends). It must never trigger a full replay flood just to answer a
 		// single request, so skip both the Replay() render and the pane-data
 		// enqueue for it. TotalSeq stays 0, which is the honest "no replay
@@ -669,7 +669,7 @@ func (c *conn) handle(msg Message) {
 	switch msg.Type {
 	case TypeCreateWorkspace:
 		if c.srv.updateGateActive() {
-			c.replyError(msg.CID, "update-in-progress", "Muxterm is preparing a safe update; retry shortly")
+			c.replyError(msg.CID, "update-in-progress", "Chiso is preparing a safe update; retry shortly")
 			return
 		}
 		if msg.ProjectPath != "" {
@@ -709,7 +709,7 @@ func (c *conn) handle(msg Message) {
 		c.closeConfirm(msg)
 	case TypeAttach:
 		if c.srv.updateGateActive() {
-			c.replyError(msg.CID, "update-in-progress", "Muxterm is preparing a safe update; reconnect shortly")
+			c.replyError(msg.CID, "update-in-progress", "Chiso is preparing a safe update; reconnect shortly")
 			return
 		}
 		c.attach(msg)
@@ -723,7 +723,7 @@ func (c *conn) handle(msg Message) {
 		c.deleteTrigger(msg)
 	case TypeCreatePane:
 		if c.srv.updateGateActive() {
-			c.replyError(msg.CID, "update-in-progress", "Muxterm is preparing a safe update; retry shortly")
+			c.replyError(msg.CID, "update-in-progress", "Chiso is preparing a safe update; retry shortly")
 			return
 		}
 		c.createPane(msg)

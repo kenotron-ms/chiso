@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // startEchoDaemon launches a scripted Unix-socket daemon that speaks the frozen

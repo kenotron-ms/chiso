@@ -7,7 +7,7 @@ import { SessiondType } from './types';
 import type { Composition } from './lib/arrangement-store.js';
 import { DEFAULT_RESOLVED_CONFIG, type ResolvedConfig } from './lib/config.js';
 import { DEFAULT_AI_STATUS, type AIStatus } from './lib/ai.js';
-import { muxLog } from './lib/mux-log.js';
+import { chisoLog } from './lib/chiso-log.js';
 
 // --- optimistic-mutation seam -----------------------------------------------
 // A pending mutation overlays an optimistic patch over a COPY of the
@@ -53,7 +53,7 @@ export interface PendingRecord extends MutationSpec {
 
 const DEFAULT_MUTATION_TIMEOUT_MS = 5000;
 
-export class MuxStore {
+export class ChisoStore {
   private _listeners: Set<() => void> = new Set();
   private _config: ResolvedConfig = DEFAULT_RESOLVED_CONFIG;
   // Opt-in AI capability. Deliberately NOT part of _config: the key that backs
@@ -233,7 +233,7 @@ export class MuxStore {
 
   setActivePane(paneId: number): void {
     if (this._activePaneId === paneId) return;
-    muxLog('state active', `setActivePane ${this._activePaneId} → ${paneId}`);
+    chisoLog('state active', `setActivePane ${this._activePaneId} → ${paneId}`);
     this._activePaneId = paneId;
     this._notify();
   }
@@ -266,7 +266,7 @@ export class MuxStore {
         this._attached = msg.workspaceId ?? null;
         this._panes = [...(msg.panes ?? [])];
         const newActivePaneId = this._panes[0]?.paneId ?? 0;
-        muxLog('state composition', `activePaneId set to panes[0]=${newActivePaneId}`,
+        chisoLog('state composition', `activePaneId set to panes[0]=${newActivePaneId}`,
           { paneIds: this._panes.map(p => p.paneId), prevActive: this._activePaneId });
         this._activePaneId = newActivePaneId;
         this._layout = msg.layout ?? '';
@@ -431,4 +431,4 @@ export class MuxStore {
   }
 }
 
-export const store = new MuxStore();
+export const store = new ChisoStore();

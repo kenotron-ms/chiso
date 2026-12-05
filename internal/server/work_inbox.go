@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 var inboxHTTPClient = &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -551,7 +551,7 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Accept", "application/vnd.github+json")
-			req.Header.Set("User-Agent", "Muxterm-Inbox")
+			req.Header.Set("User-Agent", "Chiso-Inbox")
 			if cached.ETag != "" {
 				req.Header.Set("If-None-Match", cached.ETag)
 			}

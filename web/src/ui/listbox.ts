@@ -17,8 +17,8 @@ export function listboxIndexForKey(key: string, current: number, count: number):
 }
 
 /** A token-based listbox surface for select-only and editable comboboxes. */
-@customElement('mux-ui-listbox')
-export class MuxUIListbox extends LitElement {
+@customElement('chiso-ui-listbox')
+export class ChisoUIListbox extends LitElement {
   @property() label = '';
   @property({ reflect:true }) presentation: ListboxPresentation = 'popover';
   @property({ attribute:false }) reference: PopupReference | null = null;
@@ -113,4 +113,4 @@ export class MuxUIListbox extends LitElement {
   override render() { return html`<slot></slot>`; }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-listbox': MuxUIListbox } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-listbox': ChisoUIListbox } }

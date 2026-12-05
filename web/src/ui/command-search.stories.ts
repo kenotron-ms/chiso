@@ -15,7 +15,7 @@ interface Args { query:string; items:CommandSearchItem[]; loading:boolean; error
 const meta = {
   title:'Primitives/Command search', tags:['autodocs'],
   args:{query:'design',items,loading:false,error:'',emptyMessage:'No matching files.',hint:'Type at least two characters to search the project.',footer:''},
-  render:(args:Args) => html`<div style="width:min(480px,100%);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);background:var(--ui-surface-overlay);overflow:hidden"><mux-ui-command-search aria-label="Search project files" placeholder="Search files by name…" .query=${args.query} .items=${args.items} ?loading=${args.loading} .error=${args.error} .emptyMessage=${args.emptyMessage} .hint=${args.hint} .footer=${args.footer}><span slot="icon">${icon(Search,{size:18})}</span></mux-ui-command-search></div>`,
+  render:(args:Args) => html`<div style="width:min(480px,100%);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);background:var(--ui-surface-overlay);overflow:hidden"><chiso-ui-command-search aria-label="Search project files" placeholder="Search files by name…" .query=${args.query} .items=${args.items} ?loading=${args.loading} .error=${args.error} .emptyMessage=${args.emptyMessage} .hint=${args.hint} .footer=${args.footer}><span slot="icon">${icon(Search,{size:18})}</span></chiso-ui-command-search></div>`,
 } satisfies Meta<Args>;
 export default meta;
 type Story = StoryObj<Args>;

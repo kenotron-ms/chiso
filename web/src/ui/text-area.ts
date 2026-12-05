@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A labeled multiline field with a native textarea and form value. */
-@customElement('mux-ui-text-area')
-export class MuxUITextArea extends LitElement {
+@customElement('chiso-ui-text-area')
+export class ChisoUITextArea extends LitElement {
   static formAssociated = true;
 
   @property() label = '';
@@ -88,4 +88,4 @@ export class MuxUITextArea extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-text-area': MuxUITextArea } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-text-area': ChisoUITextArea } }

@@ -21,7 +21,7 @@ func serveUtilityFolderDownload(w http.ResponseWriter, r *http.Request, root *os
 		return
 	}
 	defer folder.Close()
-	archive, err := os.CreateTemp("", "muxterm-files-*.zip")
+	archive, err := os.CreateTemp("", "chiso-files-*.zip")
 	if err != nil {
 		http.Error(w, "Could not prepare archive", http.StatusInternalServerError)
 		return

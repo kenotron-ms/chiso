@@ -25,7 +25,7 @@ import "fmt"
 // "is the calling process inside the thing it is asking to destroy?" -- so
 // every legitimate closer answers no by construction:
 //
-//	the browser UI   its close travels browser -> `muxterm serve` -> daemon,
+//	the browser UI   its close travels browser -> `chiso serve` -> daemon,
 //	                 and serve is a service process, not a pane process
 //	a lane           inside a pane, and answers yes only for its OWN workspace
 //	                 or pane -- it can still close somebody else's as far as

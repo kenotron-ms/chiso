@@ -15,7 +15,7 @@ import (
 // This replaces a test that asserted the opposite. The old contract -- "the
 // variable is set, therefore systemd supervises my daemon" -- is false for
 // every descendant of a unit, because exec propagates the variable
-// indefinitely. On a machine running muxterm as a user unit that includes every
+// indefinitely. On a machine running chiso as a user unit that includes every
 // shell in every pane and every command run inside one, so the gate fired for
 // exactly the processes that most needed to spawn their own daemon: a dev
 // instance with its own isolated runtime directory came up with a serve and no

@@ -31,7 +31,7 @@ func Install(cfg ServiceConfig) error {
 	case "darwin":
 		return installDarwin(cfg, LaunchdPlistPath(), cmd)
 	case "windows":
-		return fmt.Errorf("Windows service installation is not yet supported. Run 'muxterm serve' manually instead")
+		return fmt.Errorf("Windows service installation is not yet supported. Run 'chiso serve' manually instead")
 	default:
 		return fmt.Errorf("unsupported platform: %s", DetectPlatform())
 	}
@@ -86,7 +86,7 @@ func installLinux(cfg ServiceConfig, webUnitPath, sessiondUnitPath string, cmd C
 	// Without this, muxterm.service only runs during active login sessions.
 	if _, err := cmd.Run("loginctl", "enable-linger"); err != nil {
 		// Print warning but don't fail — loginctl might require root on some systems.
-		fmt.Printf("Warning: could not enable lingering for user service. muxterm may not survive reboots: %v\n", err)
+		fmt.Printf("Warning: could not enable lingering for user service. chiso may not survive reboots: %v\n", err)
 	}
 
 	return nil

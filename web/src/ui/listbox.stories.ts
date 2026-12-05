@@ -10,12 +10,12 @@ const meta = {
   render:(args:ListboxArgs) => html`<div style="min-height:400px;padding:var(--ui-space-7);background:var(--ui-surface-base)">
     <div style="position:relative;width:min(350px,100%);margin-top:${args.presentation === 'suggestions' ? 'calc(var(--ui-space-16) * 2)' : '0'}">
     <button style="min-height:var(--ui-control-md);padding:var(--ui-space-4);border:1px solid var(--ui-border);border-radius:var(--ui-radius-md);background:var(--ui-surface-raised);color:var(--ui-text)">Project · Atlas</button>
-    <mux-ui-listbox label="Projects" .presentation=${args.presentation} style="--ui-listbox-width:var(--ui-picker-trigger-width)">
-      <mux-ui-listbox-option label="Ungrouped" description="Choose a folder for this chat" ?active=${args.active === 0} show-check></mux-ui-listbox-option>
-      <mux-ui-listbox-option label="Atlas" description="/home/demo/atlas" selected show-check ?active=${args.active === 1}></mux-ui-listbox-option>
+    <chiso-ui-listbox label="Projects" .presentation=${args.presentation} style="--ui-listbox-width:var(--ui-picker-trigger-width)">
+      <chiso-ui-listbox-option label="Ungrouped" description="Choose a folder for this chat" ?active=${args.active === 0} show-check></chiso-ui-listbox-option>
+      <chiso-ui-listbox-option label="Atlas" description="/home/demo/atlas" selected show-check ?active=${args.active === 1}></chiso-ui-listbox-option>
       <div role="separator"></div>
-      <mux-ui-listbox-option label="New project" description="Choose its primary folder" ?active=${args.active === 2}></mux-ui-listbox-option>
-    </mux-ui-listbox></div>
+      <chiso-ui-listbox-option label="New project" description="Choose its primary folder" ?active=${args.active === 2}></chiso-ui-listbox-option>
+    </chiso-ui-listbox></div>
   </div>`,
 } satisfies Meta<ListboxArgs>;
 export default meta;

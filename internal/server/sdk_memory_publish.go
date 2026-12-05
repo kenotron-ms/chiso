@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 func (s *Server) handleSDKMemoryPublish(w http.ResponseWriter, r *http.Request) {

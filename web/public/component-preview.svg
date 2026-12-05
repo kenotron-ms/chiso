@@ -7,10 +7,10 @@
   <circle cx="48" cy="46" r="5" fill="#e17f82"/>
   <circle cx="66" cy="46" r="5" fill="#e9bd75"/>
   <circle cx="84" cy="46" r="5" fill="#9dcb77"/>
-  <text x="112" y="51" fill="#d7dfff" font-family="Arial,sans-serif" font-size="16" font-weight="700">Muxterm component library</text>
+  <text x="112" y="51" fill="#d7dfff" font-family="Arial,sans-serif" font-size="16" font-weight="700">Chiso component library</text>
   <rect x="44" y="89" width="250" height="224" rx="9" fill="#191e2c" stroke="#485578"/>
   <text x="61" y="117" fill="#a4b7ef" font-family="Arial,sans-serif" font-size="12" letter-spacing="2">TERMINAL</text>
-  <text x="61" y="160" fill="#9dcb77" font-family="monospace" font-size="17">$ muxterm storybook</text>
+  <text x="61" y="160" fill="#9dcb77" font-family="monospace" font-size="17">$ chiso storybook</text>
   <rect x="61" y="177" width="160" height="7" rx="3" fill="#8290b0" opacity=".55"/>
   <rect x="61" y="198" width="123" height="7" rx="3" fill="#8290b0" opacity=".35"/>
   <rect x="61" y="219" width="185" height="7" rx="3" fill="#8290b0" opacity=".35"/>

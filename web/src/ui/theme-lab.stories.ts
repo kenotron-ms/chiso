@@ -31,31 +31,31 @@ const meta = {
       ? '--ui-app-backdrop-image:radial-gradient(circle at 85% 5%,color-mix(in srgb,var(--ui-accent) 24%,transparent),transparent 45%);--ui-overlay-backdrop-image:linear-gradient(135deg,color-mix(in srgb,var(--ui-accent) 12%,transparent),transparent 75%);'
       : '--ui-app-backdrop-image:none;--ui-overlay-backdrop-image:none;';
     return html`<div style=${`${themeSchemes[args.scheme]}${backdrop}min-height:100vh;box-sizing:border-box;background:var(--ui-surface-base);background-image:var(--ui-app-backdrop-image);color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)`}>
-      <mux-ui-page-intro eyebrow="Theme lab" heading="Project workspace" description="Semantic tokens flow into app, overlay, and document surfaces.">
-        <mux-ui-button slot="action" variant="primary">New chat</mux-ui-button>
-      </mux-ui-page-intro>
+      <chiso-ui-page-intro eyebrow="Theme lab" heading="Project workspace" description="Semantic tokens flow into app, overlay, and document surfaces.">
+        <chiso-ui-button slot="action" variant="primary">New chat</chiso-ui-button>
+      </chiso-ui-page-intro>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--ui-space-6);max-width:960px;margin:auto;padding:var(--ui-space-7)">
         <section style="display:grid;align-content:start;gap:var(--ui-space-6);padding:var(--ui-space-6);border:1px solid var(--ui-border);border-radius:var(--ui-radius-xl);background:var(--ui-surface-raised)">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-4)"><strong>Controls and feedback</strong><mux-ui-status-badge tone="success" dot>Connected</mux-ui-status-badge></div>
-          <mux-ui-text-field label="Project name" value="Studio" description="Visible in the workspace list"></mux-ui-text-field>
-          <div style="display:flex;flex-wrap:wrap;gap:var(--ui-space-4)"><mux-ui-button variant="primary">Save changes</mux-ui-button><mux-ui-button variant="secondary">Cancel</mux-ui-button></div>
-          <mux-ui-feedback kind="info" appearance="panel">Your changes sync across devices.</mux-ui-feedback>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-4)"><strong>Controls and feedback</strong><chiso-ui-status-badge tone="success" dot>Connected</chiso-ui-status-badge></div>
+          <chiso-ui-text-field label="Project name" value="Studio" description="Visible in the workspace list"></chiso-ui-text-field>
+          <div style="display:flex;flex-wrap:wrap;gap:var(--ui-space-4)"><chiso-ui-button variant="primary">Save changes</chiso-ui-button><chiso-ui-button variant="secondary">Cancel</chiso-ui-button></div>
+          <chiso-ui-feedback kind="info" appearance="panel">Your changes sync across devices.</chiso-ui-feedback>
         </section>
         <section style="display:flex;flex-direction:column;min-height:330px;border:1px solid var(--ui-document-border);border-radius:var(--ui-radius-xl);background:var(--ui-document-surface);color:var(--ui-document-text)">
           <div style="padding:var(--ui-space-5) var(--ui-space-6);border-bottom:1px solid var(--ui-document-border);font-weight:650">Pages</div>
-          <mux-ui-empty-state appearance="document" heading="Start a page">
+          <chiso-ui-empty-state appearance="document" heading="Start a page">
             <span slot="icon">${icon(NotebookPen, { size: 24 })}</span>
             Write notes and plans alongside your chats.
-            <mux-ui-button slot="action" appearance="document" variant="secondary">New page</mux-ui-button>
-          </mux-ui-empty-state>
+            <chiso-ui-button slot="action" appearance="document" variant="secondary">New page</chiso-ui-button>
+          </chiso-ui-empty-state>
         </section>
         <section style="position:relative;min-height:210px;padding:var(--ui-space-6);border:1px solid var(--ui-border);border-radius:var(--ui-radius-xl);background:var(--ui-surface-nav)">
           <strong>Overlay surface</strong>
           <p style="max-width:34ch;color:var(--ui-text-muted)">Menus inherit the selected palette and optional backdrop treatment.</p>
-          <div style="position:relative;min-height:120px"><mux-ui-button variant="secondary">Project options</mux-ui-button><mux-ui-menu label="Project actions" placement="bottom-start">
-            <mux-ui-menu-item>${icon(FolderOpen, { size: 16 })} Open project</mux-ui-menu-item>
-            <mux-ui-menu-item>Edit project</mux-ui-menu-item>
-          </mux-ui-menu></div>
+          <div style="position:relative;min-height:120px"><chiso-ui-button variant="secondary">Project options</chiso-ui-button><chiso-ui-menu label="Project actions" placement="bottom-start">
+            <chiso-ui-menu-item>${icon(FolderOpen, { size: 16 })} Open project</chiso-ui-menu-item>
+            <chiso-ui-menu-item>Edit project</chiso-ui-menu-item>
+          </chiso-ui-menu></div>
         </section>
       </div>
     </div>`;

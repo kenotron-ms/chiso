@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MuxStore } from '../state';
+import { ChisoStore } from '../state';
 import { SessiondType } from '../types';
 import type { SessiondMessage } from '../types';
 
@@ -16,9 +16,9 @@ const composition = (
   panes,
 });
 
-describe('MuxStore optimistic-mutation seam', () => {
+describe('ChisoStore optimistic-mutation seam', () => {
   it('applies an optimistic rename over the base in store.workspaces', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
     );
@@ -38,7 +38,7 @@ describe('MuxStore optimistic-mutation seam', () => {
   });
 
   it('never mutates the authoritative base when folding optimism', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
     );
@@ -60,7 +60,7 @@ describe('MuxStore optimistic-mutation seam', () => {
   });
 
   it('mutate fires the commit callback once and returns a mutation id', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
     );
@@ -81,7 +81,7 @@ describe('MuxStore optimistic-mutation seam', () => {
 
 describe('folded panes getter', () => {
   it('applies an optimistic pane add over the base in store.panes', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       composition('ws-1', [{ paneId: 5, cols: 80, rows: 24 }]),
     );
@@ -100,7 +100,7 @@ describe('folded panes getter', () => {
 
 describe('composition reads the folded view', () => {
   it('shows an optimistic pane through store.composition.paneIds (no split-brain)', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       composition('ws-1', [{ paneId: 5, cols: 80, rows: 24 }]),
     );
@@ -119,7 +119,7 @@ describe('composition reads the folded view', () => {
 
 describe('settle after applySessiond', () => {
   it('drops a pending mutation once its settled(base) predicate is true', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
     );
@@ -151,7 +151,7 @@ describe('timeout marks errored, snaps to truth', () => {
   it('on timeout without settle, reverts overlay and marks the mutation errored', () => {
     vi.useFakeTimers();
     try {
-      const store = new MuxStore();
+      const store = new ChisoStore();
       store.applySessiond(
         workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
       );
@@ -188,7 +188,7 @@ describe('retry and dismiss', () => {
   it('retry clears errored, re-applies the overlay, and re-fires commit', () => {
     vi.useFakeTimers();
     try {
-      const store = new MuxStore();
+      const store = new ChisoStore();
       store.applySessiond(
         workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
       );
@@ -226,7 +226,7 @@ describe('retry and dismiss', () => {
   it('dismiss removes an errored mutation entirely', () => {
     vi.useFakeTimers();
     try {
-      const store = new MuxStore();
+      const store = new ChisoStore();
       store.applySessiond(
         workspaceList([{ workspaceId: 'ws-1', name: 'old', paneCount: 0 }]),
       );

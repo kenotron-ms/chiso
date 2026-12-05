@@ -9,11 +9,11 @@ const meta = {
   title:'Components/Choice List',
   tags:['autodocs'],
   parameters:{layout:'fullscreen'},
-  render:() => html`<div style="min-height:440px;padding:32px"><mux-ui-choice-picker label="Model" summary="Model 1" open>
-    <mux-ui-choice-section heading="Model"><mux-ui-choice-list>
-      ${Array.from({length:12},(_,index) => html`<mux-ui-choice-item label=${`Model ${index + 1}`} description=${`model-${index + 1}`} ?selected=${index === 0}></mux-ui-choice-item>`)}
-    </mux-ui-choice-list></mux-ui-choice-section>
-  </mux-ui-choice-picker></div>`,
+  render:() => html`<div style="min-height:440px;padding:32px"><chiso-ui-choice-picker label="Model" summary="Model 1" open>
+    <chiso-ui-choice-section heading="Model"><chiso-ui-choice-list>
+      ${Array.from({length:12},(_,index) => html`<chiso-ui-choice-item label=${`Model ${index + 1}`} description=${`model-${index + 1}`} ?selected=${index === 0}></chiso-ui-choice-item>`)}
+    </chiso-ui-choice-list></chiso-ui-choice-section>
+  </chiso-ui-choice-picker></div>`,
 } satisfies Meta;
 
 export default meta;

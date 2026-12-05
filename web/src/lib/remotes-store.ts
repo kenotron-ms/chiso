@@ -19,12 +19,12 @@
  * │  groups by machine, because the group is what carries a machine's   │
  * │  "+ New workspace" -- an ungrouped mode is one where that button    │
  * │  has nowhere to live but the sidebar root. Its Start-card split     │
- * │  (mux-sidebar.ts) and mux-dock.ts still take the gate.              │
+ * │  (chiso-sidebar.ts) and chiso-dock.ts still take the gate.              │
  * └─────────────────────────────────────────────────────────────────────┘
  *
- * Deliberately NOT folded into state.ts's MuxStore, and shaped instead like
+ * Deliberately NOT folded into state.ts's ChisoStore, and shaped instead like
  * home-sessions.ts / preview-store.ts (class + subscribe + module singleton):
- * MuxStore is the frozen projection of the sessiond control protocol, and
+ * ChisoStore is the frozen projection of the sessiond control protocol, and
  * host-state is a RELAY-LEVEL message that never travels on a daemon socket at
  * all. Keeping them apart is what keeps `protocol.go` untouched.
  */

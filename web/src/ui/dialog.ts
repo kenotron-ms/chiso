@@ -9,8 +9,8 @@ export type DialogPresentation = 'centered' | 'adaptive';
 /** A modal shell for content owned by a feature. Native dialog provides the
  * top layer, focus containment, and Escape behavior. The feature supplies an
  * accessible label and closes itself when `dismiss` is emitted. */
-@customElement('mux-ui-dialog')
-export class MuxUIDialog extends LitElement {
+@customElement('chiso-ui-dialog')
+export class ChisoUIDialog extends LitElement {
   @property({ type: Boolean, reflect: true }) open = false;
   @property({ reflect: true }) size: DialogSize = 'standard';
   @property({ reflect: true }) presentation: DialogPresentation = 'centered';
@@ -160,5 +160,5 @@ export class MuxUIDialog extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-dialog': MuxUIDialog }
+  interface HTMLElementTagNameMap { 'chiso-ui-dialog': ChisoUIDialog }
 }

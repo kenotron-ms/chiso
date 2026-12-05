@@ -14,7 +14,7 @@ const MaxDreamPages = 128
 
 var capturedPage = regexp.MustCompile(`^captured/[a-f0-9]{64}\.md$`)
 
-var dreamNote = regexp.MustCompile(`\n<!-- muxterm-dream -->\n(?:Review this claim against the current project lens\.|Duplicate claim\. See \[canonical page\]\([a-f0-9]{64}\.md\)\.)\n\z`)
+var dreamNote = regexp.MustCompile(`\n<!-- chiso-dream -->\n(?:Review this claim against the current project lens\.|Duplicate claim\. See \[canonical page\]\([a-f0-9]{64}\.md\)\.)\n\z`)
 
 // DreamProposal contains the input versions and the exact edits under review.
 type DreamProposal struct {
@@ -145,7 +145,7 @@ func (store Store) ProposeDream(project string, lens CaptureSettings) (DreamProp
 		}
 		after := base
 		if note != "" {
-			after += "\n<!-- muxterm-dream -->\n" + note + "\n"
+			after += "\n<!-- chiso-dream -->\n" + note + "\n"
 		}
 		if before != after {
 			proposal.Edits = append(proposal.Edits, DreamEdit{Path: name, Before: before, After: after})

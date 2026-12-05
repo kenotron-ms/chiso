@@ -147,10 +147,10 @@ func meetingICEServersForCall() ([]map[string]any, string) {
 // request Host header is not authority for a link that will leave this machine.
 func (s *Server) meetingInviteOrigin() (string, string) {
 	if s.noAuth || os.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
-		return "", "Guest calls require an authenticated, publicly hosted Muxterm server. This development instance cannot create guest invites."
+		return "", "Guest calls require an authenticated, publicly hosted Chiso server. This development instance cannot create guest invites."
 	}
 	if !s.behindReverseProxy {
-		return "", "Host Muxterm at a public HTTPS address, then set [server] behind_reverse_proxy = true and public_origin before inviting a guest."
+		return "", "Host Chiso at a public HTTPS address, then set [server] behind_reverse_proxy = true and public_origin before inviting a guest."
 	}
 	origin := s.publicBaseURL()
 	u, err := url.Parse(origin)
@@ -267,7 +267,7 @@ func (s *Server) handleMeetingGuestJoin(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Invite expired or revoked", 404)
 		return
 	}
-	provided := r.Header.Get("X-Muxterm-Guest-Lease")
+	provided := r.Header.Get("X-Chiso-Guest-Lease")
 	if call.GuestJoined && (provided == "" || provided != call.GuestLease) {
 		s.meetingCalls.mu.Unlock()
 		http.Error(w, "This invite already has a guest", 409)
@@ -335,7 +335,7 @@ func (s *Server) handleMeetingGuestSignals(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Invite expired or revoked", 404)
 		return
 	}
-	if !call.GuestJoined || r.Header.Get("X-Muxterm-Guest-Lease") != call.GuestLease {
+	if !call.GuestJoined || r.Header.Get("X-Chiso-Guest-Lease") != call.GuestLease {
 		s.meetingCalls.mu.Unlock()
 		http.Error(w, "Join the meeting first", 403)
 		return

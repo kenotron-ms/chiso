@@ -6,9 +6,9 @@ import { isLightTheme } from '../lib/theme.js';
 import { DEFAULT_VOICE_STATUS, type VoiceStatus } from '../lib/voice-settings.js';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import '../ui/dialog.js';
-import type { MuxUITextField } from '../ui/text-field.js';
+import type { ChisoUITextField } from '../ui/text-field.js';
 import './settings-surface.js';
-import type { MuxSettingsSurface, SettingsSection } from './settings-surface.js';
+import type { ChisoSettingsSurface, SettingsSection } from './settings-surface.js';
 
 const remotes = {
   connected: [
@@ -182,7 +182,7 @@ function automaticUpdateFixture(phase: 'current' | 'deferred'): ApiFixture {
       if (request.method === 'PUT') enabled = (JSON.parse(String(request.init?.body ?? '{}')) as {enabled?: boolean}).enabled === true;
       return fixtureJSON({
         enabled, eligible:true, phase:enabled ? phase : 'off', latestVersion:'0.15.0',
-        message:enabled ? phase === 'deferred' ? 'Pane 1 is busy (foreground-process).' : 'Muxterm is up to date.' : 'Automatic checks are off.',
+        message:enabled ? phase === 'deferred' ? 'Pane 1 is busy (foreground-process).' : 'Chiso is up to date.' : 'Automatic checks are off.',
         lastCheck:'2026-11-23T08:30:00Z', lastUpdate:'2026-11-22T17:00:00Z',
       });
     }
@@ -191,22 +191,22 @@ function automaticUpdateFixture(phase: 'current' | 'deferred'): ApiFixture {
 }
 
 async function submitRejectedHost(canvasElement: HTMLElement): Promise<void> {
-  const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+  const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
   await settings?.updateComplete;
-  const field = settings?.shadowRoot?.querySelector<MuxUITextField>('mux-ui-text-field[aria-label="Host address"]');
+  const field = settings?.shadowRoot?.querySelector<ChisoUITextField>('chiso-ui-text-field[aria-label="Host address"]');
   await field?.updateComplete;
   const input = field?.shadowRoot?.querySelector('input');
   if (!input || !settings) throw new Error('Host address field is missing');
   input.value = 'bad host';
   input.dispatchEvent(new InputEvent('input', { bubbles:true, composed:true }));
   await settings.updateComplete;
-  const add = [...settings.shadowRoot!.querySelectorAll('mux-ui-button')].find(button => button.textContent?.trim() === 'Add host');
+  const add = [...settings.shadowRoot!.querySelectorAll('chiso-ui-button')].find(button => button.textContent?.trim() === 'Add host');
   if (!add) throw new Error('Add host action is missing');
   add.click();
 }
 
 async function showAgentForceRestart(canvasElement: HTMLElement, confirm = false): Promise<void> {
-  const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+  const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
   if (!settings) throw new Error('Settings surface is missing');
   await settings.updateComplete;
   await new Promise(resolve => window.setTimeout(resolve, 25));
@@ -216,15 +216,15 @@ async function showAgentForceRestart(canvasElement: HTMLElement, confirm = false
   if (!card) throw new Error('GitHub Copilot runtime card is missing');
   card.open = true;
   await settings.updateComplete;
-  const forceRestart = [...card.querySelectorAll('mux-ui-button')]
+  const forceRestart = [...card.querySelectorAll('chiso-ui-button')]
     .find(button => button.textContent?.trim() === 'Force restart');
   if (!forceRestart) throw new Error('Force restart action is missing');
   forceRestart.click();
   if (!confirm) return;
-  const confirmation = settings.shadowRoot?.querySelector('mux-ui-confirmation');
+  const confirmation = settings.shadowRoot?.querySelector('chiso-ui-confirmation');
   if (!confirmation) throw new Error('Force restart confirmation is missing');
   await confirmation.updateComplete;
-  const confirmButton = [...confirmation.shadowRoot!.querySelectorAll('mux-ui-button')]
+  const confirmButton = [...confirmation.shadowRoot!.querySelectorAll('chiso-ui-button')]
     .find(button => button.textContent?.trim() === 'Force restart');
   if (!confirmButton) throw new Error('Force restart confirmation action is missing');
   confirmButton.click();
@@ -232,7 +232,7 @@ async function showAgentForceRestart(canvasElement: HTMLElement, confirm = false
 }
 
 function onConfigChange(event: Event): void {
-  (event.target as MuxSettingsSurface).config =
+  (event.target as ChisoSettingsSurface).config =
     (event as CustomEvent<{ config: ResolvedConfig }>).detail.config;
 }
 
@@ -247,13 +247,13 @@ function storyConfig(globals: Record<string, unknown>): ResolvedConfig {
 }
 
 const renderPhonePage = (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`<div style="height:100dvh;display:flex;background:var(--ui-surface-base)">
-  <mux-settings-surface
+  <chiso-settings-surface
     page-mode
     .config=${args.config ?? storyConfig(context.globals)}
     .openSection=${args.section}
-    serverAddr="muxterm.example.test"
+    serverAddr="chiso.example.test"
     @config-change=${onConfigChange}
-  ></mux-settings-surface>
+  ></chiso-settings-surface>
 </div>`;
 
 const meta = {
@@ -265,16 +265,16 @@ const meta = {
     section: { control:'select', options:['appearance','terminal','notifications','ai','voice','remotes','shortcuts','about'] },
   },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`
-    <mux-ui-dialog open size="wide" label="Settings">
+    <chiso-ui-dialog open size="wide" label="Settings">
       <div style="flex:1;min-height:0;overflow:hidden">
-        <mux-settings-surface
+        <chiso-settings-surface
           .config=${args.config ?? storyConfig(context.globals)}
           .openSection=${args.section}
-          serverAddr="muxterm.example.test"
+          serverAddr="chiso.example.test"
           @config-change=${onConfigChange}
-        ></mux-settings-surface>
+        ></chiso-settings-surface>
       </div>
-    </mux-ui-dialog>
+    </chiso-ui-dialog>
   `,
 } satisfies Meta<SettingsArgs>;
 
@@ -292,7 +292,7 @@ export const PhoneLightAppearance: Story = {
 export const Notifications: Story = { args: { section:'notifications' } };
 export const PhoneNotifications: Story = { args:{section:'notifications'}, globals:{viewport:{value:'phone390',isRotated:false}}, render:renderPhonePage };
 async function showNotificationPermission(canvasElement: HTMLElement, permission: NotificationPermission | 'unsupported') {
-  const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+  const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
   if (!settings) return;
   await settings.updateComplete;
   Object.assign(settings, { _notifPermission:permission });
@@ -320,7 +320,7 @@ export const AIOff: Story = { args: { section:'ai' } };
 export const AIAgentInstall: Story = {
   args:{section:'ai'},
   play:async ({canvasElement}) => {
-    const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+    const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
     await settings?.updateComplete;
     const claude = [...(settings?.shadowRoot?.querySelectorAll('details.agent-card summary') ?? [])]
       .find(summary => summary.textContent?.includes('Claude Code'));
@@ -359,9 +359,9 @@ export const AIAgentScanError: Story = {
   args:{section:'ai'},
   parameters:{apiFixture:agentScanFailureFixture()},
   play:async ({canvasElement}) => {
-    const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+    const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
     await settings?.updateComplete;
-    const refresh = [...(settings?.shadowRoot?.querySelectorAll('mux-ui-button') ?? [])].find(button => button.textContent?.trim() === 'Refresh agent scan');
+    const refresh = [...(settings?.shadowRoot?.querySelectorAll('chiso-ui-button') ?? [])].find(button => button.textContent?.trim() === 'Refresh agent scan');
     if (!refresh) throw new Error('Refresh agent scan action is missing');
     refresh.click();
   },
@@ -409,13 +409,13 @@ export const PhoneAboutAutomaticDeferred: Story = {
 export const RemotesPageMode: Story = {
   args: { section:'remotes' },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`<div style="height:100vh;min-height:500px">
-    <mux-settings-surface
+    <chiso-settings-surface
       page-mode
       .config=${args.config ?? storyConfig(context.globals)}
       .openSection=${args.section}
-      serverAddr="muxterm.example.test"
+      serverAddr="chiso.example.test"
       @config-change=${onConfigChange}
-    ></mux-settings-surface>
+    ></chiso-settings-surface>
   </div>`,
 };
 
@@ -450,9 +450,9 @@ function harnessDefaultsStory(model: string, effort: string): Story {
       }) satisfies ApiFixture,
     },
     play:async ({canvasElement}) => {
-      const settings = canvasElement.querySelector<MuxSettingsSurface>('mux-settings-surface');
+      const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
       await settings?.updateComplete;
-      const harness = settings?.shadowRoot?.querySelector('mux-ui-select[label="Harness"]') as HTMLElementTagNameMap['mux-ui-select'] | undefined;
+      const harness = settings?.shadowRoot?.querySelector('chiso-ui-select[label="Harness"]') as HTMLElementTagNameMap['chiso-ui-select'] | undefined;
       if (!harness) throw new Error('Harness defaults selector is missing');
       harness.value = 'codex';
       harness.dispatchEvent(new Event('change'));

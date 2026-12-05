@@ -429,7 +429,7 @@ func TestInputAndResize(t *testing.T) {
 }
 
 // TestDispatchEvent_PaneAdded_PassesBrowserCDPSurfaceKind lived here. It was
-// removed when muxterm dropped browser pane support: Message.SurfaceKind and
+// removed when chiso dropped browser pane support: Message.SurfaceKind and
 // PaneInfo.SurfaceKind no longer exist.
 
 func TestHandlersReceiveOutputAndEvents(t *testing.T) {

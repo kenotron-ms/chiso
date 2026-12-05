@@ -7,8 +7,8 @@ export type FeedbackDensity = 'regular' | 'compact';
 export type FeedbackLayout = 'stacked' | 'inline';
 
 /** A consistent place for empty, loading, success, and error messages. */
-@customElement('mux-ui-feedback')
-export class MuxUIFeedback extends LitElement {
+@customElement('chiso-ui-feedback')
+export class ChisoUIFeedback extends LitElement {
   @property({ reflect: true }) kind: FeedbackKind = 'empty';
   @property({ reflect: true }) appearance: FeedbackAppearance = 'plain';
   @property({ reflect: true }) density: FeedbackDensity = 'regular';
@@ -81,5 +81,5 @@ export class MuxUIFeedback extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-feedback': MuxUIFeedback }
+  interface HTMLElementTagNameMap { 'chiso-ui-feedback': ChisoUIFeedback }
 }

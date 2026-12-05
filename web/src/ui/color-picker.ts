@@ -16,8 +16,8 @@ function contrastInk(hex: string): string {
 }
 
 /** Preset swatches and a native custom-color field for theme settings. */
-@customElement('mux-ui-color-picker')
-export class MuxUIColorPicker extends LitElement {
+@customElement('chiso-ui-color-picker')
+export class ChisoUIColorPicker extends LitElement {
   @property({ attribute:false }) options: ReadonlyArray<ColorChoiceOption> = [];
   @property() value = '';
   @property() fallbackColor = '#000000';
@@ -41,8 +41,8 @@ export class MuxUIColorPicker extends LitElement {
     .custom.selected input { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .custom-label { color:var(--ui-text-muted); }
     .custom.selected .custom-label { color:var(--ui-text); font-weight:650; }
-    mux-ui-button { margin-left:auto; }
-    @media(max-width:350px) { .custom-row { flex-wrap:wrap; } mux-ui-button { margin-left:0; } }
+    chiso-ui-button { margin-left:auto; }
+    @media(max-width:350px) { .custom-row { flex-wrap:wrap; } chiso-ui-button { margin-left:0; } }
     @media(prefers-reduced-motion:reduce) { .dot { transition:none; } }
   `;
 
@@ -65,8 +65,8 @@ export class MuxUIColorPicker extends LitElement {
     return html`<div class="swatches" role="group" aria-label="Preset colors">${this.options.map(option => {
       const selected = current === option.color.toLowerCase();
       return html`<button class="swatch" type="button" title=${option.label} aria-label=${option.label} aria-pressed=${String(selected)} @click=${() => this.pick(option.color)}><span class="dot" style=${styleMap({'--swatch-color':option.color,'--swatch-ink':contrastInk(option.color)})} aria-hidden="true">${selected ? '✓' : ''}</span></button>`;
-    })}</div><div class="custom-row"><label class="custom ${customSelected ? 'selected' : ''}"><input type="color" aria-label=${this.inputLabel} .value=${current || this.fallbackColor} @input=${this.onInput}><span class="custom-label">Custom…</span></label><mux-ui-button size="small" variant="secondary" @click=${this.reset}>${this.resetLabel}</mux-ui-button></div>`;
+    })}</div><div class="custom-row"><label class="custom ${customSelected ? 'selected' : ''}"><input type="color" aria-label=${this.inputLabel} .value=${current || this.fallbackColor} @input=${this.onInput}><span class="custom-label">Custom…</span></label><chiso-ui-button size="small" variant="secondary" @click=${this.reset}>${this.resetLabel}</chiso-ui-button></div>`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-color-picker': MuxUIColorPicker } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-color-picker': ChisoUIColorPicker } }

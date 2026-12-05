@@ -1,4 +1,4 @@
-// Package update implements muxterm's self-update: resolving the latest
+// Package update implements chiso's self-update: resolving the latest
 // published release, comparing it against the running binary's version,
 // replacing the binary in place, and restarting the process.
 //
@@ -122,7 +122,7 @@ func platform(goos, goarch string) (Method, string) {
 		// install.sh redirects macOS users to Homebrew, so the binary a mac
 		// user is running is brew-managed; replacing it behind brew's back
 		// would leave the formula and the installed binary out of sync.
-		return MethodHomebrew, "Installed via Homebrew — run `brew upgrade muxterm` to update."
+		return MethodHomebrew, "Installed via Homebrew — run `brew upgrade chiso` to update."
 	case goos == "linux" && (goarch == "amd64" || goarch == "arm64"):
 		return MethodBinary, ""
 	default:

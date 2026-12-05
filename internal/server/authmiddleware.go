@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/authserver"
+	"github.com/kenotron-ms/chiso/internal/authserver"
 )
 
 // SessionCookieName is the HttpOnly cookie holding the opaque access token
@@ -16,7 +16,7 @@ import (
 const SessionCookieName = "muxterm_session"
 
 // AuthMiddleware gates access to protected routes. The loopback bypass
-// applies only in direct/local-dev mode; when muxterm runs behind a reverse
+// applies only in direct/local-dev mode; when chiso runs behind a reverse
 // proxy the bypass is disabled entirely (see behindReverseProxy below).
 // Otherwise a valid session cookie (browser) or Authorization: Bearer token
 // (all other callers) is required, validated against the AuthServer's token
@@ -25,7 +25,7 @@ type AuthMiddleware struct {
 	authSrv *authserver.AuthServer // nil => login backend unavailable; fail closed for non-loopback callers
 	noAuth  bool
 	// behindReverseProxy disables the IsLocalhost() bypass unconditionally.
-	// A fronting proxy's own hop to muxterm is indistinguishable from a
+	// A fronting proxy's own hop to chiso is indistinguishable from a
 	// genuinely local caller at the RemoteAddr level — and in the real
 	// production topology it is not even loopback — so honoring the bypass
 	// here would silently grant unauthenticated access to genuinely remote
@@ -36,7 +36,7 @@ type AuthMiddleware struct {
 	// localToken authenticates same-user helper processes on this machine
 	// (today: the MCP server) that talk to the serve layer's HTTP API. It
 	// is published only through a 0600 file inside the 0700 runtime dir,
-	// so possession of it already implies the same UID that runs muxterm.
+	// so possession of it already implies the same UID that runs chiso.
 	//
 	// It exists because those callers had NO credential at all: they were
 	// admitted solely by the IsLocalhost() bypass above, which
@@ -48,7 +48,7 @@ type AuthMiddleware struct {
 
 // NewAuthMiddleware returns a middleware wired to authSrv, which may be
 // nil if the platform login backend is unavailable at startup (see
-// cmd/muxterm's newAuthServer) — in that case every non-loopback request
+// cmd/chiso's newAuthServer) — in that case every non-loopback request
 // is denied (fail closed), per the design doc's Error Handling section.
 // noAuth mirrors the existing --no-auth dev-only flag: when set, ALL
 // checks (including loopback and the fail-closed case) are skipped.
@@ -59,7 +59,7 @@ type AuthMiddleware struct {
 // revision compared r.Host against it to pre-empt a login that could not
 // complete, and that was wrong: nginx's documented default is
 // `proxy_set_header Host $proxy_host` and Apache's ProxyPreserveHost
-// defaults to Off, so on both the Host muxterm sees is the upstream
+// defaults to Off, so on both the Host chiso sees is the upstream
 // loopback address, never the public one. The guard would have rejected
 // every request on the majority of proxy configurations. An explicit
 // default port and an IDN domain each break the comparison too.
@@ -94,7 +94,7 @@ func (m *AuthMiddleware) Wrap(next http.Handler) http.Handler {
 		// Same-user local helper processes (MCP). Checked BEFORE the
 		// authSrv==nil fail-closed gate on purpose: these callers hold a
 		// credential that never depended on the login backend, so a PAM
-		// outage must not take muxterm's own tooling down with it.
+		// outage must not take chiso's own tooling down with it.
 		if token, ok := bearerToken(r); ok && m.matchesLocalToken(token) {
 			next.ServeHTTP(w, r)
 			return
@@ -136,10 +136,10 @@ func (m *AuthMiddleware) deny(w http.ResponseWriter, r *http.Request) {
 	// browser -- including one at the console -- into a 302 that answers
 	// 404, with nothing anywhere saying why. Explain instead.
 	if m.authSrv == nil {
-		const msg = "muxterm cannot authenticate anyone right now: the login backend was " +
+		const msg = "chiso cannot authenticate anyone right now: the login backend was " +
 			"unavailable when the server started, so every request is denied.\n\n" +
 			"Check the server log for the \"login backend unavailable\" line, fix the cause, " +
-			"and restart muxterm."
+			"and restart chiso."
 		if wantsHTML {
 			httpPlainText(w, http.StatusServiceUnavailable, msg)
 			return
@@ -154,7 +154,7 @@ func (m *AuthMiddleware) deny(w http.ResponseWriter, r *http.Request) {
 		// prefix. It does not: http.Redirect resolves a relative URL
 		// against the request path and path.Clean's the result BEFORE
 		// writing Location, so the header is byte-identical to this line
-		// in every case. Serving muxterm under a path prefix would require
+		// in every case. Serving chiso under a path prefix would require
 		// writing Location by hand (as handleTunnelProxy does for its
 		// trailing-slash redirect) plus a server-side notion of the mount
 		// point -- deliberately out of scope here.
@@ -172,7 +172,7 @@ func (m *AuthMiddleware) deny(w http.ResponseWriter, r *http.Request) {
 func httpPlainText(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(code)
-	w.Write([]byte("muxterm\n\n" + msg + "\n")) //nolint:errcheck
+	w.Write([]byte("chiso\n\n" + msg + "\n")) //nolint:errcheck
 }
 
 func httpJSONError(w http.ResponseWriter, code int, errCode, desc string) {

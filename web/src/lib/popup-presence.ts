@@ -24,7 +24,7 @@ class PopupPresence extends AsyncDirective {
   private popups(): MotionPopup[] {
     const result: MotionPopup[] = [];
     const collect = (element: Element) => {
-      if (element.matches('mux-ui-menu,mux-ui-dialog,mux-ui-listbox')) {
+      if (element.matches('chiso-ui-menu,chiso-ui-dialog,chiso-ui-listbox')) {
         result.push(element as MotionPopup);
         return;
       }

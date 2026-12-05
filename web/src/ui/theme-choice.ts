@@ -12,8 +12,8 @@ export interface ThemePreview {
 }
 
 /** A selectable preview of a theme's terminal colors and optional backdrop. */
-@customElement('mux-ui-theme-choice')
-export class MuxUIThemeChoice extends LitElement {
+@customElement('chiso-ui-theme-choice')
+export class ChisoUIThemeChoice extends LitElement {
   @property() label = '';
   @property({ attribute:false }) preview: ThemePreview = {background:'var(--ui-surface-base)',foreground:'var(--ui-text)',blue:'var(--ui-accent)',green:'var(--ui-success)',cursor:'var(--ui-text)'};
   @property({ type:Boolean, reflect:true }) selected = false;
@@ -61,4 +61,4 @@ export class MuxUIThemeChoice extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-theme-choice': MuxUIThemeChoice } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-theme-choice': ChisoUIThemeChoice } }

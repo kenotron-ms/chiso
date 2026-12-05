@@ -8,8 +8,8 @@ const meta = {
   tags:['autodocs'],
   args:{checked:false,disabled:false,label:'Worktree',description:'',layout:'inline' as const},
   render:(args:SwitchArgs) => html`<div style=${args.layout === 'row' ? 'width:min(100%,360px)' : ''}>
-    <mux-ui-switch .checked=${args.checked} .disabled=${args.disabled}
-      .label=${args.label} .description=${args.description} .layout=${args.layout}></mux-ui-switch>
+    <chiso-ui-switch .checked=${args.checked} .disabled=${args.disabled}
+      .label=${args.label} .description=${args.description} .layout=${args.layout}></chiso-ui-switch>
   </div>`,
 } satisfies Meta<SwitchArgs>;
 export default meta;

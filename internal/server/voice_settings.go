@@ -10,15 +10,15 @@ import (
 	"strings"
 	"sync"
 
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
-	"github.com/kenotron-ms/muxterm/internal/secretfile"
-	"github.com/kenotron-ms/muxterm/internal/voice"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/secretfile"
+	"github.com/kenotron-ms/chiso/internal/voice"
 )
 
 // The /api/voice/* family: the credential surface for realtime voice.
 //
 // Voice configuration used to be file-only, deliberately, on the grounds that
-// a browser must not be able to repoint muxterm's credential. That decision
+// a browser must not be able to repoint chiso's credential. That decision
 // has been overruled -- people configure this from a phone -- but the reasons
 // behind it were real, so every one of them is answered here rather than
 // waved away:
@@ -26,7 +26,7 @@ import (
 //   - WRITE-ONLY. A key goes in through PUT and NOTHING derived from its
 //     value ever comes back. GET returns keyConfigured, a bool. Not a mask,
 //     not a length, not the last four characters. Anyone with a session to
-//     this muxterm can open Settings, so a readable-back key would turn one
+//     this chiso can open Settings, so a readable-back key would turn one
 //     compromised session into a stolen credential. (Note the divergence from
 //     /api/ai/status, which does return a four-character hint.)
 //
@@ -75,7 +75,7 @@ const openAIEndpoint = "https://api.openai.com/v1"
 // request for a token for an arbitrary audience, and nobody configuring this
 // from a phone benefits from being able to type one.
 var allowedEntraScopes = []string{
-	muxcfg.DefaultVoiceEntraScope, // https://ai.azure.com/.default
+	chisocfg.DefaultVoiceEntraScope, // https://ai.azure.com/.default
 	"https://cognitiveservices.azure.com/.default",
 }
 
@@ -142,14 +142,14 @@ func (s *Server) geminiVoiceKeyStore() *secretfile.Store {
 // voiceConfigOnDisk reads the CURRENT file rather than trusting the config
 // this process booted with: someone may have hand-edited it since, and the
 // settings form should show what is actually there.
-func (s *Server) voiceConfigOnDisk() muxcfg.VoiceConfig {
+func (s *Server) voiceConfigOnDisk() chisocfg.VoiceConfig {
 	s.cfgMu.RLock()
 	fallback := s.cfg.Voice
 	s.cfgMu.RUnlock()
 	if s.configPath == "" {
 		return fallback
 	}
-	cfg, err := muxcfg.Load(s.configPath)
+	cfg, err := chisocfg.Load(s.configPath)
 	if err != nil {
 		log.Printf("voice_settings: load %s: %v", s.configPath, err)
 		return fallback
@@ -177,7 +177,7 @@ func (s *Server) buildVoiceStatus() voiceStatus {
 		AllowedScopes:       allowedEntraScopes,
 		ConfigPath:          s.configPath,
 		KeyPath:             voice.DefaultKeyPath(),
-		OpenAIKeyConfigured: v.AuthMode == muxcfg.VoiceAuthEntra || s.voiceKeyPresent(v),
+		OpenAIKeyConfigured: v.AuthMode == chisocfg.VoiceAuthEntra || s.voiceKeyPresent(v),
 		OpenAIKeySource:     v.KeySource(),
 		OpenAIKeyEnvVar:     v.APIKeyEnv,
 		GeminiKeyConfigured: s.geminiVoiceKeyPresent(v),
@@ -208,7 +208,7 @@ func (s *Server) buildVoiceStatus() voiceStatus {
 	case "":
 		// Entra holds no secret at all. "Configured" for Entra means
 		// the scope is set, which it always is after Resolved().
-		st.KeyConfigured = v.AuthMode == muxcfg.VoiceAuthEntra
+		st.KeyConfigured = v.AuthMode == chisocfg.VoiceAuthEntra
 	}
 	st.RestartRequired = voiceRuntimeDiffers(runtime, v)
 	return st
@@ -220,8 +220,8 @@ func (s *Server) buildVoiceStatus() voiceStatus {
 // endpoint are both stored explicitly and both shown verbatim in the form, so
 // an endpoint this function does not recognise selects the Azure-key shape
 // and displays its real value rather than rewriting it.
-func voiceModeOf(v muxcfg.VoiceConfig) string {
-	if v.AuthMode == muxcfg.VoiceAuthEntra {
+func voiceModeOf(v chisocfg.VoiceConfig) string {
+	if v.AuthMode == chisocfg.VoiceAuthEntra {
 		return voiceModeAzureEntra
 	}
 	if u, err := url.Parse(v.Endpoint); err == nil && strings.EqualFold(u.Host, "api.openai.com") {
@@ -232,7 +232,7 @@ func voiceModeOf(v muxcfg.VoiceConfig) string {
 
 // voiceRuntimeDiffers reports whether a restart would change behaviour.
 // Compares only what the running voice manager was built from.
-func voiceRuntimeDiffers(running, onDisk muxcfg.VoiceConfig) bool {
+func voiceRuntimeDiffers(running, onDisk chisocfg.VoiceConfig) bool {
 	r, d := running.Resolved(), onDisk.Resolved()
 	return r.Enabled != d.Enabled ||
 		r.Provider != d.Provider || r.GeminiModel != d.GeminiModel ||
@@ -342,7 +342,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 			writeVoiceSettingsError(w, http.StatusBadRequest, humanizeVoiceValidation(err.Error()))
 			return
 		}
-		if err := muxcfg.WriteVoiceSection(s.configPath, next); err != nil {
+		if err := chisocfg.WriteVoiceSection(s.configPath, next); err != nil {
 			writeVoiceSettingsError(w, http.StatusInternalServerError, "Voice settings could not be saved.")
 			return
 		}
@@ -359,7 +359,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 
 	switch body.Mode {
 	case voiceModeAzureEntra:
-		next.AuthMode = muxcfg.VoiceAuthEntra
+		next.AuthMode = chisocfg.VoiceAuthEntra
 		// Entra stores NO SECRET. A key arriving with an Entra save is
 		// not a harmless extra field -- it means the client is confused
 		// about which shape it is in, and silently dropping it would
@@ -377,7 +377,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 		next.Endpoint = ep
 		scope := strings.TrimSpace(body.EntraScope)
 		if scope == "" {
-			scope = muxcfg.DefaultVoiceEntraScope
+			scope = chisocfg.DefaultVoiceEntraScope
 		}
 		if !allowedScope(scope) {
 			writeVoiceSettingsError(w, http.StatusBadRequest,
@@ -387,7 +387,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 		next.EntraScope = scope
 
 	case voiceModeOpenAIKey, voiceModeAzureKey:
-		next.AuthMode = muxcfg.VoiceAuthAPIKey
+		next.AuthMode = chisocfg.VoiceAuthAPIKey
 		if body.Mode == voiceModeOpenAIKey {
 			next.Endpoint = openAIEndpoint
 		} else {
@@ -422,7 +422,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 			writeVoiceSettingsError(w, http.StatusBadRequest, humanizeVoiceValidation(err.Error()))
 			return
 		}
-		if next.AuthMode == muxcfg.VoiceAuthAPIKey && newKey == "" && !s.voiceKeyPresent(next) {
+		if next.AuthMode == chisocfg.VoiceAuthAPIKey && newKey == "" && !s.voiceKeyPresent(next) {
 			writeVoiceSettingsError(w, http.StatusBadRequest,
 				"Voice cannot be turned on yet: no key is saved for this mode. Enter a key, or turn voice off until you have one.")
 			return
@@ -448,7 +448,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 		writeVoiceSettingsError(w, http.StatusBadRequest, humanizeVoiceValidation(err.Error()))
 		return
 	}
-	if err := muxcfg.WriteVoiceSection(s.configPath, next); err != nil {
+	if err := chisocfg.WriteVoiceSection(s.configPath, next); err != nil {
 		log.Printf("voice_settings: write config: %v", err)
 		writeVoiceSettingsError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -460,7 +460,7 @@ func (s *Server) handleVoiceSettingsPut(w http.ResponseWriter, r *http.Request) 
 
 // voiceKeyPresent reports whether the source named by cfg currently holds
 // anything. A bool; nothing about the value.
-func (s *Server) voiceKeyPresent(cfg muxcfg.VoiceConfig) bool {
+func (s *Server) voiceKeyPresent(cfg chisocfg.VoiceConfig) bool {
 	switch cfg.KeySource() {
 	case "stored":
 		return s.voiceKeyStore().Present()
@@ -471,7 +471,7 @@ func (s *Server) voiceKeyPresent(cfg muxcfg.VoiceConfig) bool {
 	}
 }
 
-func (s *Server) geminiVoiceKeyPresent(cfg muxcfg.VoiceConfig) bool {
+func (s *Server) geminiVoiceKeyPresent(cfg chisocfg.VoiceConfig) bool {
 	if cfg.GeminiKeyEnv != "" {
 		return strings.TrimSpace(os.Getenv(cfg.GeminiKeyEnv)) != ""
 	}
@@ -505,7 +505,7 @@ func (s *Server) handleVoiceSettingsDeleteKey(w http.ResponseWriter, r *http.Req
 			if v.GeminiKeyEnv == "" && v.Provider == "gemini" {
 				v.Enabled = false
 			}
-			if err := muxcfg.WriteVoiceSection(s.configPath, v); err != nil {
+			if err := chisocfg.WriteVoiceSection(s.configPath, v); err != nil {
 				writeVoiceSettingsError(w, http.StatusInternalServerError, "The key was removed but settings could not be updated.")
 				return
 			}
@@ -527,10 +527,10 @@ func (s *Server) handleVoiceSettingsDeleteKey(w http.ResponseWriter, r *http.Req
 		v := s.voiceConfigOnDisk()
 		if v.APIKeyStored {
 			v.APIKeyStored = false
-			if v.Provider != "gemini" && v.AuthMode == muxcfg.VoiceAuthAPIKey && v.APIKeyEnv == "" {
+			if v.Provider != "gemini" && v.AuthMode == chisocfg.VoiceAuthAPIKey && v.APIKeyEnv == "" {
 				v.Enabled = false
 			}
-			if err := muxcfg.WriteVoiceSection(s.configPath, v); err != nil {
+			if err := chisocfg.WriteVoiceSection(s.configPath, v); err != nil {
 				log.Printf("voice_settings: write config after clear: %v", err)
 				writeVoiceSettingsError(w, http.StatusInternalServerError,
 					"The key was removed but the config file could not be updated.")

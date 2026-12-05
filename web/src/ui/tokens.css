@@ -1,10 +1,10 @@
-/* Muxterm UI contract. App themes override these semantic properties on :root.
-   --chrome-* and --mux-* remain the compatibility inputs during migration. */
+/* Chiso UI contract. App themes override these semantic properties on :root.
+   --chrome-* and --chiso-* remain the compatibility inputs during migration. */
 :root {
   --ui-font-sans: var(--app-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
   --ui-font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --ui-content-font-family: var(--app-font-family, var(--mux-font-family, var(--ui-font-sans)));
-  --ui-content-font-size: calc(var(--mux-font-size, 16px) * var(--app-text-scale, 1));
+  --ui-content-font-family: var(--app-font-family, var(--chiso-font-family, var(--ui-font-sans)));
+  --ui-content-font-size: calc(var(--chiso-font-size, 16px) * var(--app-text-scale, 1));
 
   --ui-text-preview: 8px;
   --ui-text-xs: calc(11px * var(--app-text-scale, 1));
@@ -79,7 +79,7 @@
   --ui-dock-rename-max-width: 160px;
   --ui-dock-dropbar-height: var(--ui-space-8);
   --ui-media-preview-max-height: 420px;
-  --ui-nav-height: var(--mux-titlebar-height, var(--mux-dock-height, 44px));
+  --ui-nav-height: var(--chiso-titlebar-height, var(--chiso-dock-height, 44px));
   --ui-sidebar-nav-row-height: 48px;
   --ui-sidebar-session-row-height: 44px;
   --ui-sidebar-item-font-size: calc(14px * var(--app-text-scale, 1));
@@ -275,14 +275,14 @@
   --ui-danger: var(--chrome-danger);
   --ui-danger-text: color-mix(in srgb, var(--ui-danger) 88%, var(--ui-text));
   --ui-on-danger: var(--chrome-body);
-  --ui-success: var(--mux-ok);
-  --ui-warning: var(--mux-warn);
-  --ui-attention: var(--mux-bell);
-  --ui-info: var(--mux-ansi-6);
+  --ui-success: var(--chiso-ok);
+  --ui-warning: var(--chiso-warn);
+  --ui-attention: var(--chiso-bell);
+  --ui-info: var(--chiso-ansi-6);
   --ui-message-lane-to-operator: #aa7c42;
   --ui-message-external: #8773b0;
   --ui-remote: var(--remote, #bb9af7);
-  --ui-terminal-surface: var(--mux-bg);
+  --ui-terminal-surface: var(--chiso-bg);
   --ui-chat-backdrop-color: var(--ui-surface-base);
   --ui-chat-user-surface: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-surface-base));
   --ui-chat-assistant-surface: var(--ui-surface-raised);

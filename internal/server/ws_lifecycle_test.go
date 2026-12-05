@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // ----------------------------------------------------------------------

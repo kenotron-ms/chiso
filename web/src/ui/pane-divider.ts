@@ -2,8 +2,8 @@ import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
 
 /** The shared vertical seam for pane boundaries. Owners handle resize events. */
-@customElement('mux-ui-pane-divider')
-export class MuxUIPaneDivider extends LitElement {
+@customElement('chiso-ui-pane-divider')
+export class ChisoUIPaneDivider extends LitElement {
   static override styles = css`
     :host {
       box-sizing: border-box;
@@ -48,4 +48,4 @@ export class MuxUIPaneDivider extends LitElement {
   override render() { return html``; }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-pane-divider': MuxUIPaneDivider } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-pane-divider': ChisoUIPaneDivider } }

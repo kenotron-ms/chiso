@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 // CheckAuth answers the only question a credential form can usefully ask:
@@ -93,7 +93,7 @@ func (c *Client) CheckAuth(ctx context.Context) error {
 		// A literal scrub of the token cannot fix this: the masked form
 		// is not a substring of the key, so there is nothing to search
 		// for. Dropping the body on 401/403 is the only reliable answer,
-		// and it costs little, because on this status muxterm's own
+		// and it costs little, because on this status chiso's own
 		// explanation is the useful one anyway.
 		return fmt.Errorf("voice: %s rejected this credential (HTTP %d)%s",
 			c.cfg.Endpoint, resp.StatusCode, c.authHint(resp.StatusCode))

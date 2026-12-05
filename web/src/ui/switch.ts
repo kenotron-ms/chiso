@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A labelled on/off control. The inner button owns switch keyboard semantics. */
-@customElement('mux-ui-switch')
-export class MuxUISwitch extends LitElement {
+@customElement('chiso-ui-switch')
+export class ChisoUISwitch extends LitElement {
   @property({ type:Boolean, reflect:true }) checked = false;
   @property({ type:Boolean, reflect:true }) disabled = false;
   @property({ reflect:true }) layout: 'inline' | 'row' = 'inline';
@@ -69,4 +69,4 @@ export class MuxUISwitch extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-switch': MuxUISwitch } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-switch': ChisoUISwitch } }

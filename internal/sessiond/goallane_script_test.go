@@ -16,7 +16,7 @@ import (
 //
 // What the stub has to imitate is small and exact:
 //   - `amplifier run "/goal ..."` writes the session-state snapshot the real
-//     hook writes (modules/hooks-muxterm-session), keyed by the POSIX session
+//     hook writes (modules/hooks-chiso-session), keyed by the POSIX session
 //     id of the pane's root shell, and exits with a chosen code.
 //   - `amplifier resume <id>` prints which id it was handed.
 
@@ -154,7 +154,7 @@ func TestGoalLaneScriptReportsAStoppedRunHonestly(t *testing.T) {
 	}
 }
 
-// No snapshot means no session id -- which happens when the muxterm hook is not
+// No snapshot means no session id -- which happens when the chiso hook is not
 // installed at all. Leave a shell rather than losing the pane, and say why.
 func TestGoalLaneScriptFallsBackToAShellWithNoSessionID(t *testing.T) {
 	run := runGoalLaneScript(t, "the tests pass", 0, false, "")
@@ -303,8 +303,8 @@ func TestGoalLaneScriptDoesNotExecuteGoalText(t *testing.T) {
 
 // Every test above sets MUXTERM_SESSION_STATE_DIR, so the two arms the script
 // falls back to were never executed -- and one of them was wrong: it resolved
-// to /tmp/muxterm/session-state while socketDir() (spawn.go) and spool_dir()
-// (state.py) both resolve to <tmp>/muxterm-<uid>/session-state. On a host with
+// to /tmp/chiso/session-state while socketDir() (spawn.go) and spool_dir()
+// (state.py) both resolve to <tmp>/chiso-<uid>/session-state. On a host with
 // no XDG_RUNTIME_DIR the lane scanned an empty directory and reported "no
 // finished goal run", which is a path mismatch wearing the words for a missing
 // run. Both fallback arms are exercised here against the same stub, and each

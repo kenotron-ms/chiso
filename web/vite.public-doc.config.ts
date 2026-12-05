@@ -10,7 +10,7 @@ import { resolve } from 'path';
  * worse, would let Rollup hoist anything the two entries share (lit, marked,
  * the markdown renderer) into a shared chunk with a hashed name of its own.
  * The public page would then try to fetch that chunk from /assets/..., which
- * is BEHIND the auth middleware, and a reader with no muxterm account would
+ * is BEHIND the auth middleware, and a reader with no chiso account would
  * get a login redirect instead of a document.
  *
  * So: one entry, no other entries to share with, `inlineDynamicImports` to

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // startMCPTestServer starts a real sessiond daemon on a short socket path
@@ -121,7 +121,7 @@ func TestOutputBufferAccumulates(t *testing.T) {
 }
 
 // TestSendBrowserActionResolves and TestSendBrowserActionTimeout were removed
-// when browser pane support was dropped from muxterm. Neither SendBrowserAction
+// when browser pane support was dropped from chiso. Neither SendBrowserAction
 // nor the browser-action relay it rode on exists any more. See git history for
 // the original test bodies.
 

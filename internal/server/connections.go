@@ -67,7 +67,7 @@ func newServiceConnections() *serviceConnections {
 }
 
 // GitHubConnectionMarkerPath contains only the owner's choice to offer the
-// connection to new chats. No credential or token is stored by muxterm.
+// connection to new chats. No credential or token is stored by chiso.
 func GitHubConnectionMarkerPath() string {
 	return filepath.Join(sdkDataDir(), "connections", "github-enabled")
 }
@@ -147,14 +147,14 @@ func githubMCPCommand(ctx context.Context) (*exec.Cmd, error) {
 	}
 	cmd := exec.CommandContext(ctx, server, githubServerArgs...)
 	cmd.Env = append(githubEnvironment(), "GITHUB_PERSONAL_ACCESS_TOKEN="+token)
-	// Neither gh's output nor the vendor server's stderr can enter muxterm
+	// Neither gh's output nor the vendor server's stderr can enter chiso
 	// logs, browser responses, an agent transcript, or a process argument.
 	cmd.Stderr = io.Discard
 	return cmd, nil
 }
 
 // RunGitHubConnectionMCP is the fixed harness command. The vendor server owns
-// the actual MCP session; muxterm forwards stdio without translating tools.
+// the actual MCP session; chiso forwards stdio without translating tools.
 func RunGitHubConnectionMCP(ctx context.Context) error {
 	if _, err := os.Stat(GitHubConnectionMarkerPath()); err != nil {
 		return errors.New("GitHub is disabled in Connections")
@@ -221,7 +221,7 @@ func (s *Server) handleGitHubCheck(w http.ResponseWriter, r *http.Request) {
 	cmd, err := githubMCPCommand(ctx)
 	count := 0
 	if err == nil {
-		client := mcp.NewClient(&mcp.Implementation{Name: "muxterm-connections", Version: "1"}, nil)
+		client := mcp.NewClient(&mcp.Implementation{Name: "chiso-connections", Version: "1"}, nil)
 		session, connectErr := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 		err = connectErr
 		if err == nil {

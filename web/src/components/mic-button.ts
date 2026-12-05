@@ -1,5 +1,5 @@
 /**
- * <mux-mic-button> — dedicated dictation button for the mobile title bar.
+ * <chiso-mic-button> — dedicated dictation button for the mobile title bar.
  *
  * Thin Lit component: all SpeechRecognition state lives in
  * voice-input-controller.ts (a singleton, imported here, never instantiated
@@ -12,7 +12,7 @@
 
 import { LitElement, html, css, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { store, type MuxStore } from '../state.js';
+import { store, type ChisoStore } from '../state.js';
 import { icon } from '../lib/icons.js';
 import { Mic, MicOff } from 'lucide';
 import { voiceInputController, type VoiceState } from '../lib/voice-input-controller.js';
@@ -23,10 +23,10 @@ export type VoiceInputPort = Pick<typeof voiceInputController,
   'isSupported' | 'getState' | 'onStateChange' | 'onTranscript' | 'onError' |
   'invalidateIfActive' | 'start' | 'stop'>;
 
-@customElement('mux-mic-button')
-export class MuxMicButton extends LitElement {
+@customElement('chiso-mic-button')
+export class ChisoMicButton extends LitElement {
   /** Storybook supplies isolated ports; the app keeps its shared authorities. */
-  @property({ attribute: false }) paneStore: MuxStore = store;
+  @property({ attribute: false }) paneStore: ChisoStore = store;
   @property({ attribute: false }) voiceController: VoiceInputPort = voiceInputController;
 
   static styles = css`
@@ -183,7 +183,7 @@ export class MuxMicButton extends LitElement {
         : 'Start voice input';
 
     return html`
-      <mux-ui-button
+      <chiso-ui-button
         class="mic-btn ${listening ? 'listening' : ''}"
         variant="quiet"
         size="large"
@@ -192,14 +192,14 @@ export class MuxMicButton extends LitElement {
         .tooltip="${label}"
         .disabled="${!hasValidTarget}"
         @click="${this._onClick}"
-      ><span class="icon" slot="leading">${icon(listening ? MicOff : Mic, { size: 18 })}</span></mux-ui-button>
-      ${this._toastMessage ? html`<div class="toast"><mux-ui-feedback kind="error" appearance="panel" align="center">${this._toastMessage}</mux-ui-feedback></div>` : ''}
+      ><span class="icon" slot="leading">${icon(listening ? MicOff : Mic, { size: 18 })}</span></chiso-ui-button>
+      ${this._toastMessage ? html`<div class="toast"><chiso-ui-feedback kind="error" appearance="panel" align="center">${this._toastMessage}</chiso-ui-feedback></div>` : ''}
     `;
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mux-mic-button': MuxMicButton;
+    'chiso-mic-button': ChisoMicButton;
   }
 }

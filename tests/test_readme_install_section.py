@@ -23,9 +23,9 @@ def test_get_started_follows_value_proposition():
 def test_supported_install_commands():
     content = read_readme()
     section = content.split("## Get started", 1)[1].split("## A good first workflow", 1)[0]
-    assert "brew install kenotron-ms/tap/muxterm" in section
-    assert "curl -fsSL https://raw.githubusercontent.com/kenotron-ms/muxterm/main/install.sh | bash" in section
-    assert "https://github.com/kenotron-ms/muxterm/releases/latest" in section
+    assert "brew install kenotron-ms/tap/chiso" in section
+    assert "curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh | bash" in section
+    assert "https://github.com/kenotron-ms/chiso/releases/latest" in section
 
 
 def test_harness_setup_and_workflow():

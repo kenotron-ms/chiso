@@ -4,8 +4,8 @@
 
 - Batch: `activity-aware-close`
 - Lane: `frontend-ux`
-- Repository: `/Users/ken/workspace/muxterm`
-- Worktree: `/Users/ken/workspace/muxterm/.worktrees/gb-activity-aware-close-frontend-ux`
+- Repository: `/Users/ken/workspace/chiso`
+- Worktree: `/Users/ken/workspace/chiso/.worktrees/gb-activity-aware-close-frontend-ux`
 - Branch: `gb/activity-aware-close/frontend-ux`
 - Base code SHA: `92959465fe3de790cb8b1515cca4e5b8dc6028ce`
 - Target merge branch: `feat/sessiond-cli-scrollback`
@@ -112,11 +112,11 @@ Exclusive production files:
 - `web/src/app.ts`
 - `web/src/ws.ts`
 - `web/src/types.ts`
-- `web/src/components/mux-dock.ts`
-- `web/src/components/mux-sidebar.ts`
-- `web/src/components/mux-pane-picker.ts`
+- `web/src/components/chiso-dock.ts`
+- `web/src/components/chiso-sidebar.ts`
+- `web/src/components/chiso-pane-picker.ts`
 - `web/src/components/close-confirmation-modal.ts` (new)
-- `web/src/components/mux-undo-toast.ts` (delete)
+- `web/src/components/chiso-undo-toast.ts` (delete)
 - `web/e2e/touch-close-undo.mjs`
 
 Existing compatibility files, edits only when required by changed public surfaces:

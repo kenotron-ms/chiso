@@ -2,13 +2,13 @@
 
 ## Outcome
 
-muxterm gains a **home view**: the surface a human lands on to see which
+chiso gains a **home view**: the surface a human lands on to see which
 Amplifier sessions want them, before picking a workspace to work in.
 
 Two deliverables, and the second one is what the user will actually look at
 first thing in the morning:
 
-1. **In-app**: sidebar Start card + home view wired into `<mux-app>`, behind the
+1. **In-app**: sidebar Start card + home view wired into `<chiso-app>`, behind the
    real component tree.
 2. **A standalone static demo** that renders the home view from fixtures with
    **no daemon and no WebSocket** — buildable by vite, servable as plain files.
@@ -22,18 +22,18 @@ colour, copy, and the two view modes. Read it before writing any code.
 detail. Match them; do not redesign. Where the mockup and this document
 disagree, the mockup wins on visuals and this document wins on behaviour.
 
-Reuse muxterm's existing theme tokens (`--mux-*`) rather than hard-coding the
+Reuse chiso's existing theme tokens (`--chiso-*`) rather than hard-coding the
 mockup's hex values — the mockup was written standalone and does not know about
 the palette system. Verify against the `tokyo-night` palette the user runs.
 
 ## ⛔ HARD SAFETY CONSTRAINT — read before running anything
 
-A human is **using a live muxterm right now** to talk to the orchestrator, at
-`muxterm serve --addr 127.0.0.1:9090` on the default sessiond socket, behind
+A human is **using a live chiso right now** to talk to the orchestrator, at
+`chiso serve --addr 127.0.0.1:9090` on the default sessiond socket, behind
 Caddy at https://muxterm.ampbox.io. A `python3 -m http.server 8477` serves
 design mockups.
 
-- **NEVER** `pkill muxterm`, `pkill sessiond`, `killall`, or any broad kill.
+- **NEVER** `pkill chiso`, `pkill sessiond`, `killall`, or any broad kill.
 - **NEVER** touch port 9090, port 8477, or the default socket.
 - **DO NOT run `make dev-local`** — single fixed port, shared runtime dir,
   sibling lanes running concurrently. The orchestrator owns it.
@@ -43,7 +43,7 @@ design mockups.
 
 ## Working agreement
 
-- Working directory: `/home/ken/workspace/muxterm-hv-worktrees/hv-c-frontend-home`
+- Working directory: `/home/ken/workspace/chiso-hv-worktrees/hv-c-frontend-home`
 - Branch: `goal/hv-c-frontend-home`
 - Base SHA pinned by the launcher. Work ONLY here. Do not touch the main
   checkout or a sibling worktree.
@@ -56,7 +56,7 @@ design mockups.
 - `internal/config/config.go` and `web/src/lib/config.ts` — **only** for the
   keybinding and any sidebar rail entry
 
-**You do NOT own:** `cmd/muxterm/**` (Lane A), `internal/sessiond/**` and
+**You do NOT own:** `cmd/chiso/**` (Lane A), `internal/sessiond/**` and
 `internal/server/**` and `modules/**` (Lane B). Need something there? Record it
 in `residuals[]` and continue.
 
@@ -76,7 +76,7 @@ DONE.json so wiring is a small job rather than a rewrite.
 
 ### Sidebar Start card
 
-Top of `mux-sidebar`, above the workspace cards. Shows the **Needs input**
+Top of `chiso-sidebar`, above the workspace cards. Shows the **Needs input**
 count. Clicking it returns to home from anywhere. Grey and calm at zero —
 nothing pulses, nothing is orange when there is nothing to do. Design the zero
 state deliberately; it is the state the user wants to reach.
@@ -106,7 +106,7 @@ the mockup. Applies to the whole view. **Persists** across reloads
 (localStorage is fine; say which you chose).
 
 - **Cards** — the ask written out, with inline action buttons. Buttons may be
-  non-functional in this lane (they need Lane A's `muxterm pane send`); render
+  non-functional in this lane (they need Lane A's `chiso pane send`); render
   them and wire them to a clearly-marked stub. Record it as a residual.
 - **Tiles** — a grid of terminal-preview thumbnails with a small status header
   and footer. Needs-input tiles keep their two action buttons; working tiles get
@@ -122,19 +122,19 @@ this lane, render tiles from fixture text. Note it as a residual.
 ### Dock pane tab state
 
 Extend the existing bell-dot machinery to show per-session state on pane tabs:
-`mux-dock.ts:380-397` (`_refreshBellTitles`), `726-736`, CSS at `617-620`
-(`--mux-bell`). This is why the home view needs no list for the workspace you
+`chiso-dock.ts:380-397` (`_refreshBellTitles`), `726-736`, CSS at `617-620`
+(`--chiso-bell`). This is why the home view needs no list for the workspace you
 are already looking at.
 
 ### `ctrl+`` toggles home
 
 Backtick is bound to **nothing** today — verified in `config.go` and
-`web/src`. muxterm's convention is `ctrl+shift+<key>` and `] \ m o p a` are
+`web/src`. chiso's convention is `ctrl+shift+<key>` and `] \ m o p a` are
 taken; the config lives in `KeysConfig` (config.go:262) and `config.ts:128`.
 
 ⚠ **Do not use `ctrl+s` — that is XOFF and freezes terminals.**
 
-Backtick is a printable character, so muxterm must intercept `ctrl+`` before
+Backtick is a printable character, so chiso must intercept `ctrl+`` before
 xterm.js sees it, **while a bare backtick still types a backtick in a shell.**
 Test that specific case and say so in DONE.json — it is cheap to verify and
 embarrassing to miss.
@@ -142,7 +142,7 @@ embarrassing to miss.
 Also add in-view keys since the home view is not a terminal: `j`/`k` to move,
 `Space` to peek, `Enter` to open that pane, `Esc` to dismiss.
 
-### ⚠ Do NOT unmount `<mux-dock>`
+### ⚠ Do NOT unmount `<chiso-dock>`
 
 Hide it. Unmounting risks dockview's layout persistence and silently downgrades
 the attached workspace's live-colour preview to the monochrome server tile,
@@ -154,7 +154,7 @@ would need `_destroySplit` sequencing — avoid that.
 ### The standalone demo
 
 A vite entry that mounts the home view with `FIXTURE_SESSIONS` and **no
-backend** — no WebSocket, no daemon, no `mux-app`. Output plain static files
+backend** — no WebSocket, no daemon, no `chiso-app`. Output plain static files
 under `web/dist/` (or a sibling) that work when opened from a static server.
 
 Build it with `npx vite build` and **confirm the built output actually renders**
@@ -208,7 +208,7 @@ Terminal states: `PASS` / `FAIL-<named>` / `BLOCKED-<named>` / `PENDING-HUMAN`.
 7. Tiles mode: thumbnail grid reusing `preview-tile.ts` / `preview-canvas.ts`
 8. Dock pane tabs show per-session state
 9. `ctrl+`` toggles home; **bare backtick still types a backtick**
-10. `<mux-dock>` hidden, never unmounted
+10. `<chiso-dock>` hidden, never unmounted
 11. **Standalone fixture demo builds and renders with no backend**
 12. `npm run check:fast` 0 errors; `go build ./...` clean; `vite build` succeeds
 13. Committed AND pushed to `origin goal/hv-c-frontend-home`

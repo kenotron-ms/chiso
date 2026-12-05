@@ -2,14 +2,14 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ArrowUp, Folder } from 'lucide';
 import { icon } from '../lib/icons.js';
-import type { MuxUITextField } from './text-field.js';
+import type { ChisoUITextField } from './text-field.js';
 import './button.js';
 import './text-field.js';
 
 export interface FolderBrowserListing { path: string; parent: string; folders: string[] }
 
-@customElement('mux-ui-folder-browser')
-export class MuxUIFolderBrowser extends LitElement {
+@customElement('chiso-ui-folder-browser')
+export class ChisoUIFolderBrowser extends LitElement {
   @property({ attribute:false }) listing?: FolderBrowserListing;
   @property({ type:Boolean, attribute:'allow-new-folder' }) allowNewFolder = false;
   @property({ attribute:'choose-label' }) chooseLabel = 'Choose this folder';
@@ -26,8 +26,8 @@ export class MuxUIFolderBrowser extends LitElement {
     .entry svg { color:var(--ui-text-muted); }
     .empty { padding:var(--ui-space-3); color:var(--ui-text-muted); }
     .create { display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-3); border-top:1px solid var(--ui-border); }
-    .create mux-ui-text-field { flex:1; min-width:0; }
-    @media(max-width:480px) { .head { flex-wrap:wrap; } .path { flex-basis:calc(100% - var(--ui-control-md) - var(--ui-space-2)); } .head mux-ui-button:last-child { margin-left:auto; } .create { flex-wrap:wrap; } .create mux-ui-button { margin-left:auto; } }
+    .create chiso-ui-text-field { flex:1; min-width:0; }
+    @media(max-width:480px) { .head { flex-wrap:wrap; } .path { flex-basis:calc(100% - var(--ui-control-md) - var(--ui-space-2)); } .head chiso-ui-button:last-child { margin-left:auto; } .create { flex-wrap:wrap; } .create chiso-ui-button { margin-left:auto; } }
   `;
 
   private emitPath(type: 'folder-navigate' | 'folder-choose' | 'folder-use-new', path: string) {
@@ -40,16 +40,16 @@ export class MuxUIFolderBrowser extends LitElement {
     const newName = this.newFolderName.trim();
     const validNewName = !!newName && newName !== '.' && newName !== '..' && !newName.includes('/');
     return html`<div class="head">
-      <mux-ui-button variant="quiet" size="small" icon-only accessible-label="Parent folder" @click=${() => this.emitPath('folder-navigate',listing.parent)}>${icon(ArrowUp,{size:16})}</mux-ui-button>
+      <chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Parent folder" @click=${() => this.emitPath('folder-navigate',listing.parent)}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
       <span class="path" title=${listing.path}>${listing.path}</span>
-      <mux-ui-button variant="secondary" size="small" @click=${() => this.emitPath('folder-choose',listing.path)}>${this.chooseLabel}</mux-ui-button>
+      <chiso-ui-button variant="secondary" size="small" @click=${() => this.emitPath('folder-choose',listing.path)}>${this.chooseLabel}</chiso-ui-button>
     </div><div class="folders" role="group" aria-label="Folders in ${listing.path}">
       ${listing.folders.length ? listing.folders.map(name => html`<button class="entry" type="button" @click=${() => this.emitPath('folder-navigate',`${listing.path.replace(/\/$/,'')}/${name}`)}>${icon(Folder,{size:16})}<span>${name}</span></button>`) : html`<div class="empty">No subfolders</div>`}
     </div>${this.allowNewFolder ? html`<div class="create">
-      <mux-ui-text-field aria-label="New folder name" placeholder="New folder name" .value=${this.newFolderName} @input=${(event:Event) => { this.newFolderName=(event.target as MuxUITextField).value; }} @keydown=${(event:KeyboardEvent) => { if (event.key === 'Enter' && validNewName) this.emitPath('folder-use-new',`${listing.path.replace(/\/$/,'')}/${newName}`); }}></mux-ui-text-field>
-      <mux-ui-button size="small" ?disabled=${!validNewName} @click=${() => this.emitPath('folder-use-new',`${listing.path.replace(/\/$/,'')}/${newName}`)}>Use new folder</mux-ui-button>
+      <chiso-ui-text-field aria-label="New folder name" placeholder="New folder name" .value=${this.newFolderName} @input=${(event:Event) => { this.newFolderName=(event.target as ChisoUITextField).value; }} @keydown=${(event:KeyboardEvent) => { if (event.key === 'Enter' && validNewName) this.emitPath('folder-use-new',`${listing.path.replace(/\/$/,'')}/${newName}`); }}></chiso-ui-text-field>
+      <chiso-ui-button size="small" ?disabled=${!validNewName} @click=${() => this.emitPath('folder-use-new',`${listing.path.replace(/\/$/,'')}/${newName}`)}>Use new folder</chiso-ui-button>
     </div>` : nothing}`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-folder-browser': MuxUIFolderBrowser } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-folder-browser': ChisoUIFolderBrowser } }

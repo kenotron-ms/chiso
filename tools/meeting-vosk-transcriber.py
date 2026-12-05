@@ -3,7 +3,7 @@
 
 Install vosk in the Python environment used by this script and set
 MUXTERM_VOSK_MODEL to an operator-downloaded local model directory.
-Muxterm passes a 16 kHz mono WAV input and a JSON output path.
+Chiso passes a 16 kHz mono WAV input and a JSON output path.
 """
 
 import json

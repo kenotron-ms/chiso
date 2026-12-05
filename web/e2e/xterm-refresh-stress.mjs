@@ -2,20 +2,20 @@
 /**
  * xterm-refresh-stress.mjs — Stress test: page refresh stability for xterm.js + sessiond.
  *
- * Navigates to the muxterm app, refreshes the page --count times, and verifies
+ * Navigates to the chiso app, refreshes the page --count times, and verifies
  * each iteration:
  *
  *   1. The terminal becomes ready within --timeout ms (default: 3000)
  *   2. The terminal buffer contains no garbled escape sequences (isClean check)
  *
- * "Ready" is defined as: mux-terminal._termInst exists AND
+ * "Ready" is defined as: chiso-terminal._termInst exists AND
  * at least one non-whitespace line is present in the xterm.js buffer.
  *
  * Usage:
  *   node web/e2e/xterm-refresh-stress.mjs [options]
  *
  * Options:
- *   --url URL       Base URL of running muxterm server  (default: http://localhost:9090)
+ *   --url URL       Base URL of running chiso server  (default: http://localhost:9090)
  *   --count N       Number of refresh iterations        (default: 10)
  *   --timeout MS    Max wait for terminal-ready (ms)    (default: 3000)
  *
@@ -25,7 +25,7 @@
  *   2 — setup error (server unreachable, terminal never appeared on initial load)
  *
  * Prerequisites:
- *   muxterm server running at --url
+ *   chiso server running at --url
  *   playwright-cli installed: npm install -g @playwright/cli@latest
  */
 
@@ -109,8 +109,8 @@ function pcliEvalJson(script) {
 
 // ── browser-side terminal check script ──────────────────────────────────────
 //
-// Accesses the xterm.js buffer via mux-terminal._termInst, handles both
-// shadow-DOM and light-DOM layouts for mux-app / mux-dock.
+// Accesses the xterm.js buffer via chiso-terminal._termInst, handles both
+// shadow-DOM and light-DOM layouts for chiso-app / chiso-dock.
 //
 // IMPORTANT: backslash sequences are intentionally doubled (\\x1b, \\n, ...)
 // so that after template-literal evaluation the script delivered to
@@ -125,20 +125,20 @@ function isClean(text) {
       && !/\\ufffd/.test(text);     // no unicode replacement chars
 }
 
-// Resolve mux-dock — supports both shadow-DOM and light-DOM configurations.
-const app = document.querySelector('mux-app');
+// Resolve chiso-dock — supports both shadow-DOM and light-DOM configurations.
+const app = document.querySelector('chiso-app');
 if (!app) return null;
 
 const appRoot = app.shadowRoot || app;
-const dock    = appRoot.querySelector('mux-dock');
+const dock    = appRoot.querySelector('chiso-dock');
 if (!dock) return null;
 
 const dockRoot = dock.shadowRoot || dock;
-const muxTerm  = dockRoot.querySelector('mux-terminal');
-if (!muxTerm || !muxTerm._termInst) return null;
+const chiso  = dockRoot.querySelector('chiso-terminal');
+if (!chiso || !chiso._termInst) return null;
 
 // Read all lines from the xterm.js buffer.
-const buf = muxTerm._termInst.buffer.active;
+const buf = chiso._termInst.buffer.active;
 let text = '';
 for (let i = 0; i < buf.length; i++) {
   const line = buf.getLine(i);
@@ -225,7 +225,7 @@ async function main() {
     pcli('open', urlArg);
   } catch (err) {
     console.error(`ERROR: could not open ${urlArg}`);
-    console.error('Is the muxterm server running?');
+    console.error('Is the chiso server running?');
     process.exit(2);
   }
 

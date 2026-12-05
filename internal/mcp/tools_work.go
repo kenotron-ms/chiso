@@ -239,7 +239,7 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-work/"+url.PathEscape(id), nil)
 			return workToolResult(args, result, err)
 		})
-	srv.Register("comment_work_item", "Post an attributed, idempotent Work comment to a specific work_id. If a user's request could refer to multiple Work items, ask which one before posting. Normal comments reach the owner at its next update_work_item checkpoint and next turn boundary. High priority is accepted only from an authenticated human browser or trusted remote browser bridge and can send a narrow Muxterm Work check-comments steer to a working owner. Comment text is never used as a steer.",
+	srv.Register("comment_work_item", "Post an attributed, idempotent Work comment to a specific work_id. If a user's request could refer to multiple Work items, ask which one before posting. Normal comments reach the owner at its next update_work_item checkpoint and next turn boundary. High priority is accepted only from an authenticated human browser or trusted remote browser bridge and can send a narrow Chiso Work check-comments steer to a working owner. Comment text is never used as a steer.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp, "text": stringProp, "priority": map[string]any{"type": "string", "enum": []string{"normal", "high"}}}), "required": []string{"work_id", "client_ref", "text"}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "work_id")
@@ -291,7 +291,7 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(id)+"/comments/ack", body)
 			return workToolResult(args, result, err)
 		})
-	srv.Register("start_work_item", "Manually ask Muxterm to dispatch a filed Work item when the project's scheduler is playing, has capacity, and dependencies are done. Muxterm creates a fresh worker chat, durably assigns it as the owner before execution, and records a dispatch receipt. Recovery uses the worker chat recorded in the dispatch. Inspect uncertain delivery before retrying. Reusing client_ref is idempotent.",
+	srv.Register("start_work_item", "Manually ask Chiso to dispatch a filed Work item when the project's scheduler is playing, has capacity, and dependencies are done. Chiso creates a fresh worker chat, durably assigns it as the owner before execution, and records a dispatch receipt. Recovery uses the worker chat recorded in the dispatch. Inspect uncertain delivery before retrying. Reusing client_ref is idempotent.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp}), "required": []string{"work_id", "client_ref"}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "work_id")

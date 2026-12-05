@@ -10,7 +10,7 @@ import (
 // reads, and idempotent message admission. A same-user local token authenticates
 // the MCP process; goal controls retain their separate origin and ledger rules.
 func (s *Server) agentChatRequest(r *http.Request) bool {
-	if r.Header.Get("X-Muxterm-Agent") != "1" || s.localToken == "" {
+	if r.Header.Get("X-Chiso-Agent") != "1" || s.localToken == "" {
 		return false
 	}
 	token, ok := bearerToken(r)
@@ -20,12 +20,12 @@ func (s *Server) agentChatRequest(r *http.Request) bool {
 	// The same-user MCP client without a session capability acts as an
 	// external tool, as for control-send. A live chat capability can address
 	// another chat's coordination endpoints.
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Muxterm-Origin") != "" {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Chiso-Origin") != "" {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/sdk-chats/"), "/")
 		if strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && len(parts) > 1 &&
 			(parts[1] == "subscriptions" || parts[1] == "inbox-attention" || parts[1] == "topics") {
 			s.sdkChats.mu.Lock()
-			_, valid := s.sdkChats.authorizedChatSenderLocked(r.Header.Get("X-Muxterm-Origin"), parts[0])
+			_, valid := s.sdkChats.authorizedChatSenderLocked(r.Header.Get("X-Chiso-Origin"), parts[0])
 			s.sdkChats.mu.Unlock()
 			return valid
 		}
@@ -34,7 +34,7 @@ func (s *Server) agentChatRequest(r *http.Request) bool {
 }
 
 func (s *Server) agentRemoteChatRequest(r *http.Request) bool {
-	if r.Header.Get("X-Muxterm-Agent") != "1" || s.localToken == "" {
+	if r.Header.Get("X-Chiso-Agent") != "1" || s.localToken == "" {
 		return false
 	}
 	token, ok := bearerToken(r)
@@ -47,10 +47,10 @@ func (s *Server) agentRemoteChatRequest(r *http.Request) bool {
 
 // chat-connect replaces Authorization with the remote server's local token.
 // The home server has already resolved the sender capability and overwritten
-// X-Muxterm-Remote-Origin-Chat before forwarding through SSH.
+// X-Chiso-Remote-Origin-Chat before forwarding through SSH.
 func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
-	if r.Header.Get("X-Muxterm-Remote-Chat") != "1" || r.Header.Get("X-Muxterm-Agent") != "1" ||
-		r.Header.Get("X-Muxterm-Remote-Origin-Chat") == "" || s.localToken == "" {
+	if r.Header.Get("X-Chiso-Remote-Chat") != "1" || r.Header.Get("X-Chiso-Agent") != "1" ||
+		r.Header.Get("X-Chiso-Remote-Origin-Chat") == "" || s.localToken == "" {
 		return false
 	}
 	token, ok := bearerToken(r)
@@ -152,7 +152,7 @@ func agentChatPathAllowed(method, path string) bool {
 // human browser request. Its same-user helper token is scoped here to chat and
 // project operations; goal controls stay on their narrower path.
 func (s *Server) remoteChatBridgeRequest(r *http.Request) bool {
-	if r.Header.Get("X-Muxterm-Remote-Chat") != "1" || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("X-Muxterm-Agent") != "" || s.localToken == "" {
+	if r.Header.Get("X-Chiso-Remote-Chat") != "1" || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("X-Chiso-Agent") != "" || s.localToken == "" {
 		return false
 	}
 	token, ok := bearerToken(r)
@@ -189,7 +189,7 @@ func (s *Server) chatAuthorityBoundary(next http.Handler) http.Handler {
 		goalRoute := strings.HasPrefix(path, "/api/sdk-chats/") && strings.HasSuffix(path, "/goal")
 		sendRoute := strings.HasPrefix(path, "/api/sdk-chats/") && strings.HasSuffix(path, "/control-send")
 		if sendRoute {
-			token := r.Header.Get("X-Muxterm-Origin")
+			token := r.Header.Get("X-Chiso-Origin")
 			s.sdkChats.mu.Lock()
 			_, valid := s.sdkChats.authorizedChatSenderLocked(token, r.PathValue("id"))
 			s.sdkChats.mu.Unlock()
@@ -198,7 +198,7 @@ func (s *Server) chatAuthorityBoundary(next http.Handler) http.Handler {
 				return
 			}
 		} else if goalRoute {
-			token := r.Header.Get("X-Muxterm-Origin")
+			token := r.Header.Get("X-Chiso-Origin")
 			s.sdkChats.mu.Lock()
 			origin, valid := s.sdkChats.controlOriginLocked(token, r.PathValue("id"))
 			if goalRoute && r.PathValue("id") == "self" && valid && token != "" {

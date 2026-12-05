@@ -1,7 +1,7 @@
 /**
  * Session state shared by the sidebar, dock, and workspace views.
  *
- * Deliberately NOT folded into state.ts's MuxStore: that store is the frozen
+ * Deliberately NOT folded into state.ts's ChisoStore: that store is the frozen
  * projection of the sessiond control protocol, and session state arrives on a
  * different channel -- a spool of files written by any producer that follows
  * docs/session-state-protocol.md -- with a different lifetime. Keeping them

@@ -5,7 +5,7 @@
 // Claims PTY-sizing authority for panes by sending pane-focus whenever this
 // client's view of a pane becomes the one that should drive its size:
 //   - the pane becomes the active tab in this client's dockview layout (see
-//     app.ts's _onActivePane, which already receives mux-dock's existing
+//     app.ts's _onActivePane, which already receives chiso-dock's existing
 //     bubbling 'pane-select' CustomEvent — dockview's onDidActivePanelChange
 //     dispatches it today, unmodified by this change)
 //   - this browser tab/window regains OS focus or visibility
@@ -22,7 +22,7 @@
 
 import { terminalRegistry } from './terminal-registry.js';
 
-/** Test-mockable subset of MuxSocket the coordinator drives. */
+/** Test-mockable subset of ChisoSocket the coordinator drives. */
 export interface PaneFocusSocket {
   paneFocus(paneId: number, cols: number, rows: number): void;
 }

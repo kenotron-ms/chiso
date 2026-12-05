@@ -19,11 +19,11 @@ const meta = {
     busy: false,
   },
   render: (args:ConfirmationArgs) => html`<div style="min-height:100vh;background:var(--ui-surface-base)">
-    <mux-ui-confirmation open .busy=${args.busy} .heading=${args.heading} .description=${args.description}
+    <chiso-ui-confirmation open .busy=${args.busy} .heading=${args.heading} .description=${args.description}
       .confirmLabel=${args.confirmLabel}
       @confirmation-confirm=${(event:Event) => { const status=(event.currentTarget as HTMLElement).nextElementSibling; if(status) status.textContent='Confirmation requested.'; }}
       @confirmation-cancel=${(event:Event) => { const status=(event.currentTarget as HTMLElement).nextElementSibling; if(status) status.textContent='Cancelled.'; }}
-    ></mux-ui-confirmation>
+    ></chiso-ui-confirmation>
     <div role="status" style="padding:var(--ui-space-6);color:var(--ui-text-muted)">Choose an action.</div>
   </div>`,
 } satisfies Meta<ConfirmationArgs>;

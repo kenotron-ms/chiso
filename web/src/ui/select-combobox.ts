@@ -18,8 +18,8 @@ let nextComboboxId = 0;
 
 /** A select-only combobox. Its button and options share a shadow root so
  * aria-controls and aria-activedescendant resolve to the actual listbox rows. */
-@customElement('mux-ui-select-combobox')
-export class MuxUISelectCombobox extends LitElement {
+@customElement('chiso-ui-select-combobox')
+export class ChisoUISelectCombobox extends LitElement {
   @property() label = '';
   @property() value = '';
   @property() placeholder = 'Select an option';
@@ -40,7 +40,7 @@ export class MuxUISelectCombobox extends LitElement {
     .icon { display:flex; flex:none; color:var(--ui-accent); }
     .value { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .chevron { display:flex; flex:none; margin-left:auto; color:var(--ui-text-muted); }
-    mux-ui-listbox { --ui-listbox-width:var(--ui-picker-trigger-width); }
+    chiso-ui-listbox { --ui-listbox-width:var(--ui-picker-trigger-width); }
   `;
 
   private readonly onOutsidePointer = (event: PointerEvent) => {
@@ -99,13 +99,13 @@ export class MuxUISelectCombobox extends LitElement {
       ${selected?.icon ? html`<span class="icon" aria-hidden="true">${selected.icon}</span>` : nothing}
       <span class="value">${selected?.label || this.placeholder}</span>
       <span class="chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span>
-    </button>${popupPresence(this.open ? html`<mux-ui-listbox id=${this.listboxId} label=${this.label} @listbox-dismiss=${() => { this.open = false; this.focus(); }}>
-      ${this.options.map((option,index) => html`${option.separatorBefore ? html`<div role="separator"></div>` : nothing}<mux-ui-listbox-option
+    </button>${popupPresence(this.open ? html`<chiso-ui-listbox id=${this.listboxId} label=${this.label} @listbox-dismiss=${() => { this.open = false; this.focus(); }}>
+      ${this.options.map((option,index) => html`${option.separatorBefore ? html`<div role="separator"></div>` : nothing}<chiso-ui-listbox-option
         id=${`${this.listboxId}-option-${index}`} .label=${option.label} .description=${option.description ?? ''}
         ?selected=${this.value === option.value} ?active=${this.activeIndex === index} show-check
-        @click=${() => this.select(option.value)}>${option.icon ? html`<span slot="icon">${option.icon}</span>` : nothing}</mux-ui-listbox-option>`)}
-    </mux-ui-listbox>` : nothing)}`;
+        @click=${() => this.select(option.value)}>${option.icon ? html`<span slot="icon">${option.icon}</span>` : nothing}</chiso-ui-listbox-option>`)}
+    </chiso-ui-listbox>` : nothing)}`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-select-combobox': MuxUISelectCombobox } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-select-combobox': ChisoUISelectCombobox } }

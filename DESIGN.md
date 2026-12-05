@@ -1,4 +1,4 @@
-# muxterm interface design
+# chiso interface design
 
 The terminal is the main work surface. Chrome should make navigation, attention, and risky actions clear without competing with terminal content. This page describes current interface principles and points to the implementation for exact values. See [VISION.md](VISION.md) for product direction and [ARCHITECTURE.md](ARCHITECTURE.md) for state ownership.
 
@@ -14,24 +14,24 @@ The current components are in [`web/src/app.ts`](web/src/app.ts), [`web/src/comp
 
 ## Theme and layout
 
-[`web/src/lib/theme.ts`](web/src/lib/theme.ts) defines and applies the live palette tokens. `--mux-*` values follow the terminal palette. `--chrome-*` values style surrounding UI and switch with the light or dark palette. Components inherit custom properties through shadow roots. Use these tokens instead of copying palette colors into individual components.
+[`web/src/lib/theme.ts`](web/src/lib/theme.ts) defines and applies the live palette tokens. `--chiso-*` values follow the terminal palette. `--chrome-*` values style surrounding UI and switch with the light or dark palette. Components inherit custom properties through shadow roots. Use these tokens instead of copying palette colors into individual components.
 
 | Token | Current use |
 | --- | --- |
-| `--mux-bg`, `--mux-fg` | Terminal-derived surface and text colors |
-| `--mux-accent`, `--mux-border` | Selection and separators |
-| `--mux-ok`, `--mux-warn`, `--mux-error` | Status colors |
-| `--mux-bell` | Bell indicator color; aliases `--mux-warn` |
-| `--mux-dock-height`, `--mux-titlebar-height` | Shared 44px touch-scale rows |
+| `--chiso-bg`, `--chiso-fg` | Terminal-derived surface and text colors |
+| `--chiso-accent`, `--chiso-border` | Selection and separators |
+| `--chiso-ok`, `--chiso-warn`, `--chiso-error` | Status colors |
+| `--chiso-bell` | Bell indicator color; aliases `--chiso-warn` |
+| `--chiso-dock-height`, `--chiso-titlebar-height` | Shared 44px touch-scale rows |
 | `--chrome-bar`, `--chrome-body`, `--chrome-border` | Surrounding surfaces |
 | `--chrome-text-dim`, `--chrome-text-bright`, `--chrome-accent` | Chrome text and emphasis |
 
-`--mux-titlebar-height` is a separate semantic name derived from the dock height. Keep sidebar and title bar geometry aligned in narrow layouts. Exact token values and light/dark chrome palettes belong in `theme.ts`.
+`--chiso-titlebar-height` is a separate semantic name derived from the dock height. Keep sidebar and title bar geometry aligned in narrow layouts. Exact token values and light/dark chrome palettes belong in `theme.ts`.
 
 ## Interaction rules
 
 - Keep controls that switch workspaces or panes usable by touch. The dock and title bar use 44px rows.
-- A bell indicator uses `●` (`U+25CF`) and `--mux-bell`, with a 4px gap before its label. Pane and workspace indicators clear through their own focus or selection behavior.
+- A bell indicator uses `●` (`U+25CF`) and `--chiso-bell`, with a 4px gap before its label. Pane and workspace indicators clear through their own focus or selection behavior.
 - Show an agent's reported state rather than inferring it from terminal text.
 - Keep a pane or workspace visible while a close intent is pending. Remove it after the daemon's close outcome and broadcast.
 - One-shot dictation changes a draft only. Voice Mode takes over the composer while live; `type instead` returns to text without ending the call.

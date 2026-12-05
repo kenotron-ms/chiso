@@ -6,8 +6,8 @@ import './menu-item.js';
 import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, popupFocusTarget, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 /** An action menu for shared Menu Items. */
-@customElement('mux-ui-menu')
-export class MuxUIMenu extends LitElement {
+@customElement('chiso-ui-menu')
+export class ChisoUIMenu extends LitElement {
   @property() label = 'Actions';
   @property({ attribute:false }) reference: PopupReference | null = null;
   @property() placement: 'bottom-start' | 'bottom-end' = 'bottom-end';
@@ -100,7 +100,7 @@ export class MuxUIMenu extends LitElement {
   private items(): HTMLElement[] {
     const slot = this.renderRoot.querySelector('slot');
     return (slot?.assignedElements({ flatten:true }) ?? []).filter((element): element is HTMLElement =>
-      element instanceof HTMLElement && element.tagName === 'MUX-UI-MENU-ITEM' && !element.hasAttribute('disabled'));
+      element instanceof HTMLElement && element.tagName === 'CHISO-UI-MENU-ITEM' && !element.hasAttribute('disabled'));
   }
   focusFirst(): void { this.items()[0]?.focus(); }
 
@@ -129,4 +129,4 @@ export class MuxUIMenu extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-menu': MuxUIMenu } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-menu': ChisoUIMenu } }

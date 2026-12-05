@@ -96,7 +96,7 @@ func (s *Server) handleWorkGitHubSync(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		path := "repos/" + owner + "/" + repo + "/issues?state=open&labels=muxterm%3Awork&per_page=100"
+		path := "repos/" + owner + "/" + repo + "/issues?state=open&labels=chiso%3Awork&per_page=100"
 		list := exec.CommandContext(ctx, gh, "api", "--hostname", "github.com", "--paginate", "--slurp", path)
 		list.Env = append(append([]string(nil), env...), "GH_TOKEN="+strings.TrimSpace(string(token)))
 		data, err := list.Output()

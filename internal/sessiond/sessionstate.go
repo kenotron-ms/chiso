@@ -2,7 +2,7 @@ package sessiond
 
 import "encoding/json"
 
-// Session state contract for the muxterm "home" view.
+// Session state contract for the chiso "home" view.
 //
 // This file is TYPES ONLY -- the wire contract shared by the daemon (which
 // produces session state) and the browser (which renders it). It is committed
@@ -16,7 +16,7 @@ import "encoding/json"
 // but nothing below names a specific coding-agent CLI: any producer that can
 // write a JSON file can appear in the home view. The on-disk producer contract
 // is documented in docs/session-state-protocol.md, and the shipped producers
-// are the Amplifier hook (modules/hooks-muxterm-session), the `muxterm session
+// are the Amplifier hook (modules/hooks-chiso-session), the `chiso session
 // report` verb, and the opt-in Claude Code adapter.
 //
 // Vocabulary note: the six nouns in play are workspace, pane, terminal,
@@ -71,14 +71,14 @@ const (
 // Harness identifiers: which coding-agent CLI is running this session.
 //
 // These are the SAME strings as the agent catalog's names (agent_catalog.go),
-// which is deliberate -- muxterm has one vocabulary for "which agent CLI is
+// which is deliberate -- chiso has one vocabulary for "which agent CLI is
 // this", not two that can drift apart. agent_catalog.go is defined in terms of
 // these constants so the compiler enforces it.
 //
 // The field is OPEN, not an enum: any producer may declare any harness string
 // (see docs/session-state-protocol.md). A value not listed here is rendered
 // with a neutral badge, never dropped -- refusing to display a session because
-// muxterm has not heard of its runner would make the fleet view a liar about
+// chiso has not heard of its runner would make the fleet view a liar about
 // the fleet.
 const (
 	HarnessAmplifier = "amplifier"
@@ -148,7 +148,7 @@ type TodoProgress struct {
 // this declared channel exists.
 type SessionState struct {
 	// Identity. SessionID is the producer's own session id. Zero PaneID and an
-	// empty WorkspaceID mean the session has no muxterm terminal attachment;
+	// empty WorkspaceID mean the session has no chiso terminal attachment;
 	// MarshalJSON emits those sentinels as null on the wire.
 	SessionID   string `json:"sessionId"`
 	PaneID      int    `json:"paneId"`
@@ -199,7 +199,7 @@ type SessionState struct {
 	WaitingFor string `json:"waitingFor,omitempty"`
 
 	// Doing is a short human-readable line describing current activity, e.g.
-	// "editing cmd/muxterm/pane_cmd.go". Refreshed cheaply from recent events.
+	// "editing cmd/chiso/pane_cmd.go". Refreshed cheaply from recent events.
 	Doing string `json:"doing,omitempty"`
 
 	// Summary is the lane's own raw final assistant message exactly as supplied
@@ -214,7 +214,7 @@ type SessionState struct {
 
 	// GoalID and Origin are the two fields on this row that a producer does
 	// NOT declare. They are stamped by the daemon during the pane join
-	// (sessionstore.go stampPane) out of muxterm's own launch record, and
+	// (sessionstore.go stampPane) out of chiso's own launch record, and
 	// anything a producer writes into them is discarded -- a session cannot be
 	// authoritative about the command line it was started with.
 	//

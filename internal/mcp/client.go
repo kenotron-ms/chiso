@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // Client wraps a sessiond.Client with output buffering and prompt-wait
@@ -215,7 +215,7 @@ func (c *Client) DeadErr() error {
 //
 // The handshake half matters most for a remote. A stream being ACQUIRED says
 // nothing about a daemon being THERE: an ssh dial returns the moment ssh
-// execs, so "no muxterm on that host", "muxterm present but no daemon
+// execs, so "no chiso on that host", "chiso present but no daemon
 // running", and "the login shell printed a banner into the protocol stream"
 // all look like a healthy connection until the first request either fails or
 // hangs forever (internal/sessiond/client.go:242). One bounded round trip at

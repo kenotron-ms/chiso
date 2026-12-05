@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // machineIdentity is deliberately separate from snapshots and runtime state.
-// It identifies one muxterm installation and survives daemon restarts; the
+// It identifies one chiso installation and survives daemon restarts; the
 // daemon incarnation changes on each Server construction.
 type machineIdentity struct {
 	MachineID string    `json:"machine_id"`

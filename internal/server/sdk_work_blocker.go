@@ -153,7 +153,7 @@ func (s *Server) handleWorkBlocker(w http.ResponseWriter, r *http.Request) {
 	requestBytes, _ := json.Marshal(req)
 	digest := sha256.Sum256(requestBytes)
 	requestDigest := hex.EncodeToString(digest[:])
-	origin, valid := h.controlOriginLocked(r.Header.Get("X-Muxterm-Origin"), chat.ID)
+	origin, valid := h.controlOriginLocked(r.Header.Get("X-Chiso-Origin"), chat.ID)
 	if owner, ok := r.Context().Value(operationalDependencyContextKey{}).(string); ok && owner == chat.ID && req.Action == "resolve" {
 		origin, valid = sdkEventOrigin{Type: "chat-message", ChatID: owner}, true
 	}

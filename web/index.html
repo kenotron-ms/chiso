@@ -15,7 +15,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <title>muxterm</title>
+    <title>chiso</title>
     <meta name="description" content="A terminal multiplexer in your browser." />
 
     <!-- The server renders the manifest from this server's App icon choice. -->
@@ -31,8 +31,8 @@
         const scheme = light ? 'light' : 'dark';
         root.style.colorScheme = scheme;
         document.querySelector('meta[name="color-scheme"]').content = scheme;
-        root.style.setProperty('--mux-page-bg', light ? '#f4f6f7' : '#1b2025');
-        root.style.setProperty('--mux-page-fg', light ? '#26343b' : '#e5ecf0');
+        root.style.setProperty('--chiso-page-bg', light ? '#f4f6f7' : '#1b2025');
+        root.style.setProperty('--chiso-page-fg', light ? '#26343b' : '#e5ecf0');
         document.querySelector('meta[name="theme-color"]').content =
           light ? '#ffffff' : '#262d33';
       } catch { /* Browser storage may be unavailable. */ }
@@ -43,7 +43,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="muxterm" />
+    <meta name="apple-mobile-web-app-title" content="chiso" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <style>
       *, *::before, *::after {
@@ -53,15 +53,15 @@
       }
       html, body {
         height: 100%;
-        background: var(--mux-page-bg, #1a1b26);
-        color: var(--mux-page-fg, #c0caf5);
+        background: var(--chiso-page-bg, #1a1b26);
+        color: var(--chiso-page-fg, #c0caf5);
         font-family: var(--app-font-family, system-ui, -apple-system, sans-serif);
         overflow: hidden;
       }
     </style>
   </head>
   <body>
-    <mux-app></mux-app>
+    <chiso-app></chiso-app>
     <script type="module" src="/src/app.ts"></script>
   </body>
 </html>

@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // Work items coordinate sessions. A filed goal condition is installed as
@@ -183,7 +183,7 @@ type sdkWorkConfiguration struct {
 }
 
 // CreatedBy is immutable provenance. The owner is a separate, assignable chat.
-// A human browser has no stable personal identity in local muxterm, so it is
+// A human browser has no stable personal identity in local chiso, so it is
 // recorded as human without inventing a user ID.
 type sdkWorkActor struct {
 	Kind      string `json:"kind"`
@@ -200,13 +200,13 @@ func (h *sdkChatHost) workCreatorLocked(item *sdkWorkItem) sdkWorkActor {
 }
 
 func (h *sdkChatHost) requestWorkActorLocked(r *http.Request) sdkWorkActor {
-	if r.Header.Get("X-Muxterm-Remote-Chat") == "1" && r.Header.Get("X-Muxterm-Agent") == "1" {
-		return sdkWorkActor{Kind: "remote-chat", SessionID: r.Header.Get("X-Muxterm-Remote-Origin-Chat")}
+	if r.Header.Get("X-Chiso-Remote-Chat") == "1" && r.Header.Get("X-Chiso-Agent") == "1" {
+		return sdkWorkActor{Kind: "remote-chat", SessionID: r.Header.Get("X-Chiso-Remote-Origin-Chat")}
 	}
-	if humanBrowserRequest(r) || r.Header.Get("X-Muxterm-Remote-Chat") == "1" {
+	if humanBrowserRequest(r) || r.Header.Get("X-Chiso-Remote-Chat") == "1" {
 		return sdkWorkActor{Kind: "human"}
 	}
-	if id := h.originTokenChats[r.Header.Get("X-Muxterm-Origin")]; id != "" {
+	if id := h.originTokenChats[r.Header.Get("X-Chiso-Origin")]; id != "" {
 		return sdkWorkActor{Kind: "chat", SessionID: id}
 	}
 	// Same-user external tools are trusted to administer Work across chats.
@@ -476,7 +476,7 @@ func (h *sdkChatHost) loadWorkItems() {
 				dispatch.ContinuationState = "uncertain"
 				copy.Status = "blocked"
 				copy.NeedsHuman = true
-				copy.BlockedReason = "Muxterm restarted before Work continuation acknowledgement."
+				copy.BlockedReason = "Chiso restarted before Work continuation acknowledgement."
 				copy.NextAction = "Inspect the selected chat's continuation receipt."
 			}
 			copy.Revision++
@@ -516,7 +516,7 @@ func (h *sdkChatHost) loadWorkItems() {
 // Caller holds h.mu. The old in-memory record is untouched on write failure.
 func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 	if h.updateUntil.Load() > time.Now().UnixNano() {
-		return errors.New("Muxterm is preparing an automatic update; retry the Work change shortly")
+		return errors.New("Chiso is preparing an automatic update; retry the Work change shortly")
 	}
 	h.stampWorkMemoryLocked(item)
 	data, err := json.Marshal(item)

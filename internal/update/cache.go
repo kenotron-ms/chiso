@@ -8,14 +8,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 const anonymousReleaseCacheAge = 24 * time.Hour
 const authenticatedReleaseCacheAge = 15 * time.Minute
 const failedCheckAge = 2 * time.Minute
 
-// releaseCache is shared by every muxterm process under the same user. No
+// releaseCache is shared by every chiso process under the same user. No
 // credentials are stored here. The lock covers the network request as well as
 // the read/write, so simultaneous fresh processes spend only one API request.
 type releaseCache struct {

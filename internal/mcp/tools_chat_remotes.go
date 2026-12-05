@@ -16,7 +16,7 @@ func registerChatRemoteTools(srv *Server) {
 			body, err := pt.doRequest(http.MethodGet, "/api/remotes", nil)
 			return string(body), err
 		})
-	srv.Register("add_remote", "Add a muxterm-managed SSH remote entry. This updates SSH config but does not connect. Pass the returned id to connect_remote.",
+	srv.Register("add_remote", "Add a chiso-managed SSH remote entry. This updates SSH config but does not connect. Pass the returned id to connect_remote.",
 		map[string]any{"type": "object", "properties": map[string]any{
 			"name":   map[string]any{"type": "string", "description": "optional SSH alias"},
 			"target": map[string]any{"type": "string", "description": "SSH target, such as user@host:22"},
@@ -49,10 +49,10 @@ func registerChatRemoteTools(srv *Server) {
 	schema := map[string]any{"type": "object", "properties": map[string]any{
 		"remote": map[string]any{"type": "string", "description": "id or unique name from list_remotes"},
 	}, "required": []string{"remote"}}
-	srv.Register("connect_remote", "Connect a configured SSH remote to this muxterm server and its browsers. This probes the target and admits it to the remote registry.", schema,
+	srv.Register("connect_remote", "Connect a configured SSH remote to this chiso server and its browsers. This probes the target and admits it to the remote registry.", schema,
 		func(args map[string]any) (string, error) { return remoteAction(args, http.MethodPost, "/connect") })
-	srv.Register("disconnect_remote", "Disconnect an SSH remote from this muxterm server and its browsers. Remote chats and workspaces remain on that machine.", schema,
+	srv.Register("disconnect_remote", "Disconnect an SSH remote from this chiso server and its browsers. Remote chats and workspaces remain on that machine.", schema,
 		func(args map[string]any) (string, error) { return remoteAction(args, http.MethodPost, "/disconnect") })
-	srv.Register("remove_remote", "Remove a muxterm-managed SSH config entry and disconnect it. Hand-written SSH Host blocks cannot be removed by this tool.", schema,
+	srv.Register("remove_remote", "Remove a chiso-managed SSH config entry and disconnect it. Hand-written SSH Host blocks cannot be removed by this tool.", schema,
 		func(args map[string]any) (string, error) { return remoteAction(args, http.MethodDelete, "") })
 }

@@ -22,7 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The community MCP server owns Graph tools, MSAL, and token refresh. Muxterm
+// The community MCP server owns Graph tools, MSAL, and token refresh. Chiso
 // owns the public app registration used by every personal-account connection.
 // The client ID is public; device-code sign-in needs no client secret.
 const microsoftGraphVersion = "0.158.0"
@@ -192,7 +192,7 @@ func RunMicrosoftGraphMCP(ctx context.Context, name string) error {
 		return err
 	}
 	cmd.Stderr = io.Discard
-	client := mcp.NewClient(&mcp.Implementation{Name: "muxterm-microsoft-bridge", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "chiso-microsoft-bridge", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		return errors.New("Microsoft's local service could not start")
@@ -205,7 +205,7 @@ func RunMicrosoftGraphMCP(ctx context.Context, name string) error {
 	if !microsoftGraphEnabled(name) {
 		return errors.New("Microsoft account is disabled in Connections")
 	}
-	local := mcp.NewServer(&mcp.Implementation{Name: "muxterm-microsoft-connection", Version: "1"}, nil)
+	local := mcp.NewServer(&mcp.Implementation{Name: "chiso-microsoft-connection", Version: "1"}, nil)
 	for _, tool := range tools {
 		if tool == nil || !microsoftGraphDataTool(tool.Name) || !validRemoteToolSchema(tool.InputSchema) ||
 			(tool.OutputSchema != nil && !validRemoteToolSchema(tool.OutputSchema)) {
@@ -389,7 +389,7 @@ func checkMicrosoftGraphTools(ctx context.Context, p *microsoftGraphProfile) (in
 		return 0, err
 	}
 	cmd.Stderr = io.Discard
-	client := mcp.NewClient(&mcp.Implementation{Name: "muxterm-microsoft-check", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "chiso-microsoft-check", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		return 0, err

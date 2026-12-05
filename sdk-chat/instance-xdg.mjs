@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-// Muxterm's own chat state (origin capabilities, connection markers, managed
+// Chiso's own chat state (origin capabilities, connection markers, managed
 // agent binaries, the server handoff) lives in THIS instance's XDG dirs. The
 // sidecar's process.env carries the USER's XDG dirs so every agent harness
 // child it spawns inherits them; the server records the instance's values as
@@ -15,9 +15,9 @@ export function instanceDataHome() {
   return instanceXdg('DATA_HOME') || join(homedir(), '.local', 'share');
 }
 export function instanceRuntimeDir() {
-  return instanceXdg('RUNTIME_DIR') || `/tmp/muxterm-${process.getuid()}`;
+  return instanceXdg('RUNTIME_DIR') || `/tmp/chiso-${process.getuid()}`;
 }
-// The XDG routing entries every `muxterm mcp` / `connection-mcp` subprocess
+// The XDG routing entries every `chiso mcp` / `connection-mcp` subprocess
 // needs to reach this instance.
 export function instanceMcpEnv() {
   const env = {};

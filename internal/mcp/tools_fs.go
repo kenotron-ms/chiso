@@ -3,7 +3,7 @@ package mcp
 import (
 	"fmt"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // Read-only file access across the machine boundary.

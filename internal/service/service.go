@@ -5,11 +5,11 @@ import (
 	"runtime"
 	"text/template"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 var systemdTemplate = template.Must(template.New("systemd").Parse(`[Unit]
-Description=muxterm
+Description=chiso
 After=network.target
 After=muxterm-sessiond.service
 Wants=muxterm-sessiond.service
@@ -17,8 +17,8 @@ Wants=muxterm-sessiond.service
 [Service]
 Type=simple
 # No policy on this line, deliberately. The listen address, public origin,
-# and reverse-proxy mode live in muxterm's config file, because
-# "muxterm install" is the documented upgrade command and rewrites this
+# and reverse-proxy mode live in chiso's config file, because
+# "chiso install" is the documented upgrade command and rewrites this
 # file wholesale on every run -- anything configured here is discarded the
 # next time the operator upgrades. Everything else in this unit IS
 # mechanism and belongs here.
@@ -32,7 +32,7 @@ WantedBy=default.target
 `))
 
 var sessiondSystemdTemplate = template.Must(template.New("sessiond-systemd").Parse(`[Unit]
-Description=muxterm sessiond (session persistence daemon)
+Description=chiso sessiond (session persistence daemon)
 After=network.target
 
 [Service]
@@ -44,7 +44,7 @@ Environment=PATH={{.SafePATH}}
 # KillMode=mixed (not the systemd default, control-group): on stop/restart,
 # send the stop signal to sessiond's own PID ONLY first, not to every child
 # pty process in the cgroup simultaneously. sessiond's own shutdown path
-# (BuildSnapshot(..., "shutdown") + WriteSnapshot, in cmd/muxterm) runs
+# (BuildSnapshot(..., "shutdown") + WriteSnapshot, in cmd/chiso) runs
 # INSIDE this process, before it exits -- with the default control-group
 # KillMode, systemd signals sessiond and every pane's foreground process
 # (e.g. an interactive amplifier session) at the same instant, so that
@@ -93,9 +93,9 @@ var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/tmp/muxterm.log</string>
+    <string>/tmp/chiso.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/muxterm.log</string>
+    <string>/tmp/chiso.log</string>
 </dict>
 </plist>
 `))

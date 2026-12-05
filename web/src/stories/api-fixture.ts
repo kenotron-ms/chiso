@@ -48,7 +48,7 @@ export function useApiFixture(fixture?: ApiFixture): void {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     if (url.pathname.includes('/api/')) {
       const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      // GitHub Pages serves the catalog under /muxterm/. Fixtures use the
+      // GitHub Pages serves the catalog under /chiso/. Fixtures use the
       // app's canonical /api/... paths so the same story works at either base.
       const fixtureURL = new URL(url.href);
       fixtureURL.pathname = url.pathname.slice(url.pathname.indexOf('/api/'));

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 type workHarnessOption struct {

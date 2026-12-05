@@ -11,9 +11,9 @@ export type ChoicePickerAppearance = 'outlined' | 'plain';
 
 /** A compact choice popover that presents as a bottom sheet on phones.
  * Slotted content keeps selection and data changes with the owning screen. */
-@customElement('mux-ui-choice-picker')
-export class MuxUIChoicePicker extends LitElement {
-  private static readonly openPickers = new Set<MuxUIChoicePicker>();
+@customElement('chiso-ui-choice-picker')
+export class ChisoUIChoicePicker extends LitElement {
+  private static readonly openPickers = new Set<ChisoUIChoicePicker>();
   @property() label = '';
   @property() summary = '';
   @property({ type:Boolean, reflect:true, attribute:'icon-only' }) iconOnly = false;
@@ -104,7 +104,7 @@ export class MuxUIChoicePicker extends LitElement {
     this.stopCloseWatcher = undefined;
     this.stopFloating?.();
     this.stopFloating = undefined;
-    MuxUIChoicePicker.openPickers.delete(this);
+    ChisoUIChoicePicker.openPickers.delete(this);
     document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
     document.removeEventListener('keydown', this.closeOnEscape);
     super.disconnectedCallback();
@@ -130,8 +130,8 @@ export class MuxUIChoicePicker extends LitElement {
     if (details) details.open = true;
     if (panel) resumeSheet(panel);
     this.stopCloseWatcher ??= watchPopupClose(() => { this.stopCloseWatcher = undefined; this.close(true); });
-    for (const picker of MuxUIChoicePicker.openPickers) if (picker !== this) picker.close();
-    MuxUIChoicePicker.openPickers.add(this);
+    for (const picker of ChisoUIChoicePicker.openPickers) if (picker !== this) picker.close();
+    ChisoUIChoicePicker.openPickers.add(this);
     if (!this.stopFloating || changed.has('placement') || changed.has('panelAlign')) {
       this.stopFloating?.();
       const anchor = this.renderRoot.querySelector('summary');
@@ -141,7 +141,7 @@ export class MuxUIChoicePicker extends LitElement {
   override focus(options?: FocusOptions): void { this.renderRoot.querySelector('summary')?.focus(options); }
 
   close(restoreFocus = false): void {
-    MuxUIChoicePicker.openPickers.delete(this);
+    ChisoUIChoicePicker.openPickers.delete(this);
     this.open = false;
     if (restoreFocus) this.focus();
   }
@@ -155,4 +155,4 @@ export class MuxUIChoicePicker extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-choice-picker': MuxUIChoicePicker } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-choice-picker': ChisoUIChoicePicker } }

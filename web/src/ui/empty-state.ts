@@ -4,8 +4,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 export type EmptyStateAppearance = 'app' | 'document';
 
 /** A full-panel empty view with one clear next action. */
-@customElement('mux-ui-empty-state')
-export class MuxUIEmptyState extends LitElement {
+@customElement('chiso-ui-empty-state')
+export class ChisoUIEmptyState extends LitElement {
   @property() heading = '';
   @property({ reflect: true }) appearance: EmptyStateAppearance = 'app';
   @state() private hasAction = false;
@@ -65,5 +65,5 @@ export class MuxUIEmptyState extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-empty-state': MuxUIEmptyState }
+  interface HTMLElementTagNameMap { 'chiso-ui-empty-state': ChisoUIEmptyState }
 }

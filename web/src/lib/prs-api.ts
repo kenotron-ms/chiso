@@ -1,6 +1,6 @@
 // ── Collected pull requests client ────────────────────────────────────────
 //
-// The pull requests muxterm's own sessions opened, kept after those sessions
+// The pull requests chiso's own sessions opened, kept after those sessions
 // are gone. The server half is internal/server/prs_api.go and
 // internal/server/prs_store.go.
 //
@@ -43,7 +43,7 @@ export interface CollectedPR {
   /** "owner/name#number", or "#number" when the repository is unknown. This is
    * the key dismissal is written in. */
   key: string;
-  /** '' when muxterm never learned which repository it belongs to. */
+  /** '' when chiso never learned which repository it belongs to. */
   repo: string;
   number: number;
   /** '' until a status fetch has filled it in. */

@@ -4,8 +4,8 @@ import { customElement, property } from 'lit/decorators.js';
 /** A compact destination or disclosure in a list with sibling row actions.
  * The inner button owns focus and keyboard activation; the list owner keeps
  * navigation and any actions beside the row. */
-@customElement('mux-ui-list-row')
-export class MuxUIListRow extends LitElement {
+@customElement('chiso-ui-list-row')
+export class ChisoUIListRow extends LitElement {
   @property() label = '';
   @property() tooltip = '';
   @property({ reflect:true }) variant: 'item' | 'group' = 'item';
@@ -43,4 +43,4 @@ export class MuxUIListRow extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-list-row': MuxUIListRow } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-list-row': ChisoUIListRow } }

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // LocalMachine is the reserved name for the daemon on this machine, and the
@@ -56,7 +56,7 @@ const (
 // internal/mcp deliberately does NOT import internal/transport/ssh, for the
 // same reason internal/server does not (see internal/server/remotes.go:42):
 // the choice of transport belongs to the binary that assembles the process,
-// not to a package that merely uses one. cmd/muxterm injects the concrete
+// not to a package that merely uses one. cmd/chiso injects the concrete
 // implementation. A nil transport is valid and makes every remote operation
 // fail with one clear message instead of panicking.
 type MachineTransport interface {
@@ -75,7 +75,7 @@ type MachineTransport interface {
 // assembled without a transport. It names the situation rather than the
 // symptom, because "connect to sessiond: no such file" would send a reader
 // hunting for a daemon problem that does not exist.
-var errNoTransport = errors.New("this muxterm build has no remote transport wired in, so no machine other than " + LocalMachine + " can be reached")
+var errNoTransport = errors.New("this chiso build has no remote transport wired in, so no machine other than " + LocalMachine + " can be reached")
 
 // machines resolves machine names to hosts and holds one live daemon
 // connection per machine.
@@ -283,7 +283,7 @@ func (m *machines) dial(host transport.HostRef) (*Client, error) {
 	// the same priming the local client gets. See primeWorkspace.
 	if err := c.primeWorkspace(machineDialTimeout); err != nil {
 		_ = c.Close()
-		return nil, fmt.Errorf("machine %q: reached %s but its muxterm daemon did not answer: %w", host.ID, host.Addr, err)
+		return nil, fmt.Errorf("machine %q: reached %s but its chiso daemon did not answer: %w", host.ID, host.Addr, err)
 	}
 	if err := c.attachRemote(machineDialTimeout); err != nil {
 		_ = c.Close()

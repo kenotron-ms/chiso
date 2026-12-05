@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-// DefaultPath returns the default path to the muxterm config file.
+// DefaultPath returns the default path to the chiso config file.
 // It follows the XDG Base Directory specification:
 //   - If XDG_CONFIG_HOME is set, uses $XDG_CONFIG_HOME/muxterm/config.toml
 //   - Otherwise falls back to $HOME/.config/muxterm/config.toml

@@ -4,8 +4,8 @@ import type { StatusTone } from './status-badge.js';
 
 /** A destination row for app navigation. The native button owns focus and
  * keyboard behavior; the active destination is exposed with aria-current. */
-@customElement('mux-ui-nav-item')
-export class MuxUINavItem extends LitElement {
+@customElement('chiso-ui-nav-item')
+export class ChisoUINavItem extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ reflect: true }) variant: 'default' | 'section' = 'default';
@@ -64,4 +64,4 @@ export class MuxUINavItem extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-nav-item': MuxUINavItem } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-nav-item': ChisoUINavItem } }

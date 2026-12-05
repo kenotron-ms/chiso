@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A labelled native range input with a consistent value and endpoint layout. */
-@customElement('mux-ui-range-field')
-export class MuxUIRangeField extends LitElement {
+@customElement('chiso-ui-range-field')
+export class ChisoUIRangeField extends LitElement {
   @property() label = '';
   @property({ attribute:'accessible-label' }) accessibleLabel = '';
   @property({ attribute:false }) valueLabels: string[] = [];
@@ -66,4 +66,4 @@ export class MuxUIRangeField extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-range-field': MuxUIRangeField } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-range-field': ChisoUIRangeField } }

@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/kenotron-ms/muxterm/internal/mcp"
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/mcp"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // Client represents a connected WebSocket client. Each browser WebSocket is
@@ -1270,7 +1270,7 @@ type Hub struct {
 	clients        map[*Client]bool
 	mu             sync.RWMutex
 	dial           DialFunc
-	resolvedConfig any             // muxterm-owned resolved config, shipped to clients on connect
+	resolvedConfig any             // chiso-owned resolved config, shipped to clients on connect
 	tunnels        *TunnelRegistry // shared tunnel registry for /t/{id}/ proxy
 	// remotes is the process-wide record of which hosts the user asked to
 	// reach. It holds no connection of its own -- those are per browser (D5).
@@ -1579,7 +1579,7 @@ func (c *Client) sendDaemonUnreachable(attempts int, cause error) {
 	data, err := json.Marshal(map[string]any{
 		"type":     sessiond.TypeError,
 		"code":     sessiond.CodeDaemonUnreachable,
-		"error":    fmt.Sprintf("Cannot reach the muxterm session daemon (%d attempts).", attempts),
+		"error":    fmt.Sprintf("Cannot reach the chiso session daemon (%d attempts).", attempts),
 		"detail":   detail,
 		"attempts": attempts,
 	})
@@ -1603,7 +1603,7 @@ func daemonUnreachableDetail(cause error) string {
 		if stranded, ok := sessiond.FindStrandedListener(sock); ok {
 			return stranded.RecoveryHint()
 		}
-		return fmt.Sprintf("No daemon is listening on %s.\n\nStart one with: muxterm serve\nDiagnose with:  muxterm doctor\n\nUnderlying error: %v", sock, cause)
+		return fmt.Sprintf("No daemon is listening on %s.\n\nStart one with: chiso serve\nDiagnose with:  chiso doctor\n\nUnderlying error: %v", sock, cause)
 	}
 	return fmt.Sprintf("Underlying error: %v", cause)
 }

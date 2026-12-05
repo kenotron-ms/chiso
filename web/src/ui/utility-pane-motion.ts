@@ -42,7 +42,7 @@ export const navigationPaneMotion = css`
       visibility var(--ui-motion-fast) allow-discrete;
   }
   .navigation-motion[data-open] { margin-left: 0; visibility: visible; }
-  .navigation-motion:not([data-open]) + mux-ui-pane-divider {
+  .navigation-motion:not([data-open]) + chiso-ui-pane-divider {
     visibility: hidden;
     pointer-events: none;
   }

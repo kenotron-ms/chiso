@@ -37,7 +37,7 @@ function acpRequest(socket, id, method, params) {
             'Close the other attachment for this chat, then reopen it.'],
         ]).get(reason);
         return finish(new Error(action
-          ? 'Unified could not attach Muxterm tools. ' + action
+          ? 'Unified could not attach Chiso tools. ' + action
           : 'Unified rejected the MCP attachment. Check that the chat workspace exists on the Unified host and reopen the chat.'));
       }
       finish(null, message.result);
@@ -50,17 +50,17 @@ function acpRequest(socket, id, method, params) {
   });
 }
 
-export async function attachMuxtermMcp(connection, session, nativeId) {
+export async function attachChisoMcp(connection, session, nativeId) {
   const base = new URL(connection.base);
   if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) {
-    throw new Error('Unified session tools require the worker and Muxterm to share a network namespace. Connect to a same-host loopback Unified origin.');
+    throw new Error('Unified session tools require the worker and Chiso to share a network namespace. Connect to a same-host loopback Unified origin.');
   }
   if (!session.originFile || !process.env.MUXTERM_CHAT_MCP_BIN) {
-    throw new Error('Unified session tools require a scoped Muxterm connector. Reopen the chat from Muxterm.');
+    throw new Error('Unified session tools require a scoped Chiso connector. Reopen the chat from Chiso.');
   }
 
   const credential = Buffer.from('Bearer ' + randomBytes(32).toString('base64url'));
-  const client = new Client({ name: 'muxterm-unified-bridge', version: '1' });
+  const client = new Client({ name: 'chiso-unified-bridge', version: '1' });
   const child = new StdioClientTransport({
     command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['mcp'], stderr: 'ignore',
     env: { ...instanceMcpEnv(), MUXTERM_CHAT_ORIGIN_FILE: session.originFile, MUXTERM_CHAT_MCP_LOCAL_ONLY: '1' },
@@ -84,7 +84,7 @@ export async function attachMuxtermMcp(connection, session, nativeId) {
       return;
     }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
-    const server = new Server({ name: 'muxterm', version: '1' }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
+    const server = new Server({ name: 'chiso', version: '1' }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
     server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [] }));
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
     server.setRequestHandler(ListToolsRequestSchema, async ({ params }, { signal }) => {

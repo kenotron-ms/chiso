@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const chatLocalOnly = "Chats belong to this muxterm serve process; use a session on the target machine"
+const chatLocalOnly = "Chats belong to this chiso serve process; use a session on the target machine"
 
 // Discovery projects Go-owned chat IDs without exposing native harness resume IDs.
 // The same ID is accepted unchanged by send_chat_message and read_chat_session.
@@ -113,7 +113,7 @@ func (pt *publishTools) chatDiscovery(args map[string]any) ([]discoverChat, []di
 func registerChatControlTools(srv *Server) {
 	registerGoalControlTools(srv)
 	pt := newPublishTools()
-	srv.Register("list_chats", "List active Chats on this muxterm serve process. IDs can be passed unchanged to send_chat_message. Use list_archived_chats for archived Chats. Set machine to a connected remote ID to address its Chats.",
+	srv.Register("list_chats", "List active Chats on this chiso serve process. IDs can be passed unchanged to send_chat_message. Use list_archived_chats for archived Chats. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
 		func(args map[string]any) (string, error) {
 			chats, _, _, err := pt.chatDiscovery(args)
@@ -251,7 +251,7 @@ func registerChatControlTools(srv *Server) {
 			}
 			return jsonText(map[string]any{"query": query, "chats": matches}), nil
 		})
-	srv.Register("list_projects", "List every muxterm Chat project with its addressable Chats. Ungrouped Chats are returned separately. Set machine to a connected remote ID to address its Chats.",
+	srv.Register("list_projects", "List every chiso Chat project with its addressable Chats. Ungrouped Chats are returned separately. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
 		func(args map[string]any) (string, error) {
 			_, projects, ungrouped, err := pt.chatDiscovery(args)

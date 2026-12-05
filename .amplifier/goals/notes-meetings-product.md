@@ -1,6 +1,6 @@
 # Outcome
 
-A reviewable muxterm product branch has usable Notes and Meetings utility tabs, ad hoc local recording, a two-person video call with screen sharing, and user-controlled recordings and transcripts, demonstrated in Storybook and an isolated real-browser run.
+A reviewable chiso product branch has usable Notes and Meetings utility tabs, ad hoc local recording, a two-person video call with screen sharing, and user-controlled recordings and transcripts, demonstrated in Storybook and an isolated real-browser run.
 
 # Exit and evidence
 
@@ -25,20 +25,20 @@ End SHIPPABLE when A-F each pass. End CONCLUDED-BLOCKED if an evidenced technica
 
 1. Store durable meeting records linked to the chat: stable ID, title, start/end times, participants when known, and recording/transcript processing states. The Meetings tab opens to a searchable meeting list with details/review and direct Record and Start call actions. Creating a meeting occurs only when one of those actions is chosen.
 2. A Record action requests microphone permission, lets the user confirm the input, and starts only after an explicit gesture. Show live recording state, elapsed time, input level or equivalent capture signal, and Stop. Denial or absent input produces a useful state without a false recording.
-3. Persist original captured media in muxterm-controlled storage and make finalization explicit. Preserve a recoverable recording if upload/finalization fails. Tab changes and reconnect must not silently stop or discard active recording; the UI reports its actual state after reconnect.
+3. Persist original captured media in chiso-controlled storage and make finalization explicit. Preserve a recoverable recording if upload/finalization fails. Tab changes and reconnect must not silently stop or discard active recording; the UI reports its actual state after reconnect.
 4. Show a completed recording in the meeting library with playable original media. PASS when a real microphone recording plays after a fresh browser connection and library metadata matches it. FAIL/BLOCKED with the lost-media, permission, or storage failure named and remaining source preserved.
 
 # D. Two-person guest video call and screen sharing
 
 1. Provide host preflight for microphone/camera selection and permissions, a short-lived meeting-scoped guest invite, a minimal guest join surface, and a waiting state. The invite grants access only to its meeting and expires or can be revoked. The supported call is one host and one guest.
-2. Establish real WebRTC audio/video between two browsers. Provide mic mute, camera off, device/permission feedback, leave/end, and disconnected/reconnecting state. Use muxterm-owned signaling and documented self-hostable STUN/TURN; no third-party meeting service or media relay. Explain network cases needing TURN.
+2. Establish real WebRTC audio/video between two browsers. Provide mic mute, camera off, device/permission feedback, leave/end, and disconnected/reconnecting state. Use chiso-owned signaling and documented self-hostable STUN/TURN; no third-party meeting service or media relay. Explain network cases needing TURN.
 3. Let a participant share a browser-selected tab, window, or display. Put shared content on the main stage while keeping participant video visible; show who is sharing, and allow Stop share without ending the call. Handle share cancellation and browser-ended capture.
 4. Recording is a separate explicit action with a visible indicator for both people. Capture active screen share as part of meeting media when recording is on, and state what is included. Tab switching preserves an ongoing call; leaving ends the connection while preserving its meeting record and captured media.
 5. PASS with two real browsers showing guest join, bidirectional media, mute/camera changes, screen share and stop, record indicator, tab switch, and clean leave. FAIL/BLOCKED with the missing behavior, invite/security flaw, or network/TURN barrier named; distinguish a Storybook scene from a working call.
 
 # E. Owned transcript and meeting review
 
-1. Keep original media, screen capture, and transcripts in storage controlled by the muxterm operator. Send no meeting content to a third-party meeting or transcription service. Document where data lives, who can access it, retention/deletion behavior, and self-hosted transcription configuration.
+1. Keep original media, screen capture, and transcripts in storage controlled by the chiso operator. Send no meeting content to a third-party meeting or transcription service. Document where data lives, who can access it, retention/deletion behavior, and self-hosted transcription configuration.
 2. Run local or self-hosted speech-to-text against the preserved original. Create timestamped segments. Attribute speakers only when separate tracks or other reliable identity evidence supports it; mark uncertain segments unknown. Keep transcript correction separate from original media.
 3. Show queued, processing, ready, and failed transcription states. Failure keeps the original playable, exposes an error, and permits retry from that original without duplicating or corrupting the meeting. Do not imply success for a queued or partial result.
 4. Pair playback with transcript navigation and editable corrections. Support export of media and transcript, deletion with explicit confirmation, and creation of a linked Note from meeting content. Exported transcript includes timestamps and available speaker labels.
@@ -48,7 +48,7 @@ End SHIPPABLE when A-F each pass. End CONCLUDED-BLOCKED if an evidenced technica
 
 1. Verify user-visible behavior in a real browser with a real sessiond using isolated `make dev-local` on port 8313 and fresh workspace/pane fixtures. Observe desktop and phone layouts, Notes/MCP flows, recorder, two-browser guest call, screen share, recording, reconnect, and transcript retry. Use Storybook to inspect states, then verify the production flow separately.
 2. Run `cd web && npm run check:fast` with zero errors and `go build ./...` successfully. Add no unit tests. Put transient screenshots/logs in `/home/ken/artifacts/` and include observed results and remaining limits in the handoff. Do not claim a feature verified from a mock alone.
-3. Never stop/restart/install or mutate the live muxterm, its sessiond, or ports 8311/9090. Use a Digital Twin Universe for install/deploy/service or public-origin paths. If browser automation is unavailable, mark the browser check FAIL/BLOCKED until observed.
+3. Never stop/restart/install or mutate the live chiso, its sessiond, or ports 8311/9090. Use a Digital Twin Universe for install/deploy/service or public-origin paths. If browser automation is unavailable, mark the browser check FAIL/BLOCKED until observed.
 4. Prepare a reviewable branch and PR with implementation, design notes, migration/recovery notes, configuration instructions, and verification evidence. If PR creation is refused or unavailable, hand off the branch/patch plus ready PR title/body and the refusal. Before DONE, stop the isolated dev-local stack or explicitly hand its port/process/owner to the user.
 5. PASS when checks, observed browser flows, and review handoff are complete. FAIL/BLOCKED with exact check output, missing browser observation, or external refusal and a concrete next action.
 

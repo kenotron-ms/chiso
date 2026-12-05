@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/update"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/update"
 )
 
 const automaticCheckInterval = 6 * time.Hour
@@ -250,7 +250,7 @@ func (s *Server) automaticUpdateAttempt(ctx context.Context) {
 		return
 	}
 	if !status.UpdateAvailable {
-		s.recordAutomaticUpdate("current", "Muxterm is up to date.", status.LatestVersion, true, false)
+		s.recordAutomaticUpdate("current", "Chiso is up to date.", status.LatestVersion, true, false)
 		return
 	}
 	if !status.CanUpdate || release == nil {
@@ -319,7 +319,7 @@ func (s *Server) automaticUpdateAttempt(ctx context.Context) {
 	}
 	applied = true
 	s.sdkChats.markUpdateRecovery()
-	s.recordAutomaticUpdate("restarting", "Verified update installed; restarting Muxterm.", status.LatestVersion, false, false)
+	s.recordAutomaticUpdate("restarting", "Verified update installed; restarting Chiso.", status.LatestVersion, false, false)
 	if err := update.Restart(update.RestoreCapability{OK: true, Reason: "running daemon verified restore and idle panes"}); err != nil {
 		s.sdkChats.clearUpdateRecovery()
 		applied = false

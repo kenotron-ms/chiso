@@ -5,7 +5,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 evidence_dir=/home/ken/artifacts/attachments-backend
-proof_dir=$(mktemp -d /tmp/muxterm-attachments-8453.XXXXXXXX)
+proof_dir=$(mktemp -d /tmp/chiso-attachments-8453.XXXXXXXX)
 server_pid=
 
 cleanup() {
@@ -49,7 +49,7 @@ for fixture in image.png note.txt; do
     -o "$evidence_dir/$fixture.response.json" \
     -w '%{http_code}' \
     -H "Authorization: Bearer $token" \
-    -H 'X-Muxterm-Chat-Attachment: 1' \
+    -H 'X-Chiso-Chat-Attachment: 1' \
     -F "file=@$evidence_dir/$fixture;type=$content_type" "$base")
   printf 'HTTP %s\n' "$status" | tee -a "$transcript"
   tee -a "$transcript" < "$evidence_dir/$fixture.response.json"
@@ -87,7 +87,7 @@ done
 printf '\nPOST %s (file=oversized.bin, 20 MiB + 1 byte)\n' "$base" | tee -a "$transcript"
 status=$(curl --silent --show-error -o "$evidence_dir/oversized.response.json" \
   -w '%{http_code}' -H "Authorization: Bearer $token" \
-  -H 'X-Muxterm-Chat-Attachment: 1' \
+  -H 'X-Chiso-Chat-Attachment: 1' \
   -F "file=@$proof_dir/oversized.bin;type=application/octet-stream" "$base")
 printf 'HTTP %s\n' "$status" | tee -a "$transcript"
 tee -a "$transcript" < "$evidence_dir/oversized.response.json"

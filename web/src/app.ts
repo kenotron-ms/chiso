@@ -16,7 +16,7 @@ import { customElement, state } from 'lit/decorators.js';
 import { store } from './state.js';
 import { icon } from './lib/icons.js';
 import { ChevronLeft, ChevronRight, Mic, MonitorX, PanelLeft, Plus, Square, X } from 'lucide';
-import { MuxSocket, buildWsUrl, type ReconnectState } from './ws.js';
+import { ChisoSocket, buildWsUrl, type ReconnectState } from './ws.js';
 import { terminalRegistry, configureTerminals } from './lib/terminal-registry.js';
 import { parseResolvedConfig, patchConfig, configToGoJSON, newChatDefaultHarness, type ResolvedConfig } from './lib/config.js';
 import { makeKeyHandler, installAppShortcuts, installHomeToggle, type UIActions } from './lib/keybindings.js';
@@ -42,25 +42,25 @@ registerServiceWorker();
 
 // Side-effect imports — register child custom elements
 import './components/title-bar.js';
-import './components/mux-dock.js';
+import './components/chiso-dock.js';
 import './components/settings-surface.js';
 import type { SettingsSection } from './components/settings-surface.js';
-import type { MuxDock } from './components/mux-dock.js';
+import type { ChisoDock } from './components/chiso-dock.js';
 import './components/close-confirmation-modal.js';
 import type { CloseConfirmationModal } from './components/close-confirmation-modal.js';
 import './components/reconnect-overlay.js';
-import './components/mux-sidebar.js';
-import './components/mux-sdk-chat.js';
-import type { MuxSDKChat } from './components/mux-sdk-chat.js';
+import './components/chiso-sidebar.js';
+import './components/chiso-sdk-chat.js';
+import type { ChisoSDKChat } from './components/chiso-sdk-chat.js';
 import { chatHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './lib/remote-chat-routes.js';
-import './components/mux-new-chat.js';
-import './components/mux-scheduled-jobs.js';
-import './components/mux-connections.js';
-import './components/mux-skills.js';
-import './components/mux-memory.js';
-import './components/mux-sdk-utility.js';
-import './components/mux-global-palette.js';
-import type { PaletteScope, PaletteTarget } from './components/mux-global-palette.js';
+import './components/chiso-new-chat.js';
+import './components/chiso-scheduled-jobs.js';
+import './components/chiso-connections.js';
+import './components/chiso-skills.js';
+import './components/chiso-memory.js';
+import './components/chiso-sdk-utility.js';
+import './components/chiso-global-palette.js';
+import type { PaletteScope, PaletteTarget } from './components/chiso-global-palette.js';
 import './components/workspace-create-dialog.js';
 import { homeSessions } from './lib/home-sessions.js';
 import { remotesStore } from './lib/remotes-store.js';
@@ -81,7 +81,7 @@ import {
   type SessiondMessage,
 } from './types.js';
 import { currentLayoutMode } from './lib/breakpoint.js';
-import { muxLog, muxLogReset } from './lib/mux-log.js';
+import { chisoLog, chisoLogReset } from './lib/chiso-log.js';
 import Split from 'split.js';
 import type { Instance as SplitInstance } from 'split.js';
 import {
@@ -223,8 +223,8 @@ export function installKeybindings(actions: UIActions): () => void {
   return () => window.removeEventListener('keydown', handler);
 }
 
-@customElement('mux-app')
-export class MuxApp extends LitElement {
+@customElement('chiso-app')
+export class ChisoApp extends LitElement {
   static styles = css`
     ${subtleScrollbars}
     ${utilityPaneMotion}
@@ -275,7 +275,7 @@ export class MuxApp extends LitElement {
       z-index: var(--ui-z-alert-stack);
     }
 
-    .shell-feedback-stack mux-ui-feedback { box-shadow:var(--ui-shadow-menu); }
+    .shell-feedback-stack chiso-ui-feedback { box-shadow:var(--ui-shadow-menu); }
 
     /* The shared native dialog owns overlay geometry and focus. */
     .overlay-body {
@@ -328,7 +328,7 @@ export class MuxApp extends LitElement {
       color: var(--ui-text-muted);
     }
 
-    .empty-workspace mux-ui-button { margin-top:var(--ui-space-4); }
+    .empty-workspace chiso-ui-button { margin-top:var(--ui-space-4); }
 
     .window-chrome { display: none; }
     .popout-chrome { display:flex; flex:1; flex-direction:column; min-height:0; }
@@ -386,14 +386,14 @@ export class MuxApp extends LitElement {
       --ui-screen-header-wco-padding-left: 0px;
     }
     .main-pane.sidebar-collapsed { --ui-sidebar-trigger-inset:max(var(--ui-space-3),var(--wco-left-inset,0px)); }
-    .main-pane.sidebar-toggle-visible > mux-title-bar { padding-left:var(--ui-screen-header-padding-left); }
+    .main-pane.sidebar-toggle-visible > chiso-title-bar { padding-left:var(--ui-screen-header-padding-left); }
     @media (display-mode:window-controls-overlay) {
-      .main-pane.sidebar-toggle-visible > mux-title-bar {
+      .main-pane.sidebar-toggle-visible > chiso-title-bar {
         margin-left:var(--ui-screen-header-clearance);
         padding-left:0;
       }
     }
-    .main-pane.sidebar-toggle-visible mux-dock .dv-tabs-and-actions-container[data-sidebar-trigger-owner] {
+    .main-pane.sidebar-toggle-visible chiso-dock .dv-tabs-and-actions-container[data-sidebar-trigger-owner] {
       box-sizing:border-box;
       padding-left:var(--ui-screen-header-padding-left);
     }
@@ -410,23 +410,23 @@ export class MuxApp extends LitElement {
       -webkit-app-region:no-drag;
       app-region:no-drag;
     }
-    .sidebar-toggle-position mux-ui-button::part(button) { -webkit-app-region:no-drag; app-region:no-drag; }
+    .sidebar-toggle-position chiso-ui-button::part(button) { -webkit-app-region:no-drag; app-region:no-drag; }
     .terminal-session { flex:1; min-height:0; min-width:0; display:flex; position:relative; overflow:clip; }
-    .terminal-session > mux-dock { width:0; min-width:0; flex:1 1 auto; }
+    .terminal-session > chiso-dock { width:0; min-width:0; flex:1 1 auto; }
     .terminal-utility { box-sizing:border-box; position:relative; --utility-motion-width:clamp(var(--ui-terminal-utility-min-width),var(--terminal-files-width,min(var(--ui-terminal-utility-width),42%)),60%); width:var(--utility-motion-width); max-width:60%; flex:none; display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); }
-    .terminal-utility > mux-ui-pane-divider { position:absolute; top:0; bottom:0; left:0; z-index:var(--ui-z-local); }
-    .terminal-utility > mux-ui-pane-divider[fixed] { display:none; }
-    .terminal-utility > mux-sdk-utility { min-height:0; flex:1; }
+    .terminal-utility > chiso-ui-pane-divider { position:absolute; top:0; bottom:0; left:0; z-index:var(--ui-z-local); }
+    .terminal-utility > chiso-ui-pane-divider[fixed] { display:none; }
+    .terminal-utility > chiso-sdk-utility { min-height:0; flex:1; }
     .palette-project-panel { position:fixed; inset:0; display:flex; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--ui-surface-base); }
-    .palette-project-panel > mux-sdk-utility { width:100%; height:100%; }
+    .palette-project-panel > chiso-sdk-utility { width:100%; height:100%; }
     @media(max-width:767.98px) {
       .terminal-utility { position:absolute; z-index:var(--ui-z-utility); top:0; right:0; bottom:0; width:min(88%,var(--ui-terminal-utility-width)); max-width:none; box-shadow:var(--ui-shadow-side); }
-      .terminal-utility > mux-ui-pane-divider { display:none; }
-      .terminal-utility > mux-ui-pane-divider[fixed] { display:block; }
+      .terminal-utility > chiso-ui-pane-divider { display:none; }
+      .terminal-utility > chiso-ui-pane-divider[fixed] { display:block; }
     }
 
     /* ── Surface 1: the workspace drawer ─────────────────────────────────
-       The drawer IS <mux-sidebar>. Not a new component, not a mobile port —
+       The drawer IS <chiso-sidebar>. Not a new component, not a mobile port —
        the same element, in a different container. Wide gets a Split.js
        column; narrow gets this.
 
@@ -515,7 +515,7 @@ export class MuxApp extends LitElement {
        which is the case a missing safe-area inset actually shows. The insets
        go on the drawer BOX, so its own scroller and its pinned
        "+ New workspace" both stay clear. */
-    .drawer > mux-sidebar {
+    .drawer > chiso-sidebar {
       flex: 1;
       min-height: 0;
       width: 100%;
@@ -583,7 +583,7 @@ export class MuxApp extends LitElement {
    * Deliberately NOT @state(): nothing renders it, so it must not be able to
    * trigger a render. It is carried on the `workspace-create` event by the
    * per-host "+ New workspace" affordances and travels to the daemon as the
-   * host selector (see MuxSocket.createWorkspace). With no remotes, no
+   * host selector (see ChisoSocket.createWorkspace). With no remotes, no
    * surface ever sets it and every create is byte-identical to today's.
    */
   private _createModalHost = '';
@@ -619,8 +619,8 @@ export class MuxApp extends LitElement {
     this._terminalUtilityOpen = false;
     void this.updateComplete.then(() => {
       const trigger = this._layoutMode === 'narrow'
-        ? this.renderRoot.querySelector('mux-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label$="file explorer"]')
-        : this.renderRoot.querySelector<HTMLElement>('mux-dock .mux-utility-toggle');
+        ? this.renderRoot.querySelector('chiso-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button[accessible-label$="file explorer"]')
+        : this.renderRoot.querySelector<HTMLElement>('chiso-dock .chiso-utility-toggle');
       trigger?.focus({preventScroll:true});
     });
   };
@@ -780,7 +780,7 @@ export class MuxApp extends LitElement {
    * the prompt they typed. null = nothing to report.
    *
    * A prompt that silently evaporates is the worst outcome this feature has:
-   * the user pressed enter, home closed, and nothing ever started. muxLog is
+   * the user pressed enter, home closed, and nothing ever started. chisoLog is
    * console-only and off by default in production, so it cannot be the only
    * account of a dropped dispatch.
    */
@@ -788,7 +788,7 @@ export class MuxApp extends LitElement {
   private _dispatchAlert: { message: string; prompt: string } | null = null;
 
   /**
-   * Pane the home view asked for, handed to mux-dock as an input to its
+   * Pane the home view asked for, handed to chiso-dock as an input to its
    * workspace restore. -1 = no request, which is the default and leaves the
    * dock's behaviour byte-identical to before this existed.
    */
@@ -806,7 +806,7 @@ export class MuxApp extends LitElement {
 
   private _closeRequests = new Map<string, CloseRequestState>();
 
-  private _socket: MuxSocket | null = null;
+  private _socket: ChisoSocket | null = null;
   private _unsubscribe: (() => void) | null = null;
   private _unsubscribeChats: (() => void) | null = null;
   private _unsubscribeVoiceCall: (() => void) | null = null;
@@ -818,7 +818,7 @@ export class MuxApp extends LitElement {
   private _disposePwaWindowControls: (() => void) | null = null;
 
   /** Split.js instance managing the sidebar/main-pane resize boundary,
-   *  owned here (not mux-sidebar.ts) since Split.js needs both sibling DOM
+   *  owned here (not chiso-sidebar.ts) since Split.js needs both sibling DOM
    *  elements at once — see
    *  docs/designs/2026-08-01-sidebar-resize-splitjs-design.md. */
   private _split: SplitInstance | null = null;
@@ -853,7 +853,7 @@ export class MuxApp extends LitElement {
   }
 
   /**
-   * The hamburger lives in <mux-title-bar>'s shadow root and the drawer lives
+   * The hamburger lives in <chiso-title-bar>'s shadow root and the drawer lives
    * in ours, so `popovertarget` cannot bind them — it resolves ids within the
    * INVOKER's root. The button reports the intent; we call togglePopover().
    * Everything the Popover API provides is unaffected by which side calls it.
@@ -937,15 +937,15 @@ export class MuxApp extends LitElement {
       if (!chat) return;
       this._selectMainSurface(chat.id);
     }
-    void this.updateComplete.then(() => this.shadowRoot?.querySelector<MuxSDKChat>('mux-sdk-chat')?.openBrowserUtility());
+    void this.updateComplete.then(() => this.shadowRoot?.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.openBrowserUtility());
   };
 
   connectedCallback(): void {
     super.connectedCallback();
     startWorkInboxNotifications();
     this.addEventListener('memory-add-folder', this._onMemoryAddFolder);
-    window.addEventListener('muxterm-update-started', this._onUpdateStarted);
-    window.addEventListener('muxterm-update-failed', this._onUpdateFailed);
+    window.addEventListener('chiso-update-started', this._onUpdateStarted);
+    window.addEventListener('chiso-update-failed', this._onUpdateFailed);
     window.addEventListener('muxterm-browser-open', this._onNativeBrowserOpen);
     if (window.__muxtermPendingBrowserOpens?.length) this._onNativeBrowserOpen();
     this._unsubscribeChats = sdkChats.subscribe(() => {
@@ -956,7 +956,7 @@ export class MuxApp extends LitElement {
     this._unsubscribeVoiceCall = sdkVoiceCall.subscribe(() => { this._activeVoiceCall = sdkVoiceCall.active; });
 
     // Return from service authorization to the Connections page. Consume only
-    // muxterm's own marker and preserve any unrelated URL parameters.
+    // chiso's own marker and preserve any unrelated URL parameters.
     const url = new URL(window.location.href);
     const connectionReturn = url.searchParams.get('connections');
     if (!this._chatPopout && connectionReturn && ['github', 'gmail', 'google-drive', 'google-calendar', 'google-docs', 'google-sheets', 'google-slides'].includes(connectionReturn)) {
@@ -980,7 +980,7 @@ export class MuxApp extends LitElement {
     void fetchAIStatus().then((s) => store.setAIStatus(s));
     // Track launcher-open state on the host element for E2E assertions.
     window.addEventListener('open-launcher', this._onOpenSettings);
-    // Layout-command relay: window CustomEvent from ws.ts → mux-dock routing.
+    // Layout-command relay: window CustomEvent from ws.ts → chiso-dock routing.
     window.addEventListener('layout-command', this._onLayoutCommand);
     // One host-level policy boundary catches composed close events from the
     // dock, sidebar, mobile picker, and the dormant workspace picker.
@@ -994,7 +994,7 @@ export class MuxApp extends LitElement {
     // Update layout mode when the viewport crosses the 768px breakpoint.
     window.addEventListener('resize', this._onViewportResize);
     this._layoutMode = currentLayoutMode();
-    // Apply default theme tokens immediately so --mux-* and --chrome-* vars exist before any frame.
+    // Apply default theme tokens immediately so --chiso-* and --chrome-* vars exist before any frame.
     applyThemeTokens(resolvePalette(store.config.theme.palette));
     applyChromeTokens(store.config.theme.palette);
     applyAppTypography(readAppTypography());
@@ -1018,7 +1018,7 @@ export class MuxApp extends LitElement {
       this._version++;
     });
     // Install fixed app-level shortcuts (Cmd+W close, Cmd+T new pane). These
-    // override the browser's native tab-close / new-tab actions so muxterm
+    // override the browser's native tab-close / new-tab actions so chiso
     // feels like a native app. Installed once — not re-set on config changes.
     disposeAppShortcuts?.();
     disposeAppShortcuts = this._chatPopout ? undefined : installAppShortcuts({
@@ -1036,7 +1036,7 @@ export class MuxApp extends LitElement {
     });
 
     // Create WebSocket connection
-    this._socket = new MuxSocket(store, buildWsUrl('/ws'));
+    this._socket = new ChisoSocket(store, buildWsUrl('/ws'));
     // Browser-as-multiplexer coordination seam: feed every inbound frozen
     // sessiond message to BOTH the store (wire-state truth) and the controller
     // (next-action decisions: bootstrap, MRU, recovery).
@@ -1119,7 +1119,7 @@ export class MuxApp extends LitElement {
       //   3. replay frames arrive → write() accumulates into pendingData
       //   4. _settleAndDrain waits until replayBytes >= expected, then drains
       if (msg.type === SessiondType.Composition) {
-        muxLog('app composition', `workspaceId=${msg.workspaceId}`, {
+        chisoLog('app composition', `workspaceId=${msg.workspaceId}`, {
           panes: (msg.panes ?? []).map(p => ({ paneId: p.paneId, totalSeq: p.totalSeq ?? 0 })),
           hasLayout: !!msg.layout,
           storeActivePaneId: store.activePaneId,
@@ -1262,7 +1262,7 @@ export class MuxApp extends LitElement {
       this._routePaneOutput(paneId, data);
     });
     this._socket.onControlMessage((msg: Record<string, unknown>) => {
-      if (typeof msg.goalChanged === 'string') window.dispatchEvent(new CustomEvent('muxterm-goal-changed', { detail: msg.goalChanged }));
+      if (typeof msg.goalChanged === 'string') window.dispatchEvent(new CustomEvent('chiso-goal-changed', { detail: msg.goalChanged }));
       this._handleControlMessage(msg);
     });
     // The overlay's honest state comes from the socket itself, not from a
@@ -1272,7 +1272,7 @@ export class MuxApp extends LitElement {
       this._connectionStatus = state.phase === 'connected' ? 'connected'
         : state.phase === 'retrying' ? 'reconnecting' : 'disconnected';
       if (state.phase === 'connected') {
-        window.dispatchEvent(new Event('muxterm-goal-reconnected'));
+        window.dispatchEvent(new Event('chiso-goal-reconnected'));
         return;
       }
       this._reconnectPhase = state.phase;
@@ -1326,8 +1326,8 @@ export class MuxApp extends LitElement {
       // A successful attach is the only thing that disproves the diagnosis.
       this._daemonUnreachable = false;
       this._reconnectDetail = '';
-      muxLogReset();
-      muxLog('app reconnect', 'WS connected, bootstrapping');
+      chisoLogReset();
+      chisoLog('app reconnect', 'WS connected, bootstrapping');
       // On (re)connect: attach the last/known workspace, or list + attach the
       // first. This is where the initial composition sync is requested.
       this._controller?.bootstrap();
@@ -1339,7 +1339,7 @@ export class MuxApp extends LitElement {
     };
     this._socket.connect();
 
-    // Reconnect-while-already-wide: if <mux-app> disconnects and reconnects
+    // Reconnect-while-already-wide: if <chiso-app> disconnects and reconnects
     // while _layoutMode was already 'wide' throughout, no _layoutMode change
     // fires to trigger the updated() init path below, but
     // disconnectedCallback() has already nulled _split. Re-init here covers
@@ -1352,8 +1352,8 @@ export class MuxApp extends LitElement {
   disconnectedCallback(): void {
     this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
     super.disconnectedCallback();
-    window.removeEventListener('muxterm-update-started', this._onUpdateStarted);
-    window.removeEventListener('muxterm-update-failed', this._onUpdateFailed);
+    window.removeEventListener('chiso-update-started', this._onUpdateStarted);
+    window.removeEventListener('chiso-update-failed', this._onUpdateFailed);
     window.removeEventListener('muxterm-browser-open', this._onNativeBrowserOpen);
     this._unsubscribeChats?.();
     this._unsubscribeChats = null;
@@ -1482,14 +1482,14 @@ export class MuxApp extends LitElement {
   }
 
   private _initSplit(): void {
-    // `.content-area > mux-sidebar`, never a bare `mux-sidebar`: since the
+    // `.content-area > chiso-sidebar`, never a bare `chiso-sidebar`: since the
     // drawer landed there are two of them in this shadow root, and the one
     // inside `.drawer` is a popover with no gutter and no sibling pane.
     // Handing Split that element would write inline percentage widths onto
     // the drawer's sidebar and attach a drag gutter into a surface that has
     // nothing to resize. The child combinator makes that structurally
     // impossible rather than merely unlikely.
-    const sidebarEl = this.renderRoot.querySelector<HTMLElement>('.content-area > mux-sidebar');
+    const sidebarEl = this.renderRoot.querySelector<HTMLElement>('.content-area > chiso-sidebar');
     const mainPaneEl = this.renderRoot.querySelector<HTMLElement>('.main-pane');
     const contentAreaEl = this.renderRoot.querySelector<HTMLElement>('.content-area');
     if (!sidebarEl || !mainPaneEl || !contentAreaEl || this._split) return;
@@ -1510,7 +1510,7 @@ export class MuxApp extends LitElement {
       snapOffset: 0,
       gutterSize: SIDEBAR_GUTTER_SIZE,        // one-pixel layout seam; the shared control supplies the hit target
       gutter: () => {
-        const g = document.createElement('mux-ui-pane-divider');
+        const g = document.createElement('chiso-ui-pane-divider');
         g.setAttribute('aria-label', 'Resize sidebar');
         g.setAttribute('role', 'separator');
         g.setAttribute('aria-orientation', 'vertical');
@@ -1568,7 +1568,7 @@ export class MuxApp extends LitElement {
   }
 
   private _renderSettings(pageMode = false) {
-    return html`<mux-settings-surface
+    return html`<chiso-settings-surface
       .config=${store.config}
       .openSection=${this._settingsOpenSection}
       .pageMode=${pageMode}
@@ -1578,7 +1578,7 @@ export class MuxApp extends LitElement {
       @config-change=${this._onConfigChange}
       @terminal-open=${this._onSettingsTerminalOpen}
       @agent-command=${this._onSettingsAgentCommand}
-    ></mux-settings-surface>`;
+    ></chiso-settings-surface>`;
   }
 
   render() {
@@ -1586,9 +1586,9 @@ export class MuxApp extends LitElement {
       return html`<div class="popout-chrome">
         <div class="window-chrome" aria-hidden="true"></div>
         <div class="popout-chat">
-          <mux-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
+          <chiso-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
             .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
-            @work-open=${this._onWorkOpen}></mux-sdk-chat>
+            @work-open=${this._onWorkOpen}></chiso-sdk-chat>
         </div>
       </div>`;
     }
@@ -1604,7 +1604,7 @@ export class MuxApp extends LitElement {
 
     return html`
       <div class="window-chrome ${isWide ? 'integrated' : ''}">
-        <mux-title-bar window-chrome .desktop=${isWide}
+        <chiso-title-bar window-chrome .desktop=${isWide}
           .drawerOpen=${this._drawerOpen}
           .chatTitle=${chatTitle}
           .showLauncher=${this._sdkChatId !== 'new'}
@@ -1613,9 +1613,9 @@ export class MuxApp extends LitElement {
           @launcher-action=${this._onLauncherAction}
           @pane-select=${this._onActivePane}
           @pane-create-request=${this._createPaneOptimistic}
-        ></mux-title-bar>
+        ></chiso-title-bar>
       </div>
-      ${!isWide && !settingsPage && !selectedSDKChat ? html`<mux-title-bar
+      ${!isWide && !settingsPage && !selectedSDKChat ? html`<chiso-title-bar
         class="mobile-title-bar"
         .drawerOpen="${this._drawerOpen}"
         .chatTitle="${chatTitle}"
@@ -1628,9 +1628,9 @@ export class MuxApp extends LitElement {
         @pane-create-request="${this._createPaneOptimistic}"
         @drawer-toggle="${this._onDrawerToggle}"
         @voice-transcript="${this._onVoiceTranscript}"
-      ></mux-title-bar>` : ''}
+      ></chiso-title-bar>` : ''}
       <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel}>
-          <mux-sidebar
+          <chiso-sidebar
             class="navigation-motion"
             ?hidden=${!isWide}
             ?data-open=${!this._sidebarCollapsed}
@@ -1656,17 +1656,17 @@ export class MuxApp extends LitElement {
             @workspace-create="${this._onOpenCreateModal}"
             @workspace-rename="${this._onWorkspaceRename}"
             @launcher-action="${this._onLauncherAction}"
-          ></mux-sidebar>
+          ></chiso-sidebar>
         <div class="main-pane ${isWide ? 'sidebar-toggle-visible' : ''} ${isWide && this._sidebarCollapsed ? 'sidebar-collapsed' : ''}">
-          ${isWide ? html`<div class="sidebar-toggle-position"><mux-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; persistSidebarCollapsed(this._sidebarCollapsed); }}>${icon(PanelLeft,{size:17})}</mux-ui-button></div>` : ''}
+          ${isWide ? html`<div class="sidebar-toggle-position"><chiso-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; persistSidebarCollapsed(this._sidebarCollapsed); }}>${icon(PanelLeft,{size:17})}</chiso-ui-button></div>` : ''}
           ${isWide && !this._sdkChatId && panes.length === 0
-            ? html`<mux-title-bar
+            ? html`<chiso-title-bar
                 desktop
                 .dockActionsVisible="${false}"
                 @launcher-action="${this._onLauncherAction}"
                 @pane-select="${this._onActivePane}"
                 @pane-create-request="${this._createPaneOptimistic}"
-              ></mux-title-bar>`
+              ></chiso-title-bar>`
             : ''}
           ${selectedSDKChat ? '' : panes.length === 0
             ? html`
@@ -1676,12 +1676,12 @@ export class MuxApp extends LitElement {
                   <div class="subtext">
                     This workspace has nothing running. Create a pane to get started.
                   </div>
-                  <mux-ui-button @click="${this._onCreatePane}"><span slot="leading">${icon(Plus,{size:16})}</span>New pane</mux-ui-button>
+                  <chiso-ui-button @click="${this._onCreatePane}"><span slot="leading">${icon(Plus,{size:16})}</span>New pane</chiso-ui-button>
                 </div>
               `
             : html`
               <div class="terminal-session">
-                <mux-dock
+                <chiso-dock
                   .panes="${panes}"
                   .activePaneId="${store.activePaneId}"
                   .workspaceKey="${store.attached ?? ''}"
@@ -1696,30 +1696,30 @@ export class MuxApp extends LitElement {
                   @workspace-switch="${this._onWorkspaceSelected}"
                   @terminal-utility-toggle="${() => { this._terminalUtilityOpen = !this._terminalUtilityOpen; }}"
                   @layout-save="${this._onLayoutSave}"
-                ></mux-dock>
+                ></chiso-dock>
                 ${(this._terminalUtilityOpen || this._terminalUtilityMounted) && !this._sdkChatId ? html`
                   <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ?inert=${!this._terminalUtilityOpen} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
                     style=${this._terminalFilesWidth === undefined ? '' : `--terminal-files-width:${this._terminalFilesWidth}px`}>
-                    <mux-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
+                    <chiso-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
                       aria-orientation="vertical" aria-controls="terminal-files" tabindex="0"
                       @pointerdown=${this._startTerminalFilesResize}
                       @pointermove=${this._moveTerminalFilesResize}
                       @lostpointercapture=${this._persistTerminalFilesWidth}
                       @keydown=${this._keyTerminalFilesResize}
-                    ></mux-ui-pane-divider>
-                    <mux-ui-pane-divider fixed aria-hidden="true"></mux-ui-pane-divider>
-                    <mux-sdk-utility terminal-mode .sessionId=${'terminal'} @close=${this._closeTerminalUtility}></mux-sdk-utility>
+                    ></chiso-ui-pane-divider>
+                    <chiso-ui-pane-divider fixed aria-hidden="true"></chiso-ui-pane-divider>
+                    <chiso-sdk-utility terminal-mode .sessionId=${'terminal'} @close=${this._closeTerminalUtility}></chiso-sdk-utility>
                   </aside>
                 ` : ''}
               </div>
               `}
           ${this._sdkChatId ? this._sdkChatId === 'new' ? keyed(this._newChatKey, html`
-            <mux-new-chat .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></mux-new-chat>`) : this._sdkChatId === 'jobs' ? html`
-            <mux-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></mux-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
-            <mux-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></mux-connections>` : this._sdkChatId === 'skills' ? html`
-            <mux-skills></mux-skills>` : this._sdkChatId === 'memory' ? html`
-            <mux-memory .reviewFolder=${this._memoryReviewFolder}></mux-memory>` : html`
-            <mux-sdk-chat .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></mux-sdk-chat>` : ''}
+            <chiso-new-chat .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></chiso-new-chat>`) : this._sdkChatId === 'jobs' ? html`
+            <chiso-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></chiso-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
+            <chiso-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></chiso-connections>` : this._sdkChatId === 'skills' ? html`
+            <chiso-skills></chiso-skills>` : this._sdkChatId === 'memory' ? html`
+            <chiso-memory .reviewFolder=${this._memoryReviewFolder}></chiso-memory>` : html`
+            <chiso-sdk-chat .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></chiso-sdk-chat>` : ''}
         </div>
 
       </div>
@@ -1728,7 +1728,7 @@ export class MuxApp extends LitElement {
         <aside class="voice-call-strip" aria-label="Active voice call">
           <span class="voice-call-mark" aria-hidden="true">${icon(Mic,{size:16})}</span>
           <div class="voice-call-info" role="status"><strong>Voice call in ${sdkChats.chats.find(chat => chat.id === this._activeVoiceCall?.chatId)?.title || 'another chat'}</strong><span>${this._activeVoiceCall.state === 'connecting' ? 'Connecting microphone…' : 'Microphone active'}</span></div>
-          <div class="voice-call-actions"><mux-ui-button size="small" variant="quiet" accessible-label="Return to voice call" @click=${() => this._selectMainSurface(this._activeVoiceCall?.chatId || null)}>Return</mux-ui-button><mux-ui-button size="small" variant="quiet" tone="danger" accessible-label="Stop voice call" @click=${() => sdkVoiceCall.stop()}>${icon(Square,{size:14})}<span> Stop</span></mux-ui-button></div>
+          <div class="voice-call-actions"><chiso-ui-button size="small" variant="quiet" accessible-label="Return to voice call" @click=${() => this._selectMainSurface(this._activeVoiceCall?.chatId || null)}>Return</chiso-ui-button><chiso-ui-button size="small" variant="quiet" tone="danger" accessible-label="Stop voice call" @click=${() => sdkVoiceCall.stop()}>${icon(Square,{size:14})}<span> Stop</span></chiso-ui-button></div>
         </aside>` : ''}
 
       ${!isWide
@@ -1740,8 +1740,8 @@ export class MuxApp extends LitElement {
               aria-label="Navigation"
               @toggle="${this._onDrawerPopoverToggle}"
             >
-              <div class="drawer-header"><div class="drawer-history"><mux-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</mux-ui-button><mux-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</mux-ui-button></div><mux-ui-button icon-only size="large" variant="quiet" accessible-label="Close navigation" tooltip="Close navigation" @click=${this._closeDrawer}>${icon(X,{size:20})}</mux-ui-button></div>
-              <mux-sidebar
+              <div class="drawer-header"><div class="drawer-history"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</chiso-ui-button><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</chiso-ui-button></div><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Close navigation" tooltip="Close navigation" @click=${this._closeDrawer}>${icon(X,{size:20})}</chiso-ui-button></div>
+              <chiso-sidebar
                 .drawer=${true}
                 .newChatActive="${this._sdkChatId === 'new'}"
                 .terminalActive="${this._sdkChatId === null}"
@@ -1763,7 +1763,7 @@ export class MuxApp extends LitElement {
                 @workspace-create="${this._onOpenCreateModal}"
                 @workspace-rename="${this._onWorkspaceRename}"
                 @launcher-action="${this._onLauncherAction}"
-              ></mux-sidebar>
+              ></chiso-sidebar>
             </div>
           `
         : ''}
@@ -1771,31 +1771,31 @@ export class MuxApp extends LitElement {
       <div class="shell-feedback-stack" aria-live="polite">
         ${this._dispatchAlert
           ? html`
-              <mux-ui-feedback kind="error" appearance="panel" density="compact" layout="inline">
+              <chiso-ui-feedback kind="error" appearance="panel" density="compact" layout="inline">
                 ${this._dispatchAlert.message} Your prompt:
                   "${this._dispatchAlert.prompt}"
-                <mux-ui-button
+                <chiso-ui-button
                   slot="action"
                   size="small"
                   accessible-label="Dismiss session start error"
                   @click="${() => {
                     this._dispatchAlert = null;
                   }}"
-                >Dismiss</mux-ui-button>
-              </mux-ui-feedback>
+                >Dismiss</chiso-ui-button>
+              </chiso-ui-feedback>
             `
           : ''}
         ${[...this._closeAlerts.entries()].map(
           ([key, alert]) => html`
-            <mux-ui-feedback kind="error" appearance="panel" density="compact" layout="inline">
+            <chiso-ui-feedback kind="error" appearance="panel" density="compact" layout="inline">
               ${alert.message}
-              <mux-ui-button
+              <chiso-ui-button
                 slot="action"
                 size="small"
                 accessible-label="Dismiss close error"
                 @click="${() => this._dismissCloseAlert(key)}"
-              >Dismiss</mux-ui-button>
-            </mux-ui-feedback>
+              >Dismiss</chiso-ui-button>
+            </chiso-ui-feedback>
           `,
         )}
       </div>
@@ -1810,26 +1810,26 @@ export class MuxApp extends LitElement {
           `
         : ''}
       <div class="overlay ${this._connectionStatus === 'connected' ? 'hidden' : ''}">
-        Connecting to muxterm...
+        Connecting to chiso...
       </div>
 
-      ${popupPresence(this._showCreateModal ? html`<mux-workspace-create-dialog open .busy=${this._creatingWorkspace}
+      ${popupPresence(this._showCreateModal ? html`<chiso-workspace-create-dialog open .busy=${this._creatingWorkspace}
         @workspace-create-cancel=${this._cancelCreate}
-        @workspace-create-submit=${this._submitCreate}></mux-workspace-create-dialog>` : '')}
+        @workspace-create-submit=${this._submitCreate}></chiso-workspace-create-dialog>` : '')}
       ${settingsPage ? html`<section class="settings-page" aria-label="Settings">${this._renderSettings(true)}</section>` : this._overlayPanel ? html`
-        <mux-ui-dialog open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
+        <chiso-ui-dialog open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
           <div class="overlay-body">${this._renderSettings()}</div>
-        </mux-ui-dialog>
+        </chiso-ui-dialog>
       ` : ''}
       ${this._paletteProjectPanel ? html`<dialog class="palette-project-panel" aria-label=${`Project ${this._paletteProjectPanel.name}`} @chat-open=${(event: Event) => {
         event.preventDefault();
         this._paletteProjectPanel = null;
         this._paletteProjectReturnFocus = null;
         this._onChatOpen(event);
-      }} @cancel=${(event: Event) => { event.preventDefault(); this._closePaletteProjectPanel(); }}><mux-sdk-utility project-mode .sessionId=${`project:${this._paletteProjectPanel.id}`} .projectId=${this._paletteProjectPanel.id} .projectPath=${this._paletteProjectPanel.path} .remoteHost=${this._paletteProjectPanel.remoteHost||''} @close=${this._closePaletteProjectPanel}></mux-sdk-utility></dialog>` : ''}
-      <mux-global-palette .open=${this._paletteOpen} .scope=${this._paletteScope} @palette-dismiss=${this._onPaletteDismiss} @palette-select=${this._onPaletteSelect}></mux-global-palette>
+      }} @cancel=${(event: Event) => { event.preventDefault(); this._closePaletteProjectPanel(); }}><chiso-sdk-utility project-mode .sessionId=${`project:${this._paletteProjectPanel.id}`} .projectId=${this._paletteProjectPanel.id} .projectPath=${this._paletteProjectPanel.path} .remoteHost=${this._paletteProjectPanel.remoteHost||''} @close=${this._closePaletteProjectPanel}></chiso-sdk-utility></dialog>` : ''}
+      <chiso-global-palette .open=${this._paletteOpen} .scope=${this._paletteScope} @palette-dismiss=${this._onPaletteDismiss} @palette-select=${this._onPaletteSelect}></chiso-global-palette>
       ${this._showReconnectOverlay
-        ? html`<mux-reconnect-overlay
+        ? html`<chiso-reconnect-overlay
             message="${this._reconnectMessage}"
             detail="${this._reconnectDetail}"
             ?fatal="${this._daemonUnreachable && !this._updatePending}"
@@ -1837,7 +1837,7 @@ export class MuxApp extends LitElement {
             phase="${this._reconnectPhase}"
             .nextAttemptAt="${this._reconnectNextAttemptAt}"
             @retry-now="${this._onRetryNow}"
-          ></mux-reconnect-overlay>`
+          ></chiso-reconnect-overlay>`
         : ''}
     `;
   }
@@ -1859,8 +1859,8 @@ export class MuxApp extends LitElement {
       workspaceId: store.attached ?? '',
       paneId: e.detail.paneId,
     });
-    // ackPane is the component's responsibility (mux-pane-picker._selectPane or
-    // mux-dock onDidActivePanelChange). Do not ack here — the component already did.
+    // ackPane is the component's responsibility (chiso-pane-picker._selectPane or
+    // chiso-dock onDidActivePanelChange). Do not ack here — the component already did.
     store.setActivePane(e.detail.paneId);
     // This pane just became the visible tab in this client's layout, so it
     // should claim PTY-sizing authority (active-view-wins).
@@ -1972,7 +1972,7 @@ export class MuxApp extends LitElement {
       this._reconnectMessage =
         typeof msg['error'] === 'string'
           ? (msg['error'] as string)
-          : 'Cannot reach the muxterm session daemon.';
+          : 'Cannot reach the chiso session daemon.';
       this._reconnectDetail =
         typeof msg['detail'] === 'string' ? (msg['detail'] as string) : '';
       return;
@@ -2012,7 +2012,7 @@ export class MuxApp extends LitElement {
   private async _navigateChatUI(nav: { action: 'chat' | 'panel' | 'tab' | 'file' | 'note'; session_id: string; mode?: string; tab?: string; path?: string; note_id?: string }): Promise<void> {
     this._onChatOpen(new CustomEvent('chat-open', { detail: { sessionId: nav.session_id } }));
     await this.updateComplete;
-    const chat = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+    const chat = this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     await chat?.navigateUI(nav.action, nav.mode, nav.tab, nav.path, nav.note_id);
   }
 
@@ -2547,7 +2547,7 @@ export class MuxApp extends LitElement {
     const pending = this._pendingDispatch;
     if (!pending) return;
     this._pendingDispatch = null;
-    muxLog('home dispatch', `dropped: ${reason}`, {
+    chisoLog('home dispatch', `dropped: ${reason}`, {
       target: pending.workspaceId,
       cmd: pending.cmd,
     });
@@ -2594,19 +2594,19 @@ export class MuxApp extends LitElement {
     const link = workLinkFromHash(chatId);
     if (!link) return;
     await this.updateComplete;
-    const source = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+    const source = this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     if (source?.sessionId === chatId) await this._navigateWork(link.id, link.host, source, undefined, true, link.ownerOnly, link.goalRevision);
   }
 
   private _workNavigation?: AbortController;
 
-  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:MuxSDKChat; trigger?:HTMLElement; ownerOnly?:boolean; goalRevision?:number}>): void => {
+  private _onWorkOpen = (event: CustomEvent<{id:string; host:string; source:ChisoSDKChat; trigger?:HTMLElement; ownerOnly?:boolean; goalRevision?:number}>): void => {
     event.preventDefault();
     const {id, host, source, trigger, ownerOnly, goalRevision} = event.detail;
     void this._navigateWork(id, host, source, trigger, false, ownerOnly, goalRevision);
   };
 
-  private async _navigateWork(id: string, host: string, source: MuxSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false, goalRevision?: number): Promise<void> {
+  private async _navigateWork(id: string, host: string, source: ChisoSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false, goalRevision?: number): Promise<void> {
     this._workNavigation?.abort();
     const navigation = this._workNavigation = new AbortController();
     const sourceId = source.sessionId;
@@ -2645,7 +2645,7 @@ export class MuxApp extends LitElement {
         this._newChatForJob = false;
         this._closeDrawer();
         await this.updateComplete;
-        const destination = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+        const destination = this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
         if (destination?.sessionId === ownerId && !navigation.signal.aborted) {
           await destination.navigateWork(item.id, host, undefined, item.title, undefined, goalRevision);
         }
@@ -2680,7 +2680,7 @@ export class MuxApp extends LitElement {
     this._newChatForJob = false;
     this._closeDrawer();
     await this.updateComplete;
-    const chat = this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+    const chat = this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     if (chat?.sessionId === sessionId && chatHost(sessionId) === host) await chat.revealConversation(sameConversation);
   }
 
@@ -2724,8 +2724,8 @@ export class MuxApp extends LitElement {
     const focus=this._paletteProjectReturnFocus;
     this._paletteProjectReturnFocus=null;
     void this.updateComplete.then(() => {
-      const fallback=this.renderRoot.querySelector('mux-sidebar:not([hidden]):not([inert]), mux-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label="Search and launch"]');
-      const sidebarToggle=this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position mux-ui-button');
+      const fallback=this.renderRoot.querySelector('chiso-sidebar:not([hidden]):not([inert]), chiso-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Search and launch"]');
+      const sidebarToggle=this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position chiso-ui-button');
       (focus?.isConnected ? focus : fallback || sidebarToggle)?.focus({preventScroll:true});
     });
   };
@@ -2755,7 +2755,7 @@ export class MuxApp extends LitElement {
     } else {
       this._paletteProjectPanel = target.project;
       await this.updateComplete;
-      const utility=this.renderRoot.querySelector<import('./components/mux-sdk-utility.js').MuxSDKUtility>('.palette-project-panel mux-sdk-utility');
+      const utility=this.renderRoot.querySelector<import('./components/chiso-sdk-utility.js').ChisoSDKUtility>('.palette-project-panel chiso-sdk-utility');
       if (target.kind === 'file') await utility?.showFile(target.path);
       else await utility?.showWorkItem(target.id);
       return;
@@ -2765,7 +2765,7 @@ export class MuxApp extends LitElement {
     this._onChatOpen(new CustomEvent('chat-open',{detail:{sessionId:chat.id}}));
     if (target.kind === 'chat') return;
     await this.updateComplete;
-    const view=this.renderRoot.querySelector<MuxSDKChat>('mux-sdk-chat');
+    const view=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     await view?.updateComplete;
     if (target.kind === 'file') await view?.navigateUI('file',undefined,undefined,target.path);
     else await view?.navigateWork(target.id);
@@ -2787,10 +2787,10 @@ export class MuxApp extends LitElement {
     this._socket?.attachWithBreakpoint(e.detail.workspaceId, currentLayoutMode());
   };
 
-  /** The live <mux-dock> element in our shadow root, or null when absent. */
-  private get _dock(): MuxDock | null {
-    return (this.renderRoot as ShadowRoot).querySelector('mux-dock')
-      || (this.renderRoot as ShadowRoot).querySelector<MuxSDKChat>('mux-sdk-chat')?.shadowRoot?.querySelector('mux-dock')
+  /** The live <chiso-dock> element in our shadow root, or null when absent. */
+  private get _dock(): ChisoDock | null {
+    return (this.renderRoot as ShadowRoot).querySelector('chiso-dock')
+      || (this.renderRoot as ShadowRoot).querySelector<ChisoSDKChat>('chiso-sdk-chat')?.shadowRoot?.querySelector('chiso-dock')
       || null;
   }
 
@@ -2887,7 +2887,7 @@ export class MuxApp extends LitElement {
 
   private _routePaneOutput(paneId: number, data: Uint8Array): void {
     // Write directly to the registry — works for ALL panes (including
-    // background panes whose mux-pane element is not in the DOM).
+    // background panes whose chiso-pane element is not in the DOM).
     terminalRegistry.write(paneId, data);
   }
 
@@ -2895,7 +2895,7 @@ export class MuxApp extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mux-app': MuxApp;
+    'chiso-app': ChisoApp;
   }
 }
 

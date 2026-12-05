@@ -1,4 +1,4 @@
-# muxterm architecture
+# chiso architecture
 
 This is the current system overview. For exact message fields and behavior, read the linked protocol and source files. Dated plans under `docs/plans/` and `docs/designs/` record how features were developed; they are not a second current specification.
 
@@ -33,13 +33,13 @@ Sessiond assesses pane activity from the current root-process generation, authen
 
 ## Terminal protocol
 
-The browser uses one WebSocket per tab to the Go server. The server relays the sessiond protocol over a daemon connection. Sessiond frames have a four-byte big-endian length, a one-byte kind, and a payload. Control payloads are JSON; pane data carries a four-byte little-endian pane ID followed by terminal bytes. The exact vocabulary and field shapes live in [`internal/sessiond/protocol.go`](internal/sessiond/protocol.go) and [`web/src/types.ts`](web/src/types.ts). The [client protocol](docs/muxterm-client-protocol.md) describes additional client behavior.
+The browser uses one WebSocket per tab to the Go server. The server relays the sessiond protocol over a daemon connection. Sessiond frames have a four-byte big-endian length, a one-byte kind, and a payload. Control payloads are JSON; pane data carries a four-byte little-endian pane ID followed by terminal bytes. The exact vocabulary and field shapes live in [`internal/sessiond/protocol.go`](internal/sessiond/protocol.go) and [`web/src/types.ts`](web/src/types.ts). The [client protocol](docs/chiso-client-protocol.md) describes additional client behavior.
 
 On attach, the daemon sends a composition and screen replay before live pane output. The browser's terminal registry settles replay into xterm.js before treating a pane as ready. Sessiond answers terminal cursor-position (`CSI 6n`) and background-color (`OSC 11;?`) queries from its VT buffer; browser parser hooks consume those exact queries to avoid duplicate replies. See [`web/src/lib/terminal-registry.ts`](web/src/lib/terminal-registry.ts).
 
 ## Agent sessions and conversations
 
-`muxterm claude`, `muxterm codex`, and `muxterm amplifier` install invocation-scoped native hooks. Those reports enter sessiond's durable fleet. A valid agent session can exist without a workspace or pane; a terminal is an optional attachment. Raw vendor launches are outside guaranteed fleet reporting. The [session-state protocol](docs/session-state-protocol.md) defines the reporting contract.
+`chiso claude`, `chiso codex`, and `chiso amplifier` install invocation-scoped native hooks. Those reports enter sessiond's durable fleet. A valid agent session can exist without a workspace or pane; a terminal is an optional attachment. Raw vendor launches are outside guaranteed fleet reporting. The [session-state protocol](docs/session-state-protocol.md) defines the reporting contract.
 
 Mission Control is one persistent server-owned COS conversation. The Go relay admits text turns into a FIFO; a supervisor and Python sidecar run the Amplifier session and use its native SessionStore. Existing catalog metadata is read-only history-compatibility input. A missing or ambiguous established session is an error, not a reason to create a replacement history. See [`internal/server/cos.go`](internal/server/cos.go), [`internal/cos/`](internal/cos/), and [`internal/missioncontrol/`](internal/missioncontrol/).
 
