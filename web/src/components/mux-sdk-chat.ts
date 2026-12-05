@@ -2176,20 +2176,6 @@ export class MuxSDKChat extends LitElement {
       (input.kind === 'user' || input.kind === 'interjection') &&
       /(?:^|[.!?]\s+)(?:please\s+)?(?:show|give|include|provide|print|display|return|list|what (?:is|are))\b[^.!?\n]{0,80}\b(?:raw|canonical|internal)\s+(?:work(?: item)?\s+)?ids?\b/i.test(input.text));
     const policy = this.workMarkdownPolicy(showRawIds, block);
-    const reference = policy.reference;
-    if (block.kind === 'assistant' && this.chat) policy.reference = (href, label) => {
-      const file = chatFileReference(href);
-      if (!file) return reference?.(href, label) ?? null;
-      const name = label || file.path.split('/').pop() || file.path;
-      const location = file.line ? `${file.path}, line ${file.line}` : file.path;
-      return html`<mux-ui-button class="md-file-link" variant="quiet"
-        .tooltip=${location} .accessibleLabel=${`Open ${name} in Files (${location})`}
-        @click=${() => void this.openFileCitation(file.path, file.line)}>
-        <span class="md-file-icon" aria-hidden="true">${icon(FileCode,{size:15})}</span>
-        <span class="md-file-label">${name}</span>
-        ${file.line ? html`<span class="md-file-line" aria-hidden="true">L${file.line}</span>` : nothing}
-      </mux-ui-button>`;
-    };
     const markerStart = 'visualize';
     const markerEnd = '';
     const pieces: unknown[] = [];
@@ -2273,12 +2259,27 @@ export class MuxSDKChat extends LitElement {
         for (const [reference, identity] of saved) bindings.set(reference, identity);
       } catch { /* Keep bindings available in memory when storage is unavailable. */ }
     }
-    return chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host,
+    const policy = chatMarkdownPolicyForWork(this.workReferences, this.sessionId, host,
       (item, trigger, ownerOnly) => this.openWorkItem(item.id, trigger, item.title, item.remoteHost, ownerOnly),
       showRawIds, bindings, storageKey ? () => {
         try { localStorage.setItem(storageKey, JSON.stringify([...bindings])); }
         catch { /* Keep bindings available in memory when storage is unavailable. */ }
       } : undefined);
+    const reference = policy.reference;
+    if ((block.kind === 'assistant' || block.kind === 'question') && this.chat) policy.reference = (href, label) => {
+      const file = chatFileReference(href);
+      if (!file) return reference?.(href, label) ?? null;
+      const name = label || file.path.split('/').pop() || file.path;
+      const location = file.line ? `${file.path}, line ${file.line}` : file.path;
+      return html`<mux-ui-button class="md-file-link" variant="quiet"
+        .tooltip=${location} .accessibleLabel=${`Open ${name} in Files (${location})`}
+        @click=${() => void this.openFileCitation(file.path, file.line)}>
+        <span class="md-file-icon" aria-hidden="true">${icon(FileCode,{size:15})}</span>
+        <span class="md-file-label">${name}</span>
+        ${file.line ? html`<span class="md-file-line" aria-hidden="true">L${file.line}</span>` : nothing}
+      </mux-ui-button>`;
+    };
+    return policy;
   }
   private userBubble(block: Block) {
     const text = this.workMarkdownPolicy(true, block).sentText(block.text);
@@ -2975,7 +2976,7 @@ export class MuxSDKChat extends LitElement {
   }
   private questionCard(block: Block) {
     const permission = !!block.id?.startsWith('unified:approval:');
-    return html`<mux-ui-question-form .permission=${permission} agentLabel=${this.chat?.harness === 'amplifier-unified' ? 'Amplifier' : this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
+    return html`<mux-ui-question-form .markdownPolicy=${this.workMarkdownPolicy(false, block)} .permission=${permission} agentLabel=${this.chat?.harness === 'amplifier-unified' ? 'Amplifier' : this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
       .dismissible=${(this.chat?.harness === 'opencode' || this.chat?.harness === 'amplifier-unified') && block.source === 'question.requested' && !permission}
       @question-dismiss=${() => void this.submitQuestion({},block,true)}
       .pending=${this.answeringQuestion === block.id} .error=${this.questionErrorId === block.id ? this.questionError : ''}
