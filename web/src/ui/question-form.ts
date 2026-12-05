@@ -41,6 +41,11 @@ export class MuxUIQuestionForm extends LitElement {
     .md-code { padding:0 var(--ui-space-1); border-radius:var(--ui-radius-sm); }
     .md-pre { max-width:100%; overflow:auto; padding:var(--ui-space-3); }
     .md-tablewrap { overflow:auto; }
+    .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
+    .md-file-link::part(button) { min-inline-size:0; min-height:0; gap:var(--ui-space-2); padding:0 var(--ui-space-2); color:var(--ui-accent); font:inherit; }
+    .md-file-icon { display:inline-flex; flex:none; align-self:center; }
+    .md-file-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .md-file-line { flex:none; font-size:var(--ui-text-xs); }
     .option-content { flex:1; min-width:0; }
     .option label { display:block; cursor:pointer; }
     .description { margin-top:var(--ui-space-1); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
