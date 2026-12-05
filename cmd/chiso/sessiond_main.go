@@ -52,6 +52,12 @@ func serveSessiond(ctx context.Context, socketPath string) error {
 		return fmt.Errorf("create socket dir: %w", err)
 	}
 
+	releaseRuntime, err := sessiond.RegisterSystemRuntime(socketPath)
+	if err != nil {
+		return err
+	}
+	defer releaseRuntime()
+
 	srv, err := sessiond.NewServer(socketPath)
 	if err != nil {
 		return fmt.Errorf("create sessiond server: %w", err)

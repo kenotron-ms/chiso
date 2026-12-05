@@ -15,9 +15,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 const rebuildSignal = (): Plugin => ({
   name: 'rebuild-signal',
   apply: 'build',
-  enforce: 'post', // runs after vite-plugin-pwa's own closeBundle hook
-  closeBundle() {
-    writeFileSync('dist/build.stamp', String(Date.now()));
+  enforce: 'post',
+  closeBundle: {
+    order: 'post',
+    sequential: true,
+    handler() {
+      writeFileSync('dist/build.stamp', String(Date.now()));
+    },
   },
 });
 

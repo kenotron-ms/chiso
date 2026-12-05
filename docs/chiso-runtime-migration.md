@@ -3,7 +3,11 @@
 This phase starts from source PR #762, commit
 `da9db21d4b8a6b94649effdf70cafc0863840dc9`, and incorporates the recorded
 source readiness/bridge corrections through
-`84b7f9e8eafb74ec138b9e3f2d6a9474e495197b`. It is a draft delivery for
+`84f5dd71da1c81bb56d05c15e560f0199cb0c1b2` (executable source at
+`84b7f9e8eafb74ec138b9e3f2d6a9474e495197b`). The verified baseline native
+Browser-tab fix from PR #764, `23d1026e042e7dd0a906f289947a78824fab61b8`,
+is merged through the source rename with its original commits preserved.
+This is a draft delivery for
 Work #191, not permission to merge or publish. Service installation, deployment,
 self-update and rollback still require the DTU rehearsals below.
 
@@ -33,7 +37,8 @@ Read-only path discovery can find an unprepared legacy installation. `help`,
 `version` and `doctor` do not prepare or migrate directories.
 
 Preparation serializes Chiso migrators with an owned, no-follow lock file in
-each base. Existing symlink targets must resolve and belong to the current user.
+each base. Existing aliases and their resolved targets must belong to the current
+user. Symlink targets must resolve.
 Independent `chiso` and `muxterm` directories are a conflict even if one looks
 empty. Chiso refuses to merge or overwrite them. Preparation interrupted between
 directory creation and alias creation is safe to retry. A dangling alias requires
@@ -87,6 +92,21 @@ an ephemeral alternate-port instance. Dev and native local launchers clear that
 marker. Existing sessiond is left running during a deploy; its update restart
 remains subject to the existing restore-capability gate.
 
+A system sessiond holds `.system-sessiond-runtime` in its shared data directory
+under an exclusive lifetime lock. Read-only CLI, SSH transport and MCP clients
+first use their own runtime socket. If absent, a normal Linux login runtime
+(`/run/user/<uid>`) or an unset runtime may discover the live system daemon
+through that same-data receipt. The receipt must be private, regular and owned
+by the current UID; the destination runtime must also be private and owned.
+Custom `XDG_RUNTIME_DIR` values never fall back, and a receipt without its live
+lock is ignored. This avoids moving system sockets into a login directory that
+can disappear at logout. Server/daemon writers retain their own runtime and
+lifetime data fences; discovery does not authorize another writer. A historical
+root deployment that uses `/.config` / `/.local/share` continues using those
+roots. Explicit CLI use against that store requires the same
+`XDG_CONFIG_HOME=/.config XDG_DATA_HOME=/.local/share` settings as its units;
+no independent root-account store is silently selected or merged.
+
 HTTP requests accept both `X-Chiso-` and `X-Muxterm-` versions of `Agent`,
 `Origin`, `Remote-Chat`, `Remote-Origin-Chat`, `Chat-Attachment`,
 `Connection-Request` and `Guest-Lease`. Conflicting or repeated values are
@@ -101,6 +121,7 @@ support an older CLI, sidecar, remote server or already open browser tab.
 | --- | --- |
 | Browser `muxterm.*`, `muxterm-chat-*`, `muxterm:notifications:*`, `mux-*` storage keys | Preserve drafts, cached history, selections, preferences and notification receipts, including rollback writes. The source inventory lists each occurrence. |
 | Goal mode `muxterm-work`, native-ID salt `muxterm-amplifier-unified-v1:` | Keep Work ownership, pause state and native conversation IDs unchanged. |
+| Unified MCP attachment name `muxterm_session` | Retains native `mcp_muxterm_session_*` tool identifiers for transcript/resume compatibility. The attachment descriptor, URL and credentials remain transient; its HTTP server advertises Chiso. This is distinct from the cookie spelling below. |
 | OAuth clients `muxterm-web`, `muxterm-mcp`; cookies `muxterm_session`, `muxterm_pkce` and existing connector state cookies | Existing sessions and callbacks keep their identities. |
 | `muxterm:` references, GitHub `muxterm:work` / `muxterm:claimed` labels | Historical transcripts and external issue ownership remain discoverable. |
 | `muxterm-agent`, `hooks-muxterm-session` hook entry-point alias, `modules/hooks-muxterm-session -> hooks-chiso-session` source alias | Existing external driver distribution, cached source subdirectories and hook launchers still resolve. |

@@ -28,5 +28,5 @@ means the processes, servers and containers you launched.
 ## When to Delegate to chiso-expert
 
 For complex chiso workflows — multi-pane setups, running and observing commands,
-coordinating work across panes and workspaces — delegate to `muxterm:chiso-expert`. It
+coordinating work across panes and workspaces — delegate to `chiso:chiso-expert`. It
 carries detailed tool documentation and workflow patterns.

@@ -377,7 +377,7 @@ func (m *machines) localRow() machineRow {
 		Transport:   LocalMachine,
 		Connected:   true,
 	}
-	sock, err := sessiond.SocketPath()
+	sock, err := sessiond.ClientSocketPath()
 	if err != nil {
 		row.Error = err.Error()
 		return row

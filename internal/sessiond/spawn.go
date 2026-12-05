@@ -343,7 +343,15 @@ func ensurePrivateDir(dir string) error {
 // chiso serve process still running across an upgrade will have written,
 // and callers must keep working against it rather than hard-failing.
 func readServerInfo() (serverInfo, error) {
-	data, err := os.ReadFile(serverURLPath())
+	path := serverURLPath()
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		socket, err := ClientSocketPath()
+		if err != nil {
+			return serverInfo{}, err
+		}
+		path = filepath.Join(filepath.Dir(socket), "server.url")
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return serverInfo{}, fmt.Errorf("server URL file (%s): %w (is chiso serve running?)", serverURLPath(), err)
 	}

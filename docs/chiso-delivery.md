@@ -34,7 +34,10 @@ python3 scripts/audit-chiso-delivery.py --compare 49658356c0c11ad0ff1fd265ef1f35
 ```
 
 It records exact paths, lines, columns, tokens, file hashes, reasons and old/new
-file dispositions. `--allow-dirty` produces a preparation preview, never PASS.
+file dispositions. Symlink blobs are counted once, matching Git tracked-content
+search; the five saved-source/command aliases and their resolved targets are
+verified separately. Active bundle self-references must use the canonical Chiso
+namespace. `--allow-dirty` produces a preparation preview, never PASS.
 
 ## Downloads and Homebrew
 

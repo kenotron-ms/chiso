@@ -150,7 +150,7 @@ def inspect_mcp(binary, label):
                              stderr=(work/('mcp-'+label+'.log')).open('wb'),bufsize=0)
     buffer=b''
     sequence=0
-    def request(method,params):
+    def request(method,params,expected_error=None):
         nonlocal buffer,sequence
         sequence+=1
         message={'jsonrpc':'2.0','id':sequence,'method':method,'params':params}
@@ -163,7 +163,9 @@ def inspect_mcp(binary, label):
                 reply=json.loads(line)
                 if reply.get('id')!=sequence:continue
                 if 'error' in reply or reply.get('result',{}).get('isError'):
+                    if expected_error and expected_error in json.dumps(reply):return reply
                     raise RuntimeError('MCP '+label+' '+method+' failed: '+json.dumps(reply))
+                if expected_error:raise RuntimeError('MCP '+label+' unexpectedly bypassed its chat capability boundary')
                 return reply['result']
             ready,_,_=select.select([process.stdout],[],[],max(0,deadline-time.monotonic()))
             if ready:
@@ -175,9 +177,13 @@ def inspect_mcp(binary, label):
         hello=request('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'migration-rehearsal','version':'1'}})
         process.stdin.write((json.dumps({'jsonrpc':'2.0','method':'notifications/initialized'})+'\n').encode())
         workspaces=request('tools/call',{'name':'list_workspaces','arguments':{}})
-        chats=request('tools/call',{'name':'list_chat_sessions','arguments':{}})
-        if chat_id not in json.dumps(chats):raise RuntimeError('MCP '+label+' did not discover the legacy chat')
-        passed('PASS-MCP-'+label,{'serverInfo':hello.get('serverInfo'),'workspaceResponse':bool(workspaces),'legacyChatDiscovered':True})
+        catalog=request('tools/list',{})
+        names={tool['name'] for tool in catalog['tools']}
+        if not {'list_workspaces','list_chat_sessions'}.issubset(names):raise RuntimeError('MCP '+label+' lost advertised tools')
+        # This standalone process is not a harness-owned chat. Preserve the
+        # existing capability requirement instead of fabricating an origin.
+        request('tools/call',{'name':'list_chat_sessions','arguments':{}},expected_error='HTTP 403: chat capability required')
+        passed('PASS-MCP-'+label,{'serverInfo':hello.get('serverInfo'),'workspaceResponse':bool(workspaces),'chatToolAdvertised':True,'unscopedChatAccessDenied':True})
     finally:
         process.stdin.close()
         try:process.wait(timeout=5)
@@ -257,9 +263,10 @@ def verify_system_deployment():
     run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
     (secret_dir/'authorized_keys').write_text((secret_dir/'client.pub').read_text())
     (secret_dir/'known_hosts').write_text('[127.0.0.1]:2222 '+(secret_dir/'host.pub').read_text())
-    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
+    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSetEnv XDG_RUNTIME_DIR=/run/user/0\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
     (secret_dir/'ssh_config').write_text('Host chiso-dtu\n  HostName 127.0.0.1\n  Port 2222\n  User root\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
     run('sudo','mkdir','-p','/run/sshd')
+    run('sudo','install','-d','-m','700','-o','root','-g','root','/run/user/0')
     # Use a real system service, not a sudo child of the runner's login
     # session: that would inherit the runner UID's XDG runtime into root SSH.
     run('sudo','systemd-run','--unit=chiso-fixture-sshd-190','--collect','/usr/sbin/sshd','-D','-e','-f',secret_dir/'sshd_config')
@@ -282,16 +289,29 @@ def verify_system_deployment():
     _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
     if not json.loads(remote):
         raise RuntimeError('deployed CLI did not discover the real system daemon')
+    _,remote_via_transport=run(candidate,'--remote','root@chiso-dtu','workspace','list','--json',env=deployment)
+    if json.loads(remote_via_transport) != json.loads(remote):
+        raise RuntimeError('SSH sessiond-connect discovered a different daemon')
+    code,isolated=run('ssh','root@chiso-dtu','XDG_RUNTIME_DIR=/run/chiso-isolated-check /usr/local/bin/chiso workspace list --json',env=deployment,ok=False)
+    if code == 0 or 'daemon not running' not in isolated:
+        raise RuntimeError('custom runtime escaped to the system daemon: '+isolated)
+
     browser_open('deployed','http://127.0.0.1:8080/')
     pw('deployed','run-code',"""async(page)=>{
       await page.getByRole('button',{name:'Terminal',exact:true}).click();
       await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'SSH_DEPLOY_REAL_SESSIOND_OK\\n'");
       await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.__chiso?.snapshot(1)?.rowText.some(line=>line.trim()==='SSH_DEPLOY_REAL_SESSIOND_OK'));
     }""")
     screenshot('deployed','ssh-deployed-terminal')
     browser_close('deployed')
-    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'realBrowserAndDaemon':True})
+    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'remoteTransportDiscovery':True,'customRuntimeStayedIsolated':True,'realBrowserAndDaemon':True})
     run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
+    code,stopped=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment,ok=False)
+    if code == 0 or 'daemon not running' not in stopped:
+        raise RuntimeError('stopped system runtime receipt remained discoverable: '+stopped)
+    passed('PASS-stopped-system-receipt-ignored',{'noImplicitSpawn':True})
+
 
 fixture_admitted=False
 
@@ -478,6 +498,18 @@ os.execv('/usr/bin/curl',['curl',*args])
     (root/'muxterm').rmdir();(root/'muxterm').symlink_to('chiso',target_is_directory=True)
     service('start','chiso-sessiond.service','chiso.service');wait_http(8351)
     passed('PASS-mixed-store-refusal-and-retry',{'refusal':blocked[1].strip(),'laterWritePreserved':True})
+    phase='foreign-owned-state-alias'
+    service('stop','chiso.service','chiso-sessiond.service')
+    legacy_alias=home/'.local/share/muxterm'
+    run('sudo','chown','-h','65534:65534',legacy_alias)
+    try:
+        refused=run('timeout','10',candidate,'sessiond',ok=False)
+        if refused[0]==0 or 'alias '+str(legacy_alias)+' is not owned by the current user' not in refused[1]:
+            raise RuntimeError('foreign-owned alias was not refused: '+refused[1])
+    finally:
+        run('sudo','chown','-h',str(os.getuid())+':'+str(os.getgid()),legacy_alias)
+    service('start','chiso-sessiond.service','chiso.service');wait_http(8351)
+    passed('PASS-foreign-owned-alias-refusal',{'refusal':refused[1].strip(),'ownershipRepairRetry':True})
     phase='environment-precedence'
     canonical_ssh=work/'canonical-ssh-config';legacy_ssh=work/'legacy-ssh-config'
     for key,path,name in [('CHISO_SSH_CONFIG',canonical_ssh,'canonical-migration-ci'),('MUXTERM_SSH_CONFIG',legacy_ssh,'legacy-migration-ci')]:

@@ -7,6 +7,7 @@ checks naming only; platform/runtime/release gates remain separate evidence.
 """
 import argparse
 import collections
+import hashlib
 import importlib.util
 import json
 import pathlib
@@ -18,6 +19,16 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('chiso_source_rename', ROOT / 'scripts/rename-chiso.py')
 source = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source)
+
+# Actual Git symlink blobs and resolved source graphs are separate evidence.
+LEGACY_SOURCE_ALIASES = {
+    'behaviors/muxterm.yaml': ('chiso.yaml', 'Published behavior include path for saved legacy bundle registrations.'),
+    'agents/muxterm-expert.md': ('chiso-expert.md', 'Published expert-agent source path for saved legacy includes.'),
+    'context/muxterm-awareness.md': ('chiso-awareness.md', 'Published awareness-context source path for saved legacy includes.'),
+    'cmd/muxterm': ('chiso', 'Legacy Go command entry point for existing build callers.'),
+    'modules/hooks-muxterm-session': ('hooks-chiso-session', 'Legacy hook source subdirectory for cached and saved bundle registrations.'),
+}
+ACTIVE_BUNDLE_SOURCES = {'bundle.md', 'behaviors/chiso.yaml', 'agents/chiso-expert.md', 'context/chiso-awareness.md'}
 
 HISTORICAL = {
     'docs/designs/': 'Historical dated design/proposal and its original identifiers; preserved for design history, not current setup guidance.',
@@ -126,11 +137,22 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
         if len(content) == 2 and lineno is not None and lineno > len(content[0].splitlines())+1:
             return 'Historical pre-rebrand Android probe result; retains the exact observed interface and diagnostic commands.'
     if named:
+        if path in LEGACY_SOURCE_ALIASES:
+            return LEGACY_SOURCE_ALIASES[path][1]
         if path in ['cmd/muxterm', 'modules/hooks-muxterm-session']:
             return EXACT[path]
         if re.fullmatch(r'desktop/build/Muxterm(?:-1024\.png|\.icns)', path):
             return 'Installed Mac icon resource filename remains referenced by bundle packaging and signing; actual artwork is separately verified.'
     start, end = column-1, column-1+len(token)
+    if path in ACTIVE_BUNDLE_SOURCES:
+        for match in re.finditer(r'muxterm:', text, re.I):
+            if match.start() <= start and end <= match.end():
+                return 'UNCLASSIFIED-active-self-namespace'
+    if path == 'sdk-chat/unified-mcp.mjs':
+        for match in re.finditer(r"name:\s*'(?P<legacy>muxterm_session)'", text):
+            left, right = match.span('legacy')
+            if left <= start and end <= right:
+                return 'Legacy Unified MCP tool namespace retained for native transcript/resume compatibility; attachment credentials and URL remain transient, and the HTTP server advertises Chiso.'
     for match in re.finditer(r'https://(?:github[.]com|raw[.]githubusercontent[.]com)/kenotron-ms/(?P<legacy>muxterm)(?:/|$)', text):
         left, right = match.span('legacy')
         if left <= start and end <= right and path != 'tools/verify-chiso-runtime-migration.py':
@@ -166,6 +188,42 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
     return 'UNCLASSIFIED-current-token'
 
 
+
+def tracked_blob_inventory(destination):
+    report = source.inventory(destination)
+    files = []
+    for item in report['files']:
+        path = ROOT / item['path']
+        if path.is_symlink():
+            # The source phase additionally examines resolved bundle aliases.
+            # Final tracked-content counts use the symlink blob, as git grep does.
+            raw = path.readlink().as_posix().encode()
+            occurrences = [{'line': lineno, 'column': match.start()+1, 'token': match.group(),
+                            'text': line, 'reason': 'tracked symlink target'}
+                           for lineno, line in enumerate(raw.decode().splitlines(), 1)
+                           for match in source.LEGACY.finditer(line)]
+            if not occurrences:
+                continue
+            item = {**item, 'sha256': hashlib.sha256(raw).hexdigest(), 'occurrences': occurrences}
+        files.append(item)
+    report['files'] = files
+    report['legacyTermCount'] = sum(x['token'].lower() == 'muxterm' for f in files for x in f['occurrences'])
+    return report
+
+
+def source_aliases():
+    result = []
+    for name, (target, why) in sorted(LEGACY_SOURCE_ALIASES.items()):
+        path = ROOT / name
+        actual = path.readlink().as_posix() if path.is_symlink() else None
+        valid = actual == target and path.exists() and path.resolve().is_relative_to(ROOT)
+        result.append({'path': name, 'expectedTarget': target, 'target': actual, 'valid': valid,
+                       'reason': why,
+                       'trackedBlobSha256': hashlib.sha256(actual.encode()).hexdigest() if actual else None,
+                       'resolvedFileSha256': hashlib.sha256(path.read_bytes()).hexdigest() if valid and path.is_file() else None})
+    return result
+
+
 def current_document_links():
     current_roots = {'README.md', 'VISION.md', 'ARCHITECTURE.md', 'docs/README.md',
                      'desktop/README.md', 'android/README.md', 'docs/chiso-client-protocol.md',
@@ -193,7 +251,7 @@ def main():
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT):
         parser.error('write transient evidence outside the repository')
-    report = source.inventory(args.output / 'source-inventory')
+    report = tracked_blob_inventory(args.output / 'source-inventory')
     rows, paths = [], []
     for file in report['files']:
         for item in file['occurrences']:
@@ -233,7 +291,8 @@ def main():
     visual = report.get('visualResiduals', [])
     missing_paths = [item for item in dispositions if item['status'].startswith('FAIL')]
     links = current_document_links()
-    status = 'FAIL' if failures or visual or dirty or missing_paths or links['missing'] else 'PASS'
+    aliases = source_aliases()
+    status = 'FAIL' if failures or visual or dirty or missing_paths or links['missing'] or any(not x['valid'] for x in aliases) else 'PASS'
     if args.allow_dirty:
         status = 'PREVIEW'
     result = {'head': report['head'], 'status': status, 'dirtyTrackedCorpus': dirty,
@@ -241,7 +300,7 @@ def main():
               'contentOccurrences': rows, 'namedPaths': paths,
               'reasonCounts': dict(sorted(collections.Counter(x['reason'] for x in rows).items())),
               'unclassified': failures, 'visualResiduals': visual, 'missingPaths': missing_paths,
-              'comparisonBaseline': args.compare, 'currentDocumentLinks': links,
+              'comparisonBaseline': args.compare, 'currentDocumentLinks': links, 'sourceAliases': aliases,
               'fileDispositionCounts': dict(sorted(collections.Counter(x['status'] for x in dispositions).items()))}
     (args.output / 'delivery-audit.json').write_text(json.dumps(result, indent=2)+'\n')
     print(json.dumps({k: v for k, v in result.items() if k not in ['contentOccurrences', 'namedPaths']}, indent=2))
