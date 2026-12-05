@@ -1618,7 +1618,7 @@ export class MuxApp extends LitElement {
         @drawer-toggle="${this._onDrawerToggle}"
         @voice-transcript="${this._onVoiceTranscript}"
       ></mux-title-bar>` : ''}
-      <div class="content-area" ?inert=${settingsPage || !!this._paletteProjectPanel}>
+      <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel}>
         ${isWide ? html`
           <mux-sidebar
             class="navigation-motion"
