@@ -241,6 +241,45 @@ def new_work(session, ref):
     return api(session,'/api/sdk-work',{'clientRef':ref,'title':ref,'draft':True},'POST')['id']
 
 
+def verify_system_deployment():
+    secret_dir=temp/'chiso-ssh-fixture';secret_dir.mkdir(mode=0o700)
+    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'client')
+    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
+    (secret_dir/'authorized_keys').write_text((secret_dir/'client.pub').read_text())
+    (secret_dir/'known_hosts').write_text('[127.0.0.1]:2222 '+(secret_dir/'host.pub').read_text())
+    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
+    (secret_dir/'ssh_config').write_text('Host chiso-dtu\n  HostName 127.0.0.1\n  Port 2222\n  User root\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
+    run('sudo','mkdir','-p','/run/sshd')
+    sshd=subprocess.Popen(['sudo','/usr/sbin/sshd','-D','-e','-f',str(secret_dir/'sshd_config')],stdout=(work/'sshd.log').open('w'),stderr=subprocess.STDOUT)
+    children.append(sshd)
+    for tool in ('ssh','scp'):
+        wrapper=work/'shims'/tool
+        wrapper.write_text('#!/bin/sh\nexec /usr/bin/'+tool+' -F '+shlex.quote(str(secret_dir/'ssh_config'))+' "$@"\n')
+        wrapper.chmod(0o755)
+    deployment=os.environ.copy();deployment['PATH']=str(work/'shims')+os.pathsep+deployment['PATH']
+    for _ in range(30):
+        code,_=run('ssh','root@chiso-dtu','true',env=deployment,ok=False)
+        if code==0:break
+        time.sleep(1)
+    run(candidate,'deploy','root@chiso-dtu',env=deployment)
+    wait_http(8080)
+    run('ssh','root@chiso-dtu','systemctl is-active --quiet chiso.service chiso-sessiond.service',env=deployment)
+    _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
+    if not json.loads(remote):
+        raise RuntimeError('deployed CLI did not discover the real system daemon')
+    browser_open('deployed','http://127.0.0.1:8080/')
+    pw('deployed','run-code',"""async(page)=>{
+      await page.getByRole('button',{name:'Terminal',exact:true}).click();
+      await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'SSH_DEPLOY_REAL_SESSIOND_OK\\n'");
+      await page.keyboard.press('Enter');
+    }""")
+    screenshot('deployed','ssh-deployed-terminal')
+    browser_close('deployed')
+    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'realBrowserAndDaemon':True})
+    run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
+
+fixture_admitted=False
+
 try:
     # A fresh hosted VM must have no installed app before this rehearsal.
     roots=[(home/'.config','config'),(home/'.local/share','data'),(home/'.cache','cache'),(Path(os.environ['XDG_RUNTIME_DIR']),'runtime')]
@@ -250,6 +289,7 @@ try:
                 raise RuntimeError('BLOCKED-runtime-fixture-not-fresh: '+str(base/name))
     if installed.exists() or old_command.exists():
         raise RuntimeError('BLOCKED-runtime-fixture-not-fresh: executable already installed')
+    fixture_admitted=True
     run('sudo','chpasswd',input=os.environ['USER']+':'+password+'\n')
     old_command.parent.mkdir(parents=True,exist_ok=True)
     shutil.copy2(legacy,old_command)
@@ -294,7 +334,7 @@ os.execv('/usr/bin/curl',['curl',*args])
 ''')
     (work/'shims/curl').chmod(0o755)
     nginx=work/'nginx';nginx.mkdir()
-    (nginx/'nginx.conf').write_text('''events {}\nhttp {
+    (nginx/'nginx.conf').write_text('''pid PATH/nginx.pid;\nevents {}\nhttp {
  map $http_upgrade $connection_upgrade { default upgrade; '' close; }
  client_body_temp_path PATH/client; proxy_temp_path PATH/proxy;
  log_format migration '$request_method $uri $status';
@@ -462,42 +502,6 @@ os.execv('/usr/bin/curl',['curl',*args])
     if competing[0]==0 or 'data already has an owner' not in competing[1]:
         raise RuntimeError('a second runtime escaped the shared data owner: '+competing[1])
     passed('PASS-cross-runtime-owner-fence',{'refusal':competing[1].strip()})
-    phase='SSH-system-deployment'
-    secret_dir=temp/'chiso-ssh-fixture';secret_dir.mkdir(mode=0o700)
-    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'client')
-    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
-    (secret_dir/'authorized_keys').write_text((secret_dir/'client.pub').read_text())
-    (secret_dir/'known_hosts').write_text('[127.0.0.1]:2222 '+(secret_dir/'host.pub').read_text())
-    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
-    (secret_dir/'ssh_config').write_text('Host chiso-dtu\n  HostName 127.0.0.1\n  Port 2222\n  User root\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
-    run('sudo','mkdir','-p','/run/sshd')
-    sshd=subprocess.Popen(['sudo','/usr/sbin/sshd','-D','-e','-f',str(secret_dir/'sshd_config')],stdout=(work/'sshd.log').open('w'),stderr=subprocess.STDOUT)
-    children.append(sshd)
-    for tool in ('ssh','scp'):
-        wrapper=work/'shims'/tool
-        wrapper.write_text('#!/bin/sh\nexec /usr/bin/'+tool+' -F '+shlex.quote(str(secret_dir/'ssh_config'))+' "$@"\n')
-        wrapper.chmod(0o755)
-    deployment=os.environ.copy();deployment['PATH']=str(work/'shims')+os.pathsep+deployment['PATH']
-    for _ in range(30):
-        code,_=run('ssh','root@chiso-dtu','true',env=deployment,ok=False)
-        if code==0:break
-        time.sleep(1)
-    run(candidate,'deploy','root@chiso-dtu',env=deployment)
-    wait_http(8080)
-    run('ssh','root@chiso-dtu','systemctl is-active --quiet chiso.service chiso-sessiond.service',env=deployment)
-    _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
-    if not json.loads(remote):
-        raise RuntimeError('deployed CLI did not discover the real system daemon')
-    browser_open('deployed','http://127.0.0.1:8080/')
-    pw('deployed','run-code',"""async(page)=>{
-      await page.getByRole('button',{name:'Terminal',exact:true}).click();
-      await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'SSH_DEPLOY_REAL_SESSIOND_OK\\n'");
-      await page.keyboard.press('Enter');
-    }""")
-    screenshot('deployed','ssh-deployed-terminal')
-    browser_close('deployed')
-    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'realBrowserAndDaemon':True})
-    run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
     phase='complete'
     result['status']='PASS-runtime-migration-core'
 except Exception as error:
@@ -505,8 +509,14 @@ except Exception as error:
     for session in list(browsers):
         try:screenshot(session,'FAIL-'+phase)
         except Exception:pass
-    raise
 finally:
+    # SSH/system deployment is independent of the user-store/PAM rehearsal.
+    # Attempt it even if an earlier case failed, preserving both outcomes.
+    if fixture_admitted:
+        try:
+            verify_system_deployment()
+        except Exception as error:
+            result.setdefault('failedCases',[]).append({'name':'FAIL-SSH-system-deploy','error':str(error)})
     for session in list(browsers):
         try:browser_close(session)
         except Exception:pass
@@ -518,5 +528,10 @@ finally:
         except subprocess.TimeoutExpired:child.kill();child.wait()
     _,journal=run('journalctl','--user','-u','chiso.service','-u','muxterm.service','-n','150','--no-pager',ok=False)
     (work/'service-journal.log').write_text(journal)
+    if result.get('error') or result.get('failedCases'):
+        result['status']='FAIL-runtime-migration'
     (work/'runtime-result.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2),flush=True)
+
+if not result.get('status','').startswith('PASS'):
+    raise SystemExit(1)
