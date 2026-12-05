@@ -38,6 +38,7 @@ FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed
 # Wire/storage identities stay byte-for-byte compatible until Work #190 migrates them.
 # Unlike a file exclusion, each protected occurrence gets its own residual entry.
 COMPAT = re.compile(
+    r'docs/muxterm-client-protocol\.md|'
     r'MUXTERM_[A-Z0-9_]*|'
     r'__muxtermDesktop\w*|__muxterm(?:Browser\w*|PendingBrowserOpens|OpenChatPopout|ChatPopout)|muxtermDesktopVersion|'
     r'io\.ampbox\.muxterm(?:\.desktop)?|com\.muxterm(?:[-.][\w-]+)?|'

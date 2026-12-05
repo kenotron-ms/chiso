@@ -33,7 +33,7 @@ Sessiond assesses pane activity from the current root-process generation, authen
 
 ## Terminal protocol
 
-The browser uses one WebSocket per tab to the Go server. The server relays the sessiond protocol over a daemon connection. Sessiond frames have a four-byte big-endian length, a one-byte kind, and a payload. Control payloads are JSON; pane data carries a four-byte little-endian pane ID followed by terminal bytes. The exact vocabulary and field shapes live in [`internal/sessiond/protocol.go`](internal/sessiond/protocol.go) and [`web/src/types.ts`](web/src/types.ts). The [client protocol](docs/chiso-client-protocol.md) describes additional client behavior.
+The browser uses one WebSocket per tab to the Go server. The server relays the sessiond protocol over a daemon connection. Sessiond frames have a four-byte big-endian length, a one-byte kind, and a payload. Control payloads are JSON; pane data carries a four-byte little-endian pane ID followed by terminal bytes. The exact vocabulary and field shapes live in [`internal/sessiond/protocol.go`](internal/sessiond/protocol.go) and [`web/src/types.ts`](web/src/types.ts). The [client protocol](docs/muxterm-client-protocol.md) describes additional client behavior.
 
 On attach, the daemon sends a composition and screen replay before live pane output. The browser's terminal registry settles replay into xterm.js before treating a pane as ready. Sessiond answers terminal cursor-position (`CSI 6n`) and background-color (`OSC 11;?`) queries from its VT buffer; browser parser hooks consume those exact queries to avoid duplicate replies. See [`web/src/lib/terminal-registry.ts`](web/src/lib/terminal-registry.ts).
 
