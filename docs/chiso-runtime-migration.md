@@ -37,7 +37,8 @@ Read-only path discovery can find an unprepared legacy installation. `help`,
 `version` and `doctor` do not prepare or migrate directories.
 
 Preparation serializes Chiso migrators with an owned, no-follow lock file in
-each base. Existing symlink targets must resolve and belong to the current user.
+each base. Existing aliases and their resolved targets must belong to the current
+user. Symlink targets must resolve.
 Independent `chiso` and `muxterm` directories are a conflict even if one looks
 empty. Chiso refuses to merge or overwrite them. Preparation interrupted between
 directory creation and alias creation is safe to retry. A dangling alias requires

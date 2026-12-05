@@ -478,6 +478,18 @@ os.execv('/usr/bin/curl',['curl',*args])
     (root/'muxterm').rmdir();(root/'muxterm').symlink_to('chiso',target_is_directory=True)
     service('start','chiso-sessiond.service','chiso.service');wait_http(8351)
     passed('PASS-mixed-store-refusal-and-retry',{'refusal':blocked[1].strip(),'laterWritePreserved':True})
+    phase='foreign-owned-state-alias'
+    service('stop','chiso.service','chiso-sessiond.service')
+    legacy_alias=home/'.local/share/muxterm'
+    run('sudo','chown','-h','65534:65534',legacy_alias)
+    try:
+        refused=run('timeout','10',candidate,'sessiond',ok=False)
+        if refused[0]==0 or 'alias '+str(legacy_alias)+' is not owned by the current user' not in refused[1]:
+            raise RuntimeError('foreign-owned alias was not refused: '+refused[1])
+    finally:
+        run('sudo','chown','-h',str(os.getuid())+':'+str(os.getgid()),legacy_alias)
+    service('start','chiso-sessiond.service','chiso.service');wait_http(8351)
+    passed('PASS-foreign-owned-alias-refusal',{'refusal':refused[1].strip(),'ownershipRepairRetry':True})
     phase='environment-precedence'
     canonical_ssh=work/'canonical-ssh-config';legacy_ssh=work/'legacy-ssh-config'
     for key,path,name in [('CHISO_SSH_CONFIG',canonical_ssh,'canonical-migration-ci'),('MUXTERM_SSH_CONFIG',legacy_ssh,'legacy-migration-ci')]:

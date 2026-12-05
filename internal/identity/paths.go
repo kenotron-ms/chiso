@@ -81,6 +81,11 @@ func share(base, canonical, legacy string) error {
 	// Dangling aliases are an incomplete/manual migration, not empty state.
 	for _, p := range []string{a, b} {
 		if li, err := os.Lstat(p); err == nil && li.Mode()&os.ModeSymlink != 0 {
+			// In a shared temporary base, target ownership alone does not
+			// prevent another UID from replacing its own redirecting alias.
+			if owner, ok := li.Sys().(*syscall.Stat_t); !ok || int(owner.Uid) != os.Getuid() {
+				return fmt.Errorf("Chiso migration: alias %s is not owned by the current user; repair its ownership before retrying", p)
+			}
 			if _, err := os.Stat(p); err != nil {
 				return fmt.Errorf("Chiso migration: unresolved alias %s: %w; repair its target and retry", p, err)
 			}
