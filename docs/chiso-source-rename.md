@@ -69,6 +69,8 @@ Work #191; native client identities and installation compatibility are owned by
 Work #190. Their inventory dispositions are explicitly BLOCKED by the owning
 phase, rather than counted as completed application renames. The source PR must
 be integrated with those phases before release automation runs.
+References to deferred documents retain their actual tracked filenames, including
+`docs/muxterm-client-protocol.md`, until the documentation phase moves them.
 
 `visualResiduals` also names the inherited **M monogram** still drawn by
 `web/public/icons/icon.svg` and `icon-maskable.svg` as `BLOCKED-app-monogram`.
