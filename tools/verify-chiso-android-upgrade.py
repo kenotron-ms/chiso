@@ -100,8 +100,12 @@ def browser_snapshot():
     return hashes
 
 
+logcat = None
 result = {'head': os.environ.get('GITHUB_SHA'), 'baseline': os.environ['CHISO_ANDROID_BASELINE_TAG']}
 try:
+    (work / 'webview-provider.txt').write_text(device('shell','dumpsys','webviewupdate'))
+    device('shell','setprop','log.tag.muxterm','VERBOSE')
+    logcat = subprocess.Popen([adb,'-s',serial,'logcat','-v','threadtime','muxterm:V','Muxterm:V','chromium:V','AndroidRuntime:V','WebViewFactory:V','ActivityTaskManager:I','*:S'], stdout=(work/'app-lifecycle.log').open('w'), stderr=subprocess.STDOUT)
     old_signer, new_signer = signer(source), signer(candidate)
     result['signerSha256'] = new_signer
     if old_signer != new_signer:
@@ -188,6 +192,9 @@ except Exception as exc:
         pass
     raise
 finally:
+    if logcat is not None:
+        logcat.terminate()
+        logcat.wait(timeout=10)
     try:
         (work / 'app-logcat.txt').write_text(device('logcat', '-d', '-t', '1200'))
     except Exception:
