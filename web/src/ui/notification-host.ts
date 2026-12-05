@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
+import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
 import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
@@ -82,6 +83,7 @@ export class ChisoNotificationHost extends LitElement {
       if (!stack?.shadowRoot) return;
       if (!this.adapted) {
         this.adapted = true;
+        ensurePopoverStyles(stack.shadowRoot);
         // The selected port currently pauses for hover/visibility, but not
         // keyboard focus. Its expand configuration pauses existing timers.
         stack.shadowRoot.addEventListener('focusin', () => stack.configure({expand:true}));

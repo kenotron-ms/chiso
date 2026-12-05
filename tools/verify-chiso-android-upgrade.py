@@ -61,19 +61,30 @@ def tree():
     return xml
 
 
+def control_bounds(xml, labels):
+    if not xml:
+        return []
+    expected = {label.casefold() for label in labels}
+    result = []
+    for node in ET.fromstring(xml).iter('node'):
+        if node.get('package') != package or node.get('enabled') != 'true':
+            continue
+        if not any(node.get(key, '').strip().casefold() in expected for key in ('text', 'content-desc')):
+            continue
+        bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+        if len(bounds) == 4 and bounds[2] > bounds[0] >= 0 and bounds[3] > bounds[1] >= 0:
+            result.append(bounds)
+    return result
+
+
 def tap_label(labels, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        xml = tree()
-        if not xml:
-            time.sleep(1)
-            continue
-        for node in ET.fromstring(xml).iter('node'):
-            if any(node.get(key, '').strip() in labels for key in ('text', 'content-desc')):
-                bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
-                if len(bounds) == 4:
-                    device('shell', 'input', 'tap', str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
-                    return
+        matches = control_bounds(tree(), labels)
+        if matches:
+            left, top, right, bottom = matches[0]
+            device('shell', 'input', 'tap', str((left+right)//2), str((top+bottom)//2))
+            return
         time.sleep(1)
     raise RuntimeError('FAIL-Android-native-control: missing ' + repr(labels))
 
@@ -105,7 +116,7 @@ result = {'head': os.environ.get('GITHUB_SHA'), 'baseline': os.environ['CHISO_AN
 try:
     (work / 'webview-provider.txt').write_text(device('shell','dumpsys','webviewupdate'))
     device('shell','setprop','log.tag.muxterm','VERBOSE')
-    logcat = subprocess.Popen([adb,'-s',serial,'logcat','-v','threadtime','muxterm:V','Muxterm:V','chromium:V','AndroidRuntime:V','WebViewFactory:V','ActivityTaskManager:I','*:S'], stdout=(work/'app-lifecycle.log').open('w'), stderr=subprocess.STDOUT)
+    logcat = subprocess.Popen([adb,'-s',serial,'logcat','-b','all','-v','threadtime'], stdout=(work/'app-lifecycle.log').open('w'), stderr=subprocess.STDOUT)
     old_signer, new_signer = signer(source), signer(candidate)
     result['signerSha256'] = new_signer
     if old_signer != new_signer:
@@ -140,11 +151,11 @@ try:
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         xml = tree()
-        if xml and 'Terminal' in xml:
+        if control_bounds(xml, {'Terminal'}):
             tap_label({'Terminal'})
             break
-        if xml and ('Show sidebar' in xml or 'Open sidebar' in xml):
-            tap_label({'Show sidebar', 'Open sidebar'})
+        if control_bounds(xml, {'Open navigation', 'Show sidebar', 'Open sidebar'}):
+            tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
         time.sleep(1)
     else:
         raise RuntimeError('FAIL-Android-WebView-readiness: real app did not expose its terminal')
@@ -169,14 +180,16 @@ try:
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         xml = tree() or ''
-        if 'Terminal' in xml:
+        if control_bounds(xml, {'Terminal'}):
             tap_label({'Terminal'})
             break
-        if 'Show sidebar' in xml or 'Open sidebar' in xml:
-            tap_label({'Show sidebar', 'Open sidebar'})
+        if control_bounds(xml, {'Open navigation', 'Show sidebar', 'Open sidebar'}):
+            tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
         time.sleep(1)
     else:
         raise RuntimeError('FAIL-Android-post-upgrade-WebView: terminal never appeared')
+    capture('chiso-before-terminal-input')
+    (work/'before-terminal-input.xml').write_text(tree() or '')
     tap_label({'Terminal input'})
     marker = 'ANDROID_POST_UPGRADE_OK'
     device('shell', 'input', 'text', 'echo%s' + marker)
@@ -215,8 +228,8 @@ try:
     # Exercise a web popover on the same old WebView that previously threw
     # on the notification library's unguarded showPopover call.
     tap_label({'CANCEL', 'Cancel'})
-    if 'New Chat' not in (tree() or ''):
-        tap_label({'Show sidebar', 'Open sidebar'})
+    if not control_bounds(tree(), {'New chat'}):
+        tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
     capture('chiso-web-navigation')
     tap_label({'New Chat'})
     tap_label({'Activity'})
@@ -240,6 +253,8 @@ finally:
         logcat.wait(timeout=10)
     try:
         (work / 'app-logcat.txt').write_text(device('logcat', '-d', '-t', '1200'))
+        (work / 'app-exit-info.txt').write_text(device('shell','dumpsys','activity','exit-info',package))
+        (work / 'app-crash-buffer.txt').write_text(device('logcat','-b','crash','-d'))
     except Exception:
         pass
     (work / 'android-result.json').write_text(json.dumps(result, indent=2)+'\n')

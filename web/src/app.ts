@@ -1,5 +1,5 @@
 // Install the platform fallback before notification/custom-element modules run.
-import '@oddbird/popover-polyfill';
+import './lib/popover-support.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
