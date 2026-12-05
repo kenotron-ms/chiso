@@ -332,21 +332,15 @@ export class MuxApp extends LitElement {
     .popout-chat { position:relative; flex:1; min-height:0; }
 
     @media (display-mode: window-controls-overlay) {
-      .popout-chrome {
-        --popout-controls-height: max(var(--ui-control-lg), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, var(--ui-control-lg))));
-      }
-      .popout-chrome .window-chrome {
-        height:var(--popout-controls-height);
+      /* Fixed mobile drawers and pop-outs share the shell's reserved row. */
+      :host {
+        --ui-window-chrome-height: max(var(--ui-control-lg), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, var(--ui-control-lg))));
       }
       .popout-chat { --wco-right-inset:0px; }
-    }
-
-
-    @media (display-mode: window-controls-overlay) {
       .window-chrome {
         display: block;
         flex: none;
-        height: max(var(--ui-control-lg), calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, var(--ui-control-lg))));
+        height: var(--ui-window-chrome-height);
         background: var(--ui-surface-nav);
         -webkit-app-region: drag;
         app-region: drag;
@@ -447,9 +441,9 @@ export class MuxApp extends LitElement {
       --drawer-dur: var(--ui-motion-fast);
 
       position: fixed;
-      inset: 0 auto 0 0;
+      inset: var(--ui-window-chrome-height, 0px) auto 0 0;
       width: 100vw;
-      height: 100%;
+      height: calc(100% - var(--ui-window-chrome-height, 0px));
       max-width: none;
       max-height: none;
       margin: 0;

@@ -877,3 +877,28 @@ export const PhoneUtilityPaneMotion: Story = {
   parameters:{apiFixture:chatFixture('storybook-phone-utility-motion')},
   play:openGoalTab,
 };
+
+// Exercise with DevTools' Window Controls Overlay mode as well as a normal
+// viewport. The 62px sibling clearance matches the app shell's sidebar toggle;
+// the right inset stands in for browser-owned controls, never app buttons.
+export const PwaHeaderClearance: Story = {
+  args:{sessionId:'storybook-pwa-header-clearance'},
+  parameters:{
+    apiFixture:chatFixture('storybook-pwa-header-clearance'),
+    docs:{description:{story:'Enable Window Controls Overlay in DevTools. The shell reserves 62px on the left and 200px on the right. Chat options, Library and the utility toggle must stay inside the shell bounds. Verify native hit testing separately in an installed PWA.'}},
+  },
+  render:(args:ChatArgs) => html`<div style="position:relative;width:100%;height:100vh;--ui-window-chrome-height:${args.compact ? 44 : 0}px;--ui-screen-header-clearance:62px;--ui-screen-header-padding-left:62px;--ui-screen-header-wco-padding-left:0px;--wco-right-inset:200px"><div style="position:absolute;inset:var(--ui-window-chrome-height) 0 0"><mux-sdk-chat .sessionId=${args.sessionId} .compact=${args.compact}></mux-sdk-chat></div></div>`,
+};
+export const PwaHeaderWithUtility: Story = {
+  ...PwaHeaderClearance,
+  play:openGoalTab,
+};
+export const PhonePwaHeader: Story = {
+  ...PwaHeaderClearance,
+  args:{sessionId:'storybook-pwa-header-clearance',compact:true},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const PhonePwaUtility: Story = {
+  ...PhonePwaHeader,
+  play:openGoalTab,
+};
