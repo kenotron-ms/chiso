@@ -12,6 +12,6 @@ html, body {
   --ui-scrollbar-color: auto;
 }
 
-mux-app {
+chiso-app, mux-app {
   box-sizing: border-box !important;
 }

@@ -14,7 +14,7 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = 'scripts/rename-chiso.py'
-DOM_CONSUMERS = {'desktop/assets/browser.js', 'desktop/local.go'}
+DOM_CONSUMERS = {'desktop/assets/browser.js', 'desktop/assets/shell.css', 'desktop/local.go'}
 LEGACY = re.compile(r'(?i:muxterm)|(?<![\w])(?:mux-|MUX-|Mux(?=[A-Z])|mux(?=[A-Z]))')
 # Separate delivery nodes own these surfaces. Every occurrence is still inventoried.
 DEFERRED = {
@@ -71,6 +71,8 @@ def transform(text, path=''):
         # Readiness consumes the frontend root; native storage/wire IDs stay stable.
         return text.replace('strings.Contains(string(body), "<mux-app>")',
                             '(strings.Contains(string(body), "<chiso-app>") || strings.Contains(string(body), "<mux-app>"))')
+    if path == 'desktop/assets/shell.css':
+        return text.replace('\nmux-app {', '\nchiso-app, mux-app {')
     protected = []
 
     def keep(match):
