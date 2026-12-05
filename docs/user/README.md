@@ -1,10 +1,10 @@
-# Muxterm user guide
+# Chiso user guide
 
 Start with one conversation. Ask your agent to make something you can open and check, then use Work when you want to hand off tasks and follow their progress.
 
 ## Start here
 
-1. [Set up Muxterm](installation.md) and connect an agent.
+1. [Set up Chiso](installation.md) and connect an agent.
 2. [Create and open your first file](create-a-file.html). Follow the illustrated walkthrough from a project folder to a finished bird-walk guide.
 3. [Work in chats](chats.md) to choose an agent, give it context, or open another tool without leaving the conversation.
 
@@ -19,4 +19,4 @@ Start with one conversation. Ask your agent to make something you can open and c
 | Repeat a task on a schedule | [Schedule jobs](jobs.md) |
 | Run a command in a shell I can return to | [Use the terminal](terminal.md) |
 | Change colors, text, or chat artwork | [Change appearance](appearance.md) |
-| Check progress from a phone or another host | [Open Muxterm on another screen](remote-projects.md) |
+| Check progress from a phone or another host | [Open Chiso on another screen](remote-projects.md) |

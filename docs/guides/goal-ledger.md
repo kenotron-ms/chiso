@@ -20,11 +20,11 @@ operator. The shared ledger stays behind the UI as the authority and history sto
 | Adapter | Goal controls | Boundary |
 | --- | --- | --- |
 | Codex app-server | Experimental native get/set, pause/resume, clear and notifications | Initial set may start native execution. A human `/goal <condition>` retries a blocked goal with active status; other edits do not request active status. Edits after complete/clear/uncertainty are paused for explicit resume. Native execution, evaluation, and continuation remain Codex-owned. |
-| Amplifier Unified | Muxterm-owned goals for scheduled Work | The released Unified adapter exposes turn interruption and session reconnect. Muxterm controls the Work goal and continuation through its durable ledger. A loopback host with session tools enabled is required to read and update Work. |
+| Amplifier Unified | Muxterm-owned goals for scheduled Work | The released Unified adapter exposes turn interruption and session reconnect. Chiso controls the Work goal and continuation through its durable ledger. A loopback host with session tools enabled is required to read and update Work. |
 | Amplifier loop-live | Coordinator goal mutation and native progress observations | Conditions and revisions are installed in the native loop. Its continuation guard prevents further automatic turns while suspended. A human-directed initial start/resume submits one input; native evaluation/continuation owns subsequent work. |
-| Claude Agent SDK | Built-in `/goal` command dispatch and `active_goal` observations | Discover the native command first. A structured `local_command_run` acknowledges dispatch, not achievement or applied condition; native observations establish application. Suspend clears the native goal while retaining the muxterm condition. Reactivation is a new native goal with reset counters, not an exact native pause/resume. A null observation cannot distinguish achieved from cleared. |
+| Claude Agent SDK | Built-in `/goal` command dispatch and `active_goal` observations | Discover the native command first. A structured `local_command_run` acknowledges dispatch, not achievement or applied condition; native observations establish application. Suspend clears the native goal while retaining the chiso condition. Reactivation is a new native goal with reset counters, not an exact native pause/resume. A null observation cannot distinguish achieved from cleared. |
 
-Unified 0.137.5 provides native goals and saved tasks through its runtime control API. The saved-task API supports revisioned pause, resume, block, and evidence-bearing completion. In an isolated session the Unified agent resumed a task after a human paused it. Scheduled Work uses the Muxterm ledger to enforce the human pause across worker turns and reconnects.
+Unified 0.137.5 provides native goals and saved tasks through its runtime control API. The saved-task API supports revisioned pause, resume, block, and evidence-bearing completion. In an isolated session the Unified agent resumed a task after a human paused it. Scheduled Work uses the Chiso ledger to enforce the human pause across worker turns and reconnects.
 
 These are adapter boundaries, not claims that upstream harnesses lack features.
 Claude native command availability does not establish model authentication. A
@@ -44,7 +44,7 @@ Work goal observation; it does not complete or cancel the Work item.
 
 ## Storage and receipts
 
-Muxterm owns `sdk-chat/goals.sqlite` beneath its data directory.
+Chiso owns `sdk-chat/goals.sqlite` beneath its data directory.
 The SQLite driver is pure Go, including the CGO-disabled Darwin release builds;
 the ledger file format is unchanged.
 SQLite stores one versioned JSON document per chat; relational fields are identity and a transactional
@@ -185,8 +185,8 @@ finished goal requires a human start.
 
 Claude's native ProposeGoal tool is intercepted at its native PreToolUse hook and
 recorded as an inert proposal instead of allowing its direct-setting option to
-bypass muxterm consent. The agent chooses what to propose; a human chooses what
-may execute. The native goal evaluator, not muxterm, judges its condition.
+bypass chiso consent. The agent chooses what to propose; a human chooses what
+may execute. The native goal evaluator, not chiso, judges its condition.
 
 Agent sends require a server-issued sender capability. Explicit side and voice
 handoffs to the main chat remain available. Goal controls require the owner
@@ -195,7 +195,7 @@ approved revisions.
 
 This is an application authority boundary, **not OS isolation**. A harness with
 an unrestricted shell under the same OS user can read capability files, forge
-HTTP headers, invoke other local binaries, or automate a browser outside muxterm.
+HTTP headers, invoke other local binaries, or automate a browser outside chiso.
 No same-user filesystem or shell sandbox is claimed.
 
 ## Observation storage and backfill
@@ -210,7 +210,7 @@ for one chat or verifies and cuts over one chat. Repeat until the command
 reports that no legacy goals remain.
 
 ```sh
-muxterm goal-observations-backfill /path/to/goals.sqlite
+chiso goal-observations-backfill /path/to/goals.sqlite
 ```
 
 Legacy writes continue to append to the embedded array while the chat is being
@@ -232,7 +232,7 @@ against the ledger with the upgraded binary. Repeat until it reports
 `compacted=0`.
 
 ```sh
-muxterm goal-objectives-backfill /path/to/goals.sqlite
+chiso goal-objectives-backfill /path/to/goals.sqlite
 ```
 
 Each invocation moves up to 128 rows in one transaction. Readers accept both

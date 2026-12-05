@@ -14,7 +14,7 @@ Set subtitles in a separate charcoal band below the footage, with a copper secti
 
 ## Opening chapters
 
-The first two clips follow one fresh project, Field guide. Both use screen recordings of the isolated Muxterm app. Codex wrote the Markdown file visible in the second clip.
+The first two clips follow one fresh project, Field guide. Both use screen recordings of the isolated Chiso app. Codex wrote the Markdown file visible in the second clip.
 
 | Clip | Camera and action |
 | --- | --- |
@@ -41,7 +41,7 @@ Keep the actual New Chat dropdown at a fixed size and position. Cut between eigh
 
 ## Price research in the Mac browser
 
-The real Muxterm chat asks which retailer has the lowest delivered price for the same binoculars. Keep chat and browser together. The agent opens each seller’s delivery quote, then compares the three totals in chat. The sample store has fictional offers and no checkout.
+The real Chiso chat asks which retailer has the lowest delivered price for the same binoculars. Keep chat and browser together. The agent opens each seller’s delivery quote, then compares the three totals in chat. The sample store has fictional offers and no checkout.
 
 ## Research a purchase
 

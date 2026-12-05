@@ -40,6 +40,21 @@ jobs:
           name: muxterm-linux-arm64
           path: dist-arm64
 
+      - name: Run GoReleaser
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: 'v2.20.4'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Generate Homebrew tap token
         uses: actions/create-github-app-token@v2
         id: tap-token
@@ -47,16 +62,27 @@ jobs:
           app-id: ${{ secrets.HOMEBREW_APP_ID }}
           private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
           repositories: homebrew-tap
-
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+      - uses: actions/checkout@v4
         with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: release --clean
+          repository: kenotron-ms/homebrew-tap
+          token: ${{ steps.tap-token.outputs.token }}
+          path: homebrew-tap
+      - name: Render the existing formula from published checksums
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.tap-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --dir "$RUNNER_TEMP/chiso-checksums"
+          python3 scripts/render-homebrew-formula.py --tag "$GITHUB_REF_NAME" --checksums "$RUNNER_TEMP/chiso-checksums/checksums.txt" --output homebrew-tap/Formula/muxterm.rb
+          ruby -c homebrew-tap/Formula/muxterm.rb
+      - name: Publish Homebrew formula without changing its upgrade identity
+        working-directory: homebrew-tap
+        run: |
+          if git diff --quiet -- Formula/muxterm.rb; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/muxterm.rb
+          git commit -m "Update Chiso to $GITHUB_REF_NAME"
+          git push origin HEAD:main
 
   macos-app:
     needs: release
@@ -150,8 +176,9 @@ jobs:
           launcher_count=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -c 'android.intent.category.LAUNCHER')
           test "$launcher_count" -eq 1
           cp "$apk" "Muxterm-$version-android.apk"
+          sha256sum "Muxterm-$version-android.apk" > android-checksums.txt
 
       - name: Attach Android APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" android/Muxterm-"${GITHUB_REF_NAME#v}"-android.apk --clobber
+        run: gh release upload "$GITHUB_REF_NAME" android/Muxterm-"${GITHUB_REF_NAME#v}"-android.apk android/android-checksums.txt --clobber

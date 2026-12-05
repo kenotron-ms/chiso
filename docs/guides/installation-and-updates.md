@@ -5,17 +5,21 @@
 ### macOS — Homebrew
 ```bash
 brew install kenotron-ms/tap/muxterm
+muxterm
 ```
+
+The existing Homebrew formula and `muxterm` command remain available for upgrades.
+Linux and source installs also provide the canonical `chiso` command.
 
 ### Linux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kenotron-ms/muxterm/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh | bash
 ```
 
 Or review first:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kenotron-ms/muxterm/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh -o install.sh
 less install.sh
 bash install.sh
 ```
@@ -26,27 +30,27 @@ Terminal and workspace features work without an AI provider. AI setup is optiona
 
 | Conversation | First-time setup |
 | --- | --- |
-| Amplifier chats | [Install Amplifier](https://github.com/microsoft/amplifier-app-cli#installation), run `amplifier init` to choose a provider and model, then restart muxterm. If you choose Ollama, start its server and pull a model first. |
+| Amplifier chats | [Install Amplifier](https://github.com/microsoft/amplifier-app-cli#installation), run `amplifier init` to choose a provider and model, then restart chiso. If you choose Ollama, start its server and pull a model first. |
 | Codex chats | Install Node.js and npm, install Codex, then run `codex login` in a terminal. |
 | Claude Code chats | Install Node.js and npm, install Claude Code, then run `claude` in a terminal to sign in. |
 
-The Anthropic key in muxterm's Settings → AI is separate from those logins.
+The Anthropic key in chiso's Settings → AI is separate from those logins.
 
 **To run as a background service** (persists across reboots):
 ```bash
-muxterm install
+chiso install
 # Optionally, to keep running even when logged out:
 sudo loginctl enable-linger $USER
 ```
 
 **To upgrade:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kenotron-ms/muxterm/main/install.sh | bash
-muxterm install  # restarts the service with the new binary
+curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh | bash
+chiso install  # restarts the service with the new binary
 ```
 
-The in-app release check shares a cache across muxterm processes under the
-same user (`~/.cache/muxterm/github-release.json` on Linux). Automatic checks
+The in-app release check shares a cache across chiso processes under the
+same user (`~/.cache/chiso/github-release.json` on Linux). Automatic checks
 use a 24-hour cache when anonymous and a 15-minute cache when the enabled
 GitHub connection supplies a token. An explicit check is available in About.
 Expired entries are revalidated with GitHub's ETag, and requests pause until
@@ -56,11 +60,16 @@ tokens are never written to the cache. GitHub only guarantees that an unchanged
 `304` response is free of primary-rate-limit cost when authenticated; an
 unauthenticated `304` can still spend the shared IP budget. Development builds,
 `--no-auth` servers, `make dev` and `make dev-local` instances, and CI jobs skip
-release checks. Set `MUXTERM_DISABLE_UPDATE_CHECK=1` for other short-lived instances.
+release checks. Set `CHISO_DISABLE_UPDATE_CHECK=1` for other short-lived instances.
 
-### Windows — Scoop (coming soon)
+### Published platforms
 
-Pre-built binaries for each platform are attached to every [GitHub Release](https://github.com/kenotron-ms/muxterm/releases).
+CLI archives support Linux amd64/arm64 and macOS amd64/arm64. The native Mac app supports Apple silicon; Android has a signed APK. Windows binaries are not published. Assets are attached to each [GitHub Release](https://github.com/kenotron-ms/chiso/releases).
+
+Existing installations keep their data directories and installed service family.
+Chiso also accepts the previous `MUXTERM_` environment names. See
+[upgrade compatibility and recovery](../chiso-runtime-migration.md) before
+changing an existing installation.
 
 ## Build and run from source
 
@@ -69,16 +78,16 @@ Pre-built binaries for each platform are attached to every [GitHub Release](http
 make build
 
 # Run locally (opens browser, connects to local sessiond)
-./bin/muxterm
+./bin/chiso
 
 # Run as a service (remote access, with token auth)
-./bin/muxterm serve --addr 0.0.0.0:8080
+./bin/chiso serve --addr 0.0.0.0:8080
 
 # Install as a system service (survives reboots)
-./bin/muxterm install
+./bin/chiso install
 
 # Push to a remote server
-./bin/muxterm deploy user@myserver.com
+./bin/chiso deploy user@myserver.com
 ```
 
 ## Requirements
@@ -102,4 +111,4 @@ cd web && npm run check:fast
 make dev-local
 ```
 
-Before running tests or browser verification on a machine with muxterm installed, read [AGENTS.md](../../AGENTS.md). Some service tests operate on real user services. Do not use production ports `8311` or `9090` for verification.
+Before running tests or browser verification on a machine with chiso installed, read [AGENTS.md](../../AGENTS.md). Some service tests operate on real user services. Do not use production ports `8311` or `9090` for verification.

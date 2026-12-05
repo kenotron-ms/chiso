@@ -1,6 +1,6 @@
-# Muxterm component library
+# Chiso component library
 
-Muxterm uses Lit custom elements for app chrome and screen composition. Storybook
+Chiso uses Lit custom elements for app chrome and screen composition. Storybook
 shows the real elements with isolated API fixtures; the application uses the
 same elements with live sessiond data. React is already present for BlockNote,
 but moving the whole frontend to React would not itself remove the current UI
@@ -18,15 +18,15 @@ The Theme Lab stories show how app chrome, controls, menus, and document surface
 respond to scoped semantic color and backdrop overrides. Change the scheme and
 backdrop controls to check a proposed theme at desktop and phone widths. The
 component-library pull request workflow uploads the built catalog and a curated
-`review-screenshots/index.html` as the `muxterm-component-library` artifact for
+`review-screenshots/index.html` as the `chiso-component-library` artifact for
 reviewers. Those PNGs are generated in CI and stay outside git.
 
 The public catalog is deployed as static files to
-`https://kenotron-ms.github.io/muxterm/storybook/` by the `Muxterm Pages` workflow. The Pages root is the public Muxterm landing page.
+`https://kenotron-ms.github.io/chiso/storybook/` by the `Chiso Pages` workflow. The Pages root is the public Chiso landing page.
 That workflow builds from this review branch until merge and from `main` after
 merge. It needs no AI keys or application server: Storybook API requests and
 event streams stay inside browser fixtures, and an unconfigured request gets a
-fixture error instead of reaching a live Muxterm API. The published
+fixture error instead of reaching a live Chiso API. The published
 `review-screenshots/index.html` holds the same curated evidence at a durable URL.
 
 Overlay order is part of the shared contract. Local tokens order content,
@@ -66,7 +66,7 @@ interaction reference when refining shared controls. Check its current
 [Select](https://ui.shadcn.com/docs/components/radix/select), and
 [theming](https://ui.shadcn.com/docs/theming) patterns for consistent shape,
 icon treatment, states, and semantic surfaces. Implement the resulting pattern
-in Muxterm's Lit components and `--ui-*` tokens, then record it in Storybook.
+in Chiso's Lit components and `--ui-*` tokens, then record it in Storybook.
 
 For AI-facing screens, use [shadcn/ui AI Elements](https://ui.shadcn.com/docs/ai-elements)
 as the companion reference. Compare [Prompt Input](https://ui.shadcn.com/docs/ai-elements/base/prompt-input)
@@ -77,13 +77,13 @@ transcript; [Model Selector](https://ui.shadcn.com/docs/ai-elements/base/model-s
 for model controls; and [Tool](https://ui.shadcn.com/docs/ai-elements/base/tool)
 and [Reasoning](https://ui.shadcn.com/docs/ai-elements/base/reasoning) for
 agent activity. Apply the relevant composition, interaction, and visual states
-through Muxterm's Lit components and Storybook, while preserving the app's
+through Chiso's Lit components and Storybook, while preserving the app's
 sessiond and chat behavior.
 
 1. Start with a pattern in Storybook. Add missing states to the shared
    component and its stories before adding a screen-specific treatment.
 2. Use `--ui-*` semantic tokens from `web/src/ui/tokens.css` for app surfaces,
-   text, controls, spacing, focus, and status. `--mux-*` remains the terminal
+   text, controls, spacing, focus, and status. `--chiso-*` remains the terminal
    palette; `--chrome-*` remains as a compatibility input during migration.
 3. Use the shared Button, Action Tile, Breadcrumb, Action Menu, Menu Item, Tab Strip, Rail Row, List Row, Listbox, Listbox Option, Select Combobox, Folder Browser, Choice Item, Choice List, Choice Picker, Choice Section, Filter Chip, Switch, Radio Group, Theme Choice, Color Picker, Range Field, Dialog, Confirmation, Text Field, Text Area, Select,
    Feedback, Empty State, Screen Header, Page Intro, Navigation Item, and Status Badge where their semantics fit. Keep native controls for
@@ -119,7 +119,7 @@ is still migrating: `check:ui` is a ratchet, not a claim that every feature
 stylesheet is fully tokenized. See [the inventory](inventory.md) for the open
 seams and the source of truth for each screen.
 
-The app shell uses the same semantic surface, text, focus, spacing and shadow tokens as the component library. Workspace creation uses a shared adaptive Dialog, Text Field and Buttons through `mux-workspace-create-dialog`; Storybook records desktop, phone, busy and light states. A shared Sidebar Button now opens that dialog from desktop chrome or the phone navigation drawer, without a local/remote choice. Storybook catalogs the entry and dialog together. Isolated Chromium created fresh sessiond workspaces from both visible paths without horizontal overflow. The shell owns workspace creation through sessiond.
+The app shell uses the same semantic surface, text, focus, spacing and shadow tokens as the component library. Workspace creation uses a shared adaptive Dialog, Text Field and Buttons through `chiso-workspace-create-dialog`; Storybook records desktop, phone, busy and light states. A shared Sidebar Button now opens that dialog from desktop chrome or the phone navigation drawer, without a local/remote choice. Storybook catalogs the entry and dialog together. Isolated Chromium created fresh sessiond workspaces from both visible paths without horizontal overflow. The shell owns workspace creation through sessiond.
 
 Session-start and pane/workspace-close errors now use shared Feedback panels in
 the shell notice stack. Feedback's inline layout keeps message and Dismiss in

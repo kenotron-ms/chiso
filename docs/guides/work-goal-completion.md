@@ -43,7 +43,7 @@ establish native goal achievement.
 
 Unified's original startup rejection was a configuration failure, before any task
 input executed: the selected root did not mount `tool-mcp`. Advertising HTTP MCP
-support and enabling Muxterm's session-tools setting do not install that module.
+support and enabling Chiso's session-tools setting do not install that module.
 The remaining run was verified using the supported workspace-only bundle default
 with a disposable root that included the existing Work profile and a compatible
 MCP module. The live mount plan and actual session-tool calls confirmed the
