@@ -56,6 +56,10 @@ function readDisclosure(group: ChatGroup): boolean | undefined {
   return undefined;
 }
 
+// The retained desktop column and phone drawer share disclosure choices even
+// when storage is unavailable. Each surface keeps its own scroll position.
+const projectDisclosureChanges = new EventTarget();
+
 type PinnedItem =
   | { kind:'project'; id:string; name:string; project:SDKProject }
   | { kind:'chat'; id:string; name:string; chat:SDKChat };
@@ -77,6 +81,13 @@ export class MuxChatWorkspace extends LitElement {
   @state() private purgeHost = '';
   private purgeTrigger?:HTMLElement;
   private projectDisclosure?: boolean;
+  private readonly onProjectDisclosure = (event: Event) => {
+    const { key, open } = (event as CustomEvent<{ key: string; open: boolean }>).detail;
+    if (this.model?.project && groupKey(this.model) === key) {
+      this.projectDisclosure = open;
+      this.open = open;
+    }
+  };
   @state() private menuFor = '';
   @state() private contextMenu = false;
   @state() private contextReference: PopupReference | null = null;
@@ -104,10 +115,12 @@ export class MuxChatWorkspace extends LitElement {
     else if (this.model?.archived || (this.model?.id === 'ungrouped' && !this.model.chats.some(chat => chat.id === this.selectedSession))) this.open = false;
     document.addEventListener('pointerdown', this.onOutsidePointer);
     document.addEventListener('keydown', this.onEscape);
+    projectDisclosureChanges.addEventListener('change', this.onProjectDisclosure);
   }
   override disconnectedCallback() {
     document.removeEventListener('pointerdown', this.onOutsidePointer);
     document.removeEventListener('keydown', this.onEscape);
+    projectDisclosureChanges.removeEventListener('change', this.onProjectDisclosure);
     super.disconnectedCallback();
   }
   override willUpdate(changed: Map<string, unknown>) {
@@ -139,6 +152,7 @@ export class MuxChatWorkspace extends LitElement {
       } catch {
         // Keep the current row usable when storage is unavailable.
       }
+      projectDisclosureChanges.dispatchEvent(new CustomEvent('change', { detail: { key: groupKey(this.model), open: this.open } }));
     }
     if (this.model.archived) {
       this.dispatchEvent(new CustomEvent(this.open ? 'archive-open' : 'archive-close', { bubbles:true, composed:true }));

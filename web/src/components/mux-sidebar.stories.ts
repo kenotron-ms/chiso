@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
-import { html } from 'lit';
+import { LitElement, css, html } from 'lit';
+import { navigationPaneMotion } from '../ui/utility-pane-motion.js';
+import '../ui/pane-divider.js';
+import '../ui/button.js';
 import { fixtureJSON } from '../stories/api-fixture.js';
 import './mux-sidebar.js';
 
@@ -53,3 +56,35 @@ export const PhoneDrawer: Story = {
   globals:{ viewport:{value:'phone390',isRotated:false} }, render:() => view('newChatActive',true),
 };
 export const LightPalette: Story = { globals:{palette:'github-light'} };
+
+/** Interactive shell fixture shares the production motion styles and keeps the
+ * same sidebar and editor nodes through reversal. Use OS reduced motion too. */
+class SidebarMotionStory extends LitElement {
+  static properties = { closed: { type: Boolean }, narrowSidebar: { type: Boolean } };
+  closed = false;
+  narrowSidebar = false;
+  static styles = [navigationPaneMotion, css`
+    :host { display:block; height:100dvh; color:var(--ui-text); }
+    .shell { display:flex; height:100%; overflow:hidden; --navigation-motion-width:348px; }
+    .shell.narrow { --navigation-motion-width:240px; }
+    mux-sidebar { width:var(--navigation-motion-width); }
+    main { flex:1; min-width:0; background:var(--ui-surface-base); }
+    header { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-height:var(--ui-nav-height); padding:0 12px; }
+    article { padding:24px; }
+    textarea { box-sizing:border-box; width:100%; min-height:120px; padding:16px; background:var(--ui-surface-raised); color:inherit; border:1px solid var(--ui-border); border-radius:12px; font:inherit; }
+  `];
+  override render() {
+    return html`<div class="shell ${this.narrowSidebar ? 'narrow' : ''}">
+      <mux-sidebar class="navigation-motion" ?data-open=${!this.closed} ?inert=${this.closed} aria-hidden=${this.closed} .selectedSDKChat=${'sidebar-claude'}></mux-sidebar>
+      <mux-ui-pane-divider fixed></mux-ui-pane-divider>
+      <main><header>
+        <mux-ui-button @click=${() => { this.closed = !this.closed; }}>${this.closed ? 'Show sidebar' : 'Hide sidebar'}</mux-ui-button>
+        <mux-ui-button @click=${async () => { for (let i=0;i<3;i++) { this.closed=!this.closed; await new Promise(resolve=>setTimeout(resolve,40)); } }}>Rapid reversal</mux-ui-button>
+        <mux-ui-button @click=${() => { this.narrowSidebar = !this.narrowSidebar; }}>Change width</mux-ui-button>
+      </header><article><h2>Navigation motion</h2><p>Toggle the sidebar, reverse it mid-slide, resize the viewport, or enable reduced motion. Project disclosure, sidebar scroll and this draft stay mounted.</p><textarea aria-label="Draft">Keep this draft while toggling navigation.</textarea></article></main>
+    </div>`;
+  }
+}
+customElements.define('sidebar-motion-story', SidebarMotionStory);
+export const DesktopMotion: Story = { render:() => html`<sidebar-motion-story></sidebar-motion-story>` };
+export const RestoredClosed: Story = { render:() => html`<sidebar-motion-story .closed=${true}></sidebar-motion-story>` };
