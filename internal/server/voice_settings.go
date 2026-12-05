@@ -6,13 +6,14 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
 	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
 	"github.com/kenotron-ms/chiso/internal/voice"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // The /api/voice/* family: the credential surface for realtime voice.
@@ -204,7 +205,7 @@ func (s *Server) buildVoiceStatus() voiceStatus {
 	case "stored":
 		st.KeyConfigured = s.voiceKeyStore().Present()
 	case "env":
-		st.KeyConfigured = strings.TrimSpace(os.Getenv(v.APIKeyEnv)) != ""
+		st.KeyConfigured = strings.TrimSpace(identity.Getenv(v.APIKeyEnv)) != ""
 	case "":
 		// Entra holds no secret at all. "Configured" for Entra means
 		// the scope is set, which it always is after Resolved().
@@ -465,7 +466,7 @@ func (s *Server) voiceKeyPresent(cfg chisocfg.VoiceConfig) bool {
 	case "stored":
 		return s.voiceKeyStore().Present()
 	case "env":
-		return strings.TrimSpace(os.Getenv(cfg.APIKeyEnv)) != ""
+		return strings.TrimSpace(identity.Getenv(cfg.APIKeyEnv)) != ""
 	default:
 		return false
 	}
@@ -473,7 +474,7 @@ func (s *Server) voiceKeyPresent(cfg chisocfg.VoiceConfig) bool {
 
 func (s *Server) geminiVoiceKeyPresent(cfg chisocfg.VoiceConfig) bool {
 	if cfg.GeminiKeyEnv != "" {
-		return strings.TrimSpace(os.Getenv(cfg.GeminiKeyEnv)) != ""
+		return strings.TrimSpace(identity.Getenv(cfg.GeminiKeyEnv)) != ""
 	}
 	return cfg.GeminiKeyStored && s.geminiVoiceKeyStore().Present()
 }

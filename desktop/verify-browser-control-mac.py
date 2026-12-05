@@ -188,8 +188,10 @@ try:
         select_chat("Browser control check")
         native("open-settings")
         wait_for("painted Chiso native settings", lambda: native_ready("settings-ready"))
-        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings.png")], check=True)
-        native("return-main")
+        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-remote.png")], check=True)
+        native("settings-top")
+        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-local.png")], check=True)
+        native("show-main")
 
         def focused_has_control(label):
             return subprocess.run([helper, "focused-window-has-control", label],

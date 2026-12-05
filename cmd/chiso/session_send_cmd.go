@@ -111,7 +111,7 @@ func managedResumeCommand(row sessiond.SessionState, nativeID, prompt string) (*
 			return nil, nil, err
 		}
 		cmd := exec.Command(claude, "--plugin-dir", plugin, "--print", "--output-format", "text", "--permission-mode", "manual", "--permission-prompts", "none", "--resume", nativeID, prompt)
-		cmd.Env = append(os.Environ(), "MUXTERM_CLAUDE_BRIDGE="+self)
+		cmd.Env = append(os.Environ(), "CHISO_CLAUDE_BRIDGE="+self, "MUXTERM_CLAUDE_BRIDGE="+self)
 		return cmd, func() { _ = os.RemoveAll(plugin) }, nil
 	case sessiond.HarnessCodex:
 		codex, err := exec.LookPath("codex")
@@ -130,7 +130,7 @@ func managedResumeCommand(row sessiond.SessionState, nativeID, prompt string) (*
 		argv = append(argv, "--json", nativeID, prompt)
 		cmd := exec.Command(codex, argv...)
 		cmd.Dir = cwd
-		cmd.Env = append(os.Environ(), sessiond.CodexHookBridgeEnv+"="+self, sessiond.CodexRichReportingEnv+"=1", "MUXTERM_CODEX_PID="+strconv.Itoa(os.Getpid()))
+		cmd.Env = append(os.Environ(), "CHISO_CODEX_BRIDGE="+self, sessiond.CodexHookBridgeEnv+"="+self, "CHISO_CODEX_RICH_REPORTING=1", sessiond.CodexRichReportingEnv+"=1", "CHISO_CODEX_PID="+strconv.Itoa(os.Getpid()), "MUXTERM_CODEX_PID="+strconv.Itoa(os.Getpid()))
 		return cmd, nil, nil
 	case sessiond.HarnessAmplifier:
 		cmd := exec.Command(self, "amplifier", "run", prompt, "--resume", nativeID, "--mode", "single", "--output-format", "text")

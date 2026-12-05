@@ -767,9 +767,9 @@ func sdkSidecarXDGEnv() []string {
 	for _, pair := range originals {
 		name, userValue := pair[0], pair[1]
 		instance := os.Getenv("XDG_" + name)
-		if instance != "" {
-			entries = append(entries, "CHISO_INSTANCE_XDG_"+name+"="+instance, "MUXTERM_INSTANCE_XDG_"+name+"="+instance)
-		}
+		// Empty routing values are authoritative too: never inherit a
+		// different instance's canonical or legacy routing from a parent.
+		entries = append(entries, "CHISO_INSTANCE_XDG_"+name+"="+instance, "MUXTERM_INSTANCE_XDG_"+name+"="+instance)
 		if isChisoSandboxPath(instance) {
 			entries = append(entries, "XDG_"+name+"="+userValue)
 		}

@@ -59,6 +59,7 @@ TOKEN_RULES = [
 ]
 # Capture groups narrow a surrounding-context rule to the actual identity.
 CONTEXT_RULES = [
+    (re.compile(r'\^\((?P<legacy>MUXTERM)\|CHISO\)_'), 'Legacy environment-family prefix is rewritten with its canonical counterpart so inherited child bridge variables are cleared or paired consistently.'),
     (re.compile(r'join\(instanceDataHome\(\), ["\x27](?P<legacy>muxterm)["\x27]'), 'Exact legacy SDK chat data segment follows the instance-owned data root so existing chats, connections and receipts remain shared.'),
     (re.compile(r'(?:filepath\.)?[Jj]oin\([^\n)]*?["\x27](?P<legacy>muxterm)["\x27]'), 'Existing on-disk root segment preserves shared state and rollback directory discovery.'),
     (re.compile(r'(?:[/\\]|\b)(?P<legacy>muxterm)(?=/(?:sdk-chat|agent-sessions|session-state|sessiond|server|github-release|chat|config|remote|keys|work|attachments))'), 'Existing on-disk or documented discovery path continues to reach shared persisted state.'),
