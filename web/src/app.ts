@@ -1,3 +1,4 @@
+import { startWorkInboxNotifications } from './lib/work-inbox.js';
 import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
 import { popupPresence } from './lib/popup-presence.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
@@ -941,6 +942,7 @@ export class MuxApp extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    startWorkInboxNotifications();
     this.addEventListener('memory-add-folder', this._onMemoryAddFolder);
     window.addEventListener('muxterm-update-started', this._onUpdateStarted);
     window.addEventListener('muxterm-update-failed', this._onUpdateFailed);
