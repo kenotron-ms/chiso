@@ -34,6 +34,7 @@ export const utilityPaneMotion = css`
  * negative margin returns that space (including the seam) to the main pane.
  * No starting-style: restored navigation must paint directly in its saved state. */
 export const navigationPaneMotion = css`
+  .navigation-motion[hidden] { display: none; }
   .navigation-motion {
     margin-left: calc(-1 * (var(--navigation-motion-width) + var(--ui-divider-thickness)));
     visibility: hidden;

@@ -1392,18 +1392,9 @@ export class MuxApp extends LitElement {
     super.willUpdate(changedProperties);
     if (this._terminalUtilityOpen) this._terminalUtilityMounted = true;
     this._syncTerminals();
-    // Wide→narrow: destroy Split.js BEFORE Lit removes the column
-    // <mux-sidebar> from the DOM (willUpdate fires pre-render) — see
-    // docs/designs/2026-08-01-sidebar-resize-splitjs-design.md Architecture.
-    //
-    // Still required now that a sidebar exists in BOTH modes, and for exactly
-    // the same reason. The two are separate elements in separate template
-    // parts — the column one inside `.content-area`, the drawer one inside
-    // `.drawer` — so a mode flip destroys one and creates the other rather
-    // than moving anything. Split holds a reference to the element it was
-    // given and writes inline widths onto it; releasing it here is what stops
-    // those widths, and Split's global drag listeners, from following the
-    // sidebar into a drawer that has no gutter and no second pane.
+    // Release Split's widths, gutter and drag listeners before hiding the
+    // desktop column. Retain its subtree across breakpoints so returning from
+    // the phone drawer preserves the desktop scroll position and disclosure.
     if (changedProperties.has('_layoutMode') && this._layoutMode === 'narrow' && this._split) {
       this._destroySplit();
     }
@@ -1619,12 +1610,12 @@ export class MuxApp extends LitElement {
         @voice-transcript="${this._onVoiceTranscript}"
       ></mux-title-bar>` : ''}
       <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel}>
-        ${isWide ? html`
           <mux-sidebar
             class="navigation-motion"
+            ?hidden=${!isWide}
             ?data-open=${!this._sidebarCollapsed}
-            ?inert=${this._sidebarCollapsed}
-            aria-hidden=${this._sidebarCollapsed}
+            ?inert=${!isWide || this._sidebarCollapsed}
+            aria-hidden=${!isWide || this._sidebarCollapsed}
             .newChatActive="${this._sdkChatId === 'new'}"
             .terminalActive="${this._sdkChatId === null}"
             .jobsActive="${this._sdkChatId === 'jobs'}"
@@ -1646,7 +1637,6 @@ export class MuxApp extends LitElement {
             @workspace-rename="${this._onWorkspaceRename}"
             @launcher-action="${this._onLauncherAction}"
           ></mux-sidebar>
-        ` : ''}
         <div class="main-pane ${isWide ? 'sidebar-toggle-visible' : ''} ${isWide && this._sidebarCollapsed ? 'sidebar-collapsed' : ''}">
           ${isWide ? html`<div class="sidebar-toggle-position"><mux-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; persistSidebarCollapsed(this._sidebarCollapsed); }}>${icon(PanelLeft,{size:17})}</mux-ui-button></div>` : ''}
           ${isWide && !this._sdkChatId && panes.length === 0
@@ -2714,7 +2704,7 @@ export class MuxApp extends LitElement {
     const focus=this._paletteProjectReturnFocus;
     this._paletteProjectReturnFocus=null;
     void this.updateComplete.then(() => {
-      const fallback=this.renderRoot.querySelector('mux-sidebar, mux-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label="Search and launch"]');
+      const fallback=this.renderRoot.querySelector('mux-sidebar:not([hidden]):not([inert]), mux-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label="Search and launch"]');
       const sidebarToggle=this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position mux-ui-button');
       (focus?.isConnected ? focus : fallback || sidebarToggle)?.focus({preventScroll:true});
     });
