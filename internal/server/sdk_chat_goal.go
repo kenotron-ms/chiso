@@ -548,6 +548,22 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	if err == nil {
 		result, err = h.call(ctx, "goal", map[string]any{"sessionId": chat.ID, "action": action, "objective": objective, "paused": paused, "revision": revision, "goalControlVersion": controlVersion})
 	}
+	if err == nil && action == "pause" && strings.HasPrefix(receiptID, "human-work-complete:") {
+		h.mu.Lock()
+		working := h.chats[chat.ID] != nil && h.chats[chat.ID].State == "working"
+		h.mu.Unlock()
+		if working {
+			_, err = h.call(ctx, "interrupt", map[string]any{"sessionId": chat.ID})
+			if err != nil {
+				h.mu.Lock()
+				settled := h.chats[chat.ID] != nil && h.chats[chat.ID].State == "ready"
+				h.mu.Unlock()
+				if settled {
+					err = nil
+				}
+			}
+		}
+	}
 	var native struct {
 		Unsupported bool   `json:"unsupported"`
 		Message     string `json:"message"`
