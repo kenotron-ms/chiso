@@ -63,7 +63,7 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Keep terminals alive.** Named workspaces and resizable splits are backed by a standalone session daemon. Reconnection replays a cell-grid screen snapshot instead of relying on a raw byte stream, so tools such as vim and htop return at the current window size. The browser UI runs on Lit, dockview, and xterm.js.
 
-**Work across harnesses.** Chiso starts and tracks supported coding agents with native session lifecycle reporting. Chats and their history are first-class, whether or not a terminal is attached. A persistent Operator conversation and Work view help you understand the whole fleet. [Read the session model](VISION.md).
+**Work across harnesses.** Chiso starts and tracks supported coding agents with native session lifecycle reporting. Chats and their history are first-class, whether or not a terminal is attached. Durable chat history and the Work view help you understand the whole fleet. [Read the session model](VISION.md).
 
 **Keep the project in view.** The Files pane can browse and preview files beside a terminal or chat.
 

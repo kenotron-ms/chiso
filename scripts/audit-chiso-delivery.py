@@ -12,6 +12,7 @@ import json
 import pathlib
 import re
 import subprocess
+from urllib.parse import unquote, urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('chiso_source_rename', ROOT / 'scripts/rename-chiso.py')
@@ -47,8 +48,10 @@ EXACT = {
 
 # These are identifier spans, not permissions for their containing line/file.
 # A second plain brand word on the same line remains unclassified.
+# The source phase kept this doc path until the delivery phase renamed it.
+DELIVERY_COMPAT = re.compile(source.COMPAT.pattern.replace(r'docs/muxterm-client-protocol\.md|', ''))
 TOKEN_RULES = [
-    (source.COMPAT, 'Exact legacy environment, stored preference, auth/wire, native bridge or installed-domain contract retained for older clients and rollback.'),
+    (DELIVERY_COMPAT, 'Exact legacy environment, stored preference, auth/wire, native bridge or installed-domain contract retained for older clients and rollback.'),
     (re.compile(r'Muxterm\.(?:app|icns)|Muxterm-[A-Za-z0-9_${}#.*+-]+\.(?:zip|dmg|apk|png)|muxterm_(?:linux|darwin)_[a-z0-9_*]+(?:\.tar\.gz)?'), 'Existing published native/CLI archive or app/icon filename remains discoverable by installed updaters.'),
     (re.compile(r'muxterm-(?:server|android|linux-arm64|macos-arm64|published|browser-captures|home)(?:[-_.][A-Za-z0-9*]+)*'), 'Exact native executable, signing alias or shared release/rehearsal artifact name remains consumed by the existing installer/verifier.'),
     (re.compile(r'io[./]ampbox[./]muxterm(?:[./][A-Za-z0-9_]+)*|Muxterm(?:WebView|ChromeClient|CarAppService|Session)'), 'Existing Android installed namespace/component/native class identity remains aligned with the upgrade-compatible application package.'),
@@ -56,7 +59,8 @@ TOKEN_RULES = [
 ]
 # Capture groups narrow a surrounding-context rule to the actual identity.
 CONTEXT_RULES = [
-    (re.compile(r'(?:filepath\.)?[Jj]oin\([^\n]*?["\x27](?P<legacy>muxterm)["\x27]'), 'Existing on-disk root segment preserves shared state and rollback directory discovery.'),
+    (re.compile(r'join\(instanceDataHome\(\), ["\x27](?P<legacy>muxterm)["\x27]'), 'Exact legacy SDK chat data segment follows the instance-owned data root so existing chats, connections and receipts remain shared.'),
+    (re.compile(r'(?:filepath\.)?[Jj]oin\([^\n)]*?["\x27](?P<legacy>muxterm)["\x27]'), 'Existing on-disk root segment preserves shared state and rollback directory discovery.'),
     (re.compile(r'(?:[/\\]|\b)(?P<legacy>muxterm)(?=/(?:sdk-chat|agent-sessions|session-state|sessiond|server|github-release|chat|config|remote|keys|work|attachments))'), 'Existing on-disk or documented discovery path continues to reach shared persisted state.'),
     (re.compile(r'kenotron-ms/tap/(?P<legacy>muxterm)\b'), 'Existing Homebrew formula name remains the update identity for installed users.'),
     (re.compile(r'Contents/MacOS/(?P<legacy>muxterm)\b'), 'Installed native bundle executable filename must continue matching signed bundle/updater layout.'),
@@ -161,6 +165,25 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
     return 'UNCLASSIFIED-current-token'
 
 
+def current_document_links():
+    current_roots = {'README.md', 'VISION.md', 'ARCHITECTURE.md', 'docs/README.md',
+                     'desktop/README.md', 'android/README.md', 'docs/chiso-client-protocol.md',
+                     'docs/chiso-source-rename.md', 'docs/chiso-runtime-migration.md', 'docs/chiso-delivery.md'}
+    checked, missing = 0, []
+    for name in source.tracked():
+        if not name.endswith('.md') or not (name in current_roots or name.startswith(('docs/guides/', 'docs/user/', 'docs/design-system/'))):
+            continue
+        for lineno, line in enumerate((ROOT / name).read_text().splitlines(), 1):
+            for match in re.finditer(r'\]\(([^\s)]+)', line):
+                target = urlsplit(match[1])
+                if target.scheme or target.netloc or not target.path or target.path.startswith('/'):
+                    continue
+                checked += 1
+                if not (ROOT / name).parent.joinpath(unquote(target.path)).exists():
+                    missing.append({'path': name, 'line': lineno, 'target': match[1]})
+    return {'checked': checked, 'missing': missing}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=pathlib.Path, required=True)
@@ -208,7 +231,8 @@ def main():
     failures = [item for item in rows + paths if item['reason'].startswith('UNCLASSIFIED')]
     visual = report.get('visualResiduals', [])
     missing_paths = [item for item in dispositions if item['status'].startswith('FAIL')]
-    status = 'FAIL' if failures or visual or dirty or missing_paths else 'PASS'
+    links = current_document_links()
+    status = 'FAIL' if failures or visual or dirty or missing_paths or links['missing'] else 'PASS'
     if args.allow_dirty:
         status = 'PREVIEW'
     result = {'head': report['head'], 'status': status, 'dirtyTrackedCorpus': dirty,
@@ -216,7 +240,7 @@ def main():
               'contentOccurrences': rows, 'namedPaths': paths,
               'reasonCounts': dict(sorted(collections.Counter(x['reason'] for x in rows).items())),
               'unclassified': failures, 'visualResiduals': visual, 'missingPaths': missing_paths,
-              'comparisonBaseline': args.compare,
+              'comparisonBaseline': args.compare, 'currentDocumentLinks': links,
               'fileDispositionCounts': dict(sorted(collections.Counter(x['status'] for x in dispositions).items()))}
     (args.output / 'delivery-audit.json').write_text(json.dumps(result, indent=2)+'\n')
     print(json.dumps({k: v for k, v in result.items() if k not in ['contentOccurrences', 'namedPaths']}, indent=2))

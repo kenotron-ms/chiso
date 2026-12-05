@@ -41,14 +41,12 @@ On attach, the daemon sends a composition and screen replay before live pane out
 
 `chiso claude`, `chiso codex`, and `chiso amplifier` install invocation-scoped native hooks. Those reports enter sessiond's durable fleet. A valid agent session can exist without a workspace or pane; a terminal is an optional attachment. Raw vendor launches are outside guaranteed fleet reporting. The [session-state protocol](docs/session-state-protocol.md) defines the reporting contract.
 
-Mission Control is one persistent server-owned COS conversation. The Go relay admits text turns into a FIFO; a supervisor and Python sidecar run the Amplifier session and use its native SessionStore. Existing catalog metadata is read-only history-compatibility input. A missing or ambiguous established session is an error, not a reason to create a replacement history. See [`internal/server/cos.go`](internal/server/cos.go), [`internal/cos/`](internal/cos/), and [`internal/missioncontrol/`](internal/missioncontrol/).
+Chats have individual durable records, transcripts and goal ledgers under the instance's SDK chat data directory. The Go host coordinates the installed harness adapters and Work records; the Node sidecar supports SDK/ACP harnesses, and the Python Amplifier adapter owns its native session connection. Terminal attachments remain optional. See [`internal/server/sdk_chat.go`](internal/server/sdk_chat.go), [`sdk-chat/`](sdk-chat/) and [`internal/amplifierchat/`](internal/amplifierchat/).
 
-Separate Codex and Claude chats have their own SDK chat path. They do not partition Mission Control history by workspace. See [`sdk-chat/`](sdk-chat/) and [`internal/server/sdk_chat.go`](internal/server/sdk_chat.go).
-
-Voice Mode uses the protected `/api/cos/voice/{token,sdp,end}` browser WebRTC path and a server-owned provider sideband. Provider turn detection owns ordinary speech turns. One-shot dictation only fills a draft and never sends it. See [`internal/voice/`](internal/voice/) and the [voice decision](docs/decisions/2026-09-15-operator-composer-and-voice-contract.md).
+Voice Mode attaches a temporary provider session to an existing chat through protected `/api/sdk-chats/{id}/voice/` routes. The SDK event log remains the conversation across reconnects. One-shot dictation fills a draft without sending it. See [`internal/server/sdk_voice.go`](internal/server/sdk_voice.go) and [`internal/voice/`](internal/voice/).
 
 ## Development and verification
 
-`make dev-local` runs an isolated development stack on `127.0.0.1:8313`, with its own binary, runtime, data, and COS session. Production ports `8311` and `9090` are off limits for state-changing verification. Deployment, service installation, reverse-proxy, and upgrade paths require a Digital Twin Universe. Follow [AGENTS.md](AGENTS.md) before running the app or any tests.
+`make dev-local` runs an isolated development stack on `127.0.0.1:8313`, with its own binary, runtime, data, and chat state. Production ports `8311` and `9090` are off limits for state-changing verification. Deployment, service installation, reverse-proxy, and upgrade paths require a Digital Twin Universe. Follow [AGENTS.md](AGENTS.md) before running the app or any tests.
 
 Static checks are `go build ./...` and `cd web && npm run check:fast`. Browser behavior requires a real browser and real dev-local sessiond; static checks alone do not prove it.

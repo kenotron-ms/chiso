@@ -25,7 +25,8 @@ tracked-content and named-path inventory against the final integrated commit;
 preparation counts and phase-owned dispositions are not a final residual audit.
 The stricter delivery audit consumes the source inventory without changing its
 replay rules, checks every retained text occurrence and named path, and refuses
-a final PASS for a dirty tracked corpus, missing replacement or inherited M glyph:
+a final PASS for a dirty tracked corpus, missing replacement/current-document link
+or inherited M glyph:
 
 ```sh
 python3 scripts/audit-chiso-delivery.py --compare 49658356c0c11ad0ff1fd265ef1f3534de16a114 \
