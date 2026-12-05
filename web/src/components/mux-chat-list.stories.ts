@@ -178,3 +178,16 @@ export const LinkedLaneArchiveConfirmation: Story = {
     [...(row?.querySelectorAll<MuxUIMenuItem>('mux-ui-menu-item') ?? [])].find(item => item.textContent?.includes('Archive chat'))?.click();
   },
 };
+
+const archivedActionsView=()=>html`<div style="width:340px;max-width:100vw;padding:16px"><mux-chat-workspace .filtered=${true} .model=${{id:'archived',name:'Archived',archived:true,total:1,chats:[{id:'a'.repeat(32),title:'Investigate terminal reconnect',harness:'codex',projectPath:'/projects/muxterm',archived:true,state:'ready',createdAt:'2026-06-01T12:00:00Z'}]}}></mux-chat-workspace></div>`;
+const openArchivedActions=async({canvasElement}:{canvasElement:HTMLElement})=>{
+  const workspace=canvasElement.querySelector<MuxChatWorkspace>('mux-chat-workspace');
+  await workspace?.updateComplete;
+  workspace?.shadowRoot?.querySelector<MuxUIButton>('.chat-harness')?.click();
+};
+export const ArchivedChatActions:Story={render:archivedActionsView,play:openArchivedActions};
+export const ArchivedChatActionsLight:Story={render:archivedActionsView,play:openArchivedActions,globals:{appMode:'light'}};
+export const ArchivedChatActionsDark:Story={render:archivedActionsView,play:openArchivedActions,globals:{appMode:'dark'}};
+export const PhoneArchivedChatActions:Story={render:archivedActionsView,play:openArchivedActions,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const PhoneArchivedChatActionsLight:Story={render:archivedActionsView,play:openArchivedActions,globals:{appMode:'light',viewport:{value:'phone390',isRotated:false}}};

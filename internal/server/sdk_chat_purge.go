@@ -29,6 +29,7 @@ type chatPurgeItem struct {
 	ID            string    `json:"id"`
 	Title         string    `json:"title,omitempty"`
 	Harness       string    `json:"harness"`
+	ProjectPath   string    `json:"projectPath,omitempty"`
 	ArchivedAt    time.Time `json:"archivedAt"`
 	State         string    `json:"state"`
 	Detail        string    `json:"detail,omitempty"`
@@ -158,9 +159,10 @@ func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
 		}
 		var req struct {
 			Cutoff time.Time `json:"cutoff"`
+			IDs    []string  `json:"ids"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || req.Cutoff.IsZero() || req.Cutoff.After(time.Now()) {
-			http.Error(w, "Choose a cutoff in the past", 400)
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil || req.Cutoff.After(time.Now()) {
+			http.Error(w, "Choose a cutoff in the past or leave it empty", 400)
 			return
 		}
 		batch := &chatPurgeBatch{ID: sdkID(), CreatedAt: time.Now().UTC(), Cutoff: req.Cutoff, State: "preview", Items: []chatPurgeItem{}, SQLite: "Goal rows are logically removed. SQLite pages become reusable; database file shrinkage and forensic erasure are not promised."}
@@ -170,11 +172,16 @@ func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
 			if !c.Archived {
 				continue
 			}
-			if c.ArchivedAt.IsZero() {
-				batch.MissingDates++
+			if len(req.IDs) > 0 && !slices.Contains(req.IDs, c.ID) {
 				continue
 			}
-			if !c.ArchivedAt.Before(req.Cutoff) {
+			if c.ArchivedAt.IsZero() {
+				batch.MissingDates++
+				if !req.Cutoff.IsZero() {
+					continue
+				}
+			}
+			if !req.Cutoff.IsZero() && !c.ArchivedAt.Before(req.Cutoff) {
 				continue
 			}
 			if c.Purging != "" || c.ArchiveCancellation == "unconfirmed" || slices.Contains([]string{"working", "starting", "uncertain"}, c.State) || s.purgeChatMediaBusy(c.ID) {
@@ -189,9 +196,8 @@ func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
 			}
 			return candidates[i].ArchivedAt.Before(candidates[j].ArchivedAt)
 		})
-		batch.More = len(candidates) > 500
-		for _, c := range candidates[:min(500, len(candidates))] {
-			batch.Items = append(batch.Items, chatPurgeItem{ID: c.ID, Title: c.Title, Harness: c.Harness, ArchivedAt: c.ArchivedAt, State: "eligible", Native: h.nativePurgeDescription(c)})
+		for _, c := range candidates {
+			batch.Items = append(batch.Items, chatPurgeItem{ID: c.ID, Title: c.Title, Harness: c.Harness, ProjectPath: c.ProjectPath, ArchivedAt: c.ArchivedAt, State: "eligible", Native: h.nativePurgeDescription(c)})
 		}
 		h.mu.Unlock()
 		if err := h.savePurgeBatch(batch); err != nil {
@@ -214,8 +220,9 @@ func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
 		Action       string   `json:"action"`
 		IDs          []string `json:"ids"`
 		Confirmation string   `json:"confirmation"`
+		Confirmed    bool     `json:"confirmed"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&req) != nil {
 		http.Error(w, "Invalid purge request", 400)
 		return
 	}
@@ -225,13 +232,17 @@ func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
 			writeSDKJSON(w, 200, batch)
 			return
 		}
-		if req.Confirmation != "PURGE" || len(req.IDs) == 0 {
-			http.Error(w, "Select chats and type PURGE to confirm permanent deletion", 400)
+		if (!req.Confirmed && req.Confirmation != "PURGE") || len(req.IDs) == 0 {
+			http.Error(w, "Select chats and confirm permanent deletion", 400)
 			return
+		}
+		available := make(map[string]bool, len(batch.Items))
+		for _, item := range batch.Items {
+			available[item.ID] = true
 		}
 		selected := map[string]bool{}
 		for _, id := range req.IDs {
-			if selected[id] || !slices.ContainsFunc(batch.Items, func(item chatPurgeItem) bool { return item.ID == id }) {
+			if selected[id] || !available[id] {
 				http.Error(w, "Selection differs from preview", 409)
 				return
 			}

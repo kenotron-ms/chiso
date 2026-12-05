@@ -11,6 +11,7 @@ import { openChatPopout } from './chat-popout.js';
 import { pointReference, type PopupReference } from './floating-popup.js';
 import type { MuxUITextField } from '../ui/text-field.js';
 import '../ui/dialog.js';
+import '../components/mux-chat-purge.js';
 import '../ui/button.js';
 import '../ui/text-field.js';
 import { rememberChatHost, remoteChatPath } from './remote-chat-routes.js';
@@ -59,6 +60,7 @@ export class MuxChatReference extends LitElement {
   @property() variant: 'inline' | 'icon' = 'inline';
   @property({attribute:false}) activate?: (source: HTMLElement) => void;
   @state() private notice = '';
+  @state() private purgeOpen = false;
   @state() private menuReference: PopupReference | null = null;
   @state() private moving = false;
   @state() private menuChat?: SDKChat;
@@ -227,6 +229,7 @@ export class MuxChatReference extends LitElement {
         pin: () => void this.runAction(menuChat, () => sdkChats.setPinned(menuChat.id, !menuChat.pinned)),
         rename: () => this.startRename(menuChat),
         archive: () => void this.runAction(menuChat, () => sdkChats.setArchived(menuChat.id, !menuChat.archived)),
+        deletePermanently: () => {this.closeMenu();this.purgeOpen=true;},
         chooseProject: () => { this.moving = true; },
         move: project => void this.runAction(menuChat, () => sdkChats.moveChat(menuChat.id, project)),
         back: () => { this.moving = false; },
@@ -244,6 +247,7 @@ export class MuxChatReference extends LitElement {
         </div>
       </div>
     </mux-ui-dialog>` : nothing)}
+    ${this.purgeOpen ? html`<mux-chat-purge open .chatId=${this.target.sessionId} .host=${this.target.host} @dismiss=${()=>{this.purgeOpen=false;void this.updateComplete.then(()=>this.renderRoot.querySelector<HTMLAnchorElement>('a')?.focus());}}></mux-chat-purge>` : nothing}
     ${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}`;
   }
 }
