@@ -606,6 +606,7 @@ export class MuxApp extends LitElement {
    */
   @state()
   private _drawerOpen = false;
+  private _drawerReturnFocus: HTMLElement | null = null;
 
   @state() private _sdkChatId: string | null = null;
   private readonly _chatPopout = new URLSearchParams(window.location.search).get('view') === 'chat-popout' && !!chatFromHash();
@@ -858,6 +859,11 @@ export class MuxApp extends LitElement {
    */
   private _onDrawerToggle = (): void => {
     try {
+      if (this._drawerEl && !this._drawerEl.matches(':popover-open')) {
+        let focused: Element | null = document.activeElement;
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+        this._drawerReturnFocus = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+      }
       this._drawerEl?.togglePopover();
     } catch {
       /* not connected yet, or no Popover API — nothing to toggle */
@@ -867,6 +873,15 @@ export class MuxApp extends LitElement {
   /** Single source of truth for `_drawerOpen`; see the field's comment. */
   private _onDrawerPopoverToggle = (e: Event): void => {
     this._drawerOpen = (e as ToggleEvent).newState === 'open';
+    if (!this._drawerOpen) {
+      // Native popover restoration can stop at a shadow host. Restore the
+      // original control without taking focus from another active surface.
+      const target = this._drawerReturnFocus;
+      this._drawerReturnFocus = null;
+      const focused = this.shadowRoot?.activeElement;
+      const focusInDrawer = focused && this._drawerEl?.contains(focused);
+      if (target?.isConnected && target.getClientRects().length && (document.activeElement === document.body || focusInDrawer)) target.focus({ preventScroll: true });
+    }
   };
 
   /**
@@ -878,7 +893,10 @@ export class MuxApp extends LitElement {
    * user just asked for would be the one thing a non-modal drawer must not
    * do.
    */
-  private _closeDrawer(): void {
+  private _closeDrawer(event?: Event): void {
+    // Screen-changing actions manage their own focus. The close button and
+    // native Escape/light-dismiss path return to the drawer's invoker.
+    if (!event) this._drawerReturnFocus = null;
     try {
       this._drawerEl?.hidePopover();
     } catch {
