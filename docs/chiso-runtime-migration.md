@@ -3,7 +3,11 @@
 This phase starts from source PR #762, commit
 `da9db21d4b8a6b94649effdf70cafc0863840dc9`, and incorporates the recorded
 source readiness/bridge corrections through
-`84b7f9e8eafb74ec138b9e3f2d6a9474e495197b`. It is a draft delivery for
+`84f5dd71da1c81bb56d05c15e560f0199cb0c1b2` (executable source at
+`84b7f9e8eafb74ec138b9e3f2d6a9474e495197b`). The verified baseline native
+Browser-tab fix from PR #764, `23d1026e042e7dd0a906f289947a78824fab61b8`,
+is merged through the source rename with its original commits preserved.
+This is a draft delivery for
 Work #191, not permission to merge or publish. Service installation, deployment,
 self-update and rollback still require the DTU rehearsals below.
 
