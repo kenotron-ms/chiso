@@ -372,8 +372,9 @@ os.execv('/usr/bin/curl',['curl',*args])
     passed('PASS-mixed-store-refusal-and-retry',{'refusal':blocked[1].strip(),'laterWritePreserved':True})
     phase='environment-precedence'
     canonical_ssh=work/'canonical-ssh-config';legacy_ssh=work/'legacy-ssh-config'
-    canonical_ssh.write_text('Host canonical-migration-ci\n  HostName 127.0.0.1\n')
-    legacy_ssh.write_text('Host legacy-migration-ci\n  HostName 127.0.0.1\n')
+    for key,path,name in [('CHISO_SSH_CONFIG',canonical_ssh,'canonical-migration-ci'),('MUXTERM_SSH_CONFIG',legacy_ssh,'legacy-migration-ci')]:
+        setup=os.environ.copy();setup.pop('CHISO_SSH_CONFIG',None);setup.pop('MUXTERM_SSH_CONFIG',None);setup[key]=str(path)
+        run(installed,'remote','add',name,'--host','127.0.0.1',env=setup)
     cases=[('canonical',{ 'CHISO_SSH_CONFIG':str(canonical_ssh),'MUXTERM_SSH_CONFIG':str(legacy_ssh)},'canonical-migration-ci'),
            ('legacy',{ 'MUXTERM_SSH_CONFIG':str(legacy_ssh)},'legacy-migration-ci')]
     for name,overrides,expected in cases:
