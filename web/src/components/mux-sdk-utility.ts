@@ -236,6 +236,7 @@ export class MuxSDKUtility extends LitElement {
   private pagesConflict = false;
   private conflictDraft?: NoteConflictDraft;
   private browserOpened = new Set<string>();
+  private browserRestoring = new Set<string>();
   private browserStates = new Map<string, { canGoBack:boolean; canGoForward:boolean }>();
   private browserError = '';
   private browserMenuOpen = false;
@@ -309,9 +310,10 @@ export class MuxSDKUtility extends LitElement {
       if (saved?.tabs && saved.tabs.length <= 50 && saved.tabs.every(tab => typeof tab.id === 'string' && valid.has(tab.kind))) {
         const active = saved.tabs.find(tab => tab.id === saved.activeTabId);
         const restored = saved.tabs.filter(tab => !['new','web','terminal','status'].includes(tab.kind));
-        this.tabs = restored.map(tab => ({ id:tab.kind === 'browser' ? crypto.randomUUID() : tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.tabs = restored.map(tab => ({ id:tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.browserRestoring = new Set(this.tabs.filter(tab => tab.kind === 'browser').map(tab => tab.id));
         this.activeTabId = active && !['new','web','terminal','status'].includes(active.kind) ? (this.tabs[restored.indexOf(active)]?.id || '') : saved.activeTabId === '' || active ? '' : (this.tabs[0]?.id || '');
-        if (saved.tabs.length !== this.tabs.length || saved.tabs.some(tab => tab.kind === 'browser')) this.saveTabs();
+        if (saved.tabs.length !== this.tabs.length) this.saveTabs();
       }
       for (const key of ['files','changes','pages'] as const) {
         const width = Number(localStorage.getItem(`muxterm.sdk.utility.rail.${key}.${this.sessionId}`));
@@ -351,6 +353,7 @@ export class MuxSDKUtility extends LitElement {
     window.removeEventListener('muxterm-browser-open', this.receiveBrowserOpen as EventListener);
     this.browserObserver?.disconnect();
     this.browserOpened.clear();
+    this.browserRestoring.clear();
     if (!this.terminalMode) this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}});
     document.removeEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
     document.removeEventListener('click', this.suppressTreeLongPressClick, true);
@@ -664,13 +667,15 @@ export class MuxSDKUtility extends LitElement {
     window.__muxtermBrowserUtilityReady = true;
     for (const detail of window.__muxtermPendingBrowserOpens?.splice(0) || []) this.receiveBrowserOpen(new CustomEvent('muxterm-browser-open', {detail}));
     this.browserPollTimer = window.setInterval(() => { if (this.activeTab === 'browser') this.layoutBrowser(); }, 800);
-    if (this.activeTab === 'browser') this.activateBrowser(this.currentTab);
+    if (this.browserRestoring.size) this.browserSend({type:'status'});
+    else if (this.activeTab === 'browser') this.activateBrowser(this.currentTab);
     else this.browserSend({type:'status'});
     this.paintAll();
   };
   private hideBrowser() { this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}}); }
   private activateBrowser(tab: UtilityTab) {
     this.browserError = '';
+    if (this.browserRestoring.has(tab.id)) { this.browserSend({type:'status'}); return; }
     if (!this.browserOpened.has(tab.id)) {
       this.browserOpened.add(tab.id);
       this.browserSend({type:'open', id:tab.id, url:tab.url || ''});
@@ -678,7 +683,7 @@ export class MuxSDKUtility extends LitElement {
     void this.updateComplete.then(() => this.layoutBrowser());
   }
   private layoutBrowser() {
-    if (this.activeTab !== 'browser' || !this.isConnected) return;
+    if (this.activeTab !== 'browser' || !this.isConnected || this.browserRestoring.has(this.currentTab.id)) return;
     const viewport = this.querySelector<HTMLElement>('.native-browser-viewport');
     if (!viewport) return;
     const rect = viewport.getBoundingClientRect();
@@ -687,6 +692,18 @@ export class MuxSDKUtility extends LitElement {
   private receiveBrowserState = (event: Event) => {
     const state = (event as CustomEvent<BrowserState>).detail;
     let changed = false;
+    const restoreActive = this.browserRestoring.has(this.activeTabId);
+    const live = new Set((state.tabs || []).map(tab => tab.id));
+    for (const tab of this.tabs) {
+      if (!this.browserRestoring.has(tab.id) || live.has(tab.id)) continue;
+      // A remounted pane can reuse a live native view. After native restart,
+      // use a fresh ID so stale references cannot address a recreated view.
+      const previous = tab.id;
+      tab.id = crypto.randomUUID();
+      if (this.activeTabId === previous) this.activeTabId = tab.id;
+      changed = true;
+    }
+    this.browserRestoring.clear();
     for (const native of state.tabs || []) {
       const tab = this.tabs.find(item => item.id === native.id && item.kind === 'browser');
       if (!tab) continue;
@@ -701,6 +718,7 @@ export class MuxSDKUtility extends LitElement {
     }
     if (state.error && state.error !== this.browserError) { this.browserError = state.error; changed = true; }
     if (changed) { this.saveTabs(); this.paintAll(); }
+    if (restoreActive && this.activeTab === 'browser') this.activateBrowser(this.currentTab);
   };
   private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string;background?:boolean}>) => {
     if (this.terminalMode) return;
