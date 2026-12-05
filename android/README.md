@@ -1,7 +1,7 @@
-# muxterm Android wrapper
+# Chiso Android wrapper
 
-A plain WebView that loads muxterm and grants it the capabilities the web app needs.
-It implements **no** muxterm feature: voice and remote sessions all
+A plain WebView that loads chiso and grants it the capabilities the web app needs.
+It implements **no** chiso feature: voice and remote sessions all
 already work in the web app. This wrapper exists to give that page a microphone that
 keeps working when the screen goes off.
 
@@ -36,7 +36,7 @@ Three ways, in precedence order:
 
 1. In-app: press **back** at the root of history -> **Change URL**.
 2. Intent: `adb shell am start -n io.ampbox.muxterm/.MainActivity -e url https://host`
-3. Build time: `./gradlew assemblePhone -PmuxtermUrl=https://host`
+3. Build time: `./gradlew assemblePhone -PchisoUrl=https://host`
 
 (1) and (2) persist in SharedPreferences; **Reset to default** clears the override.
 
@@ -45,7 +45,7 @@ Three ways, in precedence order:
 Gradle 8.5, AGP 8.2.2, Kotlin 1.9.22, compileSdk 34, minSdk 26, targetSdk 34,
 build-tools 34.0.0.
 
-## What was verified, and how
+## Historical verification, before the Chiso rename
 
 Verified on an Android 14 (API 34) Pixel 6 emulator, `google_apis x86_64`.
 

@@ -23,6 +23,17 @@ The source and migration inventories remain in
 [chiso-runtime-migration.md](chiso-runtime-migration.md). Run the deterministic
 tracked-content and named-path inventory against the final integrated commit;
 preparation counts and phase-owned dispositions are not a final residual audit.
+The stricter delivery audit consumes the source inventory without changing its
+replay rules, checks every retained text occurrence and named path, and refuses
+a final PASS for a dirty tracked corpus, missing replacement or inherited M glyph:
+
+```sh
+python3 scripts/audit-chiso-delivery.py --compare 49658356c0c11ad0ff1fd265ef1f3534de16a114 \
+  --output /home/ken/artifacts/chiso-rename/final-delivery-audit
+```
+
+It records exact paths, lines, columns, tokens, file hashes, reasons and old/new
+file dispositions. `--allow-dirty` produces a preparation preview, never PASS.
 
 ## Downloads and Homebrew
 
