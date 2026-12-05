@@ -96,7 +96,7 @@ type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'chang
 type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
-declare global { interface Window { __chisoChatPopout?: () => void; __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
+declare global { interface Window { __muxtermChatPopout?: () => void; __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'muxterm.sdk.utility.tabs.';
 const BROWSER_RECENT_KEY = 'muxterm.desktop.browser.recent';
 const TAB_GLYPHS: Record<UtilityTabId, IconNode> = { new:Plus, side:MessageCircleQuestionMark, voice:AudioLines, changes:GitCompare, files:Folder, coordination:CircleDot, pages:NotebookPen, meetings:AudioLines, browser:Globe2, goal:Target, meta:Activity, memory:BookOpen };

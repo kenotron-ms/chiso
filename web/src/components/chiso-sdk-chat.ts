@@ -150,8 +150,8 @@ export class ChisoSDKChat extends LitElement {
     this.flushDraft();
     this.flushAgentDraft();
     const url = new URL(window.location.href);
-    if (window.__chisoChatPopout) {
-      window.__chisoChatPopout();
+    if (window.__muxtermChatPopout) {
+      window.__muxtermChatPopout();
       return;
     }
     url.searchParams.delete('view');

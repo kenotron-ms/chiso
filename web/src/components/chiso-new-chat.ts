@@ -348,16 +348,16 @@ export class ChisoNewChat extends LitElement {
         const receive = (event: Event) => {
           const detail = (event as CustomEvent<{id:string;path?:string;error?:string;fallback?:boolean}>).detail;
           if (detail.id !== id) return;
-          window.removeEventListener('chiso-folder-chosen', receive);
+          window.removeEventListener('muxterm-folder-chosen', receive);
           this.pendingFolderChoose = undefined;
           resolve(detail);
         };
         this.pendingFolderChoose = () => {
-          window.removeEventListener('chiso-folder-chosen', receive);
+          window.removeEventListener('muxterm-folder-chosen', receive);
           this.pendingFolderChoose = undefined;
           resolve({});
         };
-        window.addEventListener('chiso-folder-chosen', receive);
+        window.addEventListener('muxterm-folder-chosen', receive);
         desktop.send({type:'choose-chat-folder', id});
       });
       if (result.path) { await this.selectFolder(result.path); return; }

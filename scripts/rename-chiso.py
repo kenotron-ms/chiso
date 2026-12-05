@@ -39,7 +39,7 @@ FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed
 # Unlike a file exclusion, each protected occurrence gets its own residual entry.
 COMPAT = re.compile(
     r'MUXTERM_[A-Z0-9_]*|'
-    r'__muxtermDesktop\w*|__muxterm(?:Browser\w*|PendingBrowserOpens|OpenChatPopout)|muxtermDesktopVersion|'
+    r'__muxtermDesktop\w*|__muxterm(?:Browser\w*|PendingBrowserOpens|OpenChatPopout|ChatPopout)|muxtermDesktopVersion|'
     r'io\.ampbox\.muxterm(?:\.desktop)?|com\.muxterm(?:[-.][\w-]+)?|'
     r'muxterm(?:\.sdk\.[\w.-]*|\.(?:lastWorkspaceId|lastMainSurface|terminal-files-width|dashboard\.split|palette\.recent|desktop\.[\w.]+|browserAutomation|visualization\.[\w.]+))|'
     r'muxtermMainSurface|muxterm:(?!\s)|'
@@ -49,6 +49,7 @@ COMPAT = re.compile(
     r'muxterm\.ampbox\.io|muxterm-dev\.ampbox\.io|'
     r'muxterm-(?:agent|work|close-assessment-v1|turn)(?![\w-])|'
     r'muxterm-browser-(?:open|ready|state)|muxterm-mac-(?:auto-update|update)|muxterm-notification-window|'
+    r'muxterm-folder-chosen|muxtermNative|muxterm-native(?:-shell-style)?(?![\w-])|'
     r'mux-(?:theme-palette|app-theme|app-mode)|muxDebug|muxSelectedSDKChat'
 )
 
