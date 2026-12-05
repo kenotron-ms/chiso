@@ -177,6 +177,8 @@ def inventory(destination, baseline=None):
         for lineno, line in enumerate(text.splitlines(), 1):
             for m in LEGACY.finditer(line):
                 why = reason
+                if not why and name == 'sdk-chat/instance-xdg.mjs' and line == "  const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');" and m.group() == 'MUXTERM':
+                    why = 'exact legacy environment namespace matcher; both input spellings resolve canonical-first'
                 if not why:
                     why = 'compatibility-contract' if COMPAT.search(line) or re.search(r'(?:Join|join)\(.*[\x22\x27]muxterm[\x22\x27]|/\s*[\x22\x27]muxterm[\x22\x27]|(?:\.config|\.local/share|XDG_(?:CONFIG|DATA|RUNTIME)_(?:HOME|DIR)|/run/user/\d+|/tmp/xdg)/muxterm|muxterm-%d|muxterm-\{os\.getuid\(\)\}|muxterm/sdk-chat|# (?:>>>|<<<) muxterm remote:|HasPrefix\((?:segment|harness), \x22muxterm|__muxterm|hooks-muxterm-session', line) or (name.startswith('internal/authserver/') and re.search('muxterm-(?:web|mcp)', line)) or (name == 'internal/update/apply.go' and '"restart", "muxterm"' in line) else 'UNCLASSIFIED'
                 matches.append({'line': lineno, 'column': m.start()+1, 'token': m.group(), 'text': line, 'reason': why})
