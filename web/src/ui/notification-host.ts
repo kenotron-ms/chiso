@@ -21,15 +21,15 @@ export class MuxNotificationHost extends LitElement {
   private layoutTimer?: number;
   static override styles = css`
     :host { font:var(--ui-text-md)/1.45 var(--ui-font-sans); color:var(--ui-text); }
-    .announcer { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-    .title { font-weight:600; } .detail { color:var(--ui-text-muted); margin:3px 0 6px; overflow-wrap:anywhere; max-height:8em; overflow:auto; }
-    button { font:inherit; color:var(--ui-accent, #819dff); background:transparent; border:1px solid transparent; border-radius:var(--ui-radius-sm); cursor:pointer; padding:4px 6px; }
-    button:focus-visible { outline:2px solid var(--ui-accent, #819dff); outline-offset:2px; }
-    .history-toggle { position:fixed; bottom:calc(8px + env(safe-area-inset-bottom)); right:16px; z-index:100; background:var(--ui-surface-raised, var(--chrome-bg)); border-color:var(--ui-border); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    dialog { position:fixed; inset: auto 16px 48px auto; width:min(420px, calc(100vw - 48px)); max-height:65dvh; margin:0; padding:16px; border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised, var(--chrome-bg)); color:var(--ui-text); box-shadow:0 8px 36px #0005; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:12px; } h2 { margin:0; font-size:var(--ui-text-lg); }
-    ol { padding:0; list-style:none; } li { padding:12px 0; border-bottom:1px solid var(--ui-border); } time { font-size:var(--ui-text-xs); color:var(--ui-text-muted); }
-    @media (max-width:600px) { .history-toggle { bottom:calc(var(--notification-history-bottom, 56px) + env(safe-area-inset-bottom)); right:12px; } }
+    .announcer { position:absolute; width:var(--ui-space-px); height:var(--ui-space-px); overflow:hidden; clip-path:inset(50%); }
+    .title { font-weight:600; } .detail { color:var(--ui-text-muted); margin:var(--ui-space-1) 0 var(--ui-space-3); overflow-wrap:anywhere; max-height:8em; overflow:auto; }
+    button { font:inherit; color:var(--ui-accent); background:transparent; border:var(--ui-space-px) solid transparent; border-radius:var(--ui-radius-sm); cursor:pointer; padding:var(--ui-space-2) var(--ui-space-3); }
+    button:focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-1); }
+    .history-toggle { position:fixed; bottom:calc(var(--ui-space-4) + env(safe-area-inset-bottom)); right:var(--ui-space-6); z-index:var(--ui-z-toast); background:var(--ui-surface-raised); border-color:var(--ui-border); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    dialog { position:fixed; inset:auto var(--ui-space-6) var(--ui-space-11) auto; width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-11))); max-height:65dvh; margin:0; padding:var(--ui-space-6); border:var(--ui-space-px) solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); box-shadow:var(--ui-shadow-menu); }
+    header { display:flex; justify-content:space-between; align-items:center; gap:var(--ui-space-5); } h2 { margin:0; font-size:var(--ui-text-lg); }
+    ol { padding:0; list-style:none; } li { padding:var(--ui-space-5) 0; border-bottom:var(--ui-space-px) solid var(--ui-border); } time { font-size:var(--ui-text-xs); color:var(--ui-text-muted); }
+    @media (max-width:767.98px) { .history-toggle { bottom:calc(var(--notification-history-bottom, var(--ui-space-12)) + env(safe-area-inset-bottom)); right:var(--ui-space-5); } }
 
   `;
   override connectedCallback() {
@@ -53,7 +53,7 @@ export class MuxNotificationHost extends LitElement {
     const v = window.visualViewport;
     const keyboard=v ? Math.max(0, window.innerHeight-v.height-v.offsetTop) : 0;
     this.style.setProperty('--notification-keyboard',`${keyboard}px`);
-    if (window.innerWidth>600) return;
+    if (window.innerWidth>=768) return;
     const composer=document.querySelector('mux-app')?.shadowRoot?.querySelector('mux-sdk-chat')?.shadowRoot?.querySelector('.composer-wrap');
     const rect=composer?.getBoundingClientRect();
     const bottom=Math.max(100+keyboard,rect && rect.width>0 && rect.top>0 ? window.innerHeight-rect.top+12 : 0);
@@ -82,22 +82,22 @@ export class MuxNotificationHost extends LitElement {
         stack.shadowRoot.querySelector('section')?.setAttribute('aria-live','off');
         const sheet=new CSSStyleSheet();
         sheet.replaceSync(`
-          [data-sonner-toaster][data-sonner-theme] { font-family:var(--ui-font-sans); --normal-bg:var(--ui-surface-raised); --normal-text:var(--ui-text); --normal-border:color-mix(in srgb,var(--ui-border) 50%,transparent); --border-radius:var(--ui-radius-sm); --width:min(380px,calc(100vw - 32px)) !important; bottom:calc(48px + env(safe-area-inset-bottom) + var(--notification-keyboard,0px)) !important; right:16px !important; }
-          [data-sonner-toaster] [data-sonner-toast] { background:var(--ui-surface-raised); color:var(--ui-text); border:1px solid color-mix(in srgb,var(--ui-border) 50%,transparent); border-radius:var(--ui-radius-sm); box-shadow:0 3px 14px #0002; padding:12px; font-size:var(--ui-text-md); }
+          [data-sonner-toaster][data-sonner-theme] { font-family:var(--ui-font-sans); --normal-bg:var(--ui-surface-raised); --normal-text:var(--ui-text); --normal-border:var(--ui-notification-border); --border-radius:var(--ui-radius-sm); --width:min(var(--ui-notification-width),calc(100vw - var(--ui-space-9))) !important; bottom:calc(var(--ui-space-11) + env(safe-area-inset-bottom) + var(--notification-keyboard,0px)) !important; right:var(--ui-space-6) !important; }
+          [data-sonner-toaster] [data-sonner-toast] { background:var(--ui-surface-raised); color:var(--ui-text); border:var(--ui-space-px) solid var(--ui-notification-border); border-radius:var(--ui-radius-sm); box-shadow:var(--ui-notification-shadow); padding:var(--ui-space-5); font-size:var(--ui-text-md); }
           [data-sonner-toast] [data-slot='description'] { color:var(--ui-text-muted); max-height:8em; overflow:auto; overflow-wrap:anywhere; }
-          [data-sonner-toast] [data-button] { background:transparent; color:var(--ui-accent); border:0; padding:4px; font:inherit; }
+          [data-sonner-toast] [data-button] { background:transparent; color:var(--ui-accent); border:0; padding:var(--ui-space-2); font:inherit; }
           [data-sonner-toast] [data-slot='close'] { background:var(--ui-surface-raised); color:var(--ui-text-muted); border-color:var(--ui-border); }
           [data-sonner-toast][data-type='error'] [data-slot='icon'] { color:var(--ui-danger); }
           [data-sonner-toast][data-type='success'] [data-slot='icon'] { color:var(--ui-success); }
           [data-sonner-toast][data-type='info'] [data-slot='icon'] { color:var(--ui-accent); }
           [data-sonner-toast][data-type='warning'] [data-slot='icon'] { color:var(--ui-warning); }
-          [data-sonner-toast]:focus-visible, [data-sonner-toast] button:focus-visible { outline:2px solid var(--ui-accent); outline-offset:3px; }
-          @media(max-width:600px) { [data-sonner-toaster][data-sonner-theme] { --width:calc(100vw - 24px) !important; width:calc(100vw - 24px) !important; right:12px !important; left:auto !important; bottom:calc(var(--notification-bottom,100px) + env(safe-area-inset-bottom)) !important; } [data-sonner-toaster][data-sonner-theme] [data-sonner-toast] { width:100% !important; left:0 !important; right:0 !important; margin:0 !important; } }
+          [data-sonner-toast]:focus-visible, [data-sonner-toast] button:focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-3); }
+          @media(max-width:767.98px) { [data-sonner-toaster][data-sonner-theme] { --width:calc(100vw - var(--ui-space-8)) !important; width:calc(100vw - var(--ui-space-8)) !important; right:var(--ui-space-5) !important; left:auto !important; bottom:calc(var(--notification-bottom,var(--ui-notification-mobile-bottom)) + env(safe-area-inset-bottom)) !important; } [data-sonner-toaster][data-sonner-theme] [data-sonner-toast] { width:100% !important; left:0 !important; right:0 !important; margin:0 !important; } }
           @media(prefers-reduced-motion:reduce) { [data-sonner-toast] { transition:none !important; animation:none !important; } }
         `);
         stack.shadowRoot.adoptedStyleSheets=[...stack.shadowRoot.adoptedStyleSheets,sheet];
       }
-      const limit = matchMedia('(max-width:600px)').matches ? 1 : 3;
+      const limit = matchMedia('(max-width:767.98px)').matches ? 1 : 3;
       stack.configure({visibleToasts:limit});
       const restore = !this.restored;
       this.restored = true;
