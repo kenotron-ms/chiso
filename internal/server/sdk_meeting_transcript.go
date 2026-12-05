@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 type meetingSegment struct {
@@ -292,7 +294,7 @@ func (s *Server) runMeetingTranscription(ctx context.Context, chatID, meetingID,
 			setState("failed", fmt.Sprintf("Audio conversion failed: %v: %s", err, strings.TrimSpace(string(log))))
 			return
 		}
-		command := exec.CommandContext(ctx, os.Getenv("MUXTERM_MEETING_TRANSCRIBER"), wav, output)
+		command := exec.CommandContext(ctx, identity.Getenv("MUXTERM_MEETING_TRANSCRIBER"), wav, output)
 		command.Dir = dir
 		if log, err := command.CombinedOutput(); err != nil {
 			setState("failed", fmt.Sprintf("Local transcriber failed: %v: %s", err, strings.TrimSpace(string(log))))

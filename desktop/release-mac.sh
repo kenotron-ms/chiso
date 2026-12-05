@@ -102,7 +102,7 @@ shasum -a 256 "$zip" | awk -v name="$(basename "$zip")" '{ print $1 "  " name }'
   > "$root/desktop/bin/macos-checksums.txt"
 
 # CI has finished compiling the app; release packaging needs the disk space.
-if [[ "${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}" == 1 ]]; then
+if [[ "${CHISO_RELEASE_CLEAN_BUILD_DEPS:-${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}}" == 1 ]]; then
   rm -rf "$root/web/node_modules" "$root/web/dist"
   go clean -cache
 fi

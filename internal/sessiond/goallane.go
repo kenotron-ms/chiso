@@ -167,6 +167,9 @@ rc=$?
 # arm exists for -- the scan below would read an empty directory and the lane
 # would fall through to the shell reporting "no finished goal run", which is
 # true of that path and false of the machine.
+if [ "${CHISO_SESSION_STATE_DIR+x}" = x ]; then
+  MUXTERM_SESSION_STATE_DIR=$CHISO_SESSION_STATE_DIR
+fi
 if [ -n "${MUXTERM_SESSION_STATE_DIR:-}" ]; then
   spool=$MUXTERM_SESSION_STATE_DIR
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then

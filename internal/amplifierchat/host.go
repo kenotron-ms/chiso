@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const DefaultReadyTimeout = 90 * time.Second
@@ -65,7 +67,7 @@ func (s *Subscription) Close() {
 }
 
 func ResolveInterpreter() (string, error) {
-	if name := os.Getenv("MUXTERM_AMPLIFIER_PYTHON"); name != "" {
+	if name := identity.Getenv("MUXTERM_AMPLIFIER_PYTHON"); name != "" {
 		return exec.LookPath(name)
 	}
 	amp, err := exec.LookPath("amplifier")

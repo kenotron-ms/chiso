@@ -5,10 +5,13 @@ plugins {
 
 // Default URL the wrapper loads. Override at build time with:
 //   ./gradlew assemblePhone -PmuxtermUrl=https://your.host
-val muxtermUrl: String = (project.findProperty("muxtermUrl") as String?)
+val muxtermUrl: String = (project.findProperty("chisoUrl") as String?)
+    ?: (project.findProperty("muxtermUrl") as String?)
     ?: "https://muxterm.ampbox.io"
-val releaseVersion: String? = project.findProperty("muxtermVersion") as String?
-val releaseVersionCode: Int? = (project.findProperty("muxtermVersionCode") as String?)?.toIntOrNull()
+val releaseVersion: String? = (project.findProperty("chisoVersion") as String?)
+    ?: (project.findProperty("muxtermVersion") as String?)
+val releaseVersionCode: Int? = ((project.findProperty("chisoVersionCode") as String?)
+    ?: (project.findProperty("muxtermVersionCode") as String?))?.toIntOrNull()
 if ((releaseVersion == null) != (releaseVersionCode == null)) {
     error("muxtermVersion and muxtermVersionCode must be provided together")
 }

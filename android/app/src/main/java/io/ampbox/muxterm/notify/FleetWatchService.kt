@@ -265,7 +265,7 @@ class FleetWatchService : Service() {
     private fun ongoingNotification() =
         NotificationCompat.Builder(this, LaneNotifier.CHANNEL_WATCH)
             .setSmallIcon(R.drawable.ic_stat_lanes)
-            .setContentTitle("muxterm")
+            .setContentTitle("Chiso")
             .setContentText("Watching lanes for status changes")
             .setOngoing(true)
             .setSilent(true)

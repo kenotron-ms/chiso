@@ -35,7 +35,7 @@ func runClaude(args []string) error {
 	}
 	argv := []string{"claude", "--plugin-dir", plugin}
 	argv = append(argv, args...)
-	env := append(os.Environ(), "MUXTERM_CLAUDE_BRIDGE="+self)
+	env := append(os.Environ(), "CHISO_CLAUDE_BRIDGE="+self, "MUXTERM_CLAUDE_BRIDGE="+self)
 	return syscall.Exec(claude, argv, env)
 }
 

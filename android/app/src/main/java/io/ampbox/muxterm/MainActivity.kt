@@ -398,7 +398,7 @@ class MainActivity : android.app.Activity() {
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
         AlertDialog.Builder(this)
-            .setTitle("muxterm")
+            .setTitle("Chiso")
             .setItems(arrayOf("Reload", "Change URL", alertsItem, "Exit")) { _, which ->
                 when (which) {
                     0 -> webView.reload()

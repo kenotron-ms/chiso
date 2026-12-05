@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/service"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -67,6 +69,12 @@ func ApplyWithPreInstall(ctx context.Context, rel *Release, preInstall func() er
 
 	asset := AssetName()
 	assetURL, ok := rel.Assets[asset]
+	if !ok {
+		legacy := strings.Replace(asset, "chiso_", "muxterm_", 1)
+		if candidate, found := rel.Assets[legacy]; found {
+			asset, assetURL, ok = legacy, candidate, true
+		}
+	}
 	if !ok {
 		return fmt.Errorf("release %s has no asset %q", rel.Tag, asset)
 	}
@@ -208,7 +216,7 @@ func extractBinary(tarPath, destDir string) (string, error) {
 		if hdr.Typeflag != tar.TypeReg || unsafeTarPath(hdr.Name) {
 			continue
 		}
-		if filepath.Base(filepath.FromSlash(hdr.Name)) != binaryName {
+		if name := filepath.Base(filepath.FromSlash(hdr.Name)); name != binaryName && name != "muxterm" {
 			continue
 		}
 
@@ -276,15 +284,20 @@ func Restart(restore RestoreCapability) error {
 		// restart chiso` is the verb install.sh already relies on for
 		// upgrades. Start it detached and do not Wait: the restart kills this
 		// process, so Wait would never return.
-		args := []string{"--user", "restart", "muxterm"}
+		system := identity.Getenv("MUXTERM_SERVICE_SCOPE") == "system"
+		webUnit, daemonUnit := service.ManagedSystemdUnits(system)
+		args := []string{"--user", "restart", webUnit}
 		if restore.OK {
 			// One invocation for both units, not two: muxterm.service
 			// declares After=muxterm-sessiond.service, so systemd orders the
 			// daemon ahead of the web unit itself. Two separate commands
 			// could not guarantee that -- this process dies partway through.
-			args = []string{"--user", "restart", "muxterm-sessiond.service", "muxterm.service"}
+			args = []string{"--user", "restart", daemonUnit, webUnit}
 		} else {
 			log.Printf("update: leaving sessiond running: %s", restore.Reason)
+		}
+		if system {
+			args = args[1:]
 		}
 		cmd := exec.Command("systemctl", args...)
 		if err := cmd.Start(); err != nil {

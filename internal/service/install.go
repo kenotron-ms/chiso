@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 type execCommander struct{}
@@ -27,8 +28,14 @@ func Install(cfg ServiceConfig) error {
 	cmd := &execCommander{}
 	switch DetectPlatform() {
 	case "linux":
+		if err := ValidateServiceIdentity(); err != nil {
+			return err
+		}
 		return installLinux(cfg, SystemdUnitPath(), SessiondSystemdUnitPath(), cmd)
 	case "darwin":
+		if err := ValidateServiceIdentity(); err != nil {
+			return err
+		}
 		return installDarwin(cfg, LaunchdPlistPath(), cmd)
 	case "windows":
 		return fmt.Errorf("Windows service installation is not yet supported. Run 'chiso serve' manually instead")
@@ -38,13 +45,14 @@ func Install(cfg ServiceConfig) error {
 }
 
 func installLinux(cfg ServiceConfig, webUnitPath, sessiondUnitPath string, cmd Commander) error {
+	cfg.ServiceName = strings.TrimSuffix(filepath.Base(webUnitPath), ".service")
 	// --force: stop any running services before overwriting unit files so the
 	// new config takes effect immediately on restart. Without this, systemd
 	// may keep the old ExecStart in memory until the next reboot.
 	if cfg.Force {
 		// Ignore errors — services may not be running yet on a first install.
-		_, _ = cmd.Run("systemctl", "--user", "stop", "muxterm.service")
-		_, _ = cmd.Run("systemctl", "--user", "stop", "muxterm-sessiond.service")
+		_, _ = cmd.Run("systemctl", "--user", "stop", filepath.Base(webUnitPath))
+		_, _ = cmd.Run("systemctl", "--user", "stop", filepath.Base(sessiondUnitPath))
 	}
 
 	// Render and write the sessiond unit FIRST so it is in place before the web unit,
@@ -75,10 +83,10 @@ func installLinux(cfg ServiceConfig, webUnitPath, sessiondUnitPath string, cmd C
 		return fmt.Errorf("systemctl daemon-reload: %w", err)
 	}
 	// Enable sessiond before the web unit so it is up first.
-	if _, err := cmd.Run("systemctl", "--user", "enable", "--now", "muxterm-sessiond.service"); err != nil {
+	if _, err := cmd.Run("systemctl", "--user", "enable", "--now", filepath.Base(sessiondUnitPath)); err != nil {
 		return fmt.Errorf("systemctl enable sessiond: %w", err)
 	}
-	if _, err := cmd.Run("systemctl", "--user", "enable", "--now", "muxterm.service"); err != nil {
+	if _, err := cmd.Run("systemctl", "--user", "enable", "--now", filepath.Base(webUnitPath)); err != nil {
 		return fmt.Errorf("systemctl enable: %w", err)
 	}
 
@@ -93,6 +101,7 @@ func installLinux(cfg ServiceConfig, webUnitPath, sessiondUnitPath string, cmd C
 }
 
 func installDarwin(cfg ServiceConfig, plistPath string, cmd Commander) error {
+	cfg.ServiceName = strings.TrimSuffix(filepath.Base(plistPath), ".plist")
 	content, err := RenderLaunchdPlist(cfg)
 	if err != nil {
 		return fmt.Errorf("render launchd plist: %w", err)

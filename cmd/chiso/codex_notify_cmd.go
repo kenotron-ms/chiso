@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -34,7 +35,7 @@ import (
 func runCodexNotify(args []string) error {
 	// Rich Stop and legacy notify use the same canonical completion event ID.
 	// Suppress the compatibility writer entirely for chiso-owned rich launches.
-	if os.Getenv(sessiond.CodexRichReportingEnv) != "" {
+	if identity.Getenv(sessiond.CodexRichReportingEnv) != "" {
 		return nil
 	}
 	fs := flag.NewFlagSet("session codex-notify", flag.ContinueOnError)

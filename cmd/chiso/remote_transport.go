@@ -3,10 +3,10 @@ package main
 import (
 	"context"
 	"net"
-	"os"
 	"strings"
 
 	"github.com/kenotron-ms/chiso/internal/deploy"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/server"
 	"github.com/kenotron-ms/chiso/internal/transport"
 	sshtransport "github.com/kenotron-ms/chiso/internal/transport/ssh"
@@ -27,7 +27,7 @@ func newSSHRemoteTransport() server.RemoteTransport {
 	t := sshtransport.New()
 	// An absolute remote binary path is useful when a login shell does not put
 	// chiso on PATH; it also lets isolated dev stacks test the SSH bridge.
-	t.RemoteBinary = os.Getenv("MUXTERM_REMOTE_BINARY")
+	t.RemoteBinary = identity.Getenv("MUXTERM_REMOTE_BINARY")
 	return &sshRemoteTransport{t: t}
 }
 

@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleName</key><string>Muxterm</string>
-  <key>CFBundleDisplayName</key><string>Muxterm</string>
+  <key>CFBundleName</key><string>Chiso</string>
+  <key>CFBundleDisplayName</key><string>Chiso</string>
   <key>CFBundleExecutable</key><string>muxterm</string>
   <key>CFBundleIconFile</key><string>Muxterm.icns</string>
   <key>CFBundleIdentifier</key><string>io.ampbox.muxterm.desktop</string>

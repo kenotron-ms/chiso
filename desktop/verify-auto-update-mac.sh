@@ -15,7 +15,8 @@ app="$home/Muxterm.app"
 support="$home/Library/Application Support/muxterm-desktop"
 fixture="$RUNNER_TEMP/muxterm-mac-update-fixture"
 log="$RUNNER_TEMP/muxterm-mac-auto-update.log"
-mkdir -p "$home" "$support/local/runtime" "$fixture/repos/kenotron-ms/muxterm/releases"
+mkdir -p "$home" "$support/local/runtime" "$fixture/repos/kenotron-ms/chiso/releases"
+ln -s chiso "$fixture/repos/kenotron-ms/muxterm"
 ditto "$source_app" "$app"
 codesign --verify --deep --strict "$app"
 [[ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" == '0.1.0' ]]
@@ -25,7 +26,7 @@ printf '{"enabled":true,"phase":"waiting"}\n' > "$state"
 printf '{"keepSessionsOnQuit":true}\n' > "$support/settings.json"
 cp "$release_zip" "$fixture/$(basename "$release_zip")"
 cp "$release_checksums" "$fixture/macos-checksums.txt"
-python3 - "$fixture/repos/kenotron-ms/muxterm/releases/latest" \
+python3 - "$fixture/repos/kenotron-ms/chiso/releases/latest" \
   "$(basename "$release_zip")" "$(stat -f %z "$release_zip")" <<'PY'
 import json, sys
 path, name, size = sys.argv[1:]

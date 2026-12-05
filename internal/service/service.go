@@ -11,8 +11,8 @@ import (
 var systemdTemplate = template.Must(template.New("systemd").Parse(`[Unit]
 Description=chiso
 After=network.target
-After=muxterm-sessiond.service
-Wants=muxterm-sessiond.service
+After={{.ServiceName}}-sessiond.service
+Wants={{.ServiceName}}-sessiond.service
 
 [Service]
 Type=simple
@@ -29,6 +29,7 @@ Environment=PATH={{.SafePATH}}
 
 [Install]
 WantedBy=default.target
+{{if eq .ServiceName "chiso"}}Alias=muxterm.service{{else}}Alias=chiso.service{{end}}
 `))
 
 var sessiondSystemdTemplate = template.Must(template.New("sessiond-systemd").Parse(`[Unit]
@@ -70,6 +71,7 @@ TimeoutStopSec=20s
 
 [Install]
 WantedBy=default.target
+{{if eq .ServiceName "chiso"}}Alias=muxterm-sessiond.service{{else}}Alias=chiso-sessiond.service{{end}}
 `))
 
 var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -77,7 +79,7 @@ var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.muxterm</string>
+    <string>{{.ServiceName}}</string>
     <key>ProgramArguments</key>
     <array>
         <string>{{.BinaryPath}}</string>
@@ -101,6 +103,9 @@ var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version
 `))
 
 func RenderLaunchdPlist(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "com.chiso"
+	}
 	var buf bytes.Buffer
 	if err := launchdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -109,6 +114,9 @@ func RenderLaunchdPlist(cfg ServiceConfig) (string, error) {
 }
 
 func RenderSystemdUnit(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "chiso"
+	}
 	var buf bytes.Buffer
 	if err := systemdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -117,6 +125,9 @@ func RenderSystemdUnit(cfg ServiceConfig) (string, error) {
 }
 
 func RenderSessiondSystemdUnit(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "chiso"
+	}
 	var buf bytes.Buffer
 	if err := sessiondSystemdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -125,7 +136,8 @@ func RenderSessiondSystemdUnit(cfg ServiceConfig) (string, error) {
 }
 
 type ServiceConfig struct {
-	BinaryPath string
+	ServiceName string // installed supervisor identity; legacy families survive upgrades
+	BinaryPath  string
 	// Addr is NOT rendered into the unit or the plist -- see the ExecStart
 	// comment in systemdTemplate. It is carried here only so the installer
 	// can report the address the service will actually use.

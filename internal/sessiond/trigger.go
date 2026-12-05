@@ -34,6 +34,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // triggerRecordVersion is the schema version written into every trigger. A
@@ -240,7 +242,7 @@ type triggersFile struct {
 // which world it is in. For triggers that isolation is not a nicety -- a test
 // daemon inheriting the user's real triggers would spawn real lanes.
 func TriggersPath() string {
-	if override := os.Getenv("MUXTERM_TRIGGERS_PATH"); override != "" {
+	if override := identity.Getenv("MUXTERM_TRIGGERS_PATH"); override != "" {
 		return override
 	}
 	return filepath.Join(snapshotDir(), "triggers.json")

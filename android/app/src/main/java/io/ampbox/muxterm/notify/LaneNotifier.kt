@@ -67,7 +67,7 @@ class LaneNotifier(private val context: Context) {
                 "Watching lanes",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Shown while muxterm is watching for lane status changes"
+                description = "Shown while Chiso is watching for lane status changes"
                 setShowBadge(false)
             },
         )

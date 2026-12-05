@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 	"github.com/kenotron-ms/chiso/internal/update"
 )
@@ -89,9 +90,9 @@ func (s *Server) reconcileAutomaticUpdate() {
 func (s *Server) automaticUpdateEligibility() (bool, string) {
 	method, reason := update.Platform()
 	switch {
-	case s.noAuth || !s.releaseBuild || update.IsDev(s.version) || os.Getenv("MUXTERM_DEV_INSTANCE") == "1" || os.Getenv("CI") != "":
+	case s.noAuth || !s.releaseBuild || update.IsDev(s.version) || identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" || os.Getenv("CI") != "":
 		return false, "Development builds cannot install automatic releases."
-	case os.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1":
+	case identity.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1":
 		return false, "Update checks are disabled on this host."
 	case method != update.MethodBinary:
 		return false, reason

@@ -20,8 +20,11 @@ func (m *mockRunner) Run(name string, args ...string) ([]byte, error) {
 		name string
 		args []string
 	}{name, args})
-	if m.err != nil {
+	if m.err != nil && name == "scp" {
 		return nil, m.err
+	}
+	if name == "ssh" && len(args) > 1 && strings.HasPrefix(args[1], "mktemp ") {
+		return []byte("/usr/local/bin/.chiso-upload.fixture\n"), nil
 	}
 	return nil, nil
 }
@@ -34,11 +37,11 @@ func TestDeploy_SCPsBinary(t *testing.T) {
 		t.Fatalf("Deploy() error: %v", err)
 	}
 
-	// First command should be scp
+	// Copy follows allocation of the remote staging path.
 	if len(mock.commands) == 0 {
 		t.Fatal("no commands executed")
 	}
-	cmd := mock.commands[0]
+	cmd := mock.commands[1]
 	if cmd.name != "scp" {
 		t.Fatalf("first command = %q, want scp", cmd.name)
 	}
@@ -46,7 +49,7 @@ func TestDeploy_SCPsBinary(t *testing.T) {
 	if !strings.Contains(args, "/usr/local/bin/chiso") {
 		t.Errorf("scp args missing binary path: %v", cmd.args)
 	}
-	if !strings.Contains(args, "root@example.com:/usr/local/bin/chiso") {
+	if !strings.Contains(args, "root@example.com:/usr/local/bin/.chiso-upload.fixture") {
 		t.Errorf("scp args missing target: %v", cmd.args)
 	}
 }
@@ -63,7 +66,7 @@ func TestDeploy_CreatesSystemdUnit(t *testing.T) {
 	for _, cmd := range mock.commands {
 		if cmd.name == "ssh" {
 			args := strings.Join(cmd.args, " ")
-			if strings.Contains(args, "muxterm.service") && strings.Contains(args, "/etc/systemd/system/") {
+			if strings.Contains(args, "/etc/systemd/system/$family.service") && strings.Contains(args, "/etc/systemd/system/") {
 				found = true
 				break
 			}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const anonymousReleaseCacheAge = 24 * time.Hour
@@ -30,14 +31,14 @@ type releaseCache struct {
 }
 
 func releaseCachePath() (string, error) {
-	if dir := os.Getenv("MUXTERM_UPDATE_CACHE_DIR"); dir != "" {
+	if dir := identity.Getenv("MUXTERM_UPDATE_CACHE_DIR"); dir != "" {
 		return filepath.Join(dir, "github-release.json"), nil
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "muxterm", "github-release.json"), nil
+	return filepath.Join(identity.Directory(dir), "github-release.json"), nil
 }
 
 func lockedReleaseCache(fn func(*releaseCache) (*Release, error)) (*Release, error) {

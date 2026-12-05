@@ -22,6 +22,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/authserver"
 	"github.com/kenotron-ms/chiso/internal/chatattachments"
 	chisocfg "github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func init() {
@@ -44,8 +45,8 @@ type Config struct {
 	// page's script, which degrades to "Loading…" rather than to a 500.
 	PublicDocFS fs.FS
 
-	NoAuth        bool          // skip all auth checks, including loopback bypass (dev only)
-	ConfigPath    string        // path to write config.toml on PATCH /api/config (empty = skip writes)
+	NoAuth        bool            // skip all auth checks, including loopback bypass (dev only)
+	ConfigPath    string          // path to write config.toml on PATCH /api/config (empty = skip writes)
 	InitialConfig chisocfg.Config // initial resolved configuration (zero value = package defaults)
 
 	// AIKeyPath is the file path of the owner-only Anthropic API key. Empty
@@ -602,7 +603,13 @@ func New(cfg Config) *Server {
 
 // Handler returns the http.Handler for use with httptest or custom servers.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := identity.NormalizeHeaders(r.Header); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	})
 }
 
 // ListenAndServe starts the HTTP server and blocks until ctx is cancelled.
@@ -611,7 +618,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:              s.addr,
-		Handler:           s.mux,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

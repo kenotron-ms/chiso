@@ -76,7 +76,7 @@ func (c *Companion) openChatPopout(server *url.URL, rawURL string) {
 		return
 	}
 	window := c.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: name, Title: "Muxterm Chat", URL: address.String(),
+		Name: name, Title: "Chiso Chat", URL: address.String(),
 		Width: 920, Height: 760, MinWidth: 360, MinHeight: 420,
 		JS: `window.__muxtermChatPopout = () => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:{"type":"chat-popout-main"}');
 		window.__muxtermOpenChatPopout = url => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:' + JSON.stringify({type:'chat-popout',url}));`,
@@ -132,7 +132,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			if allowed {
 				c.runMacUpdate(context.Background(), message.Type)
 			} else {
-				c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:{phase:'error',error:'Mac updates require the local Muxterm workspace.'}}))")
+				c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:{phase:'error',error:'Mac updates require the local Chiso workspace.'}}))")
 			}
 			return
 		}
@@ -154,7 +154,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			allowed := serverURL == localURL && localURL != ""
 			c.bridgeMu.Unlock()
 			if !allowed {
-				c.emitMacAutomaticUpdateError("Automatic Mac updates require the local Muxterm workspace.")
+				c.emitMacAutomaticUpdateError("Automatic Mac updates require the local Chiso workspace.")
 				return
 			}
 			if message.Type == "mac-auto-set" {

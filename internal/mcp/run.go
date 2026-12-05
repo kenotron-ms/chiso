@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -154,7 +155,7 @@ func (lc *lazyClient) get() (*Client, error) {
 // lazyClient above is that initialize and tools/list answer without dialing
 // sessiond, and the tool list is exactly where this answer is needed.
 func insidePane() bool {
-	return os.Getenv(sessiond.EnvPaneID) != ""
+	return identity.Getenv(sessiond.EnvPaneID) != ""
 }
 
 // clientPool routes a tool call to the daemon it named.

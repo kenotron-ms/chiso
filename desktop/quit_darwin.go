@@ -12,7 +12,7 @@ static int askQuitPreference(void) {
     @autoreleasepool {
         NSAlert *alert = [[NSAlert alloc] init];
         [alert setMessageText:@"Keep terminal sessions running after Quit?"];
-        [alert setInformativeText:@"Muxterm's local server will close. Keeping sessions running leaves the terminal daemon active so panes and jobs can continue until you reopen the app."];
+        [alert setInformativeText:@"Chiso's local server will close. Keeping sessions running leaves the terminal daemon active so panes and jobs can continue until you reopen the app."];
         [alert addButtonWithTitle:@"Keep Running"];
         [alert addButtonWithTitle:@"Stop Sessions"];
         [alert addButtonWithTitle:@"Cancel"];

@@ -139,7 +139,7 @@ def spool_dir() -> Path:
 
     MUXTERM_SESSION_STATE_DIR overrides both, for tests and odd deployments.
     """
-    override = os.environ.get("MUXTERM_SESSION_STATE_DIR")
+    override = os.environ.get("CHISO_SESSION_STATE_DIR", os.environ.get("MUXTERM_SESSION_STATE_DIR"))
     if override:
         return Path(override)
     runtime = os.environ.get("XDG_RUNTIME_DIR")
@@ -524,7 +524,7 @@ class SessionRecord:
         if rendered == self._last_payload:
             return
 
-        bridge = os.environ.get("MUXTERM_AMPLIFIER_BRIDGE", "chiso")
+        bridge = os.environ.get("CHISO_AMPLIFIER_BRIDGE", os.environ.get("MUXTERM_AMPLIFIER_BRIDGE", "chiso"))
         fields = {
             "project": payload.get("project"),
             "name": payload.get("name"),

@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // This exact CLI release was verified with concurrent ACP prompts and /goal.
@@ -40,7 +42,7 @@ func antigravityCLIManagedDir() (string, error) {
 }
 
 func antigravityCLIPath() string {
-	if command := os.Getenv("MUXTERM_ACP_ANTIGRAVITY_COMMAND"); command != "" {
+	if command := identity.Getenv("MUXTERM_ACP_ANTIGRAVITY_COMMAND"); command != "" {
 		return command
 	}
 	if dir, err := antigravityCLIManagedDir(); err == nil {

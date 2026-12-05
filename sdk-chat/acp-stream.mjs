@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
-import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 
 const profiles = {
   opencode: { command: 'opencode', args: ['acp'], env: 'MUXTERM_ACP_OPENCODE_COMMAND', mcp: true },
@@ -35,7 +35,7 @@ function opencodeEnvironment(mcpServers) {
 
 function openCodeCommand() {
   const installed = join(homedir(), '.opencode', 'bin', 'opencode');
-  return process.env[profiles.opencode.env] || (existsSync(installed) ? installed : profiles.opencode.command);
+  return chisoEnv(profiles.opencode.env) || (existsSync(installed) ? installed : profiles.opencode.command);
 }
 
 const execOpenCode = promisify(execFile);
@@ -113,7 +113,7 @@ class ACPRuntime {
     this.stderr = '';
     const profile = profiles[harness];
     const launch = harness === 'antigravity' ? antigravityLaunch() : null;
-    const command = harness === 'opencode' ? openCodeCommand() : launch?.command || process.env[profile.env] || profile.command;
+    const command = harness === 'opencode' ? openCodeCommand() : launch?.command || chisoEnv(profile.env) || profile.command;
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
       env: harness === 'opencode' && !session.catalog ? opencodeEnvironment(mcpServers)
@@ -198,7 +198,7 @@ export function connectorServers(mcpBin, originFile) {
     .map(name => ({ name, value: process.env[name] }));
   const localEnv = Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value }));
   const servers = [{ name: 'chiso', command: mcpBin, args: ['mcp'],
-    env: [...localEnv, ...(originFile ? [{ name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
+    env: [...localEnv, ...(originFile ? [{ name: 'CHISO_CHAT_ORIGIN_FILE', value: originFile }, { name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
   if (existsSync(join(connectionDir, 'github-enabled')))
     servers.push({ name: 'github', command: mcpBin, args: ['connection-mcp', 'github'],
       env: [...localEnv, ...envEntries(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR'])] });
@@ -211,7 +211,7 @@ export function connectorServers(mcpBin, originFile) {
 }
 
 export function antigravityCommand() {
-  if (process.env.MUXTERM_ACP_ANTIGRAVITY_COMMAND) return process.env.MUXTERM_ACP_ANTIGRAVITY_COMMAND;
+  if (chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND')) return chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND');
   const dataHome = instanceDataHome();
   const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch] || process.arch;
   const managed = join(dataHome, 'muxterm', 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
@@ -307,7 +307,7 @@ export class ACPStream {
     const profile = profiles[session.harness];
     if (!profile) throw new Error(`Unknown ACP harness: ${session.harness}`);
     this.profile = profile;
-    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(process.env.MUXTERM_CHAT_MCP_BIN, session.originFile) : [];
+    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile) : [];
     if (session.harness === 'opencode' && !session.catalog) {
       const chiso = this.mcpServers.find(server => server.name === 'chiso');
       if (!chiso) throw new Error('Chiso MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');

@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func desktopBrowserSocketPath() (string, error) {
-	if path := os.Getenv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
+	if path := identity.Getenv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
 		return path, nil
 	}
 	dir, err := os.UserConfigDir()

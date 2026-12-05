@@ -24,6 +24,7 @@ import (
 
 	"github.com/kenotron-ms/chiso/internal/amplifierchat"
 	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/projectmemory"
 	sdkchat "github.com/kenotron-ms/chiso/sdk-chat"
 )
@@ -250,7 +251,7 @@ func sdkDataDir() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(base, "muxterm", "sdk-chat")
+	return filepath.Join(identity.Directory(base), "sdk-chat")
 }
 func newSDKChatHost() *sdkChatHost {
 	h := &sdkChatHost{dir: sdkDataDir(), chats: map[string]*sdkChat{}, projects: map[string]*sdkProject{}, streams: map[string]map[chan sdkEvent]struct{}{}, subscriptions: map[string]*sdkChatSubscription{}, inboxStreams: map[string]map[chan struct{}]struct{}{}, workItems: map[string]*sdkWorkItem{}, nameStreams: map[chan string]struct{}{}, nameLocks: map[string]*sync.Mutex{}, adapterLocks: map[string]*sync.Mutex{}, migrationLocks: map[string]*sync.Mutex{}, naming: map[string]bool{}, originTokens: map[string]string{}, originTokenChats: map[string]string{}, unifiedEvents: map[string]*unifiedEventProjection{}}
@@ -688,7 +689,7 @@ func sdkTail(text string, limit int) string {
 	return string(runes[len(runes)-limit:])
 }
 func (h *sdkChatHost) sidecarPath() (string, error) {
-	if p := os.Getenv("MUXTERM_SDK_CHAT_SIDECAR"); p != "" {
+	if p := identity.Getenv("MUXTERM_SDK_CHAT_SIDECAR"); p != "" {
 		return p, nil
 	}
 	return sdkchat.Prepare()
@@ -698,7 +699,7 @@ func sdkAgentExecutable(harness string) (string, error) {
 	if harness == "claude" {
 		name, override = "claude", "MUXTERM_CLAUDE_COMMAND"
 	}
-	command := strings.TrimSpace(os.Getenv(override))
+	command := strings.TrimSpace(identity.Getenv(override))
 	if command == "" {
 		command = name
 	}
@@ -759,6 +760,7 @@ func sdkSidecarXDGEnv() []string {
 	originals := [][2]string{
 		{"CONFIG_HOME", filepath.Join(home, ".config")},
 		{"DATA_HOME", filepath.Join(home, ".local", "share")},
+		{"CACHE_HOME", filepath.Join(home, ".cache")},
 		{"RUNTIME_DIR", ""},
 	}
 	entries := make([]string, 0, 6)
@@ -766,7 +768,7 @@ func sdkSidecarXDGEnv() []string {
 		name, userValue := pair[0], pair[1]
 		instance := os.Getenv("XDG_" + name)
 		if instance != "" {
-			entries = append(entries, "MUXTERM_INSTANCE_XDG_"+name+"="+instance)
+			entries = append(entries, "CHISO_INSTANCE_XDG_"+name+"="+instance, "MUXTERM_INSTANCE_XDG_"+name+"="+instance)
 		}
 		if isChisoSandboxPath(instance) {
 			entries = append(entries, "XDG_"+name+"="+userValue)
@@ -863,7 +865,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	if err != nil {
 		return err
 	}
-	cmd.Env = append(append(os.Environ(), "MUXTERM_CHAT_MCP_BIN="+self), sdkSidecarXDGEnv()...)
+	cmd.Env = append(append(os.Environ(), "CHISO_CHAT_MCP_BIN="+self, "MUXTERM_CHAT_MCP_BIN="+self), sdkSidecarXDGEnv()...)
 	// User-level installs may be absent from the service's PATH even when
 	// executable discovery can find them. Pass those directories to the fresh
 	// sidecar so every managed harness can launch after an install.
@@ -1723,7 +1725,7 @@ func sdkACPExecutable(harness string) string {
 
 func sdkOpenCodeV2Executable(ctx context.Context) (string, string, error) {
 	home, _ := os.UserHomeDir()
-	candidates := []string{os.Getenv("MUXTERM_ACP_OPENCODE_COMMAND")}
+	candidates := []string{identity.Getenv("MUXTERM_ACP_OPENCODE_COMMAND")}
 	if home != "" {
 		candidates = append(candidates, filepath.Join(home, ".opencode", "bin", "opencode"))
 	}

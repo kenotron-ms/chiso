@@ -47,8 +47,11 @@ func runCodex(args []string) error {
 		return err
 	}
 	env := append(os.Environ(),
+		"CHISO_CODEX_BRIDGE="+self,
 		sessiond.CodexHookBridgeEnv+"="+self,
+		"CHISO_CODEX_RICH_REPORTING=1",
 		sessiond.CodexRichReportingEnv+"=1",
+		"CHISO_CODEX_PID="+strconv.Itoa(os.Getpid()),
 		"MUXTERM_CODEX_PID="+strconv.Itoa(os.Getpid()),
 	)
 	return syscall.Exec(codex, argv, env)

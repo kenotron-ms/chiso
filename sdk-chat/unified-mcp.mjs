@@ -8,7 +8,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import WebSocket from 'ws';
-import { instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceMcpEnv } from './instance-xdg.mjs';
 
 function acpRequest(socket, id, method, params) {
   return new Promise((resolve, reject) => {
@@ -55,15 +55,15 @@ export async function attachChisoMcp(connection, session, nativeId) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) {
     throw new Error('Unified session tools require the worker and Chiso to share a network namespace. Connect to a same-host loopback Unified origin.');
   }
-  if (!session.originFile || !process.env.MUXTERM_CHAT_MCP_BIN) {
+  if (!session.originFile || !chisoEnv('MUXTERM_CHAT_MCP_BIN')) {
     throw new Error('Unified session tools require a scoped Chiso connector. Reopen the chat from Chiso.');
   }
 
   const credential = Buffer.from('Bearer ' + randomBytes(32).toString('base64url'));
   const client = new Client({ name: 'chiso-unified-bridge', version: '1' });
   const child = new StdioClientTransport({
-    command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['mcp'], stderr: 'ignore',
-    env: { ...instanceMcpEnv(), MUXTERM_CHAT_ORIGIN_FILE: session.originFile, MUXTERM_CHAT_MCP_LOCAL_ONLY: '1' },
+    command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], stderr: 'ignore',
+    env: { ...instanceMcpEnv(), CHISO_CHAT_ORIGIN_FILE: session.originFile, MUXTERM_CHAT_ORIGIN_FILE: session.originFile, CHISO_CHAT_MCP_LOCAL_ONLY: '1', MUXTERM_CHAT_MCP_LOCAL_ONLY: '1' },
   });
   let connected;
   let discovered = false;

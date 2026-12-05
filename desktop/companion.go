@@ -128,10 +128,10 @@ func (c *Companion) SaveSettings(token string, s Settings) error {
 	if s.ServerURL != "" {
 		u, err := url.Parse(s.ServerURL)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Fragment != "" {
-			return errors.New("enter a full http:// or https:// muxterm URL")
+			return errors.New("enter a full http:// or https:// Chiso URL")
 		}
 		if u.Scheme == "http" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
-			return errors.New("use https:// for a remote muxterm URL")
+			return errors.New("use https:// for a remote Chiso URL")
 		}
 		s.ServerURL = strings.TrimRight(u.String(), "/") + "/"
 	}
@@ -233,7 +233,7 @@ func (c *Companion) OpenRemoteMuxtermWindow(token string) error {
 	s := c.settings
 	c.mu.Unlock()
 	if s.ServerURL == "" {
-		return errors.New("save the remote muxterm URL first")
+		return errors.New("save the remote Chiso URL first")
 	}
 	server, _ := url.Parse(s.ServerURL)
 	if s.SSHHost != "" && (server.Hostname() == "localhost" || server.Hostname() == "127.0.0.1") && server.Port() != "" {
@@ -280,7 +280,7 @@ func (c *Companion) openMuxtermURL(rawURL string) error {
 		browserJS = string(browserBridge)
 	}
 	c.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: "muxterm", Title: "Muxterm", URL: rawURL,
+		Name: "muxterm", Title: "Chiso", URL: rawURL,
 		Width: 1400, Height: 900, MinWidth: 700, MinHeight: 500,
 		// Wails beta.28's Mac CSS injector interpolates raw CSS into a JS
 		// single-quoted string, so newlines make it fail. Quote it as JS instead.

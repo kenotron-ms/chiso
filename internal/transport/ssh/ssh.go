@@ -13,10 +13,10 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"os/exec"
 	"strings"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
@@ -159,7 +159,7 @@ func baseArgs(target string) []string {
 // together meant an end-to-end --remote run had no scratch config available at
 // all: it either wrote the user's real ~/.ssh/config or it did not run. Same
 // variable, same reason, now also on the read path.
-func configOverride() string { return os.Getenv("MUXTERM_SSH_CONFIG") }
+func configOverride() string { return identity.Getenv("MUXTERM_SSH_CONFIG") }
 
 // remoteCommand builds the single command string ssh hands to the remote shell.
 //

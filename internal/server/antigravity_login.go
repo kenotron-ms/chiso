@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 type antigravityLogin struct {
@@ -76,7 +78,7 @@ func antigravityModePath() (string, error) {
 		}
 		dataHome = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(dataHome, "muxterm", "antigravity-auth-mode"), nil
+	return filepath.Join(identity.Directory(dataHome), "antigravity-auth-mode"), nil
 }
 
 func antigravityMode() string {

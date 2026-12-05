@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
+# A pre-rename updater cannot learn a new asset name before it upgrades.
 ASSET = "chiso_linux_arm64.tar.gz"
 SOURCE_VERSION = os.environ.get("MUXTERM_SOURCE_VERSION", "0.52.149")
 TARGET_VERSION = os.environ.get("MUXTERM_TARGET_VERSION", "0.52.150")
@@ -82,9 +83,14 @@ assert os.uname().machine == "aarch64", os.uname().machine
 with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
     root = Path(root)
     binary = root / "chiso"
-    shutil.copy2(FIXTURE / "older-chiso", binary)
+    source = FIXTURE / "older-chiso"
+    if not source.exists():
+        source = FIXTURE / "older-muxterm"
+    shutil.copy2(source, binary)
     binary.chmod(0o755)
     original_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
+    if not (FIXTURE / ASSET).exists() or subprocess.check_output([str(binary), "version"], text=True).startswith("muxterm "):
+        ASSET = "muxterm_linux_arm64.tar.gz"
     config = root / "config" / "muxterm"
     config.mkdir(parents=True)
     (config / "config.toml").write_text('[server]\naddr = "127.0.0.1:8766"\n')
@@ -130,7 +136,7 @@ with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
         code, applied = request("/api/update/apply", "POST")
         assert code == 200 and applied["version"] == TARGET_VERSION, applied
         assert hashlib.sha256(binary.read_bytes()).hexdigest() != original_hash
-        assert subprocess.check_output([str(binary), "version"], text=True).startswith("chiso " + TARGET_VERSION + " ")
+        assert subprocess.check_output([str(binary), "version"], text=True).startswith(("chiso " + TARGET_VERSION + " ", "muxterm " + TARGET_VERSION + " "))
         print("published archive installed:", subprocess.check_output([str(binary), "version"], text=True).strip(), flush=True)
         for _ in range(60):
             try:

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const (
@@ -98,7 +99,7 @@ type hookReportStore struct {
 }
 
 func HookReportRoot() string {
-	if override := os.Getenv("MUXTERM_HOOK_REPORT_ROOT"); override != "" {
+	if override := identity.Getenv("MUXTERM_HOOK_REPORT_ROOT"); override != "" {
 		return override
 	}
 	return filepath.Join(snapshotDir(), "agent-sessions")

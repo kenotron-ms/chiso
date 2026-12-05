@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
 	"net/http"
 	"net/url"
@@ -34,6 +35,7 @@ func connectionSetupRequest(args map[string]any, method, path string, payload an
 		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	identity.ExpandHeaders(request.Header)
 	response, err := client.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("connection setup request failed; check its state before retrying")

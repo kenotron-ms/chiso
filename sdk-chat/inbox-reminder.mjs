@@ -15,8 +15,8 @@ async function chatRequest(path, method = 'GET', body, originFile) {
   const originToken = originFile ? (await readFile(originFile, 'utf8')).trim() : '';
   const response = await fetch(new URL(path, address), {
     method,
-    headers: { 'X-Chiso-Agent': '1', ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(originToken ? { 'X-Chiso-Origin': originToken } : {}),
+    headers: { 'X-Chiso-Agent': '1', 'X-Muxterm-Agent': '1', ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(originToken ? { 'X-Chiso-Origin': originToken, 'X-Muxterm-Origin': originToken } : {}),
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(3000),

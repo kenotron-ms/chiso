@@ -73,14 +73,16 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
           fi
           mkdir -p arm64-package/internal/amplifierchat/sidecar
-          CGO_ENABLED=1 go build -ldflags "-s -w -X main.version=$version" -o arm64-package/muxterm ./cmd/muxterm
-          test "$(arm64-package/muxterm version)" = "muxterm $version (MCP: stdio)"
+          CGO_ENABLED=1 go build -ldflags "-s -w -X main.version=$version -X main.releaseBuild=true" -o arm64-package/chiso ./cmd/chiso
+          cp arm64-package/chiso arm64-package/muxterm
+          test "$(arm64-package/chiso version)" = "chiso $version (MCP: stdio)"
           readelf -h arm64-package/muxterm | grep -E 'Machine:.*AArch64'
           ldd arm64-package/muxterm | grep -F 'libpam.so.0 =>'
           cp README.md LICENSE arm64-package/
           cp internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt arm64-package/internal/amplifierchat/sidecar/
-          tar -C arm64-package -czf muxterm_linux_arm64.tar.gz muxterm README.md LICENSE internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt
-          tar -tzf muxterm_linux_arm64.tar.gz
+          tar -C arm64-package -czf chiso_linux_arm64.tar.gz chiso muxterm README.md LICENSE internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt
+          cp chiso_linux_arm64.tar.gz muxterm_linux_arm64.tar.gz
+          tar -tzf chiso_linux_arm64.tar.gz
           sha256sum muxterm_linux_arm64.tar.gz
 
       - name: Exercise installer archive selection and checksum in isolated container
@@ -91,9 +93,9 @@ jobs:
           fi
           fixture="$RUNNER_TEMP/arm64-installer"
           mkdir -p "$fixture/bin" "$fixture/release"
-          cp muxterm_linux_arm64.tar.gz "$fixture/release/"
-          (cd "$fixture/release" && sha256sum muxterm_linux_arm64.tar.gz > checksums.txt)
-          printf '%064d  muxterm_linux_arm64.tar.gz\n' 0 > "$fixture/release/bad-checksums.txt"
+          cp chiso_linux_arm64.tar.gz "$fixture/release/"
+          (cd "$fixture/release" && sha256sum chiso_linux_arm64.tar.gz > checksums.txt)
+          printf '%064d  chiso_linux_arm64.tar.gz\n' 0 > "$fixture/release/bad-checksums.txt"
           cat > "$fixture/bin/curl" <<'EOF'
           #!/bin/sh
           set -eu
@@ -105,7 +107,7 @@ jobs:
             esac
           done
           case "$url" in
-            */muxterm_linux_arm64.tar.gz) src=/fixture/release/muxterm_linux_arm64.tar.gz ;;
+            */chiso_linux_arm64.tar.gz) src=/fixture/release/chiso_linux_arm64.tar.gz ;;
             */checksums.txt)
               src=/fixture/release/checksums.txt
               if [ "${MUXTERM_TEST_BAD_CHECKSUM:-}" = 1 ]; then src=/fixture/release/bad-checksums.txt; fi
@@ -126,7 +128,7 @@ jobs:
               # and binary installation logic above it is unchanged.
               awk '\''/^# Service setup \/ restart$/{exit} {print}'\'' /fixture/install.sh > /tmp/install-archive-only.sh
               PATH=/fixture/bin:$PATH HOME=/tmp/muxterm-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path
-              test "$(/tmp/muxterm-home/.local/bin/muxterm version)" = "muxterm $MUXTERM_EXPECTED_VERSION (MCP: stdio)"
+              test "$(/tmp/muxterm-home/.local/bin/muxterm version)" = "chiso $MUXTERM_EXPECTED_VERSION (MCP: stdio)"
               if MUXTERM_TEST_BAD_CHECKSUM=1 PATH=/fixture/bin:$PATH HOME=/tmp/muxterm-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path; then
                 echo "installer accepted a bad checksum" >&2
                 exit 1
@@ -169,9 +171,13 @@ jobs:
             curl -fsSL --retry 3 "$base/checksums.txt" -o "$fixture/$directory/checksums.txt"
             (cd "$fixture/$directory" && sha256sum --ignore-missing -c checksums.txt)
           done
-          tar -xOzf "$fixture/source/muxterm_linux_arm64.tar.gz" muxterm > "$fixture/older-muxterm"
-          chmod +x "$fixture/older-muxterm"
-          cp "$fixture/target/muxterm_linux_arm64.tar.gz" "$fixture/muxterm_linux_arm64.tar.gz"
+          if [ -f "$fixture/source/chiso_linux_arm64.tar.gz" ]; then
+            tar -xOzf "$fixture/source/chiso_linux_arm64.tar.gz" chiso > "$fixture/older-chiso"
+          else
+            tar -xOzf "$fixture/source/muxterm_linux_arm64.tar.gz" muxterm > "$fixture/older-chiso"
+          fi
+          chmod +x "$fixture/older-chiso"
+          cp "$fixture/target/"*_linux_arm64.tar.gz "$fixture/"
           cp "$fixture/target/checksums.txt" "$fixture/checksums.txt"
           cp scripts/verify-arm64-self-update.py "$fixture/verify.py"
           docker run --rm --platform linux/arm64 \
@@ -187,5 +193,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: muxterm-linux-arm64
-          path: muxterm_linux_arm64.tar.gz
+          path: |
+            chiso_linux_arm64.tar.gz
+            muxterm_linux_arm64.tar.gz
           if-no-files-found: error

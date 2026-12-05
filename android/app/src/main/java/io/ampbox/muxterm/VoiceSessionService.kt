@@ -289,7 +289,7 @@ class VoiceSessionService : Service() {
         // worse words than ours.
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Voice", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while muxterm is listening"
+                description = "Shown while Chiso is listening"
                 setShowBadge(false)
             },
         )
@@ -299,7 +299,7 @@ class VoiceSessionService : Service() {
     private fun buildNotification(state: String) =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_voice)
-            .setContentTitle("muxterm")
+            .setContentTitle("Chiso")
             .setContentText(textFor(state))
             .setOngoing(true)
             .setSilent(true)

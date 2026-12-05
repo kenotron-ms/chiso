@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // Connection kinds carried by Message.ClientKind on attach and recorded in
@@ -115,7 +117,7 @@ func NewServer(socketPath string) (*Server, error) {
 // The XDG-derived default is what keeps a dev daemon's completions out of the
 // real log without either side being told which world it is in.
 func CompletionsPath() string {
-	if override := os.Getenv("MUXTERM_COMPLETIONS_PATH"); override != "" {
+	if override := identity.Getenv("MUXTERM_COMPLETIONS_PATH"); override != "" {
 		return override
 	}
 	return DefaultCompletionsPath()

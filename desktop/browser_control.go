@@ -36,7 +36,7 @@ type browserRefSnapshot struct {
 }
 
 func browserControlSocketPath() (string, error) {
-	if path := os.Getenv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
+	if path := desktopEnv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
 		return path, nil
 	}
 	dir, err := os.UserConfigDir()

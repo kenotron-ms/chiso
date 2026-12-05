@@ -64,13 +64,14 @@ def _chiso_chat_request(path, method="GET", payload=None, origin_token=""):
     except (ValueError, TypeError, KeyError):
         base, token = handoff, ""
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"X-Chiso-Agent": "1"}
+    headers = {"X-Chiso-Agent": "1", "X-Muxterm-Agent": "1"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if origin_token:
         headers["X-Chiso-Origin"] = origin_token
+        headers["X-Muxterm-Origin"] = origin_token
     request = urllib.request.Request(base + path, data=body, headers=headers, method=method)
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3) as response:
         return json.load(response)

@@ -54,6 +54,24 @@ COMPAT = re.compile(
 )
 
 
+# Inventory-only classifications for Work #190. These never affect --apply,
+# so replay of the original source rename remains deterministic.
+MIGRATION_CONTRACTS = {
+    'internal/identity/paths.go': 'shared legacy/canonical directory discovery and migration',
+    'internal/server/sdk_project_memory.go': 'legacy/canonical memory response metadata headers',
+    'internal/amplifierchat/sidecar/main.py': 'Amplifier runtime storage and authenticated HTTP compatibility',
+    'sdk-chat/inbox-reminder.mjs': 'legacy/canonical authenticated reminder headers',
+    'internal/identity/headers.go': 'bidirectional HTTP wire compatibility with conflict rejection',
+    'internal/identity/env.go': 'canonical environment precedence with legacy aliases',
+    'internal/identity/owner.go': 'shared data ownership across legacy directory aliases',
+    'internal/deploy/ssh.go': 'legacy/canonical deployment supervisor and executable compatibility',
+    'internal/service/commander.go': 'installed service family discovery and aliases',
+    'internal/update/apply.go': 'legacy archive executable and installed service compatibility',
+    'scripts/verify-arm64-self-update.py': 'legacy/canonical release asset and executable fixtures',
+    'docs/chiso-runtime-migration.md': 'runtime compatibility and recovery specification',
+}
+
+
 def tracked():
     return sorted(p for p in subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0') if p)
 
@@ -143,7 +161,7 @@ def inventory(destination, baseline=None):
     names = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', baseline], cwd=ROOT).decode().splitlines() if baseline else tracked()
     for name in names:
         p = ROOT / name
-        reason = deferred(name)
+        reason = MIGRATION_CONTRACTS.get(name) or deferred(name)
         if LEGACY.search(name):
             paths.append({'path': name, 'reason': reason or 'compatibility source path; inspect before delivery'})
         try:
