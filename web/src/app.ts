@@ -1,4 +1,5 @@
 import { utilityPaneMotion } from './ui/utility-pane-motion.js';
+import { popupPresence } from './lib/popup-presence.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
 import { BASE_PATH } from './lib/base-path.js';
 import { subtleScrollbars } from './lib/subtle-scrollbars.js';
@@ -1801,9 +1802,9 @@ export class MuxApp extends LitElement {
         Connecting to muxterm...
       </div>
 
-      ${this._showCreateModal ? html`<mux-workspace-create-dialog open .busy=${this._creatingWorkspace}
+      ${popupPresence(this._showCreateModal ? html`<mux-workspace-create-dialog open .busy=${this._creatingWorkspace}
         @workspace-create-cancel=${this._cancelCreate}
-        @workspace-create-submit=${this._submitCreate}></mux-workspace-create-dialog>` : ''}
+        @workspace-create-submit=${this._submitCreate}></mux-workspace-create-dialog>` : '')}
       ${settingsPage ? html`<section class="settings-page" aria-label="Settings">${this._renderSettings(true)}</section>` : this._overlayPanel ? html`
         <mux-ui-dialog open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
           <div class="overlay-body">${this._renderSettings()}</div>

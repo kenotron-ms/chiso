@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
@@ -1757,13 +1758,13 @@ export class MuxSettingsSurface extends LitElement {
         ${this._renderUnified()}
       </div>
       ${this._runtimeError && !this._runtimeErrorHarness ? html`<mux-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._runtimeError}</mux-ui-feedback>` : nothing}
-      ${this._runtimeConfirmation ? html`<mux-ui-confirmation open .heading=${'Force restart chat runtime?'}
+      ${popupPresence(this._runtimeConfirmation ? html`<mux-ui-confirmation open .heading=${'Force restart chat runtime?'}
         .description=${this._runtimeConfirmation.activeChatsExact
           ? `This restarts the ${this._runtimeConfirmation.scope} and may interrupt ${this._runtimeConfirmation.activeChats} active ${this._runtimeConfirmation.activeChats === 1 ? 'chat' : 'chats'}. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact; inspect affected chats before deciding whether to resend.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`
           : `The ${this._runtimeConfirmation.scope} did not confirm an exact active-chat count. At least ${this._runtimeConfirmation.activeChats} locally known ${this._runtimeConfirmation.activeChats === 1 ? 'chat is' : 'chats are'} active; additional shared chats may also be interrupted. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`}
         confirmLabel="Force restart" cancelLabel="Cancel" .busy=${this._runtimeBusy !== ''}
         @confirmation-cancel=${() => { if (!this._runtimeBusy) this._runtimeConfirmation = null; }}
-        @confirmation-confirm=${this._confirmRuntimeForceRestart}></mux-ui-confirmation>` : nothing}
+        @confirmation-confirm=${this._confirmRuntimeForceRestart}></mux-ui-confirmation>` : nothing)}
     `;
   }
 

@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { BookOpen, Folder, X } from 'lucide';
@@ -99,7 +100,7 @@ export class MuxChatLibrary extends LitElement {
     const sources = this.selection.hasProject ? [{id:'project-memory',title:'Project memory'}, ...this.sources] : this.sources;
     return html`
       <mux-ui-button icon-only variant="quiet" size=${this.compact ? 'large' : 'small'} accessible-label="Library" tooltip="Library" haspopup="dialog" .expanded=${this.open} @click=${() => void this.show()}>${icon(BookOpen,{size:this.compact ? 20 : 17})}</mux-ui-button>
-      ${this.open ? html`
+      ${popupPresence(this.open ? html`
         <mux-ui-dialog open size="compact" presentation="adaptive" label="Library" @dismiss=${() => this.close()}>
           <section aria-busy=${String(this.pending)}>
             <div class="heading"><h2>Library</h2><mux-ui-button icon-only variant="quiet" size="small" accessible-label="Close Library" @click=${() => this.close()}>${icon(X,{size:16})}</mux-ui-button></div>
@@ -123,7 +124,7 @@ export class MuxChatLibrary extends LitElement {
             ` : nothing}
           </section>
         </mux-ui-dialog>
-      ` : nothing}
+      ` : nothing)}
     `;
   }
 }

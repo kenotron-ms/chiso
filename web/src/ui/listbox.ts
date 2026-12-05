@@ -2,6 +2,7 @@ import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
+import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 export type ListboxPresentation = 'popover' | 'suggestions' | 'embedded';
 
@@ -22,8 +23,30 @@ export class MuxUIListbox extends LitElement {
   @property({ reflect:true }) presentation: ListboxPresentation = 'popover';
   @property({ attribute:false }) reference: PopupReference | null = null;
   private stopFloating?: () => void;
+  private stopViewport?: () => void;
+  private stopCloseWatcher?: () => void;
+  private watchClose(): void {
+    if (this.presentation !== 'popover') return;
+    this.stopCloseWatcher ??= watchPopupClose(() => {
+      this.stopCloseWatcher = undefined;
+      this.dispatchEvent(new CustomEvent('listbox-dismiss', { bubbles:true, composed:true }));
+    });
+  }
+  private readonly outside = (event: PointerEvent) => {
+    if (!this.hasAttribute('data-sheet') || event.composedPath().includes(this)) return;
+    if (this.hasAttribute('data-closing') && targetsAnotherPopup(event, this)) return;
+    consumeOutsideGesture(event);
+    this.dispatchEvent(new CustomEvent('listbox-dismiss', { bubbles:true, composed:true }));
+  };
+  async dismissMotion(): Promise<void> {
+    this.stopCloseWatcher?.();
+    this.stopCloseWatcher = undefined;
+    if (this.hasAttribute('data-sheet')) await dismissSheet(this);
+  }
+  resumeMotion(): void { resumeSheet(this); this.watchClose(); }
 
   static override styles = css`
+    ${sheetMotion}
     ${subtleScrollbars}
     :host {
       box-sizing:border-box; display:block; z-index:var(--ui-z-dropdown); overflow:auto; padding:var(--ui-space-2);
@@ -44,7 +67,7 @@ export class MuxUIListbox extends LitElement {
     ::slotted([role='separator']) { display:block; height:var(--ui-divider-thickness); margin:var(--ui-space-3) var(--ui-space-2); background:var(--ui-border); }
     @media(max-width:700px) {
       :host([presentation='popover']) {
-        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 0; width:100vw; max-height:min(78dvh,var(--ui-dialog-height));
+        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 var(--ui-sheet-bottom,0px); width:100vw; max-height:min(78dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)),var(--ui-dialog-height));
         padding:var(--ui-space-6) var(--ui-space-6) calc(var(--ui-space-6) + env(safe-area-inset-bottom));
         border-radius:var(--ui-radius-xl) var(--ui-radius-xl) 0 0; border-bottom:0; box-shadow:var(--ui-shadow-sheet);
       }
@@ -55,10 +78,17 @@ export class MuxUIListbox extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.stopViewport = trackSheetViewport(this);
+    this.watchClose();
+    document.addEventListener('pointerdown', this.outside, true);
     this.setAttribute('role', 'listbox');
     this.syncLabel();
   }
   override disconnectedCallback(): void {
+    this.stopViewport?.();
+    this.stopCloseWatcher?.();
+    this.stopCloseWatcher = undefined;
+    document.removeEventListener('pointerdown', this.outside, true);
     this.stopFloating?.();
     this.stopFloating = undefined;
     super.disconnectedCallback();

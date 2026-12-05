@@ -1,3 +1,4 @@
+import { popupPresence } from '../lib/popup-presence.js';
 import { goalControl } from '../lib/goal-controls.js';
 import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
 import './mux-memory.js';
@@ -373,7 +374,7 @@ export class MuxSDKUtility extends LitElement {
       <button class="mobile-tab-action muted" type="button" aria-label="New tab" @click=${() => this.openNewTabView()}>${icon(Plus,{size:16})}</button>
       <button class="mobile-tab-action" type="button" aria-label="Close utility pane" @click=${() => this.dispatchEvent(new CustomEvent('close',{bubbles:true,composed:true}))}>${icon(PanelRight,{size:18})}</button>
     </div>
-    ${this.tabSheetOpen ? html`<mux-ui-dialog class="mobile-tab-sheet-dialog" open size="compact" presentation="adaptive" label="Choose a tab" @dismiss=${() => this.closeTabSheet()}>
+    ${popupPresence(this.tabSheetOpen ? html`<mux-ui-dialog class="mobile-tab-sheet-dialog" open size="compact" presentation="adaptive" label="Choose a tab" @dismiss=${() => this.closeTabSheet()}>
       <div class="mobile-tab-sheet">
         <div class="mobile-tab-sheet-heading"><h2>Tabs</h2><button type="button" aria-label="Close tab list" @click=${() => this.closeTabSheet()}>${icon(X,{size:20})}</button></div>
         <div class="mobile-tab-sheet-list">
@@ -381,7 +382,7 @@ export class MuxSDKUtility extends LitElement {
           ${this.tabs.map(item => html`<button class="mobile-tab-choice" type="button" aria-pressed=${String(item.id === tab.id)} @click=${() => this.chooseMobileTab(item.id)}>${icon(item.kind === 'files' && item.filePath ? fileGlyph(item.filePath) : TAB_GLYPHS[item.kind],{size:18})}<span>${this.tabTitle(item)}</span>${item.id === tab.id ? icon(Check,{size:18}) : nothing}</button>`)}
         </div>
       </div>
-    </mux-ui-dialog>` : nothing}`;
+    </mux-ui-dialog>` : nothing)}`;
   }
   private closeTabSheet() {
     this.tabSheetOpen = false;
@@ -750,7 +751,7 @@ export class MuxSDKUtility extends LitElement {
     return html`<section class="native-browser"><div class="native-browser-toolbar">
       <div class="native-browser-history"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Back" tooltip="Back" ?disabled=${!state?.canGoBack} @click=${() => this.browserSend({type:'back',id:tab.id})}>${icon(ArrowLeft,{size:16})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Forward" tooltip="Forward" ?disabled=${!state?.canGoForward} @click=${() => this.browserSend({type:'forward',id:tab.id})}>${icon(ChevronRight,{size:16})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Reload" tooltip="Reload" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'reload',id:tab.id})}>${icon(RefreshCw,{size:15})}</mux-ui-button></div>
       <mux-ui-text-field class="native-browser-address" size="small" type="text" aria-label="Search or enter a URL" placeholder="Search or enter a URL" .value=${tab.url || ''} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { this.navigateBrowser(tab, (event.target as MuxUITextField).liveValue); (event.target as MuxUITextField).blur(); } }}></mux-ui-text-field>
-      <div class="native-browser-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Open in default browser" tooltip="Open in default browser" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'external',url:tab.url})}>${icon(ExternalLink,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Browser options" tooltip="Browser options" haspopup="menu" .expanded=${this.browserMenuOpen} @click=${() => { this.browserMenuOpen = !this.browserMenuOpen; this.paintAll(); }}>${icon(Ellipsis,{size:17})}</mux-ui-button>${this.browserMenuOpen ? html`<mux-ui-menu class="native-browser-menu" label="Browser options" @menu-dismiss=${() => { this.browserMenuOpen = false; this.paintAll(); }}><mux-ui-menu-item @click=${() => { this.browserMenuOpen = false; this.addTab('browser'); }}>New browser tab</mux-ui-menu-item>${tab.url ? html`<mux-ui-menu-item @click=${() => void this.copyBrowserURL(tab.url || '')}>Copy URL</mux-ui-menu-item>` : nothing}</mux-ui-menu>` : nothing}</div>
+      <div class="native-browser-actions"><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Open in default browser" tooltip="Open in default browser" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'external',url:tab.url})}>${icon(ExternalLink,{size:15})}</mux-ui-button><mux-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Browser options" tooltip="Browser options" haspopup="menu" .expanded=${this.browserMenuOpen} @click=${() => { this.browserMenuOpen = !this.browserMenuOpen; this.paintAll(); }}>${icon(Ellipsis,{size:17})}</mux-ui-button>${popupPresence(this.browserMenuOpen ? html`<mux-ui-menu class="native-browser-menu" label="Browser options" @menu-dismiss=${() => { this.browserMenuOpen = false; this.paintAll(); }}><mux-ui-menu-item @click=${() => { this.browserMenuOpen = false; this.addTab('browser'); }}>New browser tab</mux-ui-menu-item>${tab.url ? html`<mux-ui-menu-item @click=${() => void this.copyBrowserURL(tab.url || '')}>Copy URL</mux-ui-menu-item>` : nothing}</mux-ui-menu>` : nothing)}</div>
     </div>${this.browserError ? html`<div class="native-browser-error" role="alert">${this.browserError}</div>` : nothing}<div class="native-browser-viewport">${!tab.url ? html`<div class="native-browser-home"><h2>Tools</h2><div class="native-browser-tool-grid">
       <mux-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('changes')}>${icon(GitCompare,{size:16})}<span>Changes</span></mux-ui-button>
       <mux-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('files')}>${icon(Folder,{size:16})}<span>Files</span></mux-ui-button>
@@ -1584,7 +1585,7 @@ export class MuxSDKUtility extends LitElement {
         ${!this.terminalMode ? html`<mux-ui-button icon-only size="small" variant="quiet" tone="muted" toggle .pressed=${this.filesRailOpen} accessible-label=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} tooltip=${this.filesRailOpen ? 'Hide file browser' : 'Show file browser'} @click=${() => { this.filesRailOpen = !this.filesRailOpen; this.fileMenuOpen = false; this.paintAll(); }}>${icon(Folder,{size:15})}</mux-ui-button>` : nothing}
         ${file ? html`<div class="file-open-wrap">
           <mux-ui-button class="file-open-button" size="small" variant="secondary" accessible-label="Open file options" tooltip="Open file options" haspopup="menu" .expanded=${this.fileMenuOpen} @click=${() => { this.fileMenuOpen = !this.fileMenuOpen; this.paintAll(); }}>${icon(ExternalLink,{size:14})}<span>Open</span>${icon(ChevronDown,{size:13})}</mux-ui-button>
-          ${showMenu ? html`<mux-ui-menu class="file-open-menu" label="Open file" @menu-dismiss=${(event:CustomEvent<{restoreFocus:boolean}>) => { this.fileMenuOpen = false; this.paintAll(); if (event.detail.restoreFocus) queueMicrotask(() => this.querySelector<MuxUIButton>('.file-open-button')?.focus()); }}>
+          ${popupPresence(showMenu ? html`<mux-ui-menu class="file-open-menu" label="Open file" @menu-dismiss=${(event:CustomEvent<{restoreFocus:boolean}>) => { this.fileMenuOpen = false; this.paintAll(); if (event.detail.restoreFocus) queueMicrotask(() => this.querySelector<MuxUIButton>('.file-open-button')?.focus()); }}>
             ${canOpenInBrowser ? html`<mux-ui-menu-item @click=${() => { this.fileMenuOpen = false; this.openFileInBrowser(); }}>${icon(ExternalLink,{size:14})}Open in browser tab</mux-ui-menu-item>` : nothing}
             ${vsCodeURL ? html`<mux-ui-menu-item href=${vsCodeURL} @click=${() => { this.fileMenuOpen = false; }}>${icon(Code2,{size:14})}Open with VS Code</mux-ui-menu-item>` : nothing}
             <div role="separator"></div>
@@ -1594,7 +1595,7 @@ export class MuxSDKUtility extends LitElement {
             <mux-ui-menu-item @click=${() => { this.fileMenuOpen = false; void this.openFile(this.selected, true); }}>${icon(RefreshCw,{size:14})}Refresh file</mux-ui-menu-item>
             ${!this.terminalMode ? html`<mux-ui-menu-item @click=${() => { this.fileMenuOpen = false; this.dispatchEvent(new CustomEvent('sdk-file-focus',{bubbles:true,composed:true})); }}>${icon(this.focused ? Minimize2 : Maximize2,{size:14})}${this.focused ? 'Show chat beside files' : 'Focus file viewer'}</mux-ui-menu-item>` : nothing}
             <mux-ui-menu-item @click=${() => { this.fileMenuOpen = false; if (this.terminalMode) this.backToTerminalFiles(); else this.closeTab(this.currentTab.id); }}>${icon(X,{size:14})}Close file</mux-ui-menu-item>
-          </mux-ui-menu>` : nothing}
+          </mux-ui-menu>` : nothing)}
         </div>` : nothing}
       </div>
     </div>`;
@@ -1657,11 +1658,11 @@ export class MuxSDKUtility extends LitElement {
         ${this.selected ? html`<mux-ui-button variant="secondary" size="small" @click=${() => this.backToMobileFiles()}>${icon(Folder,{size:16})}Browse files</mux-ui-button>` : nothing}
         <mux-ui-button variant="secondary" size="small" accessible-label="Quick open file" @click=${() => this.showQuickOpen()}>${icon(Search,{size:16})}Quick Open</mux-ui-button>
       </div>` : nothing}
-      ${this.treeContextMenu()}
-      ${this.entryCreateDialog()}
-      ${this.entryMutationDialog()}
-      ${this.folderSearchDialog()}
-      ${mobile && this.fileMenuOpen && file ? this.mobileFileActions(file, hasAlternateView) : nothing}
+      ${popupPresence(this.treeContextMenu())}
+      ${popupPresence(this.entryCreateDialog())}
+      ${popupPresence(this.entryMutationDialog())}
+      ${popupPresence(this.folderSearchDialog())}
+      ${popupPresence(mobile && this.fileMenuOpen && file ? this.mobileFileActions(file, hasAlternateView) : nothing)}
     </section>`;
   }
   private changeStatusLabel(status: string): string {
@@ -1924,10 +1925,7 @@ export class MuxSDKUtility extends LitElement {
       mux-sdk-utility .mobile-tab-choice > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
       mux-sdk-utility .mobile-tab-choice > svg { flex:none; }
       mux-sdk-utility .mobile-tab-choice > svg:first-child { color:var(--ui-text-muted); }
-      mux-sdk-utility mux-ui-dialog.mobile-tab-sheet-dialog::part(surface) { animation:mobile-tab-sheet-in .28s cubic-bezier(.2,.8,.2,1) both; }
     }
-    @keyframes mobile-tab-sheet-in { from { transform:translateY(100%); opacity:.9; } to { transform:translateY(0); opacity:1; } }
-    @media(prefers-reduced-motion:reduce) { mux-sdk-utility mux-ui-dialog.mobile-tab-sheet-dialog::part(surface) { animation:none; } }
     mux-sdk-utility .new-tab-surface { box-sizing:border-box; width:100%; height:100%; padding:var(--ui-space-9) 0; background:var(--ui-surface-base); container-type:inline-size; }
     mux-sdk-utility .new-tab-home { width:min(var(--ui-utility-home-width),calc(100% - var(--ui-utility-home-gutter))); margin:0 auto; }
     mux-sdk-utility .new-tab-home h2 { margin:0 0 var(--ui-space-6); color:var(--ui-text); font:600 var(--ui-text-lg)/1.3 var(--ui-font-sans); }

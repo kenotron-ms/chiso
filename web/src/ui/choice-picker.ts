@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { icon } from '../lib/icons.js';
 import { floatPopup } from '../lib/floating-popup.js';
+import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 export type ChoicePickerPlacement = 'below' | 'above';
 export type ChoicePickerAppearance = 'outlined' | 'plain';
@@ -21,8 +22,13 @@ export class MuxUIChoicePicker extends LitElement {
   @property({ attribute:'panel-align', reflect:true }) panelAlign: 'left' | 'right' = 'left';
   @property({ type:Boolean, reflect:true }) open = false;
   private stopFloating?: () => void;
+  private stopViewport?: () => void;
+  private motionGeneration = 0;
+  private stopCloseWatcher?: () => void;
+  get popupFocusTarget(): HTMLElement { return this; }
 
   static override styles = css`
+    ${sheetMotion}
     ${subtleScrollbars}
     :host { position:relative; display:block; min-width:0; font-family:var(--ui-font-sans); }
     :host([icon-only]) { flex:none; width:var(--ui-control-sm); height:var(--ui-control-sm); }
@@ -56,8 +62,8 @@ export class MuxUIChoicePicker extends LitElement {
     :host([placement='below']) .panel { max-height:min(48dvh,var(--ui-picker-compact-height)); }
     @media(max-width:700px) {
       :host([placement]) .panel {
-        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 0; width:100vw; max-width:none;
-        max-height:min(78dvh,var(--ui-dialog-height)); padding:var(--ui-space-6);
+        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 var(--ui-sheet-bottom,0px); width:100vw; max-width:none;
+        max-height:min(78dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)),var(--ui-dialog-height)); padding:var(--ui-space-6);
         border-radius:var(--ui-radius-xl) var(--ui-radius-xl) 0 0;
         border-bottom:0; box-shadow:var(--ui-shadow-sheet);
       }
@@ -72,7 +78,11 @@ export class MuxUIChoicePicker extends LitElement {
   `;
 
   private readonly closeOnOutsidePointer = (event: PointerEvent): void => {
-    if (this.open && !event.composedPath().includes(this)) this.close();
+    const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
+    if (!panel?.matches(':popover-open') || event.composedPath().includes(this)) return;
+    if (panel.hasAttribute('data-closing') && targetsAnotherPopup(event, panel)) return;
+    if (panel.hasAttribute('data-sheet')) consumeOutsideGesture(event);
+    this.close(true);
   };
   private readonly closeOnEscape = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !this.open || event.defaultPrevented) return;
@@ -83,28 +93,48 @@ export class MuxUIChoicePicker extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener('pointerdown', this.closeOnOutsidePointer);
+    this.stopViewport = trackSheetViewport(this);
+    document.addEventListener('pointerdown', this.closeOnOutsidePointer, true);
     document.addEventListener('keydown', this.closeOnEscape);
   }
   override disconnectedCallback(): void {
+    this.motionGeneration++;
+    this.stopViewport?.();
+    this.stopCloseWatcher?.();
+    this.stopCloseWatcher = undefined;
     this.stopFloating?.();
     this.stopFloating = undefined;
     MuxUIChoicePicker.openPickers.delete(this);
-    document.removeEventListener('pointerdown', this.closeOnOutsidePointer);
+    document.removeEventListener('pointerdown', this.closeOnOutsidePointer, true);
     document.removeEventListener('keydown', this.closeOnEscape);
     super.disconnectedCallback();
   }
 
   override updated(changed: Map<string, unknown>): void {
     const details = this.renderRoot.querySelector('details');
-    if (details && details.open !== this.open) details.open = this.open;
+    const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
+    const generation = ++this.motionGeneration;
     if (!this.open) {
-      this.stopFloating?.();
-      this.stopFloating = undefined;
-    } else if (!this.stopFloating || changed.has('placement') || changed.has('panelAlign')) {
+      this.stopCloseWatcher?.();
+      this.stopCloseWatcher = undefined;
+      const finish = () => {
+        if (this.open || generation !== this.motionGeneration) return;
+        this.stopFloating?.();
+        this.stopFloating = undefined;
+        if (details) details.open = false;
+      };
+      if (panel?.hasAttribute('data-sheet') && this.stopFloating) void dismissSheet(panel).then(finish);
+      else finish();
+      return;
+    }
+    if (details) details.open = true;
+    if (panel) resumeSheet(panel);
+    this.stopCloseWatcher ??= watchPopupClose(() => { this.stopCloseWatcher = undefined; this.close(true); });
+    for (const picker of MuxUIChoicePicker.openPickers) if (picker !== this) picker.close();
+    MuxUIChoicePicker.openPickers.add(this);
+    if (!this.stopFloating || changed.has('placement') || changed.has('panelAlign')) {
       this.stopFloating?.();
       const anchor = this.renderRoot.querySelector('summary');
-      const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
       if (anchor && panel) this.stopFloating = floatPopup(anchor, panel, `${this.placement === 'above' ? 'top' : 'bottom'}-${this.panelAlign === 'right' ? 'end' : 'start'}`);
     }
   }
@@ -113,27 +143,13 @@ export class MuxUIChoicePicker extends LitElement {
   close(restoreFocus = false): void {
     MuxUIChoicePicker.openPickers.delete(this);
     this.open = false;
-    const details = this.renderRoot.querySelector('details');
-    if (details) details.open = false;
     if (restoreFocus) this.focus();
-  }
-
-  private onToggle(event: Event): void {
-    this.open = (event.target as HTMLDetailsElement).open;
-    if (this.open) {
-      for (const picker of MuxUIChoicePicker.openPickers) {
-        if (picker !== this) picker.close();
-      }
-      MuxUIChoicePicker.openPickers.add(this);
-    } else {
-      MuxUIChoicePicker.openPickers.delete(this);
-    }
   }
 
   override render() {
     const summary = this.summary.trim() || this.label.trim() || 'Choose an option';
-    return html`<details ?open=${this.open} @toggle=${this.onToggle}>
-      <summary part="summary" aria-label=${this.iconOnly ? this.label : this.label ? `${this.label}: ${this.summary.trim() || 'Choose an option'}` : summary}>${this.iconOnly ? html`<span class="summary-icon"><slot name="summary-icon"></slot></span>` : ''}<span class="summary-label">${summary}</span><span class="chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
+    return html`<details>
+      <summary part="summary" aria-expanded=${this.open} @click=${(event: MouseEvent) => { event.preventDefault(); this.open = !this.open; }} aria-label=${this.iconOnly ? this.label : this.label ? `${this.label}: ${this.summary.trim() || 'Choose an option'}` : summary}>${this.iconOnly ? html`<span class="summary-icon"><slot name="summary-icon"></slot></span>` : ''}<span class="summary-label">${summary}</span><span class="chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
       <div class="panel"><slot></slot></div>
     </details>`;
   }

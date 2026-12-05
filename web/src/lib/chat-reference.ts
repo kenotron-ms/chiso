@@ -1,3 +1,4 @@
+import { popupPresence } from './popup-presence.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { MessageSquare } from 'lucide';
@@ -219,7 +220,7 @@ export class MuxChatReference extends LitElement {
       <span class="mark" aria-hidden="true">${mark ? html`<span class="harness" style=${`--mark:url("${mark}")`}></span>` : icon(MessageSquare, {size:15})}</span>
       ${this.variant === 'icon' ? nothing : html`<span class="title">${title}</span>`}
     </a>
-    ${menuChat && !ambiguous && this.menuReference ? html`<mux-ui-menu .reference=${this.menuReference} placement="bottom-start"
+    ${popupPresence(menuChat && !ambiguous && this.menuReference ? html`<mux-ui-menu .reference=${this.menuReference} placement="bottom-start"
       label=${this.moving ? 'Move chat to project' : 'Chat actions'}
       @menu-dismiss=${(event: CustomEvent<{restoreFocus:boolean}>) => this.closeMenu(event.detail.restoreFocus)}>
       ${chatMenuItems(menuChat, this.moving, {
@@ -233,8 +234,8 @@ export class MuxChatReference extends LitElement {
         move: project => void this.runAction(menuChat, () => sdkChats.moveChat(menuChat.id, project)),
         back: () => { this.moving = false; },
       })}
-    </mux-ui-menu>` : nothing}
-    ${renameTarget && !ambiguous && this.renameDraft !== null ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open
+    </mux-ui-menu>` : nothing)}
+    ${popupPresence(renameTarget && !ambiguous && this.renameDraft !== null ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open
       @dismiss=${this.closeRename}>
       <div class="rename-form">
         <mux-ui-text-field label="Chat name" .value=${this.renameDraft} @input=${(event: Event) => { this.renameDraft = (event.target as MuxUITextField).value; }}
@@ -245,7 +246,7 @@ export class MuxChatReference extends LitElement {
           <mux-ui-button variant="primary" ?disabled=${this.renaming || !this.renameDraft.trim()} @click=${() => void this.saveRename(renameTarget)}>Save</mux-ui-button>
         </div>
       </div>
-    </mux-ui-dialog>` : nothing}
+    </mux-ui-dialog>` : nothing)}
     ${this.purgeOpen ? html`<mux-chat-purge open .chatId=${this.target.sessionId} .host=${this.target.host} @dismiss=${()=>{this.purgeOpen=false;void this.updateComplete.then(()=>this.renderRoot.querySelector<HTMLAnchorElement>('a')?.focus());}}></mux-chat-purge>` : nothing}
     ${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}`;
   }

@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { ChevronDown } from 'lucide';
 import { icon } from '../lib/icons.js';
 import { listboxIndexForKey } from './listbox.js';
+import { popupPresence } from '../lib/popup-presence.js';
 import './listbox-option.js';
 
 export interface SelectComboboxOption {
@@ -98,12 +99,12 @@ export class MuxUISelectCombobox extends LitElement {
       ${selected?.icon ? html`<span class="icon" aria-hidden="true">${selected.icon}</span>` : nothing}
       <span class="value">${selected?.label || this.placeholder}</span>
       <span class="chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span>
-    </button>${this.open ? html`<mux-ui-listbox id=${this.listboxId} label=${this.label}>
+    </button>${popupPresence(this.open ? html`<mux-ui-listbox id=${this.listboxId} label=${this.label} @listbox-dismiss=${() => { this.open = false; this.focus(); }}>
       ${this.options.map((option,index) => html`${option.separatorBefore ? html`<div role="separator"></div>` : nothing}<mux-ui-listbox-option
         id=${`${this.listboxId}-option-${index}`} .label=${option.label} .description=${option.description ?? ''}
         ?selected=${this.value === option.value} ?active=${this.activeIndex === index} show-check
         @click=${() => this.select(option.value)}>${option.icon ? html`<span slot="icon">${option.icon}</span>` : nothing}</mux-ui-listbox-option>`)}
-    </mux-ui-listbox>` : nothing}`;
+    </mux-ui-listbox>` : nothing)}`;
   }
 }
 
