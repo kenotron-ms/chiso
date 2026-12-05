@@ -150,7 +150,7 @@ def inspect_mcp(binary, label):
                              stderr=(work/('mcp-'+label+'.log')).open('wb'),bufsize=0)
     buffer=b''
     sequence=0
-    def request(method,params):
+    def request(method,params,expected_error=None):
         nonlocal buffer,sequence
         sequence+=1
         message={'jsonrpc':'2.0','id':sequence,'method':method,'params':params}
@@ -163,7 +163,9 @@ def inspect_mcp(binary, label):
                 reply=json.loads(line)
                 if reply.get('id')!=sequence:continue
                 if 'error' in reply or reply.get('result',{}).get('isError'):
+                    if expected_error and expected_error in json.dumps(reply):return reply
                     raise RuntimeError('MCP '+label+' '+method+' failed: '+json.dumps(reply))
+                if expected_error:raise RuntimeError('MCP '+label+' unexpectedly bypassed its chat capability boundary')
                 return reply['result']
             ready,_,_=select.select([process.stdout],[],[],max(0,deadline-time.monotonic()))
             if ready:
@@ -175,9 +177,13 @@ def inspect_mcp(binary, label):
         hello=request('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'migration-rehearsal','version':'1'}})
         process.stdin.write((json.dumps({'jsonrpc':'2.0','method':'notifications/initialized'})+'\n').encode())
         workspaces=request('tools/call',{'name':'list_workspaces','arguments':{}})
-        chats=request('tools/call',{'name':'list_chat_sessions','arguments':{}})
-        if chat_id not in json.dumps(chats):raise RuntimeError('MCP '+label+' did not discover the legacy chat')
-        passed('PASS-MCP-'+label,{'serverInfo':hello.get('serverInfo'),'workspaceResponse':bool(workspaces),'legacyChatDiscovered':True})
+        catalog=request('tools/list',{})
+        names={tool['name'] for tool in catalog['tools']}
+        if not {'list_workspaces','list_chat_sessions'}.issubset(names):raise RuntimeError('MCP '+label+' lost advertised tools')
+        # This standalone process is not a harness-owned chat. Preserve the
+        # existing capability requirement instead of fabricating an origin.
+        request('tools/call',{'name':'list_chat_sessions','arguments':{}},expected_error='HTTP 403: chat capability required')
+        passed('PASS-MCP-'+label,{'serverInfo':hello.get('serverInfo'),'workspaceResponse':bool(workspaces),'chatToolAdvertised':True,'unscopedChatAccessDenied':True})
     finally:
         process.stdin.close()
         try:process.wait(timeout=5)
@@ -257,9 +263,10 @@ def verify_system_deployment():
     run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
     (secret_dir/'authorized_keys').write_text((secret_dir/'client.pub').read_text())
     (secret_dir/'known_hosts').write_text('[127.0.0.1]:2222 '+(secret_dir/'host.pub').read_text())
-    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
+    (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSetEnv XDG_RUNTIME_DIR=/run/user/0\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
     (secret_dir/'ssh_config').write_text('Host chiso-dtu\n  HostName 127.0.0.1\n  Port 2222\n  User root\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
     run('sudo','mkdir','-p','/run/sshd')
+    run('sudo','install','-d','-m','700','-o','root','-g','root','/run/user/0')
     # Use a real system service, not a sudo child of the runner's login
     # session: that would inherit the runner UID's XDG runtime into root SSH.
     run('sudo','systemd-run','--unit=chiso-fixture-sshd-190','--collect','/usr/sbin/sshd','-D','-e','-f',secret_dir/'sshd_config')
