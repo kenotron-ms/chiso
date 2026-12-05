@@ -112,6 +112,15 @@ function receiveInbox(n:InboxNotice, host='') {
 export function startAppNotifications() {
   if (started) return;
   started = true;
+  // A pop-out starts with a copy of its opener's sessionStorage. The browsing
+  // context name survives reloads and is fresh for a new unnamed window.
+  const namePrefix='muxterm-notification-window:';
+  try {
+    if(window.name.startsWith(namePrefix)) windowId=window.name.slice(namePrefix.length);
+    else if(!window.name) { windowId=crypto.randomUUID(); window.name=namePrefix+windowId; }
+    sessionStorage.setItem(windowIdKey,windowId);
+  } catch { /* Existing storage fallback remains available. */ }
+
   document.addEventListener('work-inbox-notification', event => { void receiveInbox((event as CustomEvent<InboxNotice>).detail); });
   // Saved Inbox retrieval is server-owned; this reads its durable event ledger
   // and never issues provider requests. Missing endpoints on older remote hosts
