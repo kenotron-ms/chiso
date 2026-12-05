@@ -14,6 +14,7 @@ export class MuxNotificationHost extends LitElement {
   @state() private urgentAnnouncement = '';
   private unsubscribe?: () => void;
   private pumping = false;
+  private pumpAgain = false;
   private restored = false;
   private visible = new Map<string, {id:number; notification:NotificationReceipt}>();
   private adapted = false;
@@ -62,7 +63,7 @@ export class MuxNotificationHost extends LitElement {
     const height=items ? [...items].reduce((sum,item)=>sum+item.offsetHeight+8,0) : 0;
     this.style.setProperty('--notification-history-bottom',`${height ? bottom+height+8 : bottom}px`);
   };
-  private changed = () => { this.revision++; void this.pump(); };
+  private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
   private async pump() {
     if (this.pumping || document.hidden || !document.hasFocus()) return;
     this.pumping = true;
@@ -138,7 +139,7 @@ export class MuxNotificationHost extends LitElement {
         this.announcement=announced.filter(n=>n.severity!=='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
         this.urgentAnnouncement=announced.filter(n=>n.severity==='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
       }
-    } finally { this.pumping=false; }
+    } finally { this.pumping=false; if(this.pumpAgain) { this.pumpAgain=false; queueMicrotask(()=>{void this.pump();}); } }
   }
   private async openHistory() {
     this.historyOpen=true;
