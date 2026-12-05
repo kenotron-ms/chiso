@@ -38,6 +38,7 @@ password = secrets.token_hex(20)
 children = []
 browsers = set()
 phase = 'preflight'
+system_deploy_owned = False
 result = {'head': os.environ.get('GITHUB_SHA'), 'legacySource': '49658356c0c11ad0ff1fd265ef1f3534de16a114', 'passed': []}
 
 
@@ -242,6 +243,11 @@ def new_work(session, ref):
 
 
 def verify_system_deployment():
+    global system_deploy_owned
+    for unit in ('chiso.service','chiso-sessiond.service','muxterm.service','muxterm-sessiond.service'):
+        _,state=run('systemctl','show',unit,'-p','LoadState','--value',ok=False)
+        if state.strip() not in ('','not-found'):
+            raise RuntimeError('BLOCKED-system-fixture-not-fresh: '+unit+' '+state.strip())
     secret_dir=temp/'chiso-ssh-fixture';secret_dir.mkdir(mode=0o700)
     run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'client')
     run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
@@ -261,6 +267,7 @@ def verify_system_deployment():
         code,_=run('ssh','root@chiso-dtu','true',env=deployment,ok=False)
         if code==0:break
         time.sleep(1)
+    system_deploy_owned=True
     run(candidate,'deploy','root@chiso-dtu',env=deployment)
     wait_http(8080)
     run('ssh','root@chiso-dtu','systemctl is-active --quiet chiso.service chiso-sessiond.service',env=deployment)
@@ -521,7 +528,10 @@ finally:
         try:browser_close(session)
         except Exception:pass
     service('stop','chiso.service','chiso-sessiond.service','muxterm.service','muxterm-sessiond.service',ok=False)
-    run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service',ok=False)
+    if system_deploy_owned:
+        _,system_journal=run('sudo','journalctl','-u','chiso.service','-u','chiso-sessiond.service','-n','150','--no-pager',ok=False)
+        (work/'system-service-journal.log').write_text(system_journal)
+        run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service',ok=False)
     for child in reversed(children):
         child.terminate()
         try:child.wait(timeout=10)
