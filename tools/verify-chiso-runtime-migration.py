@@ -292,7 +292,7 @@ os.execv('/usr/bin/curl',['curl',*args])
       if(!launched.targetId)throw new Error('PWA launch returned no target');
       return {installed,launched};
     }""".replace('ORIGIN',json.dumps(origin+'/')))
-    phase='candidate-upgrade' 
+    phase='candidate-upgrade'
     daemon_pid=service('show','muxterm-sessiond.service','-p','MainPID','--value')[1].strip()
     install_version('0.99.190')
     wait_http(8351)
@@ -454,7 +454,7 @@ os.execv('/usr/bin/curl',['curl',*args])
     passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'realBrowserAndDaemon':True})
     run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
     phase='complete'
-    result['status']='PASS-runtime-migration-core' 
+    result['status']='PASS-runtime-migration-core'
 except Exception as error:
     result.update(status='FAIL-runtime-migration',failedPhase=phase,error=str(error))
     for session in list(browsers):

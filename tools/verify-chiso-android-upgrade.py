@@ -114,7 +114,9 @@ try:
     # in this fresh emulator, so an older APK can never fall back to its public
     # default host while the URL intent is being checked.
     package_state = device('shell', 'dumpsys', 'package', package)
-    uid_match = re.search(r'userId=(\d+)', package_state)
+    package_list = device('shell', 'cmd', 'package', 'list', 'packages', '-U', '--user', '0', package)
+    (work / 'package-metadata.txt').write_text(package_state+'\n'+package_list)
+    uid_match = re.search(r'(?:userId|appId)=(\d+)', package_state) or re.search(r'uid:(\d+)', package_list)
     if not uid_match:
         raise RuntimeError('FAIL-Android-package-uid: installed package UID unavailable')
     uid = uid_match.group(1)

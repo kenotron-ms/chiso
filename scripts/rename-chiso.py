@@ -57,6 +57,8 @@ COMPAT = re.compile(
 # Inventory-only classifications for Work #190. These never affect --apply,
 # so replay of the original source rename remains deterministic.
 MIGRATION_CONTRACTS = {
+    'tools/verify-chiso-android-upgrade.py': 'published Android package, preferences and signing compatibility rehearsal',
+    'tools/verify-chiso-runtime-migration.py': 'real browser/sessiond legacy store, service and rollback compatibility rehearsal',
     'internal/identity/paths.go': 'shared legacy/canonical directory discovery and migration',
     'internal/server/sdk_project_memory.go': 'legacy/canonical memory response metadata headers',
     'internal/amplifierchat/sidecar/main.py': 'Amplifier runtime storage and authenticated HTTP compatibility',
