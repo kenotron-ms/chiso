@@ -16,6 +16,7 @@ import subprocess
 import tarfile
 import threading
 import time
+import zipfile
 from urllib.request import urlopen
 
 if os.environ.get('GITHUB_ACTIONS') != 'true' or not os.environ.get('RUNNER_TEMP'):
@@ -367,6 +368,15 @@ os.execv('/usr/bin/curl',['curl',*args])
     select_chat('migration','DRAFT_BEFORE_UPGRADE')
     passed('PASS-legacy-fixture',observe('migration','DRAFT_BEFORE_UPGRADE',upload['id']))
     screenshot('migration','legacy-chat')
+    wheels=temp/'chiso-hook-wheels';wheels.mkdir()
+    _,build_log=run('python3','-m','pip','wheel','--no-deps',repo/'modules/hooks-muxterm-session','--wheel-dir',wheels)
+    (work/'legacy-hook-source-build.log').write_text(build_log)
+    wheel=next(wheels.glob('amplifier_module_hooks_chiso_session-*.whl'))
+    with zipfile.ZipFile(wheel) as bundle:
+        metadata=bundle.read(next(name for name in bundle.namelist() if name.endswith('/entry_points.txt'))).decode()
+    if 'hooks-muxterm-session' not in metadata or 'hooks-chiso-session' not in metadata:
+        raise RuntimeError('cached legacy hook source lost an entry-point alias')
+    passed('PASS-legacy-hook-source-build',{'sourceAlias':'modules/hooks-muxterm-session','canonicalWheel':wheel.name,'bothEntryPoints':True})
     inspect_mcp(candidate,'new-client-legacy-server')
     before_pwa=evaluate('migration',"""async () => {
       const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();

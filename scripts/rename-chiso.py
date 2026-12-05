@@ -27,7 +27,8 @@ DEFERRED = {
     'android/': 'native-client-identity owned by Work #190',
     'desktop/': 'native-client-identity owned by Work #190',
 }
-FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed names',
+FIXED_FILES = {'modules/hooks-muxterm-session': 'legacy cached hook source directory alias; canonical package lives in hooks-chiso-session',
+               'AGENTS.md': 'operator safety instructions retain exact installed names',
                'LICENSE': 'historical copyright attribution',
                'README.md': 'public documentation owned by Work #191',
                'install.sh': 'installation compatibility owned by Work #190',
