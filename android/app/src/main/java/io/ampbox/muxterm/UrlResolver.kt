@@ -8,7 +8,7 @@ import android.net.Uri
  *
  * MainActivity's URL-change dialog and the car screen's session feed both
  * need this, and they must never disagree - so this is the one place that
- * reads/writes the override, with BuildConfig.MUXTERM_URL as the fallback.
+ * reads/writes the override, with BuildConfig.CHISO_URL as the fallback.
  * Extracted out of MainActivity (which used to keep this logic to itself)
  * rather than letting the car package grow a second copy of it.
  */
@@ -19,7 +19,7 @@ object UrlResolver {
     fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun resolveUrl(context: Context): String =
-        prefs(context).getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.MUXTERM_URL
+        prefs(context).getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.CHISO_URL
 
     fun saveUrl(context: Context, url: String) {
         prefs(context).edit().putString(KEY_URL, url.trim()).apply()
@@ -38,7 +38,7 @@ object UrlResolver {
     }
 
     /**
-     * The muxterm daemon pushes session rows over its WebSocket at `/ws` on
+     * The Chiso daemon pushes session rows over its WebSocket at `/ws` on
      * the same origin as the page (http -> ws, https -> wss). Returns null
      * only if the configured URL cannot be parsed into an origin at all.
      */

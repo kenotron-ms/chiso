@@ -219,7 +219,7 @@ class VoiceSessionService : Service() {
      * is wired to the OS mic MUTE TOGGLE instead - so the page cannot detect
      * this and native can (design doc W1.4).
      *
-     * It doubles as the session-end signal for this build: the muxterm web app
+     * It doubles as the session-end signal for this build: the Chiso web app
      * has no native bridge yet, so nothing tells us the orb was switched off.
      * When the app holds no recording configuration for [IDLE_STOP_MS] the
      * session is over and the notification should go with it.

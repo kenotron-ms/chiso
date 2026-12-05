@@ -59,7 +59,7 @@ func installedFamily(dir string) (string, error) {
 		current := ""
 		if ae == nil && be == nil {
 			if !os.SameFile(ai, bi) {
-				return "", fmt.Errorf("independent Chiso/Muxterm supervisors %s and %s; reconcile before installing", a, b)
+				return "", fmt.Errorf("independent chiso.service/muxterm.service supervisors %s and %s; reconcile before installing", a, b)
 			}
 			link, err := os.Lstat(a)
 			if err != nil {
@@ -76,7 +76,7 @@ func installedFamily(dir string) (string, error) {
 		}
 		if current != "" {
 			if family != "" && current != family {
-				return "", fmt.Errorf("mixed Chiso/Muxterm supervisor families in %s; reconcile before installing", dir)
+				return "", fmt.Errorf("mixed chiso.service/muxterm.service families in %s; reconcile before installing", dir)
 			}
 			family = current
 		}
@@ -96,7 +96,7 @@ func ValidateServiceIdentity() error {
 		a, ae := os.Stat(filepath.Join(dir, "com.chiso.plist"))
 		b, be := os.Stat(filepath.Join(dir, "com.muxterm.plist"))
 		if ae == nil && be == nil && !os.SameFile(a, b) {
-			return fmt.Errorf("independent Chiso/Muxterm launch agents; reconcile before installing")
+			return fmt.Errorf("independent com.chiso/com.muxterm launch agents; reconcile before installing")
 		}
 		return nil
 	}

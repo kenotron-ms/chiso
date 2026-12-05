@@ -1,4 +1,4 @@
-// Package identity keeps Chiso and legacy Muxterm processes on one set of files.
+// Package identity keeps Chiso and legacy processes on one set of files.
 package identity
 
 import (

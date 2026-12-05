@@ -36,10 +36,10 @@ func (c *Companion) chooseChatFolder(window application.Window, requestID string
 		result.Error = err.Error()
 	}
 	encoded, _ := json.Marshal(result)
-	c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
 }
 
-func (c *Companion) evalMuxtermJS(script string) {
+func (c *Companion) evalChisoJS(script string) {
 	if window, ok := c.app.Window.GetByName("muxterm"); ok {
 		window.ExecJS(script)
 	}
@@ -97,7 +97,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 	go func() {
 		c.bridgeMu.Lock()
 		c.mu.Lock()
-		serverURL := c.activeMuxtermURL
+		serverURL := c.activeChisoURL
 		localURL := ""
 		if c.local != nil {
 			localURL = c.local.url
@@ -121,7 +121,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 					mainWindow.Show()
 					mainWindow.Focus()
 				} else {
-					_ = c.openMuxtermURL(serverURL)
+					_ = c.openChisoURL(serverURL)
 				}
 			}
 			return
@@ -132,7 +132,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			if allowed {
 				c.runMacUpdate(context.Background(), message.Type)
 			} else {
-				c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:{phase:'error',error:'Mac updates require the local Chiso workspace.'}}))")
+				c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:{phase:'error',error:'Mac updates require the local Chiso workspace.'}}))")
 			}
 			return
 		}
@@ -146,7 +146,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 					ID       string `json:"id"`
 					Fallback bool   `json:"fallback"`
 				}{ID: message.ID, Fallback: true})
-				c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
+				c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
 			}
 			return
 		}
@@ -232,6 +232,6 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			state.Error = actionErr.Error()
 		}
 		encoded, _ := json.Marshal(state)
-		c.evalMuxtermJS("window.__muxtermDesktopReceive?.(" + string(encoded) + ")")
+		c.evalChisoJS("window.__muxtermDesktopReceive?.(" + string(encoded) + ")")
 	}()
 }

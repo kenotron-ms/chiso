@@ -167,7 +167,7 @@ jobs:
             echo "Android version code is outside the allowed range" >&2
             exit 1
           fi
-          ./gradlew --no-daemon assembleRelease -PmuxtermVersion="$version" -PmuxtermVersionCode="$version_code"
+          ./gradlew --no-daemon assembleRelease -PchisoVersion="$version" -PchisoVersionCode="$version_code"
           apk=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$apk"
           badge=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk")

@@ -32,10 +32,6 @@ HISTORICAL = {
 EXACT = {
     'AGENTS.md': 'Operator safety rules name the real installed production units, paths and binaries; renaming these instructions could target the wrong service.',
     'LICENSE': 'Original copyright attribution and account ownership are preserved.',
-    'README.md': 'Existing Homebrew formula/launch command remains muxterm so current installations and upgrade instructions continue to resolve.',
-    'install.sh': 'Bootstrap accepts historical archive/executable/service identities and publishes a legacy command alias for existing installations.',
-    '.goreleaser.yaml': 'Build IDs, binary aliases and archive names publish the historical artifacts requested by installed updaters alongside Chiso.',
-    'scripts/render-homebrew-formula.py': 'Existing Homebrew formula class Muxterm and muxterm executable remain its upgrade and command compatibility identities.',
     'scripts/rename-chiso.py': 'Reproducible source transformation and inventory explicitly name the legacy values being renamed or retained.',
     'scripts/audit-chiso-delivery.py': 'Final residual classification explicitly names legacy identities and the policies explaining their retention.',
     'docs/chiso-source-rename.md': 'Source migration specification records original identifiers, baseline counts and compatibility boundaries.',
@@ -43,65 +39,125 @@ EXACT = {
     'docs/chiso-delivery.md': 'Delivery specification documents retained distribution/formula/native identities and historical-record policy.',
     'docs/RELEASE_NOTES_sessiond_cutover.md': 'Historical release notes preserve the names and commands used for the sessiond cutover.',
     'docs/handoff.md': 'Historical implementation handoff preserves the state and identifiers handed to its original successor.',
-    'docs/session-state-protocol.md': 'Protocol examples retain existing spool discovery paths and environment aliases accepted from older reporting producers.',
-    'docs/sdk-chat-attachments-backend.md': 'Attachment paths retain the shared legacy data directory so existing attachment references resolve.',
-    'docs/guides/installation-and-updates.md': 'Homebrew formula/command and explicitly documented MUXTERM environment aliases retain installed upgrade compatibility.',
-    'docs/guides/goal-ledger.md': 'Stored muxterm-work ownership mode remains byte-compatible with existing Work/goal ledgers.',
-    'docs/guides/work-goal-completion.md': 'Stored muxterm-work ownership mode remains byte-compatible with existing Work/goal ledgers.',
-    'docs/guides/work-inbox.md': 'Existing external GitHub acknowledgment label muxterm:claimed remains discoverable on historical issues.',
-    'docs/user/installation.md': 'Existing Homebrew formula/command and Muxterm.app filename preserve installed upgrades while the displayed brand is Chiso.',
-    'site/index.html': 'Existing external GitHub issue label muxterm:work remains the label used by the demonstrated integration.',
     'cmd/muxterm': 'Legacy Go command source alias preserves existing build callers; canonical implementation is cmd/chiso.',
     'modules/hooks-muxterm-session': 'Legacy cached Amplifier source-directory alias resolves to the canonical hooks-chiso-session module.',
 }
 
 
-def reason(path, text, previous):
-    if path in EXACT:
-        # Current entry points may retain only the compatibility strings named
-        # by their policy. Do not let a future visible old heading pass silently.
-        allowed = {
-            'README.md': r'kenotron-ms/tap/muxterm|^muxterm$',
-            'site/index.html': r'muxterm:work',
-            'docs/user/installation.md': r'Muxterm\.app|kenotron-ms/tap/muxterm|^muxterm$',
-        }
-        if path in allowed and not re.search(allowed[path], text):
-            return 'UNCLASSIFIED-current-brand'
+# These are identifier spans, not permissions for their containing line/file.
+# A second plain brand word on the same line remains unclassified.
+TOKEN_RULES = [
+    (source.COMPAT, 'Exact legacy environment, stored preference, auth/wire, native bridge or installed-domain contract retained for older clients and rollback.'),
+    (re.compile(r'Muxterm\.(?:app|icns)|Muxterm-[A-Za-z0-9_${}#.*+-]+\.(?:zip|dmg|apk|png)|muxterm_(?:linux|darwin)_[a-z0-9_*]+(?:\.tar\.gz)?'), 'Existing published native/CLI archive or app/icon filename remains discoverable by installed updaters.'),
+    (re.compile(r'muxterm-(?:server|android|linux-arm64|macos-arm64|published|browser-captures|home)(?:[-_.][A-Za-z0-9*]+)*'), 'Exact native executable, signing alias or shared release/rehearsal artifact name remains consumed by the existing installer/verifier.'),
+    (re.compile(r'io[./]ampbox[./]muxterm(?:[./][A-Za-z0-9_]+)*|Muxterm(?:WebView|ChromeClient|CarAppService|Session)'), 'Existing Android installed namespace/component/native class identity remains aligned with the upgrade-compatible application package.'),
+    (re.compile(r'(?:hooks-)?muxterm-session|muxterm-agent'), 'External agent/hook distribution or cached source entry point keeps its published compatibility name.'),
+]
+# Capture groups narrow a surrounding-context rule to the actual identity.
+CONTEXT_RULES = [
+    (re.compile(r'(?:filepath\.)?[Jj]oin\([^\n]*?["\x27](?P<legacy>muxterm)["\x27]'), 'Existing on-disk root segment preserves shared state and rollback directory discovery.'),
+    (re.compile(r'(?:[/\\]|\b)(?P<legacy>muxterm)(?=/(?:sdk-chat|agent-sessions|session-state|sessiond|server|github-release|chat|config|remote|keys|work|attachments))'), 'Existing on-disk or documented discovery path continues to reach shared persisted state.'),
+    (re.compile(r'kenotron-ms/tap/(?P<legacy>muxterm)\b'), 'Existing Homebrew formula name remains the update identity for installed users.'),
+    (re.compile(r'Contents/MacOS/(?P<legacy>muxterm)\b'), 'Installed native bundle executable filename must continue matching signed bundle/updater layout.'),
+    (re.compile(r'CFBundleExecutable</key><string>(?P<legacy>muxterm)</string>'), 'Mac bundle executable key retains the installed executable filename.'),
+    (re.compile(r'findProperty\("(?P<legacy>muxterm(?:Url|Version|VersionCode))"\)'), 'Legacy Android Gradle property is still accepted as a fallback to the canonical property.'),
+    (re.compile(r'(?:const val TAG|TAG|tag)\s*=\s*["\x27](?P<legacy>muxterm)["\x27]'), 'Existing native diagnostic log tag remains usable by documented troubleshooting commands.'),
+]
+# Only specifications/history may use file-wide policy. Runtime consumers,
+# workflows and package configuration must match an identifier span above.
+SPECIFICATION_FILES = {
+    'AGENTS.md', 'LICENSE', 'scripts/rename-chiso.py', 'scripts/audit-chiso-delivery.py',
+    'docs/chiso-source-rename.md', 'docs/chiso-runtime-migration.md', 'docs/chiso-delivery.md',
+    'docs/RELEASE_NOTES_sessiond_cutover.md', 'docs/handoff.md',
+}
+
+
+TOKEN_RULES += [
+    (re.compile(r'X-Muxterm-|muxterm[.]desktop:|muxtermCompanionToken|muxtermBrowserResult|__muxterm\b|Open(?:Remote)?MuxtermWindow|OpenMuxtermBrowser'), 'Exact exported native/HTTP bridge or observation identity remains accepted by installed clients.'),
+    (re.compile(r'muxterm-(?:web|mcp)\b|muxterm_wrapper\b|muxterm_wrapper[.]xml'), 'Existing OAuth client or Android preference-store identity preserves authentication and saved settings.'),
+    (re.compile(r'muxterm-(?:car|notify)\b|muxterm-(?:quit-(?:app|sessiond)|browser-control|mac-(?:release-http|auto-sessiond))[^\s"\x27/]*'), 'Existing native diagnostic tag or verifier log filename remains usable by its troubleshooting consumer.'),
+    (re.compile(r'older-muxterm\b|Formula/muxterm[.]rb|Muxterm[.]zip|Muxterm-(?=["\x27])|muxterm_(?=[${"\x27])'), 'Exact legacy formula, archive prefix or older-client fixture filename is part of distribution/upgrade compatibility.'),
+    (re.compile(r'(?<=/)muxterm(?=[/"\x27`.,\s})]|$)'), 'Exact installed command/source path or persisted root segment remains discoverable by legacy consumers.'),
+    (re.compile(r'muxterm-%d|muxterm-\{os[.]getuid\(\)\}'), 'Per-user legacy fallback runtime directory remains shared with existing daemons.'),
+    (re.compile(r'mcp_muxterm_fleet_status\b'), 'Existing Android transcript fixture retains an old MCP tool name so historical activity rows remain recognized.'),
+]
+CONTEXT_RULES += [
+    (re.compile(r'/\s*["\x27](?P<legacy>muxterm)["\x27]'), 'Exact path segment retains shared disk state and rollback aliases.'),
+    (re.compile(r'(?P<legacy>muxterm)(?=[.]desktop:)'), 'Native webkit message prefix remains an installed bridge protocol.'),
+    (re.compile(r'(?P<legacy>mux-app)(?=[>\s{])'), 'Legacy frontend root selector remains accepted during mixed-version native startup.'),
+    (re.compile(r'# (?:>>>|<<<) (?P<legacy>muxterm) remote:'), 'Existing SSH config block delimiters keep prior remote entries editable without duplication.'),
+    (re.compile(r'HasPrefix\((?:segment|harness),\s*"(?P<legacy>muxterm-?)"'), 'Legacy transcript or harness prefix remains recognized for historical sessions.'),
+    (re.compile(r'(?:const val TAG|TAG|tag)\s*=\s*["\x27](?P<legacy>muxterm(?:-car|-notify)?)["\x27]'), 'Exact native diagnostic log tag preserves troubleshooting commands.'),
+]
+SCOPED_RULES = {
+    'desktop/bridge.go': [r'GetByName\("(?P<legacy>muxterm)"', r'window[.]Name\(\) != "(?P<legacy>muxterm)"'],
+    'desktop/browser_darwin.go': [r'GetByName\("(?P<legacy>muxterm)"'],
+    'desktop/companion.go': [r'GetByName\("(?P<legacy>muxterm)"', r'Name:\s*"(?P<legacy>muxterm)", Title: "Chiso"'],
+    'install.sh': [r'ARCHIVE_BINARY=(?P<legacy>muxterm)\b', r'for unit in (?P<legacy>muxterm) ', r'for executable in chiso (?P<legacy>muxterm);', r'\$TARBALL" (?P<legacy>muxterm) ', r'Archive contains neither a chiso nor (?P<legacy>muxterm) executable'],
+    '.github/workflows/linux-arm64.yml': [r'\.tar\.gz chiso (?P<legacy>muxterm) ', r'\.tar\.gz" (?P<legacy>muxterm) >'],
+    '.github/workflows/release-preflight.yml': [r'for name in chiso (?P<legacy>muxterm);', r'grep -x (?P<legacy>muxterm)$'],
+    '.github/workflows/release.yml': [r'android/(?P<legacy>Muxterm)-'],
+    'internal/deploy/ssh.go': [r'for unit in (?P<legacy>muxterm) ', r'(?:family|alias_family)=(?P<legacy>muxterm)\b', r'"\$family" = (?P<legacy>muxterm) ', r'[.]?(?P<legacy>muxterm)-alias', r'/etc/systemd/system/(?P<legacy>muxterm)\$suffix'],
+    'internal/service/commander.go': [r'(?:family|current)\s*(?:==|=)\s*"(?P<legacy>muxterm)"'],
+    'internal/identity/paths.go': [r'"chiso", "(?P<legacy>muxterm)"'],
+    'internal/update/apply.go': [r'name != "(?P<legacy>muxterm)"'],
+    'internal/amplifierchat/sidecar/main.py': [r'(?P<legacy>muxterm)-\{os.getuid\(\)\}'],
+    'modules/hooks-chiso-session/amplifier_module_hooks_chiso_session/state.py': [r'(?P<legacy>muxterm)-\{os.getuid\(\)\}'],
+    'scripts/verify-arm64-self-update.py': [r'\("(?P<legacy>muxterm) "', r'"(?P<legacy>muxterm) " \+ TARGET_VERSION'],
+    'tools/verify-chiso-android-upgrade.py': [r'log.tag[.](?P<legacy>muxterm)', r'\x27(?P<legacy>Muxterm):V\x27'],
+    'tools/verify-chiso-runtime-migration.py': [r'\x27(?P<legacy>muxterm)\x27'],
+}
+
+
+def reason(path, text, column=1, token='', named=False, lineno=None):
+    if path in SPECIFICATION_FILES:
         return EXACT[path]
     for prefix, why in HISTORICAL.items():
         if path.startswith(prefix):
             return why
-    if path.startswith('.github/'):
-        if re.search(r'kenotron-ms/muxterm(?:/|["\x27])', text):
+    if path == 'android/README.md':
+        content = (ROOT / path).read_text().split('## Historical verification, before the Chiso rename', 1)
+        if len(content) == 2 and lineno is not None and lineno > len(content[0].splitlines())+1:
+            return 'Historical pre-rebrand Android probe result; retains the exact observed interface and diagnostic commands.'
+    if named:
+        if path in ['cmd/muxterm', 'modules/hooks-muxterm-session']:
+            return EXACT[path]
+        if re.fullmatch(r'desktop/build/Muxterm(?:-1024\.png|\.icns)', path):
+            return 'Installed Mac icon resource filename remains referenced by bundle packaging and signing; actual artwork is separately verified.'
+    start, end = column-1, column-1+len(token)
+    for match in re.finditer(r'https://(?:github[.]com|raw[.]githubusercontent[.]com)/kenotron-ms/(?P<legacy>muxterm)(?:/|$)', text):
+        left, right = match.span('legacy')
+        if left <= start and end <= right and path != 'tools/verify-chiso-runtime-migration.py':
             return 'UNCLASSIFIED-old-canonical-URL'
-        return 'Release/native rehearsal contract: retains legacy archive, installed package, signing/verification setting or paired artifact identity consumed by existing upgrade workflows.'
-    if path.startswith('android/'):
-        if path == 'android/README.md':
-            return 'Historical Android probe results and installed package/signing/diagnostic identities; current introductory branding says Chiso.'
-        return 'Android installed package/component/class, preference, signing, notification or legacy-server identity remains stable for in-place upgrades and saved-host continuity.'
-    if path.startswith('desktop/'):
-        if path == 'desktop/README.md':
-            return 'Installed Mac data directory, Muxterm.app filename and existing native workflow artifact remain stable for updates and retained settings.'
-        return 'Installed Mac bundle/executable/archive, bridge wire identifier, settings path or verification fixture retains compatibility with the existing signed application and updater.'
-    if path in source.MIGRATION_CONTRACTS:
-        return source.MIGRATION_CONTRACTS[path]
-    if previous == 'compatibility-contract':
-        if re.search(r'MUXTERM_[A-Z_]+', text):
-            return 'Legacy environment setting is still read or emitted beside CHISO so existing launchers and native/reporting clients keep working.'
-        if re.search(r'__muxterm|muxtermNative|muxterm-native|muxtermDesktop|muxterm-mac-|muxterm-browser-', text):
-            return 'Native/browser bridge wire name or historical browser observation hook remains accepted by installed clients.'
-        if re.search(r'muxterm-agent|hooks-muxterm-session', text):
-            return 'Existing external agent/hook distribution identity or cached entry point remains resolvable.'
-        if re.search(r'muxterm-work|muxterm-amplifier-unified-v1', text):
-            return 'Persisted Work ownership mode or native-session ID salt preserves existing goal ownership and session identity.'
-        if re.search(r'muxterm[_-](?:session|pkce|remote_oauth|web|mcp)', text):
-            return 'Existing OAuth client/cookie or daemon discovery name preserves authentication and live discovery continuity.'
-        if re.search(r'muxterm:|muxterm-chat-|muxterm\.|mux-(?:theme|app)|muxDebug|muxSelectedSDKChat', text):
-            return 'Existing browser storage, notification receipt, transcript reference or native persisted selection remains readable without data loss.'
-        return 'Existing legacy directory, remote configuration marker, source prefix or protocol value is accepted alongside its canonical identity for rollback and older-client continuity.'
-    if previous and 'owned by Work' not in previous and previous != 'UNCLASSIFIED':
-        return previous
-    return 'UNCLASSIFIED'
+    for value in SCOPED_RULES.get(path, []):
+        for match in re.finditer(value, text):
+            left, right = match.span('legacy')
+            if left <= start and end <= right:
+                return 'Exact legacy executable, fixture, supervisor or persisted root value is paired with the canonical identity for upgrade/rollback continuity.'
+    for pattern, why in TOKEN_RULES:
+        for match in pattern.finditer(text):
+            if match.start() <= start and end <= match.end():
+                return why
+    for pattern, why in CONTEXT_RULES:
+        for match in pattern.finditer(text):
+            left, right = match.span('legacy')
+            if left <= start and end <= right:
+                return why
+    # Exact source spellings within specifications that generate an old client
+    # or formula. The accepted span remains the quoted command/class token.
+    patterns = {
+        '.goreleaser.yaml': [r'^\s*binary:\s*(?P<legacy>muxterm)$', r'^\s*- id:\s*(?P<legacy>muxterm-(?:linux|darwin|compat))$'],
+        'scripts/render-homebrew-formula.py': [r'class (?P<legacy>Muxterm) < Formula', r'bin[.]install "chiso", "(?P<legacy>muxterm)"', r'system "#\{bin\}/(?P<legacy>muxterm)"'],
+        'README.md': [r'^(?P<legacy>muxterm)$'],
+        'docs/user/installation.md': [r'^(?P<legacy>muxterm)$'],
+        'docs/guides/installation-and-updates.md': [r'^(?P<legacy>muxterm)$', r'`(?P<legacy>muxterm)` command'],
+    }
+    for value in patterns.get(path, []):
+        for match in re.finditer(value, text):
+            left, right = match.span('legacy')
+            if left <= start and end <= right:
+                return 'Exact retained Homebrew formula or executable compatibility identifier; canonical distribution also supplies chiso.'
+    return 'UNCLASSIFIED-current-token'
 
 
 def main():
@@ -117,9 +173,15 @@ def main():
     for file in report['files']:
         for item in file['occurrences']:
             rows.append({'path': file['path'], 'sha256': file['sha256'], **item,
-                         'reason': reason(file['path'], item['text'], item['reason'])})
+                         'reason': reason(file['path'], item['text'], item['column'], item['token'], lineno=item['line'])})
     for item in report['namedPaths']:
-        paths.append({**item, 'reason': reason(item['path'], item['path'], item['reason'])})
+        occurrences = [{'column': match.start()+1, 'token': match.group(),
+                        'reason': reason(item['path'], item['path'], match.start()+1, match.group(), named=True)}
+                       for match in source.LEGACY.finditer(item['path'])]
+        why = '; '.join(sorted({x['reason'] for x in occurrences}))
+        if any(x['reason'].startswith('UNCLASSIFIED') for x in occurrences):
+            why = 'UNCLASSIFIED-named-path-token: ' + why
+        paths.append({**item, 'reason': why, 'occurrences': occurrences})
     dispositions = []
     if args.compare:
         before = source.inventory(args.output / 'baseline-inventory', args.compare)
@@ -132,9 +194,11 @@ def main():
             missing = not (replacement.exists() or replacement.is_symlink())
             why = 'Application/documentation path and content renamed to Chiso.'
             if residual:
-                why = reason(new, residual[0]['text'], residual[0]['reason'])
+                reasons = [reason(new, x['text'], x['column'], x['token'], lineno=x['line']) for x in residual]
+                why = '; '.join(sorted(set(reasons)))
+            unclassified = residual and any(x.startswith('UNCLASSIFIED') for x in reasons)
             dispositions.append({'oldPath': old, 'newPath': new,
-                                 'status': 'FAIL-missing-path' if missing else 'PASS-retained-explained' if residual else 'PASS-renamed',
+                                 'status': 'FAIL-missing-path' if missing else 'FAIL-unclassified' if unclassified else 'PASS-retained-explained' if residual else 'PASS-renamed',
                                  'reason': why,
                                  'beforeOccurrences': len(old_files.get(old, {}).get('occurrences', [])),
                                  'afterOccurrences': len(residual)})
