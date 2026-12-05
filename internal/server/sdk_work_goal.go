@@ -38,6 +38,9 @@ func (h *sdkChatHost) dispatchMuxtermWorkGoal(chat sdkChat, receiptID, action, o
 	state := "active"
 	if action == "pause" {
 		state = "paused"
+		if strings.HasPrefix(receiptID, "human-work-complete:") {
+			state = "complete"
+		}
 	} else if action == "clear" {
 		state = "cleared"
 	}

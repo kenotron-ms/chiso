@@ -233,3 +233,40 @@ export const SavedInboxPhone:Story = {args:{narrow:true},play:activate('.work-ta
 export const InboxProcessed:Story = {play:async context => {await activate('.work-tabs mux-ui-button','Inbox')(context);await activate('.filters mux-ui-button','Processed')(context);}};
 export const InboxSourceEditor:Story = {play:async context => {await activate('.work-tabs mux-ui-button','Inbox')(context);await activate('.inbox-heading mux-ui-button','Add source')(context);}};
 export const InboxEmpty:Story = {parameters:{apiFixture:((request) => request.url.pathname==='/api/work-inbox' ? fixtureJSON({sources:[]}) : fixture(request)) satisfies ApiFixture},play:activate('.work-tabs mux-ui-button','Inbox')};
+
+// The same direct action applies to graph Work, including unfinished plans.
+const humanCompletionFixture = (failure = false): ApiFixture => {
+  const initial = {
+    ...base, id:'human-completion', reference:'Work #52', title:'Finish the pilot rollout',
+    brief:'A human can finish this graph Work directly.', graphId:'pilot-graph', status:'blocked',
+    blockedReason:'Waiting for the pilot decision.', outcome:'Desktop flow previously verified.',
+    plan:[{id:'desktop',title:'Verify desktop',status:'done'}, {id:'phone',title:'Verify phone',status:'pending'}],
+    updates:[{id:'previous-report',at:now,actor:{kind:'chat'},text:'Desktop flow previously verified.',evidence:['Desktop browser report']}],
+  };
+  let item: Omit<typeof initial, 'updates'> & {updates:unknown[]} = initial;
+  return request => {
+    const path = request.url.pathname;
+    if (path === '/api/sdk-work' && request.method === 'GET') return fixtureJSON({work:[item]});
+    if (path === '/api/sdk-work/human-completion' && request.method === 'GET') return fixtureJSON(item);
+    if (path === '/api/sdk-work/human-completion/complete') {
+      if (failure) return fixtureJSON({error:'Could not save Work. Please try again.'},500);
+      const before = structuredClone(item.plan);
+      item = {...item, status:'done', blockedReason:'', revision:item.revision+1,
+        plan:item.plan.map(step => step.status === 'done' ? step : {...step,status:'skipped'}),
+        updates:[...item.updates, {id:'human-decision',at:now,actor:{kind:'human'},text:'Human marked this Work complete. Unfinished plan steps were skipped; no additional verification is claimed.',evidence:[],
+          status:'done', completion:{closedWithoutReview:true}, planBefore:before,
+            planAfter:before.map(step => step.status === 'done' ? step : {...step,status:'skipped'})}],
+      };
+      return fixtureJSON(item);
+    }
+    return fixture(request);
+  };
+};
+const markHumanComplete:NonNullable<Story['play']> = async context => {
+  await openDetail('Finish the pilot rollout')(context);
+  await activate('.work-actions-trigger')(context);
+  await activate('mux-ui-menu-item','Mark complete')(context);
+};
+export const HumanGraphCompletion:Story = {parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
+export const HumanGraphCompletionPhone:Story = {args:{narrow:true},parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
+export const HumanCompletionFailure:Story = {parameters:{apiFixture:humanCompletionFixture(true)},play:markHumanComplete};

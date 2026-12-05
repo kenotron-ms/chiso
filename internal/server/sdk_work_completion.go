@@ -3,10 +3,11 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log"
 	"net/http"
-	"strings"
+	"slices"
+	"time"
 )
 
 type sdkWorkCompletion struct {
@@ -27,54 +28,99 @@ func (s *Server) handleSDKWorkComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		sdkWorkCompletion
-		ClientRef        string   `json:"clientRef"`
-		ExpectedRevision *int     `json:"expectedRevision"`
-		Evidence         []string `json:"evidence"`
+		ClientRef        string `json:"clientRef"`
+		ExpectedRevision *int   `json:"expectedRevision"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&req) != nil ||
-		req.ExpectedRevision == nil || strings.TrimSpace(req.Reason) == "" || len(req.Reason) > 4096 {
-		http.Error(w, "current Work revision and completion reason required", http.StatusBadRequest)
+	if json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&req) != nil || req.ExpectedRevision == nil {
+		http.Error(w, "current Work revision required", http.StatusBadRequest)
 		return
-	}
-	changes := make([]sdkWorkStepChange, 0, len(req.Resolutions))
-	for _, resolution := range req.Resolutions {
-		changes = append(changes, resolution.sdkWorkStepChange)
 	}
 	s.applySDKWorkUpdate(w, r, sdkWorkUpdateRequest{
 		ClientRef: req.ClientRef, ExpectedRevision: req.ExpectedRevision,
-		Status: "done", Summary: "Marked complete by a human", Text: req.Reason,
-		Evidence: req.Evidence, StepUpdates: changes,
-	}, &req.sdkWorkCompletion)
+		Status: "done", Summary: "Marked complete by a human",
+		Text: "Human marked this Work complete. Unfinished plan steps were skipped; no additional verification is claimed.",
+	}, &sdkWorkCompletion{ClosedWithoutReview: true})
 }
 
-func validateWorkCompletion(item *sdkWorkItem, completion *sdkWorkCompletion) error {
+func validateWorkCompletion(item *sdkWorkItem, _ *sdkWorkCompletion) error {
 	if item.Status == "done" || item.Status == "cancelled" {
 		return errors.New("Work is already closed")
 	}
-	if workStarting(item) {
-		return errors.New("wait for Work kickoff reconciliation before completing")
-	}
-	if workCommentAttention(item, item.OwnerSessionID) != nil && !completion.ReviewedUnreadComments && !completion.ClosedWithoutReview {
-		return errors.New("review comments still unread by the owner and confirm before completing")
-	}
-	resolutions := make(map[string]sdkWorkResolution, len(completion.Resolutions))
-	for _, resolution := range completion.Resolutions {
-		resolutions[resolution.ID] = resolution
-	}
-	for _, step := range item.Plan {
-		if step.Status == "done" || step.Status == "skipped" {
-			continue
-		}
-		resolution := resolutions[step.ID]
-		if (resolution.Status != "done" && resolution.Status != "skipped") ||
-			strings.TrimSpace(resolution.Reason) == "" || len(resolution.Reason) > 2048 {
-			return fmt.Errorf("choose Done or Skipped and give a reason for %s", step.Title)
-		}
-		delete(resolutions, step.ID)
-	}
-	if len(resolutions) != 0 {
-		return errors.New("only unresolved steps can be resolved")
-	}
 	return nil
+}
+
+// Human closure records a decision, not a claim that unfinished checks passed.
+// Keep resolved steps and previously reported outcomes/evidence intact.
+func reconcileHumanCompletedPlan(item *sdkWorkItem) {
+	item.Plan = slices.Clone(item.Plan)
+	if item.Dispatch != nil {
+		dispatch := *item.Dispatch
+		dispatch.State = "completed"
+		dispatch.Detail = "Work completed by a human."
+		if dispatch.ContinuationState == "preparing" {
+			dispatch.ContinuationState = "cancelled"
+		}
+		dispatch.UpdatedAt = time.Now().UTC()
+		item.Dispatch = &dispatch
+	}
+	for i := range item.Plan {
+		if item.Plan[i].Status != "done" && item.Plan[i].Status != "skipped" {
+			item.Plan[i].Status = "skipped"
+		}
+	}
+}
+
+// The durable human event is also the worker-update fence after a restart.
+func humanCompletedWork(item *sdkWorkItem) bool {
+	if item.Status != "done" {
+		return false
+	}
+	for _, update := range item.Updates {
+		if update.Completion != nil && update.Status == "done" {
+			return true
+		}
+	}
+	return false
+}
+
+// Retry ledger projection after a crash between the Work and goal writes.
+// A persisted dispatch receipt is observed, never replayed on uncertainty.
+// Caller holds h.mu and the normal Work admission path fences active sends.
+func (h *sdkChatHost) syncHumanCompletedWorkGoalLocked(item *sdkWorkItem) {
+	if !humanCompletedWork(item) || item.OwnerSessionID == "" {
+		return
+	}
+	chat := h.chats[item.OwnerSessionID]
+	if chat == nil || chat.Archived {
+		return
+	}
+	document, err := h.goals.update(*chat, nil)
+	if err != nil || !workGoalMatches(item, chat.ID, document) {
+		return
+	}
+	ref := "human-work-complete:" + item.ID
+	if slices.ContainsFunc(document.Receipts, func(receipt goalReceipt) bool { return receipt.ID == ref }) {
+		return
+	}
+	document, err = h.goals.update(*chat, func(goal *goalDocument) error {
+		if !workGoalMatches(item, chat.ID, *goal) {
+			return errGoalConflict
+		}
+		goal.HumanPaused = true
+		goal.ExecutionAuthorizedRevision = 0
+		goal.AgentPauseRevision = 0
+		goal.ControlVersion++
+		goal.State = "paused"
+		goal.Receipts = append(goal.Receipts, goalReceipt{
+			ID: ref, Action: "pause", Actor: "human", Status: "dispatching",
+			Revision: goal.RequestedRevision, ControlVersion: goal.ControlVersion,
+			Detail: "Human completed associated Work; stop further execution without claiming native goal achievement.", At: time.Now().UTC(),
+		})
+		return nil
+	})
+	if err != nil {
+		log.Printf("stop human-completed Work goal %s: %v", item.ID, err)
+		return
+	}
+	go h.dispatchGoal(*chat, ref, "pause", item.GoalCondition, true, document.RequestedRevision, document.ControlVersion, "")
 }

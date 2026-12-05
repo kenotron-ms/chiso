@@ -1214,6 +1214,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "work item changed; refresh and review the current Work details before retrying", 409)
 		return
 	}
+	if humanCompletedWork(item) && actor.Kind != "human" {
+		h.mu.Unlock()
+		http.Error(w, "Work was completed by a human; worker updates cannot change it", http.StatusConflict)
+		return
+	}
 	if completion != nil {
 		if err := validateWorkCompletion(item, completion); err != nil {
 			h.mu.Unlock()
@@ -1393,6 +1398,9 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			return
 		}
 	}
+	if completion != nil {
+		reconcileHumanCompletedPlan(&copy)
+	}
 	if req.PlanProtocol != nil {
 		if req.Plan == nil {
 			h.mu.Unlock()
@@ -1403,6 +1411,12 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	}
 	copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: req.ClientRef, At: time.Now().UTC(), Actor: actor, SessionID: req.SessionID,
 		Completion: completion, Summary: req.Summary, Text: req.Text, Title: req.Title, Brief: req.Brief, Harness: req.Harness, Acceptance: req.Acceptance, GoalCondition: req.GoalCondition, GoalRevision: goalRevision, DesignPreview: req.DesignPreview, Readiness: req.Readiness, Status: req.Status, Progress: req.Progress, NextAction: req.NextAction, Outcome: req.Outcome, Evidence: req.Evidence, LinkedSessionID: req.LinkedSessionID, ProjectIDs: req.ProjectIDs, Labels: req.Labels, DependsOn: req.DependsOn, OwnerSessionID: req.OwnerSessionID, ReviewerSessionID: req.ReviewerSessionID, BlockedReason: req.BlockedReason, NeedsHuman: req.NeedsHuman, ExpectedRevision: req.ExpectedRevision, PlanBefore: planBeforeForUpdate(req.Plan, planBefore), PlanAfter: planAfterForUpdate(req.Plan, copy.Plan), PlanRequest: req.Plan, PlanReason: req.PlanReason, PlanProtocol: req.PlanProtocol, StepUpdates: slices.Clone(req.StepUpdates)})
+	if completion != nil && !reflect.DeepEqual(planBefore, copy.Plan) {
+		last := &copy.Updates[len(copy.Updates)-1]
+		last.PlanBefore = planBefore
+		last.PlanAfter = slices.Clone(copy.Plan)
+		copy.PlanRevision++
+	}
 	if req.Title != nil {
 		copy.Title = strings.TrimSpace(*req.Title)
 	}
@@ -1496,13 +1510,13 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if req.Status != "" {
 		status = req.Status
 	}
-	if len(copy.WaitingOn) > 0 && (status == "active" || status == "review" || status == "done") {
+	if completion == nil && len(copy.WaitingOn) > 0 && (status == "active" || status == "review" || status == "done") {
 		h.mu.Unlock()
 		http.Error(w, "work dependencies must be done before work can start or complete", 409)
 		return
 	}
-	if req.Status == "done" && copy.GraphID != "" && item.Status != "done" &&
-		((completion == nil && strings.TrimSpace(req.Outcome) == "") || len(req.Evidence) == 0) {
+	if req.Status == "done" && completion == nil && copy.GraphID != "" && item.Status != "done" &&
+		(strings.TrimSpace(req.Outcome) == "" || len(req.Evidence) == 0) {
 		h.mu.Unlock()
 		http.Error(w, "completing filed graph work requires an outcome and verification evidence in the completion update", http.StatusConflict)
 		return
