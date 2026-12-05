@@ -40,8 +40,8 @@ phase = 'preflight'
 result = {'head': os.environ.get('GITHUB_SHA'), 'legacySource': '49658356c0c11ad0ff1fd265ef1f3534de16a114', 'passed': []}
 
 
-def run(*args, env=None, ok=True, input=None):
-    process = subprocess.run(list(map(str, args)), env=env, input=input, text=True,
+def run(*args, env=None, ok=True, input=None, cwd=None):
+    process = subprocess.run(list(map(str, args)), env=env, input=input, cwd=cwd, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = process.stdout.replace(password, '[fixture password]')
     if ok and process.returncode:
@@ -67,7 +67,7 @@ def wait_http(port):
 
 
 def pw(session, command, *args):
-    code, output = run('node', cli, '-s='+session, command, *args, ok=False)
+    code, output = run('node', cli, '-s='+session, command, *args, ok=False, cwd=work)
     with (work / 'browser-actions.log').open('a') as log:
         log.write(output+'\n')
     if code or '### Error' in output:
