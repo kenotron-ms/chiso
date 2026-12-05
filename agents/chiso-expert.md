@@ -8,15 +8,15 @@ meta:
     Examples:
     <example>
     user: 'open a split with npm run dev on the left and a tail of the log on the right'
-    assistant: 'I will delegate to muxterm:chiso-expert to set up the split layout and start both commands.'
+    assistant: 'I will delegate to chiso:chiso-expert to set up the split layout and start both commands.'
     </example>
     <example>
     user: 'run the tests in a new terminal pane and show me the output'
-    assistant: 'I will use muxterm:chiso-expert to create the pane and run the test command.'
+    assistant: 'I will use chiso:chiso-expert to create the pane and run the test command.'
     </example>
     <example>
     user: 'check what the dev server pane is printing right now'
-    assistant: 'I will delegate to muxterm:chiso-expert to capture that pane screen and report the current output.'
+    assistant: 'I will delegate to chiso:chiso-expert to capture that pane screen and report the current output.'
     </example>
 ---
 

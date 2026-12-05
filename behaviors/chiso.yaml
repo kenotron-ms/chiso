@@ -70,8 +70,8 @@ tools:
 
 agents:
   include:
-    - muxterm:agents/chiso-expert
+    - chiso:chiso-expert
 
 context:
   include:
-    - muxterm:context/chiso-awareness.md
+    - chiso:context/chiso-awareness.md

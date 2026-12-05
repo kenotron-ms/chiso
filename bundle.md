@@ -6,10 +6,10 @@ bundle:
 
 includes:
   - bundle: git+https://github.com/microsoft/amplifier-foundation@main
-  - bundle: muxterm:behaviors/chiso
+  - bundle: chiso:behaviors/chiso
 ---
 
-@muxterm:context/chiso-awareness.md
+@chiso:context/chiso-awareness.md
 
 ---
 
