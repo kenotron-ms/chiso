@@ -1,6 +1,6 @@
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
-import { notifyWorkInbox, type InboxEntry, type InboxSource, type WorkInboxNotification } from '../lib/work-inbox';
+import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
 import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
@@ -346,8 +346,8 @@ export class MuxChatCoordination extends LitElement {
     }
   }
   private path(path: string) { return apiPath(remoteChatPath(this.remoteHost, path)); }
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(this.path(path), { cache: 'no-store', ...init });
+  private async request<T>(path: string, init?: RequestInit, reportErrors = true): Promise<T> {
+    const response = await fetch(this.path(path), { cache: 'no-store', ...init }, {reportErrors});
     if (!response.ok) throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
     return await response.json() as T;
   }
@@ -1236,9 +1236,6 @@ export class MuxChatCoordination extends LitElement {
   @state() private inboxEditing:Partial<InboxSource> | undefined;
   @state() private githubStarting?: number;
 
-  private notifyInbox(detail:WorkInboxNotification) {
-    notifyWorkInbox(this,{...detail,projectId:this.workProjectId});
-  }
   async showInbox(sourceId = '') {
     this.detail=undefined;
     this.workTab='github';
@@ -1270,7 +1267,7 @@ export class MuxChatCoordination extends LitElement {
       if (key !== this.refreshKey) return;
       this.inboxEditing = undefined;
       this.githubError = '';
-      this.notifyInbox({kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
+      notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
       await this.loadInbox();
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
     finally { if (key === this.refreshKey) this.githubSyncing = false; }
@@ -1282,7 +1279,7 @@ export class MuxChatCoordination extends LitElement {
     try {
       await this.request(remove ? `/api/work-inbox/${source.id}?revision=${source.revision}` : `/api/work-inbox/${source.id}/refresh`,{method:remove ? 'DELETE' : 'POST'});
       if (key !== this.refreshKey) return;
-      if (remove) this.notifyInbox({kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
+      if (remove) notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
       await this.loadInbox();
       this.githubError = '';
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
@@ -1293,19 +1290,19 @@ export class MuxChatCoordination extends LitElement {
     const key = this.refreshKey;
     this.githubStarting = entry.issue.id;
     try {
-      const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'});
+      const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'},false);
       if (key !== this.refreshKey) return;
-      if (action === 'return') this.notifyInbox({kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
-      else if (result.work) this.notifyInbox(result.claimError
-        ? {kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
-        : {kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
+      if (action === 'return') notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
+      else if (result.work) notifyWorkInbox(this,result.claimError
+        ? {projectId:this.workProjectId,kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
+        : {projectId:this.workProjectId,kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
       await this.loadInbox();
       void this.refresh();
       this.githubError = result.claimError || '';
     } catch(error) {
       if (key === this.refreshKey) {
         this.githubError = (error as Error).message;
-        this.notifyInbox({kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
+        notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
         // Reconcile a lost admission response from durable Work identity.
         await this.loadInbox().catch(() => {});
       }

@@ -2626,7 +2626,7 @@ export class MuxApp extends LitElement {
     }
     if (n.sessionId && !n.workId) { await this._showChatReference({sessionId:n.sessionId,host}); return; }
     const dialog = document.createElement('mux-ui-dialog');
-    dialog.label=n.repo || n.sourceId ? 'Inbox' : 'Work item';
+    dialog.label=n.workId ? 'Work item' : 'Inbox';
     dialog.size='wide';
     const close=document.createElement('mux-ui-button'); close.textContent='Close'; close.addEventListener('click',()=>dialog.remove());
     dialog.addEventListener('dismiss',()=>dialog.remove());

@@ -50,7 +50,7 @@ export const appNotifications = {
     if (action) actions.set(n.id, action);
     await transaction(() => {
       const rows = read();
-      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.type==='app.error' && !row.dismissed && row.detail===n.detail) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
+      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
       window.dispatchEvent(new CustomEvent('mux-notification', {detail:n}));
@@ -79,17 +79,17 @@ export const appNotifications = {
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
 /** Shared error boundary for API calls. No automatic replay of mutations. */
-export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, notification: {reportErrors?:boolean} = {}): Promise<Response> {
   const url = input instanceof Request ? input.url : String(input);
   try {
     const response = await globalThis.fetch(input, init);
-    if (!response.ok && !init?.signal?.aborted) {
+    if (notification.reportErrors!==false && !response.ok && !init?.signal?.aborted) {
       const message = (await response.clone().text()).trim().slice(0, 800);
       await reportAppError(`Request failed (${response.status})`, message || response.statusText, `http:${url}:${response.status}`);
     }
     return response;
   } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error;
+    if (notification.reportErrors===false || (error as Error).name === 'AbortError') throw error;
     const message='The request did not reach Muxterm. Check your connection and try again.';
     await reportAppError('Connection failed', message, `network:${url}`);
     throw new TypeError(message,{cause:error});
@@ -98,7 +98,7 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
 export async function reportAppError(title: string, detail: string, source = title) {
   detail=detail.replace(/^(?:(?:Error|TypeError): )+/, '').trim();
   // One active receipt per error identity. A dismissed error can occur again.
-  const active = read().find(n => n.type === 'app.error' && n.detail === detail && !n.dismissed);
+  const active = read().find(n => n.severity === 'error' && (n.detail === detail || n.title === detail) && !n.dismissed);
   if (active) return;
   await appNotifications.publish({id:`${source}:${crypto.randomUUID()}`, type:'app.error', severity:'error', title, detail});
 }

@@ -5,7 +5,16 @@ import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
 import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
 
-/** Library owns toast lifecycle/announcements; service owns durable delivery. */
+function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | undefined {
+  let found:HTMLDialogElement | undefined;
+  for(const element of root.querySelectorAll('*')) {
+    if(element instanceof HTMLDialogElement && element.open && element.matches(':modal')) found=element;
+    if(element.shadowRoot) found=activeModal(element.shadowRoot) || found;
+  }
+  return found;
+}
+
+/** Library owns toast lifecycle; the host scopes announcements and delivery. */
 @customElement('mux-notification-host')
 export class MuxNotificationHost extends LitElement {
   @state() private historyOpen = false;
@@ -106,13 +115,13 @@ export class MuxNotificationHost extends LitElement {
       for (const [id,item] of this.visible) if (rows.find(n=>n.id===id)?.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
       const pending = rows.filter(n => !n.dismissed && (!n.presented || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
       const latest = new Map<string, NotificationReceipt>();
-      for (const n of pending) latest.set(n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
-      for (const n of pending) if (n.workId && latest.get(`work:${n.host || ''}:${n.workId}`)?.id !== n.id) await appNotifications.claim(n.id);
+      for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
+      for (const n of pending) if (n.type==='work.state' && n.workId && latest.get(`work:${n.host || ''}:${n.workId}`)?.id !== n.id) await appNotifications.claim(n.id);
       this.viewport();
       const announced:NotificationReceipt[]=[];
       const priority={error:0,warning:1,info:2,success:3};
       for (const n of [...latest.values()].sort((a,b)=>priority[a.severity]-priority[b.severity])) {
-        for (const [id,old] of this.visible) if (n.workId && old.notification.workId===n.workId && old.notification.host===n.host) { this.visible.delete(id); stack.dismiss(old.id); }
+        for (const [id,old] of this.visible) if (n.type==='work.state' && old.notification.type==='work.state' && n.workId && old.notification.workId===n.workId && old.notification.host===n.host) { this.visible.delete(id); stack.dismiss(old.id); }
         if (this.visible.size >= limit && n.severity==='error' && !stack.shadowRoot.activeElement) {
           const replaceable=[...this.visible].find(([,item])=>['info','success'].includes(item.notification.severity));
           if(replaceable) { this.visible.delete(replaceable[0]); stack.dismiss(replaceable[1].id); }
@@ -133,13 +142,43 @@ export class MuxNotificationHost extends LitElement {
         announced.push(n);
       }
       const queued=appNotifications.history.filter(n=>!n.presented && !n.dismissed).length;
-      if(queued && queued!==this.lastQueuedCount) this.announcement=`${queued} more notifications are available in notification history.`;
+      const queueChanged=queued!==this.lastQueuedCount;
       this.lastQueuedCount=queued;
-      if(announced.length) {
-        this.announcement=announced.filter(n=>n.severity!=='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
-        this.urgentAnnouncement=announced.filter(n=>n.severity==='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
+      if(announced.length || queueChanged) {
+        const normal=announced.filter(n=>n.severity!=='error').map(n=>`${n.title}. ${n.detail || ''}`);
+        if(queued && queueChanged) normal.push(`${queued} more notifications are available in notification history.`);
+        const urgent=announced.filter(n=>n.severity==='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
+        const modal=activeModal();
+        if(modal) {
+          this.announcement=''; this.urgentAnnouncement='';
+          this.announceWithin(modal,normal.join('. '),false);
+          this.announceWithin(modal,urgent,true);
+        } else {
+          this.announcement=normal.join('. '); this.urgentAnnouncement=urgent;
+        }
+        // Existing manual popovers keep their original top-layer order. Raise
+        // the stack above a newly opened app dialog without moving focus.
+        if(announced.length && !this.historyOpen && !stack.shadowRoot.activeElement) {
+          for(const popup of stack.shadowRoot.querySelectorAll<HTMLElement>('[popover]')) {
+            if(popup.isConnected && popup.matches(':popover-open')) { popup.hidePopover(); popup.showPopover(); }
+          }
+        }
       }
     } finally { this.pumping=false; if(this.pumpAgain) { this.pumpAgain=false; queueMicrotask(()=>{void this.pump();}); } }
+  }
+  private announceWithin(modal:HTMLDialogElement,text:string,urgent:boolean) {
+    if(!text) return;
+    // Live regions outside a modal are inert to assistive technology. Keep one
+    // announcement in the active modal while the visual host stays app-global.
+    const region=document.createElement('div');
+    region.dataset.notificationAnnouncer='';
+    region.setAttribute('role',urgent ? 'alert' : 'status');
+    region.setAttribute('aria-live',urgent ? 'assertive' : 'polite');
+    region.setAttribute('aria-atomic','true');
+    region.style.cssText='position:absolute;width:var(--ui-space-px);height:var(--ui-space-px);overflow:hidden;clip-path:inset(50%);pointer-events:none';
+    modal.append(region);
+    requestAnimationFrame(()=>{if(region.isConnected) region.textContent=text;});
+    window.setTimeout(()=>region.remove(),10000);
   }
   private async openHistory() {
     this.historyOpen=true;
@@ -152,6 +191,6 @@ export class MuxNotificationHost extends LitElement {
     const queued=rows.filter(n=>!n.presented && !n.dismissed).length;
     return html`<sonner-toaster position="bottom-right" window="false" gap="8" burst-window="0" burst-linger="0" close-button></sonner-toaster><div class="announcer" role="status" aria-live="polite" aria-atomic="true">${this.announcement}</div><div class="announcer" role="alert" aria-live="assertive" aria-atomic="true">${this.urgentAnnouncement}</div>
       ${rows.length ? html`<button class="history-toggle" @click=${this.openHistory}>${queued ? `${queued} more · ` : ''}Notifications (${rows.filter(n=>!n.dismissed).length})</button>` : nothing}
-      ${this.historyOpen ? html`<dialog aria-label="Notification history" @close=${() => { this.historyOpen=false; }}><header><h2>Notifications</h2><button @click=${() => this.renderRoot.querySelector('dialog')?.close()}>Close</button></header><ol>${[...rows].reverse().map(n=>html`<li><div class="title">${n.title}</div><div class="detail">${n.detail}</div><time>${new Date(n.at).toLocaleString()}</time>${n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel ? html`<button @click=${() => { this.renderRoot.querySelector('dialog')?.close(); void appNotifications.act(n); }}>${n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat')}</button>` : nothing}${!n.dismissed ? html`<button @click=${() => { void appNotifications.dismiss(n.id); const item=this.visible.get(n.id); if(item) (this.renderRoot.querySelector('sonner-toaster') as SonnerElement)?.dismiss(item.id); }}>Dismiss</button>` : nothing}</li>`)}</ol></dialog>` : nothing}`;
+      ${this.historyOpen ? html`<dialog aria-label="Notification history" @close=${() => { this.historyOpen=false; }}><header><h2>Notifications</h2><button @click=${() => this.renderRoot.querySelector('dialog')?.close()}>Close</button></header><ol>${[...rows].reverse().map(n=>html`<li data-notification-id=${n.id}><div class="title">${n.title}</div><div class="detail">${n.detail}</div><time>${new Date(n.at).toLocaleString()}</time>${n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel ? html`<button @click=${() => { this.renderRoot.querySelector('dialog')?.close(); void appNotifications.act(n); }}>${n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat')}</button>` : nothing}${!n.dismissed ? html`<button @click=${() => { void appNotifications.dismiss(n.id); const item=this.visible.get(n.id); if(item) (this.renderRoot.querySelector('sonner-toaster') as SonnerElement)?.dismiss(item.id); }}>Dismiss</button>` : nothing}</li>`)}</ol></dialog>` : nothing}`;
   }
 }
