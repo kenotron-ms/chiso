@@ -1,0 +1,61 @@
+name: Chiso runtime migration rehearsal
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  legacy-clean-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare disposable service and browser dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpam0g-dev dbus-user-session nginx-light openssh-server xvfb
+          npm ci --prefix web
+          npm run build --prefix web
+          mkdir -p "$RUNNER_TEMP/chiso-runtime-inputs"
+          go build -ldflags '-X main.version=0.99.190 -X main.releaseBuild=true' \
+            -o "$RUNNER_TEMP/chiso-runtime-inputs/chiso" ./cmd/chiso
+          npm install --prefix "$RUNNER_TEMP/chiso-browser-tools" @playwright/cli@0.1.25
+          if ! command -v google-chrome >/dev/null; then
+            node "$RUNNER_TEMP/chiso-browser-tools/node_modules/@playwright/cli/playwright-cli.js" install-browser chrome
+          fi
+      - name: Build the exact pre-rename legacy source fixture
+        run: |
+          legacy="$RUNNER_TEMP/chiso-legacy-source"
+          git worktree add --detach "$legacy" 49658356c0c11ad0ff1fd265ef1f3534de16a114
+          npm ci --prefix "$legacy/web"
+          npm run build --prefix "$legacy/web"
+          (cd "$legacy" && go build -ldflags '-X main.version=0.1.190 -X main.releaseBuild=true' \
+            -o "$RUNNER_TEMP/chiso-runtime-inputs/muxterm" ./cmd/muxterm)
+      - name: Fetch the published mixed-name archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
+            --pattern chiso_linux_amd64.tar.gz --pattern checksums.txt --dir "$RUNNER_TEMP/chiso-runtime-inputs"
+          (cd "$RUNNER_TEMP/chiso-runtime-inputs" && sha256sum --ignore-missing -c checksums.txt)
+      - name: Rehearse legacy upgrade, authentication, PWA, rollback and deployment
+        run: xvfb-run --auto-servernum bash tools/verify-chiso-runtime-dtu.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chiso-runtime-migration-evidence
+          path: ${{ runner.temp }}/chiso-runtime-dtu
+          if-no-files-found: warn
