@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func sdkAmplifierProviderKey(name string) string {
-	if key := strings.TrimSpace(os.Getenv(name)); key != "" {
+	if key := strings.TrimSpace(identity.Getenv(name)); key != "" {
 		return key
 	}
 	home, err := os.UserHomeDir()

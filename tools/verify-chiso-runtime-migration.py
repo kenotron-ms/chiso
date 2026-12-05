@@ -40,6 +40,7 @@ children = []
 browsers = set()
 phase = 'preflight'
 system_deploy_owned = False
+ssh_fixture_owned = False
 result = {'head': os.environ.get('GITHUB_SHA'), 'legacySource': '49658356c0c11ad0ff1fd265ef1f3534de16a114', 'passed': []}
 
 
@@ -122,7 +123,9 @@ def login(session):
 
 def select_chat(session, draft=None):
     action = '''async (page) => {
-      await page.getByRole('button',{name:'Legacy migration fixture',exact:true}).click();
+      const target=page.getByRole('button',{name:'Legacy migration fixture',exact:true});
+      if(!await target.isVisible())await page.getByRole('button',{name:'Chat',exact:true}).click();
+      await target.click();
       await page.getByText('LEGACY_TRANSCRIPT_MARKER',{exact:false}).first().waitFor();
     }'''
     pw(session, 'run-code', action)
@@ -244,7 +247,7 @@ def new_work(session, ref):
 
 
 def verify_system_deployment():
-    global system_deploy_owned
+    global system_deploy_owned,ssh_fixture_owned
     for unit in ('chiso.service','chiso-sessiond.service','muxterm.service','muxterm-sessiond.service'):
         _,state=run('systemctl','show',unit,'-p','LoadState','--value',ok=False)
         if state.strip() not in ('','not-found'):
@@ -257,8 +260,10 @@ def verify_system_deployment():
     (secret_dir/'sshd_config').write_text('Port 2222\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nUsePAM yes\nSubsystem sftp /usr/lib/openssh/sftp-server\n')
     (secret_dir/'ssh_config').write_text('Host chiso-dtu\n  HostName 127.0.0.1\n  Port 2222\n  User root\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
     run('sudo','mkdir','-p','/run/sshd')
-    sshd=subprocess.Popen(['sudo','/usr/sbin/sshd','-D','-e','-f',str(secret_dir/'sshd_config')],stdout=(work/'sshd.log').open('w'),stderr=subprocess.STDOUT)
-    children.append(sshd)
+    # Use a real system service, not a sudo child of the runner's login
+    # session: that would inherit the runner UID's XDG runtime into root SSH.
+    run('sudo','systemd-run','--unit=chiso-fixture-sshd-190','--collect','/usr/sbin/sshd','-D','-e','-f',secret_dir/'sshd_config')
+    ssh_fixture_owned=True
     for tool in ('ssh','scp'):
         wrapper=work/'shims'/tool
         wrapper.write_text('#!/bin/sh\nexec /usr/bin/'+tool+' -F '+shlex.quote(str(secret_dir/'ssh_config'))+' "$@"\n')
@@ -272,6 +277,8 @@ def verify_system_deployment():
     run(candidate,'deploy','root@chiso-dtu',env=deployment)
     wait_http(8080)
     run('ssh','root@chiso-dtu','systemctl is-active --quiet chiso.service chiso-sessiond.service',env=deployment)
+    _,scope=run('ssh','root@chiso-dtu','id -u; printf \'HOME=%s XDG_RUNTIME_DIR=%s\\n\' \"$HOME\" \"${XDG_RUNTIME_DIR-}\"',env=deployment)
+    (work/'ssh-client-scope.txt').write_text(scope)
     _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
     if not json.loads(remote):
         raise RuntimeError('deployed CLI did not discover the real system daemon')
@@ -491,11 +498,13 @@ os.execv('/usr/bin/curl',['curl',*args])
     phase='explicit-XDG-instance'
     case=temp/'chiso-explicit-xdg';runtime=case/'runtime';config=case/'config'
     (config/'chiso').mkdir(parents=True)
-    (config/'chiso/config.toml').write_text('[server]\naddr = "127.0.0.1:8353"\n')
+    (config/'chiso/config.toml').write_text('[server]\naddr = "127.0.0.1:8353"\n[voice]\nauth_mode = "api_key"\napi_key_env = "CHISO_MIGRATION_VOICE_KEY"\ngemini_key_env = "MUXTERM_MIGRATION_GEMINI_KEY"\n')
     env=os.environ.copy()
     env.pop('INVOCATION_ID',None);env.pop('CHISO_SERVICE_SCOPE',None);env.pop('MUXTERM_SERVICE_SCOPE',None)
     env.update(XDG_RUNTIME_DIR=str(runtime),XDG_CONFIG_HOME=str(config),XDG_DATA_HOME=str(runtime/'data'),
-               XDG_CACHE_HOME=str(case/'cache'),CHISO_DEV_INSTANCE='1')
+               XDG_CACHE_HOME=str(case/'cache'),CHISO_DEV_INSTANCE='1',
+               MUXTERM_MIGRATION_VOICE_KEY='legacy-voice-fixture',
+               CHISO_MIGRATION_GEMINI_KEY='',MUXTERM_MIGRATION_GEMINI_KEY='legacy-value-must-be-suppressed')
     daemon=subprocess.Popen([str(candidate),'sessiond'],env=env,stdout=(work/'xdg-sessiond.log').open('w'),stderr=subprocess.STDOUT)
     children.append(daemon)
     server=subprocess.Popen([str(candidate),'serve'],env=env,stdout=(work/'xdg-server.log').open('w'),stderr=subprocess.STDOUT)
@@ -503,6 +512,10 @@ os.execv('/usr/bin/curl',['curl',*args])
     wait_http(8353);browser_open('xdg','http://127.0.0.1:8353/')
     if api('xdg','/api/sdk-chats') or api('xdg','/api/sdk-work')['work'] or api('xdg','/api/ai/status')['enabled']:
         raise RuntimeError('explicit XDG instance discovered HOME credentials or state')
+    voice_state=api('xdg','/api/voice/settings')
+    if not voice_state['openaiKeyConfigured'] or voice_state['geminiKeyConfigured']:
+        raise RuntimeError('configured provider environment aliases did not honor canonical/empty precedence: '+json.dumps(voice_state))
+    passed('PASS-configured-credential-environment',{'canonicalReferenceReadsLegacyKey':True,'canonicalEmptySuppressesOldKey':True})
     pw('xdg','run-code',"""async(page)=>{
       await page.getByRole('button',{name:'Terminal',exact:true}).click();
       await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'XDG_INSTANCE_REAL_SESSIOND_OK\\n'");
@@ -524,7 +537,9 @@ os.execv('/usr/bin/curl',['curl',*args])
 except Exception as error:
     result.update(status='FAIL-runtime-migration',failedPhase=phase,error=str(error))
     for session in list(browsers):
-        try:screenshot(session,'FAIL-'+phase)
+        try:
+            (work/('FAIL-'+phase+'-snapshot.txt')).write_text(pw(session,'snapshot'))
+            screenshot(session,'FAIL-'+phase)
         except Exception:pass
 finally:
     # SSH/system deployment is independent of the user-store/PAM rehearsal.
@@ -542,6 +557,10 @@ finally:
         _,system_journal=run('sudo','journalctl','-u','chiso.service','-u','chiso-sessiond.service','-n','150','--no-pager',ok=False)
         (work/'system-service-journal.log').write_text(system_journal)
         run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service',ok=False)
+    if ssh_fixture_owned:
+        _,sshd_journal=run('sudo','journalctl','-u','chiso-fixture-sshd-190.service','-n','80','--no-pager',ok=False)
+        (work/'sshd.log').write_text(sshd_journal)
+        run('sudo','systemctl','stop','chiso-fixture-sshd-190.service',ok=False)
     for child in reversed(children):
         child.terminate()
         try:child.wait(timeout=10)

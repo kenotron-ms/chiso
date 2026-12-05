@@ -129,12 +129,12 @@ func (h *Host) Start(mcpBinary string) error {
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
-		if strings.HasPrefix(key, "MUXTERM_LANE_") || strings.HasPrefix(key, "MUXTERM_ROOT_") {
+		if strings.HasPrefix(key, "MUXTERM_LANE_") || strings.HasPrefix(key, "MUXTERM_ROOT_") || strings.HasPrefix(key, "CHISO_LANE_") || strings.HasPrefix(key, "CHISO_ROOT_") {
 			continue
 		}
 		env = append(env, item)
 	}
-	cmd.Env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=utf-8", "MUXTERM_CHAT_MCP_BIN="+mcpBinary)
+	cmd.Env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=utf-8", "CHISO_CHAT_MCP_BIN="+mcpBinary, "MUXTERM_CHAT_MCP_BIN="+mcpBinary)
 	setPdeathsig(cmd)
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {

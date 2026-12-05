@@ -110,7 +110,7 @@ type envCredential struct{ env string }
 func (c *envCredential) Mode() string { return config.VoiceAuthAPIKey }
 
 func (c *envCredential) Token(context.Context) (string, error) {
-	v := strings.TrimSpace(os.Getenv(c.env))
+	v := strings.TrimSpace(identity.Getenv(c.env))
 	if v == "" {
 		return "", fmt.Errorf("voice: auth_mode is api_key but %s is unset or empty", c.env)
 	}

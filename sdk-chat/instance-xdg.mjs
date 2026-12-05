@@ -30,6 +30,7 @@ export function instanceMcpEnv() {
 
 // An explicitly set canonical value (even empty) wins over the legacy alias.
 export function chisoEnv(name) {
-  const canonical = name.replace(/^MUXTERM_/, 'CHISO_');
-  return Object.hasOwn(process.env, canonical) ? process.env[canonical] : process.env[name];
+  const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');
+  const legacy = canonical.replace(/^CHISO_/, 'MUXTERM_');
+  return Object.hasOwn(process.env, canonical) ? process.env[canonical] : process.env[legacy];
 }
