@@ -14,6 +14,7 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = 'scripts/rename-chiso.py'
+DOM_CONSUMERS = {'desktop/assets/browser.js', 'desktop/local.go'}
 LEGACY = re.compile(r'(?i:muxterm)|(?<![\w])(?:mux-|MUX-|Mux(?=[A-Z])|mux(?=[A-Z]))')
 # Separate delivery nodes own these surfaces. Every occurrence is still inventoried.
 DEFERRED = {
@@ -66,6 +67,10 @@ def transform(text, path=''):
     if path == 'desktop/assets/browser.js':
         # DOM selectors are frontend consumers; native bridge wire names stay stable.
         return text.replace('mux-', 'chiso-')
+    if path == 'desktop/local.go':
+        # Readiness consumes the frontend root; native storage/wire IDs stay stable.
+        return text.replace('strings.Contains(string(body), "<mux-app>")',
+                            '(strings.Contains(string(body), "<chiso-app>") || strings.Contains(string(body), "<mux-app>"))')
     protected = []
 
     def keep(match):
@@ -212,7 +217,7 @@ def main():
         moves = []
         source_paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', args.baseline], cwd=ROOT).decode().splitlines() if args.baseline else tracked()
         for name in source_paths:
-            if deferred(name) and name != 'desktop/assets/browser.js':
+            if deferred(name) and name not in DOM_CONSUMERS:
                 continue
             old_path = ROOT / name
             p = ROOT / (newpath(name) if args.baseline and not (old_path.exists() or old_path.is_symlink()) else name)

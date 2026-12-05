@@ -119,7 +119,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 			if requestErr == nil {
 				body, readErr := io.ReadAll(io.LimitReader(response.Body, 128*1024))
 				_ = response.Body.Close()
-				if readErr == nil && response.StatusCode == http.StatusOK && strings.Contains(string(body), "<mux-app>") {
+				if readErr == nil && response.StatusCode == http.StatusOK && (strings.Contains(string(body), "<chiso-app>") || strings.Contains(string(body), "<mux-app>")) {
 					c.mu.Lock()
 					select {
 					case <-running.done:
