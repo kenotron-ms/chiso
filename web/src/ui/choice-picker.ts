@@ -4,7 +4,7 @@ import { ChevronDown } from 'lucide';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { icon } from '../lib/icons.js';
 import { floatPopup } from '../lib/floating-popup.js';
-import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose } from '../lib/sheet-motion.js';
+import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 export type ChoicePickerPlacement = 'below' | 'above';
 export type ChoicePickerAppearance = 'outlined' | 'plain';
@@ -80,6 +80,7 @@ export class MuxUIChoicePicker extends LitElement {
   private readonly closeOnOutsidePointer = (event: PointerEvent): void => {
     const panel = this.renderRoot.querySelector<HTMLElement>('.panel');
     if (!panel?.matches(':popover-open') || event.composedPath().includes(this)) return;
+    if (panel.hasAttribute('data-closing') && targetsAnotherPopup(event, panel)) return;
     if (panel.hasAttribute('data-sheet')) consumeOutsideGesture(event);
     this.close(true);
   };

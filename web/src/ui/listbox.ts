@@ -2,7 +2,7 @@ import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
-import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose } from '../lib/sheet-motion.js';
+import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 export type ListboxPresentation = 'popover' | 'suggestions' | 'embedded';
 
@@ -34,6 +34,7 @@ export class MuxUIListbox extends LitElement {
   }
   private readonly outside = (event: PointerEvent) => {
     if (!this.hasAttribute('data-sheet') || event.composedPath().includes(this)) return;
+    if (this.hasAttribute('data-closing') && targetsAnotherPopup(event, this)) return;
     consumeOutsideGesture(event);
     this.dispatchEvent(new CustomEvent('listbox-dismiss', { bubbles:true, composed:true }));
   };

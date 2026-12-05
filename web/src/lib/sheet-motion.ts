@@ -109,6 +109,20 @@ export function trackSheetViewport(host: HTMLElement): () => void {
   };
 }
 
+/** An exiting sheet must not shield a new top-layer dialog or popup. Its
+ * containing modal still counts as the page underneath, so follow slots and
+ * shadow hosts when excluding ancestors. */
+export function targetsAnotherPopup(event: PointerEvent, surface: HTMLElement): boolean {
+  const ancestors = new Set<Node>();
+  for (let node: Node | null = surface; node;) {
+    ancestors.add(node);
+    node = node instanceof Element && node.assignedSlot ? node.assignedSlot
+      : node instanceof ShadowRoot ? node.host : node.parentNode;
+  }
+  return event.composedPath().some(node => node instanceof HTMLElement && !ancestors.has(node)
+    && (node instanceof HTMLDialogElement && node.open || node.matches(':popover-open')));
+}
+
 /** A manual popover's backdrop cannot receive pointer events. Consume an
  * outside gesture through its final click, even if the sheet exits before the
  * finger lifts, so dismissal never activates the control underneath. */
