@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
 import shlex
 import shutil
 import sqlite3
@@ -136,6 +137,46 @@ def screenshot(session, name):
 def passed(name, evidence):
     result['passed'].append({'name': name, 'evidence': evidence})
     print(name+': '+json.dumps(evidence), flush=True)
+
+
+
+def inspect_mcp(binary, label):
+    process=subprocess.Popen([str(binary),'mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                             stderr=(work/('mcp-'+label+'.log')).open('wb'),bufsize=0)
+    buffer=b''
+    sequence=0
+    def request(method,params):
+        nonlocal buffer,sequence
+        sequence+=1
+        message={'jsonrpc':'2.0','id':sequence,'method':method,'params':params}
+        process.stdin.write((json.dumps(message)+'\n').encode())
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            while b'\n' in buffer:
+                line,buffer=buffer.split(b'\n',1)
+                if not line.strip():continue
+                reply=json.loads(line)
+                if reply.get('id')!=sequence:continue
+                if 'error' in reply or reply.get('result',{}).get('isError'):
+                    raise RuntimeError('MCP '+label+' '+method+' failed: '+json.dumps(reply))
+                return reply['result']
+            ready,_,_=select.select([process.stdout],[],[],max(0,deadline-time.monotonic()))
+            if ready:
+                block=os.read(process.stdout.fileno(),65536)
+                if not block:raise RuntimeError('MCP '+label+' exited without a response')
+                buffer+=block
+        raise RuntimeError('MCP '+label+' response timeout')
+    try:
+        hello=request('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'migration-rehearsal','version':'1'}})
+        process.stdin.write((json.dumps({'jsonrpc':'2.0','method':'notifications/initialized'})+'\n').encode())
+        workspaces=request('tools/call',{'name':'list_workspaces','arguments':{}})
+        chats=request('tools/call',{'name':'list_chat_sessions','arguments':{}})
+        if chat_id not in json.dumps(chats):raise RuntimeError('MCP '+label+' did not discover the legacy chat')
+        passed('PASS-MCP-'+label,{'serverInfo':hello.get('serverInfo'),'workspaceResponse':bool(workspaces),'legacyChatDiscovered':True})
+    finally:
+        process.stdin.close()
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:process.terminate();process.wait(timeout=10)
 
 
 def package_release(version, binary, names):
@@ -279,6 +320,7 @@ os.execv('/usr/bin/curl',['curl',*args])
     select_chat('migration','DRAFT_BEFORE_UPGRADE')
     passed('PASS-legacy-fixture',observe('migration','DRAFT_BEFORE_UPGRADE',upload['id']))
     screenshot('migration','legacy-chat')
+    inspect_mcp(candidate,'new-client-legacy-server')
     before_pwa=evaluate('migration',"""async () => {
       const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
       const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;
@@ -299,6 +341,8 @@ os.execv('/usr/bin/curl',['curl',*args])
     pw('migration','reload')
     passed('PASS-upgrade-state',observe('migration','DRAFT_BEFORE_UPGRADE',upload['id']))
     screenshot('migration','chiso-chat-after-upgrade')
+    inspect_mcp(legacy,'legacy-client-new-server')
+    inspect_mcp(old_command,'retained-command-registration')
     for base,label in roots:
         if not os.path.samefile(base/'chiso',base/'muxterm'):
             raise RuntimeError('split '+label+' roots')
