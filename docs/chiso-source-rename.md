@@ -1,10 +1,12 @@
 # Chiso source rename and compatibility boundary
 
-Baseline: `8ce6c9880a43098ff18cbf67d03a6f69094cd878` in `kenotron-ms/chiso`.
+Baseline: `49658356c0c11ad0ff1fd265ef1f3534de16a114` in `kenotron-ms/chiso`.
 The source rename is reproducible with [scripts/rename-chiso.py](../scripts/rename-chiso.py).
 It renames the Go module and command, application identifiers, frontend custom
 elements/classes/tokens/events, SDK packages, Amplifier module and developer paths.
 Generic third-party names such as `tmux`, `http.ServeMux` and `xterm` are unchanged.
+`cmd/muxterm` remains a source-directory alias to canonical `cmd/chiso` so existing
+native build scripts and developer callers continue compiling during migration.
 
 ## Reproduce the inventory
 
@@ -13,7 +15,7 @@ Run from the renamed checkout; output stays outside the repository:
 ```sh
 python3 scripts/rename-chiso.py \
   --inventory "$HOME/artifacts/chiso-rename/audit" \
-  --compare 8ce6c9880a43098ff18cbf67d03a6f69094cd878
+  --compare 49658356c0c11ad0ff1fd265ef1f3534de16a114
 ```
 
 `inventory.json` enumerates every retained case-insensitive `muxterm` occurrence
@@ -29,7 +31,7 @@ baseline, then run:
 
 ```sh
 python3 scripts/rename-chiso.py --apply \
-  --baseline 8ce6c9880a43098ff18cbf67d03a6f69094cd878
+  --baseline 49658356c0c11ad0ff1fd265ef1f3534de16a114
 ```
 
 The script performs case-aware literal/token replacements and explicit Git moves.
@@ -47,7 +49,7 @@ old/new names and the migration or alias each contract requires.
 | [Configuration](../internal/config/path.go), [snapshot](../internal/sessiond/snapshot.go), SDK hosts and sidecars | XDG `muxterm/` → `chiso/` | Go, Node and Python read/write config, chats, Work, journals, credentials and native resume pointers. Migrate atomically or keep the shared root; prevent split stores. |
 | [Daemon discovery](../internal/sessiond/spawn.go), [Python hook](../modules/hooks-chiso-session/amplifier_module_hooks_chiso_session/state.py) | runtime `muxterm/`, fallback `muxterm-<uid>` → Chiso equivalents | CLI/MCP/helpers and sessiond share sockets, server URL, token and hook ingress. Readers/writers must move together without connecting to another instance. |
 | [SDK host](../internal/server/sdk_chat.go), [instance environment](../sdk-chat/instance-xdg.mjs) | `MUXTERM_*` → `CHISO_*` | Existing shells, provider overrides and native launchers supply these variables. Add canonical reads/writes with explicit old-name fallback before removing aliases. Both old/new sandbox path prefixes are recognized now. |
-| [Browser app](../web/src/app.ts), chat/utility components and theme libraries | `muxterm.*`, `muxterm-chat-*`, `mux-*`, `muxDebug` → Chiso keys | Browser reads/writes drafts, cached transcripts, utility tabs, selected workspace, palette and appearance. Preserve or migrate each key without overwriting newer values. |
+| [Browser app](../web/src/app.ts), chat/utility components, notifications and theme libraries | `muxterm.*`, `muxterm-chat-*`, `muxterm:notifications:*`, notification window identity, `mux-*`, `muxDebug` → Chiso keys | Browser reads/writes drafts, cached transcripts, utility tabs, selected workspace, notification receipts/cursors, palette and appearance. Preserve or migrate each key without overwriting newer values. |
 | [Work goals](../internal/server/sdk_chat_goal.go) | serialized mode `muxterm-work` → `chiso-work` | Scheduler, completion, reconciliation and goal ledger all read/write this mode. Existing goals must keep ownership and pause state. |
 | [Unified native IDs](../sdk-chat/unified-stream.mjs) | hash salt `muxterm-amplifier-unified-v1:` → retain | The salt derives native session IDs from app IDs. Changing it starts different native conversations. Keep it immutable or store a durable mapping. |
 | [References](../internal/mcp/references.go), [markdown routing](../web/src/lib/markdown-view.ts) | `muxterm:` links → accept both schemes | MCP emits references stored in transcripts/Work. Browser readers must accept historical links before writers switch. GitHub `muxterm:work` / `muxterm:claimed` labels also remain compatible. |

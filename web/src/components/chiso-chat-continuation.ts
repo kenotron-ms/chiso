@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';

@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath } from './base-path.js';
 
 export interface MeetingTURNStatus {

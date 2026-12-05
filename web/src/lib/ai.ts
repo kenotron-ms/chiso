@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 // ── Opt-in AI capability ─────────────────────────────────────────────────
 //
 // Deliberately separate from lib/config.ts: AIStatus is NOT a member of

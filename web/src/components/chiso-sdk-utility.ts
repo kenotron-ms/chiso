@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { goalControl } from '../lib/goal-controls.js';
 import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
@@ -144,6 +146,7 @@ function tableRows(source: string, separator: string): { rows: string[][]; trunc
 
 @customElement('chiso-sdk-utility')
 export class ChisoSDKUtility extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property() sessionId = '';
   @property() projectId = '';
   @property({ type:Boolean, reflect:true, attribute:'project-mode' }) projectMode = false;

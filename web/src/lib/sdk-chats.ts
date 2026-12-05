@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath } from './base-path.js';
 import { remotesStore } from './remotes-store.js';
 import { chatHost, projectHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './remote-chat-routes.js';

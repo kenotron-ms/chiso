@@ -123,6 +123,12 @@
   --ui-terminal-utility-width: 360px;
   --ui-terminal-utility-min-width: 270px;
   --ui-mobile-drawer-width: 340px;
+  --ui-notification-width: 380px;
+  --ui-notification-history-width: 420px;
+  --ui-notification-mobile-bottom: 100px;
+  --ui-notification-border: color-mix(in srgb, var(--ui-border) 50%, transparent);
+  --ui-notification-shadow: 0 var(--ui-space-1) var(--ui-space-6) color-mix(in srgb, black 15%, transparent);
+
   --ui-dialog-width: 600px;
   --ui-dialog-wide-width: 960px;
   --ui-dialog-compact-width: 520px;

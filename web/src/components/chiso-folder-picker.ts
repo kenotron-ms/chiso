@@ -1,3 +1,4 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Folder } from 'lucide';
@@ -9,6 +10,7 @@ import { floatPopup } from '../lib/floating-popup.js';
 /** Selects one server folder. Rows select a folder; chevrons browse inside it. */
 @customElement('chiso-folder-picker')
 export class ChisoFolderPicker extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property() value = '';
   @property() remoteHost = '';
   @property() base = '';

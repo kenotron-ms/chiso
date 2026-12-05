@@ -489,6 +489,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/sdk-chats/{id}/inbox-attention", protect(http.HandlerFunc(s.handleSDKInboxAttention)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/inbox-attention", protect(http.HandlerFunc(s.handleSDKInboxAttention)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/inbox-attention/ack", protect(http.HandlerFunc(s.handleSDKInboxAttentionAck)))
+	s.mux.Handle("GET /api/notifications", protect(http.HandlerFunc(s.handleAppNotifications)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
 	s.mux.Handle("POST /api/work-github-sync/{owner}/{repo}", protect(http.HandlerFunc(s.handleWorkGitHubSync)))
 	s.mux.Handle("GET /api/work-inbox/events", protect(http.HandlerFunc(s.handleWorkInboxEvents)))

@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import '../ui/switch.js';
@@ -28,6 +30,7 @@ async function memorySettings<T>(path: string, method = 'GET', body?: object): P
 
 @customElement('chiso-project-memory-settings')
 export class ChisoProjectMemorySettings extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   static styles = css`
     :host { display: block; overflow: auto; height: 100%; }
     section { padding: var(--ui-space-6); }

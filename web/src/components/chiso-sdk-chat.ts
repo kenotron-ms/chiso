@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';

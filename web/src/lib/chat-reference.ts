@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 import { popupPresence } from './popup-presence.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';

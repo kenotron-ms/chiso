@@ -31,6 +31,7 @@ FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed
                'README.md': 'public documentation owned by Work #191',
                'install.sh': 'installation compatibility owned by Work #190',
                '.goreleaser.yaml': 'release artifacts owned by Work #191',
+               'cmd/muxterm': 'legacy source entry point for existing native/build callers; canonical command is cmd/chiso',
                'docs/chiso-source-rename.md': 'rename specification and compatibility handoff',
                SELF: 'reproducible rename specification'}
 # Wire/storage identities stay byte-for-byte compatible until Work #190 migrates them.
@@ -46,7 +47,7 @@ COMPAT = re.compile(
     r'muxterm(?:-sessiond)?\.service|muxterm-desktop|'
     r'muxterm\.ampbox\.io|muxterm-dev\.ampbox\.io|'
     r'muxterm-(?:agent|work|close-assessment-v1|turn)(?![\w-])|'
-    r'muxterm-browser-(?:open|ready|state)|muxterm-mac-(?:auto-update|update)|'
+    r'muxterm-browser-(?:open|ready|state)|muxterm-mac-(?:auto-update|update)|muxterm-notification-window|'
     r'mux-(?:theme-palette|app-theme|app-mode)|muxDebug|muxSelectedSDKChat'
 )
 
@@ -110,6 +111,23 @@ def newpath(path):
     if deferred(path):
         return path
     return re.sub('muxterm|(?<=/)mux(?=-)', lambda m: 'Chiso' if m.group()[0].isupper() else 'chiso', path, flags=re.I)
+
+
+def command_alias():
+    alias = ROOT / 'cmd/muxterm'
+    if alias.is_symlink():
+        if alias.readlink().as_posix() != 'chiso':
+            raise RuntimeError('refusing to overwrite an unexpected command alias')
+        return
+    if alias.exists():
+        # Git moves can leave empty parent directories. Never remove local files.
+        children = sorted(alias.rglob('*'), key=lambda p: len(p.parts), reverse=True)
+        if any(not p.is_dir() or p.is_symlink() for p in children):
+            raise RuntimeError('legacy command directory still contains local files')
+        for child in children:
+            child.rmdir()
+        alias.rmdir()
+    alias.symlink_to('chiso', target_is_directory=True)
 
 
 def inventory(destination, baseline=None):
@@ -214,12 +232,14 @@ def main():
                 if changed != original or args.baseline:
                     p.write_text(changed)
             target = newpath(name)
-            if target != name and (old_path.exists() or old_path.is_symlink()):
+            same_file = (ROOT / target).exists() and old_path.resolve() == (ROOT / target).resolve()
+            if target != name and not same_file and (old_path.exists() or old_path.is_symlink()):
                 moves.append((name, target))
         for old, new in moves:
             (ROOT / new).parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(['git', 'mv', old, new], cwd=ROOT, check=True)
         print(f'Moved {len(moves)} tracked paths')
+        command_alias()
     if args.inventory:
         report = inventory(args.inventory, None if args.apply else args.baseline)
         if args.compare:

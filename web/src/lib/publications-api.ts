@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 // ── Publications client ─────────────────────────────────────────────────────
 //
 // The browser's half of internal/server/publish_api.go: publish ONE local file

@@ -1,3 +1,4 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
 import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { FileText, X } from 'lucide';
@@ -11,6 +12,7 @@ export type AttachmentState = 'ready' | 'uploading' | 'error';
  * this component supplies the shared preview, status, and remove treatment. */
 @customElement('chiso-ui-attachment')
 export class ChisoUIAttachment extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({ attribute: 'file-name' }) fileName = '';
   @property({ attribute: 'preview-url' }) previewUrl = '';
   @property({ reflect: true }) state: AttachmentState = 'ready';

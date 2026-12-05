@@ -1,3 +1,4 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { MessageSquare, Square } from 'lucide';
@@ -10,6 +11,7 @@ export type VoiceEntry = { role: 'user' | 'assistant' | 'task' | 'error'; text: 
 /** The conversation surface for the single voice connection owned by a main chat. */
 @customElement('chiso-voice-companion')
 export class ChisoVoiceCompanion extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({ attribute: false }) entries: VoiceEntry[] = [];
   @property() voiceState: SDKVoiceState = 'idle';
   @property({ type:Number }) startedAt = 0;
