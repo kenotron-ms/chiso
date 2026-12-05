@@ -133,7 +133,7 @@ export class ChisoChatCoordination extends LitElement {
     @media (pointer:coarse) { .capacity { min-height:var(--ui-control-lg); } }
     .capacity:hover { background:var(--ui-surface-hover); }
     .capacity:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
-    .capacity:has(+ :popover-open) .icon { transform:rotate(180deg); }
+    .capacity:has(+ :is(:popover-open, .\\:popover-open)) .icon { transform:rotate(180deg); }
     .parallel { position:fixed; position-anchor:--work-capacity; inset:auto; top:calc(anchor(bottom) + var(--ui-space-2)); right:anchor(right); margin:0; width:min(calc(var(--ui-work-parallel-width) + var(--ui-control-md)), calc(100vw - 2 * var(--ui-space-7))); padding:var(--ui-space-4); border:1px solid var(--ui-border-strong); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
     .parallel p { padding:0 var(--ui-space-5) var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .work-tabs,.filters { display:flex; align-items:center; gap:var(--ui-space-4); border-bottom:1px solid var(--ui-border); }

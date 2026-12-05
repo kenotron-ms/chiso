@@ -38,7 +38,7 @@ func dialDaemon() (*sessiond.Client, error) {
 	if cliRemote != "" {
 		return dialRemoteDaemon(cliRemote)
 	}
-	sock, err := sessiond.SocketPath()
+	sock, err := sessiond.ClientSocketPath()
 	if err != nil {
 		return nil, fmt.Errorf("resolve sessiond socket path: %w", err)
 	}

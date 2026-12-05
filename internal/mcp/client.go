@@ -73,7 +73,7 @@ type Client struct {
 // Dial resolves the sessiond Unix socket path via sessiond.SocketPath and
 // calls DialSocket. It is the top-level entry point for production use.
 func Dial() (*Client, error) {
-	socketPath, err := sessiond.SocketPath()
+	socketPath, err := sessiond.ClientSocketPath()
 	if err != nil {
 		return nil, err
 	}

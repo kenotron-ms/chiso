@@ -144,13 +144,13 @@ export class ChisoPanePicker extends LitElement {
         overlay var(--ui-motion-surface) allow-discrete;
     }
 
-    .sheet:popover-open {
+    .sheet:is(:popover-open, .\\:popover-open) {
       display: flex;
       translate: 0 0;
     }
 
     @starting-style {
-      .sheet:popover-open {
+      .sheet:is(:popover-open, .\\:popover-open) {
         translate: 0 100%;
       }
     }
@@ -162,8 +162,8 @@ export class ChisoPanePicker extends LitElement {
         display var(--ui-motion-surface) allow-discrete,
         overlay var(--ui-motion-surface) allow-discrete;
     }
-    .sheet:popover-open::backdrop { opacity: 1; }
-    @starting-style { .sheet:popover-open::backdrop { opacity: 0; } }
+    .sheet:is(:popover-open, .\\:popover-open)::backdrop { opacity: 1; }
+    @starting-style { .sheet:is(:popover-open, .\\:popover-open)::backdrop { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) {
       .sheet, .sheet::backdrop { transition: none; }
     }

@@ -92,6 +92,17 @@ an ephemeral alternate-port instance. Dev and native local launchers clear that
 marker. Existing sessiond is left running during a deploy; its update restart
 remains subject to the existing restore-capability gate.
 
+A system sessiond holds `.system-sessiond-runtime` in its shared data directory
+under an exclusive lifetime lock. Read-only CLI, SSH transport and MCP clients
+first use their own runtime socket. If absent, a normal Linux login runtime
+(`/run/user/<uid>`) or an unset runtime may discover the live system daemon
+through that same-data receipt. The receipt must be private, regular and owned
+by the current UID; the destination runtime must also be private and owned.
+Custom `XDG_RUNTIME_DIR` values never fall back, and a receipt without its live
+lock is ignored. This avoids moving system sockets into a login directory that
+can disappear at logout. Server/daemon writers retain their own runtime and
+lifetime data fences; discovery does not authorize another writer.
+
 HTTP requests accept both `X-Chiso-` and `X-Muxterm-` versions of `Agent`,
 `Origin`, `Remote-Chat`, `Remote-Origin-Chat`, `Chat-Attachment`,
 `Connection-Request` and `Guest-Lease`. Conflicting or repeated values are

@@ -24,7 +24,7 @@ import (
 // condition to fix, so a mistyped host can never silently start a daemon
 // somewhere unexpected.
 func runSessiondConnect() error {
-	sock, err := sessiond.SocketPath()
+	sock, err := sessiond.ClientSocketPath()
 	if err != nil {
 		return fmt.Errorf("resolve sessiond socket path: %w", err)
 	}

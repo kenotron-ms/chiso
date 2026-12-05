@@ -289,16 +289,29 @@ def verify_system_deployment():
     _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
     if not json.loads(remote):
         raise RuntimeError('deployed CLI did not discover the real system daemon')
+    _,remote_via_transport=run(candidate,'--remote','root@chiso-dtu','workspace','list','--json',env=deployment)
+    if json.loads(remote_via_transport) != json.loads(remote):
+        raise RuntimeError('SSH sessiond-connect discovered a different daemon')
+    code,isolated=run('ssh','root@chiso-dtu','XDG_RUNTIME_DIR=/run/chiso-isolated-check /usr/local/bin/chiso workspace list --json',env=deployment,ok=False)
+    if code == 0 or 'daemon not running' not in isolated:
+        raise RuntimeError('custom runtime escaped to the system daemon: '+isolated)
+
     browser_open('deployed','http://127.0.0.1:8080/')
     pw('deployed','run-code',"""async(page)=>{
       await page.getByRole('button',{name:'Terminal',exact:true}).click();
       await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'SSH_DEPLOY_REAL_SESSIOND_OK\\n'");
       await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>window.__chiso?.snapshot(1)?.rowText.some(line=>line.trim()==='SSH_DEPLOY_REAL_SESSIOND_OK'));
     }""")
     screenshot('deployed','ssh-deployed-terminal')
     browser_close('deployed')
-    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'realBrowserAndDaemon':True})
+    passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'remoteTransportDiscovery':True,'customRuntimeStayedIsolated':True,'realBrowserAndDaemon':True})
     run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
+    code,stopped=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment,ok=False)
+    if code == 0 or 'daemon not running' not in stopped:
+        raise RuntimeError('stopped system runtime receipt remained discoverable: '+stopped)
+    passed('PASS-stopped-system-receipt-ignored',{'noImplicitSpawn':True})
+
 
 fixture_admitted=False
 

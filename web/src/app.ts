@@ -1,3 +1,5 @@
+// Install the platform fallback before notification/custom-element modules run.
+import '@oddbird/popover-polyfill';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
@@ -478,13 +480,13 @@ export class ChisoApp extends LitElement {
         overlay var(--drawer-dur) allow-discrete;
     }
 
-    .drawer:popover-open {
+    .drawer:is(:popover-open, .\\:popover-open) {
       display: flex;
       translate: 0 0;
     }
 
     @starting-style {
-      .drawer:popover-open {
+      .drawer:is(:popover-open, .\\:popover-open) {
         translate: -100% 0;
       }
     }

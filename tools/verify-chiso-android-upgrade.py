@@ -165,7 +165,39 @@ try:
             raise RuntimeError('FAIL-Android-permission-continuity: ' + permission)
     # No URL extra: this launch must use the preference written by the old app.
     device('shell', 'am', 'start', '-n', activity)
-    time.sleep(5)
+    # Require the actual upgraded WebView to load and accept keyboard input.
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        xml = tree() or ''
+        if 'Terminal' in xml:
+            tap_label({'Terminal'})
+            break
+        if 'Show sidebar' in xml or 'Open sidebar' in xml:
+            tap_label({'Show sidebar', 'Open sidebar'})
+        time.sleep(1)
+    else:
+        raise RuntimeError('FAIL-Android-post-upgrade-WebView: terminal never appeared')
+    tap_label({'Terminal input'})
+    marker = 'ANDROID_POST_UPGRADE_OK'
+    device('shell', 'input', 'text', 'echo%s' + marker)
+    device('shell', 'input', 'keyevent', '66')
+    host = os.environ['CHISO_DTU_BINARY']
+    deadline = time.monotonic() + 45
+    observed = None
+    while time.monotonic() < deadline and observed is None:
+        for workspace in json.loads(run(host, 'workspace', 'list', '--json')):
+            attached = json.loads(run(host, 'session', 'attach', workspace['workspaceId'], '--json'))
+            for pane in attached['panes']:
+                screen = json.loads(run(host, 'read-screen', str(pane['paneId']), '--workspace', workspace['workspaceId'], '--json'))
+                if marker in [line.strip() for line in screen.get('text', '').splitlines()]:
+                    observed = screen
+                    break
+        time.sleep(1)
+    if observed is None:
+        raise RuntimeError('FAIL-Android-post-upgrade-terminal: native keyboard input produced no sessiond output')
+    (work / 'post-upgrade-sessiond-screen.json').write_text(json.dumps(observed, indent=2)+'\n')
+    result['postUpgradeTerminal'] = {'keyboardInput': True, 'sessiondOutput': marker, 'workspaceId': observed['workspaceId'], 'paneId': observed['paneId']}
+    device('shell', 'input', 'keyevent', '4')
     capture('chiso-terminal-after-upgrade')
     for _ in range(5):
         device('shell', 'input', 'keyevent', '4')
@@ -181,6 +213,14 @@ try:
     if url not in xml:
         raise RuntimeError('FAIL-Android-saved-host: new native dialog did not read the old host')
     capture('chiso-saved-host')
+    # Exercise a web popover on the same old WebView that previously threw
+    # on the notification library's unguarded showPopover call.
+    tap_label({'CANCEL', 'Cancel'})
+    tap_label({'Activity'})
+    activity_xml = tree() or ''
+    if 'No turn yet.' not in activity_xml:
+        raise RuntimeError('FAIL-Android-popover-fallback: activity content did not open')
+    capture('chiso-web-popover')
     result.update(status='PASS-Android-signed-upgrade', package=package, savedHost=url,
                   browserFilesPreserved=len(before), permissionsPreserved=True)
 except Exception as exc:
