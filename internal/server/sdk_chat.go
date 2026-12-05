@@ -198,6 +198,7 @@ type sdkChatHost struct {
 	nameLocks         map[string]*sync.Mutex
 	adapterLocks      map[string]*sync.Mutex
 	migrationLocks    map[string]*sync.Mutex
+	notificationIDs   map[string]bool
 	dir               string
 	socket            string
 	process           *exec.Cmd
@@ -457,6 +458,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		case c.Harness == "pi" && (strings.Contains(event.Message, "invalid_api_key") || strings.Contains(event.Message, "Incorrect API key") || strings.Contains(event.Message, "API error (401)")):
 			event.Message = "Pi model authentication failed. Configure Pi's provider credentials, then send a new message here."
 		}
+	}
+	if event.Type == "error" || event.Type == "session.uncertain" {
+		h.notifyApplicationLocked(appNotification{ID: "chat:" + event.ID, Type: "chat.error", Severity: "error", Title: "Chat needs attention", Detail: event.Message, SessionID: event.SessionID, At: event.At})
 	}
 	if event.NativeID != "" {
 		if c.NativeID == "" && event.Type == "session.started" {

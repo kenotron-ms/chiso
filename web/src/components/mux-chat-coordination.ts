@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
 import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
@@ -72,6 +74,7 @@ const icon = (name: 'work' | 'folder' | 'play' | 'pause' | 'chevron' | 'back' | 
 
 @customElement('mux-chat-coordination')
 export class MuxChatCoordination extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property() sessionId = '';
   @property() projectId = '';
   @property() remoteHost = '';
@@ -343,8 +346,8 @@ export class MuxChatCoordination extends LitElement {
     }
   }
   private path(path: string) { return apiPath(remoteChatPath(this.remoteHost, path)); }
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(this.path(path), { cache: 'no-store', ...init });
+  private async request<T>(path: string, init?: RequestInit, reportErrors = true): Promise<T> {
+    const response = await fetch(this.path(path), { cache: 'no-store', ...init }, {reportErrors});
     if (!response.ok) throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
     return await response.json() as T;
   }
@@ -1233,6 +1236,15 @@ export class MuxChatCoordination extends LitElement {
   @state() private inboxEditing:Partial<InboxSource> | undefined;
   @state() private githubStarting?: number;
 
+  async showInbox(sourceId = '') {
+    this.detail=undefined;
+    this.workTab='github';
+    await this.loadInbox();
+    await this.updateComplete;
+    const source=sourceId ? this.renderRoot.querySelector<HTMLElement>(`[data-inbox-source="${CSS.escape(sourceId)}"]`) : undefined;
+    if(source) { source.tabIndex=-1; source.scrollIntoView({block:'nearest'}); source.focus({preventScroll:true}); }
+  }
+
   private async loadInbox() {
     const key = this.refreshKey;
     const result = await this.request<{sources:InboxSource[]}>(`/api/work-inbox?project_id=${encodeURIComponent(this.workProjectId)}`);
@@ -1255,7 +1267,7 @@ export class MuxChatCoordination extends LitElement {
       if (key !== this.refreshKey) return;
       this.inboxEditing = undefined;
       this.githubError = '';
-      notifyWorkInbox(this,{kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,projectId:saved.projectId,message:`${saved.repository} saved`,severity:'success'});
+      notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
       await this.loadInbox();
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
     finally { if (key === this.refreshKey) this.githubSyncing = false; }
@@ -1267,7 +1279,7 @@ export class MuxChatCoordination extends LitElement {
     try {
       await this.request(remove ? `/api/work-inbox/${source.id}?revision=${source.revision}` : `/api/work-inbox/${source.id}/refresh`,{method:remove ? 'DELETE' : 'POST'});
       if (key !== this.refreshKey) return;
-      if (remove) notifyWorkInbox(this,{kind:'inbox.source-removed',sourceId:source.id,projectId:source.projectId,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
+      if (remove) notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
       await this.loadInbox();
       this.githubError = '';
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
@@ -1278,19 +1290,19 @@ export class MuxChatCoordination extends LitElement {
     const key = this.refreshKey;
     this.githubStarting = entry.issue.id;
     try {
-      const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'});
+      const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'},false);
       if (key !== this.refreshKey) return;
-      if (action === 'return') notifyWorkInbox(this,{kind:'inbox.returned',sourceId:source.id,projectId:source.projectId,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
+      if (action === 'return') notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
       else if (result.work) notifyWorkInbox(this,result.claimError
-        ? {kind:'inbox.claim-failed',sourceId:source.id,projectId:source.projectId,workId:result.work.id,message:result.claimError,severity:'error'}
-        : {kind:'inbox.handoff',sourceId:source.id,projectId:source.projectId,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
+        ? {projectId:this.workProjectId,kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
+        : {projectId:this.workProjectId,kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
       await this.loadInbox();
       void this.refresh();
       this.githubError = result.claimError || '';
     } catch(error) {
       if (key === this.refreshKey) {
         this.githubError = (error as Error).message;
-        notifyWorkInbox(this,{kind:'inbox.error',sourceId:source.id,projectId:source.projectId,message:this.githubError,severity:'error'});
+        notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
         // Reconcile a lost admission response from durable Work identity.
         await this.loadInbox().catch(() => {});
       }
@@ -1320,11 +1332,11 @@ export class MuxChatCoordination extends LitElement {
       ${!this.inboxSources.length ? html`<div class="empty"><strong>No sources yet</strong>Add a GitHub repository to collect incoming work for this project.</div>` : nothing}
       ${this.inboxSources.map(source => {
         const items = source.items.filter(entry => this.inboxHistory ? !entry.incoming : entry.incoming);
-        return html`<section class="inbox-source" aria-label=${source.repository}>
+        return html`<section class="inbox-source" data-inbox-source=${source.id} aria-label=${source.repository}>
           <div class="inbox-heading"><div><h3>${source.repository}</h3><p>${source.labels || 'All labels'}${source.assignee ? ` · ${source.assignee}` : ''}${source.account ? ` · ${source.account}` : ''}</p></div>
             <div class="inbox-actions"><mux-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source)}>Refresh</mux-ui-button><mux-ui-button variant="quiet" size="small" @click=${() => this.editInbox(source)}>Edit</mux-ui-button><mux-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source,true)}>Remove</mux-ui-button></div></div>
           <p class="inbox-sync" role="status">${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'} · ${source.requests} requests · ${source.notModified} unchanged<br>Next retrieval: ${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleTimeString() : 'scheduled'}. Refresh respects the shared rate budget.</p>
-          ${source.error ? html`<p class="error" role="alert">${source.error}. Cached items are retained.</p>` : nothing}
+          ${source.error ? html`<p class="error" role="alert" aria-live="off" data-notification-managed>${source.error}. Cached items are retained.</p>` : nothing}
           ${items.length ? html`<ul class="inbox-items">${items.map(entry => html`<li>
             <div class="inbox-issue"><a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.repository}/issues/${entry.issue.number}`}>#${entry.issue.number} ${entry.issue.title}</a>
               <small>${entry.issue.assignees.map(person => person.login).join(', ') || 'Unassigned'}${!entry.present ? ' · No longer matches this source' : entry.issue.state === 'closed' ? ' · Closed on GitHub' : ''}</small>
@@ -1351,6 +1363,6 @@ export class MuxChatCoordination extends LitElement {
 
   override render() {
     const project = this.projectName();
-    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}><div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}<span class="project-name" title=${project}>${project}</span></div>`}</div>${this.detail ? nothing : this.controls()}</div>${!this.workProjectId && !this.detail ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.workProjectId ? this.workNavigation() : nothing}</div>`;
+    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}><div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}<span class="project-name" title=${project}>${project}</span></div>`}</div>${this.detail ? nothing : this.controls()}</div>${!this.workProjectId && !this.detail && this.workTab !== 'github' ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.workProjectId ? this.workNavigation() : nothing}</div>`;
   }
 }

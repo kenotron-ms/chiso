@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 // ── Realtime voice credentials ───────────────────────────────────────────────
 //
 // Separate from lib/config.ts on purpose, exactly as lib/ai.ts is: VoiceStatus

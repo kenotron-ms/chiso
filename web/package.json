@@ -41,6 +41,7 @@
     "pdfjs-dist": "^6.4.299",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "sonner-web-component": "0.1.4",
     "split.js": "^1.6.5"
   },
   "devDependencies": {

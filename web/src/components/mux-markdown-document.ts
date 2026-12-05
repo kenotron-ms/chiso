@@ -1,3 +1,4 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
 import { LitElement, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -20,6 +21,7 @@ class MuxMarkdownChunk extends LitElement {
 /** A file preview keeps its own render state so utility chrome updates never rebuild it. */
 @customElement('mux-markdown-document')
 export class MuxMarkdownDocument extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({ attribute:false }) source = '';
   @property() name = '';
   private chunks: MdSegment[][] = [];

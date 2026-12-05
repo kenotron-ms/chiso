@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 // ── Self-update client ──────────────────────────────────────────────────────
 //
 // Thin wrapper over the two self-update endpoints. Deliberately separate from

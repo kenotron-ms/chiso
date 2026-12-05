@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
@@ -16,6 +18,7 @@ const receiptKey = (host:string) => `mux-chat-purge:${host || 'local'}`;
 const PAGE_SIZE=25;
 @customElement('mux-chat-purge')
 export class MuxChatPurge extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({type:Boolean}) open = false;
   @property() host = '';
   @property() chatId = '';

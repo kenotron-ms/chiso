@@ -1,3 +1,5 @@
+import { NotificationErrors } from '../lib/notification-errors.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { ArrowLeft, FileText, Folder, ListTodo, MessageSquare, Plus, Search, Terminal, X } from 'lucide';
@@ -38,6 +40,7 @@ function rank(query:string, title:string, context:string): number {
 
 @customElement('mux-global-palette')
 export class MuxGlobalPalette extends LitElement {
+  private readonly notificationErrors = new NotificationErrors(this);
   @property({type:Boolean,reflect:true}) open = false;
   @property() scope: PaletteScope = 'all';
   @state() private query = '';

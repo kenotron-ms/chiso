@@ -1,3 +1,4 @@
+import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath } from './base-path.js';
 import { GeminiVoiceSession } from './gemini-voice-session.js';
 

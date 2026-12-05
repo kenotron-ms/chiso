@@ -87,6 +87,7 @@ func (h *sdkChatHost) deliverPending(plan sdkPendingDelivery) error {
 			continue
 		}
 		h.mu.Lock()
+		h.notifyApplicationLocked(appNotification{ID: "inbox:" + recipient.OwnerSessionID + ":" + recipient.Item.SourceEventID, Type: "inbox.arrival", Severity: "info", Title: "New Inbox notification", Detail: recipient.Item.Event.Text, SessionID: recipient.OwnerSessionID})
 		for ch := range h.inboxStreams[recipient.OwnerSessionID] {
 			select {
 			case ch <- struct{}{}:
