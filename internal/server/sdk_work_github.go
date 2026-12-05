@@ -33,10 +33,13 @@ func (source workGitHubSource) url() string {
 }
 
 type workGitHubIssue struct {
-	ID        int64  `json:"id"`
-	Number    int    `json:"number"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
+	State     string          `json:"state"`
+	UpdatedAt string          `json:"updated_at"`
+	Labels    json.RawMessage `json:"labels"`
+	ID        int64           `json:"id"`
+	Number    int             `json:"number"`
+	Title     string          `json:"title"`
+	Body      string          `json:"body"`
 	Assignees []struct {
 		Login string `json:"login"`
 	} `json:"assignees"`
@@ -120,4 +123,20 @@ func (s *Server) handleWorkGitHubSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSDKJSON(w, http.StatusOK, map[string]any{"issues": incoming})
+}
+
+// GitHub issue IDs are provider-global. Choose one durable canonical Work even
+// when overlapping sources live in different projects. Preserve legacy records
+// and their manual edits; admission never creates another duplicate.
+func (h *sdkChatHost) canonicalGitHubWorkLocked(issueID int64) *sdkWorkItem {
+	var canonical *sdkWorkItem
+	for _, item := range h.workItems {
+		if item.GitHubSource == nil || item.GitHubSource.ID != issueID {
+			continue
+		}
+		if canonical == nil || item.CreatedAt.Before(canonical.CreatedAt) || (item.CreatedAt.Equal(canonical.CreatedAt) && item.ID < canonical.ID) {
+			canonical = item
+		}
+	}
+	return canonical
 }

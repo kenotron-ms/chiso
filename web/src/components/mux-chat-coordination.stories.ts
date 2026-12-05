@@ -1,3 +1,4 @@
+import type { InboxSource } from '../lib/work-inbox.js';
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
@@ -49,12 +50,23 @@ const work = [
   { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control = {projectId, paused:false, parallelism:4, version:1, active:1};
+const inboxSources:InboxSource[] = [{
+  id:'welcome-inbox',provider:'github',projectId,repository:'example/member-welcome',account:'alex',labels:'muxterm:work',assignee:'none',claimLabel:'muxterm:claimed',revision:1,
+  lastSync:new Date().toISOString(),nextSync:new Date(Date.now()+120000).toISOString(),requests:8,notModified:6,
+  items:[
+    {issue:{id:751,number:51,title:'Keep the invitation link after sign in',body:'Preserve the invitation through sign in.',state:'open',assignees:[]},incoming:true,present:true,claim:'local'},
+    {issue:{id:752,number:52,title:'Explain expired invitations',body:'Show a recovery action.',state:'open',assignees:[{login:'alex'}]},incoming:false,present:true,work:{id:'build-invites',reference:'Work #31',title:'Build invitation flow',status:'active'},claim:'upstream'},
+    {issue:{id:753,number:53,title:'Make the welcome message readable on a phone',body:'Verify narrow layouts.',state:'open',assignees:[]},incoming:false,present:true,work:{id:'provider',reference:'Work #34',title:'Check provider credentials',status:'blocked'},claim:'failed',claimError:'GitHub HTTP 403; local Work is retained. Check label permissions, then retry acknowledgment.'},
+  ],
+},{id:'docs-inbox',provider:'github',projectId,repository:'example/welcome-docs',account:'alex',labels:'help wanted',assignee:'',claimLabel:'',revision:1,lastSync:new Date().toISOString(),nextSync:new Date(Date.now()+300000).toISOString(),requests:2,notModified:0,error:'GitHub account unavailable; reconnect in Connections',items:[]}];
 const fixture: ApiFixture = ({url,method,init}) => {
   url = new URL(url);
   url.pathname = url.pathname.replace('/api/remote-chat/build-host', '');
   if (url.pathname === `/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId') === 'build-invites') {
     return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'active',humanPaused:false,receipts:[]});
   }
+  if (url.pathname === '/api/work-inbox' && method === 'GET') return fixtureJSON({sources:inboxSources});
+  if (url.pathname.startsWith('/api/work-inbox/') && url.pathname.endsWith('/refresh')) return fixtureJSON(inboxSources[0]);
   if (url.pathname.endsWith('/goal')) return fixtureJSON({error:'No matching goal'},409);
   if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON([...chats, unloadedChat, archivedChat].find(chat => chat.id === url.pathname.split('/').at(-1)) || {error:'Chat not found'}, [...chats, unloadedChat, archivedChat].some(chat => chat.id === url.pathname.split('/').at(-1)) ? 200 : 404);
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
@@ -215,3 +227,9 @@ export const LabelFiltered: Story = {play:async context => {
   await openDetail('Build invitation flow')(context);
   await activate('.tag', 'navigation')(context);
 }};
+
+export const SavedInbox:Story = {play:activate('.work-tabs mux-ui-button','Inbox')};
+export const SavedInboxPhone:Story = {args:{narrow:true},play:activate('.work-tabs mux-ui-button','Inbox')};
+export const InboxProcessed:Story = {play:async context => {await activate('.work-tabs mux-ui-button','Inbox')(context);await activate('.filters mux-ui-button','Processed')(context);}};
+export const InboxSourceEditor:Story = {play:async context => {await activate('.work-tabs mux-ui-button','Inbox')(context);await activate('.inbox-heading mux-ui-button','Add source')(context);}};
+export const InboxEmpty:Story = {parameters:{apiFixture:((request) => request.url.pathname==='/api/work-inbox' ? fixtureJSON({sources:[]}) : fixture(request)) satisfies ApiFixture},play:activate('.work-tabs mux-ui-button','Inbox')};

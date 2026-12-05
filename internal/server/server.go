@@ -157,6 +157,7 @@ type Server struct {
 	sdkChats              *sdkChatHost
 	workWake              chan struct{}
 	workGitHubMu          sync.Mutex
+	workInbox             *workInbox
 	pagesMu               sync.Map // chat ID -> *sync.Mutex; page writes never hold the global chat lock
 	sdkChatAttachments    *chatattachments.Store
 	sdkJobs               *sdkJobs
@@ -193,6 +194,7 @@ func New(cfg Config) *Server {
 		releaseBuild:   cfg.ReleaseBuild,
 	}
 	s.sdkChats = newSDKChatHost()
+	s.workInbox = loadWorkInbox(s.sdkChats.dir)
 	s.workWake = make(chan struct{}, 1)
 	// saveWorkLocked invokes this callback while holding the chat host mutex.
 	// Keep it non-blocking and never acquire that mutex here.
@@ -489,6 +491,12 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-chats/{id}/inbox-attention/ack", protect(http.HandlerFunc(s.handleSDKInboxAttentionAck)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
 	s.mux.Handle("POST /api/work-github-sync/{owner}/{repo}", protect(http.HandlerFunc(s.handleWorkGitHubSync)))
+	s.mux.Handle("GET /api/work-inbox/events", protect(http.HandlerFunc(s.handleWorkInboxEvents)))
+	s.mux.Handle("GET /api/work-inbox", protect(http.HandlerFunc(s.handleWorkInbox)))
+	s.mux.Handle("POST /api/work-inbox", protect(http.HandlerFunc(s.handleWorkInbox)))
+	s.mux.Handle("POST /api/work-inbox/{id}/refresh", protect(http.HandlerFunc(s.handleWorkInboxSource)))
+	s.mux.Handle("DELETE /api/work-inbox/{id}", protect(http.HandlerFunc(s.handleWorkInboxSource)))
+	s.mux.Handle("POST /api/work-inbox/{id}/items/{issue}/{action}", protect(http.HandlerFunc(s.handleWorkInboxItem)))
 	s.mux.Handle("GET /api/sdk-work/next", protect(http.HandlerFunc(s.handleSDKNextWork)))
 	s.mux.Handle("POST /api/sdk-work/graph", protect(http.HandlerFunc(s.handleSDKWorkGraph)))
 	s.mux.Handle("POST /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
@@ -619,6 +627,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	defer stopGoalDispatch()
 	workDone := make(chan struct{})
 	go func() { defer close(workDone); s.workLoop(jobContext) }()
+	go s.inboxLoop(jobContext)
 	go s.runAutomaticUpdates(jobContext)
 	go s.recoverUpdateChats(jobContext)
 	s.meetingJobContext = jobContext

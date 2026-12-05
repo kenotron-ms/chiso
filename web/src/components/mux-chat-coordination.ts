@@ -1,3 +1,4 @@
+import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
 import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
@@ -20,7 +21,7 @@ import type { MuxUISelect } from '../ui/select.js';
 import type { MuxUITextArea } from '../ui/text-area.js';
 import type { MuxUITextField } from '../ui/text-field.js';
 
-type GitHubIncomingIssue = {id:number; number:number; title:string; body:string | null; assignees:{login:string}[]};
+
 type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; sessionId?: string };
 type WorkDispatch = { clientRef: string; sessionId: string; state: string; detail?: string; selectionReason?: string; choiceSource?: string; goalMode?: 'native' | 'muxterm-work'; contextWorkId?: string; fallback?: string; configuration?: { harness: string; provider: string; bundle?: string; model?: string; effort?: string } };
 type WorkStep = { id: string; title: string; status: 'pending' | 'in_progress' | 'done' | 'blocked' | 'skipped' };
@@ -220,7 +221,21 @@ export class MuxChatCoordination extends LitElement {
     mux-work-goal-review { display:block; min-width:0; }
     .section { margin-top:var(--ui-space-9); }
     .github-sync form { display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:var(--ui-space-3); margin-bottom:var(--ui-space-4); }
-    .github-repo { width:100%; }
+    .inbox-heading { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-4); }
+    .inbox-heading h3 { margin:0; overflow-wrap:anywhere; }
+    .inbox-heading p { margin:var(--ui-space-2) 0; }
+    .inbox-count { color:var(--ui-text-muted); font-weight:400; }
+    .inbox-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); align-items:center; }
+    .inbox-source { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-7); padding-top:var(--ui-space-6); }
+    .inbox-sync { font-size:var(--ui-text-sm); line-height:1.6; }
+    .inbox-items { list-style:none; padding:0; margin:0; }
+    .inbox-items li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--ui-space-4); padding-block:var(--ui-space-5); border-top:1px solid var(--ui-border); }
+    .inbox-issue { flex:1 1 240px; min-width:0; display:grid; gap:var(--ui-space-2); overflow-wrap:anywhere; }
+    .inbox-issue small { color:var(--ui-text-muted); }
+    .inbox-work-link { justify-self:start; }
+    .github-sync .inbox-editor { margin-top:var(--ui-space-6); padding:var(--ui-space-6); border:1px solid var(--ui-border); }
+    .inbox-editor mux-ui-text-field { width:100%; }
+    .inbox-editor p { max-width:65ch; }
     .github-sync mux-ui-button { max-width:100%; }
     .github-sync mux-ui-button::part(button) { white-space:normal; overflow-wrap:anywhere; text-align:start; }
     .section h3 { margin-bottom:var(--ui-space-4); }
@@ -320,7 +335,8 @@ export class MuxChatCoordination extends LitElement {
       this.labelProjectId = '';
       this.labelFilter = '';
       this.githubRepo = localStorage.getItem(`work-github-repo:${this.workProjectId}`) ?? '';
-      this.githubIssues = undefined;
+      this.inboxSources = [];
+      this.inboxEditing = undefined;
       this.githubError = '';
       this.githubSyncing = false;
       void this.refresh();
@@ -461,6 +477,7 @@ export class MuxChatCoordination extends LitElement {
           this.detail = detail;
         }
       }
+      if (!this.remoteHost && this.workTab === 'github') await this.loadInbox();
       await this.refreshWorkChatGoal();
       this.error = '';
     } catch (error) { if (key === this.refreshKey) this.error = String(error); }
@@ -1209,115 +1226,125 @@ export class MuxChatCoordination extends LitElement {
   }
 
   @state() private githubRepo = '';
-  @state() private githubIssues?: GitHubIncomingIssue[];
   @state() private githubError = '';
   @state() private githubSyncing = false;
-
-  private async syncGitHub() {
-    if (this.githubSyncing) return;
-    const field = this.renderRoot.querySelector<MuxUITextField>('.github-repo');
-    const repo = (field?.liveValue ?? this.githubRepo).trim();
-    if (!/^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/i.test(repo)) {
-      this.githubError = 'Enter a GitHub repository as owner/repo.';
-      return;
-    }
-    const key = this.refreshKey;
-    this.githubSyncing = true;
-    this.githubError = '';
-    try {
-      const path = repo.split('/').map(encodeURIComponent).join('/');
-      const result = await this.request<{issues:GitHubIncomingIssue[] | null}>(`/api/work-github-sync/${path}`, {method:'POST'});
-      if (key !== this.refreshKey) return;
-      this.githubRepo = repo;
-      this.githubIssues = result.issues ?? [];
-      localStorage.setItem(`work-github-repo:${this.workProjectId}`, repo);
-    } catch (error) {
-      if (key === this.refreshKey) this.githubError = (error as Error).message;
-    } finally {
-      if (key === this.refreshKey) this.githubSyncing = false;
-    }
-  }
-
-  private githubInbox() {
-    return html`<section class="section github-sync" aria-label="GitHub issues">
-      <form @submit=${(event:SubmitEvent) => { event.preventDefault(); void this.syncGitHub(); }}>
-        <mux-ui-text-field class="github-repo" label="GitHub repository" aria-label="GitHub repository" placeholder="owner/repo" .value=${this.githubRepo}
-          ?disabled=${this.githubSyncing} @input=${(event:Event) => {
-            this.githubRepo = (event.target as MuxUITextField).value;
-            this.githubIssues = undefined;
-            this.githubError = '';
-          }} @keydown=${(event:KeyboardEvent) => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            void this.syncGitHub();
-          }}></mux-ui-text-field>
-        <mux-ui-button type="submit" ?disabled=${this.githubSyncing}
-          @click=${(event:Event) => { event.preventDefault(); void this.syncGitHub(); }}>
-          ${this.githubSyncing ? 'Syncing…' : this.githubRepo.trim() ? `Sync from ${this.githubRepo.trim()}` : 'Sync issues'}
-        </mux-ui-button>
-      </form>
-      ${this.githubError ? html`<p role="alert">${this.githubError}</p>` : nothing}
-      ${this.githubIssues ? html`
-        ${this.githubIssueGroup('Available', this.githubIssues.filter(issue => !issue.assignees.length))}
-        ${this.githubIssueGroup('Assigned to you', this.githubIssues.filter(issue => issue.assignees.length))}
-      ` : nothing}
-    </section>`;
-  }
+  @state() private inboxSources:InboxSource[] = [];
+  @state() private inboxHistory = false;
+  @state() private inboxEditing:Partial<InboxSource> | undefined;
   @state() private githubStarting?: number;
 
-  private githubWorkTitle(title: string) {
-    const bytes = new TextEncoder().encode(title);
-    return bytes.length <= 200 ? title : new TextDecoder().decode(bytes.slice(0, 197)).replace(/�$/, '') + '…';
-  }
-
-  private async startGitHubIssue(issue: GitHubIncomingIssue) {
-    if (this.githubStarting !== undefined || !this.workProjectId) return;
+  private async loadInbox() {
     const key = this.refreshKey;
-    const [owner, repo] = this.githubRepo.trim().split('/');
-    const source = `https://github.com/${owner}/${repo}/issues/${issue.number}`;
-    this.githubStarting = issue.id;
-    this.githubError = '';
-    try {
-      const item = await this.request<WorkItem>('/api/sdk-work', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          clientRef: `github:${issue.id}:${this.workProjectId}`,
-          title: this.githubWorkTitle(issue.title),
-          brief: [...(issue.body || issue.title)].slice(0, 8000).join(''),
-          goalCondition: `## Outcome\nComplete the requested task in ${source} and record the verification results in Work.\n\n## Scope\nUse the issue's stated acceptance criteria and leave issue closure to the user. If blocked, record the blocker with evidence and stop.`,
-          projectIds: [this.workProjectId],
-          labels: ['muxterm:work'],
-          githubSource: {id: issue.id, owner, repo, number: issue.number},
-        }),
-      });
-      if (key !== this.refreshKey) return;
-      void this.refresh();
-      this.openDetail(item);
-    } catch (error) {
-      if (key === this.refreshKey) this.githubError = (error as Error).message;
-    } finally {
-      this.githubStarting = undefined;
-    }
+    const result = await this.request<{sources:InboxSource[]}>(`/api/work-inbox?project_id=${encodeURIComponent(this.workProjectId)}`);
+    if (key !== this.refreshKey) return;
+    this.inboxSources = result.sources;
   }
-
-  private githubIssueGroup(title: string, issues: GitHubIncomingIssue[]) {
-    const repository = this.githubRepo.trim().split('/').map(encodeURIComponent).join('/');
-    return html`<h3>${title}</h3>
-      ${issues.length ? html`<ul>${issues.map(issue => html`<li>
-        <a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${repository}/issues/${issue.number}`}>
-          #${issue.number} ${issue.title}
-        </a> <small>${issue.assignees.map(assignee => assignee.login).join(', ')}</small>
-        <mux-ui-button variant="secondary" size="small" ?disabled=${this.githubStarting !== undefined}
-          @click=${() => void this.startGitHubIssue(issue)}>${this.githubStarting === issue.id ? 'Starting…' : 'Start work'}</mux-ui-button>
-      </li>`)}</ul>` : html`<p>No matching issues.</p>`}`;
+  private editInbox(source?:InboxSource) {
+    this.inboxEditing = source ? {...source} : {repository:this.githubRepo, labels:'muxterm:work', account:'', assignee:'', claimLabel:''};
+    this.githubError = '';
+  }
+  private async saveInbox() {
+    if (this.githubSyncing || !this.inboxEditing) return;
+    const key = this.refreshKey;
+    this.githubSyncing = true;
+    try {
+      const read = (name:string) => this.renderRoot.querySelector<MuxUITextField>(`.inbox-${name}`)?.liveValue.trim() ?? '';
+      const saved = await this.request<InboxSource>('/api/work-inbox', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        id:this.inboxEditing.id,revision:this.inboxEditing.revision,provider:'github',projectId:this.workProjectId,repository:read('repository'),labels:read('labels'),account:read('account'),assignee:read('assignee'),claimLabel:read('claim'),
+      })});
+      if (key !== this.refreshKey) return;
+      this.inboxEditing = undefined;
+      this.githubError = '';
+      notifyWorkInbox(this,{kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
+      await this.loadInbox();
+    } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
+    finally { if (key === this.refreshKey) this.githubSyncing = false; }
+  }
+  private async inboxSourceAction(source:InboxSource,remove = false) {
+    if (this.githubSyncing) return;
+    const key = this.refreshKey;
+    this.githubSyncing = true;
+    try {
+      await this.request(remove ? `/api/work-inbox/${source.id}?revision=${source.revision}` : `/api/work-inbox/${source.id}/refresh`,{method:remove ? 'DELETE' : 'POST'});
+      if (key !== this.refreshKey) return;
+      if (remove) notifyWorkInbox(this,{kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
+      await this.loadInbox();
+      this.githubError = '';
+    } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
+    finally { if (key === this.refreshKey) this.githubSyncing = false; }
+  }
+  private async inboxItemAction(source:InboxSource,entry:InboxEntry,action:'start'|'claim'|'return') {
+    if (this.githubStarting !== undefined) return;
+    const key = this.refreshKey;
+    this.githubStarting = entry.issue.id;
+    try {
+      const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'});
+      if (key !== this.refreshKey) return;
+      if (action === 'return') notifyWorkInbox(this,{kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
+      else if (result.work) notifyWorkInbox(this,result.claimError
+        ? {kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
+        : {kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
+      await this.loadInbox();
+      void this.refresh();
+      this.githubError = result.claimError || '';
+    } catch(error) {
+      if (key === this.refreshKey) {
+        this.githubError = (error as Error).message;
+        notifyWorkInbox(this,{kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
+        // Reconcile a lost admission response from durable Work identity.
+        await this.loadInbox().catch(() => {});
+      }
+    } finally { this.githubStarting = undefined; }
+  }
+  private githubInbox() {
+    const draft = this.inboxEditing;
+    const count = this.inboxSources.reduce((n,source) => n + source.items.filter(item => item.incoming).length,0);
+    return html`<section class="section github-sync" aria-label="Inbox">
+      <div class="inbox-heading"><div><h3>Inbox <span class="inbox-count">${count}</span></h3><p>Incoming issues from your saved GitHub sources.</p></div>
+        <mux-ui-button variant="secondary" @click=${() => this.editInbox()}>Add source</mux-ui-button></div>
+      <div class="filters" aria-label="Inbox disposition">
+        <mux-ui-button variant="quiet" toggle .pressed=${!this.inboxHistory} @click=${() => {this.inboxHistory=false;}}>Incoming</mux-ui-button>
+        <mux-ui-button variant="quiet" toggle .pressed=${this.inboxHistory} @click=${() => {this.inboxHistory=true;}}>Processed</mux-ui-button>
+      </div>
+      ${draft ? html`<form class="inbox-editor" aria-label="GitHub source" @submit=${(event:SubmitEvent) => {event.preventDefault();void this.saveInbox();}}>
+        <h3>${draft.id ? 'Edit source' : 'Add GitHub source'}</h3>
+        <mux-ui-text-field class="inbox-repository" label="Repository" placeholder="owner/repo" .value=${draft.repository || ''} ?disabled=${this.githubSyncing}></mux-ui-text-field>
+        <mux-ui-text-field class="inbox-labels" label="Labels (comma separated)" .value=${draft.labels || ''} ?disabled=${this.githubSyncing}></mux-ui-text-field>
+        <mux-ui-text-field class="inbox-account" label="GitHub account (optional)" placeholder="Active Connections account" .value=${draft.account || ''} ?disabled=${this.githubSyncing}></mux-ui-text-field>
+        <mux-ui-text-field class="inbox-assignee" label="Assignee (optional)" placeholder="Username, * for assigned, none for unassigned" .value=${draft.assignee || ''} ?disabled=${this.githubSyncing}></mux-ui-text-field>
+        <mux-ui-text-field class="inbox-claim" label="Acknowledgment label (optional)" placeholder="muxterm:claimed" .value=${draft.claimLabel || ''} ?disabled=${this.githubSyncing}></mux-ui-text-field>
+        <p>Start work links one local Work. An optional GitHub label signals handoff to teammates; it does not reserve exclusive ownership.</p>
+        <div class="inbox-actions"><mux-ui-button type="submit" variant="primary" ?disabled=${this.githubSyncing} @click=${(event:Event) => {event.preventDefault();void this.saveInbox();}}>Save source</mux-ui-button><mux-ui-button variant="quiet" ?disabled=${this.githubSyncing} @click=${() => {this.inboxEditing=undefined;}}>Cancel</mux-ui-button></div>
+      </form>` : nothing}
+      ${this.githubError ? html`<p class="error" role="alert">${this.githubError}</p>` : nothing}
+      ${!this.inboxSources.length ? html`<div class="empty"><strong>No sources yet</strong>Add a GitHub repository to collect incoming work for this project.</div>` : nothing}
+      ${this.inboxSources.map(source => {
+        const items = source.items.filter(entry => this.inboxHistory ? !entry.incoming : entry.incoming);
+        return html`<section class="inbox-source" aria-label=${source.repository}>
+          <div class="inbox-heading"><div><h3>${source.repository}</h3><p>${source.labels || 'All labels'}${source.assignee ? ` · ${source.assignee}` : ''}${source.account ? ` · ${source.account}` : ''}</p></div>
+            <div class="inbox-actions"><mux-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source)}>Refresh</mux-ui-button><mux-ui-button variant="quiet" size="small" @click=${() => this.editInbox(source)}>Edit</mux-ui-button><mux-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source,true)}>Remove</mux-ui-button></div></div>
+          <p class="inbox-sync" role="status">${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'} · ${source.requests} requests · ${source.notModified} unchanged<br>Next retrieval: ${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleTimeString() : 'scheduled'}. Refresh respects the shared rate budget.</p>
+          ${source.error ? html`<p class="error" role="alert">${source.error}. Cached items are retained.</p>` : nothing}
+          ${items.length ? html`<ul class="inbox-items">${items.map(entry => html`<li>
+            <div class="inbox-issue"><a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.repository}/issues/${entry.issue.number}`}>#${entry.issue.number} ${entry.issue.title}</a>
+              <small>${entry.issue.assignees.map(person => person.login).join(', ') || 'Unassigned'}${!entry.present ? ' · No longer matches this source' : entry.issue.state === 'closed' ? ' · Closed on GitHub' : ''}</small>
+              ${entry.work ? html`<mux-ui-button class="inbox-work-link" variant="quiet" size="small" @click=${() => void this.request<WorkItem>(`/api/sdk-work/${entry.work!.id}`).then(item => this.openDetail(item)).catch(error => {this.githubError=String(error);})}>${entry.work.reference || 'View Work'} · ${entry.work.status}</mux-ui-button><small>${entry.claim === 'upstream' ? `GitHub acknowledged with ${source.claimLabel || 'label'}` : entry.claim === 'failed' ? 'Local handoff · GitHub acknowledgment failed' : 'Local handoff'} · Shared ownership is not exclusive</small>` : nothing}
+              ${entry.claimError ? html`<p class="error" role="alert">${entry.claimError}</p>` : nothing}
+            </div>
+            <div class="inbox-actions">${entry.incoming ? html`<mux-ui-button variant="secondary" size="small" ?disabled=${this.githubStarting !== undefined} @click=${() => void this.inboxItemAction(source,entry,'start')}>${this.githubStarting === entry.issue.id ? 'Starting…' : entry.work ? 'Use linked Work' : 'Start work'}</mux-ui-button>` : html`<mux-ui-button variant="quiet" size="small" ?disabled=${this.githubStarting !== undefined || entry.issue.state === 'closed' || !entry.present} @click=${() => void this.inboxItemAction(source,entry,'return')}>Return to Inbox</mux-ui-button>`}
+              ${entry.work && source.claimLabel && entry.claim !== 'upstream' ? html`<mux-ui-button variant="secondary" size="small" ?disabled=${this.githubStarting !== undefined || !entry.present} @click=${() => void this.inboxItemAction(source,entry,'claim')}>${entry.claim === 'failed' ? 'Retry acknowledgment' : 'Acknowledge on GitHub'}</mux-ui-button>` : nothing}</div>
+          </li>`)}</ul>` : html`<p>${this.inboxHistory ? 'No processed issues.' : 'No incoming issues.'}</p>`}
+        </section>`;
+      })}
+      ${this.inboxHistory ? html`<p>Reopening an issue on GitHub keeps its Work link and processed disposition. Return it to Inbox explicitly to revisit it. A failed or canceled worker remains linked here for recovery in Work.</p>` : nothing}
+    </section>`;
   }
 
   private workNavigation() {
     if (this.remoteHost) return this.list();
     return html`<nav class="work-tabs" aria-label="Work views">
       <mux-ui-button variant="quiet" ?selected=${this.workTab === 'local'} @click=${() => { this.workTab = 'local'; }}>Local work</mux-ui-button>
-      <mux-ui-button variant="quiet" ?selected=${this.workTab === 'github'} @click=${() => { this.workTab = 'github'; }}>GitHub issues</mux-ui-button>
+      <mux-ui-button variant="quiet" ?selected=${this.workTab === 'github'} @click=${() => { this.workTab = 'github'; void this.loadInbox().catch(error => { this.githubError = String(error); }); }}>Inbox</mux-ui-button>
     </nav>
     ${this.workTab === 'github' ? this.githubInbox() : this.list()}`;
   }
