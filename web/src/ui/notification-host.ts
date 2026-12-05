@@ -81,9 +81,9 @@ export class ChisoNotificationHost extends LitElement {
       await this.updateComplete;
       const stack = this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       if (!stack?.shadowRoot) return;
+      ensurePopoverStyles(stack.shadowRoot);
       if (!this.adapted) {
         this.adapted = true;
-        ensurePopoverStyles(stack.shadowRoot);
         // The selected port currently pauses for hover/visibility, but not
         // keyboard focus. Its expand configuration pauses existing timers.
         stack.shadowRoot.addEventListener('focusin', () => stack.configure({expand:true}));
