@@ -39,14 +39,35 @@ def capture(name):
 
 
 def tree():
-    device('shell', 'uiautomator', 'dump', '/sdcard/chiso-migration.xml')
-    return device('exec-out', 'cat /sdcard/chiso-migration.xml')
+    # During the first WebView launch, UIAutomator can return an empty-root
+    # diagnostic before an accessibility hierarchy exists. Keep observing the
+    # same fresh emulator instead of treating that transient as XML.
+    try:
+        device('shell', 'uiautomator', 'dump', '/sdcard/chiso-migration.xml')
+        raw = device('exec-out', 'cat', '/sdcard/chiso-migration.xml')
+    except subprocess.CalledProcessError as error:
+        (work / 'last-ui-observation.txt').write_text(str(error.output))
+        return None
+    start, end = raw.find('<?xml'), raw.rfind('</hierarchy>')
+    if start < 0 or end < 0:
+        (work / 'last-ui-observation.txt').write_text(raw)
+        return None
+    xml = raw[start:end+len('</hierarchy>')]
+    try:
+        ET.fromstring(xml)
+    except ET.ParseError:
+        (work / 'last-ui-observation.txt').write_text(raw)
+        return None
+    return xml
 
 
 def tap_label(labels, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         xml = tree()
+        if not xml:
+            time.sleep(1)
+            continue
         for node in ET.fromstring(xml).iter('node'):
             if any(node.get(key, '').strip() in labels for key in ('text', 'content-desc')):
                 bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
@@ -89,16 +110,38 @@ try:
     if "package: name='io.ampbox.muxterm'" not in badge or "application-label:'Chiso'" not in badge:
         raise RuntimeError('FAIL-Android-package-identity: unexpected package or label')
     device('install', str(source))
+    # Model an already configured legacy installation before its first launch
+    # in this fresh emulator, so an older APK can never fall back to its public
+    # default host while the URL intent is being checked.
+    package_state = device('shell', 'dumpsys', 'package', package)
+    uid_match = re.search(r'userId=(\d+)', package_state)
+    if not uid_match:
+        raise RuntimeError('FAIL-Android-package-uid: installed package UID unavailable')
+    uid = uid_match.group(1)
+    prefs_dir = '/data/user/0/' + package + '/shared_prefs'
+    fixture = work / 'legacy-host-preference.xml'
+    fixture.write_text('<?xml version="1.0" encoding="utf-8"?><map><string name="url">' + url + '</string></map>')
+    device('shell', 'mkdir', '-p', prefs_dir)
+    device('push', str(fixture), prefs_dir + '/muxterm_wrapper.xml')
+    device('shell', 'chown', '-R', uid + ':' + uid, prefs_dir)
+    device('shell', 'restorecon', '-RF', prefs_dir)
     for permission in ('android.permission.RECORD_AUDIO', 'android.permission.POST_NOTIFICATIONS'):
         device('shell', 'pm', 'grant', package, permission)
     device('shell', 'am', 'start', '-n', activity, '--es', 'url', url)
-    # Open the actual web terminal. The mobile sidebar may initially be hidden.
-    time.sleep(5)
-    try:
-        tap_label({'Terminal'}, timeout=3)
-    except RuntimeError:
-        tap_label({'Show sidebar', 'Open sidebar'})
-        tap_label({'Terminal'})
+    # A fresh emulator may still be warming its first WebView after boot.
+    # Wait for either the terminal action or its sidebar opener, then interact
+    # through the actual accessibility controls.
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        xml = tree()
+        if xml and 'Terminal' in xml:
+            tap_label({'Terminal'})
+            break
+        if xml and ('Show sidebar' in xml or 'Open sidebar' in xml):
+            tap_label({'Show sidebar', 'Open sidebar'})
+        time.sleep(1)
+    else:
+        raise RuntimeError('FAIL-Android-WebView-readiness: real app did not expose its terminal')
     time.sleep(3)
     capture('legacy-terminal')
     device('shell', 'am', 'force-stop', package)
@@ -121,14 +164,14 @@ try:
     for _ in range(5):
         device('shell', 'input', 'keyevent', '4')
         time.sleep(1)
-        if 'Change URL' in tree():
+        if 'Change URL' in (tree() or ''):
             break
-    xml = tree()
+    xml = tree() or ''
     if 'Chiso' not in xml or 'Change URL' not in xml:
         raise RuntimeError('FAIL-Android-native-label: Chiso menu did not appear')
     capture('chiso-native-menu')
     tap_label({'Change URL'})
-    xml = tree()
+    xml = tree() or ''
     if url not in xml:
         raise RuntimeError('FAIL-Android-saved-host: new native dialog did not read the old host')
     capture('chiso-saved-host')
@@ -138,10 +181,14 @@ except Exception as exc:
     result.update(status='FAIL-Android-signed-upgrade', error=str(exc))
     try:
         capture('FAIL-Android-upgrade')
-        (work / 'FAIL-Android-ui.xml').write_text(tree())
+        (work / 'FAIL-Android-ui.xml').write_text(tree() or 'No hierarchy available')
     except Exception:
         pass
     raise
 finally:
+    try:
+        (work / 'app-logcat.txt').write_text(device('logcat', '-d', '-t', '1200'))
+    except Exception:
+        pass
     (work / 'android-result.json').write_text(json.dumps(result, indent=2)+'\n')
     print(json.dumps(result, indent=2), flush=True)

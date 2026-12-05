@@ -254,7 +254,22 @@ for executable in chiso muxterm; do
     exit 1
   fi
 done
+# The repository rename produced canonical archive names before every
+# published archive contained a canonical executable. Accept either exact
+# root entry, independently of the archive's distribution spelling.
+if tar -tzf "$CHISO_TMP/$TARBALL" chiso >/dev/null 2>&1; then
+  ARCHIVE_BINARY=chiso
+elif tar -tzf "$CHISO_TMP/$TARBALL" muxterm >/dev/null 2>&1; then
+  ARCHIVE_BINARY=muxterm
+else
+  printf 'Archive contains neither a chiso nor muxterm executable.\n' >&2
+  exit 1
+fi
 tar -xzf "$CHISO_TMP/$TARBALL" -C "$CHISO_TMP" "$ARCHIVE_BINARY"
+if [ ! -f "$CHISO_TMP/$ARCHIVE_BINARY" ] || [ -L "$CHISO_TMP/$ARCHIVE_BINARY" ]; then
+  printf 'Archive executable is not a regular file.\n' >&2
+  exit 1
+fi
 if [ "$ARCHIVE_BINARY" != chiso ]; then
   mv "$CHISO_TMP/$ARCHIVE_BINARY" "$CHISO_TMP/chiso"
 fi
