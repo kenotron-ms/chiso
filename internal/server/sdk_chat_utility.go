@@ -388,7 +388,11 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 	}
 	f, err := root.Open(rel)
 	if err != nil {
-		http.Error(w, "File unavailable", 404)
+		if errors.Is(err, os.ErrPermission) {
+			http.Error(w, "File is not readable", http.StatusForbidden)
+		} else {
+			http.Error(w, "File unavailable", http.StatusNotFound)
+		}
 		return
 	}
 	defer f.Close()
