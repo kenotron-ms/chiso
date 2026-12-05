@@ -154,6 +154,36 @@ func browserInputPoint(_ path: String) -> CGPoint? {
 }
 
 switch args[1] {
+case "open-settings":
+    guard let rawBar = attribute(application, kAXMenuBarAttribute) else {
+        fail("Native menu bar is unavailable")
+    }
+    let menuBar = rawBar as! AXUIElement
+    var opened = false
+    app.activate(options: [.activateIgnoringOtherApps])
+    for item in attribute(menuBar, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        _ = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        Thread.sleep(forTimeInterval: 0.1)
+        if let control = findButton(menuBar, title: "Connection and ports…"),
+           AXUIElementPerformAction(control, kAXPressAction as CFString) == .success {
+            opened = true
+            break
+        }
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+    }
+    guard opened else { fail("Native Connection and ports menu item is unavailable") }
+case "settings-ready":
+    guard windows.contains(where: { findButton($0, title: "Open local Chiso") != nil }) else {
+        fail("Chiso settings controls have not painted")
+    }
+case "return-main":
+    guard let window = windows.first(where: { findComposer($0) != nil }) else {
+        fail("Main chat window is unavailable")
+    }
+    _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    app.activate(options: [.activateIgnoringOtherApps])
 case "press", "has-control":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
         fail("Control is missing from the Mac accessibility tree: " + args[2])

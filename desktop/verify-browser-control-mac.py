@@ -186,6 +186,10 @@ try:
     if not expect_reduced:
         wait_for("native Muxterm window", lambda: native_ready("window-ready"))
         select_chat("Browser control check")
+        native("open-settings")
+        wait_for("painted Chiso native settings", lambda: native_ready("settings-ready"))
+        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings.png")], check=True)
+        native("return-main")
 
         def focused_has_control(label):
             return subprocess.run([helper, "focused-window-has-control", label],
