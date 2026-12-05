@@ -666,7 +666,10 @@ export class MuxSDKUtility extends LitElement {
     window.addEventListener('muxterm-browser-open', this.receiveBrowserOpen as EventListener);
     window.__muxtermBrowserUtilityReady = true;
     for (const detail of window.__muxtermPendingBrowserOpens?.splice(0) || []) this.receiveBrowserOpen(new CustomEvent('muxterm-browser-open', {detail}));
-    this.browserPollTimer = window.setInterval(() => { if (this.activeTab === 'browser') this.layoutBrowser(); }, 800);
+    this.browserPollTimer = window.setInterval(() => {
+      if (this.activeTab === 'browser') this.layoutBrowser();
+      else if (this.tabs.some(tab => tab.kind === 'browser')) this.browserSend({type:'status'});
+    }, 800);
     if (this.browserRestoring.size) this.browserSend({type:'status'});
     else if (this.activeTab === 'browser') this.activateBrowser(this.currentTab);
     else this.browserSend({type:'status'});
