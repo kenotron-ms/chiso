@@ -2975,7 +2975,7 @@ export class MuxSDKChat extends LitElement {
   }
   private questionCard(block: Block) {
     const permission = !!block.id?.startsWith('unified:approval:');
-    return html`<mux-ui-question-form .permission=${permission} agentLabel=${this.chat?.harness === 'amplifier-unified' ? 'Amplifier' : this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
+    return html`<mux-ui-question-form .markdownPolicy=${this.workMarkdownPolicy(false, block)} .permission=${permission} agentLabel=${this.chat?.harness === 'amplifier-unified' ? 'Amplifier' : this.chat?.harness === 'opencode' ? 'OpenCode' : 'Codex'} .questions=${block.input as QuestionPrompt[]} .answered=${!!block.done} .outcome=${block.text}
       .dismissible=${(this.chat?.harness === 'opencode' || this.chat?.harness === 'amplifier-unified') && block.source === 'question.requested' && !permission}
       @question-dismiss=${() => void this.submitQuestion({},block,true)}
       .pending=${this.answeringQuestion === block.id} .error=${this.questionErrorId === block.id ? this.questionError : ''}
