@@ -1,3 +1,4 @@
+import { utilityPaneMotion } from './ui/utility-pane-motion.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
 import { BASE_PATH } from './lib/base-path.js';
 import { subtleScrollbars } from './lib/subtle-scrollbars.js';
@@ -223,6 +224,7 @@ export function installKeybindings(actions: UIActions): () => void {
 export class MuxApp extends LitElement {
   static styles = css`
     ${subtleScrollbars}
+    ${utilityPaneMotion}
     :host {
       --main-header-inline-padding: var(--ui-space-8);
       display: flex;
@@ -411,9 +413,9 @@ export class MuxApp extends LitElement {
       app-region:no-drag;
     }
     .sidebar-toggle-position mux-ui-button::part(button) { -webkit-app-region:no-drag; app-region:no-drag; }
-    .terminal-session { flex:1; min-height:0; min-width:0; display:flex; position:relative; }
+    .terminal-session { flex:1; min-height:0; min-width:0; display:flex; position:relative; overflow:clip; }
     .terminal-session > mux-dock { width:0; min-width:0; flex:1 1 auto; }
-    .terminal-utility { box-sizing:border-box; position:relative; width:clamp(var(--ui-terminal-utility-min-width),var(--terminal-files-width,min(var(--ui-terminal-utility-width),42%)),60%); max-width:60%; flex:none; display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); }
+    .terminal-utility { box-sizing:border-box; position:relative; --utility-motion-width:clamp(var(--ui-terminal-utility-min-width),var(--terminal-files-width,min(var(--ui-terminal-utility-width),42%)),60%); width:var(--utility-motion-width); max-width:60%; flex:none; display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); }
     .terminal-utility > mux-ui-pane-divider { position:absolute; top:0; bottom:0; left:0; z-index:var(--ui-z-local); }
     .terminal-utility > mux-ui-pane-divider[fixed] { display:none; }
     .terminal-utility > mux-sdk-utility { min-height:0; flex:1; }
@@ -613,6 +615,16 @@ export class MuxApp extends LitElement {
   @state() private _deferChatSettings = false;
   private _lastSelectedSDKChatId: string | null = null;
   @state() private _terminalUtilityOpen = false;
+  private _terminalUtilityMounted = false;
+  private _closeTerminalUtility = (): void => {
+    this._terminalUtilityOpen = false;
+    void this.updateComplete.then(() => {
+      const trigger = this._layoutMode === 'narrow'
+        ? this.renderRoot.querySelector('mux-title-bar.mobile-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label$="file explorer"]')
+        : this.renderRoot.querySelector<HTMLElement>('mux-dock .mux-utility-toggle');
+      trigger?.focus({preventScroll:true});
+    });
+  };
   @state() private _terminalFilesWidth = this._loadTerminalFilesWidth();
   private _terminalFilesDragOffset = 0;
 
@@ -1381,6 +1393,7 @@ export class MuxApp extends LitElement {
    */
   override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
     super.willUpdate(changedProperties);
+    if (this._terminalUtilityOpen) this._terminalUtilityMounted = true;
     this._syncTerminals();
     // Wide→narrow: destroy Split.js BEFORE Lit removes the column
     // <mux-sidebar> from the DOM (willUpdate fires pre-render) — see
@@ -1672,8 +1685,8 @@ export class MuxApp extends LitElement {
                   @terminal-utility-toggle="${() => { this._terminalUtilityOpen = !this._terminalUtilityOpen; }}"
                   @layout-save="${this._onLayoutSave}"
                 ></mux-dock>
-                ${this._terminalUtilityOpen && !this._sdkChatId ? html`
-                  <aside id="terminal-files" class="terminal-utility" aria-label="File explorer"
+                ${(this._terminalUtilityOpen || this._terminalUtilityMounted) && !this._sdkChatId ? html`
+                  <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ?inert=${!this._terminalUtilityOpen} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
                     style=${this._terminalFilesWidth === undefined ? '' : `--terminal-files-width:${this._terminalFilesWidth}px`}>
                     <mux-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
                       aria-orientation="vertical" aria-controls="terminal-files" tabindex="0"
@@ -1683,7 +1696,7 @@ export class MuxApp extends LitElement {
                       @keydown=${this._keyTerminalFilesResize}
                     ></mux-ui-pane-divider>
                     <mux-ui-pane-divider fixed aria-hidden="true"></mux-ui-pane-divider>
-                    <mux-sdk-utility terminal-mode .sessionId=${'terminal'} @close="${() => { this._terminalUtilityOpen = false; }}"></mux-sdk-utility>
+                    <mux-sdk-utility terminal-mode .sessionId=${'terminal'} @close=${this._closeTerminalUtility}></mux-sdk-utility>
                   </aside>
                 ` : ''}
               </div>

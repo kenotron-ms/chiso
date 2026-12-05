@@ -859,3 +859,21 @@ export const NarrowChatPopOut: Story = {
   args:{...ChatPopOut.args,compact:true},
   globals:{viewport:{value:'phone390',isRotated:false}},
 };
+
+// Use the header toggle to reverse the motion at any point; the pane remains
+// mounted so drafts and selection survive closing. Change tabs while open to
+// confirm the surface does not replay its entry transition.
+export const UtilityPaneMotion: Story = {
+  args:{sessionId:'storybook-utility-motion'},
+  parameters:{
+    apiFixture:chatFixture('storybook-utility-motion'),
+    docs:{description:{story:'Open and close with the header toggle, reverse rapidly, switch utility tabs, and resize the viewport. Emulate reduced motion to check immediate layout changes.'}},
+  },
+  play:openGoalTab,
+};
+export const PhoneUtilityPaneMotion: Story = {
+  args:{sessionId:'storybook-phone-utility-motion',compact:true},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  parameters:{apiFixture:chatFixture('storybook-phone-utility-motion')},
+  play:openGoalTab,
+};
