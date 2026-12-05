@@ -8,6 +8,15 @@ Generic third-party names such as `tmux`, `http.ServeMux` and `xterm` are unchan
 `cmd/muxterm` remains a source-directory alias to canonical `cmd/chiso` so existing
 native build scripts and developer callers continue compiling during migration.
 
+Active Amplifier bundle references use the declared `chiso` namespace, including
+`chiso:chiso-expert` and `chiso:context/chiso-awareness.md`. A fresh strict
+Amplifier registry reproduced the previous unregistered-namespace failure;
+the corrected bundle resolves its expert metadata and awareness context without
+registering the legacy namespace. The source transformation reproduces these
+references. Legacy published behavior, agent and context paths remain symlinks
+to their canonical files for saved source includes and bundle registrations.
+These source-path aliases are distinct from saved application links.
+
 ## Reproduce the inventory
 
 Run from the renamed checkout; output stays outside the repository:

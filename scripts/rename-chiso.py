@@ -36,6 +36,9 @@ FIXED_FILES = {'modules/hooks-muxterm-session': 'legacy cached hook source direc
                'cmd/muxterm': 'legacy source entry point for existing native/build callers; canonical command is cmd/chiso',
                'docs/chiso-source-rename.md': 'rename specification and compatibility handoff',
                SELF: 'reproducible rename specification'}
+BUNDLE_ALIASES = {'behaviors/muxterm.yaml': 'chiso.yaml',
+                  'agents/muxterm-expert.md': 'chiso-expert.md',
+                  'context/muxterm-awareness.md': 'chiso-awareness.md'}
 # Wire/storage identities stay byte-for-byte compatible until Work #190 migrates them.
 # Unlike a file exclusion, each protected occurrence gets its own residual entry.
 COMPAT = re.compile(
@@ -87,6 +90,13 @@ def deferred(path):
 
 
 def transform(text, path=''):
+    if path in {'bundle.md', 'behaviors/muxterm.yaml', 'behaviors/chiso.yaml',
+                'agents/muxterm-expert.md', 'agents/chiso-expert.md',
+                'context/muxterm-awareness.md', 'context/chiso-awareness.md'}:
+        # Active bundle self-references resolve through bundle.name, not the
+        # repository URL. Saved application links retain their separate scheme.
+        text = text.replace('muxterm:', 'chiso:')
+        text = re.sub(r'chiso:agents/(?:muxterm|chiso)-expert', 'chiso:chiso-expert', text)
     if path == 'desktop/assets/browser.js':
         # DOM selectors are frontend consumers; native bridge wire names stay stable.
         return text.replace('mux-', 'chiso-')
@@ -160,12 +170,24 @@ def command_alias():
     alias.symlink_to('chiso', target_is_directory=True)
 
 
+def bundle_aliases():
+    for name, target in BUNDLE_ALIASES.items():
+        alias = ROOT / name
+        if alias.is_symlink() and alias.readlink().as_posix() == target:
+            continue
+        if alias.exists() or alias.is_symlink():
+            raise RuntimeError(f'refusing to overwrite an unexpected bundle alias: {name}')
+        alias.symlink_to(target)
+
+
 def inventory(destination, baseline=None):
     files, paths, counts = [], [], collections.Counter()
     names = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', baseline], cwd=ROOT).decode().splitlines() if baseline else tracked()
     for name in names:
         p = ROOT / name
-        reason = MIGRATION_CONTRACTS.get(name) or deferred(name)
+        reason = ('published Amplifier source-path alias; canonical bundle resolves through chiso'
+                  if name in BUNDLE_ALIASES and p.is_symlink() and not baseline
+                  else MIGRATION_CONTRACTS.get(name) or deferred(name))
         if LEGACY.search(name):
             paths.append({'path': name, 'reason': reason or 'compatibility source path; inspect before delivery'})
         try:
@@ -272,6 +294,7 @@ def main():
             subprocess.run(['git', 'mv', old, new], cwd=ROOT, check=True)
         print(f'Moved {len(moves)} tracked paths')
         command_alias()
+        bundle_aliases()
     if args.inventory:
         report = inventory(args.inventory, None if args.apply else args.baseline)
         if args.compare:
