@@ -148,6 +148,12 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
         for match in re.finditer(r'muxterm:', text, re.I):
             if match.start() <= start and end <= match.end():
                 return 'UNCLASSIFIED-active-self-namespace'
+    if path == '.github/workflows/release.yml':
+        for value in [r'^\s*(?P<legacy>muxterm) version$', r'\$\((?P<legacy>muxterm) version\)']:
+            for match in re.finditer(value, text):
+                left, right = match.span('legacy')
+                if left <= start and end <= right:
+                    return 'Homebrew upgrade verification deliberately invokes the legacy command before and after upgrade to prove installed command compatibility.'
     if path == 'sdk-chat/unified-mcp.mjs':
         for match in re.finditer(r"name:\s*'(?P<legacy>muxterm_session)'", text):
             left, right = match.span('legacy')
