@@ -18,7 +18,7 @@ export interface AppNotification {
   at?: string;
   actionLabel?: string;
 }
-export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string }
+export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
 const key = `muxterm:notifications:v1:${BASE_PATH}`;
 const windowIdKey = key + ':window';
 let windowId = crypto.randomUUID() as string;
@@ -28,14 +28,26 @@ let memory: NotificationReceipt[] = [];
 let storageAvailable = true;
 let started = false;
 const actions = new Map<string, () => void | Promise<void>>();
+// Dismissed events retain only their identity, never their visible content.
+let dismissedIds = new Set<string>();
 function read(): NotificationReceipt[] {
   if (!storageAvailable) return memory;
-  try { const rows=JSON.parse(localStorage.getItem(key) || '[]') as unknown; memory=Array.isArray(rows) ? rows.filter((n):n is NotificationReceipt=>!!n && typeof n==='object' && typeof n.id==='string' && typeof n.title==='string' && ['info','success','warning','error'].includes(n.severity)) : []; return memory; } catch { storageAvailable=false; return memory; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || '[]');
+    const rows: NotificationReceipt[] = Array.isArray(saved) ? saved : Array.isArray(saved?.rows) ? saved.rows : [];
+    dismissedIds = new Set(Array.isArray(saved?.dismissed) ? saved.dismissed.filter((id:unknown) => typeof id === 'string') : []);
+    for (const row of rows) if (row?.dismissed && typeof row.id === 'string') dismissedIds.add(row.id);
+    memory = rows.filter(n => n && typeof n.id === 'string' && typeof n.title === 'string' && ['info','success','warning','error'].includes(n.severity) && !dismissedIds.has(n.id));
+    if (Array.isArray(saved) || rows.some(row => row?.dismissed)) {
+      localStorage.setItem(key, JSON.stringify({rows:memory, dismissed:[...dismissedIds]}));
+    }
+    return memory;
+  } catch { storageAvailable=false; return memory; }
 }
 function emit() { for (const listener of listeners) listener(); }
 function write(rows: NotificationReceipt[]) {
   memory = rows;
-  try { localStorage.setItem(key, JSON.stringify(rows)); } catch { storageAvailable=false; }
+  try { localStorage.setItem(key, JSON.stringify({rows, dismissed:[...dismissedIds]})); } catch { storageAvailable=false; }
   emit();
 }
 async function transaction<T>(fn: () => T): Promise<T> {
@@ -47,10 +59,10 @@ export const appNotifications = {
   get windowId() { return windowId; },
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
-    if (action) actions.set(n.id, action);
     await transaction(() => {
       const rows = read();
-      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
+      if (dismissedIds.has(n.id) || rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
+      if (action) actions.set(n.id, action);
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
       window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
@@ -68,9 +80,13 @@ export const appNotifications = {
     });
   },
   async dismiss(id: string) {
-    await transaction(() => { const rows = read(); const n = rows.find(row => row.id === id); if (n) { n.dismissed = true; write(rows); } });
+    await transaction(() => { const rows = read(); dismissedIds.add(id); actions.delete(id); write(rows.filter(row => row.id !== id)); });
+  },
+  async markRead(ids: string[]) {
+    await transaction(() => { const rows = read(); for (const row of rows) if (ids.includes(row.id)) row.read = true; write(rows); });
   },
   async act(n: AppNotification) {
+    await this.markRead([n.id]);
     const action = actions.get(n.id);
     if (action) { await action(); return; }
     window.dispatchEvent(new CustomEvent('chiso-notification-open', {detail:n}));
