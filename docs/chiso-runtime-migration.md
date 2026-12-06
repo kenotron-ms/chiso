@@ -1,15 +1,13 @@
 # Chiso runtime compatibility and recovery
 
-This phase starts from source PR #762, commit
-`da9db21d4b8a6b94649effdf70cafc0863840dc9`, and incorporates the recorded
-source readiness/bridge corrections through
-`84f5dd71da1c81bb56d05c15e560f0199cb0c1b2` (executable source at
-`84b7f9e8eafb74ec138b9e3f2d6a9474e495197b`). The verified baseline native
+This phase starts from source PR #762 at
+`da9db21d4b8a6b94649effdf70cafc0863840dc9` and preserves the subsequent source
+history through `00e3afbdbcbf33ff1c44384911e00c2045999570`, including canonical
+bundle references and private Android helper names. The baseline native
 Browser-tab fix from PR #764, `23d1026e042e7dd0a906f289947a78824fab61b8`,
-is merged through the source rename with its original commits preserved.
-This is a draft delivery for
-Work #191, not permission to merge or publish. Service installation, deployment,
-self-update and rollback still require the DTU rehearsals below.
+is also preserved through the source rename. This is a reviewable draft for
+Work #191; integrated review, merge and publication remain that node's work.
+The PR records the actual DTU/native verification receipts and their scope.
 
 ## One directory, two discovery names
 
@@ -129,14 +127,14 @@ support an older CLI, sidecar, remote server or already open browser tab.
 | Android diagnostic tags `muxterm`, `muxterm-notify`, `muxterm-car` | Keep the documented `adb logcat` filter usable across legacy and Chiso upgrades; these are observability names, separate from installed components and private implementation classes. |
 | PWA manifest `id=/`, `start_url=/`, `scope=/`; `/sw.js` and scope `/` | Preserve installation and update identity on the existing origin. Browser origin changes cannot transfer site storage or login cookies automatically. |
 | Mac bundle ID `io.ampbox.muxterm.desktop`; `Muxterm.app`, `muxterm`, `muxterm-server`, `Muxterm.icns`; release `Muxterm-<version>-macos-arm64.zip` / `.dmg`; `muxterm-desktop` settings/runtime directory | Preserve the installed app, updater archive validation, embedded executable lookup and local settings. Display names and menus say Chiso. Signing identity must remain the existing release identity. |
-| Android namespace/application ID `io.ampbox.muxterm`, `.MainActivity`, existing service component IDs; keystore alias `muxterm-android`; preferences `muxterm_wrapper`, existing notification channel/action IDs and default `https://muxterm.ampbox.io` | Preserve in-place upgrades, app data, permissions, saved hosts, notification preferences and server continuity. Display labels say Chiso. The existing release signing certificate is required. |
+| Android namespace/application ID `io.ampbox.muxterm`, `.MainActivity`, `.VoiceSessionService`, `.notify.FleetWatchService`, `.car.MuxtermCarAppService`; keystore alias `muxterm-android`; preferences `muxterm_wrapper`, channels `voice`, `lanes_blocked`, `lanes_finished`, `lanes_watch`; actions `io.ampbox.muxterm.VOICE_STOP`, `io.ampbox.muxterm.VOICE_USER_STOP`, `io.ampbox.muxterm.WATCH_STOP`; preference `lane_alerts` and default `https://muxterm.ampbox.io` | Preserve in-place upgrades, app data, permissions, saved hosts, notification preferences and server continuity. Display labels say Chiso. The existing release signing certificate is required. |
 
 The server origin is not automatically switched to `chiso.ai`. Existing saved
 origins continue to work. The shared Chiso artwork decision and regenerated
 native/PWA icons belong to Work #191; the inherited M monogram is not a completed
 visual rename.
 
-## Safe recovery and remaining rehearsal
+## Safe recovery and verification
 
 1. Preserve the shared directory targets and aliases when changing executable
    versions. Never restore a copied pre-upgrade store over later writes.
@@ -157,6 +155,12 @@ visual rename.
    same-origin installed-PWA update. An unsigned/debug build cannot prove release
    signing continuity. Capture final screenshots for each available platform.
 
-The draft PR carries concrete command results and the named PASS, FAIL or BLOCKED
-records. Static checks and dev-local observations do not substitute for these
-remaining deployment and signed-platform rehearsals.
+The draft PR carries concrete results and named PASS, FAIL or BLOCKED records
+from the actual deployment, signed-platform and browser rehearsals. Go/web
+static checks establish compilation and types; use the DTU/native receipts to
+assess installation, state continuity and recovery. The Android fixture keeps
+its published signing identity and WebView provider while controlling external
+first-boot service updates inside the disposable emulator. It uses the supported
+nonblinking-cursor preference for accessibility observation; actual native
+keyboard input must still produce exact sessiond output. These local-host
+checks do not establish external Google or model-provider connectivity.
