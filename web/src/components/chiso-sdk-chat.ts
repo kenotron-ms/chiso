@@ -33,6 +33,7 @@ import { chatCommandSuggestions, parseChatCommand, type ChatCommandInvocation } 
 import { laneIcon } from '../lib/lane-icon.js';
 import './chiso-sdk-utility.js';
 import './chiso-chat-library.js';
+import '../ui/notification-bell.js';
 import './chiso-chat-visualization.js';
 import type { ChisoSDKUtility } from './chiso-sdk-utility.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
@@ -3654,6 +3655,7 @@ export class ChisoSDKChat extends LitElement {
       ${this.standalone ? html`<chiso-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>` : nothing}
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
       ${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
+      <chiso-notification-bell .compact=${this.compact}></chiso-notification-bell>
       <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div></div>
     </chiso-ui-screen-header>
     ${this.chatActionError ? html`<chiso-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</chiso-ui-feedback>` : nothing}

@@ -8,6 +8,7 @@ import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOuts
 /** An action menu for shared Menu Items. */
 @customElement('chiso-ui-menu')
 export class ChisoUIMenu extends LitElement {
+  @property({type:Boolean}) content = false;
   @property() label = 'Actions';
   @property({ attribute:false }) reference: PopupReference | null = null;
   @property() placement: 'bottom-start' | 'bottom-end' = 'bottom-end';
@@ -102,9 +103,22 @@ export class ChisoUIMenu extends LitElement {
     return (slot?.assignedElements({ flatten:true }) ?? []).filter((element): element is HTMLElement =>
       element instanceof HTMLElement && element.tagName === 'CHISO-UI-MENU-ITEM' && !element.hasAttribute('disabled'));
   }
-  focusFirst(): void { this.items()[0]?.focus(); }
+  focusFirst(): void { if (this.content) this.querySelector<HTMLElement>('button,chiso-ui-button,[tabindex]')?.focus(); else this.items()[0]?.focus(); }
 
   private onKeyDown(event: KeyboardEvent): void {
+    if (this.content) {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.dismiss(); }
+      if (event.key === 'Tab') {
+        const controls = [...this.querySelectorAll<HTMLElement>('button:not([disabled]),chiso-ui-button:not([disabled]),[tabindex="0"]')];
+        const current = controls.findIndex(item => event.composedPath().includes(item));
+        if (this.hasAttribute('data-sheet')) {
+          event.preventDefault(); controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+        } else if ((event.shiftKey && current === 0) || (!event.shiftKey && current === controls.length - 1)) {
+          this.dispatchEvent(new CustomEvent('menu-dismiss', {bubbles:true,composed:true,detail:{restoreFocus:false}}));
+        }
+      }
+      return;
+    }
     const items = this.items();
     const path = event.composedPath();
     const current = items.findIndex(item => path.includes(item));
@@ -125,7 +139,7 @@ export class ChisoUIMenu extends LitElement {
   }
 
   override render() {
-    return html`<div role="menu" aria-label=${this.label || nothing} @keydown=${this.onKeyDown}><slot @slotchange=${this.focusFirst}></slot></div>`;
+    return html`<div role=${this.content ? "dialog" : "menu"} aria-label=${this.label || nothing} @keydown=${this.onKeyDown}><slot @slotchange=${this.focusFirst}></slot></div>`;
   }
 }
 

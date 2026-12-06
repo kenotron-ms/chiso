@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing } from 'lit';
+import { LitElement, css, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
@@ -18,7 +18,6 @@ function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | 
 /** Library owns toast lifecycle; the host scopes announcements and delivery. */
 @customElement('chiso-notification-host')
 export class ChisoNotificationHost extends LitElement {
-  @state() private historyOpen = false;
   @state() private revision = 0;
   @state() private announcement = '';
   @state() private urgentAnnouncement = '';
@@ -33,15 +32,6 @@ export class ChisoNotificationHost extends LitElement {
   static override styles = css`
     :host { font:var(--ui-text-md)/1.45 var(--ui-font-sans); color:var(--ui-text); }
     .announcer { position:absolute; width:var(--ui-space-px); height:var(--ui-space-px); overflow:hidden; clip-path:inset(50%); }
-    .title { font-weight:600; } .detail { color:var(--ui-text-muted); margin:var(--ui-space-1) 0 var(--ui-space-3); overflow-wrap:anywhere; max-height:8em; overflow:auto; }
-    button { font:inherit; color:var(--ui-accent); background:transparent; border:var(--ui-space-px) solid transparent; border-radius:var(--ui-radius-sm); cursor:pointer; padding:var(--ui-space-2) var(--ui-space-3); }
-    button:focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-1); }
-    .history-toggle { position:fixed; bottom:calc(var(--ui-space-4) + env(safe-area-inset-bottom)); right:var(--ui-space-6); z-index:var(--ui-z-toast); background:var(--ui-surface-raised); border-color:var(--ui-border); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    dialog { position:fixed; inset:auto var(--ui-space-6) var(--ui-space-11) auto; width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-11))); max-height:65dvh; margin:0; padding:var(--ui-space-6); border:var(--ui-space-px) solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); box-shadow:var(--ui-shadow-menu); }
-    header { display:flex; justify-content:space-between; align-items:center; gap:var(--ui-space-5); } h2 { margin:0; font-size:var(--ui-text-lg); }
-    ol { padding:0; list-style:none; } li { padding:var(--ui-space-5) 0; border-bottom:var(--ui-space-px) solid var(--ui-border); } time { font-size:var(--ui-text-xs); color:var(--ui-text-muted); }
-    @media (max-width:767.98px) { .history-toggle { bottom:calc(var(--notification-history-bottom, var(--ui-space-12)) + env(safe-area-inset-bottom)); right:var(--ui-space-5); } }
-
   `;
   override connectedCallback() {
     super.connectedCallback();
@@ -69,9 +59,7 @@ export class ChisoNotificationHost extends LitElement {
     const rect=composer?.getBoundingClientRect();
     const bottom=Math.max(100+keyboard,rect && rect.width>0 && rect.top>0 ? window.innerHeight-rect.top+12 : 0);
     this.style.setProperty('--notification-bottom',`${bottom}px`);
-    const items=this.renderRoot.querySelector('sonner-toaster')?.shadowRoot?.querySelectorAll<HTMLElement>('[data-sonner-toast][data-visible="true"]');
-    const height=items ? [...items].reduce((sum,item)=>sum+item.offsetHeight+8,0) : 0;
-    this.style.setProperty('--notification-history-bottom',`${height ? bottom+height+8 : bottom}px`);
+
   };
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
   private async pump() {
@@ -114,7 +102,7 @@ export class ChisoNotificationHost extends LitElement {
       const restore = !this.restored;
       this.restored = true;
       const rows=appNotifications.history;
-      for (const [id,item] of this.visible) if (rows.find(n=>n.id===id)?.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
+      for (const [id,item] of this.visible) if (!rows.some(n=>n.id===id)) { this.visible.delete(id); stack.dismiss(item.id); }
       const pending = rows.filter(n => !n.dismissed && (!n.presented || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
       const latest = new Map<string, NotificationReceipt>();
       for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
@@ -130,11 +118,14 @@ export class ChisoNotificationHost extends LitElement {
         }
         if (this.visible.size >= limit) continue;
         if (!(restore && n.presented && n.presenter === appNotifications.windowId) && !await appNotifications.claim(n.id)) continue;
-        const finish=() => { this.visible.delete(n.id); void appNotifications.dismiss(n.id); this.changed(); };
+        const finish=() => { this.visible.delete(n.id); this.changed(); };
+        // Programmatic replacement removes the map entry before asking Sonner
+        // to close; only a user dismissal removes the stored notification.
+        const dismiss=() => { if(this.visible.has(n.id)) void appNotifications.dismiss(n.id); finish(); };
         const hasTarget=n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel;
         const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
           description:n.detail, duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
-          closeButton:true, onDismiss:finish, onAutoClose:finish,
+          closeButton:true, onDismiss:dismiss, onAutoClose:finish,
           action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(n);}} : undefined,
         });
         const element=stack.getToasts().find(t=>t.id===id)?.el;
@@ -160,7 +151,7 @@ export class ChisoNotificationHost extends LitElement {
         }
         // Existing manual popovers keep their original top-layer order. Raise
         // the stack above a newly opened app dialog without moving focus.
-        if(announced.length && !this.historyOpen && !stack.shadowRoot.activeElement) {
+        if(announced.length && !stack.shadowRoot.activeElement) {
           for(const popup of stack.shadowRoot.querySelectorAll<HTMLElement>('[popover]')) {
             if(popup.isConnected && popup.matches(':popover-open')) { popup.hidePopover(); popup.showPopover(); }
           }
@@ -182,17 +173,8 @@ export class ChisoNotificationHost extends LitElement {
     requestAnimationFrame(()=>{if(region.isConnected) region.textContent=text;});
     window.setTimeout(()=>region.remove(),10000);
   }
-  private async openHistory() {
-    this.historyOpen=true;
-    await this.updateComplete;
-    const dialog=this.renderRoot.querySelector('dialog'); if (dialog && !dialog.open) dialog.showModal();
-  }
   override render() {
     void this.revision;
-    const rows = appNotifications.history;
-    const queued=rows.filter(n=>!n.presented && !n.dismissed).length;
-    return html`<sonner-toaster position="bottom-right" window="false" gap="8" burst-window="0" burst-linger="0" close-button></sonner-toaster><div class="announcer" role="status" aria-live="polite" aria-atomic="true">${this.announcement}</div><div class="announcer" role="alert" aria-live="assertive" aria-atomic="true">${this.urgentAnnouncement}</div>
-      ${rows.length ? html`<button class="history-toggle" @click=${this.openHistory}>${queued ? `${queued} more · ` : ''}Notifications (${rows.filter(n=>!n.dismissed).length})</button>` : nothing}
-      ${this.historyOpen ? html`<dialog aria-label="Notification history" @close=${() => { this.historyOpen=false; }}><header><h2>Notifications</h2><button @click=${() => this.renderRoot.querySelector('dialog')?.close()}>Close</button></header><ol>${[...rows].reverse().map(n=>html`<li data-notification-id=${n.id}><div class="title">${n.title}</div><div class="detail">${n.detail}</div><time>${new Date(n.at).toLocaleString()}</time>${n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel ? html`<button @click=${() => { this.renderRoot.querySelector('dialog')?.close(); void appNotifications.act(n); }}>${n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat')}</button>` : nothing}${!n.dismissed ? html`<button @click=${() => { void appNotifications.dismiss(n.id); const item=this.visible.get(n.id); if(item) (this.renderRoot.querySelector('sonner-toaster') as SonnerElement)?.dismiss(item.id); }}>Dismiss</button>` : nothing}</li>`)}</ol></dialog>` : nothing}`;
+    return html`<sonner-toaster position="bottom-right" window="false" gap="8" burst-window="0" burst-linger="0" close-button></sonner-toaster><div class="announcer" role="status" aria-live="polite" aria-atomic="true">${this.announcement}</div><div class="announcer" role="alert" aria-live="assertive" aria-atomic="true">${this.urgentAnnouncement}</div>`;
   }
 }
