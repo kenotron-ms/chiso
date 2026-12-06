@@ -47,9 +47,10 @@ func (s *Server) handleSendNotification(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req notificationPublishRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 12<<10))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!validNotificationText(req.WorkID, 256, false) || !validNotificationText(req.ChatID, 256, false) ||
 		!validNotificationText(req.ClientRef, 256, true) || !validNotificationText(req.Title, 160, true) || !validNotificationText(req.Detail, 4096, false) ||
 		(req.Severity != "info" && req.Severity != "success" && req.Severity != "warning" && req.Severity != "error") ||
 		(req.WorkID != "" && req.ChatID != "") {
