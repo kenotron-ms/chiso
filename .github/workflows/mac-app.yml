@@ -1,225 +1,171 @@
-name: Mac App
-
-on:
-  push:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/mac-app.yml'
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/mac-app.yml'
+# CI-only verification harness; do not merge into the application branch.
+name: Verify published Chiso native packages
+'on':
   workflow_dispatch:
     inputs:
-      signed_preview:
-        description: Build a Developer ID signed and notarized DMG
-        type: boolean
-        default: false
-      android_only:
-        description: Run only the isolated Android migration rehearsal
-        type: boolean
-        default: false
-      runtime_only:
-        description: Run only the isolated runtime migration rehearsal
-        type: boolean
-        default: false
-
+      tag:
+        description: Published stable Chiso tag to verify
+        required: true
+        type: string
+      baseline_tag:
+        description: Published signed baseline for the supported updater
+        required: true
+        default: v0.52.290
+        type: string
 permissions:
   contents: read
-
 jobs:
-  validate-scope:
-    if: github.event_name == 'workflow_dispatch' && inputs.android_only && inputs.runtime_only
-    runs-on: ubuntu-24.04
-    steps:
-      - run: |
-          echo 'Choose only one focused rehearsal input.' >&2
-          exit 1
-
-  build:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
+  published-mac-upgrade:
     runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TARGET_TAG: ${{ inputs.tag }}
+      BASELINE_TAG: ${{ inputs.baseline_tag }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build and sign Mac app
-        id: native-build
-        run: desktop/build-mac.sh
-
-      - name: Verify and archive app
+          fetch-depth: 2
+      - name: Guard the CI wrapper and published target
         run: |
-          codesign --verify --strict --verbose=2 'desktop/bin/Muxterm.app'
-          ditto -c -k --sequesterRsrc --keepParent \
-            'desktop/bin/Muxterm.app' \
-            'desktop/bin/Muxterm-macos-arm64.zip'
-
-      - name: Verify Mac Quit and background session choice
-        run: bash desktop/verify-quit-mac.sh
-
-      - name: Verify native browser control
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == kenotron-ms/chiso ]]
+          [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BASELINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TARGET_TAG" != "$BASELINE_TAG" ]]
+          git merge-base --is-ancestor 1ce5aa8e71bfa0ab7447b60b3d71bafab2a1f53e HEAD
+          [[ "$(git diff --name-only 1ce5aa8e71bfa0ab7447b60b3d71bafab2a1f53e HEAD)" == .github/workflows/mac-app.yml ]]
+          mkdir -p "$RUNNER_TEMP/chiso-published-mac" "$RUNNER_TEMP/chiso-published-target" "$RUNNER_TEMP/chiso-published-baseline"
+          gh release view "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url > "$RUNNER_TEMP/chiso-published-mac/release.json"
+          python3 - "$TARGET_TAG" "$RUNNER_TEMP/chiso-published-mac/release.json" <<'CHECKPY'
+          import json,sys
+          release=json.load(open(sys.argv[2]))
+          assert release['tagName']==sys.argv[1] and not release['isDraft'] and not release['isPrerelease']
+          CHECKPY
+      - name: Download and verify the actual published signed packages
         run: |
-          defaults write com.apple.universalaccess reduceMotion -bool false
-          MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py
-
-      - name: Verify native browser with macOS Reduce Motion
-        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+          set -euo pipefail
+          target_version="$(printf '%s' "$TARGET_TAG" | cut -c2-)"
+          baseline_version="$(printf '%s' "$BASELINE_TAG" | cut -c2-)"
+          gh release download "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$target_version-macos-arm64.zip" --pattern "Muxterm-$target_version-macos-arm64.dmg" --pattern macos-checksums.txt --dir "$RUNNER_TEMP/chiso-published-target"
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$baseline_version-macos-arm64.zip" --pattern macos-checksums.txt --dir "$RUNNER_TEMP/chiso-published-baseline"
+          (cd "$RUNNER_TEMP/chiso-published-target" && shasum -a 256 -c macos-checksums.txt)
+          (cd "$RUNNER_TEMP/chiso-published-baseline" && shasum -a 256 -c macos-checksums.txt)
+          ditto -x -k "$RUNNER_TEMP/chiso-published-target/Muxterm-$target_version-macos-arm64.zip" "$RUNNER_TEMP/chiso-published-target"
+          ditto -x -k "$RUNNER_TEMP/chiso-published-baseline/Muxterm-$baseline_version-macos-arm64.zip" "$RUNNER_TEMP/chiso-published-baseline"
+          target="$RUNNER_TEMP/chiso-published-target/Muxterm.app"
+          baseline="$RUNNER_TEMP/chiso-published-baseline/Muxterm.app"
+          codesign --verify --deep --strict "$target"
+          codesign --verify --deep --strict "$baseline"
+          spctl --assess --type execute "$target"
+          spctl --assess --type execute "$baseline"
+          target_team="$(codesign -dv --verbose=4 "$target" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          baseline_team="$(codesign -dv --verbose=4 "$baseline" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          [[ -n "$target_team" && "$target_team" == "$baseline_team" ]]
+          [[ "$(plutil -extract CFBundleVersion raw -o - "$target/Contents/Info.plist")" == "$target_version" ]]
+          [[ "$(plutil -extract CFBundleDisplayName raw -o - "$target/Contents/Info.plist")" == Chiso ]]
+          [[ "$(plutil -extract CFBundleIdentifier raw -o - "$target/Contents/Info.plist")" == io.ampbox.muxterm.desktop ]]
+          git fetch --depth=1 origin "refs/tags/$TARGET_TAG"
+          git rev-parse 'FETCH_HEAD^{}' > "$RUNNER_TEMP/chiso-published-mac/tagged-source.txt"
+          git show 'FETCH_HEAD:desktop/build/Muxterm.icns' > "$RUNNER_TEMP/chiso-published-mac/tagged-icon.icns"
+          cmp "$target/Contents/Resources/Muxterm.icns" "$RUNNER_TEMP/chiso-published-mac/tagged-icon.icns"
+          printf '%s\n' "$target_team" > "$RUNNER_TEMP/chiso-published-mac/signing-team.txt"
+      - name: Exercise the unchanged supported updater with real sessiond
         run: |
-          trap 'defaults delete com.apple.universalaccess reduceMotion || true' EXIT
-          defaults write com.apple.universalaccess reduceMotion -bool true
-          MUXTERM_VERIFY_REDUCED_MOTION=1 python3 desktop/verify-browser-control-mac.py
-
+          set -euo pipefail
+          target_version="$(printf '%s' "$TARGET_TAG" | cut -c2-)"
+          CHISO_MAC_TARGET_VERSION="$target_version" bash desktop/verify-auto-update-mac.sh "$RUNNER_TEMP/chiso-published-baseline/Muxterm.app" "$RUNNER_TEMP/chiso-published-target/Muxterm-$target_version-macos-arm64.zip" "$RUNNER_TEMP/chiso-published-target/macos-checksums.txt"
+      - name: Observe the actually installed icon, native window and Finder
+        run: |
+          set -euo pipefail
+          app="/tmp/ma-$GITHUB_RUN_ID/Muxterm.app"
+          capture="$RUNNER_TEMP/chiso-published-mac"
+          cmp "$app/Contents/Resources/Muxterm.icns" "$capture/tagged-icon.icns"
+          cp "$app/Contents/Info.plist" "$capture/installed-Info.plist"
+          cp "$app/Contents/Resources/Muxterm.icns" "$capture/installed-icon.icns"
+          sips -s format png "$capture/installed-icon.icns" --out "$capture/installed-icon.png" > /dev/null
+          shasum -a 256 "$capture/installed-icon.icns" > "$capture/installed-icon-sha256.txt"
+          xcrun swiftc desktop/verify-browser-focus-mac.swift -o "$RUNNER_TEMP/chiso-published-focus"
+          "$RUNNER_TEMP/chiso-published-focus" show-main
+          "$RUNNER_TEMP/chiso-published-focus" open-settings
+          ready=false
+          for attempt in {1..50}; do
+            if "$RUNNER_TEMP/chiso-published-focus" settings-ready; then ready=true; break; fi
+            sleep 0.2
+          done
+          [[ "$ready" == true ]]
+          screencapture -x "$capture/installed-native-and-Dock.png"
+          osascript - "$app" <<'FINDER'
+          on run argv
+            tell application "Finder"
+              activate
+              reveal POSIX file (item 1 of argv)
+              delay 1
+              set current view of front Finder window to icon view
+              delay 1
+            end tell
+          end run
+          FINDER
+          screencapture -x "$capture/installed-Finder.png"
+          python3 - "$TARGET_TAG" "$capture" <<'REPORTPY'
+          import hashlib,json,pathlib,plistlib,sys
+          root=pathlib.Path(sys.argv[2]);info=plistlib.loads((root/'installed-Info.plist').read_bytes())
+          assert info['CFBundleVersion']==sys.argv[1][1:] and info['CFBundleDisplayName']=='Chiso'
+          report={'status':'PASS-published-Mac-supported-upgrade','tag':sys.argv[1],'source':(root/'tagged-source.txt').read_text().strip(),'version':info['CFBundleVersion'],'bundleIdentifier':info['CFBundleIdentifier'],'signingTeam':(root/'signing-team.txt').read_text().strip(),'installedIconMatchesTaggedResource':True,'installedIconSha256':hashlib.sha256((root/'installed-icon.icns').read_bytes()).hexdigest(),'captures':['installed-icon.png','installed-native-and-Dock.png','installed-Finder.png']}
+          (root/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
+          REPORTPY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-browser-captures
-          path: ${{ runner.temp }}/muxterm-browser-captures
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: muxterm-macos-arm64
-          path: desktop/bin/Muxterm-macos-arm64.zip
-          if-no-files-found: error
-
-  signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-
-      - name: Fetch the published signed app baseline
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/muxterm-published"
-          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
-            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
-            --dir "$RUNNER_TEMP/muxterm-published"
-          (cd "$RUNNER_TEMP/muxterm-published" && shasum -a 256 -c macos-checksums.txt)
-          ditto -x -k "$RUNNER_TEMP/muxterm-published/Muxterm-0.52.289-macos-arm64.zip" "$RUNNER_TEMP/muxterm-published"
-          codesign --verify --deep --strict "$RUNNER_TEMP/muxterm-published/Muxterm.app"
-          spctl --assess --type execute "$RUNNER_TEMP/muxterm-published/Muxterm.app"
-
-      - name: Sign, notarize, and package the Chiso candidate
-        env:
-          MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
-          MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_NOTARY_APPLE_ID: ${{ vars.APPLE_NOTARY_APPLE_ID }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: bash desktop/release-mac.sh 0.99.190
-
-      - name: Compare signing identity and verify the real installed-app upgrade
-        env:
-          CHISO_MAC_TARGET_VERSION: '0.99.190'
-        run: |
-          baseline="$RUNNER_TEMP/muxterm-published/Muxterm.app"
-          source_team="$(codesign -dv --verbose=4 "$baseline" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-          target_team="$(codesign -dv --verbose=4 desktop/bin/Muxterm.app 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-          test -n "$source_team"
-          test "$source_team" = "$target_team"
-          echo "PASS-Mac-signing-team: $source_team"
-          bash desktop/verify-auto-update-mac.sh \
-            "$baseline" desktop/bin/Muxterm-0.99.190-macos-arm64.zip desktop/bin/macos-checksums.txt
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chiso-signed-macos-arm64
-          path: |
-            desktop/bin/Muxterm-0.99.190-macos-arm64.dmg
-            desktop/bin/Muxterm-0.99.190-macos-arm64.zip
-            desktop/bin/macos-checksums.txt
-          if-no-files-found: error
-
-  automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
+          name: chiso-published-mac-verification
+          path: ${{ runner.temp }}/chiso-published-mac
+          if-no-files-found: warn
+  published-android-signature:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TARGET_TAG: ${{ inputs.tag }}
+      BASELINE_TAG: ${{ inputs.baseline_tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-java@v4
         with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-      - name: Build embedded web assets
+          distribution: temurin
+          java-version: '17'
+      - name: Inspect the actual published APK and certificate continuity
         run: |
-          npm ci --prefix web
-          npm run build --prefix web
-      - name: Install Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
-      - name: Verify service-manager update path in disposable VM
-        run: bash tools/verify-automatic-updates-dtu.sh
-
-  android-migration-preview:
-    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only
-    uses: ./.github/workflows/chiso-android-migration.yml
-    with:
-      baseline_tag: v0.52.289
-    secrets: inherit
-
-  runtime-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
-    uses: ./.github/workflows/chiso-runtime-migration.yml
-
-  launchd-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: muxterm-macos-arm64
-          path: ${{ runner.temp }}/chiso-launchd-artifact
-      - name: Prepare exact candidate and published legacy CLI
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/chiso-launchd-candidate" "$RUNNER_TEMP/chiso-launchd-published"
-          ditto -x -k "$RUNNER_TEMP/chiso-launchd-artifact/Muxterm-macos-arm64.zip" "$RUNNER_TEMP/chiso-launchd-candidate"
-          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
-            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
-            --dir "$RUNNER_TEMP/chiso-launchd-published"
-          cd "$RUNNER_TEMP/chiso-launchd-published"
-          shasum -a 256 -c macos-checksums.txt
-          ditto -x -k Muxterm-0.52.289-macos-arm64.zip .
-          codesign --verify --strict --verbose=2 Muxterm.app
-          npm install --prefix "$RUNNER_TEMP/chiso-launchd-tools" @playwright/cli@0.1.25
-      - name: Verify actual launchd legacy upgrade, rollback and clean install
-        run: python3 tools/verify-chiso-launchd-migration.py
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == kenotron-ms/chiso ]]
+          [[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BASELINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          target_version="$(printf '%s' "$TARGET_TAG" | cut -c2-)"
+          baseline_version="$(printf '%s' "$BASELINE_TAG" | cut -c2-)"
+          input="$RUNNER_TEMP/chiso-published-android-input"
+          evidence="$RUNNER_TEMP/chiso-published-android"
+          mkdir -p "$input" "$evidence"
+          gh release download "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$target_version-android.apk" --pattern android-checksums.txt --dir "$input"
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$baseline_version-android.apk" --dir "$input"
+          (cd "$input" && sha256sum -c android-checksums.txt)
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$input/Muxterm-$target_version-android.apk" > "$evidence/target-certificate.txt"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$input/Muxterm-$baseline_version-android.apk" > "$evidence/baseline-certificate.txt"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$input/Muxterm-$target_version-android.apk" > "$evidence/target-package.txt"
+          python3 - "$TARGET_TAG" "$evidence" <<'CERTPY'
+          import json,pathlib,re,sys
+          root=pathlib.Path(sys.argv[2])
+          def certificate(name):
+              return re.search(r'certificate SHA-256 digest: ([0-9a-fA-F]+)',(root/name).read_text()).group(1).lower()
+          digest=certificate('target-certificate.txt')
+          assert digest==certificate('baseline-certificate.txt')=='32c5b0bf1146111d3ecd151c1c8c44ccde83ed2e0e528f4a420fecd9e9bc76ec'
+          badge=(root/'target-package.txt').read_text()
+          assert "package: name='io.ampbox.muxterm'" in badge and "application-label:'Chiso'" in badge
+          assert "versionName='"+sys.argv[1][1:]+"'" in badge
+          assert "launchable-activity: name='io.ampbox.muxterm.MainActivity'" in badge
+          report={'status':'PASS-published-Android-package-signature','tag':sys.argv[1],'version':sys.argv[1][1:],'package':'io.ampbox.muxterm','label':'Chiso','publishedBaselineCertificateMatches':True,'signerSha256':digest}
+          (root/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
+          CERTPY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: chiso-launchd-migration-evidence
-          path: ${{ runner.temp }}/chiso-launchd-evidence
+          name: chiso-published-android-verification
+          path: ${{ runner.temp }}/chiso-published-android
           if-no-files-found: warn
