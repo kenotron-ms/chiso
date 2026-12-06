@@ -27,7 +27,7 @@ const sshBinary = "ssh"
 // Transport is the SSH implementation of transport.Transport.
 type Transport struct {
 	// RemoteBinary optionally names an ABSOLUTE path to chiso on the far
-	// side. Empty (the default) means resolve `chiso` through a login shell.
+	// side. Empty resolves chiso first, then the legacy muxterm command through a login shell.
 	//
 	// Set it when the login shell is a bad place to run things — most
 	// commonly a host whose profile scripts print to stdout, which would
@@ -69,11 +69,7 @@ func (t *Transport) Dial(ctx context.Context, host transport.HostRef) (net.Conn,
 // DialChat opens an authenticated HTTP bridge to the remote chiso chat API.
 // The remote helper reads its own same-user server token; it never crosses SSH.
 func (t *Transport) DialChat(ctx context.Context, host transport.HostRef) (net.Conn, error) {
-	command := "bash -lc " + shellQuote("chiso chat-connect")
-	if t.RemoteBinary != "" {
-		command = shellQuote(t.RemoteBinary) + " chat-connect"
-	}
-	return t.dialCommand(ctx, host, command, true)
+	return t.dialCommand(ctx, host, t.helperCommand("chat-connect"), true)
 }
 
 func (t *Transport) dialCommand(ctx context.Context, host transport.HostRef, command string, chat bool) (net.Conn, error) {
@@ -174,10 +170,19 @@ func configOverride() string { return identity.Getenv("MUXTERM_SSH_CONFIG") }
 // sessiond-connect` fails with command-not-found on a host where chiso is
 // installed and working. `bash -lc` reads the profile that puts it on PATH.
 func (t *Transport) remoteCommand() string {
+	return t.helperCommand("sessiond-connect")
+}
+
+func (t *Transport) helperCommand(helper string) string {
 	if t.RemoteBinary != "" {
-		return shellQuote(t.RemoteBinary) + " sessiond-connect"
+		return shellQuote(t.RemoteBinary) + " " + helper
 	}
-	return "bash -lc " + shellQuote("chiso sessiond-connect")
+	// Resolve names before execution; a failing canonical command must never
+	// silently retry another binary. Keep lookup output out of both protocols.
+	script := "if command -v chiso >/dev/null 2>&1; then exec chiso " + helper +
+		"; elif command -v muxterm >/dev/null 2>&1; then exec muxterm " + helper +
+		"; else echo 'chiso or legacy muxterm command not found' >&2; exit 127; fi"
+	return "bash -lc " + shellQuote(script)
 }
 
 // shellQuote single-quotes s for the remote shell, rendering an embedded quote

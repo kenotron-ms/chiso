@@ -90,6 +90,11 @@ an ephemeral alternate-port instance. Dev and native local launchers clear that
 marker. Existing sessiond is left running during a deploy; its update restart
 remains subject to the existing restore-capability gate.
 
+SSH discovery and the terminal/chat bridges look up `chiso` first, then
+`muxterm` only when the canonical command is absent. An explicit remote binary
+path remains pinned. Execution failures are reported directly rather than
+silently retrying a different command; protocol streams contain no lookup output.
+
 A system sessiond holds `.system-sessiond-runtime` in its shared data directory
 under an exclusive lifetime lock. Read-only CLI, SSH transport and MCP clients
 first use their own runtime socket. If absent, a normal Linux login runtime
