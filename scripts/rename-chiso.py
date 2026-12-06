@@ -14,7 +14,23 @@ import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = 'scripts/rename-chiso.py'
-DOM_CONSUMERS = {'desktop/assets/browser.js', 'desktop/assets/shell.css', 'desktop/local.go'}
+PRIVATE_ANDROID_TYPES = {'MuxtermWebView': 'ChisoWebView',
+                         'MuxtermChromeClient': 'ChisoChromeClient',
+                         'MuxtermSession': 'ChisoSession'}
+PRIVATE_ANDROID_MOVES = {
+    'android/app/src/main/java/io/ampbox/muxterm/MuxtermWebView.kt':
+        'android/app/src/main/java/io/ampbox/muxterm/ChisoWebView.kt',
+    'android/app/src/main/java/io/ampbox/muxterm/MuxtermChromeClient.kt':
+        'android/app/src/main/java/io/ampbox/muxterm/ChisoChromeClient.kt',
+    'android/app/src/main/java/io/ampbox/muxterm/car/MuxtermSession.kt':
+        'android/app/src/main/java/io/ampbox/muxterm/car/ChisoSession.kt',
+}
+PRIVATE_ANDROID_REFERENCES = set(PRIVATE_ANDROID_MOVES) | set(PRIVATE_ANDROID_MOVES.values()) | {
+    'android/app/src/main/java/io/ampbox/muxterm/MainActivity.kt',
+    'android/app/src/main/java/io/ampbox/muxterm/car/MuxtermCarAppService.kt',
+    'android/app/src/main/java/io/ampbox/muxterm/car/FleetRepository.kt',
+}
+DOM_CONSUMERS = {'desktop/assets/browser.js', 'desktop/assets/shell.css', 'desktop/local.go'} | PRIVATE_ANDROID_REFERENCES
 LEGACY = re.compile(r'(?i:muxterm)|(?<![\w])(?:mux-|MUX-|Mux(?=[A-Z])|mux(?=[A-Z]))')
 # Separate delivery nodes own these surfaces. Every occurrence is still inventoried.
 DEFERRED = {
@@ -90,6 +106,11 @@ def deferred(path):
 
 
 def transform(text, path=''):
+    if path in PRIVATE_ANDROID_REFERENCES:
+        # These helpers are direct construction details, not Android manifest
+        # components. Preserve every package, bridge, preference and service ID.
+        return re.sub(r'\b(?:MuxtermWebView|MuxtermChromeClient|MuxtermSession)\b',
+                      lambda match: PRIVATE_ANDROID_TYPES[match.group()], text)
     if path in {'bundle.md', 'behaviors/muxterm.yaml', 'behaviors/chiso.yaml',
                 'agents/muxterm-expert.md', 'agents/chiso-expert.md',
                 'context/muxterm-awareness.md', 'context/chiso-awareness.md'}:
@@ -148,6 +169,8 @@ def transform(text, path=''):
 
 
 def newpath(path):
+    if path in PRIVATE_ANDROID_MOVES:
+        return PRIVATE_ANDROID_MOVES[path]
     if deferred(path):
         return path
     return re.sub('muxterm|(?<=/)mux(?=-)', lambda m: 'Chiso' if m.group()[0].isupper() else 'chiso', path, flags=re.I)

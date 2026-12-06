@@ -24,7 +24,7 @@ import androidx.core.content.ContextCompat
  * unconditionally. We check the origin first, grant only audio, and never grant
  * optimistically before the app itself holds RECORD_AUDIO.
  */
-class MuxtermChromeClient(private val activity: Activity) : WebChromeClient() {
+class ChisoChromeClient(private val activity: Activity) : WebChromeClient() {
 
     companion object {
         const val REQ_RECORD_AUDIO = 4001

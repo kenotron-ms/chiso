@@ -17,6 +17,13 @@ references. Legacy published behavior, agent and context paths remain symlinks
 to their canonical files for saved source includes and bundle registrations.
 These source-path aliases are distinct from saved application links.
 
+Android's `ChisoWebView`, `ChisoChromeClient` and `ChisoSession` are private
+construction details, so their types and source filenames use Chiso. The
+transformation replaces only those type tokens and their direct references.
+The installed `MuxtermCarAppService` component, `MainActivity`, package identity,
+stored preferences and native bridges keep their compatibility names. These
+private helper moves add three to the deterministic source move count.
+
 ## Reproduce the inventory
 
 Run from the renamed checkout; output stays outside the repository:
