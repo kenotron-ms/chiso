@@ -45,7 +45,7 @@ func (h *sdkChatHost) workerRecoveryAuthorityLocked(item *sdkWorkItem, chat *sdk
 		(item.Status != "active" && !(item.Status == "open" && item.OwnerSessionID == "")) || workRecoveryChat(item) != chat.ID || !workGoalDispatchAuthorized(item) || len(h.workWaitingOnLocked(item)) != 0 {
 		return false, "Work is no longer authorized for recovery."
 	}
-	goal, err := h.goals.update(*chat, nil)
+	goal, err := h.goals.currentState(*chat)
 	if err != nil {
 		return false, "The goal ledger could not be read: " + err.Error()
 	}
@@ -138,7 +138,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 		allowed, reason := h.workerRecoveryAuthorityLocked(item, chat)
 		if !allowed {
 			// Explicit human holds are preserved without a new failure notification.
-			goal, err := h.goals.update(*chat, nil)
+			goal, err := h.goals.currentState(*chat)
 			if err == nil && (goal.HumanPaused || goal.RequestedRevision > 0 && (goal.State == "paused" || goal.State == "cleared")) {
 				continue
 			}
@@ -233,7 +233,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 			h.mu.Lock()
 			currentChat := h.chats[chatID]
 			if currentChat != nil {
-				goal, _ := h.goals.update(*currentChat, nil)
+				goal, _ := h.goals.currentState(*currentChat)
 				nativeAttached = h.nativeGoalRecoveryAllowedLocked(currentChat) && (goal.State == "active" || goal.State == "continuing")
 			}
 			h.mu.Unlock()
@@ -255,7 +255,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	recovery = *current.Recovery
 	if !accepted {
 		if chat := h.chats[chatID]; chat != nil {
-			goal, _ := h.goals.update(*chat, nil)
+			goal, _ := h.goals.currentState(*chat)
 			if goalRecoveryHeld(goal) {
 				recovery.State = "held"
 				recovery.Detail = "Recovery held by the existing native goal pause."

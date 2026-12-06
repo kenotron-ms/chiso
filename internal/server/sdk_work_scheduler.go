@@ -157,7 +157,7 @@ func (s *Server) reconcileWorkFailures() {
 			continue
 		}
 		if worker != nil {
-			goal, err := h.goals.update(*worker, nil)
+			goal, err := h.goals.currentState(*worker)
 			if err == nil && (goal.HumanPaused || goal.RequestedRevision > 0 && (goal.State == "paused" || goal.State == "cleared")) {
 				continue
 			}
@@ -174,13 +174,13 @@ func (s *Server) reconcileWorkFailures() {
 			item.Dispatch.GoalMode == "muxterm-work" && worker != nil && worker.State == "ready" && worker.LastTurnOutcome == "cancelled" {
 			// A human pause can cancel kickoff before the agent claims Work.
 			// The explicit human resume path owns the next input receipt.
-			goal, err := h.goals.update(*worker, nil)
+			goal, err := h.goals.currentState(*worker)
 			if err == nil && goal.Mode == "muxterm-work" && (goal.HumanPaused || goal.State == "active" || goal.State == "paused") {
 				continue
 			}
 		}
 		if worker != nil && worker.State == "uncertain" && item.GraphID != "" && item.OwnerSessionID == workerID {
-			goal, err := h.goals.update(*worker, nil)
+			goal, err := h.goals.currentState(*worker)
 			if err == nil && workGoalMatches(item, workerID, goal) {
 				event := h.workRestartEventLocked(item, worker, goal)
 				if goal.HumanPaused || worker.UpdateRecoveryUnix != 0 || (event != "" && (item.Dispatch.ContinuationEventID != event || item.Dispatch.ContinuationState == "preparing")) {

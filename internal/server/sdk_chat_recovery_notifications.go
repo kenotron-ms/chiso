@@ -418,7 +418,7 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 		h.mu.Unlock()
 		if err == nil && result.GenerationID == generation && result.Status == "completed" {
 			// Goal state must be reconciled from its own native receipt, too.
-			document, goalErr := h.goals.update(snapshot, nil)
+			document, goalErr := h.goals.currentState(snapshot)
 			if goalErr == nil && document.RequestedRevision > 0 {
 				condition := ""
 				for _, rev := range document.Revisions {
@@ -514,7 +514,7 @@ func (h *sdkChatHost) requireInterruptedTurn(incidentID, id, eventID, evidence s
 		h.mu.Unlock()
 		return
 	}
-	goal, _ := h.goals.update(*chat, nil)
+	goal, _ := h.goals.currentState(*chat)
 	if goalRecoveryHeld(goal) {
 		target.State = "held"
 		target.Evidence = "Recovery held by the existing goal pause."
@@ -587,7 +587,7 @@ func (h *sdkChatHost) closedWorkOwnsInterruptedTurnLocked(chat *sdkChat) bool {
 	if chat.TurnStartedAt.IsZero() {
 		return false
 	}
-	goal, err := h.goals.update(*chat, nil)
+	goal, err := h.goals.currentState(*chat)
 	if err != nil {
 		return false
 	}
