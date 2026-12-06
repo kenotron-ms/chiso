@@ -19,13 +19,25 @@ on:
         description: Run only the isolated Android migration rehearsal
         type: boolean
         default: false
+      runtime_only:
+        description: Run only the isolated runtime migration rehearsal
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  validate-scope:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_only && inputs.runtime_only
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo 'Choose only one focused rehearsal input.' >&2
+          exit 1
+
   build:
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +92,7 @@ jobs:
           if-no-files-found: error
 
   signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -141,7 +153,7 @@ jobs:
           if-no-files-found: error
 
   automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -165,7 +177,7 @@ jobs:
         run: bash tools/verify-automatic-updates-dtu.sh
 
   android-migration-preview:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only
     uses: ./.github/workflows/chiso-android-migration.yml
     with:
       baseline_tag: v0.52.289
@@ -176,7 +188,7 @@ jobs:
     uses: ./.github/workflows/chiso-runtime-migration.yml
 
   launchd-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
     needs: build
     runs-on: macos-26
     timeout-minutes: 30

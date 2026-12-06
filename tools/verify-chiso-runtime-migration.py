@@ -312,6 +312,45 @@ def verify_system_deployment():
       await page.waitForFunction(()=>window.__chiso?.snapshot(1)?.rowText.some(line=>line.trim()==='SSH_DEPLOY_REAL_SESSIOND_OK'));
     }""")
     screenshot('deployed','ssh-deployed-terminal')
+    lookup_env=deployment.copy()
+    lookup_env['CHISO_SSH_CONFIG']=str(secret_dir/'ssh_config')
+    lookup_env['MUXTERM_SSH_CONFIG']=str(secret_dir/'ssh_config')
+    _,canonical_lookup=run('go','run','./tools/verify-chiso-ssh-compat','chiso',env=lookup_env)
+    (work/'ssh-canonical-command.json').write_text(canonical_lookup)
+    # Keep the real browser/server/daemon alive while exposing only the old
+    # command name. A hard link preserves the running executable inode.
+    try:
+        run('ssh','root@chiso-dtu',"""set -eu
+test -f /usr/local/bin/chiso
+test -L /usr/local/bin/muxterm
+test ! -e /usr/local/bin/.chiso-ssh-compat-190
+ln /usr/local/bin/chiso /usr/local/bin/.muxterm-ssh-compat-190
+mv -f /usr/local/bin/.muxterm-ssh-compat-190 /usr/local/bin/muxterm
+mv /usr/local/bin/chiso /usr/local/bin/.chiso-ssh-compat-190
+""",env=deployment)
+        old_code,old_error=run('ssh','root@chiso-dtu',"bash -lc 'chiso sessiond-connect'",env=deployment,ok=False)
+        if old_code!=127 or 'command not found' not in old_error:
+            raise RuntimeError('legacy-name fixture did not reproduce missing canonical command: '+old_error)
+        _,legacy_lookup=run('go','run','./tools/verify-chiso-ssh-compat','muxterm',env=lookup_env)
+        (work/'ssh-legacy-command.json').write_text(legacy_lookup)
+        legacy_evidence=json.loads(legacy_lookup)
+        legacy_evidence['previousCommandExit']=old_code
+        passed('PASS-SSH-legacy-command-fallback',legacy_evidence)
+    finally:
+        # Reconcile durable paths before restoration; never replay publication
+        # blindly after an uncertain SSH acknowledgement.
+        run('ssh','root@chiso-dtu',"""set -eu
+if [ -f /usr/local/bin/.chiso-ssh-compat-190 ]; then
+  test ! -e /usr/local/bin/chiso
+  mv /usr/local/bin/.chiso-ssh-compat-190 /usr/local/bin/chiso
+fi
+test -f /usr/local/bin/chiso
+if [ ! -L /usr/local/bin/muxterm ]; then
+  test /usr/local/bin/chiso -ef /usr/local/bin/muxterm
+  ln -s chiso /usr/local/bin/.muxterm-ssh-restore-190
+  mv -f /usr/local/bin/.muxterm-ssh-restore-190 /usr/local/bin/muxterm
+fi
+""",env=deployment)
     browser_close('deployed')
     passed('PASS-SSH-system-deploy',{'supervisedWebAndDaemon':True,'plainSSHDiscovery':True,'remoteTransportDiscovery':True,'customRuntimeStayedIsolated':True,'realBrowserAndDaemon':True})
     run('sudo','systemctl','stop','chiso.service','chiso-sessiond.service')
