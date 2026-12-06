@@ -22,7 +22,7 @@ component-library pull request workflow uploads the built catalog and a curated
 reviewers. Those PNGs are generated in CI and stay outside git.
 
 The public catalog is deployed as static files to
-`https://kenotron-ms.github.io/chiso/storybook/` by the `Chiso Pages` workflow. The Pages root is the public Chiso landing page.
+`https://chiso.ai/storybook/` by the `Chiso Pages` workflow. The domain root is the public Chiso landing page.
 That workflow builds from this review branch until merge and from `main` after
 merge. It needs no AI keys or application server: Storybook API requests and
 event streams stay inside browser fixtures, and an unconfigured request gets a

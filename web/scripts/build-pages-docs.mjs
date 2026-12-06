@@ -4,6 +4,7 @@ import { Marked } from 'marked';
 
 const root = new URL('../../', import.meta.url);
 const repository = 'https://github.com/kenotron-ms/chiso';
+const website = 'https://chiso.ai';
 const groups = [
   ['Get started', [
     ['README.md', 'index.html', 'Overview'],
@@ -101,6 +102,7 @@ for (const [file, output, label] of entries) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} | Chiso</title>
+  <link rel="canonical" href="${website}/docs/${output === 'index.html' ? '' : output}">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../assets/docs.css">

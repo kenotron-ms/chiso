@@ -4,7 +4,7 @@
 
 Start a chat with an agent you use, then give separate tasks to other agents as your project grows. Chiso keeps conversations, project files, and task progress together so you can see what’s running and review what’s ready.
 
-[Website](https://kenotron-ms.github.io/chiso/) · [User guide](https://kenotron-ms.github.io/chiso/docs/) · [Set up Chiso](https://kenotron-ms.github.io/chiso/docs/installation.html)
+[Website](https://chiso.ai/) · [User guide](https://chiso.ai/docs/) · [Set up Chiso](https://chiso.ai/docs/installation.html)
 
 <p align="center">
   <img src="docs/marketing/work-digest.png" alt="Chiso's Work summary showing tasks in progress and items ready for review" width="800">
@@ -96,6 +96,6 @@ Chiso is self-hosted. The server handles the web UI, authentication, and chat co
 
 From source, `make build` produces the embedded web UI and Go binary. For isolated local development use `make dev-local`; it serves on `127.0.0.1:8313`. See [development setup](docs/guides/installation-and-updates.md#development) and read [AGENTS.md](AGENTS.md) before running verification on a machine with Chiso installed.
 
-[Storybook](https://kenotron-ms.github.io/chiso/storybook/) documents the interface components for contributors.
+[Storybook](https://chiso.ai/storybook/) documents the interface components for contributors.
 
 Chiso is [MIT licensed](LICENSE).
