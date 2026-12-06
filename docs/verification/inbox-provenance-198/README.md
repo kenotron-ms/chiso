@@ -1,0 +1,1 @@
+Final UI evidence for Inbox check provenance, retry status, and removed origins. Detailed browser scenarios, receipts, checks, and remaining limitations are recorded in [PR #774](https://github.com/kenotron-ms/chiso/pull/774). The remote image shows the Storybook state; it does not claim SSH integration verification.
