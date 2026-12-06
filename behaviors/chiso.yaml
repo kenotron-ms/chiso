@@ -59,8 +59,18 @@ tools:
     config:
       servers:
         chiso:
-          command: chiso
-          args: ["mcp"]
+          command: sh
+          args:
+            - -c
+            - |
+              if command -v chiso >/dev/null 2>&1; then
+                exec chiso mcp
+              elif command -v muxterm >/dev/null 2>&1; then
+                exec muxterm mcp
+              else
+                echo 'Chiso or legacy muxterm command not found' >&2
+                exit 127
+              fi
           # chiso mcp connects to the running chiso server via WebSocket.
           # By default it targets localhost:8080. Override with CHISO_ADDR env var
           # if your chiso server is running on a different address.

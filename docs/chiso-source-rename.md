@@ -16,6 +16,12 @@ registering the legacy namespace. The source transformation reproduces these
 references. Legacy published behavior, agent and context paths remain symlinks
 to their canonical files for saved source includes and bundle registrations.
 These source-path aliases are distinct from saved application links.
+The behavior's MCP launcher resolves `chiso` first and uses `muxterm` only when
+the canonical command is absent. Existing CLIs refresh saved behavior sources
+before their own binary upgrades, so the legacy include must still launch on a
+legacy-only installation. The POSIX shell suppresses lookup output and executes
+the selected command once; server or authentication failures never retry another
+binary. The declared bundle and MCP server names remain Chiso.
 
 Android's `ChisoWebView`, `ChisoChromeClient` and `ChisoSession` are private
 construction details, so their types and source filenames use Chiso. The

@@ -55,6 +55,23 @@ FIXED_FILES = {'modules/hooks-muxterm-session': 'legacy cached hook source direc
 BUNDLE_ALIASES = {'behaviors/muxterm.yaml': 'chiso.yaml',
                   'agents/muxterm-expert.md': 'chiso-expert.md',
                   'context/muxterm-awareness.md': 'chiso-awareness.md'}
+BEHAVIOR_MCP_LAUNCH = '''          command: sh
+          args:
+            - -c
+            - |
+              if command -v chiso >/dev/null 2>&1; then
+                exec chiso mcp
+              elif command -v muxterm >/dev/null 2>&1; then
+                exec muxterm mcp
+              else
+                echo 'Chiso or legacy muxterm command not found' >&2
+                exit 127
+              fi'''
+BEHAVIOR_LEGACY_LINES = {
+    'elif command -v muxterm >/dev/null 2>&1; then',
+    'exec muxterm mcp',
+    "echo 'Chiso or legacy muxterm command not found' >&2",
+}
 # Wire/storage identities stay byte-for-byte compatible until Work #190 migrates them.
 # Unlike a file exclusion, each protected occurrence gets its own residual entry.
 COMPAT = re.compile(
@@ -167,6 +184,13 @@ def transform(text, path=''):
         text = text[:-2] + "  // Existing verification clients may still use the original browser hook.\n  (window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm =\n    (window as unknown as { __chiso?: Record<string, unknown> }).__chiso;\n}\n"
     if path == 'modules/hooks-muxterm-session/pyproject.toml':
         text = text.replace('hooks-chiso-session = "amplifier_module_hooks_chiso_session:mount"', 'hooks-chiso-session = "amplifier_module_hooks_chiso_session:mount"\nhooks-muxterm-session = "amplifier_module_hooks_chiso_session:mount"')
+    if path in {'behaviors/muxterm.yaml', 'behaviors/chiso.yaml'}:
+        # A saved legacy include can refresh before its installed CLI upgrades.
+        # Resolve by existence, then exec once; never retry a failed MCP server.
+        old = '          command: chiso\n          args: ["mcp"]'
+        if old not in text:
+            raise RuntimeError('unexpected behavior MCP launch configuration')
+        text = text.replace(old, BEHAVIOR_MCP_LAUNCH, 1)
     return text
 
 
@@ -226,6 +250,8 @@ def inventory(destination, baseline=None):
                 why = reason
                 if not why and name == 'sdk-chat/instance-xdg.mjs' and line == "  const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');" and m.group() == 'MUXTERM':
                     why = 'exact legacy environment namespace matcher; both input spellings resolve canonical-first'
+                if name == 'behaviors/chiso.yaml' and line.strip() in BEHAVIOR_LEGACY_LINES:
+                    why = 'legacy MCP command discovery for saved behavior includes refreshed before CLI upgrade'
                 if not why:
                     why = 'compatibility-contract' if COMPAT.search(line) or re.search(r'(?:Join|join)\(.*[\x22\x27]muxterm[\x22\x27]|/\s*[\x22\x27]muxterm[\x22\x27]|(?:\.config|\.local/share|XDG_(?:CONFIG|DATA|RUNTIME)_(?:HOME|DIR)|/run/user/\d+|/tmp/xdg)/muxterm|muxterm-%d|muxterm-\{os\.getuid\(\)\}|muxterm/sdk-chat|# (?:>>>|<<<) muxterm remote:|HasPrefix\((?:segment|harness), \x22muxterm|__muxterm|hooks-muxterm-session', line) or (name.startswith('internal/authserver/') and re.search('muxterm-(?:web|mcp)', line)) or (name == 'internal/update/apply.go' and '"restart", "muxterm"' in line) else 'UNCLASSIFIED'
                 matches.append({'line': lineno, 'column': m.start()+1, 'token': m.group(), 'text': line, 'reason': why})
