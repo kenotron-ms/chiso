@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Guard the CI wrapper and published target
         run: |
           set -euo pipefail
@@ -81,12 +81,37 @@ jobs:
           app="/tmp/ma-$GITHUB_RUN_ID/Muxterm.app"
           capture="$RUNNER_TEMP/chiso-published-mac"
           cmp "$app/Contents/Resources/Muxterm.icns" "$capture/tagged-icon.icns"
+          python3 - "$app" "$capture" <<'TERMPY'
+          import json,os,pathlib,subprocess,sys,time
+          app=pathlib.Path(sys.argv[1]);root=pathlib.Path(sys.argv[2]);home=app.parent
+          support=home/'Library/Application Support/muxterm-desktop/local'
+          env={**os.environ,'HOME':str(home),'XDG_RUNTIME_DIR':str(support/'runtime'),'XDG_CONFIG_HOME':str(support/'config'),'XDG_DATA_HOME':str(support/'data')}
+          server=str(app/'Contents/MacOS/muxterm-server');started=time.monotonic()
+          marker='publishedmacpostupgradeok'
+          while True:
+              sent=subprocess.run([server,'pane','send','1','--workspace','w1','--text','echo '+marker,'--keys','Enter'],env=env,text=True,capture_output=True)
+              if sent.returncode==0:break
+              assert 'preparing a safe update' in sent.stderr+sent.stdout, sent.stderr+sent.stdout
+              assert time.monotonic()-started<240, 'Legacy daemon update gate did not expire'
+              time.sleep(2)
+          for attempt in range(30):
+              result=subprocess.run([server,'read-screen','1','--workspace','w1','--json'],env=env,text=True,capture_output=True,check=True)
+              screen=json.loads(result.stdout)
+              if marker in [line.strip() for line in screen.get('text','').splitlines()]:break
+              time.sleep(1)
+          else:raise AssertionError('Published update did not retain a usable real terminal')
+          (root/'post-upgrade-terminal.json').write_text(json.dumps({'marker':marker,'workspace':'w1','pane':1,'gateWaitSeconds':round(time.monotonic()-started,1),'screen':screen},indent=2)+'\n')
+          print('PASS-published-Mac-post-upgrade-terminal',marker)
+          TERMPY
           cp "$app/Contents/Info.plist" "$capture/installed-Info.plist"
           cp "$app/Contents/Resources/Muxterm.icns" "$capture/installed-icon.icns"
           sips -s format png "$capture/installed-icon.icns" --out "$capture/installed-icon.png" > /dev/null
           shasum -a 256 "$capture/installed-icon.icns" > "$capture/installed-icon-sha256.txt"
           xcrun swiftc desktop/verify-browser-focus-mac.swift -o "$RUNNER_TEMP/chiso-published-focus"
           "$RUNNER_TEMP/chiso-published-focus" show-main
+          "$RUNNER_TEMP/chiso-published-focus" press Terminal
+          sleep 1
+          screencapture -x "$capture/installed-terminal.png"
           "$RUNNER_TEMP/chiso-published-focus" open-settings
           ready=false
           for attempt in {1..50}; do
@@ -109,7 +134,7 @@ jobs:
           import hashlib,json,pathlib,plistlib,sys
           root=pathlib.Path(sys.argv[2]);info=plistlib.loads((root/'installed-Info.plist').read_bytes())
           assert info['CFBundleVersion']==sys.argv[1][1:] and info['CFBundleDisplayName']=='Chiso'
-          report={'status':'PASS-published-Mac-supported-upgrade','tag':sys.argv[1],'source':(root/'tagged-source.txt').read_text().strip(),'version':info['CFBundleVersion'],'bundleIdentifier':info['CFBundleIdentifier'],'signingTeam':(root/'signing-team.txt').read_text().strip(),'installedIconMatchesTaggedResource':True,'installedIconSha256':hashlib.sha256((root/'installed-icon.icns').read_bytes()).hexdigest(),'captures':['installed-icon.png','installed-native-and-Dock.png','installed-Finder.png']}
+          report={'status':'PASS-published-Mac-supported-upgrade','tag':sys.argv[1],'source':(root/'tagged-source.txt').read_text().strip(),'version':info['CFBundleVersion'],'bundleIdentifier':info['CFBundleIdentifier'],'signingTeam':(root/'signing-team.txt').read_text().strip(),'installedIconMatchesTaggedResource':True,'realPostUpgradeTerminalVerified':True,'installedIconSha256':hashlib.sha256((root/'installed-icon.icns').read_bytes()).hexdigest(),'captures':['installed-icon.png','installed-native-and-Dock.png','installed-Finder.png']}
           (root/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
           REPORTPY
       - uses: actions/upload-artifact@v4
