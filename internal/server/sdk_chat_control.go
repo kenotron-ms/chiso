@@ -461,7 +461,14 @@ func (s *Server) handleSDKControlHistory(w http.ResponseWriter, r *http.Request)
 	outputNext, outputLength := 0, 0
 	if file != nil {
 		defer file.Close()
-		reader := bufio.NewReaderSize(file, 64<<10)
+		info, err := file.Stat()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		// A working chat may keep appending while the response is decoded.
+		// Bound this read to its initial snapshot rather than chasing writers.
+		reader := bufio.NewReaderSize(io.LimitReader(file, info.Size()), 64<<10)
 		for {
 			line, readErr := reader.ReadBytes('\n')
 			var event sdkEvent
