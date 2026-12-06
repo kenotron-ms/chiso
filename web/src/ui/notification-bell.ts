@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Bell, X } from 'lucide';
 import { icon } from '../lib/icons.js';
-import { appNotifications } from '../lib/app-notifications.js';
+import { notificationDisplay, appNotifications } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import './button.js';
 import './menu.js';
@@ -49,7 +49,7 @@ export class ChisoNotificationBell extends LitElement {
   }
   override render() {
     void this.revision;
-    const rows=appNotifications.history;
+    const rows=appNotifications.history.map(notificationDisplay);
     const unread=rows.filter(n=>!n.read).length;
     return html`<chiso-ui-button icon-only variant="quiet" size=${this.compact ? 'large' : 'small'} accessible-label=${unread ? `Notifications, ${unread} unread` : 'Notifications'} tooltip="Notifications" haspopup="dialog" .expanded=${this.open} @click=${()=>this.open ? this.close() : this.open=true}>${icon(Bell,{size:17})}${unread ? html`<span class="dot" aria-hidden="true"></span>` : nothing}</chiso-ui-button>
       ${popupPresence(this.open ? html`<chiso-ui-menu content label="Notification history" .reference=${this.renderRoot.querySelector('chiso-ui-button')} @menu-dismiss=${(e:CustomEvent)=>{e.stopPropagation();this.close(e.detail?.restoreFocus !== false);}}><section><header><h2>Notifications</h2><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Close notifications" @click=${()=>this.close()}>${icon(X,{size:16})}</chiso-ui-button></header>

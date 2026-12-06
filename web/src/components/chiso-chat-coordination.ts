@@ -77,6 +77,8 @@ export class ChisoChatCoordination extends LitElement {
   private readonly notificationErrors = new NotificationErrors(this);
   @property() sessionId = '';
   @property() projectId = '';
+  @property() projectLabel = '';
+  @property() initialView:'work'|'inbox' = 'work';
   @property() remoteHost = '';
   @state() private labelProjectId = '';
   private get workProjectId() { return this.projectId || this.labelProjectId; }
@@ -311,6 +313,7 @@ export class ChisoChatCoordination extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     document.addEventListener('click', this.onWorkActionsOutsideClick, true);
+    if(this.initialView==='inbox') this.workTab='github';
     void this.refresh();
     this.poll = window.setInterval(() => { if (!document.hidden) void this.refresh(); }, 3000);
   }
@@ -457,6 +460,7 @@ export class ChisoChatCoordination extends LitElement {
     const key = this.refreshKey;
     this.loading = true;
     try {
+      if(this.workTab==='github' && !this.detail) { await this.loadInbox(); if(key===this.refreshKey) this.error=''; return; }
       if (!this.workProjectId) {
         const selected = this.detail;
         if (!selected) return;
@@ -477,7 +481,7 @@ export class ChisoChatCoordination extends LitElement {
           this.detail = detail;
         }
       }
-      if (!this.remoteHost && this.workTab === 'github') await this.loadInbox();
+      if (this.workTab === 'github') await this.loadInbox();
       await this.refreshWorkChatGoal();
       this.error = '';
     } catch (error) { if (key === this.refreshKey) this.error = String(error); }
@@ -580,7 +584,7 @@ export class ChisoChatCoordination extends LitElement {
     } catch (error) { this.error = String(error); }
     finally { this.ackSending = false; }
   }
-  private projectName() { return sdkChats.projects.find(project => project.id === this.workProjectId && (project.remoteHost || '') === this.remoteHost)?.name || 'This project'; }
+  private projectName() { return sdkChats.projects.find(project => project.id === this.workProjectId && (project.remoteHost || '') === this.remoteHost)?.name || this.projectLabel || 'This project'; }
   private workProjectName(item: WorkItem) {
     const names = (item.projectIds || []).map(id => sdkChats.projects.find(project => project.id === id && (project.remoteHost || '') === this.remoteHost)?.name || id.slice(0, 8));
     return names.join(', ') || 'No project';
@@ -1137,6 +1141,7 @@ export class ChisoChatCoordination extends LitElement {
     </section>`;
   }
 
+  @state() private inboxNavigationNotice = '';
   @state() private githubRepo = '';
   @state() private githubError = '';
   @state() private githubSyncing = false;
@@ -1147,11 +1152,13 @@ export class ChisoChatCoordination extends LitElement {
 
   async showInbox(sourceId = '') {
     this.detail=undefined;
+    this.inboxNavigationNotice='';
     this.workTab='github';
     await this.loadInbox();
     await this.updateComplete;
     const source=sourceId ? this.renderRoot.querySelector<HTMLElement>(`[data-inbox-source="${CSS.escape(sourceId)}"]`) : undefined;
     if(source) { source.tabIndex=-1; source.scrollIntoView({block:'nearest'}); source.focus({preventScroll:true}); }
+    else if(sourceId) this.inboxNavigationNotice='This source was removed. Its notification keeps the last known name; imported Work is retained.';
   }
 
   private async loadInbox() {
@@ -1176,7 +1183,7 @@ export class ChisoChatCoordination extends LitElement {
       if (key !== this.refreshKey) return;
       this.inboxEditing = undefined;
       this.githubError = '';
-      notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
+      notifyWorkInbox(this,{host:this.remoteHost,projectName:this.projectName(),sourceName:saved.repository,projectId:this.workProjectId,kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
       await this.loadInbox();
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
     finally { if (key === this.refreshKey) this.githubSyncing = false; }
@@ -1188,7 +1195,7 @@ export class ChisoChatCoordination extends LitElement {
     try {
       await this.request(remove ? `/api/work-inbox/${source.id}?revision=${source.revision}` : `/api/work-inbox/${source.id}/refresh`,{method:remove ? 'DELETE' : 'POST'});
       if (key !== this.refreshKey) return;
-      if (remove) notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
+      if (remove) notifyWorkInbox(this,{host:this.remoteHost,projectName:this.projectName(),sourceName:source.repository,projectId:this.workProjectId,kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
       await this.loadInbox();
       this.githubError = '';
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
@@ -1201,17 +1208,17 @@ export class ChisoChatCoordination extends LitElement {
     try {
       const result = await this.request<{work?:WorkItem;claimError?:string}>(`/api/work-inbox/${source.id}/items/${entry.issue.id}/${action}`,{method:'POST'},false);
       if (key !== this.refreshKey) return;
-      if (action === 'return') notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
+      if (action === 'return') notifyWorkInbox(this,{host:this.remoteHost,projectName:this.projectName(),sourceName:source.repository,projectId:this.workProjectId,kind:'inbox.returned',sourceId:source.id,issueId:entry.issue.id,message:'Returned to Inbox. Existing Work and GitHub labels are retained.',severity:'success'});
       else if (result.work) notifyWorkInbox(this,result.claimError
-        ? {projectId:this.workProjectId,kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
-        : {projectId:this.workProjectId,kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
+        ? {host:this.remoteHost,sourceName:source.repository,projectName:this.projectName(),projectId:this.workProjectId,kind:'inbox.claim-failed',sourceId:source.id,workId:result.work.id,message:result.claimError,severity:'error'}
+        : {host:this.remoteHost,sourceName:source.repository,projectName:this.projectName(),projectId:this.workProjectId,kind:'inbox.handoff',sourceId:source.id,workId:result.work.id,message:`Linked to ${result.work.reference || 'Work'}`,severity:'success'});
       await this.loadInbox();
       void this.refresh();
       this.githubError = result.claimError || '';
     } catch(error) {
       if (key === this.refreshKey) {
         this.githubError = (error as Error).message;
-        notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
+        notifyWorkInbox(this,{host:this.remoteHost,projectName:this.projectName(),sourceName:source.repository,projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
         // Reconcile a lost admission response from durable Work identity.
         await this.loadInbox().catch(() => {});
       }
@@ -1237,6 +1244,7 @@ export class ChisoChatCoordination extends LitElement {
         <p>Start work links one local Work. An optional GitHub label signals handoff to teammates; it does not reserve exclusive ownership.</p>
         <div class="inbox-actions"><chiso-ui-button type="submit" variant="primary" ?disabled=${this.githubSyncing} @click=${(event:Event) => {event.preventDefault();void this.saveInbox();}}>Save source</chiso-ui-button><chiso-ui-button variant="quiet" ?disabled=${this.githubSyncing} @click=${() => {this.inboxEditing=undefined;}}>Cancel</chiso-ui-button></div>
       </form>` : nothing}
+      ${this.inboxNavigationNotice ? html`<p role="status">${this.inboxNavigationNotice}</p>` : nothing}
       ${this.githubError ? html`<p class="error" role="alert">${this.githubError}</p>` : nothing}
       ${!this.inboxSources.length ? html`<div class="empty"><strong>No sources yet</strong>Add a GitHub repository to collect incoming work for this project.</div>` : nothing}
       ${this.inboxSources.map(source => {
@@ -1244,7 +1252,7 @@ export class ChisoChatCoordination extends LitElement {
         return html`<section class="inbox-source" data-inbox-source=${source.id} aria-label=${source.repository}>
           <div class="inbox-heading"><div><h3>${source.repository}</h3><p>${source.labels || 'All labels'}${source.assignee ? ` · ${source.assignee}` : ''}${source.account ? ` · ${source.account}` : ''}</p></div>
             <div class="inbox-actions"><chiso-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source)}>Refresh</chiso-ui-button><chiso-ui-button variant="quiet" size="small" @click=${() => this.editInbox(source)}>Edit</chiso-ui-button><chiso-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source,true)}>Remove</chiso-ui-button></div></div>
-          <p class="inbox-sync" role="status">${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'} · ${source.requests} requests · ${source.notModified} unchanged<br>Next retrieval: ${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleTimeString() : 'scheduled'}. Refresh respects the shared rate budget.</p>
+          <p class="inbox-sync" role="status"><strong>${source.error ? 'Retry scheduled' : source.lastSync && !source.lastSync.startsWith('0001') ? 'Connected' : 'Waiting for first check'}</strong><br>${source.lastAttempt && !source.lastAttempt.startsWith('0001') ? `Last attempted ${new Date(source.lastAttempt).toLocaleString()} · ` : ''}${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'} · ${source.requests} requests · ${source.notModified} unchanged<br>Next retrieval: ${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleTimeString() : 'scheduled'}. Refresh respects the shared rate budget.</p>
           ${source.error ? html`<p class="error" role="alert" aria-live="off" data-notification-managed>${source.error}. Cached items are retained.</p>` : nothing}
           ${items.length ? html`<ul class="inbox-items">${items.map(entry => html`<li>
             <div class="inbox-issue"><a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.repository}/issues/${entry.issue.number}`}>#${entry.issue.number} ${entry.issue.title}</a>
@@ -1262,7 +1270,6 @@ export class ChisoChatCoordination extends LitElement {
   }
 
   private workNavigation() {
-    if (this.remoteHost) return this.list();
     return html`<nav class="work-tabs" aria-label="Work views">
       <chiso-ui-button variant="quiet" ?selected=${this.workTab === 'local'} @click=${() => { this.workTab = 'local'; }}>Local work</chiso-ui-button>
       <chiso-ui-button variant="quiet" ?selected=${this.workTab === 'github'} @click=${() => { this.workTab = 'github'; void this.loadInbox().catch(error => { this.githubError = String(error); }); }}>Inbox</chiso-ui-button>

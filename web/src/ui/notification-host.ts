@@ -4,7 +4,7 @@ import 'sonner-web-component';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
-import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
+import { notificationDisplay, appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
 
 function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | undefined {
   let found:HTMLDialogElement | undefined;
@@ -25,7 +25,7 @@ export class ChisoNotificationHost extends LitElement {
   private pumping = false;
   private pumpAgain = false;
   private restored = false;
-  private visible = new Map<string, {id:number; notification:NotificationReceipt}>();
+  private visible = new Map<string, {id:number; notification:NotificationReceipt;signature:string}>();
   private adapted = false;
   private lastQueuedCount = 0;
   private layoutTimer?: number;
@@ -103,6 +103,24 @@ export class ChisoNotificationHost extends LitElement {
       this.restored = true;
       const rows=appNotifications.history;
       for (const [id,item] of this.visible) if (!rows.some(n=>n.id===id)) { this.visible.delete(id); stack.dismiss(item.id); }
+      // Update the existing toast in place: no new claim, unread count, or
+      // announcement when a retry or a name change refreshes its context.
+      for(const row of rows) {
+        const visible=this.visible.get(row.id);
+        if(!visible) continue;
+        const display=notificationDisplay(row);
+        const signature=JSON.stringify([display.title,display.detail,row.severity]);
+        if(signature===visible.signature) continue;
+        const persistent=['error','warning'].includes(row.severity) || row.type==='pending';
+        stack.add(row.type==='pending' ? 'loading' : row.severity,display.title,{id:visible.id,description:display.detail,duration:persistent ? Infinity : 10000});
+        // Sonner 0.1.4 update() converts Infinity to its default duration.
+        // Restore persistence through its public timer and duration API.
+        if(persistent) {
+          const toast=stack.getToasts().find(t=>t.id===visible.id);
+          if(toast) { toast.pauseTimer(); toast.duration=Infinity; }
+        }
+        visible.signature=signature;
+      }
       const pending = rows.filter(n => !n.dismissed && (!n.presented || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
       const latest = new Map<string, NotificationReceipt>();
       for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
@@ -123,14 +141,14 @@ export class ChisoNotificationHost extends LitElement {
         // to close; only a user dismissal removes the stored notification.
         const dismiss=() => { if(this.visible.has(n.id)) void appNotifications.dismiss(n.id); finish(); };
         const hasTarget=n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel;
-        const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
-          description:n.detail, duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
+        const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,notificationDisplay(n).title,{
+          description:notificationDisplay(n).detail, duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
           closeButton:true, onDismiss:dismiss, onAutoClose:finish,
           action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(n);}} : undefined,
         });
         const element=stack.getToasts().find(t=>t.id===id)?.el;
         if(element) element.dataset.notificationId=n.id;
-        this.visible.set(n.id,{id,notification:n});
+        this.visible.set(n.id,{id,notification:n,signature:JSON.stringify([notificationDisplay(n).title,notificationDisplay(n).detail,n.severity])});
         if (stack.shadowRoot.activeElement) stack.getToasts().forEach(t=>t.pauseTimer());
         announced.push(n);
       }
@@ -138,9 +156,9 @@ export class ChisoNotificationHost extends LitElement {
       const queueChanged=queued!==this.lastQueuedCount;
       this.lastQueuedCount=queued;
       if(announced.length || queueChanged) {
-        const normal=announced.filter(n=>n.severity!=='error').map(n=>`${n.title}. ${n.detail || ''}`);
+        const normal=announced.filter(n=>n.severity!=='error').map(notificationDisplay).map(n=>`${n.title}. ${n.detail || ''}`);
         if(queued && queueChanged) normal.push(`${queued} more notifications are available in notification history.`);
-        const urgent=announced.filter(n=>n.severity==='error').map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
+        const urgent=announced.filter(n=>n.severity==='error').map(notificationDisplay).map(n=>`${n.title}. ${n.detail || ''}`).join('. ');
         const modal=activeModal();
         if(modal) {
           this.announcement=''; this.urgentAnnouncement='';
