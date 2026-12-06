@@ -68,12 +68,28 @@ sudo loginctl enable-linger "$USER"
 sudo systemctl start "user@$(id -u).service"
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+# A focused blinking terminal can prevent the platform dump command from finding
+# an idle accessibility tree. Use the application's normal visual preference.
+fixture_config="${XDG_CONFIG_HOME:-$HOME/.config}/chiso/config.toml"
+if [[ -e "$fixture_config" ]]; then
+  echo 'FAIL-Android-fixture-config-not-fresh' >&2
+  exit 1
+fi
+install -d -m 700 "$(dirname "$fixture_config")"
+printf '[terminal]\ncursor_blink = false\n' > "$fixture_config"
 "$CHISO_DTU_BINARY" install --addr 127.0.0.1:8340
 for _ in $(seq 1 90); do
   if curl -fsS http://127.0.0.1:8340/api/health >/dev/null; then break; fi
   sleep 2
 done
 curl -fsS http://127.0.0.1:8340/api/health > "$work/host-health.json"
+curl -fsS http://127.0.0.1:8340/api/config > "$work/host-config.json"
+python3 - "$work/host-config.json" <<'PY'
+import json,sys
+config=json.load(open(sys.argv[1]))
+if config.get('terminal',{}).get('cursor_blink') is not False:
+    raise SystemExit('FAIL-Android-fixture-cursor-preference-not-applied')
+PY
 systemctl --user is-active --quiet chiso.service chiso-sessiond.service
 export CHISO_ANDROID_DTU_WORK="$work"
 export CHISO_ANDROID_DTU_SERIAL="$serial"

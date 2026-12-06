@@ -265,6 +265,11 @@ try:
     (work / 'post-upgrade-sessiond-screen.json').write_text(json.dumps(observed, indent=2)+'\n')
     result['postUpgradeTerminal'] = {'keyboardInput': True, 'sessiondOutput': marker, 'workspaceId': observed['workspaceId'], 'paneId': observed['paneId']}
     capture('chiso-terminal-after-upgrade')
+    ime = device('shell', 'dumpsys', 'input_method')
+    (work/'ime-before-web-controls.txt').write_text(ime)
+    if re.search(r'(?:mInputShown|mIsInputViewShown|isInputViewShown)=true', ime):
+        device('shell', 'input', 'keyevent', '4')
+        time.sleep(1)
     # Complete web interactions before entering native dialogs; every dump
     # has its own file so an old native-window XML cannot be reused.
     # Exercise a web popover on the same old WebView that previously threw
