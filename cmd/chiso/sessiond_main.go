@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -34,9 +35,28 @@ func runSessiond(_ Config) error {
 // nil on a graceful (ctx-driven) shutdown, after a best-effort final snapshot
 // flush.
 func serveSessiond(ctx context.Context, socketPath string) error {
+	release, err := identity.LockData("sessiond")
+	if err != nil {
+		return err
+	}
+	defer release()
+	state, err := sessiond.ProbeSocket(socketPath)
+	if err != nil {
+		return err
+	}
+	if state == sessiond.SocketOwned {
+		return sessiond.ErrSocketOwned
+	}
+
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
 		return fmt.Errorf("create socket dir: %w", err)
 	}
+
+	releaseRuntime, err := sessiond.RegisterSystemRuntime(socketPath)
+	if err != nil {
+		return err
+	}
+	defer releaseRuntime()
 
 	srv, err := sessiond.NewServer(socketPath)
 	if err != nil {

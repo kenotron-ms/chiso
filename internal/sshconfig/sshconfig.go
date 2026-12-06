@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // EnvPath names the environment variable that redirects which ssh config is
@@ -67,7 +69,7 @@ type Manager struct {
 // DefaultPath returns the config file to edit: $MUXTERM_SSH_CONFIG when set,
 // otherwise ~/.ssh/config.
 func DefaultPath() (string, error) {
-	if p := strings.TrimSpace(os.Getenv(EnvPath)); p != "" {
+	if p := strings.TrimSpace(identity.Getenv(EnvPath)); p != "" {
 		return p, nil
 	}
 	home, err := os.UserHomeDir()

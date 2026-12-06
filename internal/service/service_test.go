@@ -2,7 +2,6 @@ package service
 
 import (
 	"encoding/xml"
-	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -139,8 +138,8 @@ func TestRenderLaunchdPlist_ContainsLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderLaunchdPlist() error: %v", err)
 	}
-	if !contains(out, "<string>com.muxterm</string>") {
-		t.Error("output missing label com.muxterm")
+	if !contains(out, "<string>com.chiso</string>") {
+		t.Error("output missing label com.chiso")
 	}
 }
 
@@ -209,12 +208,10 @@ func TestRenderLaunchdPlist_IsValidXML(t *testing.T) {
 }
 
 func TestSystemdUnitPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := SystemdUnitPath()
-	want := home + "/.config/systemd/user/muxterm.service"
+	want := home + "/.config/systemd/user/chiso.service"
 	if got != want {
 		t.Errorf("SystemdUnitPath() = %q, want %q", got, want)
 	}
@@ -268,33 +265,29 @@ func TestRenderSystemdUnit_WebUnitDependsOnSessiond(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSystemdUnit() error: %v", err)
 	}
-	if !contains(out, "Wants=muxterm-sessiond.service") {
-		t.Errorf("web unit missing Wants=muxterm-sessiond.service, got:\n%s", out)
+	if !contains(out, "Wants=chiso-sessiond.service") {
+		t.Errorf("web unit missing Wants=chiso-sessiond.service, got:\n%s", out)
 	}
-	if !contains(out, "After=muxterm-sessiond.service") {
-		t.Errorf("web unit missing After=muxterm-sessiond.service, got:\n%s", out)
+	if !contains(out, "After=chiso-sessiond.service") {
+		t.Errorf("web unit missing After=chiso-sessiond.service, got:\n%s", out)
 	}
 }
 
 func TestSessiondSystemdUnitPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := SessiondSystemdUnitPath()
-	want := home + "/.config/systemd/user/muxterm-sessiond.service"
+	want := home + "/.config/systemd/user/chiso-sessiond.service"
 	if got != want {
 		t.Errorf("SessiondSystemdUnitPath() = %q, want %q", got, want)
 	}
 }
 
 func TestLaunchdPlistPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := LaunchdPlistPath()
-	want := home + "/Library/LaunchAgents/com.muxterm.plist"
+	want := home + "/Library/LaunchAgents/com.chiso.plist"
 	if got != want {
 		t.Errorf("LaunchdPlistPath() = %q, want %q", got, want)
 	}

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread } from './codex-stream.mjs';
-import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
 import { CopilotStream, copilotAuthenticated, stopCopilotClient, purgeCopilotSession } from './copilot-stream.mjs';
@@ -195,10 +195,10 @@ async function runClaude(s) {
     pathToClaudeCodeExecutable: agentCommand('claude', 'MUXTERM_CLAUDE_COMMAND'),
     model: s.model || undefined,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + reference },
-    mcpServers: { chiso: { command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['mcp'], env: { ...chisoMcpEnv, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
-      ...(existsSync(githubMarker) ? { github: { command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['connection-mcp', 'github'], env: githubMcpEnv } } : {}),
-      ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
-      ...(existsSync(remoteConnectionFile) ? { remote: { command: process.env.MUXTERM_CHAT_MCP_BIN, args: ['connection-mcp', 'remote'], env: chisoMcpEnv } } : {}) },
+    mcpServers: { chiso: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], env: { ...chisoMcpEnv, CHISO_CHAT_ORIGIN_FILE: s.originFile, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
+      ...(existsSync(githubMarker) ? { github: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'github'], env: githubMcpEnv } } : {}),
+      ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
+      ...(existsSync(remoteConnectionFile) ? { remote: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'remote'], env: chisoMcpEnv } } : {}) },
     includePartialMessages: true, permissionMode: s.permission === 'read-only' ? 'plan' : 'bypassPermissions', allowDangerouslySkipPermissions: true,
     hooks: { PreToolUse: [{ matcher: 'ProposeGoal', hooks: [async input => {
       if (input.tool_name !== 'ProposeGoal') return {};
@@ -414,7 +414,7 @@ async function prepareContinuation(cmd) {
   const target = {
     id: sessionId, runtimeKey: randomUUID(), harness, cwd, sourceFolders: cmd.sourceFolders || [],
     model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission,
-    mode: cmd.mode, provider: cmd.provider || '', openingTitle: cmd.title, approval: 'never', originFile: originFile(sessionId, cmd.originToken),
+    mode: cmd.mode, provider: cmd.provider || '', bundle: cmd.bundle || '', openingTitle: cmd.title, approval: 'never', originFile: originFile(sessionId, cmd.originToken),
   };
   try {
     if (harness === 'opencode') {
@@ -511,7 +511,7 @@ async function command(cmd) {
       developerInstructions: cmd.developerInstructions,
       claudeContinuationHistory: cmd.claudeContinuationHistory,
       continuationAttachment: cmd.continuationAttachment,
-      provider: cmd.provider || '',
+      provider: cmd.provider || '', bundle: cmd.bundle || '',
       inputs: [], pendingInputs: new Map(), inFlightInputs: new Set(), busy: false, closed: false, cancelRequested: false, model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission || 'full-permission', mode: cmd.mode || 'agent' };
     sessions.set(sessionId, s);
     if (['pi', 'deepseek', 'amplifier-unified'].includes(harness)) {

@@ -133,7 +133,7 @@ export class ChisoChatCoordination extends LitElement {
     @media (pointer:coarse) { .capacity { min-height:var(--ui-control-lg); } }
     .capacity:hover { background:var(--ui-surface-hover); }
     .capacity:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
-    .capacity:has(+ :popover-open) .icon { transform:rotate(180deg); }
+    .capacity:has(+ :is(:popover-open, .\\:popover-open)) .icon { transform:rotate(180deg); }
     .parallel { position:fixed; position-anchor:--work-capacity; inset:auto; top:calc(anchor(bottom) + var(--ui-space-2)); right:anchor(right); margin:0; width:min(calc(var(--ui-work-parallel-width) + var(--ui-control-md)), calc(100vw - 2 * var(--ui-space-7))); padding:var(--ui-space-4); border:1px solid var(--ui-border-strong); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
     .parallel p { padding:0 var(--ui-space-5) var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .work-tabs,.filters { display:flex; align-items:center; gap:var(--ui-space-4); border-bottom:1px solid var(--ui-border); }
@@ -281,9 +281,6 @@ export class ChisoChatCoordination extends LitElement {
     .activity-markdown .md-table { border-collapse:collapse; }
     .activity-markdown .md-th,.activity-markdown .md-td { padding:var(--ui-space-2) var(--ui-space-3); border-bottom:var(--ui-space-px) solid var(--ui-border); text-align:left; }
     .activity-markdown .md-h { margin:var(--ui-space-4) 0 var(--ui-space-2); font-size:var(--ui-text-lg); }
-    .completion-form { display:grid; gap:var(--ui-space-3); padding:var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); overflow-wrap:anywhere; }
-    .completion-form fieldset { display:grid; gap:var(--ui-space-3); min-width:0; margin:0; border:1px solid var(--ui-border); }
-    .completion-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--ui-space-2); }
     .activity-evidence { margin-top:var(--ui-space-3); font-size:var(--ui-text-md); }
     .comment-form { margin-top:var(--ui-space-6); display:grid; gap:var(--ui-space-3); }
     .comment-form chiso-ui-text-area { width:100%; }
@@ -658,7 +655,6 @@ export class ChisoChatCoordination extends LitElement {
       this.closeWorkActions();
       this.githubPublishOpen = false;
       this.githubPublishError = '';
-      this.completionItem = undefined;
       this.commentDraft = '';
       this.commentPriority = 'normal';
       this.commentRef = '';
@@ -871,101 +867,30 @@ export class ChisoChatCoordination extends LitElement {
     const finished = other.filter(item => item.status === 'done' || item.status === 'cancelled');
     return html`<nav class="filters" aria-label="Work filter">${(['open','all','finished'] as const).map(filter => html`<chiso-ui-button class="filter" variant="quiet" size="small" ?selected=${this.filter === filter} @click=${() => { this.filter = filter; }}>${filter === 'open' ? 'Open' : filter === 'all' ? 'All' : 'Finished'}</chiso-ui-button>`)}${labels.length ? html`<chiso-ui-select class=${`label-filter ${this.labelFilter ? 'label-filter-active' : ''}`} size="small" aria-label="Filter by label" .value=${this.labelFilter} .options=${[{value:"",label:"All labels"},...labels.map(label => ({value:label,label}))]} @change=${(event: Event) => { this.labelFilter = (event.target as ChisoUISelect).value; }}></chiso-ui-select>` : nothing}${this.labelFilter ? html`<chiso-ui-button variant="quiet" size="small" accessible-label=${`Clear label filter: ${this.labelFilter}`} @click=${() => { this.labelFilter = ''; }}>Clear label filter</chiso-ui-button>` : nothing}</nav>${this.group('Needs your attention','attention',attention)}${this.group('In motion','motion',motion)}${this.group('Ready to start','ready',ready)}${this.group('Waiting & blocked','waiting',waiting)}${this.group('Finished','finished',finished)}${!selected.length ? html`<div class="empty"><strong>${this.work.length ? 'Nothing in this view' : 'No work here yet'}</strong><p>${this.work.length ? 'Try another filter.' : 'Ask a chat to capture an item for this project.'}</p></div>` : nothing}`;
   }
-  @state() private completionItem?: WorkItem;
-  @state() private completionError = '';
   @state() private completing = false;
 
-  private async submitCompletion(event: SubmitEvent, item: WorkItem) {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const data = new FormData(form);
-    const reviewedUnreadComments = form.querySelector('chiso-ui-switch')?.checked === true;
-    const resolutions = this.remainingSteps(item).map(step => ({
-      id: step.id, status: data.get(`status-${step.id}`), reason: data.get(`reason-${step.id}`),
-    }));
-    const evidence = String(data.get('evidence') ?? '').split('\n').map(line => line.trim()).filter(Boolean);
-    await this.completeWork(item, {
-      reason: String(data.get('reason') ?? ''), resolutions, evidence, reviewedUnreadComments,
-    });
-  }
-
-  private async completeWork(item: WorkItem, completion?: {
-    reason: string; resolutions: {id:string;status:FormDataEntryValue | null;reason:FormDataEntryValue | null}[];
-    evidence: string[]; reviewedUnreadComments: boolean;
-  }) {
+  private async completeWork(item: WorkItem) {
     if (this.completing) return;
-    const details = completion ?? {
-      reason: 'Marked complete from Work details.',
-      resolutions: this.remainingSteps(item).map(step => ({
-        id: step.id, status: 'skipped', reason: 'Closed by a human with this step unfinished.',
-      })),
-      closedWithoutReview: true,
-    };
     this.completing = true;
-    this.completionError = '';
+    this.navigationNotice = 'Completing…';
     try {
       const updated = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(item.id)}/complete`, {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({clientRef: crypto.randomUUID(), expectedRevision: item.revision,
-          ...details}),
+        body: JSON.stringify({clientRef: crypto.randomUUID(), expectedRevision: item.revision}),
       });
       if (this.detail?.id === item.id) {
         this.closeWorkActions();
         this.detail = updated;
+        this.navigationNotice = '';
         this.selectTab('activity');
       }
-      this.completionItem = undefined;
       void this.refresh();
     } catch (error) {
-      if (completion) this.completionError = String(error);
-      else this.navigationNotice = String(error);
+      this.navigationNotice = String(error);
       void this.refresh();
     } finally {
       this.completing = false;
     }
-  }
-
-  private remainingSteps(item: WorkItem) {
-    return (item.plan || []).filter(step => step.status !== 'done' && step.status !== 'skipped');
-  }
-
-  private completionForm(item: WorkItem) {
-    const remaining = this.remainingSteps(item);
-    const comments = item.ownerSessionId ? this.unreadComments(item) : [];
-    const resolved = (item.plan || []).filter(step => !remaining.includes(step));
-    const reports = (item.updates || []).filter(update => update.outcome || update.evidence?.length);
-    return html`<form class="completion-form" @submit=${(event: SubmitEvent) => void this.submitCompletion(event, item)}>
-      <h3 tabindex="-1">Mark complete</h3>
-      ${item.outcome || reports.length ? html`<section>
-        <h4>Previously reported</h4>
-        ${item.outcome ? html`<p>${item.outcome}</p>` : nothing}
-        <ul>${reports.map(update => html`<li>${this.actor(update.actor)} · ${this.date(update.at)}
-          ${update.outcome && update.outcome !== item.outcome ? html`<p>${update.outcome}</p>` : nothing}
-          ${update.evidence?.map(reference => html`<p>${reference}</p>`)}
-        </li>`)}</ul>
-      </section>` : nothing}
-      ${resolved.length ? html`<ul aria-label="Previously resolved steps">${resolved.map(step => html`<li>${step.title} · ${step.status === 'done' ? 'Done' : 'Skipped'}</li>`)}</ul>` : nothing}
-      ${remaining.map(step => html`<fieldset>
-        <legend>${step.title} · ${step.status.replace('_', ' ')}</legend>
-        <chiso-ui-select label="Resolution" required name=${`status-${step.id}`} .options=${[
-          {value:'', label:'Choose a resolution'}, {value:'done', label:'Done'}, {value:'skipped', label:'Skipped'},
-        ]}></chiso-ui-select>
-        <chiso-ui-text-field label="Step reason" required name=${`reason-${step.id}`}></chiso-ui-text-field>
-      </fieldset>`)}
-      ${comments.length ? html`<section>
-        <h4>Comments unread by the owner</h4>
-        <ul>${comments.map(comment => html`<li><strong>${this.actor(comment.actor)}</strong><p>${comment.text}</p></li>`)}</ul>
-        <chiso-ui-switch layout="row" label="I reviewed these comments" description="They will remain unread for the owner."></chiso-ui-switch>
-      </section>` : nothing}
-      <chiso-ui-text-area label="Completion reason" required name="reason" .maxLength=${4096} .rows=${3}></chiso-ui-text-area>
-      <chiso-ui-text-area label=${item.graphId ? 'Verification evidence' : 'New verification evidence (optional)'}
-        ?required=${!!item.graphId} name="evidence" .rows=${2} placeholder="One reference per line"></chiso-ui-text-area>
-      ${this.completionError ? html`<p role="alert">${this.completionError}</p>` : nothing}
-      <div class="completion-actions">
-        <chiso-ui-button variant="quiet" ?disabled=${this.completing} @click=${() => { this.completionItem = undefined; }}>Cancel</chiso-ui-button>
-        <chiso-ui-button variant="primary" ?disabled=${this.completing} @click=${(event: Event) => (event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>${this.completing ? 'Completing…' : 'Confirm completion'}</chiso-ui-button>
-      </div>
-    </form>`;
   }
 
   private timelineEntry(update: WorkUpdate, item: WorkItem) {
@@ -977,7 +902,7 @@ export class ChisoChatCoordination extends LitElement {
       return html`<li><span class="timeline-icon">${icon('chat')}</span><div><time>${this.date(update.at)}</time><strong>Comment from ${this.actor(update.actor)} ${source}</strong><div class="comment-meta"><span class=${`comment-priority ${update.commentPriority === 'high' ? 'high' : ''}`}>${update.commentPriority === 'high' ? 'High priority' : 'Normal priority'}</span><span>${!item.ownerSessionId ? 'Awaiting owner' : unread ? 'Unread by owner' : 'Read by owner'}</span>${notice ? html`<span>Check-comments steer ${notice}</span>` : nothing}${boundary ? html`<span>${boundary === 'pending' ? 'Notice pending for next owner turn' : 'Next-turn notice sent'}</span>` : nothing}</div><p class="comment-body">${update.text}</p></div></li>`;
     }
     const mark = update.status === 'done' || update.status === 'review' || update.goalApproved ? 'check' : update.status === 'blocked' ? 'alert' : update.status === 'active' ? 'play' : update.readiness === 'ready' ? 'flag' : update.linkedSessionId || update.ownerSessionId ? 'chat' : 'clock';
-    const title = update.planAfter ? `Plan revised by ${this.actor(update.actor)}` : update.commentReadThrough ? 'Comments marked read' : update.commentNoticeState === 'next-turn-sent' || update.commentNoticeState === 'routine-sent' ? 'Next-turn comment notice delivered' : update.commentNoticeState ? `Check-comments steer ${update.commentNoticeState}` : update.goalApproved ? 'Goal approved' : update.goalCondition ? 'Goal drafted' : update.status === 'done' ? update.completion ? 'Marked complete by a human' : 'Work completed' : update.status === 'blocked' ? 'Blocked' : update.status === 'review' ? 'Ready for review' : update.status === 'active' ? 'Work started' : update.status ? 'Work updated' : update.readiness === 'ready' ? 'Marked ready' : update.readiness === 'held' ? 'Put on hold' : html`Update from ${this.actor(update.actor)}`;
+    const title = update.completion ? 'Marked complete by a human' : update.planAfter ? `Plan revised by ${this.actor(update.actor)}` : update.commentReadThrough ? 'Comments marked read' : update.commentNoticeState === 'next-turn-sent' || update.commentNoticeState === 'routine-sent' ? 'Next-turn comment notice delivered' : update.commentNoticeState ? `Check-comments steer ${update.commentNoticeState}` : update.goalApproved ? 'Goal approved' : update.goalCondition ? 'Goal drafted' : update.status === 'done' ? update.completion ? 'Marked complete by a human' : 'Work completed' : update.status === 'blocked' ? 'Blocked' : update.status === 'review' ? 'Ready for review' : update.status === 'active' ? 'Work started' : update.status ? 'Work updated' : update.readiness === 'ready' ? 'Marked ready' : update.readiness === 'held' ? 'Put on hold' : html`Update from ${this.actor(update.actor)}`;
     const body = update.text || update.progress || update.outcome || update.blockedReason || '';
     const summary = update.summary?.trim() || activityPreview(body);
     const expanded = !!body && !update.completion && (!!update.summary && update.summary.trim() !== body.trim() || body.length > 160 || body.includes('\n'));
@@ -988,6 +913,7 @@ export class ChisoChatCoordination extends LitElement {
       : body ? html`<div class="activity-markdown">${renderSegments(parseMarkdown(body))}${evidence}</div>`
         : html`<p class="activity-summary">${summary || fallback}</p>${evidence}`;
     const planChange = update.completion ? html`
+      ${update.planAfter ? html`<p>Unfinished steps skipped: ${update.planAfter.filter(step => update.planBefore?.some(before => before.id === step.id && before.status !== 'done' && before.status !== 'skipped')).map(step => step.title).join(', ')}</p>` : nothing}
       ${update.completion.resolutions?.map(resolution => html`<p>${item.plan?.find(step => step.id === resolution.id)?.title || resolution.id} · ${resolution.status === 'done' ? 'Done' : 'Skipped'}<br>${resolution.reason}</p>`)}
       ${update.completion.reviewedUnreadComments ? html`<p>Human reviewed comments still unread by the owner.</p>` : nothing}
     ` : update.planAfter ? html`<p>Reason: ${update.planReason}</p><p>Before: ${(update.planBefore || []).map(step => `${step.title} (${step.status})`).join(' · ') || 'No plan'}</p><p>After: ${update.planAfter.map(step => `${step.title} (${step.status})`).join(' · ')}</p>` : update.stepUpdates?.length ? html`<p>Steps: ${update.stepUpdates.map(change => `${change.id} → ${change.status.replace('_',' ')}`).join(' · ')}</p>` : nothing;
@@ -1023,8 +949,6 @@ export class ChisoChatCoordination extends LitElement {
     const goalUnavailable = this.goalSending || this.replacementDraft?.workId === item.id
       || goal?.receipts.some(receipt => receipt.status === 'dispatching')
       || (goal?.humanPaused && goal.appliedRevision !== goal.requestedRevision);
-    const confirming = this.completionItem?.id === item.id;
-    if (confirming && !goal) return nothing;
 
     return html`
       <button type="button" class="work-actions-trigger" aria-haspopup="menu" aria-expanded=${!!this.workActionsTrigger} @click=${(event: MouseEvent) => {
@@ -1042,20 +966,11 @@ export class ChisoChatCoordination extends LitElement {
             void this.controlWorkChatGoal(paused ? 'resume' : 'pause');
           }}>${icon(paused ? 'play' : 'pause')}${paused ? 'Resume goal' : 'Pause goal'}</chiso-ui-menu-item>
         ` : nothing}
-        ${goal && !confirming ? html`<div role="separator"></div>` : nothing}
-        ${confirming ? nothing : html`
-          <chiso-ui-menu-item ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${() => {
-            this.closeWorkActions(true);
-            this.navigationNotice = '';
-            if (item.graphId) {
-              this.completionItem = item;
-              this.completionError = '';
-              void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.completion-form h3')?.focus());
-            } else {
-              void this.completeWork(item);
-            }
-          }}>${icon('check')}Mark complete</chiso-ui-menu-item>
-        `}
+        ${goal ? html`<div role="separator"></div>` : nothing}
+        <chiso-ui-menu-item ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${() => {
+          this.closeWorkActions(true);
+          void this.completeWork(item);
+        }}>${icon('check')}${this.completing ? 'Completing…' : 'Mark complete'}</chiso-ui-menu-item>
       </chiso-ui-menu>` : nothing)}
     `;
   }
@@ -1092,18 +1007,12 @@ export class ChisoChatCoordination extends LitElement {
       <h2>${item.title}</h2>
       ${this.graphProgress(item)}
       ${this.navigationNotice ? html`<p role="status">${this.navigationNotice}</p>` : nothing}
-      ${this.completionItem?.id === item.id && item.status !== 'done' && item.status !== 'cancelled' ? this.completionForm(this.completionItem) : nothing}
       ${item.completionGate ? html`<p><strong>Automatic completion</strong> · ${item.completionGate}</p>` : nothing}
       ${item.labels?.length ? html`<nav class="tags" aria-label="Work labels">${[...new Set(item.labels)].map(label => html`<chiso-ui-button class="tag" size="small" accessible-label=${`Show work labeled ${label}`} ?disabled=${!this.workProjectId && !item.projectIds?.length} @click=${() => this.showLabel(label, item)}>${label}</chiso-ui-button>`)}</nav>` : nothing}
       <div class="detail-tabs" role="tablist" aria-label="Work item details">
         ${detailTabs.map(entry => html`<chiso-ui-button id=${`work-tab-${entry.id}`} class="detail-tab" variant="quiet" control-role="tab" controls="work-detail-panel" ?tab-selected=${tab === entry.id} ?tab-stop=${tab === entry.id} @click=${() => this.selectTab(entry.id)} @keydown=${(event: KeyboardEvent) => this.onDetailTabKeydown(event, entry.id)}>${entry.label}</chiso-ui-button>`)}
       </div>
       <div id="work-detail-panel" class="detail-panel" role="tabpanel" aria-labelledby=${`work-tab-${tab}`} tabindex="0">
-      ${tab === 'plan' && !this.completionItem && !item.graphId && item.status !== 'done' && item.status !== 'cancelled' ? html`
-        <chiso-ui-button variant="quiet" size="small" ?disabled=${this.completing || !Array.isArray(item.updates)} @click=${() => {
-          this.completionItem = item;
-          this.completionError = '';
-        }}>Review checklist before closing</chiso-ui-button>` : nothing}
       ${tab === 'overview' ? html`
         <div class="overview">
           ${item.status !== 'done' && (move || unreadCount) ? html`<section class="section">

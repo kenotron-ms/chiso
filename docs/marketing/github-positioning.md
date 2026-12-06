@@ -8,7 +8,7 @@ The landing page should help either visitor answer three questions quickly: **Ca
 
 ## Positioning
 
-**Use your existing harnesses and subscriptions through one pleasant, consistent workspace wherever you work.** Muxterm puts persistent terminals, agent sessions, files, and durable Work within reach of one another. Its visual design should make status and next actions clear, and then leave room for the task itself.
+**Use your existing harnesses and subscriptions through one pleasant, consistent workspace wherever you work.** Chiso puts persistent terminals, agent sessions, files, and durable Work within reach of one another. Its visual design should make status and next actions clear, and then leave room for the task itself.
 
 This leads with continuity of the person's own tools and paid plans. The implementation details—Go sessiond, VT replay, native lifecycle reporting, SSH remotes, and MCP—are proof that the promise works. They belong after the human benefit.
 
@@ -27,7 +27,7 @@ This leads with continuity of the person's own tools and paid plans. The impleme
 | Existing harnesses and subscriptions | Native Codex, Claude Code, and Amplifier setup and session reporting; harnesses use their own credentials. |
 | Sessions remain useful across browser disconnects | `sessiond` owns PTYs and cell-grid replay independently of the web server. |
 | One place to follow agent work | Durable chats, Work records, dispatch, and a Work digest in chat. |
-| Useful across devices | Responsive browser UI and PWA; SSH remote projects behind one home Muxterm URL. |
+| Useful across devices | Responsive browser UI and PWA; SSH remote projects behind one home Chiso URL. |
 | A workspace that gets out of the way | Flexible panes, adjacent Files, palette-derived chrome, and focused Work status. |
 
 Claims about Work-event-triggered Jobs, a universal search palette, or any other pending feature should wait for a verified release. Browser Assistant is absent from the current main checkout, so it should not be a landing-page claim until its source and setup guide ship. Avoid a fixed MCP tool count because the surface changes frequently.
@@ -41,4 +41,4 @@ The same message can later be adapted for the repository description, release no
 ## Research used
 
 - [GitHub's README guidance](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes) prioritizes what a project does, why it is useful, and how to start.
-- [Warp's current overview](https://docs.warp.dev/) shows how crowded the terminal-plus-agent category is. Muxterm's page should make its specific promise—existing harnesses and subscriptions carried into a persistent, cross-device workspace—immediately legible.
+- [Warp's current overview](https://docs.warp.dev/) shows how crowded the terminal-plus-agent category is. Chiso's page should make its specific promise—existing harnesses and subscriptions carried into a persistent, cross-device workspace—immediately legible.

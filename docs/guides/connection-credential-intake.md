@@ -11,7 +11,7 @@ clients. It does not register an app with a provider automatically.
    It returns an authenticated `private_upload_url` and a setup ID valid for
    15 minutes. This is an intake expiry.
 2. The agent stops browser actions; the user opens that URL while signed into the same
-   Muxterm as the same owner, uploads a file or enters credentials, reviews the
+   Chiso as the same owner, uploads a file or enters credentials, reviews the
    metadata, and approves. Files come from the browser's computer, not an arbitrary
    server path. The original downloaded file remains on that computer.
 3. `check_connection` with `setup_id` returns redacted state and, once approved,
@@ -46,7 +46,7 @@ Public-metadata examples:
 }
 ```
 
-These tools are local to the addressed Muxterm server. They reject nonlocal machine
+These tools are local to the addressed Chiso server. They reject nonlocal machine
 selection. The browser and agent must resolve to the same authenticated owner; an
 agent's server-local token does not impersonate a different signed-in user.
 
@@ -66,7 +66,7 @@ guidance can reuse this intake when the connector uses compatible remote OAuth.
 
 ## Security boundaries
 
-Upload requires HTTPS or localhost, existing Muxterm authentication, matching owner,
+Upload requires HTTPS or localhost, existing Chiso authentication, matching owner,
 same-origin request and CSRF header, and explicit approval. Plain LAN HTTP is not
 accepted for credential upload. The page has a restrictive nonce-based CSP, no
 third-party scripts, no framing, no caching and no referrer transmission. Secrets

@@ -1,21 +1,21 @@
-# muxterm
+# Chiso
 
 **One workspace for your AI conversations and the tasks you hand off.**
 
-Start a chat with an agent you use, then give separate tasks to other agents as your project grows. Muxterm keeps conversations, project files, and task progress together so you can see what’s running and review what’s ready.
+Start a chat with an agent you use, then give separate tasks to other agents as your project grows. Chiso keeps conversations, project files, and task progress together so you can see what’s running and review what’s ready.
 
-[Website](https://kenotron-ms.github.io/muxterm/) · [User guide](https://kenotron-ms.github.io/muxterm/docs/) · [Set up Muxterm](https://kenotron-ms.github.io/muxterm/docs/installation.html)
+[Website](https://kenotron-ms.github.io/chiso/) · [User guide](https://kenotron-ms.github.io/chiso/docs/) · [Set up Chiso](https://kenotron-ms.github.io/chiso/docs/installation.html)
 
 <p align="center">
-  <img src="docs/marketing/work-digest.png" alt="Muxterm's Work summary showing tasks in progress and items ready for review" width="800">
+  <img src="docs/marketing/work-digest.png" alt="Chiso's Work summary showing tasks in progress and items ready for review" width="800">
 </p>
 
-## Why use muxterm?
+## Why use Chiso?
 
 - **Bring your own agent setup.** Keep using the harnesses, accounts, models, and subscriptions you already chose. Terminal work needs no AI provider at all.
 - **Return to useful context.** A Go session daemon owns the real PTYs, so browser disconnects and web-server restarts do not end your shells. It restores screen state when you reconnect, including full-screen terminal apps.
 - **See the work, not just the chat.** Agent sessions have durable history and status. Work records keep outcomes, owners, blockers, and evidence visible; a scheduler can give filed work to a suitable session.
-- **Take the same workspace with you.** Use the browser or install the PWA on desktop and phone. Connect project machines over SSH through one home Muxterm URL when your work spans hosts.
+- **Take the same workspace with you.** Use the browser or install the PWA on desktop and phone. Connect project machines over SSH through one home Chiso URL when your work spans hosts.
 
 ## Get started
 
@@ -23,17 +23,19 @@ Start a chat with an agent you use, then give separate tasks to other agents as 
 
 ```bash
 brew install kenotron-ms/tap/muxterm
-muxterm
+chiso
 ```
+
+The Homebrew formula keeps its existing name for upgrades; `muxterm` remains a compatibility alias.
 
 **Linux**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kenotron-ms/muxterm/main/install.sh | bash
-muxterm
+curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh | bash
+chiso
 ```
 
-The local command opens Muxterm in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`. Prebuilt binaries, the macOS desktop app, and the Android client are on [GitHub Releases](https://github.com/kenotron-ms/muxterm/releases/latest). You can use terminals and workspaces immediately; agent chats need the corresponding harness installed and signed in.
+The local command opens Chiso in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`. Prebuilt binaries, the macOS desktop app, and the Android client are on [GitHub Releases](https://github.com/kenotron-ms/chiso/releases/latest). You can use terminals and workspaces immediately; agent chats need the corresponding harness installed and signed in.
 
 | To use | Set up your existing account |
 | --- | --- |
@@ -61,13 +63,13 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Keep terminals alive.** Named workspaces and resizable splits are backed by a standalone session daemon. Reconnection replays a cell-grid screen snapshot instead of relying on a raw byte stream, so tools such as vim and htop return at the current window size. The browser UI runs on Lit, dockview, and xterm.js.
 
-**Work across harnesses.** Muxterm starts and tracks supported coding agents with native session lifecycle reporting. Chats and their history are first-class, whether or not a terminal is attached. A persistent Operator conversation and Work view help you understand the whole fleet. [Read the session model](VISION.md).
+**Work across harnesses.** Chiso starts and tracks supported coding agents with native session lifecycle reporting. Chats and their history are first-class, whether or not a terminal is attached. Durable chat history and the Work view help you understand the whole fleet. [Read the session model](VISION.md).
 
 **Keep the project in view.** The Files pane can browse and preview files beside a terminal or chat.
 
-**Move between machines.** A home Muxterm URL can connect to projects and agent sessions on SSH machines while their files, processes, and sign-ins stay there. [Set up remote projects](docs/guides/remote-projects-and-chats.md).
+**Move between machines.** A home Chiso URL can connect to projects and agent sessions on SSH machines while their files, processes, and sign-ins stay there. [Set up remote projects](docs/guides/remote-projects-and-chats.md).
 
-**Connect your other tools.** `muxterm mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md).
+**Connect your other tools.** `chiso mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md).
 
 <details>
 <summary>See Terminal and Files side by side</summary>
@@ -81,19 +83,19 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 ```text
 Browser / PWA / client
        ↕ WebSocket
-Muxterm Go server — chats, Work, files, and web UI
+Chiso Go server — chats, Work, files, and web UI
        ↕ Unix socket
 sessiond — real PTYs, screen state, and workspace lifecycle
        ↕
 your shells
 ```
 
-Muxterm is self-hosted. The server handles the web UI, authentication, and chat coordination; `sessiond` owns terminal state independently of the browser and HTTP server. Agent harnesses use their own installed tooling and credentials. See [the architecture](ARCHITECTURE.md), [vision](VISION.md), and [documentation map](docs/README.md).
+Chiso is self-hosted. The server handles the web UI, authentication, and chat coordination; `sessiond` owns terminal state independently of the browser and HTTP server. Agent harnesses use their own installed tooling and credentials. See [the architecture](ARCHITECTURE.md), [vision](VISION.md), and [documentation map](docs/README.md).
 
 ## Build and contribute
 
-From source, `make build` produces the embedded web UI and Go binary. For isolated local development use `make dev-local`; it serves on `127.0.0.1:8313`. See [development setup](docs/guides/installation-and-updates.md#development) and read [AGENTS.md](AGENTS.md) before running verification on a machine with Muxterm installed.
+From source, `make build` produces the embedded web UI and Go binary. For isolated local development use `make dev-local`; it serves on `127.0.0.1:8313`. See [development setup](docs/guides/installation-and-updates.md#development) and read [AGENTS.md](AGENTS.md) before running verification on a machine with Chiso installed.
 
-[Storybook](https://kenotron-ms.github.io/muxterm/storybook/) documents the interface components for contributors.
+[Storybook](https://kenotron-ms.github.io/chiso/storybook/) documents the interface components for contributors.
 
-Muxterm is [MIT licensed](LICENSE).
+Chiso is [MIT licensed](LICENSE).

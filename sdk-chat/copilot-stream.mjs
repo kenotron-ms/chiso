@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { CopilotClient } from '@github/copilot-sdk';
 import { connectorServers } from './acp-stream.mjs';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
-import { instanceDataHome } from './instance-xdg.mjs';
+import { chisoEnv, instanceDataHome } from './instance-xdg.mjs';
 
 const dataDir = join(instanceDataHome(), 'muxterm', 'sdk-chat');
 let sharedClient;
@@ -88,7 +88,7 @@ export class CopilotStream {
     adapters.add(this);
     try { await this.client.ping(); }
     catch (error) { failCopilotClient(this.client, error); throw error; }
-    const bin = process.env.MUXTERM_CHAT_MCP_BIN;
+    const bin = chisoEnv('MUXTERM_CHAT_MCP_BIN');
     const mcpServers = Object.fromEntries((this.session.catalog ? [] : connectorServers(bin, this.session.originFile)).map(server =>
       [server.name, { type: 'stdio', command: server.command, args: server.args,
         env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])) }]));

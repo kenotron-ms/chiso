@@ -21,6 +21,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/authserver/loginbackend"
 	"github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/deploy"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/mcp"
 	"github.com/kenotron-ms/chiso/internal/server"
 	"github.com/kenotron-ms/chiso/internal/service"
@@ -40,6 +41,15 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
+	}
+
+	// Prepare shared state before any writer or daemon discovery. Informational
+	// commands remain read-only, including on a machine with a live legacy install.
+	if cfg.Mode == "local" || cfg.Mode == "app-serve" || cfg.Mode == "sessiond" || cfg.Mode == "install" {
+		if err := identity.Prepare(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
 	// The single assignment of the --remote target, before the dispatch below
@@ -219,7 +229,7 @@ func runDoctor() error {
 	fmt.Printf("chiso %s\n\n", version)
 
 	// Daemon
-	sock, err := sessiond.SocketPath()
+	sock, err := sessiond.ClientSocketPath()
 	if err != nil {
 		fmt.Printf("  %s  daemon:  could not determine socket path: %v\n", fail, err)
 	} else {
@@ -504,6 +514,11 @@ func newAuthServer(addr string, sc config.ServerConfig) (*authserver.AuthServer,
 // wires the per-browser sessiond dialer, opens a browser, and blocks until
 // shutdown.
 func runLocal(cfg Config) error {
+	release, err := lockServerState()
+	if err != nil {
+		return err
+	}
+	defer release()
 	resolved, _ := config.Load(config.DefaultPath()) // never errors; malformed -> defaults
 
 	// Local mode is loopback-only BY DEFINITION and deliberately ignores
@@ -606,11 +621,19 @@ func runServe(cfg Config) error {
 	// state. A second listener is a separate instance even when its parent
 	// shell inherited the production XDG environment.
 	installed, malformed, _ := config.LoadStrictServer(config.DefaultPath())
-	if !malformed && cfg.Addr != "" && differentListenPort(cfg.Addr, installed.Server.Addr) && !alreadyIsolatedServeInstance() {
+	if !malformed && cfg.Addr != "" && differentListenPort(cfg.Addr, installed.Server.Addr) && !alreadyIsolatedServeInstance() && !(os.Getppid() == 1 && os.Getenv("INVOCATION_ID") != "" && identity.Getenv("MUXTERM_SERVICE_SCOPE") == "system") {
 		if err := scopeServeInstance(cfg.Addr); err != nil {
 			return err
 		}
 	}
+	if err := identity.Prepare(); err != nil {
+		return err
+	}
+	release, err := lockServerState()
+	if err != nil {
+		return err
+	}
+	defer release()
 	// LoadStrictServer, not Load: a malformed config file degrades every
 	// section to defaults, and for [server] that silently moves the
 	// listener and clears behind_reverse_proxy (re-enabling the loopback
@@ -738,6 +761,9 @@ func runDeploy(cfg Config) error {
 
 // runInstall installs chiso as a system service.
 func runInstall(cfg Config) error {
+	if err := service.ValidateServiceIdentity(); err != nil {
+		return err
+	}
 	// Persist the deployment topology BEFORE the service is installed and
 	// started. installLinux ends in `systemctl enable --now`, and the
 	// server reads its [server] section once at startup -- writing the
@@ -962,7 +988,7 @@ func runMCPCommand(cfg Config) error {
 	// choice of transport belongs to the binary that assembles the process
 	// (see remote_transport.go and internal/server/remotes.go:42).
 	var rt mcp.MachineTransport
-	if os.Getenv("MUXTERM_CHAT_MCP_LOCAL_ONLY") != "1" {
+	if identity.Getenv("MUXTERM_CHAT_MCP_LOCAL_ONLY") != "1" {
 		rt = newSSHRemoteTransport()
 	}
 	srv, closer := mcp.NewStdioServer(rt)

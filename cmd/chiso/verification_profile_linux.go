@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"runtime/pprof"
 	"syscall"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func init() {
-	target := os.Getenv("MUXTERM_VERIFICATION_GOROUTINES")
+	target := identity.Getenv("MUXTERM_VERIFICATION_GOROUTINES")
 	if !filepath.IsAbs(target) {
 		return
 	}

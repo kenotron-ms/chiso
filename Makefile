@@ -47,13 +47,14 @@ DEV_LOCAL_ADDR ?= 127.0.0.1:8313
 # The final guard is not paranoia: it is the last line of defence between a
 # typo in this file and the production runtime directory.
 define DEV_ISOLATE
-unset INVOCATION_ID; \
+unset INVOCATION_ID CHISO_SERVICE_SCOPE MUXTERM_SERVICE_SCOPE; \
 XDG_RUNTIME_DIR="$${TMPDIR:-/tmp}"; \
 XDG_RUNTIME_DIR="$${XDG_RUNTIME_DIR%/}/chiso-$(1)"; \
 XDG_DATA_HOME="$$XDG_RUNTIME_DIR/data"; \
 XDG_CONFIG_HOME="$$XDG_RUNTIME_DIR/config"; \
+XDG_CACHE_HOME="$$XDG_RUNTIME_DIR/cache"; \
 MUXTERM_DEV_INSTANCE=1; \
-export XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME MUXTERM_DEV_INSTANCE; \
+export XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME MUXTERM_DEV_INSTANCE; \
 case "$$XDG_RUNTIME_DIR" in \
   /run/user/*|"$$HOME"/.local/share*) \
     echo "refusing: dev isolation resolved to $$XDG_RUNTIME_DIR, which looks like production state"; \

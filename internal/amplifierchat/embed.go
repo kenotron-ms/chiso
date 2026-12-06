@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 //go:embed sidecar/main.py sidecar/loop-live-requirements.txt
@@ -30,7 +32,7 @@ func extractSidecar() (string, error) {
 			cache = os.TempDir()
 		}
 	}
-	dir := filepath.Join(cache, "muxterm", "amplifier-chat", fmt.Sprintf("%x", digest[:8]))
+	dir := filepath.Join(identity.Directory(cache), "amplifier-chat", fmt.Sprintf("%x", digest[:8]))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}

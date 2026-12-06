@@ -11,7 +11,7 @@
     without a phone in the room.
 
     Kept out of the main manifest so the released app has exactly ONE launcher
-    icon. If muxterm ever genuinely targets Automotive OS, this becomes a
+    icon. If Chiso ever genuinely targets Automotive OS, this becomes a
     product flavor with its own manifest, not a line moved into main.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"

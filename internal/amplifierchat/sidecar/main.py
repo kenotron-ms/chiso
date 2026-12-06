@@ -46,6 +46,12 @@ from typing import Any  # noqa: E402
 
 _BOOT_T0 = time.monotonic()
 
+def chiso_env(name):
+    canonical = "CHISO_" + name.split("_", 1)[1] if name.startswith(("CHISO_", "MUXTERM_")) else name
+    legacy = canonical.replace("CHISO_", "MUXTERM_", 1) if canonical.startswith("CHISO_") else canonical
+    return os.environ.get(canonical) if canonical in os.environ else os.environ.get(legacy)
+
+
 def timing(stage: str, started: float | None = None) -> None:
     now = time.monotonic()
     logger.info("TIMING %s elapsed_ms=%.1f process_ms=%.1f", stage,
@@ -64,13 +70,14 @@ def _chiso_chat_request(path, method="GET", payload=None, origin_token=""):
     except (ValueError, TypeError, KeyError):
         base, token = handoff, ""
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"X-Chiso-Agent": "1"}
+    headers = {"X-Chiso-Agent": "1", "X-Muxterm-Agent": "1"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if origin_token:
         headers["X-Chiso-Origin"] = origin_token
+        headers["X-Muxterm-Origin"] = origin_token
     request = urllib.request.Request(base + path, data=body, headers=headers, method=method)
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=3) as response:
         return json.load(response)
@@ -341,12 +348,12 @@ class SDKChatSession:
         cfg = expand_env_vars(cfg)
         # Every SDK chat bundle gets the same chiso MCP surface as Codex and
         # Claude. A project bundle may have no tool-mcp mount of its own.
-        mcp_bin = os.environ.get("MUXTERM_CHAT_MCP_BIN")
+        mcp_bin = chiso_env("MUXTERM_CHAT_MCP_BIN")
         if not mcp_bin or not Path(mcp_bin).is_file():
             raise RuntimeError("chiso SDK chat MCP binary unavailable")
         mcp_tool = {"module": "tool-mcp",
                     "source": "git+https://github.com/microsoft/amplifier-module-tool-mcp@main",
-                    "config": {"servers": {"chiso": {"command": mcp_bin, "args": ["mcp"], "env": {"MUXTERM_CHAT_ORIGIN_TOKEN": self.origin_token}}}}}
+                    "config": {"servers": {"chiso": {"command": mcp_bin, "args": ["mcp"], "env": {"CHISO_CHAT_ORIGIN_TOKEN": self.origin_token, "MUXTERM_CHAT_ORIGIN_TOKEN": self.origin_token, "CHISO_CHAT_ORIGIN_FILE": "", "MUXTERM_CHAT_ORIGIN_FILE": ""}}}}}
         github_marker = (Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share")))
                          / "muxterm" / "sdk-chat" / "connections" / "github-enabled")
         github_enabled = github_marker.is_file()
@@ -370,7 +377,7 @@ class SDKChatSession:
                 tool_plan.append(copy.deepcopy(mcp_tool))
             else:
                 entry.setdefault("config", {}).setdefault("servers", {})["chiso"] = {
-                    "command": mcp_bin, "args": ["mcp"], "env": {"MUXTERM_CHAT_ORIGIN_TOKEN": self.origin_token}}
+                    "command": mcp_bin, "args": ["mcp"], "env": {"CHISO_CHAT_ORIGIN_TOKEN": self.origin_token, "MUXTERM_CHAT_ORIGIN_TOKEN": self.origin_token, "CHISO_CHAT_ORIGIN_FILE": "", "MUXTERM_CHAT_ORIGIN_FILE": ""}}
                 if github_enabled:
                     entry["config"]["servers"]["github"] = {"command": mcp_bin,
                                                           "args": ["connection-mcp", "github"]}
@@ -720,7 +727,7 @@ class SDKChatSession:
         return {"status": "accepted", "inputId": input_id}
 
     def save_goal_receipt(self, snapshot):
-        directory = Path(os.environ.get("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        directory = Path(chiso_env("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = directory / (self.id + ".json")
         temp = path.with_suffix(".next")
@@ -809,7 +816,7 @@ async def command(cmd):
             SDK_CHAT_SESSIONS[sid] = session
         return {"sessionId": sid, "capabilities": CAPS}
     if op == "goal-snapshot":
-        directory = Path(os.environ.get("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        directory = Path(chiso_env("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
         receipt = json.loads((directory / (sid + ".json")).read_text())
         if (receipt.get("nativeId") != cmd.get("nativeId") or
                 receipt.get("goalControlVersion") != cmd.get("goalControlVersion") or

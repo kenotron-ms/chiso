@@ -86,6 +86,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // codexNotifyEnv is the operator's OPT-OUT, in the same spelling and with the
@@ -173,7 +175,7 @@ func ParseCodexNotify(raw string) (CodexNotify, error) {
 // the deliberate direction for a default-on switch: a typo in an opt-out must
 // not silently disable a feature the operator believes is running.
 func CodexNotifyEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(codexNotifyEnv))) {
+	switch strings.ToLower(strings.TrimSpace(identity.Getenv(codexNotifyEnv))) {
 	case "0", "false", "no", "off":
 		return false
 	}

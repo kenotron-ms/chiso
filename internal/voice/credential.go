@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
@@ -33,8 +34,8 @@ type Credential interface {
 }
 
 // DefaultKeyPath is where a key saved through settings lives:
-// $XDG_CONFIG_HOME/muxterm/voice_api_key, falling back to
-// $HOME/.config/muxterm/voice_api_key.
+// $XDG_CONFIG_HOME/chiso/voice_api_key, falling back to
+// $HOME/.config/chiso/voice_api_key.
 //
 // A separate file from config.toml, and separate from the Anthropic key, so
 // that its 0600 mode is a property of the credential rather than something
@@ -45,7 +46,7 @@ func DefaultKeyPath() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "muxterm", "voice_api_key")
+	return filepath.Join(identity.Directory(base), "voice_api_key")
 }
 
 // NewCredential builds the credential named by cfg.AuthMode.
@@ -109,7 +110,7 @@ type envCredential struct{ env string }
 func (c *envCredential) Mode() string { return config.VoiceAuthAPIKey }
 
 func (c *envCredential) Token(context.Context) (string, error) {
-	v := strings.TrimSpace(os.Getenv(c.env))
+	v := strings.TrimSpace(identity.Getenv(c.env))
 	if v == "" {
 		return "", fmt.Errorf("voice: auth_mode is api_key but %s is unset or empty", c.env)
 	}

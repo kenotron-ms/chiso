@@ -18,7 +18,7 @@ static WKContentWorld* browserAutomationWorld(void) {
     static WKContentWorld* world;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        world = [[WKContentWorld worldWithName:@"Muxterm Browser Automation"] retain];
+        world = [[WKContentWorld worldWithName:@"Chiso Browser Automation"] retain];
     });
     return world;
 }
@@ -178,7 +178,7 @@ type browserRect struct{ X, Y, Width, Height float64 }
 func (c *Companion) browserOpen(id, address string, selectTab bool) error {
 	window, ok := c.app.Window.GetByName("muxterm")
 	if !ok {
-		return errors.New("muxterm window is not open")
+		return errors.New("Chiso window is not open")
 	}
 	c.mu.Lock()
 	if c.browserTabs[id] != nil {
@@ -271,8 +271,8 @@ func (c *Companion) browserClose(id string) {
 	c.browserLayout()
 }
 
-// Reset native views when the muxterm page changes: the old page can no longer
-// send close messages once its origin stops matching activeMuxtermURL.
+// Reset native views when the Chiso page changes: the old page can no longer
+// send close messages once its origin stops matching activeChisoURL.
 func (c *Companion) browserCloseAll() {
 	c.mu.Lock()
 	tabs := make([]browserTab, 0, len(c.browserTabs))

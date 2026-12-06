@@ -1,15 +1,16 @@
 import { apiPath } from './base-path.js';
 
 // Keep in sync with pwaIconArtworkRevision in internal/server/pwa_icon.go.
-const artworkRevision = 2;
+const artworkRevision = 3;
 
-export function appIconImage(backdrop: string, filename: string): string {
-  return apiPath(`/pwa/backdrops/${encodeURIComponent(backdrop)}/${filename}?art=${artworkRevision}`);
+export function appIconImage(backdrop: string, filename: string, theme = 'neutral'): string {
+  const family = backdrop === 'none' ? `themes/${encodeURIComponent(theme)}` : `backdrops/${encodeURIComponent(backdrop)}`;
+  return apiPath(`/pwa/${family}/${filename}?art=${artworkRevision}`);
 }
 
 /** Refresh the page's identity hints when the server backdrop changes. */
-export function applyPWAIconLinks(backdrop: string): void {
-  const version = encodeURIComponent(`${backdrop}.${artworkRevision}`);
+export function applyPWAIconLinks(backdrop: string, theme: string): void {
+  const version = encodeURIComponent(`${backdrop}.${theme}.${artworkRevision}`);
   const links: Array<[string, string]> = [
     ['link[rel="manifest"]', `manifest.webmanifest?v=${version}`],
     ['link[rel="icon"][type="image/png"]', `favicon-32.png?v=${version}`],

@@ -43,7 +43,8 @@ DEFERRED = {
     'android/': 'native-client-identity owned by Work #190',
     'desktop/': 'native-client-identity owned by Work #190',
 }
-FIXED_FILES = {'AGENTS.md': 'operator safety instructions retain exact installed names',
+FIXED_FILES = {'modules/hooks-muxterm-session': 'legacy cached hook source directory alias; canonical package lives in hooks-chiso-session',
+               'AGENTS.md': 'operator safety instructions retain exact installed names',
                'LICENSE': 'historical copyright attribution',
                'README.md': 'public documentation owned by Work #191',
                'install.sh': 'installation compatibility owned by Work #190',
@@ -89,6 +90,28 @@ COMPAT = re.compile(
     r'muxterm-folder-chosen|muxtermNative|muxterm-native(?:-shell-style)?(?![\w-])|'
     r'mux-(?:theme-palette|app-theme|app-mode)|muxDebug|muxSelectedSDKChat'
 )
+
+
+# Inventory-only classifications for Work #190. These never affect --apply,
+# so replay of the original source rename remains deterministic.
+MIGRATION_CONTRACTS = {
+    'scripts/render-homebrew-formula.py': 'Homebrew formula class and executable upgrade compatibility',
+    'scripts/audit-chiso-delivery.py': 'final legacy-reference disposition specification',
+    'tools/verify-chiso-android-upgrade.py': 'published Android package, preferences and signing compatibility rehearsal',
+    'tools/verify-chiso-runtime-migration.py': 'real browser/sessiond legacy store, service and rollback compatibility rehearsal',
+    'internal/identity/paths.go': 'shared legacy/canonical directory discovery and migration',
+    'internal/server/sdk_project_memory.go': 'legacy/canonical memory response metadata headers',
+    'internal/amplifierchat/sidecar/main.py': 'Amplifier runtime storage and authenticated HTTP compatibility',
+    'sdk-chat/inbox-reminder.mjs': 'legacy/canonical authenticated reminder headers',
+    'internal/identity/headers.go': 'bidirectional HTTP wire compatibility with conflict rejection',
+    'internal/identity/env.go': 'canonical environment precedence with legacy aliases',
+    'internal/identity/owner.go': 'shared data ownership across legacy directory aliases',
+    'internal/deploy/ssh.go': 'legacy/canonical deployment supervisor and executable compatibility',
+    'internal/service/commander.go': 'installed service family discovery and aliases',
+    'internal/update/apply.go': 'legacy archive executable and installed service compatibility',
+    'scripts/verify-arm64-self-update.py': 'legacy/canonical release asset and executable fixtures',
+    'docs/chiso-runtime-migration.md': 'runtime compatibility and recovery specification',
+}
 
 
 def tracked():
@@ -212,7 +235,8 @@ def inventory(destination, baseline=None):
     for name in names:
         p = ROOT / name
         reason = ('published Amplifier source-path alias; canonical bundle resolves through chiso'
-                  if name in BUNDLE_ALIASES and p.is_symlink() and not baseline else deferred(name))
+                  if name in BUNDLE_ALIASES and p.is_symlink() and not baseline
+                  else MIGRATION_CONTRACTS.get(name) or deferred(name))
         if LEGACY.search(name):
             paths.append({'path': name, 'reason': reason or 'compatibility source path; inspect before delivery'})
         try:
@@ -224,6 +248,8 @@ def inventory(destination, baseline=None):
         for lineno, line in enumerate(text.splitlines(), 1):
             for m in LEGACY.finditer(line):
                 why = reason
+                if not why and name == 'sdk-chat/instance-xdg.mjs' and line == "  const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');" and m.group() == 'MUXTERM':
+                    why = 'exact legacy environment namespace matcher; both input spellings resolve canonical-first'
                 if name == 'behaviors/chiso.yaml' and line.strip() in BEHAVIOR_LEGACY_LINES:
                     why = 'legacy MCP command discovery for saved behavior includes refreshed before CLI upgrade'
                 if not why:

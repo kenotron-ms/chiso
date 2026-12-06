@@ -1237,11 +1237,11 @@ export class ChisoSettingsSurface extends LitElement {
     return html`
       ${this._renderTypography()}
       <section class="app-icon-section" aria-label="App icon">
-        <div class="appearance-heading"><div><p class="section-title">App icon</p><p class="appearance-help">Your launcher icon follows this server's chat backdrop. Choose a backdrop below to change its subject and color.</p></div></div>
+        <div class="appearance-heading"><div><p class="section-title">App icon</p><p class="appearance-help">Plain follows your color palette. Other backdrops have their own folded-bowl icons.</p></div></div>
         <div class="app-icon-preview" aria-label="Icon previews">
-          <div class="app-icon-preview-item"><img src=${appIconImage(cfg.theme.backdrop, 'icon-192.png')} alt=""><span>Launcher</span></div>
-          <div class="app-icon-preview-item mask"><img src=${appIconImage(cfg.theme.backdrop, 'icon-maskable-512.png')} alt=""><span>Android mask</span></div>
-          <span class="app-icon-preview-label">${BACKDROPS.find(item => item.id === cfg.theme.backdrop)?.label ?? 'Enchanted Paths'}</span>
+          <div class="app-icon-preview-item"><img src=${appIconImage(cfg.theme.backdrop, 'icon-192.png', cfg.theme.app)} alt=""><span>Launcher</span></div>
+          <div class="app-icon-preview-item mask"><img src=${appIconImage(cfg.theme.backdrop, 'icon-maskable-512.png', cfg.theme.app)} alt=""><span>Android mask</span></div>
+          <span class="app-icon-preview-label">${cfg.theme.backdrop === 'none' ? APP_THEMES.find(item => item.id === cfg.theme.app)?.label ?? 'Neutral' : BACKDROPS.find(item => item.id === cfg.theme.backdrop)?.label ?? 'Enchanted Paths'}</span>
         </div>
         <div class="app-icon-guidance">
           <p>Chrome on Android may ask you to review an icon change in the installed app menu. The launcher updates after Chrome applies it.</p>

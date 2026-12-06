@@ -1,4 +1,4 @@
-module github.com/kenotron-ms/muxterm/desktop
+module github.com/kenotron-ms/chiso/desktop
 
 go 1.25.0
 

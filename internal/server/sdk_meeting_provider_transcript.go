@@ -18,6 +18,7 @@ import (
 	"time"
 
 	chisocfg "github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/voice"
 )
 
@@ -92,7 +93,7 @@ func localMeetingTranscriberReady() error {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return errors.New("Install ffmpeg on the Chiso server")
 	}
-	command := os.Getenv("MUXTERM_MEETING_TRANSCRIBER")
+	command := identity.Getenv("MUXTERM_MEETING_TRANSCRIBER")
 	if command == "" {
 		return errors.New("Set MUXTERM_MEETING_TRANSCRIBER to a local transcription executable on the Chiso server")
 	}

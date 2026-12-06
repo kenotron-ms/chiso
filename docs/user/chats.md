@@ -6,7 +6,7 @@ A project groups conversations around the same folder. Use one chat for a draft 
 
 In **New Chat**, select the project folder before sending. Open the agent picker below the message box and pick an installed agent. Use the model picker to change the model when the chosen agent offers alternatives. The choices available depend on the agent and how you signed in.
 
-If the list is empty, open **Open agent settings**. If you just installed one, choose **Refresh installed agents** from the picker. See [Set up Muxterm](installation.md).
+If the list is empty, open **Open agent settings**. If you just installed one, choose **Refresh installed agents** from the picker. See [Set up Chiso](installation.md).
 
 ## Give the agent context
 

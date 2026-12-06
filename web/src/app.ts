@@ -1,3 +1,5 @@
+// Install the platform fallback before notification/custom-element modules run.
+import './lib/popover-support.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
@@ -478,13 +480,13 @@ export class ChisoApp extends LitElement {
         overlay var(--drawer-dur) allow-discrete;
     }
 
-    .drawer:popover-open {
+    .drawer:is(:popover-open, .\\:popover-open) {
       display: flex;
       translate: 0 0;
     }
 
     @starting-style {
-      .drawer:popover-open {
+      .drawer:is(:popover-open, .\\:popover-open) {
         translate: -100% 0;
       }
     }
@@ -1005,7 +1007,7 @@ export class ChisoApp extends LitElement {
     applyChromeTokens(store.config.theme.palette);
     applyAppTypography(readAppTypography());
     applyAppAppearance(store.config.theme.app, store.config.theme.mode, store.config.theme.backdrop);
-    applyPWAIconLinks(store.config.theme.backdrop);
+    applyPWAIconLinks(store.config.theme.backdrop, store.config.theme.app);
     // Reflect which machine this instance is running on — document title
     // (PWA window title / browser tab / Alt-Tab preview) and, if the user
     // picked one in Settings, a distinguishing title-bar accent color.
@@ -1999,7 +2001,7 @@ export class ChisoApp extends LitElement {
       applyThemeTokens(resolvePalette(cfg.theme.palette));
       applyChromeTokens(cfg.theme.palette);
       applyAppAppearance(cfg.theme.app, cfg.theme.mode, cfg.theme.backdrop);
-      applyPWAIconLinks(cfg.theme.backdrop);
+      applyPWAIconLinks(cfg.theme.backdrop, cfg.theme.app);
       configureTerminals(cfg); // future Terminals pick up font/cursor/scrollback/palette
       disposeKeys?.();
       disposeKeys = installKeybindings(uiActions);

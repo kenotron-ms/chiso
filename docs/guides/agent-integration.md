@@ -1,10 +1,10 @@
 # Agent integration and lane approvals
 
-`muxterm mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) server that lets any MCP-compatible AI agent drive workspaces, panes, and terminals. The server speaks JSON-RPC 2.0 over stdio and requires a running `muxterm` or `muxterm serve` instance to connect to.
+`chiso mcp` exposes a [Model Context Protocol](https://modelcontextprotocol.io) server that lets any MCP-compatible AI agent drive workspaces, panes, and terminals. The server speaks JSON-RPC 2.0 over stdio and requires a running `chiso` or `chiso serve` instance to connect to.
 
 The tool surface includes workspace management, pane layout (with ASCII diagram for spatial awareness), terminal control (OSC 133 shell completion), agent delegation and fleet status, read-only file access across the machine boundary, port tunnels, publishing a file to a public URL, and server configuration.
 
-`publish_file` is the one that reaches the public internet: it serves ONE local file at an unguessable URL that anyone holding the link can read with no muxterm account. The content is **live** -- re-read from disk on every request -- so edits are visible immediately to everyone holding the link, and the link cannot be un-sent. Every publication expires (24h by default, 7 days maximum) and can be revoked, which stops future reads but recalls nothing already read. See [`internal/server/publish.go`](../../internal/server/publish.go).
+`publish_file` is the one that reaches the public internet: it serves ONE local file at an unguessable URL that anyone holding the link can read with no chiso account. The content is **live** -- re-read from disk on every request -- so edits are visible immediately to everyone holding the link, and the link cannot be un-sent. Every publication expires (24h by default, 7 days maximum) and can be revoked, which stops future reads but recalls nothing already read. See [`internal/server/publish.go`](../../internal/server/publish.go).
 
 ## Native browser control in the macOS app
 
@@ -13,10 +13,10 @@ The Mac app exposes its own browser tabs to the local `browser_action` MCP tool.
 ## Agent session reporting
 
 Agent sessions are the fleet's primary records; a workspace and pane are optional
-terminal attachments. Start supported harnesses through `muxterm claude`,
-`muxterm codex`, or `muxterm amplifier`. Each wrapper installs invocation-scoped
+terminal attachments. Start supported harnesses through `chiso claude`,
+`chiso codex`, or `chiso amplifier`. Each wrapper installs invocation-scoped
 native hooks that report through the same durable ingress. Raw vendor commands
-are outside guaranteed fleet coverage. Muxterm does not poll `claude agents` or
+are outside guaranteed fleet coverage. Chiso does not poll `claude agents` or
 edit global Claude, Codex, or Amplifier settings.
 
 ## MCP client setup
@@ -28,8 +28,8 @@ Add to `.amplifier/mcp.json` (project) or `~/.amplifier/mcp.json` (global):
 ```json
 {
   "mcpServers": {
-    "muxterm": {
-      "command": "muxterm",
+    "chiso": {
+      "command": "chiso",
       "args": ["mcp"]
     }
   }
@@ -39,7 +39,7 @@ Add to `.amplifier/mcp.json` (project) or `~/.amplifier/mcp.json` (global):
 ### Claude Code
 
 ```bash
-claude mcp add muxterm -- muxterm mcp
+claude mcp add chiso -- chiso mcp
 ```
 
 Or add to `.mcp.json` in your project root:
@@ -47,8 +47,8 @@ Or add to `.mcp.json` in your project root:
 ```json
 {
   "mcpServers": {
-    "muxterm": {
-      "command": "muxterm",
+    "chiso": {
+      "command": "chiso",
       "args": ["mcp"]
     }
   }
@@ -63,9 +63,9 @@ Add to `opencode.json` in your project root:
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "muxterm": {
+    "chiso": {
       "type": "local",
-      "command": ["muxterm", "mcp"]
+      "command": ["chiso", "mcp"]
     }
   }
 }
@@ -74,7 +74,7 @@ Add to `opencode.json` in your project root:
 ## Lane approvals
 
 Codex and Claude lanes default to prompting. To opt in to unattended execution,
-set `[lanes] approval = "never"` in your muxterm `config.toml`. This disables
+set `[lanes] approval = "never"` in your chiso `config.toml`. This disables
 approval prompts and Codex sandboxing. `spawn_lane` accepts an optional
 `approval: "prompt" | "never"` override; the CLI uses `--approval`.
 

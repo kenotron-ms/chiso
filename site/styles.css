@@ -11,9 +11,7 @@ a:focus-visible{outline:3px solid #2680a4;outline-offset:4px;border-radius:2px}
 .shell{width:min(100% - 96px,1320px);margin-inline:auto}
 .site-header{width:min(100% - 96px,1320px);height:84px;margin:auto;display:flex;align-items:center;gap:50px;border-bottom:1px solid var(--line)}
 .brand{display:inline-flex;align-items:center;gap:11px;text-decoration:none;font-size:24px;font-weight:780;letter-spacing:-.065em;white-space:nowrap}
-.brand-mark{height:24px;width:27px;display:flex;align-items:flex-end;gap:3px;transform:skewY(-8deg)}
-.brand-mark i{display:block;width:7px;background:var(--blue);border-radius:2px 2px 0 0}
-.brand-mark i:first-child{height:15px}.brand-mark i:nth-child(2){height:23px}.brand-mark i:last-child{height:18px}
+.brand-mark{height:30px;width:30px;display:block;object-fit:contain}
 .site-header nav,.site-footer nav{display:flex;gap:29px;align-items:center}
 .site-header nav a,.header-action,.site-footer nav a{font-size:14px;font-weight:650;text-decoration:none}
 .site-header nav a:hover,.site-footer nav a:hover{text-decoration:underline}

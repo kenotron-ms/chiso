@@ -27,9 +27,9 @@ import androidx.core.view.WindowInsetsCompat
 import io.ampbox.muxterm.notify.FleetWatchService
 
 /**
- * A plain WebView that hosts muxterm and grants it capabilities.
+ * A plain WebView that hosts Chiso and grants it capabilities.
  *
- * It implements no muxterm feature: the chief of staff, voice over WebRTC and
+ * It implements no Chiso feature: the chief of staff, voice over WebRTC and
  * remote sessions all already work in the web app. This class exists to give
  * that page a microphone that keeps working - see docs/design/webview-wrapper.md
  * on branch design/webview-wrapper.
@@ -116,7 +116,7 @@ class MainActivity : android.app.Activity() {
     // -----------------------------------------------------------------------
 
     /**
-     * muxterm's session cookie (`muxterm_session`, internal/server/authclient.go)
+     * Chiso's session cookie (`muxterm_session`, internal/server/authclient.go)
      * is set with an explicit MaxAge, so it is a persistent cookie and WebView
      * will write it to disk - but only if the store is actually flushed.
      * WebView flushes lazily; a process death between login and flush loses it.
@@ -158,7 +158,7 @@ class MainActivity : android.app.Activity() {
      * Tapping a lane notification lands here, because MainActivity is
      * `singleTask` and the notification's PendingIntent is SINGLE_TOP: the
      * existing task is resumed rather than a second copy stacked on top. There
-     * is nothing to navigate to - the muxterm web app is one page with no
+     * is nothing to navigate to - the Chiso web app is one page with no
      * per-workspace URL - so bringing the app forward IS the whole action.
      */
     override fun onNewIntent(intent: Intent?) {
@@ -194,7 +194,7 @@ class MainActivity : android.app.Activity() {
 
     private fun configureWebView() {
         webView.settings.apply {
-            // Defaults are false, false, true respectively; muxterm needs all
+            // Defaults are false, false, true respectively; Chiso needs all
             // three changed (design doc W1.3).
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -346,7 +346,7 @@ class MainActivity : android.app.Activity() {
     // -----------------------------------------------------------------------
 
     /**
-     * Not required by anything today: the muxterm web app does not know this
+     * Not required by anything today: the Chiso web app does not know this
      * exists, and changing the web app is out of scope. It is here so a voice
      * session can be pinned explicitly once the page does know, and so the
      * behaviour can be exercised by hand from the console. Every method
@@ -398,7 +398,7 @@ class MainActivity : android.app.Activity() {
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
         AlertDialog.Builder(this)
-            .setTitle("muxterm")
+            .setTitle("Chiso")
             .setItems(arrayOf("Reload", "Change URL", alertsItem, "Exit")) { _, which ->
                 when (which) {
                     0 -> webView.reload()
@@ -453,7 +453,7 @@ class MainActivity : android.app.Activity() {
             }
             .setNeutralButton("Reset to default") { _, _ ->
                 UrlResolver.resetUrl(this)
-                currentUrl = BuildConfig.MUXTERM_URL
+                currentUrl = BuildConfig.CHISO_URL
                 origin = UrlResolver.originOf(currentUrl)
                 webView.loadUrl(currentUrl)
                 redialWatch()

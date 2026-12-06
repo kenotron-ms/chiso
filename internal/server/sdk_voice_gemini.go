@@ -8,12 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const geminiDefaultModel = "gemini-3.8-live"
@@ -27,7 +28,7 @@ type geminiVoiceSession struct {
 
 func geminiVoiceKey(v config.VoiceConfig, store *secretfile.Store) (string, error) {
 	if v.GeminiKeyEnv != "" {
-		if key := strings.TrimSpace(os.Getenv(v.GeminiKeyEnv)); key != "" {
+		if key := strings.TrimSpace(identity.Getenv(v.GeminiKeyEnv)); key != "" {
 			return key, nil
 		}
 		return "", errors.New("Gemini key environment variable is empty")

@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 var managedChatHarnesses = []string{
@@ -58,7 +60,7 @@ func sdkRuntimeExecutablePath(harness string) string {
 	case "copilot", "pi", "deepseek":
 		command = map[string]string{"copilot": "copilot", "pi": "pi", "deepseek": "dsh"}[harness]
 	case "opencode":
-		command = os.Getenv("MUXTERM_ACP_OPENCODE_COMMAND")
+		command = identity.Getenv("MUXTERM_ACP_OPENCODE_COMMAND")
 		if command == "" {
 			home, _ := os.UserHomeDir()
 			candidate := filepath.Join(home, ".opencode", "bin", "opencode")

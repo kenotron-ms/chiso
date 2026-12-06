@@ -26,7 +26,7 @@ var codexRichEvents = []string{
 // pane launch whose environment does not retain the wrapper-only variable.
 // Failing that path with 127 disables every lifecycle and tool report even
 // though chiso is already resolvable on the lane's PATH.
-const codexRichHookCommand = `exec "${MUXTERM_CODEX_BRIDGE:-chiso}" session codex-hook`
+const codexRichHookCommand = `chiso_hook_bridge=${CHISO_CODEX_BRIDGE-${MUXTERM_CODEX_BRIDGE-}}; exec "${chiso_hook_bridge:-chiso}" session codex-hook`
 
 type codexRPCResponse struct {
 	ID     int `json:"id"`

@@ -67,7 +67,7 @@ class LaneNotifier(private val context: Context) {
                 "Watching lanes",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Shown while muxterm is watching for lane status changes"
+                description = "Shown while Chiso is watching for lane status changes"
                 setShowBadge(false)
             },
         )
@@ -135,7 +135,7 @@ class LaneNotifier(private val context: Context) {
 
     /**
      * Tapping brings the app forward. That is the whole of it, and it is the
-     * best available: the muxterm web app is one page with no per-workspace
+     * best available: the Chiso web app is one page with no per-workspace
      * URL (no routing, no hash, nothing in web/src that reads location), so
      * there is nothing to deep-link TO. Giving the wrapper a fake route would
      * be inventing web-app behaviour from the outside.

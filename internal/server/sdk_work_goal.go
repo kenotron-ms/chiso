@@ -38,6 +38,9 @@ func (h *sdkChatHost) dispatchChisoWorkGoal(chat sdkChat, receiptID, action, obj
 	state := "active"
 	if action == "pause" {
 		state = "paused"
+		if strings.HasPrefix(receiptID, "human-work-complete:") {
+			state = "complete"
+		}
 	} else if action == "clear" {
 		state = "cleared"
 	}

@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
+import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
 import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
@@ -80,6 +81,7 @@ export class ChisoNotificationHost extends LitElement {
       await this.updateComplete;
       const stack = this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       if (!stack?.shadowRoot) return;
+      ensurePopoverStyles(stack.shadowRoot);
       if (!this.adapted) {
         this.adapted = true;
         // The selected port currently pauses for hover/visibility, but not

@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // differentListenPort distinguishes an explicitly selected second listener
@@ -29,7 +30,7 @@ func differentListenPort(addr, installedAddr string) bool {
 // runtime tree. Keep that scope so their CLI tools continue to find the same
 // daemon as the browser.
 func alreadyIsolatedServeInstance() bool {
-	if os.Getenv("MUXTERM_DEV_INSTANCE") != "1" {
+	if identity.Getenv("MUXTERM_DEV_INSTANCE") != "1" {
 		return false
 	}
 	runtimeDir := os.Getenv("XDG_RUNTIME_DIR")
@@ -46,7 +47,7 @@ func alreadyIsolatedServeInstance() bool {
 		"MUXTERM_SESSION_STATE_DIR": runtimeDir,
 		"MUXTERM_HOOK_REPORT_ROOT":  dataDir,
 	} {
-		if override := os.Getenv(key); override != "" && !strings.HasPrefix(filepath.Clean(override), root+string(os.PathSeparator)) {
+		if override := identity.Getenv(key); override != "" && !strings.HasPrefix(filepath.Clean(override), root+string(os.PathSeparator)) {
 			return false
 		}
 	}
@@ -75,17 +76,18 @@ func scopeServeInstance(addr string) error {
 		return fmt.Errorf("instance directory %s must be a private directory owned by the current user", root)
 	}
 	for key, value := range map[string]string{
-		"XDG_RUNTIME_DIR":        root,
-		"XDG_DATA_HOME":          filepath.Join(root, "data"),
-		"XDG_CONFIG_HOME":        filepath.Join(root, "config"),
-		"MUXTERM_DEV_INSTANCE":   "1",
+		"XDG_RUNTIME_DIR":      root,
+		"XDG_DATA_HOME":        filepath.Join(root, "data"),
+		"XDG_CONFIG_HOME":      filepath.Join(root, "config"),
+		"MUXTERM_DEV_INSTANCE": "1",
+		"CHISO_DEV_INSTANCE":   "1",
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			return err
 		}
 	}
 	// These direct path overrides take precedence over XDG in registration.
-	for _, key := range []string{"MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "INVOCATION_ID"} {
+	for _, key := range []string{"CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID"} {
 		if err := os.Unsetenv(key); err != nil {
 			return err
 		}

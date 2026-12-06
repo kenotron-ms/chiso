@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const MaxFileBytes int64 = 20 << 20
@@ -53,7 +55,7 @@ func DefaultRoot() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Abs(filepath.Join(base, "muxterm", "sdk-chat-attachments"))
+	return filepath.Abs(filepath.Join(identity.Directory(base), "sdk-chat-attachments"))
 }
 
 // NewStore accepts an absolute root. The root and each attachment directory

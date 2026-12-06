@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // runAmplifier selects a chiso-owned root bundle for this invocation only.
@@ -30,7 +32,7 @@ func runAmplifier(args []string) error {
 	}
 	defer os.RemoveAll(dir)
 	bundleName := filepath.Base(dir)
-	source := os.Getenv("MUXTERM_AMPLIFIER_HOOK_SOURCE")
+	source := identity.Getenv("MUXTERM_AMPLIFIER_HOOK_SOURCE")
 	if source == "" {
 		source = "git+https://github.com/kenotron-ms/chiso@main#subdirectory=modules/hooks-chiso-session"
 	}
@@ -47,7 +49,7 @@ func runAmplifier(args []string) error {
 	if args[0] == "run" && !hasAmplifierBundleArg(args[1:]) {
 		argv = append(argv, "--bundle", bundleName)
 	}
-	env := append(os.Environ(), "MUXTERM_AMPLIFIER_BRIDGE="+self)
+	env := append(os.Environ(), "CHISO_AMPLIFIER_BRIDGE="+self, "MUXTERM_AMPLIFIER_BRIDGE="+self)
 	cmd := exec.Command(amplifier, argv[1:]...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

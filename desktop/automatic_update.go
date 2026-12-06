@@ -142,14 +142,14 @@ func (c *Companion) macAutomaticStatus() macAutomaticView {
 
 func (c *Companion) emitMacAutomaticUpdateStatus() {
 	encoded, _ := json.Marshal(c.macAutomaticStatus())
-	c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-auto-update', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-auto-update', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) emitMacAutomaticUpdateError(reason string) {
 	view := c.macAutomaticStatus()
 	view.Error = reason
 	encoded, _ := json.Marshal(view)
-	c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-auto-update', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-auto-update', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) recordMacAutomaticUpdate(event macUpdateEvent) {

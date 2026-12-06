@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 type meetingSignal struct {
@@ -72,7 +74,7 @@ func randomMeetingSecret() string {
 func meetingStaticICEServers() []map[string]any {
 	// Operators provide their own STUN/TURN credentials. Empty is deliberate:
 	// host candidates can work on a LAN without contacting any outside service.
-	raw := os.Getenv("MUXTERM_MEETING_ICE_SERVERS")
+	raw := identity.Getenv("MUXTERM_MEETING_ICE_SERVERS")
 	if raw == "" {
 		return []map[string]any{}
 	}
@@ -146,7 +148,7 @@ func meetingICEServersForCall() ([]map[string]any, string) {
 // A guest invite needs a stable HTTPS origin supplied by the operator. The
 // request Host header is not authority for a link that will leave this machine.
 func (s *Server) meetingInviteOrigin() (string, string) {
-	if s.noAuth || os.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
+	if s.noAuth || identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
 		return "", "Guest calls require an authenticated, publicly hosted Chiso server. This development instance cannot create guest invites."
 	}
 	if !s.behindReverseProxy {

@@ -210,7 +210,7 @@ func NewPane(
 	// however it was created, and an agent started by hand inside one can
 	// destroy its own workspace exactly as readily as a delegated one. See
 	// EnvPaneID.
-	c.Env = append(c.Env, EnvPaneID+"="+strconv.Itoa(localID))
+	c.Env = append(c.Env, "CHISO_PANE_ID="+strconv.Itoa(localID), EnvPaneID+"="+strconv.Itoa(localID))
 	c.Env = append(c.Env, launch.env...)
 	if cwd != "" {
 		// Restore path: reopen the pane in the directory it was last seen

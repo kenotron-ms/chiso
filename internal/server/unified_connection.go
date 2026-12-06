@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
@@ -157,7 +158,7 @@ func unifiedExecutable() (string, error) {
 func unifiedStatus() unifiedConnectionStatus {
 	settings, err := readUnifiedSettings()
 	status := unifiedConnectionStatus{Mode: settings.Mode, URL: settings.URL,
-		InstallSupported: (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && os.Getenv("MUXTERM_DEV_INSTANCE") != "1"}
+		InstallSupported: (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && identity.Getenv("MUXTERM_DEV_INSTANCE") != "1"}
 	if status.Mode == "" {
 		status.Mode = "local"
 	}
@@ -318,7 +319,7 @@ func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleUnifiedInstall(w http.ResponseWriter, r *http.Request) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || os.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
 		http.Error(w, "Install Unified from a deployed Linux or macOS Chiso instance", http.StatusBadRequest)
 		return
 	}

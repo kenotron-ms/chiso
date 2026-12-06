@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const (
@@ -61,7 +63,7 @@ func AssetName() string {
 
 // apiURL returns the release-metadata endpoint, honoring the MUXTERM_UPDATE_API_URL override.
 func apiURL() string {
-	if u := os.Getenv(apiURLEnv); u != "" {
+	if u := identity.Getenv(apiURLEnv); u != "" {
 		return u
 	}
 	return defaultAPIURL
@@ -250,8 +252,8 @@ func CheckForServerWithToken(ctx context.Context, current string, noAuth bool, t
 	st := Status{CurrentVersion: current, Method: method}
 
 	if noAuth || IsDev(current) || strings.HasSuffix(filepath.Base(os.Args[0]), ".test") ||
-		os.Getenv("MUXTERM_DEV_INSTANCE") == "1" ||
-		os.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1" || os.Getenv("CI") != "" {
+		identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" ||
+		identity.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1" || os.Getenv("CI") != "" {
 		// Short-circuit before any network call. Development and ephemeral
 		// instances must not spend the shared IP budget or install a release.
 		st.DevBuild = true

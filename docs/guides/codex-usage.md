@@ -1,6 +1,6 @@
 # Codex turn usage
 
-Muxterm stores Codex app-server token counters in the chat event journal. A
+Chiso stores Codex app-server token counters in the chat event journal. A
 thread snapshot is cumulative. A turn snapshot accumulates the requests
 attributed to its native turn ID. The app-server can replay the previous
 snapshot on resume. That snapshot establishes the baseline for the next turn.
@@ -18,8 +18,8 @@ The Meta tab shows an API text-token estimate when the app-server identifies
 the built-in OpenAI route with API-key authentication and Standard settings.
 Codex 0.172.0 omits Standard from the upstream request, so OpenAI can apply a
 project-level default. When the OpenAI project used by Codex is confirmed to
-default to Standard, set `MUXTERM_CODEX_OPENAI_PROJECT_TIER=standard` in the
-Muxterm server environment. An unconfirmed project tier leaves cost unavailable.
+default to Standard, set `CHISO_CODEX_OPENAI_PROJECT_TIER=standard` in the
+Chiso server environment. An unconfirmed project tier leaves cost unavailable.
 The source and price basis are saved with the estimate. Rates verified
 December 2, 2026, in USD per million tokens.
 

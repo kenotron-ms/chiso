@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // Session-restore snapshotting: periodic capture of every live workspace and
@@ -134,14 +136,14 @@ type PaneSnapshot struct {
 // snapshot file. It follows the XDG Base Directory spec for the data dir,
 // mirroring the XDG-with-HOME-fallback pattern already used by socketDir
 // (spawn.go, $XDG_RUNTIME_DIR) and config.DefaultPath ($XDG_CONFIG_HOME):
-//   - If XDG_DATA_HOME is set, uses $XDG_DATA_HOME/muxterm.
-//   - Otherwise falls back to $HOME/.local/share/muxterm.
+//   - If XDG_DATA_HOME is set, uses $XDG_DATA_HOME/chiso.
+//   - Otherwise falls back to $HOME/.local/share/chiso.
 func snapshotDir() string {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
 		base = filepath.Join(os.Getenv("HOME"), ".local", "share")
 	}
-	return filepath.Join(base, "muxterm")
+	return identity.Directory(base)
 }
 
 // DefaultSnapshotPath returns the path to the daemon's session-restore

@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 func Uninstall() error {
@@ -20,8 +21,8 @@ func Uninstall() error {
 }
 
 func uninstallLinux(webUnitPath, sessiondUnitPath string, cmd Commander) error {
-	cmd.Run("systemctl", "--user", "disable", "--now", "muxterm.service")
-	cmd.Run("systemctl", "--user", "disable", "--now", "muxterm-sessiond.service")
+	cmd.Run("systemctl", "--user", "disable", "--now", filepath.Base(webUnitPath))
+	cmd.Run("systemctl", "--user", "disable", "--now", filepath.Base(sessiondUnitPath))
 	cmd.Run("systemctl", "--user", "daemon-reload")
 	if err := os.Remove(webUnitPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove unit file: %w", err)

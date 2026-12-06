@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const chatLocalOnly = "Chats belong to this chiso serve process; use a session on the target machine"
@@ -387,7 +389,7 @@ func registerChatControlTools(srv *Server) {
 				return "", err
 			}
 			originToken := ""
-			if originFile := os.Getenv("MUXTERM_CHAT_ORIGIN_FILE"); machine == LocalMachine && originFile != "" {
+			if originFile := identity.Getenv("MUXTERM_CHAT_ORIGIN_FILE"); machine == LocalMachine && originFile != "" {
 				data, err := os.ReadFile(originFile)
 				if err != nil {
 					return "", fmt.Errorf("read chat origin capability: %w", err)

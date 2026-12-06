@@ -55,13 +55,13 @@ codesign --force --deep --options runtime --timestamp \
   --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
-ditto -c -k --keepParent "$app" "$work/Muxterm.zip"
-xcrun notarytool submit "$work/Muxterm.zip" \
+ditto -c -k --keepParent "$app" "$work/Chiso.zip"
+xcrun notarytool submit "$work/Chiso.zip" \
   --apple-id "$APPLE_NOTARY_APPLE_ID" \
   --password "$APPLE_APP_PASSWORD" \
   --team-id "$APPLE_TEAM_ID" \
   --wait --timeout 2h
-rm -f "$work/Muxterm.zip"
+rm -f "$work/Chiso.zip"
 stapler_with_retry() {
   local attempt staple_status delay
   for attempt in 1 2 3; do
@@ -102,7 +102,7 @@ shasum -a 256 "$zip" | awk -v name="$(basename "$zip")" '{ print $1 "  " name }'
   > "$root/desktop/bin/macos-checksums.txt"
 
 # CI has finished compiling the app; release packaging needs the disk space.
-if [[ "${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}" == 1 ]]; then
+if [[ "${CHISO_RELEASE_CLEAN_BUILD_DEPS-${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}}" == 1 ]]; then
   rm -rf "$root/web/node_modules" "$root/web/dist"
   go clean -cache
 fi
@@ -110,7 +110,7 @@ fi
 mkdir -p "$work/dmg"
 ditto "$app" "$work/dmg/Muxterm.app"
 ln -s /Applications "$work/dmg/Applications"
-hdiutil create -volname Muxterm -srcfolder "$work/dmg" \
+hdiutil create -volname Chiso -srcfolder "$work/dmg" \
   -ov -format UDZO "$dmg"
 codesign --timestamp --sign "$identity" "$dmg"
 codesign --verify --verbose=2 "$dmg"

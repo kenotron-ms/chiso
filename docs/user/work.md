@@ -1,6 +1,6 @@
 # Delegate and review work
 
-Use a chat to explore an idea. When you have a task with a clear result, turn it into a **Work** item so you can follow it from brief to review. Muxterm can start a separate worker chat for an eligible item when the project is running.
+Use a chat to explore an idea. When you have a task with a clear result, turn it into a **Work** item so you can follow it from brief to review. Chiso can start a separate worker chat for an eligible item when the project is running.
 
 ![Work from this chat shows tasks that are running, ready for review, or complete.](../marketing/work-digest.png)
 
@@ -26,4 +26,4 @@ If an item stays ready without starting, check whether the project is paused, a 
 
 Open **Work** to see progress and find the worker’s conversation. If the agent needs a decision, open its chat and respond. When the result is ready, open the deliverable and compare it with the original brief. Use **Mark complete** if the item still needs your sign-off and the result meets the brief.
 
-You can leave the chat and return to the same Work item later. [Open Muxterm on another screen](remote-projects.md) to check in from a different device.
+You can leave the chat and return to the same Work item later. [Open Chiso on another screen](remote-projects.md) to check in from a different device.

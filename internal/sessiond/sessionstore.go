@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // Session-state collection: read what sessions declare about themselves, and
@@ -82,7 +84,7 @@ const sessionSnapshotVersion = 1
 // directory. A dev daemon can never read production's spool, and neither side
 // needs to be told which world it is in.
 func SessionStateDir() string {
-	if override := os.Getenv("MUXTERM_SESSION_STATE_DIR"); override != "" {
+	if override := identity.Getenv("MUXTERM_SESSION_STATE_DIR"); override != "" {
 		return override
 	}
 	return filepath.Join(socketDir(), sessionStateDirName)

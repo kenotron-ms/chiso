@@ -96,15 +96,15 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 systemctl --user show-environment >/dev/null
-mkdir -p "$HOME/.config/systemd/user/muxterm.service.d" \
-  "$HOME/.config/systemd/user/muxterm-sessiond.service.d"
-cat > "$HOME/.config/systemd/user/muxterm.service.d/fixture.conf" <<EOF
+mkdir -p "$HOME/.config/systemd/user/chiso.service.d" \
+  "$HOME/.config/systemd/user/chiso-sessiond.service.d"
+cat > "$HOME/.config/systemd/user/chiso.service.d/fixture.conf" <<EOF
 [Service]
 Environment=MUXTERM_UPDATE_API_URL=http://127.0.0.1:8320/latest.json
 Environment=MUXTERM_UPDATE_CACHE_DIR=$work/cache
 Environment=CI=
 EOF
-cat > "$HOME/.config/systemd/user/muxterm-sessiond.service.d/fixture.conf" <<'EOF'
+cat > "$HOME/.config/systemd/user/chiso-sessiond.service.d/fixture.conf" <<'EOF'
 [Service]
 Environment=SHELL=/bin/bash
 EOF

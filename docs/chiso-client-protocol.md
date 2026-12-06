@@ -1,4 +1,4 @@
-# muxterm Client Protocol (v1)
+# chiso Client Protocol (v1)
 
 > Frozen contract. Native clients (Swift, Android) and the web client all speak
 > exactly this. Field names are the Go JSON tags, byte-for-byte. Additive changes
@@ -6,7 +6,7 @@
 
 ## 0. Removed in v1.1 (2026-09-03) — browser panes withdrawn
 
-The browser-pane feature was removed from muxterm. This is a **subtractive**
+The browser-pane feature was removed from chiso. This is a **subtractive**
 change to an otherwise-frozen contract, recorded here because it breaks the
 additive-only rule. Clients MUST treat the following as gone: the daemon no
 longer sends them, and requests using them are not answered.

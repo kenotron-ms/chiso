@@ -128,6 +128,7 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 	}
 	if r.Method == http.MethodHead && len(r.URL.Query()["select"]) == 0 && r.URL.Query().Get("digest") != "true" {
 		w.Header().Set("X-Chiso-Memory-Revision", strconv.FormatUint(revision, 10))
+		w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
 		return
 	}
 	if page := r.URL.Query().Get("page"); page != "" {
@@ -163,9 +164,11 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("X-Chiso-Memory-Digest", digest)
+	w.Header().Set("X-Muxterm-Memory-Digest", digest)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", bundle+".zip"))
 	w.Header().Set("X-Chiso-Memory-Revision", strconv.FormatUint(revision, 10))
+	w.Header().Set("X-Muxterm-Memory-Revision", strconv.FormatUint(revision, 10))
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(archive)
 	}

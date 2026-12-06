@@ -102,11 +102,10 @@ func (t *Transport) Probe(ctx context.Context, host transport.HostRef) (ProbeRes
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	name := "chiso"
+	lookup := "command -v chiso || command -v muxterm"
 	if t.RemoteBinary != "" {
-		name = t.RemoteBinary
+		lookup = "command -v " + shellQuote(t.RemoteBinary)
 	}
-	lookup := "command -v " + shellQuote(name)
 
 	// 1. Non-interactive PATH — what a plain `ssh host chiso …` would get.
 	r, err := runSSH(ctx, target, lookup)

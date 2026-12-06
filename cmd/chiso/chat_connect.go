@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -43,6 +44,7 @@ func runChatConnect() error {
 		r.Header.Del("Authorization")
 		r.Header.Set("X-Chiso-Remote-Chat", "1")
 		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		defer identity.ExpandHeaders(r.Header)
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -50,6 +52,10 @@ func runChatConnect() error {
 	bridge := &stdioChatConn{reader: os.Stdin, writer: os.Stdout, done: make(chan struct{})}
 	listener := &singleChatListener{conn: bridge}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := identity.NormalizeHeaders(r.Header); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/api/sdk-") && r.URL.Path != "/api/chat-ui/navigate" {
 			http.NotFound(w, r)
 			return

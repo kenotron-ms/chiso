@@ -37,10 +37,10 @@ func (c *Companion) GetLocalStatus(token string) (LocalStatus, error) {
 	return LocalStatus{Error: c.localError}, nil
 }
 
-// startLocalMuxterm launches only the server bundled inside this app. All of
+// startLocalChiso launches only the server bundled inside this app. All of
 // its config, session socket, and durable pane data live under this app's own
-// Application Support directory, away from any separately installed muxterm.
-func (c *Companion) startLocalMuxterm() (string, error) {
+// Application Support directory, away from any separately installed Chiso.
+func (c *Companion) startLocalChiso() (string, error) {
 	c.localStartMu.Lock()
 	defer c.localStartMu.Unlock()
 	c.mu.Lock()
@@ -58,7 +58,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 	root := filepath.Join(configDir, "muxterm-desktop", "local")
 	for _, dir := range []string{root, filepath.Join(root, "config"), filepath.Join(root, "data"), filepath.Join(root, "runtime")} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
-			return "", c.localFailure(fmt.Errorf("create local muxterm directory: %w", err))
+			return "", c.localFailure(fmt.Errorf("create local Chiso directory: %w", err))
 		}
 	}
 	executable, err := os.Executable()
@@ -67,7 +67,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 	}
 	serverPath := filepath.Join(filepath.Dir(executable), "muxterm-server")
 	if _, err := os.Stat(serverPath); err != nil {
-		return "", c.localFailure(fmt.Errorf("bundled muxterm server is missing: %w", err))
+		return "", c.localFailure(fmt.Errorf("bundled Chiso server is missing: %w", err))
 	}
 	logPath := filepath.Join(root, "server.log")
 	for attempt := 0; attempt < 3; attempt++ {
@@ -90,7 +90,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 		cmd.Stderr = logFile
 		if err := cmd.Start(); err != nil {
 			_ = logFile.Close()
-			return "", c.localFailure(fmt.Errorf("launch bundled muxterm server: %w", err))
+			return "", c.localFailure(fmt.Errorf("launch bundled Chiso server: %w", err))
 		}
 		_ = logFile.Close()
 
@@ -101,7 +101,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 			c.mu.Lock()
 			if c.local == running {
 				c.local = nil
-				c.localError = fmt.Sprintf("Local muxterm stopped. See %s", logPath)
+				c.localError = fmt.Sprintf("Local Chiso stopped. See %s", logPath)
 			}
 			c.mu.Unlock()
 		}()
@@ -146,10 +146,10 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 				log.Print("local server did not exit after SIGKILL during startup")
 			}
 		}
-		return "", c.localFailure(fmt.Errorf("local muxterm did not become ready; see %s", logPath))
+		return "", c.localFailure(fmt.Errorf("local Chiso did not become ready; see %s", logPath))
 	nextPort:
 	}
-	return "", c.localFailure(fmt.Errorf("local muxterm exited before opening; see %s", logPath))
+	return "", c.localFailure(fmt.Errorf("local Chiso exited before opening; see %s", logPath))
 }
 
 func (c *Companion) localFailure(err error) error {
@@ -169,7 +169,7 @@ func localServerEnv(root, macOSDir string) []string {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "INVOCATION_ID":
+		case "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHISO_DEV_INSTANCE", "CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID":
 			continue
 		}
 		env = append(env, entry)
@@ -179,11 +179,12 @@ func localServerEnv(root, macOSDir string) []string {
 		"NPM_CONFIG_PREFIX="+filepath.Join(home, ".local"),
 		"XDG_CONFIG_HOME="+filepath.Join(root, "config"),
 		"XDG_DATA_HOME="+filepath.Join(root, "data"),
+		"XDG_CACHE_HOME="+filepath.Join(root, "cache"),
 		"XDG_RUNTIME_DIR="+filepath.Join(root, "runtime"),
 	)
 }
 
-func (c *Companion) stopLocalMuxterm() {
+func (c *Companion) stopLocalChiso() {
 	c.mu.Lock()
 	running := c.local
 	c.local = nil

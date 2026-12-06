@@ -13,7 +13,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 
 /**
- * The car screen's only data source: the muxterm daemon's session-state feed
+ * The car screen's only data source: the Chiso daemon's session-state feed
  * over WebSocket. Process-wide singleton on purpose - one screen or twenty,
  * this holds exactly one socket. Started/stopped by ChisoSession's own
  * lifecycle, not FleetScreen's, so a screen recreation (day/night, rotation)

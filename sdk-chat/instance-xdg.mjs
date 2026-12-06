@@ -9,7 +9,7 @@ import { join } from 'node:path';
 // With an older server that does not set them, the instance and the user are
 // the same, so falling back to the sidecar's own values is exactly right.
 export function instanceXdg(name) {
-  return process.env[`MUXTERM_INSTANCE_XDG_${name}`] || process.env[`XDG_${name}`] || '';
+  return chisoEnv(`MUXTERM_INSTANCE_XDG_${name}`) || process.env[`XDG_${name}`] || '';
 }
 export function instanceDataHome() {
   return instanceXdg('DATA_HOME') || join(homedir(), '.local', 'share');
@@ -26,4 +26,11 @@ export function instanceMcpEnv() {
   if (runtime) env.XDG_RUNTIME_DIR = runtime;
   if (data) env.XDG_DATA_HOME = data;
   return env;
+}
+
+// An explicitly set canonical value (even empty) wins over the legacy alias.
+export function chisoEnv(name) {
+  const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');
+  const legacy = canonical.replace(/^CHISO_/, 'MUXTERM_');
+  return Object.hasOwn(process.env, canonical) ? process.env[canonical] : process.env[legacy];
 }

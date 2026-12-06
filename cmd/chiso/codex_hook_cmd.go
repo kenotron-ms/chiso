@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
@@ -158,7 +159,7 @@ func codexReport(p codexHookPayload, raw []byte) (sessiond.HookReport, error) {
 			}
 		}
 	}
-	pid, _ := strconv.Atoi(os.Getenv("MUXTERM_CODEX_PID"))
+	pid, _ := strconv.Atoi(identity.Getenv("MUXTERM_CODEX_PID"))
 	return sessiond.HookReport{V: sessiond.HookReportVersion, Harness: sessiond.HarnessCodex,
 		NativeSessionID: p.SessionID, NativeEvent: p.HookEvent, Event: event, EventID: eventID,
 		TurnID: p.TurnID, ObservedAt: time.Now().UTC(), Process: &sessiond.HookProcess{PID: pid}, Clear: clear, Set: patch}, nil

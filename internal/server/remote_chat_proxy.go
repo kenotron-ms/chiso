@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
 	"net"
 	"net/http"
@@ -85,12 +86,14 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		out.Header.Set("X-Chiso-Remote-Origin-Chat", senderID)
 		out.Header.Del("X-Chiso-Origin")
 	}
+	identity.ExpandHeaders(out.Header)
 	response, err := transport.RoundTrip(out)
 	if err != nil {
 		http.Error(w, "remote chat backend: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	defer response.Body.Close()
+	identity.ExpandHeaders(response.Header)
 	for key, values := range response.Header {
 		if strings.EqualFold(key, "Set-Cookie") || strings.EqualFold(key, "Connection") || strings.EqualFold(key, "Transfer-Encoding") {
 			continue
