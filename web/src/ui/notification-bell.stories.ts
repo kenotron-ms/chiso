@@ -3,7 +3,8 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { BookOpen } from 'lucide';
 import { icon } from '../lib/icons.js';
 import { appNotifications } from '../lib/app-notifications.js';
-import { ChisoNotificationBell } from './notification-bell.js';
+import './notification-bell.js';
+import type { ChisoNotificationBell } from './notification-bell.js';
 import './notification-host.js';
 
 const meta:Meta={title:'UI/Notification history',component:'chiso-notification-bell',parameters:{layout:'fullscreen'},render:()=>html`<header style="display:flex;justify-content:flex-end;align-items:center;height:var(--ui-nav-height);padding:0 var(--ui-space-5);background:var(--ui-surface-nav)"><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Library">${icon(BookOpen,{size:17})}</chiso-ui-button><chiso-notification-bell></chiso-notification-bell></header><chiso-notification-host></chiso-notification-host>`};
