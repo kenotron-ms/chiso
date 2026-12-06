@@ -107,6 +107,7 @@ CONTEXT_RULES += [
     (re.compile(r'(?:const val TAG|TAG|tag)\s*=\s*["\x27](?P<legacy>muxterm(?:-car|-notify)?)["\x27]'), 'Exact native diagnostic log tag preserves troubleshooting commands.'),
 ]
 SCOPED_RULES = {
+    'behaviors/chiso.yaml': [r'(?:command -v|exec) (?P<legacy>muxterm)\b', r'Chiso or legacy (?P<legacy>muxterm) command not found'],
     'internal/transport/ssh/provision.go': [r'command -v chiso \|\| command -v (?P<legacy>muxterm)\b'],
     'internal/transport/ssh/ssh.go': [
         r'Empty resolves chiso first, then the legacy (?P<legacy>muxterm) command through a login shell[.]',

@@ -27,6 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libpam0g-dev dbus-user-session nginx-light openssh-server xvfb
+          python3 -m pip install --disable-pip-version-check --target "$RUNNER_TEMP/chiso-yaml" PyYAML==6.0.2
           npm ci --prefix web
           npm run build --prefix web
           mkdir -p "$RUNNER_TEMP/chiso-runtime-inputs"
