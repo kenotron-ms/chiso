@@ -17,8 +17,9 @@ import (
 	"strings"
 	"time"
 
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
-	"github.com/kenotron-ms/muxterm/internal/voice"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/voice"
 )
 
 type meetingTranscriptionOptions struct {
@@ -31,14 +32,14 @@ type meetingTranscriptionOptions struct {
 }
 
 type meetingVoiceTarget struct {
-	config muxcfg.VoiceConfig
+	config chisocfg.VoiceConfig
 	model  string
 	name   string
 }
 
 func (s *Server) meetingVoiceTarget() (meetingVoiceTarget, error) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		return meetingVoiceTarget{}, errors.New("Install ffmpeg on the Muxterm server before transcribing meetings")
+		return meetingVoiceTarget{}, errors.New("Install ffmpeg on the Chiso server before transcribing meetings")
 	}
 	cfg := s.voiceConfigOnDisk()
 	if !cfg.Enabled {
@@ -47,7 +48,7 @@ func (s *Server) meetingVoiceTarget() (meetingVoiceTarget, error) {
 	if err := cfg.Validate(); err != nil {
 		return meetingVoiceTarget{}, errors.New("Finish the Voice settings before using provider transcription")
 	}
-	if cfg.AuthMode == muxcfg.VoiceAuthAPIKey && !s.voiceKeyPresent(cfg) {
+	if cfg.AuthMode == chisocfg.VoiceAuthAPIKey && !s.voiceKeyPresent(cfg) {
 		return meetingVoiceTarget{}, errors.New("The configured Voice credential is unavailable")
 	}
 	u, err := url.Parse(cfg.Endpoint)
@@ -90,11 +91,11 @@ func (s *Server) handleMeetingTranscriptionOptions(w http.ResponseWriter, _ *htt
 
 func localMeetingTranscriberReady() error {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		return errors.New("Install ffmpeg on the Muxterm server")
+		return errors.New("Install ffmpeg on the Chiso server")
 	}
-	command := os.Getenv("MUXTERM_MEETING_TRANSCRIBER")
+	command := identity.Getenv("MUXTERM_MEETING_TRANSCRIBER")
 	if command == "" {
-		return errors.New("Set MUXTERM_MEETING_TRANSCRIBER to a local transcription executable on the Muxterm server")
+		return errors.New("Set MUXTERM_MEETING_TRANSCRIBER to a local transcription executable on the Chiso server")
 	}
 	if _, err := exec.LookPath(command); err != nil {
 		return errors.New("The configured local transcription executable is unavailable")
@@ -191,7 +192,7 @@ func transcribeVoiceSegment(ctx context.Context, client *http.Client, credential
 	if err != nil {
 		return "", err
 	}
-	if target.name == "Azure OpenAI" && credential.Mode() == muxcfg.VoiceAuthAPIKey {
+	if target.name == "Azure OpenAI" && credential.Mode() == chisocfg.VoiceAuthAPIKey {
 		request.Header.Set("api-key", token)
 	}
 	request.Header.Set("Authorization", "Bearer "+token)

@@ -9,10 +9,10 @@ const meta = {
   tags:['autodocs'],
   args:{heading:'Model',description:'',separated:false},
   render:(args:SectionArgs) => html`<div style="width:min(100%,360px);padding:var(--ui-space-4);background:var(--ui-surface-raised);border:1px solid var(--ui-border);border-radius:var(--ui-radius-xl)">
-    <mux-ui-choice-section .heading=${args.heading} .description=${args.description} .separated=${args.separated}>
-      <mux-ui-choice-item label="GPT-6-Sol" description="General purpose model" selected></mux-ui-choice-item>
-      <mux-ui-choice-item label="GPT-6-Astra" description="Complex reasoning"></mux-ui-choice-item>
-    </mux-ui-choice-section>
+    <chiso-ui-choice-section .heading=${args.heading} .description=${args.description} .separated=${args.separated}>
+      <chiso-ui-choice-item label="GPT-6-Sol" description="General purpose model" selected></chiso-ui-choice-item>
+      <chiso-ui-choice-item label="GPT-6-Astra" description="Complex reasoning"></chiso-ui-choice-item>
+    </chiso-ui-choice-section>
   </div>`,
 } satisfies Meta<SectionArgs>;
 export default meta;

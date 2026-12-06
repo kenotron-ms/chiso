@@ -12,17 +12,17 @@ import (
 //
 // Why the INVOCATION_ID environment variable is not sufficient on its own:
 // systemd sets it for the processes of a unit it starts, and exec() then
-// propagates it to EVERY descendant forever. On a machine where muxterm runs
+// propagates it to EVERY descendant forever. On a machine where chiso runs
 // as a user unit, that means the serve process has it, sessiond inherits it,
 // every pane's shell inherits it from sessiond, and every command a user or an
 // agent runs inside a pane inherits it from the shell. Measured on the
-// development machine: a shell inside a muxterm pane reports a populated
+// development machine: a shell inside a chiso pane reports a populated
 // INVOCATION_ID with a parent chain of amplifier -> bash, nowhere near systemd.
 //
 // The consequence of testing the variable alone was a guard that fired for
 // everything and protected nothing:
 //
-//   - False positive, the damaging one. A dev `muxterm serve` started from a
+//   - False positive, the damaging one. A dev `chiso serve` started from a
 //     pane -- with its own isolated runtime directory, needing its own daemon
 //     -- concluded "systemd supervises my daemon" and spawned nothing, so it
 //     came up with a serve and no sessiond and every browser attach failed.
@@ -30,7 +30,7 @@ import (
 //     this.
 //   - False confidence. Because the workaround is to unset the variable, the
 //     guard is absent precisely in the dev scenarios where a second daemon is
-//     most likely, and it never covered `muxterm sessiond` typed directly,
+//     most likely, and it never covered `chiso sessiond` typed directly,
 //     which does not call EnsureDaemon at all.
 //
 // Checking the parent process separates the two cases exactly: a process

@@ -154,6 +154,48 @@ func browserInputPoint(_ path: String) -> CGPoint? {
 }
 
 switch args[1] {
+case "open-settings", "show-main":
+    let targetLabel = args[1] == "open-settings" ? "Connection and ports…" : "Show Chiso"
+    guard let rawBar = attribute(application, kAXMenuBarAttribute) else {
+        fail("Native menu bar is unavailable")
+    }
+    let menuBar = rawBar as! AXUIElement
+    var opened = false
+    app.activate(options: [.activateIgnoringOtherApps])
+    for item in attribute(menuBar, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        _ = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        Thread.sleep(forTimeInterval: 0.1)
+        if let control = findButton(menuBar, title: targetLabel),
+           AXUIElementPerformAction(control, kAXPressAction as CFString) == .success {
+            opened = true
+            break
+        }
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true)?.post(tap: .cghidEventTap)
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: false)?.post(tap: .cghidEventTap)
+    }
+    guard opened else { fail("Native menu item is unavailable: " + targetLabel) }
+case "settings-ready":
+    guard windows.contains(where: { findButton($0, title: "Open local Chiso") != nil }) else {
+        fail("Chiso settings controls have not painted")
+    }
+case "settings-top":
+    guard let window = windows.first(where: { findButton($0, title: "Open local Chiso") != nil }),
+          let position = attribute(window, kAXPositionAttribute),
+          let size = attribute(window, kAXSizeAttribute) else {
+        fail("Settings window bounds are unavailable")
+    }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
+        fail("Settings window bounds could not be read")
+    }
+    if let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                            wheel1: 1800, wheel2: 0, wheel3: 0) {
+        scroll.location = CGPoint(x: point.x + 20, y: point.y + dimensions.height / 2)
+        scroll.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
 case "press", "has-control":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
         fail("Control is missing from the Mac accessibility tree: " + args[2])

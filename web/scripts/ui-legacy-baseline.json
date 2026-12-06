@@ -17,107 +17,107 @@
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-blocknote-page.ts": {
+  "components/chiso-blocknote-page.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-chat-library.ts": {
+  "components/chiso-chat-library.ts": {
     "nativeControls": 1
   },
-  "components/mux-memory.ts": {
+  "components/chiso-memory.ts": {
     "nativeControls": 17
   },
-  "components/mux-chat-coordination.ts": {
+  "components/chiso-chat-coordination.ts": {
     "nativeControls": 2
   },
-  "components/mux-chat-list.ts": {
+  "components/chiso-chat-list.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-chat-remote-image.ts": {
+  "components/chiso-chat-remote-image.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-connections.ts": {
+  "components/chiso-connections.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-dock.ts": {
+  "components/chiso-dock.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-folder-picker.ts": {
+  "components/chiso-folder-picker.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "literalDimensions": 0,
     "nativeControls": 5
   },
-  "components/mux-global-palette.ts": {
+  "components/chiso-global-palette.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "literalDimensions": 0,
     "nativeControls": 3
   },
-  "components/mux-meetings.ts": {
+  "components/chiso-meetings.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "literalDimensions": 0,
     "nativeControls": 13
   },
-  "components/mux-monaco-diff.ts": {
+  "components/chiso-monaco-diff.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-monaco-source.ts": {
+  "components/chiso-monaco-source.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-new-chat.ts": {
+  "components/chiso-new-chat.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 5
   },
-  "components/mux-project-folder-dialog.ts": {
+  "components/chiso-project-folder-dialog.ts": {
     "nativeControls": 8
   },
-  "components/mux-notes-meetings-concept.ts": {
+  "components/chiso-notes-meetings-concept.ts": {
     "legacyTokens": 0,
     "literalColors": 52,
     "literalScale": 19,
     "literalDimensions": 19,
     "nativeControls": 2
   },
-  "components/mux-pane-picker.ts": {
+  "components/chiso-pane-picker.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 1
   },
-  "components/mux-scheduled-jobs.ts": {
+  "components/chiso-scheduled-jobs.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-sdk-chat-settings.ts": {
+  "components/chiso-sdk-chat-settings.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
@@ -126,31 +126,31 @@
   "components/chat-activity.ts": {
     "nativeControls": 1
   },
-  "components/mux-sdk-chat.ts": {
+  "components/chiso-sdk-chat.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 4
   },
-  "components/mux-sdk-pdf-preview.ts": {
+  "components/chiso-sdk-pdf-preview.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-sdk-utility.ts": {
+  "components/chiso-sdk-utility.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 8
   },
-  "components/mux-sidebar.ts": {
+  "components/chiso-sidebar.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-skills.ts": {
+  "components/chiso-skills.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,
@@ -180,7 +180,7 @@
     "literalScale": 0,
     "nativeControls": 0
   },
-  "components/mux-chat-purge.ts": {
+  "components/chiso-chat-purge.ts": {
     "legacyTokens": 0,
     "literalColors": 0,
     "literalScale": 0,

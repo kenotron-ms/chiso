@@ -3,7 +3,7 @@ import { routeChatPath } from './remote-chat-routes.js';
 // base-path.ts — the single source of truth for the URL prefix this app is
 // mounted under.
 //
-// muxterm is normally served at the origin root ("/"), but it can also be
+// chiso is normally served at the origin root ("/"), but it can also be
 // served under a path prefix: its own tunnel route (/t/<id>/), or any fronting
 // reverse proxy that strips a prefix before forwarding. Every URL the client
 // builds at RUNTIME — the WebSocket, /api/*, /fonts/* — must be relative to
@@ -15,14 +15,14 @@ import { routeChatPath } from './remote-chat-routes.js';
 // location.pathname looking for a "/t/" segment. Two reasons:
 //   1. With `base: './'` the browser has already resolved the mount point for
 //      us — it is the directory of the document that loaded the bundle.
-//   2. Nothing here should know about muxterm's own tunnel route. A prefix
+//   2. Nothing here should know about chiso's own tunnel route. A prefix
 //      applied by nginx, Caddy, or a cloud ingress works identically.
 //
 // Caveat, and it is a real one: this only works when the document URL ends in
 // a slash. "https://host/t/abc" (no trailing slash) makes the browser resolve
 // "./assets/index.js" to "/t/assets/index.js" — the bundle never loads, so no
 // client-side code, including this file, ever runs. That case must be fixed by
-// a redirect to the directory form before the HTML is served; muxterm's own
+// a redirect to the directory form before the HTML is served; chiso's own
 // tunnel handler does exactly that (see handleTunnelProxy in
 // internal/server/server.go). A third-party reverse proxy must do the same.
 

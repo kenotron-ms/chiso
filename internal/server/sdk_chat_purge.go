@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // A preview is a durable, immutable set of archive generations. Confirmation
@@ -122,7 +122,7 @@ func (h *sdkChatHost) nativePurgeDescription(c *sdkChat) string {
 	if c.NativeID == "" && len(c.PriorNativeSegments) == 0 && c.LegacyNativeID == "" {
 		return "No native history recorded"
 	}
-	return "Retained native history; Muxterm-owned cleanup is available"
+	return "Retained native history; Chiso-owned cleanup is available"
 }
 
 func (s *Server) handleSDKChatPurge(w http.ResponseWriter, r *http.Request) {
@@ -382,7 +382,7 @@ func (s *Server) purgeArchivedChat(batch *chatPurgeBatch, item *chatPurgeItem) e
 		}
 	}
 	// Native support is optional. A missing API or failed native operation must
-	// never disable Muxterm cleanup. An uncertain native result remains explicit.
+	// never disable Chiso cleanup. An uncertain native result remains explicit.
 	if strings.HasPrefix(item.Native, "Delete exclusively") {
 		shared := false
 		for _, other := range h.chats {
@@ -512,7 +512,7 @@ func (s *Server) purgeArchivedChat(batch *chatPurgeBatch, item *chatPurgeItem) e
 	if err := h.purgeGoal(item.ID); err != nil {
 		return err
 	}
-	// Refuse attachment deletion when any surviving Muxterm data references it.
+	// Refuse attachment deletion when any surviving Chiso data references it.
 	// This includes side-chat copies, Notes, Work and shared memory. Ambiguous
 	// reads fail closed. The scan excludes the source chat's exclusive paths.
 	for _, id := range item.AttachmentIDs {

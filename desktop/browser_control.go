@@ -36,7 +36,7 @@ type browserRefSnapshot struct {
 }
 
 func browserControlSocketPath() (string, error) {
-	if path := os.Getenv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
+	if path := desktopEnv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
 		return path, nil
 	}
 	dir, err := os.UserConfigDir()
@@ -65,7 +65,7 @@ func (c *Companion) startBrowserControl() error {
 		connection, dialErr := net.DialTimeout("unix", path, 250*time.Millisecond)
 		if dialErr == nil {
 			_ = connection.Close()
-			return errors.New("another Muxterm desktop app already owns browser control")
+			return errors.New("another Chiso desktop app already owns browser control")
 		}
 		if err := os.Remove(path); err != nil {
 			return err

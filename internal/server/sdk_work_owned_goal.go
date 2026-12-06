@@ -42,7 +42,7 @@ func (s *Server) resumeUnclaimedWorkKickoff(chatID string, controlVersion int) {
 		goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
 		return
 	}
-	content := "Human resumed the Muxterm-owned Work goal after the first turn was paused. Read Work " + itemCopy.Reference +
+	content := "Human resumed the Chiso-owned Work goal after the first turn was paused. Read Work " + itemCopy.Reference +
 		" and its comments, claim it if still open, then execute the exact filed condition. Keep plan, progress, next action, and evidence current.\n\nFiled Work condition:\n" + itemCopy.GoalCondition
 	payload, _ := json.Marshal(map[string]string{"clientRef": "work-resume:" + itemCopy.ID + ":" + strconv.Itoa(controlVersion), "content": content})
 	base, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -76,7 +76,7 @@ func (s *Server) resumeUnclaimedWorkKickoff(chatID string, controlVersion int) {
 	}
 	copy.Updates = append(slices.Clone(current.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-resume-kickoff:" + itemCopy.ID + ":" + chatCopy.LastTurnEventID,
 		At: copy.UpdatedAt, Actor: sdkWorkActor{Kind: "external-tool"}, Summary: summary,
-		Text: "Muxterm-owned Work goal resume input delivery: " + receipt.Status + "."})
+		Text: "Chiso-owned Work goal resume input delivery: " + receipt.Status + "."})
 	if err := h.saveWorkLocked(&copy); err != nil {
 		log.Printf("record resumed Work kickoff %s: %v", copy.ID, err)
 	}
@@ -153,7 +153,7 @@ func (h *sdkChatHost) projectWorkGoalObservationLocked(chat *sdkChat, event sdkE
 	}
 }
 
-// Caller holds h.mu. Work status, not model prose, closes a Muxterm-owned goal.
+// Caller holds h.mu. Work status, not model prose, closes a Chiso-owned goal.
 // Reconciliation repeats this projection after a crash between Work and ledger
 // writes, without ever starting another agent turn.
 func (h *sdkChatHost) syncWorkOwnedTerminalGoalLocked(item *sdkWorkItem) {
@@ -214,7 +214,7 @@ func (h *sdkChatHost) syncWorkOwnedTerminalGoalLocked(item *sdkWorkItem) {
 	}
 	if chat.GoalState != state || chat.GoalSummary != item.Outcome {
 		chat.GoalState = state
-		chat.GoalReason = "Muxterm-owned goal follows the Work record"
+		chat.GoalReason = "Chiso-owned goal follows the Work record"
 		chat.GoalSummary = item.Outcome
 		if err := h.saveLocked(chat); err != nil {
 			log.Printf("save Work goal projection %s: %v", item.ID, err)
@@ -286,7 +286,7 @@ func (h *sdkChatHost) workRestartObservedLocked(item *sdkWorkItem, chat *sdkChat
 		(activeUpdateRecoveryGoal(goal) || workGraphEvidencePending(item, chat, goal))
 }
 
-// A Muxterm-owned Work goal continues only after a durable completed turn. A
+// A Chiso-owned Work goal continues only after a durable completed turn. A
 // reserved continuation is never replayed after an uncertain send or restart.
 func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 	h := s.sdkChats
@@ -327,11 +327,11 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 			}
 		case item.Dispatch.GoalMode == "muxterm-work" && goal.Mode == "muxterm-work" && workGoalMatches(item, chat.ID, goal):
 			if goal.State != "active" || goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
-				s.blockWorkOwnedGoalLocked(item, "Muxterm Work goal is not active or its exact filed revision is uncertain; inspect the goal ledger before resuming.")
+				s.blockWorkOwnedGoalLocked(item, "Chiso Work goal is not active or its exact filed revision is uncertain; inspect the goal ledger before resuming.")
 				continue
 			}
 			if item.Dispatch.ContinuationCount >= maxWorkOwnedContinuations {
-				s.blockWorkOwnedGoalLocked(item, "Muxterm Work goal reached its continuation limit without completion; inspect progress before resuming.")
+				s.blockWorkOwnedGoalLocked(item, "Chiso Work goal reached its continuation limit without completion; inspect progress before resuming.")
 				continue
 			}
 		default:
@@ -361,7 +361,7 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 		content = "The native goal completed, but Work " + reserved.Reference + " is still active. Read its current record, comments, and prior results. File the concrete outcome and verification evidence in Work if the filed checks are satisfied. If evidence or an external decision is missing, record the exact blocker and leave Work incomplete. Do not repeat implementation, publication, or external actions. Keep the existing goal condition unchanged."
 	}
 	if strings.HasPrefix(eventID, "restart:") {
-		content = "Muxterm restarted during " + reserved.Reference + ". Read the Work record, its comments and this conversation before acting. Verify which actions already ran. If the filed checks passed, record the outcome and evidence in Work. Otherwise continue only the unfinished steps of the existing condition. Do not replay an external action whose outcome is uncertain. Record any external gate and leave Work incomplete."
+		content = "Chiso restarted during " + reserved.Reference + ". Read the Work record, its comments and this conversation before acting. Verify which actions already ran. If the filed checks passed, record the outcome and evidence in Work. Otherwise continue only the unfinished steps of the existing condition. Do not replay an external action whose outcome is uncertain. Record any external gate and leave Work incomplete."
 	}
 	content += workExecutionGuidance
 	payload, _ := json.Marshal(map[string]string{"clientRef": "work-continue:" + reserved.ID + ":" + eventID, "content": content})
@@ -453,7 +453,7 @@ func (s *Server) blockWorkOwnedGoalLocked(item *sdkWorkItem, reason string) {
 	copy.UpdatedAt = time.Now().UTC()
 	copy.Revision++
 	copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-goal-block:" + sdkID(), At: copy.UpdatedAt,
-		Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Muxterm Work goal needs inspection", Text: reason, Status: "blocked"})
+		Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Chiso Work goal needs inspection", Text: reason, Status: "blocked"})
 	if err := s.sdkChats.saveWorkLocked(&copy); err != nil {
 		log.Printf("block Work goal %s: %v", item.ID, err)
 	}

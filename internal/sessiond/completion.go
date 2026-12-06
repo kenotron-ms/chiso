@@ -15,11 +15,11 @@ package sessiond
 // crashed on its first turn, or was killed, because the thing that writes it
 // is the exit path, not the agent.
 //
-// WHERE IT LIVES, AND WHY. snapshotDir() -- $XDG_DATA_HOME/muxterm, the same
+// WHERE IT LIVES, AND WHY. snapshotDir() -- $XDG_DATA_HOME/chiso, the same
 // directory as restore-snapshot.json. Two reasons, and the alternative is
 // worse in both:
 //
-//   - It is the only DURABLE location muxterm already owns. The session-state
+//   - It is the only DURABLE location chiso already owns. The session-state
 //     spool (SessionStateDir, under $XDG_RUNTIME_DIR) is tmpfs, and worse, it
 //     is actively reclaimed: sessionstore.collect deletes an ending whose pane
 //     has gone, which is precisely the case a completion record exists to
@@ -31,7 +31,7 @@ package sessiond
 //
 // The file is a single bounded document rather than a directory of files: one
 // atomic tmp+rename per write, one read at startup, no directory scan, and a
-// hard ceiling on how much history can accumulate. Everything muxterm persists
+// hard ceiling on how much history can accumulate. Everything chiso persists
 // is already shaped this way.
 
 import (
@@ -250,7 +250,7 @@ func completionOutcome(declared string, exitCode int) string {
 // completionPRPattern matches a GitHub pull-request URL in terminal output.
 //
 // This is how the fleet's `pr` field stops being permanently zero. Producers
-// CAN declare a PR number (`muxterm session report --pr`), and that
+// CAN declare a PR number (`chiso session report --pr`), and that
 // declaration wins when present -- but no shipped producer does, and requiring
 // an agent to remember is exactly the reporting-by-good-intentions this
 // feature exists to remove. A `gh pr create` prints its URL, so the pane's own
@@ -368,7 +368,7 @@ func trimPRURL(u string) string {
 // the next. ScreenText renders the grid row by row and joins with "\n", so the
 // scan saw
 //
-//	len=40  "https://github.com/kenotron-ms/muxterm/p"
+//	len=40  "https://github.com/kenotron-ms/chiso/p"
 //	len=7   "ull/112"
 //
 // and completionPRPattern -- which cannot match across a newline, and must not

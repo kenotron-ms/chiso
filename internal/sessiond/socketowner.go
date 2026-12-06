@@ -132,12 +132,12 @@ func ClaimSocket(path string) error {
 		// daemon that declines to start with a clear message is a good
 		// outcome; one that starts by breaking a running daemon is not.
 		return fmt.Errorf(
-			"%w: another muxterm sessiond is already listening on %s.\n"+
+			"%w: another chiso sessiond is already listening on %s.\n"+
 				"  Refusing to start: binding over a live daemon's socket would strand it --\n"+
 				"  it would keep every running pane but lose its filename, and every client\n"+
 				"  would fail to reach it.\n"+
 				"  If you meant to run a second instance, give it its own runtime directory:\n"+
-				"    XDG_RUNTIME_DIR=/tmp/muxterm-dev XDG_DATA_HOME=/tmp/muxterm-dev/data muxterm serve\n"+
+				"    XDG_RUNTIME_DIR=/tmp/chiso-dev XDG_DATA_HOME=/tmp/chiso-dev/data chiso serve\n"+
 				"  To replace the running daemon instead, stop it first.",
 			ErrSocketOwned, path)
 

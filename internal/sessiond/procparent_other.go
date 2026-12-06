@@ -10,7 +10,7 @@ package sessiond
 //
 // ok=false unconditionally. The only caller is the session-state pane join,
 // which treats an unresolvable ancestor as "this snapshot belongs to no known
-// pane" and drops the row. The consequence is that muxterm's home view is
+// pane" and drops the row. The consequence is that chiso's home view is
 // empty on this platform, not that anything breaks: the hook still writes its
 // snapshots, every other pane feature is unaffected, and the day a
 // KERN_PROCARGS2-equivalent lands here the feature starts working with no

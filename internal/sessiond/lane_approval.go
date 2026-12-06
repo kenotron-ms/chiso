@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 // codexApprovalVerified lists the exact `codex --version` strings whose
@@ -34,7 +34,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 	}
 	harness := filepath.Base(argv[0])
 	prefix := 1
-	wrapped := strings.HasPrefix(harness, "muxterm") && len(argv) > 1 && (argv[1] == HarnessCodex || argv[1] == HarnessClaude)
+	wrapped := (strings.HasPrefix(harness, "chiso") || strings.HasPrefix(harness, "muxterm")) && len(argv) > 1 && (argv[1] == HarnessCodex || argv[1] == HarnessClaude)
 	if wrapped {
 		harness = argv[1]
 		prefix = 2
@@ -50,7 +50,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 		return nil, fmt.Errorf("lanes.approval: %w", err)
 	}
 	if malformed {
-		return nil, fmt.Errorf("lanes.approval: cannot launch with malformed muxterm config %s", config.DefaultPath())
+		return nil, fmt.Errorf("lanes.approval: cannot launch with malformed chiso config %s", config.DefaultPath())
 	}
 	policy := cfg.Lanes.Approval
 	if policy != "prompt" && policy != "never" {
@@ -59,7 +59,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 	if override != "" {
 		policy = override
 	}
-	// Reject ambiguous raw launch options instead of claiming muxterm owns a
+	// Reject ambiguous raw launch options instead of claiming chiso owns a
 	// policy that a competing CLI option/profile/remote server could override.
 	for i := prefix; i < len(argv); i++ {
 		arg := argv[i]
@@ -93,7 +93,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 	// accepts unknown -c keys silently, and `--help` short-circuits before config
 	// validation, so the approvalProbe below cannot prove the policy survived an
 	// upgrade. Measured on 0.157.0: `codex -c approval_policy=totally-bogus-value
-	// --help` exits 0, exactly as `-c muxterm_unknown_key_xyz=1 --help` does.
+	// --help` exits 0, exactly as `-c chiso_unknown_key_xyz=1 --help` does.
 	// That is why this allowlist exists and why widening it needs real evidence.
 	//
 	// codex-cli 0.157.0 added 2026-09-25, verified with `codex doctor`, which --
@@ -110,7 +110,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 	//     write and denied one outside the workspace, and danger-full-access
 	//     allowed the outside write.
 	//   - the approval_policy enum did narrow in 0.157.0 -- `untrusted` is now
-	//     rejected, where 0.155.1 accepted it -- but muxterm emits only
+	//     rejected, where 0.155.1 accepted it -- but chiso emits only
 	//     on-request and never, both of which still load. A real CLI change,
 	//     not a change to this translation.
 	//
@@ -148,7 +148,7 @@ func ApplyLaneApproval(argv []string, override string) ([]string, error) {
 }
 
 func approvalVersionError(harness, version string) error {
-	return fmt.Errorf("lanes.approval: refusing %s version %q: approval translation is unverified; update muxterm's verified translation before launching", harness, version)
+	return fmt.Errorf("lanes.approval: refusing %s version %q: approval translation is unverified; update chiso's verified translation before launching", harness, version)
 }
 
 func approvalProbe(path string, args ...string) (string, error) {

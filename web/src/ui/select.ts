@@ -6,8 +6,8 @@ export type SelectSize = 'small' | 'medium';
 
 /** A labeled native select whose options are supplied as data. The inner
  * select keeps browser keyboard and assistive-technology behavior. */
-@customElement('mux-ui-select')
-export class MuxUISelect extends LitElement {
+@customElement('chiso-ui-select')
+export class ChisoUISelect extends LitElement {
   static formAssociated = true;
 
   @property() label = '';
@@ -106,4 +106,4 @@ export class MuxUISelect extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-select': MuxUISelect } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-select': ChisoUISelect } }

@@ -899,7 +899,7 @@ func (t remoteBearerTransport) RoundTrip(r *http.Request) (*http.Response, error
 }
 
 func connectRemote(ctx context.Context, c remoteConnection) (*mcp.ClientSession, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "muxterm-remote-bridge", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "chiso-remote-bridge", Version: "1"}, nil)
 	safe := safeRemoteHTTPClient(0)
 	safe.Transport = remoteBearerTransport{ID: c.ID, Endpoint: c.Endpoint, AuthRevision: c.AuthRevision, Base: safe.Transport}
 	transport := &mcp.StreamableClientTransport{Endpoint: c.Endpoint, HTTPClient: safe}
@@ -1016,7 +1016,7 @@ func (s *Server) handleRemoteCheck(w http.ResponseWriter, r *http.Request, id st
 				} else if c.Provider == workIQRemoteID {
 					statusMessage = "Work IQ returned no tools. Check tenant consent, Copilot Credits billing, and account access."
 				} else if c.Provider != "" && len(tools) > 0 {
-					statusMessage = "This Google service returned tools, but none match muxterm's approved read tools. Check product access or supported tools."
+					statusMessage = "This Google service returned tools, but none match chiso's approved read tools. Check product access or supported tools."
 				} else if c.Provider != "" {
 					statusMessage = "Google returned no tools for this account. Check Developer Preview and product API access."
 				} else {
@@ -1150,7 +1150,7 @@ func RunRemoteConnectionsMCP(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	local := mcp.NewServer(&mcp.Implementation{Name: "muxterm-remote-connections", Version: "1"}, nil)
+	local := mcp.NewServer(&mcp.Implementation{Name: "chiso-remote-connections", Version: "1"}, nil)
 	var sessions []*mcp.ClientSession
 	defer func() {
 		for _, s := range sessions {

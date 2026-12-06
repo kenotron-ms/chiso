@@ -447,10 +447,10 @@ describe('terminalRegistry', () => {
       expect(terminalRegistry.snapshot(9999)).toBeNull();
     });
 
-    it('window.__muxterm.snapshot is a function and returns null for unknown paneId', () => {
-      const muxterm = (window as unknown as { __muxterm?: Record<string, unknown> }).__muxterm;
-      expect(typeof muxterm?.snapshot).toBe('function');
-      const snapFn = muxterm!.snapshot as (paneId: number) => unknown;
+    it('window.__chiso.snapshot is a function and returns null for unknown paneId', () => {
+      const chiso = (window as unknown as { __chiso?: Record<string, unknown> }).__chiso;
+      expect(typeof chiso?.snapshot).toBe('function');
+      const snapFn = chiso!.snapshot as (paneId: number) => unknown;
       expect(snapFn(9999)).toBeNull();
     });
   });

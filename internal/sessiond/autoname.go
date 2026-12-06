@@ -41,7 +41,7 @@ const (
 	originDerived nameOrigin = "derived"
 
 	// originExplicit marks a name that was asked for through a public rename
-	// verb -- the browser's dblclick, `muxterm pane rename`, or MCP
+	// verb -- the browser's dblclick, `chiso pane rename`, or MCP
 	// rename_pane. An agent driving MCP is being exactly as deliberate as a
 	// human at a keyboard, so it counts the same and gets the same protection.
 	originExplicit nameOrigin = "explicit"

@@ -107,7 +107,7 @@ export function applyAppAppearance(id: AppThemeId, mode: AppThemeMode, backdrop:
     '--chrome-text-dim':t.muted, '--chrome-text-bright':t.text,
     '--chrome-accent':t.accent, '--chrome-driver-accent':t.accent,
     '--chrome-hover':t.hover, '--chrome-danger':mode === 'light' ? '#b34138' : '#f08f89',
-    '--mux-page-bg':t.base, '--mux-page-fg':t.text,
+    '--chiso-page-bg':t.base, '--chiso-page-fg':t.text,
     '--ui-on-accent':t.onAccent, '--ui-on-danger':'#ffffff',
     '--ui-success':mode === 'light' ? '#287a53' : '#8dd4a3',
     '--ui-warning':mode === 'light' ? '#9a681d' : '#e9bd6a',

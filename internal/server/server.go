@@ -18,10 +18,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/ai"
-	"github.com/kenotron-ms/muxterm/internal/authserver"
-	"github.com/kenotron-ms/muxterm/internal/chatattachments"
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/ai"
+	"github.com/kenotron-ms/chiso/internal/authserver"
+	"github.com/kenotron-ms/chiso/internal/chatattachments"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func init() {
@@ -44,9 +45,9 @@ type Config struct {
 	// page's script, which degrades to "Loading…" rather than to a 500.
 	PublicDocFS fs.FS
 
-	NoAuth        bool          // skip all auth checks, including loopback bypass (dev only)
-	ConfigPath    string        // path to write config.toml on PATCH /api/config (empty = skip writes)
-	InitialConfig muxcfg.Config // initial resolved configuration (zero value = package defaults)
+	NoAuth        bool            // skip all auth checks, including loopback bypass (dev only)
+	ConfigPath    string          // path to write config.toml on PATCH /api/config (empty = skip writes)
+	InitialConfig chisocfg.Config // initial resolved configuration (zero value = package defaults)
 
 	// AIKeyPath is the file path of the owner-only Anthropic API key. Empty
 	// means ai.DefaultKeyPath(). The key is deliberately NOT part of
@@ -55,11 +56,11 @@ type Config struct {
 	AIKeyPath string
 
 	// AuthServer is nil when the platform login backend is unavailable at
-	// startup (see cmd/muxterm's newAuthServer) — in that case every
+	// startup (see cmd/chiso's newAuthServer) — in that case every
 	// non-loopback request is denied (fail closed), and /authorize,
 	// /token, /auth/login, /auth/callback are not mounted at all.
 	AuthServer *authserver.AuthServer
-	// WebRedirectURI is the exact-match redirect URI for the muxterm-web
+	// WebRedirectURI is the exact-match redirect URI for the chiso-web
 	// OAuth client (e.g. "http://127.0.0.1:8311/auth/callback").
 	WebRedirectURI string
 	// BehindReverseProxy mirrors config.ServerConfig.BehindReverseProxy.
@@ -86,12 +87,12 @@ type Config struct {
 	// nothing can be connected, and /api/remotes reports empty lists -- which
 	// is what a build wired without a transport should do.
 	//
-	// The concrete transport is adapted to this interface in cmd/muxterm, so
+	// The concrete transport is adapted to this interface in cmd/chiso, so
 	// internal/server never imports internal/transport/ssh or internal/deploy.
 	Remotes RemoteTransport
 }
 
-// Server is the HTTP server for muxterm.
+// Server is the HTTP server for chiso.
 type Server struct {
 	addr    string
 	noAuth  bool
@@ -117,7 +118,7 @@ type Server struct {
 	// server, taken from Config.BehindReverseProxy -- deliberately NOT
 	// read from cfg.Server, which carries the config FILE's value.
 	//
-	// Local mode (bare `muxterm`) ignores the [server] section by design
+	// Local mode (bare `chiso`) ignores the [server] section by design
 	// and leaves this false even when config.toml sets
 	// behind_reverse_proxy = true, so that a machine configured for
 	// production keeps working for direct local use. Reading the file's
@@ -131,7 +132,7 @@ type Server struct {
 	// Empty string means writes are skipped (dev/test mode).
 	configPath string
 	cfgMu      sync.RWMutex
-	cfg        muxcfg.Config
+	cfg        chisocfg.Config
 
 	voiceMu             sync.RWMutex
 	sdkVoice            *sdkVoiceHost // guarded by voiceMu after New returns
@@ -224,7 +225,7 @@ func New(cfg Config) *Server {
 	s.behindReverseProxy = cfg.BehindReverseProxy
 	s.cfg = cfg.InitialConfig
 	if s.cfg.Theme.Palette == "" {
-		s.cfg = muxcfg.Defaults()
+		s.cfg = chisocfg.Defaults()
 	}
 	s.hub.SetResolvedConfig(s.cfg)
 	s.autoUpdate = newAutomaticUpdateState(cfg.ConfigPath)
@@ -241,14 +242,14 @@ func New(cfg Config) *Server {
 		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.chatPurgeBoundary(h))))
 	}
 
-	// NOTE for the Phase 2 (MCP-over-HTTP) surface: muxterm does not yet
+	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet
 	// serve an RFC 8414 .well-known/oauth-authorization-server document, an
 	// RFC 9728 .well-known/oauth-protected-resource document, or a POST
 	// /mcp route — none of them exist anywhere in this codebase today.
 	// When they are added, every absolute URL inside them (issuer,
 	// authorization_endpoint, token_endpoint, resource, and the canonical
 	// /mcp resource URI) MUST be built from the same origin that produced
-	// cfg.WebRedirectURI — cmd/muxterm's publicBaseURL, which resolves to
+	// cfg.WebRedirectURI — cmd/chiso's publicBaseURL, which resolves to
 	// the operator-configured public_origin behind a reverse proxy and to
 	// the loopback derivation otherwise. They MUST NOT be derived from
 	// r.Host, X-Forwarded-Host, X-Forwarded-Proto, or any other request
@@ -262,7 +263,7 @@ func New(cfg Config) *Server {
 	// ⛔ THE ONLY ROUTES IN THIS SERVER THAT SERVE USER DATA WITHOUT AUTH.
 	//
 	// A published file is readable by anyone holding its link -- that is the
-	// entire point, since a link that needs a muxterm account is not a link
+	// entire point, since a link that needs a chiso account is not a link
 	// you can send to anyone. The bypass is scoped HERE, by registering
 	// exactly these two patterns without protect(), and it changes nothing
 	// about any other route: no flag, no header, and no request-derived
@@ -602,7 +603,13 @@ func New(cfg Config) *Server {
 
 // Handler returns the http.Handler for use with httptest or custom servers.
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := identity.NormalizeHeaders(r.Header); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	})
 }
 
 // ListenAndServe starts the HTTP server and blocks until ctx is cancelled.
@@ -611,7 +618,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:              s.addr,
-		Handler:           s.mux,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -753,10 +760,10 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "port must be between 1 and 65535", http.StatusBadRequest)
 		return
 	}
-	// Tunneling muxterm's own listen port to itself is always a mistake and
+	// Tunneling chiso's own listen port to itself is always a mistake and
 	// makes a proxy loop that is tedious to diagnose from the other end.
 	if _, listenPort, err := net.SplitHostPort(s.addr); err == nil && listenPort == strconv.Itoa(body.Port) {
-		http.Error(w, "cannot tunnel muxterm's own listen port", http.StatusBadRequest)
+		http.Error(w, "cannot tunnel chiso's own listen port", http.StatusBadRequest)
 		return
 	}
 	id, err := s.tunnels.Create(body.Port)
@@ -776,7 +783,7 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 //
 // It returns an ABSOLUTE url only when an operator has configured a public
 // origin; otherwise it returns the relative path "/t/{id}/". This asymmetry
-// is deliberate. The only origin muxterm can derive without configuration is
+// is deliberate. The only origin chiso can derive without configuration is
 // its own listen address, which in every deployment that has a remote caller
 // is a loopback address that is wrong for that caller by construction --
 // handing back "http://127.0.0.1:9090/t/ab12c/" would be a confidently
@@ -843,7 +850,7 @@ func (s *Server) handleTunnelProxy(w http.ResponseWriter, r *http.Request) {
 	// resolves to "/t/assets/x.js" — one level too high, 404, and no app.
 	//
 	// The Location is deliberately a relative reference (RFC 7231 §7.1.2)
-	// rather than a rooted path: if muxterm is itself mounted under a prefix
+	// rather than a rooted path: if chiso is itself mounted under a prefix
 	// by a fronting proxy that strips it, r.URL.Path is missing that prefix
 	// and a rooted Location would send the browser outside it. Written
 	// directly instead of via http.Redirect, which rewrites a relative
@@ -867,7 +874,7 @@ func (s *Server) handleTunnelProxy(w http.ResponseWriter, r *http.Request) {
 	// Clone the request and rewrite the URL path to strip the /t/{id} prefix
 	// before forwarding to the upstream. Cookie/Authorization are stripped
 	// so the tunneled (potentially untrusted, arbitrary local dev server)
-	// target never receives muxterm's own session credentials — see
+	// target never receives chiso's own session credentials — see
 	// design doc "Tunnel credential stripping." This closes the
 	// credential-forwarding vector only; same-origin JS access from the
 	// tunneled page is a separate, unresolved limitation (design doc "Out

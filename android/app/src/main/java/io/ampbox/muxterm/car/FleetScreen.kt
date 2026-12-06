@@ -48,14 +48,14 @@ class FleetScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycle
         if (!FleetRepository.hasSnapshot() && !FleetRepository.everFailedToConnect()) {
             return ListTemplate.Builder()
                 .setLoading(true)
-                .setTitle("muxterm")
+                .setTitle("Chiso")
                 .setHeaderAction(Action.APP_ICON)
                 .build()
         }
 
         if (!FleetRepository.hasSnapshot()) {
-            return MessageTemplate.Builder("Can't reach muxterm")
-                .setTitle("muxterm")
+            return MessageTemplate.Builder("Can't reach Chiso")
+                .setTitle("Chiso")
                 .setHeaderAction(Action.APP_ICON)
                 .build()
         }
@@ -69,7 +69,7 @@ class FleetScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycle
             // ItemList, so a sectioned ListTemplate simply isn't an option
             // here. This is a genuinely empty fleet, not an outage.
             return MessageTemplate.Builder("Nothing needs you.")
-                .setTitle("muxterm")
+                .setTitle("Chiso")
                 .setHeaderAction(Action.APP_ICON)
                 .build()
         }
@@ -89,7 +89,7 @@ class FleetScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycle
         val workingRows = buildRows(working, workingBudget) { it.doing }
 
         val builder = ListTemplate.Builder()
-            .setTitle("muxterm")
+            .setTitle("Chiso")
             .setHeaderAction(Action.APP_ICON)
 
         if (blockedRows.isNotEmpty()) {

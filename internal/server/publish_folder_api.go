@@ -150,7 +150,7 @@ func redirectPublic(w http.ResponseWriter, to string) {
 	w.Header().Set("Location", to)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusFound)
-	w.Write([]byte("muxterm\n\nmoved to " + to + "\n")) //nolint:errcheck
+	w.Write([]byte("chiso\n\nmoved to " + to + "\n")) //nolint:errcheck
 }
 
 // serveTreeFile serves one enumerated file, re-proving containment first.
@@ -183,7 +183,7 @@ func (s *Server) serveTreeFile(w http.ResponseWriter, p *publication, base, dirK
 	case kindDownload:
 		// Unchanged from single-file publishing, and load-bearing for a
 		// browsable tree specifically: an .html or .svg page inside a
-		// published folder would otherwise run script in muxterm's OWN
+		// published folder would otherwise run script in chiso's OWN
 		// origin, next to a live terminal multiplexer, having been fetched
 		// by a reader who was told they were reading a wiki.
 		w.Header().Set("Content-Security-Policy", inertCSP)
@@ -376,7 +376,7 @@ func breadcrumbHTML(p *publication, base, docRel string, d *treeDir, isDir bool)
 
 // directoryListingHTML renders what is in this directory, sorted, directories
 // first. Deliberately a plain list: this is somebody's folder, seen by
-// somebody who has never heard of muxterm.
+// somebody who has never heard of chiso.
 func directoryListingHTML(p *publication, base string, d *treeDir) string {
 	var b strings.Builder
 	b.WriteString("<nav class=\"pub-index\">\n")

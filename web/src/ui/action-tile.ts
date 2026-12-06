@@ -4,8 +4,8 @@ import { customElement, property } from 'lit/decorators.js';
 /** A described action for tool choosers and empty workspaces. The native
  * button owns focus and keyboard activation; the description adds context
  * without becoming part of the button's short accessible name. */
-@customElement('mux-ui-action-tile')
-export class MuxUIActionTile extends LitElement {
+@customElement('chiso-ui-action-tile')
+export class ChisoUIActionTile extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ attribute:'accessible-label' }) accessibleLabel = '';
@@ -47,4 +47,4 @@ export class MuxUIActionTile extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-action-tile': MuxUIActionTile } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-action-tile': ChisoUIActionTile } }

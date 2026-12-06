@@ -21,12 +21,12 @@ var codexRichEvents = []string{
 }
 
 // The wrapper supplies MUXTERM_CODEX_BRIDGE so a source build reports through
-// the exact muxterm process that launched it. Keep the installed command as a
+// the exact chiso process that launched it. Keep the installed command as a
 // fallback, though: Codex can receive this invocation-scoped hook layer from a
 // pane launch whose environment does not retain the wrapper-only variable.
 // Failing that path with 127 disables every lifecycle and tool report even
-// though muxterm is already resolvable on the lane's PATH.
-const codexRichHookCommand = `exec "${MUXTERM_CODEX_BRIDGE:-muxterm}" session codex-hook`
+// though chiso is already resolvable on the lane's PATH.
+const codexRichHookCommand = `chiso_hook_bridge=${CHISO_CODEX_BRIDGE-${MUXTERM_CODEX_BRIDGE-}}; exec "${chiso_hook_bridge:-chiso}" session codex-hook`
 
 type codexRPCResponse struct {
 	ID     int `json:"id"`
@@ -52,7 +52,7 @@ type codexRPCResponse struct {
 func CodexRichHookArgs(codex, cwd string) ([]string, error) {
 	definition := make([]string, 0, len(codexRichEvents)*2)
 	for _, event := range codexRichEvents {
-		value := `[{hooks=[{type="command",command=` + strconv.Quote(codexRichHookCommand) + `,timeout=3,statusMessage="Reporting to muxterm"}]}]`
+		value := `[{hooks=[{type="command",command=` + strconv.Quote(codexRichHookCommand) + `,timeout=3,statusMessage="Reporting to chiso"}]}]`
 		definition = append(definition, "-c", "hooks."+event+"="+value)
 	}
 	hooks, err := codexHookInventory(codex, cwd, definition)
@@ -60,7 +60,7 @@ func CodexRichHookArgs(codex, cwd string) ([]string, error) {
 		return nil, fmt.Errorf("verify Codex hook configuration: %w", err)
 	}
 	if len(hooks) != len(codexRichEvents) {
-		return nil, fmt.Errorf("Codex exposed %d of %d muxterm hooks", len(hooks), len(codexRichEvents))
+		return nil, fmt.Errorf("Codex exposed %d of %d chiso hooks", len(hooks), len(codexRichEvents))
 	}
 	states := make([]string, 0, len(hooks))
 	for _, hook := range hooks {
@@ -104,7 +104,7 @@ func codexHookInventory(codex, cwd string, overrides []string) ([]struct {
 		return nil, err
 	}
 	requests := []string{
-		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"muxterm","version":"1"},"capabilities":{"experimentalApi":true}}}`,
+		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"chiso","version":"1"},"capabilities":{"experimentalApi":true}}}`,
 		`{"id":2,"method":"hooks/list","params":{"cwds":[]}}`,
 	}
 	// The cwd is encoded separately to avoid shell quoting; this is JSON, not a command.

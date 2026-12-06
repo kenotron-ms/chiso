@@ -3,8 +3,8 @@ import { customElement, property } from 'lit/decorators.js';
 
 /** Compact selectable row for file, change and page rails. The inner button
  * keeps native activation; tree owners handle cross-row arrow navigation. */
-@customElement('mux-ui-rail-row')
-export class MuxUIRailRow extends LitElement {
+@customElement('chiso-ui-rail-row')
+export class ChisoUIRailRow extends LitElement {
   @property() label = '';
   @property() detail = '';
   @property() tooltip = '';
@@ -56,5 +56,5 @@ export class MuxUIRailRow extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-rail-row': MuxUIRailRow }
+  interface HTMLElementTagNameMap { 'chiso-ui-rail-row': ChisoUIRailRow }
 }

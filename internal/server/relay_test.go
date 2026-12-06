@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // newTestHub builds a Hub whose dialer always returns the supplied DaemonConn,

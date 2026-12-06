@@ -5,20 +5,20 @@ import (
 	"runtime"
 	"text/template"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 var systemdTemplate = template.Must(template.New("systemd").Parse(`[Unit]
-Description=muxterm
+Description=chiso
 After=network.target
-After=muxterm-sessiond.service
-Wants=muxterm-sessiond.service
+After={{.ServiceName}}-sessiond.service
+Wants={{.ServiceName}}-sessiond.service
 
 [Service]
 Type=simple
 # No policy on this line, deliberately. The listen address, public origin,
-# and reverse-proxy mode live in muxterm's config file, because
-# "muxterm install" is the documented upgrade command and rewrites this
+# and reverse-proxy mode live in chiso's config file, because
+# "chiso install" is the documented upgrade command and rewrites this
 # file wholesale on every run -- anything configured here is discarded the
 # next time the operator upgrades. Everything else in this unit IS
 # mechanism and belongs here.
@@ -29,10 +29,11 @@ Environment=PATH={{.SafePATH}}
 
 [Install]
 WantedBy=default.target
+{{if eq .ServiceName "chiso"}}Alias=muxterm.service{{else}}Alias=chiso.service{{end}}
 `))
 
 var sessiondSystemdTemplate = template.Must(template.New("sessiond-systemd").Parse(`[Unit]
-Description=muxterm sessiond (session persistence daemon)
+Description=chiso sessiond (session persistence daemon)
 After=network.target
 
 [Service]
@@ -44,7 +45,7 @@ Environment=PATH={{.SafePATH}}
 # KillMode=mixed (not the systemd default, control-group): on stop/restart,
 # send the stop signal to sessiond's own PID ONLY first, not to every child
 # pty process in the cgroup simultaneously. sessiond's own shutdown path
-# (BuildSnapshot(..., "shutdown") + WriteSnapshot, in cmd/muxterm) runs
+# (BuildSnapshot(..., "shutdown") + WriteSnapshot, in cmd/chiso) runs
 # INSIDE this process, before it exits -- with the default control-group
 # KillMode, systemd signals sessiond and every pane's foreground process
 # (e.g. an interactive amplifier session) at the same instant, so that
@@ -70,6 +71,7 @@ TimeoutStopSec=20s
 
 [Install]
 WantedBy=default.target
+{{if eq .ServiceName "chiso"}}Alias=muxterm-sessiond.service{{else}}Alias=chiso-sessiond.service{{end}}
 `))
 
 var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -77,7 +79,7 @@ var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.muxterm</string>
+    <string>{{.ServiceName}}</string>
     <key>ProgramArguments</key>
     <array>
         <string>{{.BinaryPath}}</string>
@@ -93,14 +95,17 @@ var launchdTemplate = template.Must(template.New("launchd").Parse(`<?xml version
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/tmp/muxterm.log</string>
+    <string>/tmp/chiso.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/muxterm.log</string>
+    <string>/tmp/chiso.log</string>
 </dict>
 </plist>
 `))
 
 func RenderLaunchdPlist(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "com.chiso"
+	}
 	var buf bytes.Buffer
 	if err := launchdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -109,6 +114,9 @@ func RenderLaunchdPlist(cfg ServiceConfig) (string, error) {
 }
 
 func RenderSystemdUnit(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "chiso"
+	}
 	var buf bytes.Buffer
 	if err := systemdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -117,6 +125,9 @@ func RenderSystemdUnit(cfg ServiceConfig) (string, error) {
 }
 
 func RenderSessiondSystemdUnit(cfg ServiceConfig) (string, error) {
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "chiso"
+	}
 	var buf bytes.Buffer
 	if err := sessiondSystemdTemplate.Execute(&buf, cfg); err != nil {
 		return "", err
@@ -125,7 +136,8 @@ func RenderSessiondSystemdUnit(cfg ServiceConfig) (string, error) {
 }
 
 type ServiceConfig struct {
-	BinaryPath string
+	ServiceName string // installed supervisor identity; legacy families survive upgrades
+	BinaryPath  string
 	// Addr is NOT rendered into the unit or the plist -- see the ExecStart
 	// comment in systemdTemplate. It is carried here only so the installer
 	// can report the address the service will actually use.

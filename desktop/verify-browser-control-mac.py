@@ -168,7 +168,7 @@ try:
         ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
         check=True,
     )
-    wait_for("local Muxterm server", server_url.exists)
+    wait_for("local Chiso server", server_url.exists)
     wait_for("isolated sessiond socket", session_socket.is_socket)
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
@@ -184,8 +184,14 @@ try:
         native("press", title)
 
     if not expect_reduced:
-        wait_for("native Muxterm window", lambda: native_ready("window-ready"))
+        wait_for("native Chiso window", lambda: native_ready("window-ready"))
         select_chat("Browser control check")
+        native("open-settings")
+        wait_for("painted Chiso native settings", lambda: native_ready("settings-ready"))
+        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-remote.png")], check=True)
+        native("settings-top")
+        subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-local.png")], check=True)
+        native("show-main")
 
         def focused_has_control(label):
             return subprocess.run([helper, "focused-window-has-control", label],
@@ -249,7 +255,7 @@ try:
         except AssertionError as error:
             # The control endpoint starts before Wails creates the native window.
             if any(message in str(error) for message in
-                   ("could not create native browser view", "muxterm window is not open")):
+                   ("could not create native browser view", "Chiso window is not open")):
                 return None
             raise
 

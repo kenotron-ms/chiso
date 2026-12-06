@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const (
 	// repo is the GitHub repository the release assets are published to. It
 	// matches install.sh's REPO.
-	repo = "kenotron-ms/muxterm"
+	repo = "kenotron-ms/chiso"
 
 	// defaultAPIURL is the GitHub API endpoint install.sh uses to resolve the
 	// latest tag.
@@ -33,7 +35,7 @@ const (
 
 	// binaryName is the file inside the tarball that becomes the installed
 	// binary (goreleaser's builds[].binary).
-	binaryName = "muxterm"
+	binaryName = "chiso"
 
 	// apiURLEnv overrides the release-source endpoint. Set it to a URL that
 	// serves the same GitHub release JSON contract to exercise the update path
@@ -47,21 +49,21 @@ const (
 // own, much longer, client (see apply.go).
 var apiClient = &http.Client{Timeout: 15 * time.Second}
 
-// Release is a published muxterm release and its downloadable assets.
+// Release is a published chiso release and its downloadable assets.
 type Release struct {
 	Tag    string            // e.g. "v0.12.0"
 	Assets map[string]string // asset name -> download URL
 }
 
 // AssetName returns the release tarball name for the running platform, e.g.
-// "muxterm_linux_amd64.tar.gz".
+// "chiso_linux_amd64.tar.gz".
 func AssetName() string {
 	return fmt.Sprintf("%s_%s_%s.tar.gz", binaryName, runtime.GOOS, runtime.GOARCH)
 }
 
 // apiURL returns the release-metadata endpoint, honoring the MUXTERM_UPDATE_API_URL override.
 func apiURL() string {
-	if u := os.Getenv(apiURLEnv); u != "" {
+	if u := identity.Getenv(apiURLEnv); u != "" {
 		return u
 	}
 	return defaultAPIURL
@@ -250,8 +252,8 @@ func CheckForServerWithToken(ctx context.Context, current string, noAuth bool, t
 	st := Status{CurrentVersion: current, Method: method}
 
 	if noAuth || IsDev(current) || strings.HasSuffix(filepath.Base(os.Args[0]), ".test") ||
-		os.Getenv("MUXTERM_DEV_INSTANCE") == "1" ||
-		os.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1" || os.Getenv("CI") != "" {
+		identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" ||
+		identity.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1" || os.Getenv("CI") != "" {
 		// Short-circuit before any network call. Development and ephemeral
 		// instances must not spend the shared IP budget or install a release.
 		st.DevBuild = true

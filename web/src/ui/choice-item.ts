@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** A selectable row for menus with short labels and optional help text. */
-@customElement('mux-ui-choice-item')
-export class MuxUIChoiceItem extends LitElement {
+@customElement('chiso-ui-choice-item')
+export class ChisoUIChoiceItem extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ type:Boolean, reflect:true }) selected = false;
@@ -40,4 +40,4 @@ export class MuxUIChoiceItem extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-choice-item': MuxUIChoiceItem } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-choice-item': ChisoUIChoiceItem } }

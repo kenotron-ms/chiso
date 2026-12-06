@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MuxStore } from '../state';
+import { ChisoStore } from '../state';
 
-describe('MuxStore bell state', () => {
+describe('ChisoStore bell state', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -11,7 +11,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ringPane + ringWorkspace activates both pane and workspace indicators and notifies subscribers', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     const listener = vi.fn();
     store.subscribe(listener);
 
@@ -24,7 +24,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('re-bell after ack re-activates both indicators', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
 
     vi.setSystemTime(1000);
     store.ringPane(2);
@@ -47,7 +47,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackPane clears pane bell but not workspace bell', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.ringPane(3);
     store.ringWorkspace('ws-c');
 
@@ -58,7 +58,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackWorkspace clears workspace bell but not pane bell', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.ringPane(4);
     store.ringWorkspace('ws-d');
 
@@ -69,7 +69,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackPane is a safe no-op for unknown pane ID', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
 
     // Should not throw
     expect(() => store.ackPane(999)).not.toThrow();
@@ -77,7 +77,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackWorkspace is a safe no-op for unknown workspace ID', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
 
     // Should not throw
     expect(() => store.ackWorkspace('nonexistent')).not.toThrow();
@@ -85,7 +85,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackPane notifies subscribers', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.ringPane(5);
     store.ringWorkspace('ws-e');
 
@@ -97,7 +97,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackWorkspace notifies subscribers', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.ringPane(6);
     store.ringWorkspace('ws-f');
 
@@ -109,7 +109,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('ackPane and ackWorkspace are independent — acking in either order works', () => {
-    const store1 = new MuxStore();
+    const store1 = new ChisoStore();
     store1.ringPane(7);
     store1.ringWorkspace('ws-g');
     store1.ackWorkspace('ws-g');
@@ -117,7 +117,7 @@ describe('MuxStore bell state', () => {
     expect(store1.paneBellActive(7)).toBe(false);
     expect(store1.workspaceBellActive('ws-g')).toBe(false);
 
-    const store2 = new MuxStore();
+    const store2 = new ChisoStore();
     store2.ringPane(8);
     store2.ringWorkspace('ws-h');
     store2.ackPane(8);
@@ -127,7 +127,7 @@ describe('MuxStore bell state', () => {
   });
 
   it('pane and workspace bells are independent across different panes and workspaces', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
 
     store.ringPane(10);
     store.ringWorkspace('ws-i');

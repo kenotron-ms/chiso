@@ -12,7 +12,7 @@ import (
 // Hardcoded client IDs. See design doc "Client model" for why these two
 // (and only these two) exist, and why they differ only in redirect URI
 // validation shape, not permission level — full access is the only access
-// level muxterm has, so there is nothing else to differentiate on.
+// level chiso has, so there is nothing else to differentiate on.
 const (
 	ClientWeb = "muxterm-web"
 	// ClientMCP is unused until Phase 2 (MCP-over-HTTP); the client entry
@@ -34,7 +34,7 @@ type staticClientStore struct {
 // NewClientStore returns the fixed ClientStore containing muxterm-web and
 // muxterm-mcp. There is no dynamic client registration (see design doc
 // "Alternatives Considered"). webRedirectURI is the exact-match redirect
-// URI for the web client, supplied by cmd/muxterm's webRedirectURIFor: the
+// URI for the web client, supplied by cmd/chiso's webRedirectURIFor: the
 // loopback callback URL in direct/local-dev mode, or
 // "<public_origin>/auth/callback" when the operator sets
 // behind_reverse_proxy. validateRedirectURI's plain string-equality check

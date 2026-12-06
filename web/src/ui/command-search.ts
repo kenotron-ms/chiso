@@ -16,8 +16,8 @@ export interface CommandSearchItem {
 
 /** Search and keyboard selection for command palettes and quick-open dialogs.
  * The feature owns its data source and handles selected item IDs. */
-@customElement('mux-ui-command-search')
-export class MuxUICommandSearch extends LitElement {
+@customElement('chiso-ui-command-search')
+export class ChisoUICommandSearch extends LitElement {
   @property() query = '';
   @property() placeholder = 'Search…';
   @property({ attribute:'aria-label' }) accessibleLabel = 'Search';
@@ -39,9 +39,9 @@ export class MuxUICommandSearch extends LitElement {
     input:focus-visible { outline:2px solid var(--ui-focus); outline-offset:var(--ui-space-1); border-radius:var(--ui-radius-sm); }
     kbd { flex:none; border:1px solid var(--ui-border); border-radius:var(--ui-radius-sm); padding:calc(var(--ui-space-1) / 2) var(--ui-space-2); color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-mono); }
     .results { min-height:0; overflow:auto; padding:var(--ui-space-3); }
-    mux-ui-listbox { position:static; width:100%; max-height:none; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
-    mux-ui-listbox-option { border-radius:var(--ui-radius-md); }
-    mux-ui-listbox-option::part(row) { min-height:var(--ui-control-lg); }
+    chiso-ui-listbox { position:static; width:100%; max-height:none; padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
+    chiso-ui-listbox-option { border-radius:var(--ui-radius-md); }
+    chiso-ui-listbox-option::part(row) { min-height:var(--ui-control-lg); }
     .item-icon { display:flex; }
     .item-detail { flex:none; align-self:center; padding:0 var(--ui-space-3); color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-mono); }
     p { margin:var(--ui-space-6); color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-sans); }
@@ -84,8 +84,8 @@ export class MuxUICommandSearch extends LitElement {
     const hasItems = !this.loading && !this.error && this.items.length > 0;
     const active = Math.min(this.activeIndex, this.items.length - 1);
     return html`<div class="search"><span class="search-icon" aria-hidden="true"><slot name="icon"></slot></span><input type="search" role="combobox" aria-autocomplete="list" aria-label=${this.accessibleLabel} aria-controls=${hasItems ? 'results' : nothing} aria-expanded=${String(hasItems)} aria-activedescendant=${hasItems ? `option-${active}` : nothing} placeholder=${this.placeholder} .value=${this.query} @input=${this.onInput} @keydown=${this.onKeyDown}><kbd aria-hidden="true">ESC</kbd></div>
-      <div class="results">${this.loading ? html`<p role="status">Searching…</p>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : hasItems ? html`<mux-ui-listbox id="results" label=${this.accessibleLabel} presentation="embedded">${this.items.map((item,index) => html`<mux-ui-listbox-option id=${`option-${index}`} .label=${item.label} .description=${item.description || ''} ?active=${index === active} @mouseenter=${() => { this.activeIndex = index; }} @click=${() => this.emit('item-select', { id:item.id })}>${item.icon ? html`<span class="item-icon" slot="icon">${icon(item.icon,{size:16})}</span>` : nothing}${item.detail ? html`<span class="item-detail" slot="detail">${item.detail}</span>` : nothing}</mux-ui-listbox-option>`)}</mux-ui-listbox>` : html`<p role="status">${this.query.trim() ? this.emptyMessage : this.hint}</p>`}${this.footer && !this.loading ? html`<p class="footer">${this.footer}</p>` : nothing}</div>`;
+      <div class="results">${this.loading ? html`<p role="status">Searching…</p>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : hasItems ? html`<chiso-ui-listbox id="results" label=${this.accessibleLabel} presentation="embedded">${this.items.map((item,index) => html`<chiso-ui-listbox-option id=${`option-${index}`} .label=${item.label} .description=${item.description || ''} ?active=${index === active} @mouseenter=${() => { this.activeIndex = index; }} @click=${() => this.emit('item-select', { id:item.id })}>${item.icon ? html`<span class="item-icon" slot="icon">${icon(item.icon,{size:16})}</span>` : nothing}${item.detail ? html`<span class="item-detail" slot="detail">${item.detail}</span>` : nothing}</chiso-ui-listbox-option>`)}</chiso-ui-listbox>` : html`<p role="status">${this.query.trim() ? this.emptyMessage : this.hint}</p>`}${this.footer && !this.loading ? html`<p class="footer">${this.footer}</p>` : nothing}</div>`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-command-search': MuxUICommandSearch } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-command-search': ChisoUICommandSearch } }

@@ -1,6 +1,6 @@
 package mcp
 
-// Browser interaction tools were removed when muxterm dropped browser pane
+// Browser interaction tools were removed when chiso dropped browser pane
 // support. This file is kept as a compilation stub per the project's no-delete
 // policy for test files.
 //

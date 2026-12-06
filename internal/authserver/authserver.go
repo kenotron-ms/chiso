@@ -18,7 +18,7 @@ import (
 	"github.com/go-oauth2/oauth2/v4/manage"
 	oaserver "github.com/go-oauth2/oauth2/v4/server"
 
-	"github.com/kenotron-ms/muxterm/internal/authserver/loginbackend"
+	"github.com/kenotron-ms/chiso/internal/authserver/loginbackend"
 )
 
 // AccessTokenTTL is the deliberate, documented deviation from the MCP
@@ -38,7 +38,7 @@ type Config struct {
 	// client. In direct/local-dev mode it is loopback-derived (e.g.
 	// "http://127.0.0.1:8311/auth/callback"); when the operator sets
 	// behind_reverse_proxy it is "<public_origin>/auth/callback". Both are
-	// produced by cmd/muxterm's webRedirectURIFor, which is the single
+	// produced by cmd/chiso's webRedirectURIFor, which is the single
 	// derivation seam — this package never derives it, and never inspects
 	// a request header to guess it.
 	WebRedirectURI string
@@ -52,7 +52,7 @@ type Config struct {
 	RateLimiter *RateLimiter
 }
 
-// AuthServer wraps go-oauth2/oauth2 with muxterm's hardening
+// AuthServer wraps go-oauth2/oauth2 with chiso's hardening
 // configuration, hardcoded clients, file-backed token store, and
 // PAM-backed login form.
 type AuthServer struct {

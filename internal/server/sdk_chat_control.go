@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // sdkControlReceipt is written before dispatch. A missing sidecar reply can
@@ -171,7 +171,7 @@ func (h *sdkChatHost) forgetChatOriginLocked(id string) {
 	}
 }
 
-// A live chat capability may address any chat on this muxterm server. The
+// A live chat capability may address any chat on this chiso server. The
 // origin relation describes the sender for display; goal controls
 // enforce their own, narrower authority separately.
 func (h *sdkChatHost) authorizedChatSenderLocked(token, targetID string) (string, bool) {
@@ -218,19 +218,19 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 	workNotice, isWorkNotice := r.Context().Value(sdkWorkCommentNoticeContextKey{}).(sdkWorkCommentNotice)
 	remoteSender := ""
 	if s.remoteAgentChatRequest(r) {
-		remoteSender = r.Header.Get("X-Muxterm-Remote-Origin-Chat")
+		remoteSender = r.Header.Get("X-Chiso-Remote-Origin-Chat")
 		req.OriginToken = "" // The home capability cannot authenticate on this server.
 	}
 	if !humanBrowserRequest(r) {
-		if remoteSender == "" && req.OriginToken != "" && req.OriginToken != r.Header.Get("X-Muxterm-Origin") {
+		if remoteSender == "" && req.OriginToken != "" && req.OriginToken != r.Header.Get("X-Chiso-Origin") {
 			http.Error(w, "sender capability mismatch", http.StatusForbidden)
 			return
 		}
-		req.OriginToken = r.Header.Get("X-Muxterm-Origin")
+		req.OriginToken = r.Header.Get("X-Chiso-Origin")
 	}
 	h.mu.Lock()
-	originToken := r.Header.Get("X-Muxterm-Origin")
-	if r.Header.Get("X-Muxterm-Agent") == "1" && originToken == "" && remoteSender == "" {
+	originToken := r.Header.Get("X-Chiso-Origin")
+	if r.Header.Get("X-Chiso-Agent") == "1" && originToken == "" && remoteSender == "" {
 		h.mu.Unlock()
 		http.Error(w, "chat capability required", http.StatusForbidden)
 		return
@@ -283,7 +283,7 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 	// Only serve issues tokens that identify a sending chat.
 	origin, valid := h.controlOriginLocked(req.OriginToken, id)
 	if isWorkNotice {
-		origin = sdkEventOrigin{Type: "work-comment", TargetChatID: id, Name: "Muxterm Work"}
+		origin = sdkEventOrigin{Type: "work-comment", TargetChatID: id, Name: "Chiso Work"}
 		valid = true
 	}
 	if remoteSender != "" {

@@ -13,8 +13,8 @@ export interface TabStripItem {
 
 /** A closable tab row with roving focus and automatic selection on arrow keys.
  * The owner keeps tab content and persistence; this element owns tab controls. */
-@customElement('mux-ui-tab-strip')
-export class MuxUITabStrip extends LitElement {
+@customElement('chiso-ui-tab-strip')
+export class ChisoUITabStrip extends LitElement {
   @property({ attribute: false }) tabs: TabStripItem[] = [];
   @property({ attribute: 'active-id' }) activeId = '';
   @property({ attribute: 'accessible-label' }) accessibleLabel = 'Tabs';
@@ -180,5 +180,5 @@ export class MuxUITabStrip extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-tab-strip': MuxUITabStrip }
+  interface HTMLElementTagNameMap { 'chiso-ui-tab-strip': ChisoUITabStrip }
 }

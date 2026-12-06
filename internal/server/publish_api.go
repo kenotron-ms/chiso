@@ -31,7 +31,7 @@ import (
 //
 // ⛔ THE AUTH BYPASS IS THE FEATURE AND THE RISK. Every other route in this
 // server sits behind AuthMiddleware. These two do not, because a link that
-// needs a muxterm account is not a link you can send to anyone. The bypass is
+// needs a chiso account is not a link you can send to anyone. The bypass is
 // scoped by REGISTRATION, not by a conditional inside the middleware: the two
 // public patterns are simply registered without protect(), and no existing
 // pattern changes. There is no flag, no header, and no request-derived
@@ -101,7 +101,7 @@ func (s *Server) handlePublicationRevoke(w http.ResponseWriter, r *http.Request)
 // publicationURL returns the address to hand to a recipient.
 //
 // Absolute only when an operator configured a public origin, exactly like
-// tunnelURL and for the same reason: the only origin muxterm can derive
+// tunnelURL and for the same reason: the only origin chiso can derive
 // without configuration is its own listen address, which is loopback in every
 // deployment that has a remote reader. A confidently wrong absolute URL is
 // worse than an honest relative one. Never derived from a request header.
@@ -155,7 +155,7 @@ func (s *Server) handlePublicDocument(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write(markdownPageHTML(p, content)) //nolint:errcheck
 	case kindDownload:
-		// HTML and SVG both carry script and would execute in muxterm's own
+		// HTML and SVG both carry script and would execute in chiso's own
 		// origin, alongside a live terminal multiplexer, so neither ever
 		// renders here. They download, as does every type this server does
 		// not positively recognise.
@@ -243,7 +243,7 @@ func publicRefusal(w http.ResponseWriter, status int, headline, detail string) {
 	w.Header().Set("Content-Security-Policy", inertCSP)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
-	body := "muxterm\n\n" + headline + "\n"
+	body := "chiso\n\n" + headline + "\n"
 	if detail != "" {
 		body += "\n" + detail + "\n"
 	}
@@ -281,7 +281,7 @@ func markdownPageHTML(p *publication, content []byte) []byte {
 	b.Write(source)
 	b.WriteString("</script>\n")
 	b.WriteString("<script type=\"module\" src=\"/p/_asset/doc.js\"></script>\n")
-	b.WriteString("<footer class=\"pub-footer\">published from muxterm \u00b7 live view \u00b7 link expires " +
+	b.WriteString("<footer class=\"pub-footer\">published from chiso \u00b7 live view \u00b7 link expires " +
 		escapeHTMLText(p.expiresAt.UTC().Format("2006-01-02 15:04 MST")) + "</footer>\n")
 	b.WriteString("</body></html>\n")
 	return []byte(b.String())

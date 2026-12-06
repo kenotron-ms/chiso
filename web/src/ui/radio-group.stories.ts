@@ -13,7 +13,7 @@ interface Args { value:string; options:RadioOption[]; disabled:boolean }
 const meta = {
   title:'Primitives/Radio group', tags:['autodocs'],
   args:{value:'visual',options:bell,disabled:false},
-  render:(args:Args) => html`<div style="width:min(440px,100%)"><mux-ui-radio-group label="Bell" name="bell" .value=${args.value} .options=${args.options} ?disabled=${args.disabled}></mux-ui-radio-group></div>`,
+  render:(args:Args) => html`<div style="width:min(440px,100%)"><chiso-ui-radio-group label="Bell" name="bell" .value=${args.value} .options=${args.options} ?disabled=${args.disabled}></chiso-ui-radio-group></div>`,
 } satisfies Meta<Args>;
 export default meta;
 type Story = StoryObj<Args>;

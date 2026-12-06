@@ -5,8 +5,8 @@ export type TextFieldType = 'text' | 'search' | 'email' | 'url' | 'password';
 export type TextFieldSize = 'small' | 'medium';
 
 /** A labeled single-line field with native input semantics and form value. */
-@customElement('mux-ui-text-field')
-export class MuxUITextField extends LitElement {
+@customElement('chiso-ui-text-field')
+export class ChisoUITextField extends LitElement {
   static formAssociated = true;
 
   @property() label = '';
@@ -117,5 +117,5 @@ export class MuxUITextField extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-text-field': MuxUITextField }
+  interface HTMLElementTagNameMap { 'chiso-ui-text-field': ChisoUITextField }
 }

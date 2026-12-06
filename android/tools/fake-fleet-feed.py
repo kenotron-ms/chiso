@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A throwaway muxterm session-state feed, so the car screen can be developed
-without a muxterm server.
+"""A throwaway Chiso session-state feed, so the car screen can be developed
+without a Chiso server.
 
 Speaks just enough of the protocol for FleetRepository to have something real to
 render: accepts a WebSocket upgrade on any path, answers
@@ -19,7 +19,7 @@ Then point the app at it. From an emulator, the host is 10.0.2.2:
     adb -s emulator-5558 shell am start \
         -n io.ampbox.muxterm/.MainActivity -e url http://10.0.2.2:8491
 
-THIS IS A TEST FIXTURE. It is not muxterm, it never talks to muxterm, and the
+THIS IS A TEST FIXTURE. It is not Chiso, it never talks to Chiso, and the
 rows below are invented.
 """
 import base64

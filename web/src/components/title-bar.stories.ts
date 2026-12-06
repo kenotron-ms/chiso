@@ -2,10 +2,10 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { homeSessions } from '../lib/home-sessions.js';
 import { FIXTURE_SESSIONS } from '../lib/session-state.js';
-import { MuxStore } from '../state.js';
+import { ChisoStore } from '../state.js';
 import { SessiondType } from '../types.js';
 import { createVoiceFixture } from '../stories/voice-fixture.js';
-import type { MuxTitleBar } from './title-bar.js';
+import type { ChisoTitleBar } from './title-bar.js';
 import './title-bar.js';
 
 type State = {
@@ -17,8 +17,8 @@ type State = {
   filesOpen?: boolean;
 };
 
-function paneFixture(): MuxStore {
-  const fixture = new MuxStore();
+function paneFixture(): ChisoStore {
+  const fixture = new ChisoStore();
   fixture.applySessiond({
     type: SessiondType.WorkspaceList,
     workspaces: [{ workspaceId: 'story-workspace', name: 'Atlas', paneCount: 1 }],
@@ -37,7 +37,7 @@ function view(state: State = {}) {
   const paneStore = paneFixture();
   const voiceController = createVoiceFixture();
   return html`<div style="min-height:100dvh;background:var(--ui-surface-base)">
-    <mux-title-bar
+    <chiso-title-bar
       .paneStore=${paneStore}
       .voiceController=${voiceController}
       .chatTitle=${state.chatTitle ?? ''}
@@ -46,9 +46,9 @@ function view(state: State = {}) {
       .showLauncher=${state.showLauncher ?? true}
       .terminalActive=${!state.desktop && !state.chatTitle}
       .filesOpen=${state.filesOpen ?? false}
-      @drawer-toggle=${(event: Event) => { const bar = event.currentTarget as MuxTitleBar; bar.drawerOpen = !bar.drawerOpen; }}
-      @file-explorer-toggle=${(event: Event) => { const bar = event.currentTarget as MuxTitleBar; bar.filesOpen = !bar.filesOpen; }}
-    ></mux-title-bar>
+      @drawer-toggle=${(event: Event) => { const bar = event.currentTarget as ChisoTitleBar; bar.drawerOpen = !bar.drawerOpen; }}
+      @file-explorer-toggle=${(event: Event) => { const bar = event.currentTarget as ChisoTitleBar; bar.filesOpen = !bar.filesOpen; }}
+    ></chiso-title-bar>
   </div>`;
 }
 
@@ -72,7 +72,7 @@ export const ChatTitle: Story = { render: () => view({ chatTitle: 'Build pipelin
 export const NewChatTitle: Story = { render: () => view({ chatTitle: 'New Chat', showLauncher: false }) };
 export const SettingsAction: Story = {
   play: async ({ canvasElement }) => {
-    canvasElement.querySelector('mux-title-bar')?.shadowRoot?.querySelector<HTMLElement>('mux-ui-button[accessible-label="Open settings"]')?.focus();
+    canvasElement.querySelector('chiso-title-bar')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Open settings"]')?.focus();
   },
 };
 export const DesktopEmptyWorkspace: Story = {

@@ -39,18 +39,18 @@ export function harnessLabel(h: HarnessName): string {
 }
 
 /**
- * The argv element that points Codex's turn-complete hook back at muxterm.
+ * The argv element that points Codex's turn-complete hook back at chiso.
  *
  * TWIN, WITH ONE DELIBERATE DIFFERENCE: `CodexNotifyOverride` in
  * internal/sessiond/codex_notify.go builds the same override with the ABSOLUTE
- * path of the running muxterm binary (os.Executable()), because a Go caller
+ * path of the running chiso binary (os.Executable()), because a Go caller
  * knows it. A browser cannot know it, so this spells the program by name and
  * lets the pane's PATH resolve it.
  *
  * That asymmetry is not drift and must not be "fixed" by weakening the Go side.
  * It has one visible consequence, stated so nobody has to discover it: on a
- * machine running a second muxterm build (`make dev-local`), a Codex lane
- * started from THIS composer reports through whichever `muxterm` is first on
+ * machine running a second chiso build (`make dev-local`), a Codex lane
+ * started from THIS composer reports through whichever `chiso` is first on
  * PATH, while one started by spawn_lane reports through the exact build that
  * will read the snapshot. Both write to the spool named by the pane's own
  * XDG_RUNTIME_DIR, so both land in the right instance either way.
@@ -62,7 +62,7 @@ export function harnessLabel(h: HarnessName): string {
  */
 const CODEX_NOTIFY_OVERRIDE = [
   "-c",
-  'notify=["muxterm","session","codex-notify"]',
+  'notify=["chiso","session","codex-notify"]',
 ];
 
 /**
@@ -73,7 +73,7 @@ const CODEX_NOTIFY_OVERRIDE = [
  * that is already mid-conversation when the pane appears.
  *
  * TWIN: `HarnessArgv` in internal/mcp/tools_lane.go is the Go version, used by
- * the MCP `spawn_lane` tool and the `muxterm spawn-lane` CLI. This one is
+ * the MCP `spawn_lane` tool and the `chiso spawn-lane` CLI. This one is
  * deliberately PARTIAL and the asymmetry is not drift: the Go side also builds
  * a GOAL lane (`amplifier run "/goal <condition>"`, no `--mode chat`), which
  * the composer cannot ask for because it has no goal control. Everything the

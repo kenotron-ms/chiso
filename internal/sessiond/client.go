@@ -649,7 +649,7 @@ func (c *Client) CreatePane(cmd []string, placement string, referencePaneID int,
 	return c.CreatePaneWithApproval(cmd, placement, referencePaneID, clientRef, "")
 }
 
-// CreatePaneWithApproval supplies an optional muxterm lane policy override.
+// CreatePaneWithApproval supplies an optional chiso lane policy override.
 func (c *Client) CreatePaneWithApproval(cmd []string, placement string, referencePaneID int, clientRef, approval string) (int, error) {
 	reply, err := c.request(&Message{
 		LaneApproval:    approval,

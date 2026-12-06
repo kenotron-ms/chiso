@@ -14,7 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const (
@@ -98,13 +99,13 @@ type hookReportStore struct {
 }
 
 func HookReportRoot() string {
-	if override := os.Getenv("MUXTERM_HOOK_REPORT_ROOT"); override != "" {
+	if override := identity.Getenv("MUXTERM_HOOK_REPORT_ROOT"); override != "" {
 		return override
 	}
 	return filepath.Join(snapshotDir(), "agent-sessions")
 }
 
-// LookupHookSession resolves a muxterm session id to the durable row and the
+// LookupHookSession resolves a chiso session id to the durable row and the
 // native identity needed by an explicit managed resume.
 func LookupHookSession(sessionID string) (SessionState, string, error) {
 	store := newHookReportStore("")

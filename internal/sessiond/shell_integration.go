@@ -56,7 +56,7 @@ func prepareBashLaunch(shell string) (paneLaunch, error) {
 	if err != nil {
 		return paneLaunch{}, err
 	}
-	dir, err := os.MkdirTemp("", "muxterm-bash-integration-*")
+	dir, err := os.MkdirTemp("", "chiso-bash-integration-*")
 	if err != nil {
 		return paneLaunch{}, fmt.Errorf("sessiond: create bash integration directory: %w", err)
 	}
@@ -85,76 +85,76 @@ func prepareBashLaunch(shell string) (paneLaunch, error) {
 }
 
 func bashIntegrationScript(token string) string {
-	const script = `# Generated per pane by muxterm; the user's dotfiles are not modified.
+	const script = `# Generated per pane by chiso; the user's dotfiles are not modified.
 if [[ -r "${HOME}/.bashrc" ]]; then
 	builtin source "${HOME}/.bashrc"
 fi
 
 # A pre-existing DEBUG trap is user-owned. Do not replace it: without a safe
 # preexec hook this pane remains lifecycle-unknown instead.
-__muxterm_prompt_decl_{{TOKEN}}="$(builtin declare -p PROMPT_COMMAND 2>/dev/null || :)"
+__chiso_prompt_decl_{{TOKEN}}="$(builtin declare -p PROMPT_COMMAND 2>/dev/null || :)"
 if [[ -z "$(builtin trap -p DEBUG)" ]] &&
-	[[ ! ${__muxterm_prompt_decl_{{TOKEN}}} =~ ^declare[[:space:]]+-[^[:space:]]*r ]]; then
-	__muxterm_in_prompt_{{TOKEN}}=0
-	__muxterm_prompt_active_{{TOKEN}}=0
-	__muxterm_prompt_guard_{{TOKEN}}=0
-	__muxterm_status_{{TOKEN}}=0
-		__muxterm_prompt_marker_{{TOKEN}}=$'\\[\033]133;A;{{TOKEN}}\007\\]'
+	[[ ! ${__chiso_prompt_decl_{{TOKEN}}} =~ ^declare[[:space:]]+-[^[:space:]]*r ]]; then
+	__chiso_in_prompt_{{TOKEN}}=0
+	__chiso_prompt_active_{{TOKEN}}=0
+	__chiso_prompt_guard_{{TOKEN}}=0
+	__chiso_status_{{TOKEN}}=0
+		__chiso_prompt_marker_{{TOKEN}}=$'\\[\033]133;A;{{TOKEN}}\007\\]'
 
-	__muxterm_capture_status_{{TOKEN}}() {
-		__muxterm_status_{{TOKEN}}=$?
-		__muxterm_in_prompt_{{TOKEN}}=1
-		builtin return "${__muxterm_status_{{TOKEN}}}"
+	__chiso_capture_status_{{TOKEN}}() {
+		__chiso_status_{{TOKEN}}=$?
+		__chiso_in_prompt_{{TOKEN}}=1
+		builtin return "${__chiso_status_{{TOKEN}}}"
 	}
 
-	__muxterm_prompt_ready_{{TOKEN}}() {
+	__chiso_prompt_ready_{{TOKEN}}() {
 			# Prompt construction can run command substitutions while the root
 			# shell remains foreground. Mark that interval non-idle before the
 			# shell begins expanding PS1; the trusted A marker is embedded at the
 			# very end of PS1 below.
-			builtin printf '\033]133;B;{{TOKEN}}\007\033]133;D;%d\007' "${__muxterm_status_{{TOKEN}}}"
-			if [[ ${PS1-} == *"${__muxterm_prompt_marker_{{TOKEN}}}" ]]; then
-				PS1="${PS1%"${__muxterm_prompt_marker_{{TOKEN}}}"}"
+			builtin printf '\033]133;B;{{TOKEN}}\007\033]133;D;%d\007' "${__chiso_status_{{TOKEN}}}"
+			if [[ ${PS1-} == *"${__chiso_prompt_marker_{{TOKEN}}}" ]]; then
+				PS1="${PS1%"${__chiso_prompt_marker_{{TOKEN}}}"}"
 			fi
-		if [[ ${__muxterm_prompt_guard_{{TOKEN}}:-0} -eq 1 ]]; then
-				PS1="${PS1}${__muxterm_prompt_marker_{{TOKEN}}}"
-			__muxterm_prompt_active_{{TOKEN}}=1
+		if [[ ${__chiso_prompt_guard_{{TOKEN}}:-0} -eq 1 ]]; then
+				PS1="${PS1}${__chiso_prompt_marker_{{TOKEN}}}"
+			__chiso_prompt_active_{{TOKEN}}=1
 		else
 			# The command-start hook is no longer ours. Authenticate a malformed
 			# lifecycle marker so sessiond fails closed as conflicting evidence.
 			builtin printf '\033]133;X;{{TOKEN}}\007'
-			__muxterm_prompt_active_{{TOKEN}}=0
+			__chiso_prompt_active_{{TOKEN}}=0
 		fi
-		__muxterm_prompt_guard_{{TOKEN}}=0
-		__muxterm_in_prompt_{{TOKEN}}=0
+		__chiso_prompt_guard_{{TOKEN}}=0
+		__chiso_in_prompt_{{TOKEN}}=0
 	}
 
-	__muxterm_preexec_{{TOKEN}}() {
-		if [[ ${__muxterm_in_prompt_{{TOKEN}}:-0} -eq 1 ]]; then
-			if [[ ${BASH_COMMAND} == __muxterm_prompt_ready_{{TOKEN}} ]]; then
+	__chiso_preexec_{{TOKEN}}() {
+		if [[ ${__chiso_in_prompt_{{TOKEN}}:-0} -eq 1 ]]; then
+			if [[ ${BASH_COMMAND} == __chiso_prompt_ready_{{TOKEN}} ]]; then
 				# Reaching the final prompt hook through this DEBUG trap proves
 				# command-start ownership is still installed.
-				__muxterm_prompt_guard_{{TOKEN}}=1
+				__chiso_prompt_guard_{{TOKEN}}=1
 			fi
 			builtin return 0
 		fi
-		if [[ ${__muxterm_in_prompt_{{TOKEN}}:-0} -eq 0 &&
-			${__muxterm_prompt_active_{{TOKEN}}:-0} -eq 1 ]]; then
-			__muxterm_prompt_active_{{TOKEN}}=0
+		if [[ ${__chiso_in_prompt_{{TOKEN}}:-0} -eq 0 &&
+			${__chiso_prompt_active_{{TOKEN}}:-0} -eq 1 ]]; then
+			__chiso_prompt_active_{{TOKEN}}=0
 			builtin printf '\033]133;C;{{TOKEN}}\007'
 		fi
 	}
 
-	if [[ ${__muxterm_prompt_decl_{{TOKEN}}} =~ ^declare[[:space:]]+-[^[:space:]]*a ]]; then
+	if [[ ${__chiso_prompt_decl_{{TOKEN}}} =~ ^declare[[:space:]]+-[^[:space:]]*a ]]; then
 		PROMPT_COMMAND=(
-			__muxterm_capture_status_{{TOKEN}}
+			__chiso_capture_status_{{TOKEN}}
 			"${PROMPT_COMMAND[@]}"
-			__muxterm_prompt_ready_{{TOKEN}}
+			__chiso_prompt_ready_{{TOKEN}}
 		)
 	else
-		PROMPT_COMMAND='__muxterm_capture_status_{{TOKEN}}'$'\n'"${PROMPT_COMMAND-}"$'\n''__muxterm_prompt_ready_{{TOKEN}}'
+		PROMPT_COMMAND='__chiso_capture_status_{{TOKEN}}'$'\n'"${PROMPT_COMMAND-}"$'\n''__chiso_prompt_ready_{{TOKEN}}'
 	fi
-	builtin trap '__muxterm_preexec_{{TOKEN}}' DEBUG
+	builtin trap '__chiso_preexec_{{TOKEN}}' DEBUG
 fi
 `
 	return strings.ReplaceAll(script, "{{TOKEN}}", token)
@@ -165,7 +165,7 @@ func prepareZshLaunch(shell string) (paneLaunch, error) {
 	if err != nil {
 		return paneLaunch{}, err
 	}
-	dir, err := os.MkdirTemp("", "muxterm-zsh-integration-*")
+	dir, err := os.MkdirTemp("", "chiso-zsh-integration-*")
 	if err != nil {
 		return paneLaunch{}, fmt.Errorf("sessiond: create zsh integration directory: %w", err)
 	}
@@ -199,16 +199,16 @@ func prepareZshLaunch(shell string) (paneLaunch, error) {
 }
 
 func zshFirstStartupWrapper(token, integrationDir, userZDOTDIR string, userZDOTDIRSet bool, filename string) string {
-	stateSetVar := "__muxterm_user_zdotdir_set_" + token
-	stateValueVar := "__muxterm_user_zdotdir_value_" + token
-	userDirVar := "__muxterm_user_dir_" + token
-	restoreFunc := "__muxterm_restore_zdotdir_" + token
-	captureFunc := "__muxterm_capture_zdotdir_" + token
+	stateSetVar := "__chiso_user_zdotdir_set_" + token
+	stateValueVar := "__chiso_user_zdotdir_value_" + token
+	userDirVar := "__chiso_user_dir_" + token
+	restoreFunc := "__chiso_restore_zdotdir_" + token
+	captureFunc := "__chiso_capture_zdotdir_" + token
 	stateSet := 0
 	if userZDOTDIRSet {
 		stateSet = 1
 	}
-	return fmt.Sprintf(`# Generated per pane by muxterm; the user's dotfiles are not modified.
+	return fmt.Sprintf(`# Generated per pane by chiso; the user's dotfiles are not modified.
 builtin typeset -gi %s=%d
 builtin typeset -g %s=%s
 
@@ -260,11 +260,11 @@ fi
 }
 
 func zshStartupWrapper(token, integrationDir, filename string, final bool) string {
-	stateSetVar := "__muxterm_user_zdotdir_set_" + token
-	stateValueVar := "__muxterm_user_zdotdir_value_" + token
-	userDirVar := "__muxterm_user_dir_" + token
-	restoreFunc := "__muxterm_restore_zdotdir_" + token
-	captureFunc := "__muxterm_capture_zdotdir_" + token
+	stateSetVar := "__chiso_user_zdotdir_set_" + token
+	stateValueVar := "__chiso_user_zdotdir_value_" + token
+	userDirVar := "__chiso_user_dir_" + token
+	restoreFunc := "__chiso_restore_zdotdir_" + token
+	captureFunc := "__chiso_capture_zdotdir_" + token
 	var tail string
 	if final {
 		tail = restoreFunc + "\n" + zshIntegrationScript(token)
@@ -276,7 +276,7 @@ else
 fi
 `, shellSingleQuote(integrationDir), restoreFunc)
 	}
-	return fmt.Sprintf(`# Generated per pane by muxterm; the user's dotfiles are not modified.
+	return fmt.Sprintf(`# Generated per pane by chiso; the user's dotfiles are not modified.
 %s
 if (( %s )); then
 	builtin typeset -g %s="${%s}"
@@ -298,55 +298,55 @@ fi
 
 func zshIntegrationScript(token string) string {
 	const script = `
-__muxterm_prompt_marker_{{TOKEN}}=$'%{\033]133;A;{{TOKEN}}\007%}'
+__chiso_prompt_marker_{{TOKEN}}=$'%{\033]133;A;{{TOKEN}}\007%}'
 
-__muxterm_capture_status_{{TOKEN}}() {
-	builtin typeset -g __muxterm_status_{{TOKEN}}=$?
-	builtin return "${__muxterm_status_{{TOKEN}}}"
+__chiso_capture_status_{{TOKEN}}() {
+	builtin typeset -g __chiso_status_{{TOKEN}}=$?
+	builtin return "${__chiso_status_{{TOKEN}}}"
 }
 
-__muxterm_prompt_ready_{{TOKEN}}() {
+__chiso_prompt_ready_{{TOKEN}}() {
 	# Prompt construction can run command substitutions while the root shell
 	# remains foreground. Mark that interval non-idle before PROMPT expansion;
 	# the trusted A marker is embedded at the very end of PROMPT below.
-	builtin printf '\033]133;B;{{TOKEN}}\007\033]133;D;%d\007' "${__muxterm_status_{{TOKEN}}:-0}"
-	if [[ ${PROMPT-} == *"${__muxterm_prompt_marker_{{TOKEN}}}" ]]; then
-		PROMPT="${PROMPT%"${__muxterm_prompt_marker_{{TOKEN}}}"}"
+	builtin printf '\033]133;B;{{TOKEN}}\007\033]133;D;%d\007' "${__chiso_status_{{TOKEN}}:-0}"
+	if [[ ${PROMPT-} == *"${__chiso_prompt_marker_{{TOKEN}}}" ]]; then
+		PROMPT="${PROMPT%"${__chiso_prompt_marker_{{TOKEN}}}"}"
 	fi
 	# zsh invokes a scalar preexec function before preexec_functions. If one
 	# exists, work can begin before our command marker, so prompt evidence must
 	# remain fail-closed instead of briefly classifying that work as idle.
 	if (( ! ${+functions[preexec]} )) &&
-		(( ${preexec_functions[(Ie)__muxterm_preexec_{{TOKEN}}]} )) &&
-		(( ${+functions[__muxterm_preexec_{{TOKEN}}]} )); then
-		PROMPT="${PROMPT}${__muxterm_prompt_marker_{{TOKEN}}}"
+		(( ${preexec_functions[(Ie)__chiso_preexec_{{TOKEN}}]} )) &&
+		(( ${+functions[__chiso_preexec_{{TOKEN}}]} )); then
+		PROMPT="${PROMPT}${__chiso_prompt_marker_{{TOKEN}}}"
 	else
 		builtin printf '\033]133;X;{{TOKEN}}\007'
 	fi
 }
 
-__muxterm_preexec_{{TOKEN}}() {
+__chiso_preexec_{{TOKEN}}() {
 	builtin printf '\033]133;C;{{TOKEN}}\007'
 }
 
-__muxterm_precmd_type_{{TOKEN}}="${(t)precmd_functions}"
-__muxterm_preexec_type_{{TOKEN}}="${(t)preexec_functions}"
-if [[ "${__muxterm_precmd_type_{{TOKEN}}}" != *readonly* &&
-	"${__muxterm_preexec_type_{{TOKEN}}}" != *readonly* ]]; then
+__chiso_precmd_type_{{TOKEN}}="${(t)precmd_functions}"
+__chiso_preexec_type_{{TOKEN}}="${(t)preexec_functions}"
+if [[ "${__chiso_precmd_type_{{TOKEN}}}" != *readonly* &&
+	"${__chiso_preexec_type_{{TOKEN}}}" != *readonly* ]]; then
 	builtin typeset -ga precmd_functions
 	builtin typeset -ga preexec_functions
 
 	# Install and verify command-start ownership before enabling prompt-ready
 	# markers. Partial hook installation can therefore never classify idle.
 	preexec_functions=(
-		__muxterm_preexec_{{TOKEN}}
+		__chiso_preexec_{{TOKEN}}
 		"${preexec_functions[@]}"
 	)
-	if (( ${preexec_functions[(Ie)__muxterm_preexec_{{TOKEN}}]} )); then
+	if (( ${preexec_functions[(Ie)__chiso_preexec_{{TOKEN}}]} )); then
 		precmd_functions=(
-			__muxterm_capture_status_{{TOKEN}}
+			__chiso_capture_status_{{TOKEN}}
 			"${precmd_functions[@]}"
-			__muxterm_prompt_ready_{{TOKEN}}
+			__chiso_prompt_ready_{{TOKEN}}
 		)
 	fi
 fi

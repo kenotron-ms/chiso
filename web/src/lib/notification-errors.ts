@@ -18,10 +18,10 @@ export class NotificationErrors implements ReactiveController {
   }
   hostDisconnected() { this.observer?.disconnect(); this.observer=undefined; }
   private scan() {
-    if (!document.querySelector('mux-notification-host')) return;
+    if (!document.querySelector('chiso-notification-host')) return;
     for(const node of this.host.renderRoot.querySelectorAll<HTMLElement>('[role="alert"]:not([data-notification-managed])')) {
       const content=node.cloneNode(true) as HTMLElement;
-      content.querySelectorAll('button,mux-ui-button,[slot=action]').forEach(n=>n.remove());
+      content.querySelectorAll('button,chiso-ui-button,[slot=action]').forEach(n=>n.remove());
       const message=content.textContent?.trim() || '';
       if (!message) { this.last.delete(node); continue; }
       if (this.last.get(node)===message) continue;

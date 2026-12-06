@@ -44,10 +44,10 @@ const describe = (page) => page.evaluate(() => {
     }
     return null;
   };
-  const app = document.querySelector('mux-app');
-  const header = findDeep(document, 'mux-ui-screen-header');
+  const app = document.querySelector('chiso-app');
+  const header = findDeep(document, 'chiso-ui-screen-header');
   const row = header?.shadowRoot?.querySelector('header');
-  const strip = findDeep(document, 'mux-ui-tab-strip');
+  const strip = findDeep(document, 'chiso-ui-tab-strip');
   const selectedTab = strip?.shadowRoot?.querySelector('.tab.active');
   const tabButton = selectedTab?.querySelector('.select');
   const closeButton = selectedTab?.querySelector('.close');
@@ -92,7 +92,7 @@ const verifyLayout = (state, mode) => {
 try {
   const web = context.pages()[0] ?? await context.newPage();
   await web.goto(pageUrl);
-  await web.locator('mux-app').waitFor();
+  await web.locator('chiso-app').waitFor();
   await openChatTools(web);
   const webState = await describe(web);
   if (webState.displayMode !== 'browser') throw new Error(`Expected browser mode; got ${webState.displayMode}`);
@@ -113,7 +113,7 @@ try {
   await pwaClient.send('Browser.setWindowBounds', {
     windowId, bounds: { width: 1485, height: 900 },
   });
-  await pwa.locator('mux-app').waitFor();
+  await pwa.locator('chiso-app').waitFor();
   await pwa.waitForFunction(() => matchMedia('(display-mode: window-controls-overlay)').matches);
   await pwa.waitForTimeout(300);
   await openChatTools(pwa);

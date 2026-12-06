@@ -17,7 +17,7 @@ export const TEXT_SIZES = [
 type AppFont = (typeof APP_FONTS)[number]['id'];
 export type AppTypography = { font: AppFont; size: number };
 export const DEFAULT_TYPOGRAPHY: AppTypography = { font: 'system', size: 2 };
-const storageKey = 'mux-app-typography';
+const storageKey = 'chiso-app-typography';
 
 export function readAppTypography(): AppTypography {
   try {

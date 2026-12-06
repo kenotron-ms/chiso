@@ -3,7 +3,7 @@
 // It shells out rather than reimplementing the protocol, which is why keys,
 // ProxyJump, bastions, Match blocks, agent forwarding, and hardware keys all
 // work for free: whatever the user's ssh already does, this does. The far side
-// runs `muxterm sessiond-connect`, which pipes its stdio to the LOCAL Unix
+// runs `chiso sessiond-connect`, which pipes its stdio to the LOCAL Unix
 // socket on that machine, so sessiond never gets a network listener and its
 // SO_PEERCRED check is satisfied without change — the remote process is the
 // user, talking to a local socket.
@@ -13,11 +13,11 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"os/exec"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // sshBinary is the client executable. It is resolved from PATH so the user's
@@ -26,8 +26,8 @@ const sshBinary = "ssh"
 
 // Transport is the SSH implementation of transport.Transport.
 type Transport struct {
-	// RemoteBinary optionally names an ABSOLUTE path to muxterm on the far
-	// side. Empty (the default) means resolve `muxterm` through a login shell.
+	// RemoteBinary optionally names an ABSOLUTE path to chiso on the far
+	// side. Empty resolves chiso first, then the legacy muxterm command through a login shell.
 	//
 	// Set it when the login shell is a bad place to run things — most
 	// commonly a host whose profile scripts print to stdout, which would
@@ -54,7 +54,7 @@ func (t *Transport) Identity() transport.IdentityModel {
 	return transport.IdentityPeerCred
 }
 
-// Dial runs `ssh <target> muxterm sessiond-connect` and returns its
+// Dial runs `ssh <target> chiso sessiond-connect` and returns its
 // stdin/stdout pipes as a net.Conn carrying a binary-clean byte stream to the
 // remote sessiond socket.
 //
@@ -66,14 +66,10 @@ func (t *Transport) Dial(ctx context.Context, host transport.HostRef) (net.Conn,
 	return t.dialCommand(ctx, host, t.remoteCommand(), false)
 }
 
-// DialChat opens an authenticated HTTP bridge to the remote muxterm chat API.
+// DialChat opens an authenticated HTTP bridge to the remote chiso chat API.
 // The remote helper reads its own same-user server token; it never crosses SSH.
 func (t *Transport) DialChat(ctx context.Context, host transport.HostRef) (net.Conn, error) {
-	command := "bash -lc " + shellQuote("muxterm chat-connect")
-	if t.RemoteBinary != "" {
-		command = shellQuote(t.RemoteBinary) + " chat-connect"
-	}
-	return t.dialCommand(ctx, host, command, true)
+	return t.dialCommand(ctx, host, t.helperCommand("chat-connect"), true)
 }
 
 func (t *Transport) dialCommand(ctx context.Context, host transport.HostRef, command string, chat bool) (net.Conn, error) {
@@ -159,25 +155,34 @@ func baseArgs(target string) []string {
 // together meant an end-to-end --remote run had no scratch config available at
 // all: it either wrote the user's real ~/.ssh/config or it did not run. Same
 // variable, same reason, now also on the read path.
-func configOverride() string { return os.Getenv("MUXTERM_SSH_CONFIG") }
+func configOverride() string { return identity.Getenv("MUXTERM_SSH_CONFIG") }
 
 // remoteCommand builds the single command string ssh hands to the remote shell.
 //
 // ssh joins its trailing arguments with spaces and gives the result to the
 // remote user's shell, so all quoting must be INSIDE this one string: passing
-// "bash", "-lc", "muxterm sessiond-connect" as separate arguments would arrive
-// as `bash -lc muxterm sessiond-connect` and run the wrong thing.
+// "bash", "-lc", "chiso sessiond-connect" as separate arguments would arrive
+// as `bash -lc chiso sessiond-connect` and run the wrong thing.
 //
 // The login shell is not optional in the default case. Verified: a
 // non-interactive ssh gets PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:
-// /usr/bin:/sbin:/bin with no ~/.local/bin, so `ssh host muxterm
-// sessiond-connect` fails with command-not-found on a host where muxterm is
+// /usr/bin:/sbin:/bin with no ~/.local/bin, so `ssh host chiso
+// sessiond-connect` fails with command-not-found on a host where chiso is
 // installed and working. `bash -lc` reads the profile that puts it on PATH.
 func (t *Transport) remoteCommand() string {
+	return t.helperCommand("sessiond-connect")
+}
+
+func (t *Transport) helperCommand(helper string) string {
 	if t.RemoteBinary != "" {
-		return shellQuote(t.RemoteBinary) + " sessiond-connect"
+		return shellQuote(t.RemoteBinary) + " " + helper
 	}
-	return "bash -lc " + shellQuote("muxterm sessiond-connect")
+	// Resolve names before execution; a failing canonical command must never
+	// silently retry another binary. Keep lookup output out of both protocols.
+	script := "if command -v chiso >/dev/null 2>&1; then exec chiso " + helper +
+		"; elif command -v muxterm >/dev/null 2>&1; then exec muxterm " + helper +
+		"; else echo 'chiso or legacy muxterm command not found' >&2; exit 127; fi"
+	return "bash -lc " + shellQuote(script)
 }
 
 // shellQuote single-quotes s for the remote shell, rendering an embedded quote

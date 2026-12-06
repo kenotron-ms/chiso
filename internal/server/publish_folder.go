@@ -18,7 +18,7 @@ import (
 )
 
 // Publishing a whole DIRECTORY TREE to one anonymous URL, so a recipient with
-// no muxterm account can browse it: a small wiki, a docs folder, a set of
+// no chiso account can browse it: a small wiki, a docs folder, a set of
 // linked markdown notes.
 //
 // ⛔ READ THIS BEFORE CHANGING ANYTHING HERE. Single-file publishing (see

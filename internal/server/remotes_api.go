@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/sshconfig"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sshconfig"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // The /api/remotes family: the six doors the browser uses to see, add, remove,
@@ -85,7 +85,7 @@ type hostRow struct {
 	Name      string    `json:"name"`      // HostRef.DisplayName -- DISPLAY ONLY, never a key
 	Target    string    `json:"target"`    // the .r-sub line
 	Transport string    `json:"transport"` // section heading key (ux D7)
-	Managed   bool      `json:"managed"`   // written by muxterm between its markers
+	Managed   bool      `json:"managed"`   // written by chiso between its markers
 	State     HostState `json:"state"`
 	Probe     string    `json:"probe"`
 	Path      string    `json:"path,omitempty"`  // omitted when unknown/absent
@@ -159,7 +159,7 @@ func (s *Server) remoteTransport() RemoteTransport { return s.remotes().Transpor
 // wired. A build with no transport cannot reach another machine at all, so
 // refusing is the honest answer -- and GET still returns three empty arrays,
 // so the settings pane renders "nothing here" rather than an error.
-var errNoTransport = errors.New("no remote transport is configured: this muxterm cannot reach other machines")
+var errNoTransport = errors.New("no remote transport is configured: this chiso cannot reach other machines")
 
 // remoteSSHConfig returns a manager for the ssh config this process edits.
 //
@@ -217,7 +217,7 @@ func (s *Server) handleRemotesList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The ssh config supplies two things discovery cannot: which entries
-	// muxterm owns (and may therefore remove), and the user@hostname:port a
+	// chiso owns (and may therefore remove), and the user@hostname:port a
 	// managed alias actually resolves to, so the .r-sub line shows something a
 	// human recognises instead of the alias twice.
 	m, err := remoteSSHConfig()
@@ -318,7 +318,7 @@ func remoteRow(reg *RemoteRegistry, h transport.HostRef, managed map[string]sshc
 	if probe.State != "" {
 		row.Probe = probe.State
 	}
-	// A path is only meaningful when muxterm was actually found there.
+	// A path is only meaningful when chiso was actually found there.
 	if row.Probe == probePresent || row.Probe == probeLoginShellOnly {
 		row.Path = probe.Path
 	}
@@ -370,7 +370,7 @@ func aliasOf(h transport.HostRef) string {
 // single deadline over the whole pass, and no result at all for a probe that
 // errored. That last one matters: a probe that could NOT RUN (host down, key
 // rejected) is not an answer, and reporting it as "absent" would tell the user
-// to install muxterm on a machine that is simply switched off.
+// to install chiso on a machine that is simply switched off.
 //
 // It deliberately does not record unreachable in the registry: these are hosts
 // the user has merely been offered, not ones they asked to connect, and
@@ -541,9 +541,9 @@ func (s *Server) handleRemotesRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found {
 		// A hand-written Host block is reported by List and is NEVER removed
-		// by muxterm: everything outside its own markers is sacred.
+		// by chiso: everything outside its own markers is sacred.
 		writeRemotesError(w, http.StatusNotFound, fmt.Errorf(
-			"%s has no muxterm-managed entry named %q (hand-written Host blocks are never removed by muxterm)",
+			"%s has no chiso-managed entry named %q (hand-written Host blocks are never removed by chiso)",
 			listing.Path, name))
 		return
 	}
@@ -705,7 +705,7 @@ func (s *Server) handleRemotesProvision(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	default:
-		// The install reported success but muxterm still is not there. Say so
+		// The install reported success but chiso still is not there. Say so
 		// rather than starting a session that can only fail: "connecting"
 		// would be a claim this handler cannot make.
 		resp.State = string(HostNeverConnected)

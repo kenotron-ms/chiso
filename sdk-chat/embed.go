@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // The installed binary carries the sidecar and the exact npm dependency lock.
@@ -67,7 +69,7 @@ func Prepare() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("sdk-chat: resolve cache directory: %w", err)
 	}
-	base := filepath.Join(cache, "muxterm", "sdk-chat")
+	base := filepath.Join(identity.Directory(cache), "sdk-chat")
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", fmt.Errorf("sdk-chat: create cache directory: %w", err)
 	}

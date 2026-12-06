@@ -38,7 +38,7 @@ function request(current, method, params) {
 async function run(current) {
   try {
     const { command, args, env } = antigravityLaunch(current.mode);
-    env.BROWSER = '/bin/false'; // The browser belongs to the muxterm user, not the server process.
+    env.BROWSER = '/bin/false'; // The browser belongs to the chiso user, not the server process.
     current.process = spawn(command, args,
       { env, stdio: ['pipe', 'pipe', 'pipe'] });
     current.process.on('error', error => {

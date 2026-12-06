@@ -3,11 +3,11 @@ import { posix as path } from 'node:path';
 import { Marked } from 'marked';
 
 const root = new URL('../../', import.meta.url);
-const repository = 'https://github.com/kenotron-ms/muxterm';
+const repository = 'https://github.com/kenotron-ms/chiso';
 const groups = [
   ['Get started', [
     ['README.md', 'index.html', 'Overview'],
-    ['installation.md', 'installation.html', 'Set up Muxterm'],
+    ['installation.md', 'installation.html', 'Set up Chiso'],
     ['first-chat.md', 'first-chat.html', 'Start your first chat'],
     ['create-a-file.html', 'create-a-file.html', 'Create and open a file'],
   ]],
@@ -100,7 +100,7 @@ for (const [file, output, label] of entries) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${title} | Muxterm</title>
+  <title>${title} | Chiso</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../assets/docs.css">
@@ -109,7 +109,7 @@ for (const [file, output, label] of entries) {
 <body class="guide-site">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header docs-header">
-    <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>muxterm</a>
+    <a class="brand" href="../"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>chiso</a>
     <a class="docs-home" href="./">User guide</a>
   </header>
   <div class="guide-layout">

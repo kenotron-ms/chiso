@@ -9,7 +9,7 @@
 import { tileFromScreen } from './preview-tile.js';
 import type { PreviewTile } from './preview-tile.js';
 import type { SessiondMessage } from '../types.js';
-import type { MuxSocket } from '../ws.js';
+import type { ChisoSocket } from '../ws.js';
 
 export interface PreviewEntry {
   paneId: number;
@@ -25,10 +25,10 @@ function normalizeMode(mode: string): PreviewMode {
 }
 
 class PreviewStore {
-  private _socket: MuxSocket | null = null;
+  private _socket: ChisoSocket | null = null;
   private _mode: PreviewMode = 'off';
 
-  attach(socket: MuxSocket): void {
+  attach(socket: ChisoSocket): void {
     this._socket = socket;
   }
 

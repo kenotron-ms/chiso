@@ -81,7 +81,7 @@ class MermaidDiagram extends LitElement {
       try {
         const mermaid = await loadMermaid();
         if (revision !== this.revision || !this.isConnected) return;
-        const { svg } = await mermaid.render(`mux-mermaid-${++nextDiagramId}`, source);
+        const { svg } = await mermaid.render(`chiso-mermaid-${++nextDiagramId}`, source);
         if (revision !== this.revision || !this.isConnected) return;
         // An SVG in an <img> is inert: diagram text cannot become chat DOM.
         // Mermaid uses width="100%"; give the image its viewBox width so a
@@ -107,4 +107,4 @@ class MermaidDiagram extends LitElement {
   }
 }
 
-customElements.define('mux-mermaid-diagram', MermaidDiagram);
+customElements.define('chiso-mermaid-diagram', MermaidDiagram);

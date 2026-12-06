@@ -34,7 +34,7 @@
   };
   // WebKit does not create a browser window for new-tab links. Handle links
   // across the app, including links inside Lit shadow roots, while keeping
-  // same-origin navigation in the muxterm window.
+  // same-origin navigation in the Chiso window.
   document.addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0) return;
     const anchor = event.composedPath().find((node) => node instanceof HTMLAnchorElement);
@@ -56,11 +56,11 @@
   let dragStart = null;
   const isChrome = (event) => {
     const path = event.composedPath();
-    const inSidebar = path.some((node) => node instanceof Element && node.localName === 'mux-sidebar');
+    const inSidebar = path.some((node) => node instanceof Element && node.localName === 'chiso-sidebar');
     for (const node of path) {
       if (!(node instanceof Element)) continue;
-      if (node.matches('button, a, input, select, textarea, [role="button"], [role="separator"], [contenteditable="true"], mux-ui-button, mux-ui-breadcrumb, mux-ui-tab-strip, mux-pane-picker, mux-mic-button, .dv-tab, .mux-header-btn, .sidebar-gutter, .drawer-resizer, .vertical-resizer')) return false;
-      if (node.matches('mux-ui-screen-header, mux-title-bar, .dv-void-container') ||
+      if (node.matches('button, a, input, select, textarea, [role="button"], [role="separator"], [contenteditable="true"], chiso-ui-button, chiso-ui-breadcrumb, chiso-ui-tab-strip, chiso-pane-picker, chiso-mic-button, .dv-tab, .chiso-header-btn, .sidebar-gutter, .drawer-resizer, .vertical-resizer')) return false;
+      if (node.matches('chiso-ui-screen-header, chiso-title-bar, .dv-void-container') ||
           (inSidebar && node.matches('.header'))) return true;
     }
     return false;
@@ -76,7 +76,7 @@
     window.webkit.messageHandlers.external.postMessage('wails:drag');
   }, true);
   document.addEventListener('mouseup', () => { dragStart = null; }, true);
-  // This window loads muxterm's own origin, so it does not load Wails' web
+  // This window loads Chiso's own origin, so it does not load Wails' web
   // runtime. Tell Wails the page is ready so native ExecJS status events are
   // delivered instead of remaining queued forever.
   window.webkit.messageHandlers.external.postMessage('wails:runtime:ready');

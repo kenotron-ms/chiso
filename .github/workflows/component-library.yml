@@ -45,6 +45,6 @@ jobs:
         working-directory: web
       - uses: actions/upload-artifact@v4
         with:
-          name: muxterm-component-library
+          name: chiso-component-library
           path: web/storybook-static
           retention-days: 30

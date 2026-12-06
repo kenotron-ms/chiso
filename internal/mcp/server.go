@@ -218,7 +218,7 @@ func (s *Server) handleInitialize(id json.RawMessage) {
 			"resources": map[string]any{"subscribe": true},
 		},
 		"serverInfo": map[string]any{
-			"name":    "muxterm",
+			"name":    "chiso",
 			"version": serverVersion,
 		},
 	}
@@ -271,7 +271,7 @@ func (s *Server) handleToolsCall(id json.RawMessage, rawParams json.RawMessage) 
 	if s.localOnly {
 		machine, _, err := argStringOptional(params.Arguments, "machine")
 		if err != nil || !isLocal(machine) {
-			s.writeError(id, codeInvalidParams, "this MCP connection can only address the local Muxterm instance")
+			s.writeError(id, codeInvalidParams, "this MCP connection can only address the local Chiso instance")
 			return
 		}
 	}

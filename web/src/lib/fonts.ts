@@ -1,6 +1,6 @@
-// fonts.ts — injects @font-face rules for all muxterm-bundled Nerd Fonts.
+// fonts.ts — injects @font-face rules for all chiso-bundled Nerd Fonts.
 //
-// WOFF2 files live in web/public/fonts/ and are served by the muxterm server
+// WOFF2 files live in web/public/fonts/ and are served by the chiso server
 // itself, ensuring Nerd Font glyphs render in any browser regardless of locally
 // installed fonts. Call injectTerminalFonts() once at app startup, before any
 // terminal is created. terminal-registry.ts calls WebFontsAddon.loadFonts()
@@ -69,7 +69,7 @@ export const FONT_FAMILIES: Array<{ id: string; label: string; ligatures: boolea
  * Idempotent — skips if the style tag already exists.
  */
 export function injectTerminalFonts(): void {
-  const STYLE_ID = 'mux-terminal-fonts';
+  const STYLE_ID = 'chiso-terminal-fonts';
   if (document.getElementById(STYLE_ID)) return;
 
   // These @font-face rules are built at runtime, so Vite's build-time `base`

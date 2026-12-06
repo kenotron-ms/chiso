@@ -1,17 +1,17 @@
 // Connected Amplifier Unified client. Unified owns execution and its native history;
-// this adapter only projects its version-1 HTTP/SSE session into muxterm events.
+// this adapter only projects its version-1 HTTP/SSE session into chiso events.
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { attachMuxtermMcp } from './unified-mcp.mjs';
+import { attachChisoMcp } from './unified-mcp.mjs';
 import { instanceDataHome } from './instance-xdg.mjs';
 
 const capabilities = { approvals: false, transcript_read: false, interrupt: true,
   live_input: true, attributed_service_input: false, native_steering: true };
 
-function nativeSessionId(muxtermId) {
-  const bytes = createHash('sha256').update('muxterm-amplifier-unified-v1:').update(muxtermId).digest();
+function nativeSessionId(chisoId) {
+  const bytes = createHash('sha256').update('muxterm-amplifier-unified-v1:').update(chisoId).digest();
   bytes[6] = (bytes[6] & 0x0f) | 0x80; // deterministic UUIDv8
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = bytes.subarray(0, 16).toString('hex');
@@ -98,7 +98,7 @@ export class UnifiedStream {
     this.session = session;
     this.emit = emit;
     this.closed = false;
-    this.clientId = `muxterm-${session.id}`;
+    this.clientId = `chiso-${session.id}`;
     this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
     this.currentInputId = '';
     this.usageSnapshot = '';
@@ -151,7 +151,7 @@ export class UnifiedStream {
         ? checkedSelection(await this.readOptions(this.session.provider, {}), this.session.model, this.session.effort)
         : undefined;
       try {
-        await this.request('POST', '/api/actions', { id: `muxterm-create-${this.nativeId}`,
+        await this.request('POST', '/api/actions', { id: `chiso-create-${this.nativeId}`,
           action: 'session.create', args: { id: this.nativeId, workspace: this.session.cwd,
             ...(this.session.bundle ? { bundle: this.session.bundle } : {}),
             ...(selection ? { selection } : {}),
@@ -171,7 +171,7 @@ export class UnifiedStream {
       throw new Error('Unified session protocol changed; update the Unified adapter');
     if (first.session?.id !== this.nativeId) throw new Error('Unified returned a different session');
     if (mountMcp && this.connection.sessionMcp) {
-      this.mcp = await attachMuxtermMcp(this.connection, this.session, this.nativeId);
+      this.mcp = await attachChisoMcp(this.connection, this.session, this.nativeId);
     }
     if (this.closed) return;
     const initialStream = await this.openEventStream();
@@ -330,7 +330,7 @@ export class UnifiedStream {
 
   async prepareContinuationAttachment(history) {
     await this.ready;
-    const name = 'Previous Muxterm conversation.json';
+    const name = 'Previous Chiso conversation.json';
     let error;
     try {
       await this.action('attachment.add', { sessionId: this.nativeId, name,
@@ -364,7 +364,7 @@ export class UnifiedStream {
     let failure;
     try {
       await this.request('POST', '/api/actions', {
-        id: `muxterm-upload-${key}`, action: 'attachment.add',
+        id: `chiso-upload-${key}`, action: 'attachment.add',
         args: { sessionId: this.nativeId, name, base64: bytes.toString('base64') },
       }, 'attachment upload');
     } catch (error) {
@@ -401,11 +401,11 @@ export class UnifiedStream {
 
   async restoreMcp() {
     if (!this.mcp || this.mcp.attached) return;
-    this.mcpReconnect ??= attachMuxtermMcp(this.connection, this.session, this.nativeId)
+    this.mcpReconnect ??= attachChisoMcp(this.connection, this.session, this.nativeId)
       .then(async attachment => {
         if (this.closed) {
           await attachment.close();
-          throw new Error('Unified chat closed while restoring Muxterm tools.');
+          throw new Error('Unified chat closed while restoring Chiso tools.');
         }
         this.mcp = attachment;
       })
@@ -494,7 +494,7 @@ export class UnifiedStream {
     if (!active(row)) return { status: 'no-active-turn' };
     const generation = row.collaborationGeneration;
     const identity = (!generation?.terminal && generation?.id) || this.currentInputId;
-    const commandId = `muxterm-stop-${this.session.id}-${identity || randomUUID()}`;
+    const commandId = `chiso-stop-${this.session.id}-${identity || randomUUID()}`;
     try {
       await this.request('POST', `${path}/commands`, {
         id: commandId, action: 'conversation.stop', args: {},
@@ -529,7 +529,7 @@ export class UnifiedStream {
       return { status: 'accepted' };
     }
     const result = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`, {
-      id: `muxterm-stop-${this.session.id}-${activeGeneration || inputId || randomUUID()}`,
+      id: `chiso-stop-${this.session.id}-${activeGeneration || inputId || randomUUID()}`,
       action: 'conversation.stop', args: {},
     }, 'turn interruption');
     if (result.session) this.applySnapshot(result);
@@ -645,7 +645,7 @@ export class UnifiedStream {
       ...(approval.toolScope ? { expectedApprovalScope: approval.toolScope.descriptor.key } : {}) };
     const commandId = createHash('sha256').update(JSON.stringify([this.nativeId, args])).digest('hex');
     const receipt = await this.request('POST', `/api/sessions/${encodeURIComponent(this.nativeId)}/commands`,
-      { id: `muxterm-${commandId}`, action: 'approval.respond', args, expectedRevision: snapshot.revision },
+      { id: `chiso-${commandId}`, action: 'approval.respond', args, expectedRevision: snapshot.revision },
       'permission response');
     if (receipt.accepted !== true) throw new Error('Unified did not confirm this permission response');
     return { status: 'accepted' };
@@ -672,7 +672,7 @@ export class UnifiedStream {
     }
     const action = dismiss ? 'question.cancel' : 'question.answer';
     const commandId = createHash('sha256').update(JSON.stringify([action, args])).digest('hex');
-    const receipt = await this.request('POST', '/api/actions', { id: `muxterm-${commandId}`, action, args },
+    const receipt = await this.request('POST', '/api/actions', { id: `chiso-${commandId}`, action, args },
       'question response');
     if (receipt.accepted !== true || receipt.result?.id !== question.id ||
         receipt.result.status !== (dismiss ? 'cancelled' : 'answered'))
@@ -735,9 +735,9 @@ export class UnifiedStream {
       const error = row.error || row.activity?.label || 'Unified reported a failed turn';
       let message = error;
       if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
-        message = 'The selected Amplifier bundle did not load Muxterm session tools. Choose a Unified bundle with amplifier-module-tool-mcp and ephemeral HTTP MCP support.';
+        message = 'The selected Amplifier bundle did not load Chiso session tools. Choose a Unified bundle with amplifier-module-tool-mcp and ephemeral HTTP MCP support.';
       } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
-        message += ' Unified did not discover the Muxterm session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Muxterm’s network namespace.';
+        message += ' Unified did not discover the Chiso session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Chiso’s network namespace.';
       }
       this.emit(this.session.id, 'error', { id: `unified:error:${eventTurnId || this.nativeId}`, inputIds, message });
       return;
@@ -753,7 +753,7 @@ export class UnifiedStream {
       return;
     }
     const stopped = !completed && row.status === 'stopped';
-    const stopPrefix = `muxterm-stop-${this.session.id}-`;
+    const stopPrefix = `chiso-stop-${this.session.id}-`;
     const stopCommand = row.lastInterruption?.commandId;
     const stoppedByUser = [turnId, ...inputIds].some(identity => stopCommand === stopPrefix + identity);
     this.emit(this.session.id, stopped ? 'turn.cancelled' : 'turn.completed', {
@@ -953,6 +953,6 @@ export class UnifiedStream {
     await this.followPromise?.catch(() => {});
     await this.mcpReconnect?.catch(() => {});
     await this.mcp?.close();
-    // Closing a Muxterm view never stops Unified execution.
+    // Closing a Chiso view never stops Unified execution.
   }
 }

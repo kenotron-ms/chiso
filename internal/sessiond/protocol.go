@@ -160,7 +160,7 @@ const (
 )
 
 // SessionTranscriptTurn is the bounded, readable projection stored in the
-// muxterm-owned transcript journal. It deliberately excludes native payloads.
+// chiso-owned transcript journal. It deliberately excludes native payloads.
 type SessionTranscriptTurn struct {
 	Role string `json:"role"`
 	Text string `json:"text,omitempty"`
@@ -182,7 +182,7 @@ const (
 // daemon -> client reply echoing the request cid, with every bound clamped on
 // the DAEMON side so no client can ask for more than the daemon will give.
 //
-// WHY THESE LIVE IN THE PROTOCOL AND NOT IN A TRANSPORT. muxterm reaches a
+// WHY THESE LIVE IN THE PROTOCOL AND NOT IN A TRANSPORT. chiso reaches a
 // remote machine through exactly one thing: a binary-clean byte stream to a
 // sessiond socket (internal/transport/transport.go:1). transport.Transport
 // offers Dial, Discover, Provision and Identity -- there is deliberately no
@@ -379,7 +379,7 @@ type Message struct {
 	Code        string          `json:"code,omitempty"`        // error code
 	Error       string          `json:"error,omitempty"`       // human-readable error text
 
-	LaneApproval string `json:"laneApproval,omitempty"` // empty inherits destination muxterm config
+	LaneApproval string `json:"laneApproval,omitempty"` // empty inherits destination chiso config
 
 	// Activity-aware close fields (ADDITIVE). The pointer counts and risks
 	// preserve required zero and empty values on confirmation-required outcomes

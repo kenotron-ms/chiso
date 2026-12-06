@@ -7,7 +7,7 @@ interface FolderBrowserArgs { listing:FolderBrowserListing; allowNewFolder:boole
 const meta = {
   title:'Components/Folder Browser', tags:['autodocs'],
   args:{listing:{path:'/home/demo/atlas',parent:'/home/demo',folders:['docs','web','design']} as FolderBrowserListing,allowNewFolder:true},
-  render:(args:FolderBrowserArgs) => html`<div style="box-sizing:border-box;min-height:460px;padding:var(--ui-space-7);background:var(--ui-surface-base);color:var(--ui-text)"><div style="width:min(420px,100%)"><mux-ui-folder-browser .listing=${args.listing} ?allow-new-folder=${args.allowNewFolder}></mux-ui-folder-browser></div></div>`,
+  render:(args:FolderBrowserArgs) => html`<div style="box-sizing:border-box;min-height:460px;padding:var(--ui-space-7);background:var(--ui-surface-base);color:var(--ui-text)"><div style="width:min(420px,100%)"><chiso-ui-folder-browser .listing=${args.listing} ?allow-new-folder=${args.allowNewFolder}></chiso-ui-folder-browser></div></div>`,
 } satisfies Meta<FolderBrowserArgs>;
 export default meta;
 type Story = StoryObj<FolderBrowserArgs>;

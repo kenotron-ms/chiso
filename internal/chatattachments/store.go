@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const MaxFileBytes int64 = 20 << 20
@@ -43,7 +45,7 @@ type Attachment struct {
 
 type Store struct{ root string }
 
-// DefaultRoot follows muxterm's XDG data directory and never uses a project.
+// DefaultRoot follows chiso's XDG data directory and never uses a project.
 func DefaultRoot() (string, error) {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
@@ -53,7 +55,7 @@ func DefaultRoot() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Abs(filepath.Join(base, "muxterm", "sdk-chat-attachments"))
+	return filepath.Abs(filepath.Join(identity.Directory(base), "sdk-chat-attachments"))
 }
 
 // NewStore accepts an absolute root. The root and each attachment directory

@@ -2,8 +2,8 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
 /** Shared heading for a full app surface, below the workspace title bar. */
-@customElement('mux-ui-page-intro')
-export class MuxUIPageIntro extends LitElement {
+@customElement('chiso-ui-page-intro')
+export class ChisoUIPageIntro extends LitElement {
   @property() eyebrow = '';
   @property() heading = '';
   @property() description = '';
@@ -39,5 +39,5 @@ export class MuxUIPageIntro extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-page-intro': MuxUIPageIntro }
+  interface HTMLElementTagNameMap { 'chiso-ui-page-intro': ChisoUIPageIntro }
 }

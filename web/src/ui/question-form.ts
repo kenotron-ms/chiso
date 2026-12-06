@@ -7,8 +7,8 @@ export type QuestionPrompt = { id:string; header:string; question:string; isOthe
 
 /** A compact, accessible answer form for agent questions. Answers leave only
  * through the submit event; the completed view removes every input. */
-@customElement('mux-ui-question-form')
-export class MuxUIQuestionForm extends LitElement {
+@customElement('chiso-ui-question-form')
+export class ChisoUIQuestionForm extends LitElement {
   @property({ attribute:false }) questions:QuestionPrompt[] = [];
   @property({ attribute:false }) markdownPolicy?:MdLinkPolicy;
   @property() agentLabel = 'Agent';
@@ -105,4 +105,4 @@ export class MuxUIQuestionForm extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-question-form': MuxUIQuestionForm } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-question-form': ChisoUIQuestionForm } }

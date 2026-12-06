@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MuxStore } from '../state.js';
+import { ChisoStore } from '../state.js';
 import { SessiondType, SessiondErrorCode, type SessiondMessage } from '../types';
 import { WorkspaceController, type WorkspaceSocket } from '../lib/workspace-controller.js';
 
@@ -36,7 +36,7 @@ const workspaceClosed = (workspaceId: string): SessiondMessage => ({
 });
 
 describe('WorkspaceController', () => {
-  let store: MuxStore;
+  let store: ChisoStore;
   let socket: ReturnType<typeof makeSocket>;
   let controller: WorkspaceController;
 
@@ -48,7 +48,7 @@ describe('WorkspaceController', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    store = new MuxStore();
+    store = new ChisoStore();
     socket = makeSocket();
     controller = new WorkspaceController(store, socket);
   });

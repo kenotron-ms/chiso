@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
+import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
 import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
@@ -15,8 +16,8 @@ function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | 
 }
 
 /** Library owns toast lifecycle; the host scopes announcements and delivery. */
-@customElement('mux-notification-host')
-export class MuxNotificationHost extends LitElement {
+@customElement('chiso-notification-host')
+export class ChisoNotificationHost extends LitElement {
   @state() private historyOpen = false;
   @state() private revision = 0;
   @state() private announcement = '';
@@ -64,7 +65,7 @@ export class MuxNotificationHost extends LitElement {
     const keyboard=v ? Math.max(0, window.innerHeight-v.height-v.offsetTop) : 0;
     this.style.setProperty('--notification-keyboard',`${keyboard}px`);
     if (window.innerWidth>=768) return;
-    const composer=document.querySelector('mux-app')?.shadowRoot?.querySelector('mux-sdk-chat')?.shadowRoot?.querySelector('.composer-wrap');
+    const composer=document.querySelector('chiso-app')?.shadowRoot?.querySelector('chiso-sdk-chat')?.shadowRoot?.querySelector('.composer-wrap');
     const rect=composer?.getBoundingClientRect();
     const bottom=Math.max(100+keyboard,rect && rect.width>0 && rect.top>0 ? window.innerHeight-rect.top+12 : 0);
     this.style.setProperty('--notification-bottom',`${bottom}px`);
@@ -80,6 +81,7 @@ export class MuxNotificationHost extends LitElement {
       await this.updateComplete;
       const stack = this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       if (!stack?.shadowRoot) return;
+      ensurePopoverStyles(stack.shadowRoot);
       if (!this.adapted) {
         this.adapted = true;
         // The selected port currently pauses for hover/visibility, but not

@@ -9,9 +9,9 @@ import './text-field.js';
 import './choice-picker.js';
 import './choice-item.js';
 import './select-combobox.js';
-import type { MuxUIChoicePicker } from './choice-picker.js';
+import type { ChisoUIChoicePicker } from './choice-picker.js';
 
-@customElement('mux-sheet-motion-demo')
+@customElement('chiso-sheet-motion-demo')
 export class SheetMotionDemo extends LitElement {
   @property() kind = 'menu';
   @state() private open = false;
@@ -29,34 +29,34 @@ export class SheetMotionDemo extends LitElement {
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('#trigger')?.focus());
   }
   override render() {
-    if (this.kind === 'nested') return html`<mux-ui-dialog open presentation="adaptive" size="compact" label="Sheet containing a picker"><div class="content">
+    if (this.kind === 'nested') return html`<chiso-ui-dialog open presentation="adaptive" size="compact" label="Sheet containing a picker"><div class="content">
       <h2>Sheet containing a picker</h2>
-      <mux-ui-button @click=${() => this.parentSaves++}>Save parent (${this.parentSaves})</mux-ui-button>
-      <mux-ui-choice-picker label="Options" summary="Choose"><mux-ui-choice-item label="One" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<MuxUIChoicePicker>('mux-ui-choice-picker')?.close(true)}></mux-ui-choice-item></mux-ui-choice-picker>
-    </div></mux-ui-dialog>`;
-    if (this.kind === 'choice') return html`<mux-ui-choice-picker label="Model" summary="Standard">
-      <mux-ui-choice-item label="Standard" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<MuxUIChoicePicker>('mux-ui-choice-picker')?.close(true)}></mux-ui-choice-item>
-      <mux-ui-choice-item label="Detailed" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<MuxUIChoicePicker>('mux-ui-choice-picker')?.close(true)}></mux-ui-choice-item>
-    </mux-ui-choice-picker>`;
-    if (this.kind === 'listbox') return html`<mux-ui-select-combobox label="Project" value="notes" .options=${[{value:'notes',label:'Notes'},{value:'code',label:'Code'}]}></mux-ui-select-combobox>`;
+      <chiso-ui-button @click=${() => this.parentSaves++}>Save parent (${this.parentSaves})</chiso-ui-button>
+      <chiso-ui-choice-picker label="Options" summary="Choose"><chiso-ui-choice-item label="One" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<ChisoUIChoicePicker>('chiso-ui-choice-picker')?.close(true)}></chiso-ui-choice-item></chiso-ui-choice-picker>
+    </div></chiso-ui-dialog>`;
+    if (this.kind === 'choice') return html`<chiso-ui-choice-picker label="Model" summary="Standard">
+      <chiso-ui-choice-item label="Standard" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<ChisoUIChoicePicker>('chiso-ui-choice-picker')?.close(true)}></chiso-ui-choice-item>
+      <chiso-ui-choice-item label="Detailed" @click=${(event: Event) => (event.currentTarget as HTMLElement).closest<ChisoUIChoicePicker>('chiso-ui-choice-picker')?.close(true)}></chiso-ui-choice-item>
+    </chiso-ui-choice-picker>`;
+    if (this.kind === 'listbox') return html`<chiso-ui-select-combobox label="Project" value="notes" .options=${[{value:'notes',label:'Notes'},{value:'code',label:'Code'}]}></chiso-ui-select-combobox>`;
     return html`
-      <mux-ui-button id="trigger" variant="secondary" @click=${() => { this.open = !this.open; }}>Open ${this.kind === 'dialog' ? 'sheet' : 'actions'}</mux-ui-button>
+      <chiso-ui-button id="trigger" variant="secondary" @click=${() => { this.open = !this.open; }}>Open ${this.kind === 'dialog' ? 'sheet' : 'actions'}</chiso-ui-button>
       <p role="status">${this.result}</p>
       <p>Use a narrow viewport for the bottom sheet. Resize while open and try reduced motion.</p>
-      <mux-ui-button variant="quiet" @click=${() => { this.open = true; setTimeout(() => { this.open = false; setTimeout(() => { this.open = true; }, 40); }, 40); }}>Rapid open / close / reopen</mux-ui-button>
-      ${popupPresence(this.open && this.kind !== 'dialog' ? html`<mux-ui-menu label="Chat actions" .reference=${this.renderRoot.querySelector('#trigger')} @menu-dismiss=${() => this.close()}>
-        <mux-ui-menu-item @click=${() => { if (this.kind.startsWith('menu-dialog')) { this.open = false; this.rename = true; } else this.close('Renamed'); }}>Rename chat</mux-ui-menu-item>
-        <mux-ui-menu-item @click=${() => this.close('Archived')}>Archive chat</mux-ui-menu-item>
-        <mux-ui-menu-item @click=${() => this.close('Restored')}>Restore chat</mux-ui-menu-item>
-      </mux-ui-menu>` : nothing)}
-      ${popupPresence(this.rename || this.open && this.kind === 'dialog' ? html`<mux-ui-dialog open .presentation=${this.kind === 'menu-dialog-centered' ? 'centered' : 'adaptive'} size="compact" label="Rename chat" @dismiss=${() => this.close()}>
-        <div class="content"><h2>Rename chat</h2><mux-ui-text-field label="Chat name" value="Sheet motion"></mux-ui-text-field><mux-ui-button @click=${() => this.close('Saved')}>Save</mux-ui-button></div>
-      </mux-ui-dialog>` : nothing)}
+      <chiso-ui-button variant="quiet" @click=${() => { this.open = true; setTimeout(() => { this.open = false; setTimeout(() => { this.open = true; }, 40); }, 40); }}>Rapid open / close / reopen</chiso-ui-button>
+      ${popupPresence(this.open && this.kind !== 'dialog' ? html`<chiso-ui-menu label="Chat actions" .reference=${this.renderRoot.querySelector('#trigger')} @menu-dismiss=${() => this.close()}>
+        <chiso-ui-menu-item @click=${() => { if (this.kind.startsWith('menu-dialog')) { this.open = false; this.rename = true; } else this.close('Renamed'); }}>Rename chat</chiso-ui-menu-item>
+        <chiso-ui-menu-item @click=${() => this.close('Archived')}>Archive chat</chiso-ui-menu-item>
+        <chiso-ui-menu-item @click=${() => this.close('Restored')}>Restore chat</chiso-ui-menu-item>
+      </chiso-ui-menu>` : nothing)}
+      ${popupPresence(this.rename || this.open && this.kind === 'dialog' ? html`<chiso-ui-dialog open .presentation=${this.kind === 'menu-dialog-centered' ? 'centered' : 'adaptive'} size="compact" label="Rename chat" @dismiss=${() => this.close()}>
+        <div class="content"><h2>Rename chat</h2><chiso-ui-text-field label="Chat name" value="Sheet motion"></chiso-ui-text-field><chiso-ui-button @click=${() => this.close('Saved')}>Save</chiso-ui-button></div>
+      </chiso-ui-dialog>` : nothing)}
     `;
   }
 }
 
-const meta = { title:'Components/Sheet Motion', parameters:{layout:'fullscreen'}, render:({kind}) => html`<mux-sheet-motion-demo .kind=${kind}></mux-sheet-motion-demo>`, args:{kind:'menu'} } satisfies Meta<{kind:string}>;
+const meta = { title:'Components/Sheet Motion', parameters:{layout:'fullscreen'}, render:({kind}) => html`<chiso-sheet-motion-demo .kind=${kind}></chiso-sheet-motion-demo>`, args:{kind:'menu'} } satisfies Meta<{kind:string}>;
 export default meta;
 type Story = StoryObj<{kind:string}>;
 export const DesktopMenu: Story = {};

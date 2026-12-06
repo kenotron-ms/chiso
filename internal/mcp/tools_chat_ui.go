@@ -8,7 +8,7 @@ import (
 func registerChatUITools(srv *Server) {
 	pt := newPublishTools()
 	call := func(args map[string]any, action string) (string, error) {
-		if err := refuseRemote(args, "the Chat UI belongs to browsers connected to this muxterm serve process"); err != nil {
+		if err := refuseRemote(args, "the Chat UI belongs to browsers connected to this chiso serve process"); err != nil {
 			return "", err
 		}
 		id, err := argString(args, "session_id")
@@ -32,7 +32,7 @@ func registerChatUITools(srv *Server) {
 		}
 		return string(result), nil
 	}
-	srv.Register("navigate_app", "Open a Chat in connected muxterm browsers, show or hide its side panel beside the chat, or select a Chat tab including Status. Agent navigation keeps the chat visible; Preview-only is a user control. Use list_chats for session_id. Returns a browser count; zero means nobody saw the navigation. Local machine only.",
+	srv.Register("navigate_app", "Open a Chat in connected chiso browsers, show or hide its side panel beside the chat, or select a Chat tab including Status. Agent navigation keeps the chat visible; Preview-only is a user control. Use list_chats for session_id. Returns a browser count; zero means nobody saw the navigation. Local machine only.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
 			"session_id": map[string]any{"type": "string", "description": "Chat ID"},
 			"action":     map[string]any{"type": "string", "enum": []string{"chat", "panel", "tab"}},
@@ -46,13 +46,13 @@ func registerChatUITools(srv *Server) {
 			}
 			return call(args, action)
 		})
-	srv.Register("view_file", "Show a local file in a Chat's Files viewer beside the chat in every connected muxterm browser. Each distinct file opens in its own tab; opening the same file selects its existing tab. Requires the Chat ID and an absolute file path inside that Chat's folder. This opens the actual viewer for the human; read_file only reads for the agent. Returns a browser count; zero means nobody saw it. Local machine only.",
+	srv.Register("view_file", "Show a local file in a Chat's Files viewer beside the chat in every connected chiso browser. Each distinct file opens in its own tab; opening the same file selects its existing tab. Requires the Chat ID and an absolute file path inside that Chat's folder. This opens the actual viewer for the human; read_file only reads for the agent. Returns a browser count; zero means nobody saw it. Local machine only.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
 			"session_id": map[string]any{"type": "string", "description": "Chat ID"},
 			"path":       map[string]any{"type": "string", "description": "absolute path inside the Chat's folder"},
 		}), "required": []string{"session_id", "path"}},
 		func(args map[string]any) (string, error) { return call(args, "file") })
-	srv.Register("open_chat_note", "Open an existing Note by stable ID in the owning Chat's Notes tab in connected muxterm browsers. Does not create a Note. Returns a browser count. Local machine only.",
+	srv.Register("open_chat_note", "Open an existing Note by stable ID in the owning Chat's Notes tab in connected chiso browsers. Does not create a Note. Returns a browser count. Local machine only.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
 			"session_id": map[string]any{"type": "string", "description": "Owning Chat ID"},
 			"note_id":    map[string]any{"type": "string", "description": "Existing Note ID"},

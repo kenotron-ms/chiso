@@ -1,4 +1,4 @@
-# Goal — the muxterm home view is live on main and proven end to end
+# Goal — the chiso home view is live on main and proven end to end
 
 ## Outcome
 
@@ -41,7 +41,7 @@ warnings / 0 errors; more warnings is acceptable, any error is not.
 
 ## Part B — Make one session real
 
-**B1. Install the updated hook** (`modules/hooks-muxterm-session`, containing
+**B1. Install the updated hook** (`modules/hooks-chiso-session`, containing
 `state.py`) into an environment an Amplifier session will actually load. The
 currently installed module is version 0.2.0 and does not write snapshots.
 → BLOCKED-`hook-needs-global-install` is a legitimate terminal state if this
@@ -107,11 +107,11 @@ A person is using this machine now.
 
 - Never run `pkill`, `killall`, or any broad process kill. Kill only a PID you
   recorded yourself.
-- Never touch PID 243169 (`muxterm serve :9090`), PID 383383 (the user's
+- Never touch PID 243169 (`chiso serve :9090`), PID 383383 (the user's
   `sessiond`, socket `/run/user/1000/muxterm/sessiond.sock`), or ports 9090,
   8477, 8478, 8313.
 - Never run `make dev-local`.
-- The verification target is `/tmp/hv-real/muxterm-hv serve :8479` with its
+- The verification target is `/tmp/hv-real/chiso-hv serve :8479` with its
   `sessiond`. If the server must restart, kill only the server's own recorded
   PID and leave its `sessiond` running so panes survive.
 - Any daemon you start must override `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` and
@@ -131,15 +131,15 @@ for the user to inspect. Anything not named is treated as not torn down.
 
 ## SCOPE-OUTS
 
-- Deploying anywhere, or restarting the user's own muxterm, is NOT required.
+- Deploying anywhere, or restarting the user's own chiso, is NOT required.
 - Elapsed-time observation is NOT required. Every check completes in this run.
 - Waiting for a human reviewer is NOT required and must not be waited on.
 - Exercising the Claude Code adapter is NOT required. One Amplifier session is
   the proof; a second harness is optional.
 - Unit tests are banned by `AGENTS.md`. Do not add `*_test.go` or `*.test.ts`.
   If an existing test breaks, fix it to match the new behaviour.
-- Fixing the chrome state-colour contrast gap in `mux-sidebar.ts` /
-  `mux-dock.ts` is NOT in scope; it belongs to the design system.
+- Fixing the chrome state-colour contrast gap in `chiso-sidebar.ts` /
+  `chiso-dock.ts` is NOT in scope; it belongs to the design system.
 - Closing or reworking the older PRs #32, #33, #34 is NOT required.
 - Uniform coverage is not the goal. Eight C items each resolving to their own
   terminal state satisfies Part C, including when some are BLOCKED.
@@ -162,7 +162,7 @@ for the user to inspect. Anything not named is treated as not torn down.
   design commits, with gates green.
 - The `:8479` stack currently holds workspaces `parity`, `cos`, `flaky`, eight
   panes, and eight hand-written snapshots in
-  `/tmp/hv-real/run/muxterm/session-state/`. Those hand-written files must be
+  `/tmp/hv-real/run/chiso/session-state/`. Those hand-written files must be
   removed before B4 is judged, so that what appears is only what a hook wrote.
 
 - **An open defect is already reproducible, and closing it is part of C1.**

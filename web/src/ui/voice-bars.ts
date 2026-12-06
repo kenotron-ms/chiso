@@ -2,8 +2,8 @@ import { LitElement, css, html } from 'lit';
 import { customElement } from 'lit/decorators.js';
 
 /** Decorative voice level meter shared by Chat's start and stop actions. */
-@customElement('mux-ui-voice-bars')
-export class MuxUIVoiceBars extends LitElement {
+@customElement('chiso-ui-voice-bars')
+export class ChisoUIVoiceBars extends LitElement {
   static override styles = css`
     :host { display:inline-flex; align-items:center; justify-content:center; gap:var(--ui-space-1); height:var(--ui-voice-meter-height); }
     i { display:block; width:var(--ui-voice-meter-bar-width); border-radius:var(--ui-radius-pill); background:currentColor; transition:height .075s ease-out; }
@@ -24,4 +24,4 @@ export class MuxUIVoiceBars extends LitElement {
   override render() { return html`<i></i><i></i><i></i><i></i>`; }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-voice-bars': MuxUIVoiceBars } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-voice-bars': ChisoUIVoiceBars } }

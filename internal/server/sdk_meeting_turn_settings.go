@@ -13,7 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kenotron-ms/muxterm/internal/secretfile"
+	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
 
 type meetingTURNConfig struct {
@@ -48,7 +49,7 @@ func meetingTURNConfigBase() string {
 }
 
 func meetingTURNSettingsStore() *secretfile.Store {
-	return secretfile.New(filepath.Join(meetingTURNConfigBase(), "muxterm", "meeting_turn.json"))
+	return secretfile.New(filepath.Join(identity.Directory(meetingTURNConfigBase()), "meeting_turn.json"))
 }
 
 func localMeetingTURNSecretStore() *secretfile.Store {
@@ -136,8 +137,8 @@ func validateMeetingTURNAPIURL(raw string) error {
 }
 
 func environmentMeetingTURNConfig() (meetingTURNConfig, error) {
-	rawURLs := strings.TrimSpace(os.Getenv("MUXTERM_MEETING_TURN_URLS"))
-	secretPath := strings.TrimSpace(os.Getenv("MUXTERM_MEETING_TURN_SECRET_FILE"))
+	rawURLs := strings.TrimSpace(identity.Getenv("MUXTERM_MEETING_TURN_URLS"))
+	secretPath := strings.TrimSpace(identity.Getenv("MUXTERM_MEETING_TURN_SECRET_FILE"))
 	if rawURLs == "" && secretPath == "" {
 		return meetingTURNConfig{}, nil
 	}

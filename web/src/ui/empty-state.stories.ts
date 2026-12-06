@@ -16,30 +16,30 @@ type Story = StoryObj;
 
 export const WithAction: Story = {
   render: () => html`<div style="display:flex;width:min(540px,calc(100vw - 96px));height:380px;background:var(--ui-surface-base)">
-    <mux-ui-empty-state heading="Explore this project">
+    <chiso-ui-empty-state heading="Explore this project">
       <span slot="icon">${icon(FolderOpen, { size: 24 })}</span>
       Choose a file from the explorer or search by name across the project.
-      <mux-ui-button slot="action" variant="secondary">Quick Open</mux-ui-button>
-    </mux-ui-empty-state>
+      <chiso-ui-button slot="action" variant="secondary">Quick Open</chiso-ui-button>
+    </chiso-ui-empty-state>
   </div>`,
 };
 
 export const NoAction: Story = {
   render: () => html`<div style="display:flex;width:min(540px,calc(100vw - 96px));height:380px;background:var(--ui-surface-base)">
-    <mux-ui-empty-state heading="Review project changes">
+    <chiso-ui-empty-state heading="Review project changes">
       <span slot="icon">${icon(GitCompare, { size: 24 })}</span>
       Select a file to compare it with HEAD.
-    </mux-ui-empty-state>
+    </chiso-ui-empty-state>
   </div>`,
 };
 
 export const Document: Story = {
   render: () => html`<div style="display:flex;width:min(540px,calc(100vw - 96px));height:380px;background:var(--ui-document-surface)">
-    <mux-ui-empty-state heading="Pages" appearance="document">
+    <chiso-ui-empty-state heading="Pages" appearance="document">
       <span slot="icon">${icon(NotebookPen, { size: 24 })}</span>
       Create a document for this chat.
-      <mux-ui-button slot="action" appearance="document" variant="secondary">New page</mux-ui-button>
-    </mux-ui-empty-state>
+      <chiso-ui-button slot="action" appearance="document" variant="secondary">New page</chiso-ui-button>
+    </chiso-ui-empty-state>
   </div>`,
 };
 

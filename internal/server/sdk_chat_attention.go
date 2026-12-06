@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // Attention is a session choice, separate from subscriptions. The Amplifier

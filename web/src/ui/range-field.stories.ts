@@ -11,10 +11,10 @@ const meta = {
   tags:['autodocs'],
   args:{label:'Thinking',accessibleLabel:'Thinking effort',valueLabels:['low','medium','high','xhigh','ultra'],unit:'',minLabel:'low',maxLabel:'ultra',min:0,max:4,value:2,disabled:false,layout:'stacked'},
   render:(args:RangeArgs) => html`<div style="width:min(100%,360px);background:var(--ui-surface-raised);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg)">
-    <mux-ui-range-field .label=${args.label} .accessibleLabel=${args.accessibleLabel}
+    <chiso-ui-range-field .label=${args.label} .accessibleLabel=${args.accessibleLabel}
       .valueLabels=${args.valueLabels} .unit=${args.unit} .minLabel=${args.minLabel} .maxLabel=${args.maxLabel}
       .min=${args.min} .max=${args.max} .value=${args.value}
-      .disabled=${args.disabled} .layout=${args.layout}></mux-ui-range-field>
+      .disabled=${args.disabled} .layout=${args.layout}></chiso-ui-range-field>
   </div>`,
 } satisfies Meta<RangeArgs>;
 export default meta;

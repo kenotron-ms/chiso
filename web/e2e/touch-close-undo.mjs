@@ -19,7 +19,7 @@
  *      44x44 touch targets and route both targets through the shared modal.
  *   5. Confirming the attached workspace recovers exactly once to a surviving
  *      workspace after workspace-closed plus workspace-list.
- *   6. The removed mux-undo-toast never appears.
+ *   6. The removed chiso-undo-toast never appears.
  *
  * Usage: node web/e2e/touch-close-undo.mjs [--url http://localhost:9090]
  * Exit codes: 0 = passed, 1 = assertion failure, 2 = setup/integration error.
@@ -51,10 +51,10 @@ function pause(ms) {
 
 const HELPERS = `
   function _app() {
-    return document.querySelector('mux-app');
+    return document.querySelector('chiso-app');
   }
   function _dock() {
-    return _app()?.shadowRoot?.querySelector('mux-dock') ?? null;
+    return _app()?.shadowRoot?.querySelector('chiso-dock') ?? null;
   }
   function _store() {
     return _dock()?.__store ?? null;
@@ -77,8 +77,8 @@ const HELPERS = `
       ?? null;
   }
   function _mobilePicker() {
-    const titleBar = _app()?.shadowRoot?.querySelector('mux-title-bar');
-    return titleBar?.shadowRoot?.querySelector('mux-pane-picker') ?? null;
+    const titleBar = _app()?.shadowRoot?.querySelector('chiso-title-bar');
+    return titleBar?.shadowRoot?.querySelector('chiso-pane-picker') ?? null;
   }
 `;
 
@@ -331,7 +331,7 @@ try {
       terminalPresent: _terminalPresent(${paneId}),
       content: dock.getTerminalContent(${paneId}),
       layout: JSON.stringify(dock._dv.toJSON()),
-      undoPresent: _app().shadowRoot.querySelector('mux-undo-toast') !== null,
+      undoPresent: _app().shadowRoot.querySelector('chiso-undo-toast') !== null,
     };
   })()`);
   check('exactly one pane modal is open', warned.modalCount === 1, warned);
@@ -630,7 +630,7 @@ try {
   );
 
   const noUndo = evalJson(
-    `_app().shadowRoot.querySelector('mux-undo-toast') === null`,
+    `_app().shadowRoot.querySelector('chiso-undo-toast') === null`,
   );
   check('Undo UI remains absent across all close surfaces', noUndo);
 

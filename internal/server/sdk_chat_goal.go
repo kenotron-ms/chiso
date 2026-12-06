@@ -25,7 +25,7 @@ func (err *goalRequestError) Error() string {
 }
 
 func humanBrowserRequest(r *http.Request) bool {
-	if r.Header.Get("X-Muxterm-Agent") != "" || r.Header.Get("Authorization") != "" {
+	if r.Header.Get("X-Chiso-Agent") != "" || r.Header.Get("Authorization") != "" {
 		return false
 	}
 	if r.URL.Path == "/ws" && r.Header.Get("Sec-WebSocket-Key") != "" {
@@ -113,7 +113,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	var intent *goalResumeIntent
 	if req.SourceChatID != "" || req.InputID != "" {
 		h.mu.Lock()
-		origin, valid := h.controlOriginLocked(r.Header.Get("X-Muxterm-Origin"), id)
+		origin, valid := h.controlOriginLocked(r.Header.Get("X-Chiso-Origin"), id)
 		h.mu.Unlock()
 		voiceIntent, fromVoice := r.Context().Value(goalResumeVoiceContextKey{}).(goalResumeIntent)
 		voiceSource := fromVoice && voiceIntent.Source == "voice" && voiceIntent.SourceChatID == req.SourceChatID && voiceIntent.InputID == req.InputID
@@ -138,7 +138,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	if !human {
 		h.mu.Lock()
-		origin, valid := h.controlOriginLocked(r.Header.Get("X-Muxterm-Origin"), id)
+		origin, valid := h.controlOriginLocked(r.Header.Get("X-Chiso-Origin"), id)
 		h.mu.Unlock()
 		if !valid || origin.Type != "chat-message" || origin.ChatID != id {
 			http.Error(w, "goal control requires a human browser or owner chat capability", 403)
@@ -184,7 +184,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if workOwned && slices.Contains([]string{"set", "approve"}, req.Action) {
-		http.Error(w, "Muxterm-owned Work goal conditions are filed on the Work record", http.StatusConflict)
+		http.Error(w, "Chiso-owned Work goal conditions are filed on the Work record", http.StatusConflict)
 		return
 	}
 	if !supportsNativeGoalControl(chat.Harness) && !workOwned && slices.Contains([]string{"set", "approve", "start", "pause", "resume", "clear"}, req.Action) {
@@ -515,7 +515,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	}
 	if supportsManagedWorkGoal(chat.Harness) {
 		if document, err := h.goals.update(chat, nil); err == nil && document.Mode == "muxterm-work" {
-			h.dispatchMuxtermWorkGoal(chat, receiptID, action, objective, revision, controlVersion)
+			h.dispatchChisoWorkGoal(chat, receiptID, action, objective, revision, controlVersion)
 			return
 		}
 	}

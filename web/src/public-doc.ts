@@ -1,7 +1,7 @@
 /**
  * public-doc.ts -- the entire client side of a published document.
  *
- * WHAT THIS IS. muxterm can publish one local file to an anonymous URL
+ * WHAT THIS IS. chiso can publish one local file to an anonymous URL
  * (/p/{id}), and a whole directory tree to one anonymous URL whose pages live
  * at /p/{id}/<path inside the folder>. When the thing being served is
  * markdown, the server sends a small shell page with the markdown source

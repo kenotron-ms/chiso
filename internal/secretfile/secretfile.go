@@ -1,6 +1,6 @@
 // Package secretfile is an owner-only, file-backed store for a single secret.
 //
-// It exists because muxterm now accepts a credential through the browser, and
+// It exists because chiso now accepts a credential through the browser, and
 // a credential that arrives over HTTP has to land somewhere that is NOT the
 // config file. On this machine ~/.config/muxterm/config.toml is mode 0644 --
 // world-readable -- and internal/config.Write deliberately re-chmods it to
@@ -69,7 +69,7 @@ func (s *Store) Present() bool {
 //
 // A mode other than 0600 is logged (path only) and does NOT block the read.
 // A permission warning must never brick a running server, and a user who
-// chmods their own key file has made a choice muxterm can complain about but
+// chmods their own key file has made a choice chiso can complain about but
 // should not override mid-flight.
 func (s *Store) Load() (string, error) {
 	if info, err := os.Stat(s.path); err == nil {

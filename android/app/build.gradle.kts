@@ -4,13 +4,16 @@ plugins {
 }
 
 // Default URL the wrapper loads. Override at build time with:
-//   ./gradlew assemblePhone -PmuxtermUrl=https://your.host
-val muxtermUrl: String = (project.findProperty("muxtermUrl") as String?)
+//   ./gradlew assemblePhone -PchisoUrl=https://your.host
+val chisoUrl: String = (project.findProperty("chisoUrl") as String?)
+    ?: (project.findProperty("muxtermUrl") as String?)
     ?: "https://muxterm.ampbox.io"
-val releaseVersion: String? = project.findProperty("muxtermVersion") as String?
-val releaseVersionCode: Int? = (project.findProperty("muxtermVersionCode") as String?)?.toIntOrNull()
+val releaseVersion: String? = (project.findProperty("chisoVersion") as String?)
+    ?: (project.findProperty("muxtermVersion") as String?)
+val releaseVersionCode: Int? = ((project.findProperty("chisoVersionCode") as String?)
+    ?: (project.findProperty("muxtermVersionCode") as String?))?.toIntOrNull()
 if ((releaseVersion == null) != (releaseVersionCode == null)) {
-    error("muxtermVersion and muxtermVersionCode must be provided together")
+    error("chisoVersion and chisoVersionCode must be provided together")
 }
 
 android {
@@ -24,7 +27,7 @@ android {
         versionCode = releaseVersionCode ?: 2
         versionName = releaseVersion ?: "0.1.1"
 
-        buildConfigField("String", "MUXTERM_URL", "\"$muxtermUrl\"")
+        buildConfigField("String", "CHISO_URL", "\"$chisoUrl\"")
     }
 
     buildFeatures {

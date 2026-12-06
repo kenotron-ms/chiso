@@ -3,7 +3,7 @@ package sessiond
 // Trigger tests.
 //
 // The safety properties get the most coverage on purpose: this is the one
-// feature in muxterm that starts work with nobody watching, so "it skipped when
+// feature in chiso that starts work with nobody watching, so "it skipped when
 // it should have skipped" matters more than "it fired when it should have
 // fired". Firing is easy to notice being wrong; refusing is not.
 
@@ -136,7 +136,7 @@ func TestTriggerScheduleUsesLocalTimeByDefault(t *testing.T) {
 // TestTriggerMissedFireIsMissedNotCaughtUp is the missed-fire policy, asserted.
 //
 // A trigger armed at startup computes its next fire from NOW. An occurrence
-// that passed while muxterm was down is gone: it is never queued, never run
+// that passed while chiso was down is gone: it is never queued, never run
 // late, and -- the part that matters -- a daemon that was off for eight hours
 // does not owe 96 lanes when it comes back.
 func TestTriggerMissedFireIsMissedNotCaughtUp(t *testing.T) {

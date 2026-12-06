@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// Each chat backdrop has a matching, generated raster launcher icon. The
-// server-persisted theme is authoritative for every browser and install.
+// Backdrop bowls and Plain's color-theme bowls share the generated brand family.
+// The persisted appearance is authoritative for every browser and install.
 var pwaBackdrops = []string{
 	"none", "contours", "ridgeline", "botanical", "arcade", "orbits",
 	"rainfall", "confetti", "dunes", "fan", "citylights", "petals",
@@ -19,7 +19,21 @@ var pwaBackdrops = []string{
 
 // Bump this together with artworkRevision in web/src/lib/pwa-icon.ts when the
 // raster artwork changes, so installed browsers request fresh icon bytes.
-const pwaIconArtworkRevision = "2"
+const pwaIconArtworkRevision = "3"
+
+var pwaThemes = []string{
+	"neutral", "mist", "linden", "iris", "coral", "lagoon", "pearl",
+	"cobalt", "plum", "sage", "champagne", "rose", "tangerine",
+}
+
+func validPwaTheme(theme string) bool {
+	for _, name := range pwaThemes {
+		if theme == name {
+			return true
+		}
+	}
+	return false
+}
 
 func validPwaBackdrop(backdrop string) bool {
 	for _, name := range pwaBackdrops {
@@ -37,28 +51,36 @@ func resolvedPwaBackdrop(backdrop string) string {
 	return "contours"
 }
 
-func (s *Server) selectedPwaBackdrop() string {
+func (s *Server) selectedPwaAppearance() (string, string) {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return resolvedPwaBackdrop(s.cfg.Theme.Backdrop)
+	theme := s.cfg.Theme.App
+	if !validPwaTheme(theme) {
+		theme = "neutral"
+	}
+	return resolvedPwaBackdrop(s.cfg.Theme.Backdrop), theme
 }
 
-func pwaIconAssetPath(backdrop, filename string) string {
+func pwaIconAssetPath(backdrop, theme, filename string) string {
+	if backdrop == "none" {
+		return fmt.Sprintf("pwa/themes/%s/%s", theme, filename)
+	}
 	return fmt.Sprintf("pwa/backdrops/%s/%s", backdrop, filename)
 }
 
 // The link's v= parameter prompts browser manifest reinspection. Historical
 // versioned icon URLs remain available after a backdrop change.
 func (s *Server) handlePWAManifest(w http.ResponseWriter, _ *http.Request) {
-	version := s.selectedPwaBackdrop() + "." + pwaIconArtworkRevision
+	backdrop, theme := s.selectedPwaAppearance()
+	version := backdrop + "." + theme + "." + pwaIconArtworkRevision
 	icons := []map[string]string{
 		{"src": "pwa/icon-192.png?v=" + version, "sizes": "192x192", "type": "image/png", "purpose": "any"},
 		{"src": "pwa/icon-512.png?v=" + version, "sizes": "512x512", "type": "image/png", "purpose": "any"},
 		{"src": "pwa/icon-maskable-512.png?v=" + version, "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
 	}
 	manifest := map[string]any{
-		"name": "muxterm", "short_name": "muxterm",
-		"description": "A terminal multiplexer in your browser.",
+		"name": "Chiso", "short_name": "Chiso",
+		"description": "Your workspace for AI conversations, tasks, files and terminals.",
 		"id":          "/", "start_url": "/", "scope": "/",
 		"display": "standalone", "display_override": []string{"window-controls-overlay"},
 		"orientation": "any", "background_color": "#1a1b26", "theme_color": "#1a1b26",
@@ -84,22 +106,37 @@ func (s *Server) handlePWAIcon(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	backdrop := s.selectedPwaBackdrop()
+	backdrop, theme := s.selectedPwaAppearance()
 	cacheControl := "no-store"
 	if version := r.URL.Query().Get("v"); version != "" {
-		backdropVersion, revision, hasRevision := strings.Cut(version, ".")
-		if !validPwaBackdrop(backdropVersion) || (hasRevision && revision != pwaIconArtworkRevision) {
+		parts := strings.Split(version, ".")
+		if len(parts) > 3 || !validPwaBackdrop(parts[0]) {
 			http.NotFound(w, r)
 			return
 		}
-		backdrop = backdropVersion
+		backdrop = parts[0]
+		// Older installed manifests encode only the backdrop. Keep their URLs
+		// available with the canonical Lagoon bowl while new manifests include
+		// the palette, so Plain can change without reusing immutable icon URLs.
+		theme = "lagoon"
+		if len(parts) == 2 && parts[1] != "1" && parts[1] != "2" && parts[1] != pwaIconArtworkRevision {
+			http.NotFound(w, r)
+			return
+		}
+		if len(parts) == 3 {
+			if !validPwaTheme(parts[1]) || parts[2] != pwaIconArtworkRevision {
+				http.NotFound(w, r)
+				return
+			}
+			theme = parts[1]
+		}
 		cacheControl = "public, max-age=31536000, immutable"
 	}
 	if s.pwaStaticFS == nil {
 		http.Error(w, "app icon assets unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	data, err := fs.ReadFile(s.pwaStaticFS, pwaIconAssetPath(backdrop, name))
+	data, err := fs.ReadFile(s.pwaStaticFS, pwaIconAssetPath(backdrop, theme, name))
 	if err != nil {
 		http.Error(w, "app icon assets unavailable", http.StatusServiceUnavailable)
 		return

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 // Client checks a saved voice credential against its configured endpoint.

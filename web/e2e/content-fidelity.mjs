@@ -65,7 +65,7 @@ try {
 
   const evalOutput = execFileSync(
     'playwright-cli',
-    ['eval', `JSON.stringify(window.__muxterm.snapshot(${paneId}))`],
+    ['eval', `JSON.stringify(window.__chiso.snapshot(${paneId}))`],
     { encoding: 'utf8' },
   );
 

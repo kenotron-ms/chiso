@@ -9,26 +9,29 @@ fi
 
 source_app="${1:?pass the signed 0.1.0 app}"
 release_zip="${2:?pass the signed 0.2.0 updater ZIP}"
-release_checksums="${3:?pass the 0.2.0 checksums file}"
+release_checksums="${3:?pass the target checksums file}"
+source_version="$(plutil -extract CFBundleVersion raw -o - "$source_app/Contents/Info.plist")"
+target_version="${CHISO_MAC_TARGET_VERSION:-0.2.0}"
 home="/tmp/ma-${GITHUB_RUN_ID}"
 app="$home/Muxterm.app"
 support="$home/Library/Application Support/muxterm-desktop"
 fixture="$RUNNER_TEMP/muxterm-mac-update-fixture"
 log="$RUNNER_TEMP/muxterm-mac-auto-update.log"
-mkdir -p "$home" "$support/local/runtime" "$fixture/repos/kenotron-ms/muxterm/releases"
+mkdir -p "$home" "$support/local/runtime" "$fixture/repos/kenotron-ms/chiso/releases"
+ln -s chiso "$fixture/repos/kenotron-ms/muxterm"
 ditto "$source_app" "$app"
 codesign --verify --deep --strict "$app"
-[[ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" == '0.1.0' ]]
+[[ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" == "$source_version" ]]
 
 state="$support/automatic-updates.json"
 printf '{"enabled":true,"phase":"waiting"}\n' > "$state"
 printf '{"keepSessionsOnQuit":true}\n' > "$support/settings.json"
 cp "$release_zip" "$fixture/$(basename "$release_zip")"
 cp "$release_checksums" "$fixture/macos-checksums.txt"
-python3 - "$fixture/repos/kenotron-ms/muxterm/releases/latest" \
-  "$(basename "$release_zip")" "$(stat -f %z "$release_zip")" <<'PY'
+python3 - "$fixture/repos/kenotron-ms/chiso/releases/latest" \
+  "$(basename "$release_zip")" "$(stat -f %z "$release_zip")" "$target_version" <<'PY'
 import json, sys
-path, name, size = sys.argv[1:]
+path, name, size, version = sys.argv[1:]
 assets = [
     {'id': 1, 'name': name, 'size': int(size), 'content_type': 'application/zip',
      'browser_download_url': 'http://127.0.0.1:8320/' + name},
@@ -36,7 +39,7 @@ assets = [
      'browser_download_url': 'http://127.0.0.1:8320/macos-checksums.txt'},
 ]
 with open(path, 'w') as out:
-    json.dump({'tag_name': 'v0.2.0', 'name': 'isolated signed Mac update', 'assets': assets}, out)
+    json.dump({'tag_name': 'v' + version, 'name': 'isolated signed Mac update', 'assets': assets}, out)
 PY
 python3 -m http.server 8320 --bind 127.0.0.1 --directory "$fixture" \
   > "$RUNNER_TEMP/muxterm-mac-release-http.log" 2>&1 &
@@ -81,14 +84,14 @@ raise SystemExit(0 if state.get('enabled') and state.get('phase') == phase
 PY
 }
 updated_state_matches() {
-  python3 - "$state" <<'PY'
+  python3 - "$state" "$target_version" <<'PY'
 import json, sys
 try:
     state = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
     raise SystemExit(1)
 raise SystemExit(0 if state.get('enabled') and state.get('phase') == 'current'
-                 and state.get('latestVersion') == '0.2.0' and state.get('lastUpdate') else 1)
+                 and state.get('latestVersion') == sys.argv[2] and state.get('lastUpdate') else 1)
 PY
 }
 
@@ -104,8 +107,8 @@ if [[ "$deferred" != true ]]; then
   tail -100 "$log" >&2 || true
   exit 1
 fi
-[[ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" == '0.1.0' ]]
-echo 'MAC DEFER PASS: signed app left foreground pane and 0.1.0 in place'
+[[ "$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist")" == "$source_version" ]]
+echo "MAC DEFER PASS: signed app left foreground pane and $source_version in place"
 env HOME="$home" XDG_RUNTIME_DIR="$runtime" "$server" pane send 1 --workspace "$workspace" --keys C-c
 sleep 1
 osascript -e 'tell application id "io.ampbox.muxterm.desktop" to quit'
@@ -118,9 +121,9 @@ launch_app
 
 for _ in {1..120}; do
   version="$(plutil -extract CFBundleVersion raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)"
-  if [[ "$version" == '0.2.0' ]] && updated_state_matches; then
+  if [[ "$version" == "$target_version" ]] && updated_state_matches; then
     codesign --verify --deep --strict "$app"
-    echo 'MAC PASS: signed 0.1.0 app deferred a foreground job, then installed and relaunched signed 0.2.0 without a browser window'
+    echo "MAC PASS: published signed $source_version app deferred a foreground job, then installed and relaunched signed $target_version without a browser window"
     cat "$state"
     exit 0
   fi

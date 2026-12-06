@@ -1,8 +1,8 @@
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import { MuxUIButton } from '../ui/button.js';
-import type { MuxUIDialog } from '../ui/dialog.js';
+import { ChisoUIButton } from '../ui/button.js';
+import type { ChisoUIDialog } from '../ui/dialog.js';
 import '../ui/dialog.js';
 import type {
   CloseConfirmationRequiredOutcome,
@@ -103,7 +103,7 @@ export class CloseConfirmationModal extends LitElement {
       margin-top: var(--ui-space-7);
     }
 
-    mux-ui-button { min-width: var(--ui-space-16); }
+    chiso-ui-button { min-width: var(--ui-space-16); }
     @media (max-width: 700px) {
       .content { max-height: calc(100dvh - var(--ui-space-8)); padding: var(--ui-space-7) var(--ui-space-6) calc(var(--ui-space-7) + env(safe-area-inset-bottom)); }
     }
@@ -127,12 +127,12 @@ export class CloseConfirmationModal extends LitElement {
   focusCancel(): void {
     if (this.confirming) return;
     this.shadowRoot
-      ?.querySelector<MuxUIButton>('.cancel')
+      ?.querySelector<ChisoUIButton>('.cancel')
       ?.focus({ preventScroll: true });
   }
 
-  private get _dialog(): MuxUIDialog | null {
-    return this.shadowRoot?.querySelector('mux-ui-dialog') ?? null;
+  private get _dialog(): ChisoUIDialog | null {
+    return this.shadowRoot?.querySelector('chiso-ui-dialog') ?? null;
   }
 
   private _emitCancel(): void {
@@ -149,7 +149,7 @@ export class CloseConfirmationModal extends LitElement {
   private _onKeyDown(e: KeyboardEvent): void {
     if (e.key !== 'Enter') return;
     const focused = this.shadowRoot?.activeElement;
-    if (!(focused instanceof HTMLButtonElement) && !(focused instanceof MuxUIButton)) {
+    if (!(focused instanceof HTMLButtonElement) && !(focused instanceof ChisoUIButton)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -185,7 +185,7 @@ export class CloseConfirmationModal extends LitElement {
     ].filter(Boolean).join(' ');
 
     return html`
-      <mux-ui-dialog
+      <chiso-ui-dialog
         open size="compact" presentation="adaptive"
         .label="${title}"
         .description="${description}"
@@ -233,24 +233,24 @@ export class CloseConfirmationModal extends LitElement {
           : ''}
 
         <div class="actions">
-          <mux-ui-button
+          <chiso-ui-button
             class="cancel"
             ?disabled="${this.confirming}"
             @click="${this._emitCancel}"
           >
             Cancel
-          </mux-ui-button>
-          <mux-ui-button
+          </chiso-ui-button>
+          <chiso-ui-button
             class="destructive"
             variant="danger"
             ?disabled="${this.confirming}"
             @click="${this._onConfirm}"
           >
             ${confirmLabel}
-          </mux-ui-button>
+          </chiso-ui-button>
         </div>
         </div>
-      </mux-ui-dialog>
+      </chiso-ui-dialog>
     `;
   }
 }

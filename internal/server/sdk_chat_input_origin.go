@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 func (h *sdkChatHost) saveInputOrigin(targetID, inputID string, origin sdkEventOrigin) error {

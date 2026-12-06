@@ -11,7 +11,7 @@ import {
   type SessiondMessage,
   type WorkspaceScreenResult,
 } from './types';
-import type { MuxStore } from './state';
+import type { ChisoStore } from './state';
 import { wsUrl } from './lib/base-path.js';
 import { hostSelector } from './lib/host-ref.js';
 import { HOST_STATE, remotesStore } from './lib/remotes-store.js';
@@ -266,8 +266,8 @@ function isCloseOutcome(value: unknown): value is CloseOutcome {
   }
 }
 
-export class MuxSocket {
-  private _store: MuxStore;
+export class ChisoSocket {
+  private _store: ChisoStore;
   private _url: string;
   private _ws: WebSocket | null = null;
   private _paneOutputCb: PaneOutputCallback | null = null;
@@ -358,7 +358,7 @@ export class MuxSocket {
    */
   onHostState?: (msg: Record<string, unknown>) => void;
 
-  constructor(store: MuxStore, url: string) {
+  constructor(store: ChisoStore, url: string) {
     this._store = store;
     this._url = url;
   }
@@ -1167,7 +1167,7 @@ export class MuxSocket {
         if (typeof raw.type === 'string') {
           this.onSessiondMessage?.(raw as unknown as SessiondMessage);
           // Relay-only types: dispatch as window CustomEvents so app.ts and
-          // mux-dock can handle them without coupling to the socket directly.
+          // chiso-dock can handle them without coupling to the socket directly.
           if (raw.type === SessiondType.LayoutCommand) {
             window.dispatchEvent(new CustomEvent('layout-command', { detail: raw }));
           } else if (raw.type === SessiondType.WorkspaceList) {

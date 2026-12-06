@@ -8,8 +8,8 @@ export type FeedbackDensity = 'regular' | 'compact';
 export type FeedbackLayout = 'stacked' | 'inline';
 
 /** A consistent place for empty, loading, success, and error messages. */
-@customElement('mux-ui-feedback')
-export class MuxUIFeedback extends LitElement {
+@customElement('chiso-ui-feedback')
+export class ChisoUIFeedback extends LitElement {
   @property({ reflect: true }) kind: FeedbackKind = 'empty';
   @property({ reflect: true }) appearance: FeedbackAppearance = 'plain';
   @property({ reflect: true }) density: FeedbackDensity = 'regular';
@@ -76,12 +76,12 @@ export class MuxUIFeedback extends LitElement {
     if (this.kind === 'error' || this.kind === 'warning') this.reportNotice();
   }
   private reportNotice = () => {
-    if (!document.querySelector('mux-notification-host') || !['error','warning'].includes(this.kind)) return;
+    if (!document.querySelector('chiso-notification-host') || !['error','warning'].includes(this.kind)) return;
     const message = [...this.childNodes].filter(n => n.nodeType !== Node.COMMENT_NODE && (!(n instanceof Element) || !n.getAttribute('slot'))).map(n=>n.textContent || '').join(' ').trim();
     if (message) void reportAppError('Action needs attention', message);
   };
   override render() {
-    const role = document.querySelector('mux-notification-host') && ['error','warning'].includes(this.kind) ? nothing : this.kind === 'error' || this.kind === 'warning' ? 'alert' : this.kind === 'success' || this.kind === 'loading' ? 'status' : nothing;
+    const role = document.querySelector('chiso-notification-host') && ['error','warning'].includes(this.kind) ? nothing : this.kind === 'error' || this.kind === 'warning' ? 'alert' : this.kind === 'success' || this.kind === 'loading' ? 'status' : nothing;
     return html`<div class="body" role=${role} aria-busy=${this.kind === 'loading' ? 'true' : nothing}>
       <div class="content"><span class="spinner" aria-hidden="true"></span><div class="message"><slot @slotchange=${this.reportNotice}></slot></div></div>
       <div class="action" ?hidden=${!this.hasAction}><slot name="action" @slotchange=${this.onActionSlotChange}></slot></div>
@@ -90,5 +90,5 @@ export class MuxUIFeedback extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-feedback': MuxUIFeedback }
+  interface HTMLElementTagNameMap { 'chiso-ui-feedback': ChisoUIFeedback }
 }

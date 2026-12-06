@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 const ownProjectMemory = "project-memory"
@@ -118,7 +118,7 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 	}
 	h := s.sdkChats
 	h.mu.Lock()
-	token := r.Header.Get("X-Muxterm-Origin")
+	token := r.Header.Get("X-Chiso-Origin")
 	chat := h.chats[h.originTokenChats[token]]
 	if token == "" || chat == nil || chat.Archived || h.originTokens[chat.ID] != token {
 		h.mu.Unlock()

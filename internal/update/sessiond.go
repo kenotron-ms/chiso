@@ -16,7 +16,7 @@ package update
 import (
 	"fmt"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 // RestoreCapability reports whether restarting sessiond will bring the user's
@@ -37,7 +37,7 @@ type RestoreCapability struct {
 //
 // KNOWN LIMITATION -- this reads the config FILE, while what actually decides
 // whether a snapshot gets written is the value the RUNNING daemon read at its
-// own boot (cmd/muxterm/sessiond_main.go). Those diverge if restore is enabled
+// own boot (cmd/chiso/sessiond_main.go). Those diverge if restore is enabled
 // in the file after a daemon started without it: this reports OK, the daemon
 // writes no shutdown snapshot, and the restart loses every pane. Restarting
 // sessiond after changing restore.enabled closes the gap. It is not fixed here
@@ -48,7 +48,7 @@ type RestoreCapability struct {
 func CheckRestoreCapability() RestoreCapability {
 	cfg, err := config.Load(config.DefaultPath())
 	if err != nil {
-		return RestoreCapability{Reason: fmt.Sprintf("could not read the muxterm config: %v", err)}
+		return RestoreCapability{Reason: fmt.Sprintf("could not read the chiso config: %v", err)}
 	}
 	if !cfg.Restore.Enabled {
 		return RestoreCapability{Reason: "session restore is disabled in config"}

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MuxStore } from '../state';
-import { MuxSocket, buildWsUrl } from '../ws';
+import { ChisoStore } from '../state';
+import { ChisoSocket, buildWsUrl } from '../ws';
 import type { PaneOutputCallback } from '../ws';
 
 /* ---- MockWebSocket ---- */
@@ -81,10 +81,10 @@ afterEach(() => {
 
 /* ---- Tests ---- */
 
-describe('MuxSocket', () => {
+describe('ChisoSocket', () => {
   it('connects to correct URL and sets binaryType=arraybuffer', () => {
-    const store = new MuxStore();
-    const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+    const store = new ChisoStore();
+    const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
     mux.connect();
 
     expect(MockWebSocket.instances).toHaveLength(1);
@@ -94,8 +94,8 @@ describe('MuxSocket', () => {
   });
 
   it('routes binary frames to pane output callback', () => {
-    const store = new MuxStore();
-    const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+    const store = new ChisoStore();
+    const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
     const cb: PaneOutputCallback = vi.fn();
     mux.onPaneOutput(cb);
     mux.connect();
@@ -121,8 +121,8 @@ describe('MuxSocket', () => {
   });
 
   it('sends binary frames with pane ID prefix for pane input', () => {
-    const store = new MuxStore();
-    const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+    const store = new ChisoStore();
+    const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
     mux.connect();
 
     const ws = MockWebSocket.instances[0];
@@ -145,8 +145,8 @@ describe('MuxSocket', () => {
   describe('onDisconnect / onReconnect callbacks', () => {
     it('calls onDisconnect when connection closes with non-1000 code', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       const disconnectCb = vi.fn();
       mux.onDisconnect = disconnectCb;
       mux.connect();
@@ -160,8 +160,8 @@ describe('MuxSocket', () => {
     });
 
     it('does not call onDisconnect for normal close (code 1000)', () => {
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       const disconnectCb = vi.fn();
       mux.onDisconnect = disconnectCb;
       mux.connect();
@@ -175,8 +175,8 @@ describe('MuxSocket', () => {
 
     it('calls onReconnect when reconnecting WebSocket opens', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       const reconnectCb = vi.fn();
       mux.onReconnect = reconnectCb;
       mux.connect();
@@ -204,8 +204,8 @@ describe('MuxSocket', () => {
 
     it('resets reconnectAttempts on successful reconnect', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       mux.connect();
 
       const ws0 = MockWebSocket.instances[0];
@@ -226,8 +226,8 @@ describe('MuxSocket', () => {
 
     it('does not schedule reconnect for code 1000', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       mux.connect();
 
       const ws0 = MockWebSocket.instances[0];
@@ -243,8 +243,8 @@ describe('MuxSocket', () => {
 
     it('schedules reconnect on the fast ladder', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       mux.connect();
 
       const ws0 = MockWebSocket.instances[0];
@@ -269,8 +269,8 @@ describe('MuxSocket', () => {
 
   describe('destroy()', () => {
     it('closes WebSocket with code 1000', () => {
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       mux.connect();
 
       const ws = MockWebSocket.instances[0];
@@ -284,8 +284,8 @@ describe('MuxSocket', () => {
 
     it('clears reconnect timer', () => {
       vi.useFakeTimers();
-      const store = new MuxStore();
-      const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+      const store = new ChisoStore();
+      const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
       mux.connect();
 
       const ws0 = MockWebSocket.instances[0];

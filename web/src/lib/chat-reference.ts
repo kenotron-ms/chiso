@@ -10,9 +10,9 @@ import { apiPath } from './base-path.js';
 import { chatMenuItems } from './chat-menu-items.js';
 import { openChatPopout } from './chat-popout.js';
 import { pointReference, type PopupReference } from './floating-popup.js';
-import type { MuxUITextField } from '../ui/text-field.js';
+import type { ChisoUITextField } from '../ui/text-field.js';
 import '../ui/dialog.js';
-import '../components/mux-chat-purge.js';
+import '../components/chiso-chat-purge.js';
 import '../ui/button.js';
 import '../ui/text-field.js';
 import { rememberChatHost, remoteChatPath } from './remote-chat-routes.js';
@@ -53,8 +53,8 @@ export async function readChatReference(target: ChatReferenceTarget, signal?: Ab
   if (chat.id === sessionId) return chat;
 }
 
-@customElement('mux-chat-ref')
-export class MuxChatReference extends LitElement {
+@customElement('chiso-chat-ref')
+export class ChisoChatReference extends LitElement {
   @property({attribute:false}) target!: ChatReferenceTarget;
   @property({attribute:false}) fallbackTitle = '';
   @property({attribute:false}) label = (title: string) => `Open chat: ${title}`;
@@ -180,7 +180,7 @@ export class MuxChatReference extends LitElement {
     this.renameTarget = chat;
     this.renameDraft = chat.title;
     this.renameError = '';
-    void this.updateComplete.then(() => this.renderRoot.querySelector<MuxUITextField>('.rename-form mux-ui-text-field')?.focus());
+    void this.updateComplete.then(() => this.renderRoot.querySelector<ChisoUITextField>('.rename-form chiso-ui-text-field')?.focus());
   }
 
   private closeRename() {
@@ -221,7 +221,7 @@ export class MuxChatReference extends LitElement {
       <span class="mark" aria-hidden="true">${mark ? html`<span class="harness" style=${`--mark:url("${mark}")`}></span>` : icon(MessageSquare, {size:15})}</span>
       ${this.variant === 'icon' ? nothing : html`<span class="title">${title}</span>`}
     </a>
-    ${popupPresence(menuChat && !ambiguous && this.menuReference ? html`<mux-ui-menu .reference=${this.menuReference} placement="bottom-start"
+    ${popupPresence(menuChat && !ambiguous && this.menuReference ? html`<chiso-ui-menu .reference=${this.menuReference} placement="bottom-start"
       label=${this.moving ? 'Move chat to project' : 'Chat actions'}
       @menu-dismiss=${(event: CustomEvent<{restoreFocus:boolean}>) => this.closeMenu(event.detail.restoreFocus)}>
       ${chatMenuItems(menuChat, this.moving, {
@@ -235,20 +235,20 @@ export class MuxChatReference extends LitElement {
         move: project => void this.runAction(menuChat, () => sdkChats.moveChat(menuChat.id, project)),
         back: () => { this.moving = false; },
       })}
-    </mux-ui-menu>` : nothing)}
-    ${popupPresence(renameTarget && !ambiguous && this.renameDraft !== null ? html`<mux-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open
+    </chiso-ui-menu>` : nothing)}
+    ${popupPresence(renameTarget && !ambiguous && this.renameDraft !== null ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open
       @dismiss=${this.closeRename}>
       <div class="rename-form">
-        <mux-ui-text-field label="Chat name" .value=${this.renameDraft} @input=${(event: Event) => { this.renameDraft = (event.target as MuxUITextField).value; }}
-          @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); void this.saveRename(renameTarget); } }}></mux-ui-text-field>
+        <chiso-ui-text-field label="Chat name" .value=${this.renameDraft} @input=${(event: Event) => { this.renameDraft = (event.target as ChisoUITextField).value; }}
+          @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); void this.saveRename(renameTarget); } }}></chiso-ui-text-field>
         ${this.renameError ? html`<span role="alert">${this.renameError}</span>` : nothing}
         <div class="rename-actions">
-          <mux-ui-button variant="quiet" @click=${this.closeRename}>Cancel</mux-ui-button>
-          <mux-ui-button variant="primary" ?disabled=${this.renaming || !this.renameDraft.trim()} @click=${() => void this.saveRename(renameTarget)}>Save</mux-ui-button>
+          <chiso-ui-button variant="quiet" @click=${this.closeRename}>Cancel</chiso-ui-button>
+          <chiso-ui-button variant="primary" ?disabled=${this.renaming || !this.renameDraft.trim()} @click=${() => void this.saveRename(renameTarget)}>Save</chiso-ui-button>
         </div>
       </div>
-    </mux-ui-dialog>` : nothing)}
-    ${this.purgeOpen ? html`<mux-chat-purge open .chatId=${this.target.sessionId} .host=${this.target.host} @dismiss=${()=>{this.purgeOpen=false;void this.updateComplete.then(()=>this.renderRoot.querySelector<HTMLAnchorElement>('a')?.focus());}}></mux-chat-purge>` : nothing}
+    </chiso-ui-dialog>` : nothing)}
+    ${this.purgeOpen ? html`<chiso-chat-purge open .chatId=${this.target.sessionId} .host=${this.target.host} @dismiss=${()=>{this.purgeOpen=false;void this.updateComplete.then(()=>this.renderRoot.querySelector<HTMLAnchorElement>('a')?.focus());}}></chiso-chat-purge>` : nothing}
     ${this.notice ? html`<span class="notice" role="status">${this.notice}</span>` : nothing}`;
   }
 }
@@ -263,6 +263,6 @@ export function renderChatReference(
     activate?: (source: HTMLElement) => void;
   } = {},
 ) {
-  return html`<mux-chat-ref class=${options.className ?? nothing} variant=${options.variant ?? 'inline'}
-    .target=${target} .fallbackTitle=${title} .activate=${options.activate} .label=${options.label ?? ((name: string) => `Open chat: ${name}`)}></mux-chat-ref>`;
+  return html`<chiso-chat-ref class=${options.className ?? nothing} variant=${options.variant ?? 'inline'}
+    .target=${target} .fallbackTitle=${title} .activate=${options.activate} .label=${options.label ?? ((name: string) => `Open chat: ${name}`)}></chiso-chat-ref>`;
 }

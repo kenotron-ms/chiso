@@ -2,17 +2,16 @@ package service
 
 import (
 	"encoding/xml"
-	"os"
 	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 func TestRenderSystemdUnit_ContainsBinaryPath(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -20,14 +19,14 @@ func TestRenderSystemdUnit_ContainsBinaryPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSystemdUnit() error: %v", err)
 	}
-	if !contains(out, "/usr/local/bin/muxterm") {
+	if !contains(out, "/usr/local/bin/chiso") {
 		t.Error("output missing binary path")
 	}
 }
 
 func TestRenderSystemdUnit_ContainsServeCommand(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "0.0.0.0:8311",
 		SafePATH:   "/usr/bin",
 	}
@@ -36,12 +35,12 @@ func TestRenderSystemdUnit_ContainsServeCommand(t *testing.T) {
 		t.Fatalf("RenderSystemdUnit() error: %v", err)
 	}
 	// The unit carries MECHANISM only: a bare `serve`. The listen address is
-	// policy and lives in muxterm's config file, because `muxterm install` is
+	// policy and lives in chiso's config file, because `chiso install` is
 	// the documented upgrade command and rewrites this unit wholesale on every
 	// run -- anything baked into ExecStart is discarded on the next upgrade.
 	// cfg.Addr above is carried only so the installer can report where the
 	// service will listen; it is deliberately not rendered.
-	if !contains(out, "ExecStart=/usr/local/bin/muxterm serve\n") {
+	if !contains(out, "ExecStart=/usr/local/bin/chiso serve\n") {
 		t.Errorf("output missing bare 'serve' ExecStart, got:\n%s", out)
 	}
 	for _, unwanted := range []string{"--addr", "--secret", "0.0.0.0:8311"} {
@@ -53,7 +52,7 @@ func TestRenderSystemdUnit_ContainsServeCommand(t *testing.T) {
 
 func TestRenderSystemdUnit_ContainsPATH(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin:/home/user/.local/bin",
 	}
@@ -68,7 +67,7 @@ func TestRenderSystemdUnit_ContainsPATH(t *testing.T) {
 
 func TestRenderSystemdUnit_HasRequiredSections(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/bin/muxterm",
+		BinaryPath: "/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin",
 	}
@@ -116,7 +115,7 @@ func TestServiceConfig_Defaults(t *testing.T) {
 
 func TestRenderLaunchdPlist_ContainsBinaryPath(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -124,14 +123,14 @@ func TestRenderLaunchdPlist_ContainsBinaryPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderLaunchdPlist() error: %v", err)
 	}
-	if !contains(out, "<string>/usr/local/bin/muxterm</string>") {
+	if !contains(out, "<string>/usr/local/bin/chiso</string>") {
 		t.Error("output missing binary path")
 	}
 }
 
 func TestRenderLaunchdPlist_ContainsLabel(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -139,14 +138,14 @@ func TestRenderLaunchdPlist_ContainsLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderLaunchdPlist() error: %v", err)
 	}
-	if !contains(out, "<string>com.muxterm</string>") {
-		t.Error("output missing label com.muxterm")
+	if !contains(out, "<string>com.chiso</string>") {
+		t.Error("output missing label com.chiso")
 	}
 }
 
 func TestRenderLaunchdPlist_ContainsServeArgs(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "0.0.0.0:8311",
 		SafePATH:   "/usr/bin",
 	}
@@ -173,7 +172,7 @@ func TestRenderLaunchdPlist_ContainsServeArgs(t *testing.T) {
 
 func TestRenderLaunchdPlist_ContainsPATH(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin:/home/user/.local/bin",
 	}
@@ -188,7 +187,7 @@ func TestRenderLaunchdPlist_ContainsPATH(t *testing.T) {
 
 func TestRenderLaunchdPlist_IsValidXML(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -209,12 +208,10 @@ func TestRenderLaunchdPlist_IsValidXML(t *testing.T) {
 }
 
 func TestSystemdUnitPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := SystemdUnitPath()
-	want := home + "/.config/systemd/user/muxterm.service"
+	want := home + "/.config/systemd/user/chiso.service"
 	if got != want {
 		t.Errorf("SystemdUnitPath() = %q, want %q", got, want)
 	}
@@ -222,7 +219,7 @@ func TestSystemdUnitPath_UsesHomeDir(t *testing.T) {
 
 func TestRenderSessiondSystemdUnit_ContainsSessiondCommand(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -230,7 +227,7 @@ func TestRenderSessiondSystemdUnit_ContainsSessiondCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSessiondSystemdUnit() error: %v", err)
 	}
-	if !contains(out, "/usr/local/bin/muxterm sessiond") {
+	if !contains(out, "/usr/local/bin/chiso sessiond") {
 		t.Errorf("output missing sessiond command, got:\n%s", out)
 	}
 	if !contains(out, "Restart=on-failure") {
@@ -245,7 +242,7 @@ func TestRenderSessiondSystemdUnit_ContainsSessiondCommand(t *testing.T) {
 
 func TestRenderSessiondSystemdUnit_ContainsPATH(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -260,7 +257,7 @@ func TestRenderSessiondSystemdUnit_ContainsPATH(t *testing.T) {
 
 func TestRenderSystemdUnit_WebUnitDependsOnSessiond(t *testing.T) {
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin",
 	}
@@ -268,33 +265,29 @@ func TestRenderSystemdUnit_WebUnitDependsOnSessiond(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSystemdUnit() error: %v", err)
 	}
-	if !contains(out, "Wants=muxterm-sessiond.service") {
-		t.Errorf("web unit missing Wants=muxterm-sessiond.service, got:\n%s", out)
+	if !contains(out, "Wants=chiso-sessiond.service") {
+		t.Errorf("web unit missing Wants=chiso-sessiond.service, got:\n%s", out)
 	}
-	if !contains(out, "After=muxterm-sessiond.service") {
-		t.Errorf("web unit missing After=muxterm-sessiond.service, got:\n%s", out)
+	if !contains(out, "After=chiso-sessiond.service") {
+		t.Errorf("web unit missing After=chiso-sessiond.service, got:\n%s", out)
 	}
 }
 
 func TestSessiondSystemdUnitPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := SessiondSystemdUnitPath()
-	want := home + "/.config/systemd/user/muxterm-sessiond.service"
+	want := home + "/.config/systemd/user/chiso-sessiond.service"
 	if got != want {
 		t.Errorf("SessiondSystemdUnitPath() = %q, want %q", got, want)
 	}
 }
 
 func TestLaunchdPlistPath_UsesHomeDir(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("cannot determine home dir: %v", err)
-	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	got := LaunchdPlistPath()
-	want := home + "/Library/LaunchAgents/com.muxterm.plist"
+	want := home + "/Library/LaunchAgents/com.chiso.plist"
 	if got != want {
 		t.Errorf("LaunchdPlistPath() = %q, want %q", got, want)
 	}

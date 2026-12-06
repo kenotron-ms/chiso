@@ -1,15 +1,15 @@
 ---
 bundle:
-  name: muxterm
+  name: chiso
   version: 1.0.0
-  description: Amplifier bundle for managing muxterm — create panes, run commands, manage workspaces
+  description: Amplifier bundle for managing chiso — create panes, run commands, manage workspaces
 
 includes:
   - bundle: git+https://github.com/microsoft/amplifier-foundation@main
-  - bundle: muxterm:behaviors/muxterm
+  - bundle: chiso:behaviors/chiso
 ---
 
-@muxterm:context/muxterm-awareness.md
+@chiso:context/chiso-awareness.md
 
 ---
 

@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 const managedTurnVersion = 1
@@ -34,7 +34,7 @@ type ManagedTurn struct {
 	Error        string    `json:"error,omitempty"`
 }
 
-// AcquireManagedWriter proves this process is the only muxterm-owned writer for
+// AcquireManagedWriter proves this process is the only chiso-owned writer for
 // the session. The kernel releases the advisory lock if the process is killed,
 // so an interrupted dispatch cannot strand a permanent ownership marker.
 func AcquireManagedWriter(sessionID string) (func(), error) {
@@ -48,7 +48,7 @@ func AcquireManagedWriter(sessionID string) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, errors.New("session already has a muxterm-owned writer")
+		return nil, errors.New("session already has a chiso-owned writer")
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

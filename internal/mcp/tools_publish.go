@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // Publishing a local file -- or a whole local folder -- to an anonymous public
@@ -45,7 +45,7 @@ const (
 		"run on that machine too, and a link that looks pinned but is not is worse than no link. " +
 		"Publish it from a session on that machine instead"
 
-	publishRegistryRefusal = "the publication registry belongs to the muxterm serve process on THIS machine, " +
+	publishRegistryRefusal = "the publication registry belongs to the chiso serve process on THIS machine, " +
 		"and revoking is destructive, so it never crosses a machine boundary. Run this from a session on that machine"
 )
 
@@ -201,7 +201,7 @@ func registerPublishTools(srv *Server) {
 
 	srv.Register(
 		"publish_file",
-		"publish ONE local file to an anonymous public URL that anyone holding the link can read, with no muxterm "+
+		"publish ONE local file to an anonymous public URL that anyone holding the link can read, with no chiso "+
 			"account. Returns id, url, expires_at, kind and a fresh identity check. THE CONTENT IS LIVE, NOT A "+
 			"SNAPSHOT: the file is re-read from disk on every request, so edits are visible to everyone holding the "+
 			"link immediately, and a file that later gains a secret leaks it through a link already sent. The link "+
@@ -236,7 +236,7 @@ func registerPublishTools(srv *Server) {
 	srv.Register(
 		"publish_folder",
 		"publish a WHOLE LOCAL DIRECTORY TREE to one anonymous public URL that anyone holding the link can "+
-			"BROWSE -- a wiki, a docs folder, a set of linked markdown notes -- with no muxterm account. This "+
+			"BROWSE -- a wiki, a docs folder, a set of linked markdown notes -- with no chiso account. This "+
 			"exposes every servable file in that folder AND ALL ITS SUBFOLDERS, not one page. Returns id, url, "+
 			"expires_at, file_count and how many entries were excluded. "+
 			"CONTENT IS LIVE: every file is re-read from disk on each request, so edits to a published page are "+

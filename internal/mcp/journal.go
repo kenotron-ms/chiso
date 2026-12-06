@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
-// TranscriptJournal is muxterm's durable, bounded projection of a native
+// TranscriptJournal is chiso's durable, bounded projection of a native
 // transcript. Native files remain authoritative for import; browser replay is
 // served from this journal and therefore survives native-file removal.
 type TranscriptJournal struct {

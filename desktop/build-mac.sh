@@ -19,7 +19,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp desktop/build/Info.plist "$app/Contents/Info.plist"
 cp desktop/build/Muxterm.icns "$app/Contents/Resources/Muxterm.icns"
-go build -o "$app/Contents/MacOS/muxterm-server" ./cmd/muxterm
+go build -o "$app/Contents/MacOS/muxterm-server" ./cmd/chiso
 (cd desktop && go build -tags production -o "../$app/Contents/MacOS/muxterm" .)
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app/Contents/MacOS/muxterm-server"

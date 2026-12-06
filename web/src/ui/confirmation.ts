@@ -1,13 +1,13 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import type { MuxUIDialog } from './dialog.js';
-import type { MuxUIButton } from './button.js';
+import type { ChisoUIDialog } from './dialog.js';
+import type { ChisoUIButton } from './button.js';
 import './dialog.js';
 import './button.js';
 
 /** An adaptive confirmation surface. The owner performs the action and closes it. */
-@customElement('mux-ui-confirmation')
-export class MuxUIConfirmation extends LitElement {
+@customElement('chiso-ui-confirmation')
+export class ChisoUIConfirmation extends LitElement {
   @property({ type:Boolean }) open = false;
   @property({ type:Boolean }) busy = false;
   @property() heading = '';
@@ -30,7 +30,7 @@ export class MuxUIConfirmation extends LitElement {
     h2 { margin: 0; font-size: var(--ui-text-xl); line-height: 1.3; }
     p { margin: 0; color: var(--ui-text-muted); }
     .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--ui-space-3); margin-top: var(--ui-space-2); }
-    mux-ui-button { min-width: var(--ui-space-16); }
+    chiso-ui-button { min-width: var(--ui-space-16); }
     @media (max-width: 700px) {
       .content { padding: var(--ui-space-7) var(--ui-space-6) calc(var(--ui-space-7) + env(safe-area-inset-bottom)); }
     }
@@ -38,13 +38,13 @@ export class MuxUIConfirmation extends LitElement {
 
   protected override updated(changed: Map<PropertyKey, unknown>): void {
     if (!this.open || !changed.has('open')) return;
-    const dialog = this.renderRoot.querySelector<MuxUIDialog>('mux-ui-dialog');
+    const dialog = this.renderRoot.querySelector<ChisoUIDialog>('chiso-ui-dialog');
     void dialog?.updateComplete.then(() => requestAnimationFrame(() => this.focusCancel()));
   }
 
   focusCancel(): void {
     if (this.busy) return;
-    this.renderRoot.querySelector<MuxUIButton>('.cancel')?.focus({ preventScroll:true });
+    this.renderRoot.querySelector<ChisoUIButton>('.cancel')?.focus({ preventScroll:true });
   }
 
   private cancel(): void {
@@ -56,24 +56,24 @@ export class MuxUIConfirmation extends LitElement {
   private confirm(): void {
     if (this.busy) return;
     this.busy = true;
-    const dialog = this.renderRoot.querySelector<MuxUIDialog>('mux-ui-dialog');
+    const dialog = this.renderRoot.querySelector<ChisoUIDialog>('chiso-ui-dialog');
     if (dialog) dialog.dismissable = false;
     this.dispatchEvent(new CustomEvent('confirmation-confirm', { bubbles:true, composed:true }));
   }
 
   override render() {
-    return html`<mux-ui-dialog .open=${this.open} .dismissable=${!this.busy} size="compact" presentation="adaptive"
+    return html`<chiso-ui-dialog .open=${this.open} .dismissable=${!this.busy} size="compact" presentation="adaptive"
         .label=${this.heading || 'Confirm action'} .description=${this.description} @dismiss=${this.cancel}>
       <div class="content">
         <h2>${this.heading}</h2>
         <p>${this.description}</p>
         <div class="actions">
-          <mux-ui-button class="cancel" ?disabled=${this.busy} @click=${this.cancel}>${this.cancelLabel}</mux-ui-button>
-          <mux-ui-button variant=${this.tone} ?busy=${this.busy} @click=${this.confirm}>${this.confirmLabel}</mux-ui-button>
+          <chiso-ui-button class="cancel" ?disabled=${this.busy} @click=${this.cancel}>${this.cancelLabel}</chiso-ui-button>
+          <chiso-ui-button variant=${this.tone} ?busy=${this.busy} @click=${this.confirm}>${this.confirmLabel}</chiso-ui-button>
         </div>
       </div>
-    </mux-ui-dialog>`;
+    </chiso-ui-dialog>`;
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-confirmation': MuxUIConfirmation } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-confirmation': ChisoUIConfirmation } }

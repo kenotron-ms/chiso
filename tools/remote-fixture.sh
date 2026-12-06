@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # remote-fixture.sh — stand up a GENUINELY separate machine running sessiond.
 #
-# Why this exists: `ssh localhost muxterm sessiond-connect` reaches the SAME
+# Why this exists: `ssh localhost chiso sessiond-connect` reaches the SAME
 # daemon (same XDG_RUNTIME_DIR), so both ends hand out identical ids and every
 # namespacing bug is invisible. The §G.1 acceptance path is worthless without a
 # second machine. This builds one: an Incus container with its own filesystem,
 # its own hostname, and its own sessiond, reachable over real SSH on :2222.
 #
 # It never touches the user's ~/.ssh/config. Everything the ssh client and
-# muxterm need lives under $FIXTURE_ROOT. Redirecting it takes TWO mechanisms,
+# chiso need lives under $FIXTURE_ROOT. Redirecting it takes TWO mechanisms,
 # not one, because two different things look up the config independently — see
 # env_block at the bottom. MUXTERM_SSH_CONFIG now covers the ssh client itself
 # (the dialer passes it through as -F), and HOME covers Go's own
@@ -24,15 +24,15 @@
 
 set -euo pipefail
 
-NAME="${FIXTURE_NAME:-muxterm-remote-fixture}"
+NAME="${FIXTURE_NAME:-chiso-remote-fixture}"
 IMAGE="${FIXTURE_IMAGE:-images:debian/13}"
 USER_NAME="${FIXTURE_USER:-muxfix}"
 PORT="${FIXTURE_PORT:-2222}"
 ALIAS="${FIXTURE_ALIAS:-muxfix}"
-ROOT="${FIXTURE_ROOT:-/tmp/muxterm-remote-fixture}"
+ROOT="${FIXTURE_ROOT:-/tmp/chiso-remote-fixture}"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$REPO/bin/muxterm"
+BIN="$REPO/bin/chiso"
 KEY="$ROOT/.ssh/id_ed25519"
 SSH_CONFIG="$ROOT/.ssh/config"
 DEVICE="ssh$PORT"
@@ -60,14 +60,14 @@ create() {
   say "scratch root $ROOT"
   mkdir -p "$ROOT/.ssh"
   chmod 700 "$ROOT/.ssh"
-  [ -f "$KEY" ] || ssh-keygen -t ed25519 -N '' -C muxterm-remote-fixture -f "$KEY" >/dev/null
+  [ -f "$KEY" ] || ssh-keygen -t ed25519 -N '' -C chiso-remote-fixture -f "$KEY" >/dev/null
 
   # Rewritten every run so the config always matches the current settings.
   # StrictHostKeyChecking=no is correct here and only here: the container is
   # rebuilt with a fresh host key on every create, so a pinned key would be a
   # guaranteed false failure.
   cat >"$SSH_CONFIG" <<EOF
-# muxterm remote fixture — scratch config, NOT the user's ~/.ssh/config.
+# chiso remote fixture — scratch config, NOT the user's ~/.ssh/config.
 Host $ALIAS
     HostName 127.0.0.1
     Port $PORT
@@ -112,7 +112,7 @@ EOF
   if ! inc test -x /usr/sbin/sshd; then
     say "installing openssh-server"
     inc env DEBIAN_FRONTEND=noninteractive apt-get -qq update >/dev/null
-    # libpam0g/libaudit1/libcap-ng0 are what the muxterm binary links against;
+    # libpam0g/libaudit1/libcap-ng0 are what the chiso binary links against;
     # naming them makes a missing shared object impossible instead of latent.
     inc env DEBIAN_FRONTEND=noninteractive apt-get -qq install -y \
       openssh-server libpam0g libaudit1 libcap-ng0 >/dev/null
@@ -130,7 +130,7 @@ EOF
   inc chown "$USER_NAME:$USER_NAME" "/home/$USER_NAME/.ssh/authorized_keys"
 
   printf 'Port %s\nPasswordAuthentication no\nPubkeyAuthentication yes\n' "$PORT" |
-    inc tee /etc/ssh/sshd_config.d/muxterm-fixture.conf >/dev/null
+    inc tee /etc/ssh/sshd_config.d/chiso-fixture.conf >/dev/null
 
   # Debian 13 socket-activates ssh, which makes sshd_config's Port a lie: the
   # socket unit owns the listen address. Turn socket activation off so the one
@@ -139,7 +139,7 @@ EOF
   inc systemctl enable ssh.service >/dev/null 2>&1 || true
   inc systemctl restart ssh.service
 
-  # ~/.local/bin is where a real `muxterm install` lands, and it is NOT on the
+  # ~/.local/bin is where a real `chiso install` lands, and it is NOT on the
   # non-interactive ssh PATH. Installing here exercises the transport's default
   # `bash -lc` resolution rather than a friendlier path that would hide it.
   inc install -d -m 755 -o "$USER_NAME" -g "$USER_NAME" "/home/$USER_NAME/.local/bin"
@@ -148,21 +148,21 @@ EOF
   # create non-idempotent the moment the fixture is actually in use.
   local want have
   want="$(sha256sum "$BIN" | cut -d' ' -f1)"
-  have="$(inc sha256sum "/home/$USER_NAME/.local/bin/muxterm" 2>/dev/null | cut -d' ' -f1 || true)"
+  have="$(inc sha256sum "/home/$USER_NAME/.local/bin/chiso" 2>/dev/null | cut -d' ' -f1 || true)"
   if [ "$want" != "$have" ]; then
-    say "installing muxterm to /home/$USER_NAME/.local/bin"
-    inc pkill -u "$USER_NAME" -x muxterm >/dev/null 2>&1 || true
-    incus file push "$BIN" "$NAME/home/$USER_NAME/.local/bin/muxterm" \
+    say "installing chiso to /home/$USER_NAME/.local/bin"
+    inc pkill -u "$USER_NAME" -x chiso >/dev/null 2>&1 || true
+    incus file push "$BIN" "$NAME/home/$USER_NAME/.local/bin/chiso" \
       --uid 0 --gid 0 --mode 755 --quiet
   else
-    say "muxterm already current on $ALIAS ($want)"
+    say "chiso already current on $ALIAS ($want)"
   fi
   # -R, not just the binary: `install -d` created ~/.local as root, and sessiond
   # writes its snapshot under ~/.local/share. Leaving that root-owned turns the
   # daemon log into a permission-denied loop every 30 s.
   inc chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME/.local"
-  inc bash -c "grep -q muxterm-fixture-path /home/$USER_NAME/.profile 2>/dev/null || \
-    printf '# muxterm-fixture-path\nPATH=\"\$HOME/.local/bin:\$PATH\"\n' >> /home/$USER_NAME/.profile"
+  inc bash -c "grep -q chiso-fixture-path /home/$USER_NAME/.profile 2>/dev/null || \
+    printf '# chiso-fixture-path\nPATH=\"\$HOME/.local/bin:\$PATH\"\n' >> /home/$USER_NAME/.profile"
 
   if ! incus config device get "$NAME" "$DEVICE" listen >/dev/null 2>&1; then
     say "forwarding 127.0.0.1:$PORT into the container"
@@ -176,26 +176,26 @@ EOF
     sleep 1
   done
   local remote_bin remote_host
-  remote_bin="$(ssh_fixture 'bash -lc "command -v muxterm"')" ||
-    die "ssh -p $PORT $USER_NAME@localhost failed, or muxterm is not on the login PATH"
+  remote_bin="$(ssh_fixture 'bash -lc "command -v chiso"')" ||
+    die "ssh -p $PORT $USER_NAME@localhost failed, or chiso is not on the login PATH"
   remote_host="$(ssh_fixture 'bash -lc "uname -n"')"
 
-  # `muxterm sessiond-connect` refuses to spawn a daemon, by design, so a
+  # `chiso sessiond-connect` refuses to spawn a daemon, by design, so a
   # mistyped host can never start one somewhere unexpected. That makes starting
   # the far-side daemon this harness's job. Lingering is what keeps it alive:
   # without it logind reaps the user's processes and deletes $XDG_RUNTIME_DIR
   # the moment the ssh session that started it ends, taking the socket with it.
   inc loginctl enable-linger "$USER_NAME" >/dev/null 2>&1 || true
-  if ! ssh_fixture 'bash -lc "pgrep -x muxterm"' >/dev/null 2>&1; then
+  if ! ssh_fixture 'bash -lc "pgrep -x chiso"' >/dev/null 2>&1; then
     say "starting sessiond on $ALIAS"
-    ssh_fixture 'bash -lc "setsid nohup muxterm sessiond >/tmp/sessiond.log 2>&1 </dev/null & sleep 2"' >/dev/null
+    ssh_fixture 'bash -lc "setsid nohup chiso sessiond >/tmp/sessiond.log 2>&1 </dev/null & sleep 2"' >/dev/null
   fi
   local remote_sock
   # shellcheck disable=SC2016  # $XDG_RUNTIME_DIR must expand on the FAR side
   remote_sock="$(ssh_fixture 'bash -lc "ls \$XDG_RUNTIME_DIR/muxterm/sessiond.sock"')" ||
     die "sessiond did not come up on $ALIAS — see /tmp/sessiond.log there"
 
-  say "ok: $ALIAS is $remote_host, muxterm at $remote_bin"
+  say "ok: $ALIAS is $remote_host, chiso at $remote_bin"
   say "    sessiond socket $remote_sock (the container's own /run, not this host's)"
   echo
   env_block
@@ -233,7 +233,7 @@ status() {
   fi
   if [ -f "$SSH_CONFIG" ]; then
     say "ssh config: $SSH_CONFIG"
-    if out="$(ssh_fixture 'bash -lc "uname -n; command -v muxterm; pgrep -x muxterm >/dev/null && echo sessiond-up || echo sessiond-DOWN"' 2>&1)"; then
+    if out="$(ssh_fixture 'bash -lc "uname -n; command -v chiso; pgrep -x chiso >/dev/null && echo sessiond-up || echo sessiond-DOWN"' 2>&1)"; then
       say "ssh $ALIAS: ok ($(echo "$out" | tr '\n' ' '))"
     else
       say "ssh $ALIAS: FAILED — $out"
@@ -263,7 +263,7 @@ export XDG_RUNTIME_DIR=$ROOT/run
 export XDG_DATA_HOME=$ROOT/.local/share
 export XDG_CONFIG_HOME=$ROOT/.config
 export XDG_STATE_HOME=$ROOT/.local/state
-# then: ./bin/muxterm --remote $ALIAS workspace list
+# then: ./bin/chiso --remote $ALIAS workspace list
 EOF
 }
 

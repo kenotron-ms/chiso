@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * published-doc.mjs -- the public document page, proven in a REAL BROWSER
- * against a RUNNING muxterm, with NO CREDENTIAL of any kind.
+ * against a RUNNING chiso, with NO CREDENTIAL of any kind.
  *
  * WHAT IT PROVES, and why each claim needs a browser rather than a curl:
  *

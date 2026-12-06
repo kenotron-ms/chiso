@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // TestHubDial_NoDialer verifies that Dial returns an error when no dialer is configured.

@@ -105,13 +105,13 @@ for (const name of Object.keys(baseline)) {
 for (const [name, url] of featureFiles) {
   const source = await readFile(url, 'utf8');
   if (/<(?:button|a)\b[^>]*\brole\s*=\s*['"]menuitem['"]/i.test(source)) {
-    console.error(`src/${name}: use mux-ui-menu-item for feature menu actions`);
+    console.error(`src/${name}: use chiso-ui-menu-item for feature menu actions`);
     failed = true;
   }
   // Sidebar width bounds share numeric constants with drag behavior. It is the
   // only feature allowed to embed those constants in Lit CSS.
   const unsafeCSSCalls = [...source.matchAll(/\bunsafeCSS\s*\(/g)].length;
-  if (unsafeCSSCalls !== (name === 'components/mux-sidebar.ts' ? 2 : 0)) {
+  if (unsafeCSSCalls !== (name === 'components/chiso-sidebar.ts' ? 2 : 0)) {
     console.error(`src/${name}: review unsafeCSS usage; only the two sidebar width bounds are allowed`);
     failed = true;
   }

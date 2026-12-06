@@ -15,12 +15,29 @@ on:
         description: Build a Developer ID signed and notarized DMG
         type: boolean
         default: false
+      android_only:
+        description: Run only the isolated Android migration rehearsal
+        type: boolean
+        default: false
+      runtime_only:
+        description: Run only the isolated runtime migration rehearsal
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  validate-scope:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_only && inputs.runtime_only
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo 'Choose only one focused rehearsal input.' >&2
+          exit 1
+
   build:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +92,7 @@ jobs:
           if-no-files-found: error
 
   signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -91,49 +108,52 @@ jobs:
           cache: 'npm'
           cache-dependency-path: web/package-lock.json
 
-      - name: Sign, notarize, and package preview
+      - name: Fetch the published signed app baseline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/muxterm-published"
+          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
+            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
+            --dir "$RUNNER_TEMP/muxterm-published"
+          (cd "$RUNNER_TEMP/muxterm-published" && shasum -a 256 -c macos-checksums.txt)
+          ditto -x -k "$RUNNER_TEMP/muxterm-published/Muxterm-0.52.289-macos-arm64.zip" "$RUNNER_TEMP/muxterm-published"
+          codesign --verify --deep --strict "$RUNNER_TEMP/muxterm-published/Muxterm.app"
+          spctl --assess --type execute "$RUNNER_TEMP/muxterm-published/Muxterm.app"
+
+      - name: Sign, notarize, and package the Chiso candidate
         env:
           MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
           MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_NOTARY_APPLE_ID: ${{ vars.APPLE_NOTARY_APPLE_ID }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: bash desktop/release-mac.sh 0.1.0
+        run: bash desktop/release-mac.sh 0.99.190
+
+      - name: Compare signing identity and verify the real installed-app upgrade
+        env:
+          CHISO_MAC_TARGET_VERSION: '0.99.190'
+        run: |
+          baseline="$RUNNER_TEMP/muxterm-published/Muxterm.app"
+          source_team="$(codesign -dv --verbose=4 "$baseline" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          target_team="$(codesign -dv --verbose=4 desktop/bin/Muxterm.app 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          test -n "$source_team"
+          test "$source_team" = "$target_team"
+          echo "PASS-Mac-signing-team: $source_team"
+          bash desktop/verify-auto-update-mac.sh \
+            "$baseline" desktop/bin/Muxterm-0.99.190-macos-arm64.zip desktop/bin/macos-checksums.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muxterm-signed-macos-arm64
+          name: chiso-signed-macos-arm64
           path: |
-            desktop/bin/Muxterm-0.1.0-macos-arm64.dmg
-            desktop/bin/Muxterm-0.1.0-macos-arm64.zip
+            desktop/bin/Muxterm-0.99.190-macos-arm64.dmg
+            desktop/bin/Muxterm-0.99.190-macos-arm64.zip
             desktop/bin/macos-checksums.txt
           if-no-files-found: error
 
-      - name: Preserve signed 0.1.0 app for isolated updater verification
-        run: |
-          mkdir -p "$RUNNER_TEMP/muxterm-mac-v1"
-          ditto desktop/bin/Muxterm.app "$RUNNER_TEMP/muxterm-mac-v1/Muxterm.app"
-          rm -f desktop/bin/Muxterm-0.1.0-macos-arm64.dmg desktop/bin/Muxterm-0.1.0-macos-arm64.zip
-
-      - name: Sign second isolated release
-        env:
-          MUXTERM_RELEASE_CLEAN_BUILD_DEPS: '1'
-          MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
-          MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_NOTARY_APPLE_ID: ${{ vars.APPLE_NOTARY_APPLE_ID }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: bash desktop/release-mac.sh 0.2.0
-
-      - name: Verify signed automatic update without an open browser
-        run: |
-          bash desktop/verify-auto-update-mac.sh \
-            "$RUNNER_TEMP/muxterm-mac-v1/Muxterm.app" \
-            desktop/bin/Muxterm-0.2.0-macos-arm64.zip \
-            desktop/bin/macos-checksums.txt
-
   automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -155,3 +175,51 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
       - name: Verify service-manager update path in disposable VM
         run: bash tools/verify-automatic-updates-dtu.sh
+
+  android-migration-preview:
+    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only
+    uses: ./.github/workflows/chiso-android-migration.yml
+    with:
+      baseline_tag: v0.52.289
+    secrets: inherit
+
+  runtime-migration-rehearsal:
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
+    uses: ./.github/workflows/chiso-runtime-migration.yml
+
+  launchd-migration-rehearsal:
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: muxterm-macos-arm64
+          path: ${{ runner.temp }}/chiso-launchd-artifact
+      - name: Prepare exact candidate and published legacy CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/chiso-launchd-candidate" "$RUNNER_TEMP/chiso-launchd-published"
+          ditto -x -k "$RUNNER_TEMP/chiso-launchd-artifact/Muxterm-macos-arm64.zip" "$RUNNER_TEMP/chiso-launchd-candidate"
+          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
+            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
+            --dir "$RUNNER_TEMP/chiso-launchd-published"
+          cd "$RUNNER_TEMP/chiso-launchd-published"
+          shasum -a 256 -c macos-checksums.txt
+          ditto -x -k Muxterm-0.52.289-macos-arm64.zip .
+          codesign --verify --strict --verbose=2 Muxterm.app
+          npm install --prefix "$RUNNER_TEMP/chiso-launchd-tools" @playwright/cli@0.1.25
+      - name: Verify actual launchd legacy upgrade, rollback and clean install
+        run: python3 tools/verify-chiso-launchd-migration.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chiso-launchd-migration-evidence
+          path: ${{ runner.temp }}/chiso-launchd-evidence
+          if-no-files-found: warn

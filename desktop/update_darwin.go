@@ -23,7 +23,7 @@ const macBundleID = "io.ampbox.muxterm.desktop"
 
 func (c *Companion) initMacUpdater() error {
 	providerConfig := github.Config{
-		Repository:    "kenotron-ms/muxterm",
+		Repository:    "kenotron-ms/chiso",
 		ChecksumAsset: "macos-checksums.txt",
 		AssetMatcher: func(_ updater.CheckRequest, assets []github.ReleaseAsset) int {
 			for i, asset := range assets {
@@ -34,7 +34,7 @@ func (c *Companion) initMacUpdater() error {
 			return -1
 		},
 	}
-	if fixture := os.Getenv("MUXTERM_MAC_UPDATE_FIXTURE_BASE_URL"); fixture != "" {
+	if fixture := desktopEnv("MUXTERM_MAC_UPDATE_FIXTURE_BASE_URL"); fixture != "" {
 		parsed, err := url.Parse(fixture)
 		if os.Getenv("GITHUB_ACTIONS") != "true" || err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" {
 			return errors.New("Mac update fixture URL is restricted to a loopback GitHub Actions runner")
@@ -55,7 +55,7 @@ func (c *Companion) initMacUpdater() error {
 func (c *Companion) emitMacUpdate(event macUpdateEvent) {
 	c.recordMacAutomaticUpdate(event)
 	encoded, _ := json.Marshal(event)
-	c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) runMacUpdate(parent context.Context, action string) {
@@ -87,7 +87,7 @@ func (c *Companion) runMacUpdate(parent context.Context, action string) {
 		installed = filepath.Dir(installed)
 	}
 	if !strings.HasSuffix(installed, ".app") {
-		base.Phase, base.Error = "error", "Run Muxterm from an installed Mac app to update it."
+		base.Phase, base.Error = "error", "Run Chiso from an installed Mac app to update it."
 		c.emitMacUpdate(base)
 		return
 	}
@@ -196,7 +196,7 @@ func (c *Companion) macAutoEligible() (bool, string) {
 		path = filepath.Dir(path)
 	}
 	if !strings.HasSuffix(path, ".app") {
-		return false, "Run Muxterm from an installed Mac app to update it."
+		return false, "Run Chiso from an installed Mac app to update it."
 	}
 	team, err := signingTeam(path)
 	if err != nil || team == "" || team == "not set" {
@@ -239,7 +239,7 @@ func (c *Companion) checkMacHostSafety(ctx context.Context) (int64, error) {
 	local := c.local
 	c.mu.Unlock()
 	if local == nil {
-		return 0, errors.New("The local Muxterm host is unavailable; update deferred.")
+		return 0, errors.New("The local Chiso host is unavailable; update deferred.")
 	}
 	client := http.Client{Timeout: 5 * time.Second}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, local.url+"api/update/prepare", nil)
@@ -276,7 +276,7 @@ func (c *Companion) releaseMacHostSafety(token int64) error {
 	local := c.local
 	c.mu.Unlock()
 	if local == nil {
-		return errors.New("the local Muxterm host is unavailable")
+		return errors.New("the local Chiso host is unavailable")
 	}
 	// Cleanup must still run when the update attempt's context was cancelled.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

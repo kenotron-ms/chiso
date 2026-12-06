@@ -8,27 +8,27 @@ if [[ "${GITHUB_ACTIONS:-}" != "true" || -z "${RUNNER_TEMP:-}" ]]; then
   exit 2
 fi
 
-work="$RUNNER_TEMP/muxterm-auto-update-dtu"
+work="$RUNNER_TEMP/chiso-auto-update-dtu"
 mkdir -p "$work/bin" "$work/release" "$work/cache"
 
 for version in 0.1.0 0.2.0 0.3.0; do
   go build -ldflags "-X main.version=$version -X main.releaseBuild=true" \
-    -o "$work/bin/muxterm-$version" ./cmd/muxterm
+    -o "$work/bin/chiso-$version" ./cmd/chiso
 done
-cp "$work/bin/muxterm-0.1.0" "$work/bin/muxterm"
-binary="$work/bin/muxterm"
+cp "$work/bin/chiso-0.1.0" "$work/bin/chiso"
+binary="$work/bin/chiso"
 
 publish_release() {
   local version="$1"
-  cp "$work/bin/muxterm-$version" "$work/release/muxterm"
-  tar -czf "$work/release/muxterm_linux_amd64.tar.gz" -C "$work/release" muxterm
-  (cd "$work/release" && sha256sum muxterm_linux_amd64.tar.gz > checksums.txt)
+  cp "$work/bin/chiso-$version" "$work/release/chiso"
+  tar -czf "$work/release/chiso_linux_amd64.tar.gz" -C "$work/release" chiso
+  (cd "$work/release" && sha256sum chiso_linux_amd64.tar.gz > checksums.txt)
   python3 - "$work/release/latest.json" "$version" <<'PY'
 import json, sys
 path, version = sys.argv[1:]
 assets = [
     {'name': name, 'browser_download_url': 'http://127.0.0.1:8320/' + name}
-    for name in ('muxterm_linux_amd64.tar.gz', 'checksums.txt')
+    for name in ('chiso_linux_amd64.tar.gz', 'checksums.txt')
 ]
 with open(path, 'w') as out:
     json.dump({'tag_name': 'v' + version, 'assets': assets}, out)
@@ -46,7 +46,7 @@ wait_health() {
     if api /api/health >/dev/null 2>&1; then return; fi
     sleep 2
   done
-  echo 'muxterm systemd service did not become healthy' >&2
+  echo 'chiso systemd service did not become healthy' >&2
   systemctl --user status muxterm.service muxterm-sessiond.service --no-pager || true
   exit 1
 }
@@ -85,7 +85,7 @@ python3 -m http.server 8320 --bind 127.0.0.1 --directory "$work/release" \
 release_pid=$!
 trap 'kill "$release_pid" 2>/dev/null || true' EXIT
 
-# The runner VM has no live muxterm. Start its own user manager and install
+# The runner VM has no live chiso. Start its own user manager and install
 # through the exact supported path so the real generated units are exercised.
 sudo loginctl enable-linger "$USER"
 sudo systemctl start "user@$(id -u).service"
@@ -96,15 +96,15 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 systemctl --user show-environment >/dev/null
-mkdir -p "$HOME/.config/systemd/user/muxterm.service.d" \
-  "$HOME/.config/systemd/user/muxterm-sessiond.service.d"
-cat > "$HOME/.config/systemd/user/muxterm.service.d/fixture.conf" <<EOF
+mkdir -p "$HOME/.config/systemd/user/chiso.service.d" \
+  "$HOME/.config/systemd/user/chiso-sessiond.service.d"
+cat > "$HOME/.config/systemd/user/chiso.service.d/fixture.conf" <<EOF
 [Service]
 Environment=MUXTERM_UPDATE_API_URL=http://127.0.0.1:8320/latest.json
 Environment=MUXTERM_UPDATE_CACHE_DIR=$work/cache
 Environment=CI=
 EOF
-cat > "$HOME/.config/systemd/user/muxterm-sessiond.service.d/fixture.conf" <<'EOF'
+cat > "$HOME/.config/systemd/user/chiso-sessiond.service.d/fixture.conf" <<'EOF'
 [Service]
 Environment=SHELL=/bin/bash
 EOF
@@ -157,14 +157,14 @@ restored="$("$binary" workspace list --json | jq -r '.[] | select(.name == "auto
 grep -q 'restored' "$work/restored-screen.txt"
 
 publish_release 0.3.0
-printf '%064d  muxterm_linux_amd64.tar.gz\n' 0 > "$work/release/checksums.txt"
+printf '%064d  chiso_linux_amd64.tar.gz\n' 0 > "$work/release/checksums.txt"
 curl --fail --silent --show-error -X POST http://127.0.0.1:8318/api/update/check >/dev/null
 set_auto false
 set_auto true
 wait_phase error 'checksum mismatch'
 [[ "$("$binary" version)" == *'0.2.0'* ]]
 
-(cd "$work/release" && sha256sum muxterm_linux_amd64.tar.gz > checksums.txt)
+(cd "$work/release" && sha256sum chiso_linux_amd64.tar.gz > checksums.txt)
 curl --fail --silent --show-error -X POST http://127.0.0.1:8318/api/update/check >/dev/null
 set_auto false
 set_auto true

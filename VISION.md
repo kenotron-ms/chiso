@@ -1,6 +1,6 @@
-# muxterm vision
+# chiso vision
 
-Muxterm is a browser workspace for persistent terminals and agent work. A person should be able to leave a session, return from another device, and understand what is running, what needs attention, and what happened while they were away.
+Chiso is a browser workspace for persistent terminals and agent work. A person should be able to leave a session, return from another device, and understand what is running, what needs attention, and what happened while they were away.
 
 ## Product promises
 
@@ -16,6 +16,6 @@ The browser presents workspaces, panes, a session fleet, Mission Control, and op
 
 ## Boundaries
 
-Muxterm is not a tmux control-mode client. Sessiond owns its own PTYs, and the browser renders them with xterm.js. Mission Control does not route conversation history by workspace. Agent activity is reported by native hooks and daemon state, not guessed from terminal output.
+Chiso is not a tmux control-mode client. Sessiond owns its own PTYs, and the browser renders them with xterm.js. Mission Control does not route conversation history by workspace. Agent activity is reported by native hooks and daemon state, not guessed from terminal output.
 
 This page states the current direction. [ARCHITECTURE.md](ARCHITECTURE.md) describes the implementation and authority boundaries; [docs/README.md](docs/README.md) indexes contracts and historical designs.

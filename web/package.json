@@ -1,5 +1,5 @@
 {
-  "name": "muxterm-web",
+  "name": "chiso-web",
   "private": true,
   "version": "0.0.1",
   "type": "module",
@@ -27,6 +27,7 @@
     "@floating-ui/dom": "^1.8.0",
     "@mantine/core": "^8.3.18",
     "@mantine/hooks": "^8.3.18",
+    "@oddbird/popover-polyfill": "^0.7.3",
     "@xterm/addon-clipboard": "^0.2.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-fonts": "^0.1.0",

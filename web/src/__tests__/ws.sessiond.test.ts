@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { MuxStore } from '../state';
-import { MuxSocket } from '../ws';
+import { ChisoStore } from '../state';
+import { ChisoSocket } from '../ws';
 import { SessiondType, encodePaneFrame, decodePaneFrame, type SessiondMessage } from '../types';
 
 /* ---- MockWebSocket ---- */
@@ -68,10 +68,10 @@ afterEach(() => {
   (globalThis as any).WebSocket = origWebSocket;
 });
 
-/** Helper: build an open MuxSocket + its MockWebSocket. */
-function openSocket(): { mux: MuxSocket; ws: MockWebSocket } {
-  const store = new MuxStore();
-  const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+/** Helper: build an open ChisoSocket + its MockWebSocket. */
+function openSocket(): { mux: ChisoSocket; ws: MockWebSocket } {
+  const store = new ChisoStore();
+  const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
   mux.connect();
   const ws = MockWebSocket.instances[0];
   ws.simulateOpen();
@@ -85,7 +85,7 @@ function lastJson(ws: MockWebSocket): Record<string, unknown> {
 
 /* ---- Tests ---- */
 
-describe('MuxSocket sessiond senders', () => {
+describe('ChisoSocket sessiond senders', () => {
   it('attach() emits flat {type:"attach", workspaceId}', () => {
     const { mux, ws } = openSocket();
     mux.attach('ws-1');
@@ -197,8 +197,8 @@ describe('MuxSocket sessiond senders', () => {
   });
 
   it('senders do not throw when the socket is not open', () => {
-    const store = new MuxStore();
-    const mux = new MuxSocket(store, 'ws://localhost:8080/ws');
+    const store = new ChisoStore();
+    const mux = new ChisoSocket(store, 'ws://localhost:8080/ws');
     // never connected -> no underlying WebSocket
 
     expect(() => {
@@ -213,7 +213,7 @@ describe('MuxSocket sessiond senders', () => {
   });
 });
 
-describe('MuxSocket sessiond receive routing', () => {
+describe('ChisoSocket sessiond receive routing', () => {
   it('routes a flat text control frame to onSessiondMessage', () => {
     const { mux, ws } = openSocket();
 

@@ -41,7 +41,7 @@ func utilityTextWritePath(rel string) bool {
 }
 
 func (s *Server) utilityWriteRoot(w http.ResponseWriter, r *http.Request) *os.Root {
-	if r.Header.Get("X-Muxterm-Origin") != "" || r.Header.Get("X-Muxterm-Remote-Origin-Chat") != "" || !humanBrowserRequest(r) {
+	if r.Header.Get("X-Chiso-Origin") != "" || r.Header.Get("X-Chiso-Remote-Origin-Chat") != "" || !humanBrowserRequest(r) {
 		http.Error(w, "File editing requires an authorized browser", http.StatusForbidden)
 		return nil
 	}
@@ -160,7 +160,7 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 		http.Error(w, "Could not prepare file save", http.StatusInternalServerError)
 		return
 	}
-	temp := ".muxterm-markdown-" + hex.EncodeToString(nonce[:])
+	temp := ".chiso-markdown-" + hex.EncodeToString(nonce[:])
 	tempFD, err := unix.Openat(fd, temp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, mode)
 	if err != nil {
 		http.Error(w, "Could not create a file in this folder", http.StatusForbidden)

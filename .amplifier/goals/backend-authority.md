@@ -4,8 +4,8 @@
 
 - Batch: `activity-aware-close`
 - Lane: `backend-authority`
-- Repository: `/Users/ken/workspace/muxterm`
-- Worktree: `/Users/ken/workspace/muxterm/.worktrees/gb-activity-aware-close-backend-authority`
+- Repository: `/Users/ken/workspace/chiso`
+- Worktree: `/Users/ken/workspace/chiso/.worktrees/gb-activity-aware-close-backend-authority`
 - Branch: `gb/activity-aware-close/backend-authority`
 - Base code SHA: `92959465fe3de790cb8b1515cca4e5b8dc6028ce`
 - Target merge branch: `feat/sessiond-cli-scrollback`

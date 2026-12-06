@@ -10,8 +10,8 @@ export type ButtonAppearance = 'app' | 'document';
  * it renders a native link so navigation keeps browser and keyboard semantics.
  * Icon-only actions need an accessible-label. Form submit controls should use
  * a native submit button until the field/form layer is introduced. */
-@customElement('mux-ui-button')
-export class MuxUIButton extends LitElement {
+@customElement('chiso-ui-button')
+export class ChisoUIButton extends LitElement {
   @property({ reflect: true }) variant: ButtonVariant = 'secondary';
   @property({ reflect: true }) size: ButtonSize = 'medium';
   @property({ reflect: true }) align: ButtonAlign = 'center';
@@ -165,5 +165,5 @@ export class MuxUIButton extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-button': MuxUIButton }
+  interface HTMLElementTagNameMap { 'chiso-ui-button': ChisoUIButton }
 }

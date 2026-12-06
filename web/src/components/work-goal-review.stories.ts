@@ -21,7 +21,7 @@ const fixture: ApiFixture = ({url,method,init}) => {
 const meta: Meta<{item:WorkGoalReviewItem}> = {
   title:'Composites/Work goal review', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
-  render:(args:{item:WorkGoalReviewItem}) => html`<div style="min-height:100vh;padding:40px;max-width:760px;background:var(--ui-surface-base);color:var(--ui-text)"><mux-work-goal-review .item=${args.item}></mux-work-goal-review></div>`,
+  render:(args:{item:WorkGoalReviewItem}) => html`<div style="min-height:100vh;padding:40px;max-width:760px;background:var(--ui-surface-base);color:var(--ui-text)"><chiso-work-goal-review .item=${args.item}></chiso-work-goal-review></div>`,
   args:{item},
 };
 export default meta;

@@ -7,13 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	"github.com/kenotron-ms/muxterm/internal/projectmemory"
+	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/projectmemory"
 )
 
 type memoryS3 struct {
@@ -24,13 +24,13 @@ type memoryS3 struct {
 }
 
 func configuredMemoryS3() (memoryS3, error) {
-	endpoint, err := url.Parse(os.Getenv("MUXTERM_MEMORY_S3_ENDPOINT"))
-	bucket := os.Getenv("MUXTERM_MEMORY_S3_BUCKET")
-	region := os.Getenv("MUXTERM_MEMORY_S3_REGION")
+	endpoint, err := url.Parse(identity.Getenv("MUXTERM_MEMORY_S3_ENDPOINT"))
+	bucket := identity.Getenv("MUXTERM_MEMORY_S3_BUCKET")
+	region := identity.Getenv("MUXTERM_MEMORY_S3_REGION")
 	credentials := aws.Credentials{
-		AccessKeyID:     os.Getenv("MUXTERM_MEMORY_S3_ACCESS_KEY_ID"),
-		SecretAccessKey: os.Getenv("MUXTERM_MEMORY_S3_SECRET_ACCESS_KEY"),
-		SessionToken:    os.Getenv("MUXTERM_MEMORY_S3_SESSION_TOKEN"),
+		AccessKeyID:     identity.Getenv("MUXTERM_MEMORY_S3_ACCESS_KEY_ID"),
+		SecretAccessKey: identity.Getenv("MUXTERM_MEMORY_S3_SECRET_ACCESS_KEY"),
+		SessionToken:    identity.Getenv("MUXTERM_MEMORY_S3_SESSION_TOKEN"),
 	}
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
 		endpoint.RawQuery != "" || endpoint.Fragment != "" ||

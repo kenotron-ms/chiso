@@ -17,7 +17,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // triggerTools groups the trigger tool handlers.

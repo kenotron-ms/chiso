@@ -14,7 +14,7 @@ type agentCatalogEntry struct {
 }
 
 // defaultAgentCatalog is the compiled-in, non-configurable allowlist of
-// coding-agent CLIs muxterm recognizes for session-restore relaunch. It is
+// coding-agent CLIs chiso recognizes for session-restore relaunch. It is
 // passed as a plain value to matchAgent rather than baked in as a
 // package-level global consumed directly by call sites, so a future
 // user-extensible list could be added later without an API change -- that is
@@ -27,7 +27,7 @@ type agentCatalogEntry struct {
 //
 // The names are the Harness* constants from sessionstate.go, not string
 // literals, because they are the SAME vocabulary: "which agent CLI is this"
-// has one answer in muxterm, whether it is being asked to restore a pane or to
+// has one answer in chiso, whether it is being asked to restore a pane or to
 // badge a home-view row. Two independently-maintained lists of the same four
 // names would silently drift the first time a fifth was added to one of them.
 func defaultAgentCatalog() []agentCatalogEntry {
@@ -77,9 +77,9 @@ func matchAgent(argv []string, catalog []agentCatalogEntry) (name string, matche
 	return "", false
 }
 
-// amplifierProcTitleRE matches the process-title shape a muxterm-aware
+// amplifierProcTitleRE matches the process-title shape a chiso-aware
 // Amplifier session stamps via setproctitle (see
-// modules/hooks-muxterm-session): "amplifier resume <session-id>".
+// modules/hooks-chiso-session): "amplifier resume <session-id>".
 //
 // setproctitle rewrites /proc/<pid>/cmdline as a single NUL-terminated
 // blob -- verified empirically, not inferred: it does not produce separate

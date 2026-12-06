@@ -8,8 +8,8 @@ const meta = {
   tags:['autodocs'],
   args:{label:'GPT-6-Sol',description:'General purpose model',selected:false,disabled:false},
   render:(args:ChoiceArgs) => html`<div style="width:min(100%,360px)">
-    <mux-ui-choice-item .label=${args.label} .description=${args.description}
-      .selected=${args.selected} .disabled=${args.disabled}></mux-ui-choice-item>
+    <chiso-ui-choice-item .label=${args.label} .description=${args.description}
+      .selected=${args.selected} .disabled=${args.disabled}></chiso-ui-choice-item>
   </div>`,
 } satisfies Meta<ChoiceArgs>;
 export default meta;

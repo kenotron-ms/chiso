@@ -14,10 +14,10 @@ const meta = {
   tags: ['autodocs'],
   args: { phase:'retrying', fatal:false, updating:false, message:'', detail:'' },
   argTypes: { phase: { control:'select', options:['retrying','waiting','offline'] } },
-  render: (args: ReconnectArgs) => html`<mux-reconnect-overlay
+  render: (args: ReconnectArgs) => html`<chiso-reconnect-overlay
     .phase=${args.phase} .nextAttemptAt=${Date.now() + 8000}
     .fatal=${args.fatal} .updating=${args.updating} .message=${args.message} .detail=${args.detail}
-  ></mux-reconnect-overlay>`,
+  ></chiso-reconnect-overlay>`,
 } satisfies Meta<ReconnectArgs>;
 
 export default meta;

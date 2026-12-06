@@ -1,4 +1,4 @@
-// Package config defines the muxterm configuration structure and hardcoded defaults.
+// Package config defines the chiso configuration structure and hardcoded defaults.
 package config
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Config is the top-level configuration for muxterm.
+// Config is the top-level configuration for chiso.
 type Config struct {
 	// Global lane approval policy; omitted preferences preserve the on-disk value.
 	Lanes     LanesConfig     `toml:"lanes" json:"lanes"`
@@ -42,7 +42,7 @@ type LanesConfig struct {
 
 // Auth modes for VoiceConfig.AuthMode. These are the ONLY accepted values.
 //
-// There is no "guess" mode on purpose. The realtime endpoint muxterm was
+// There is no "guess" mode on purpose. The realtime endpoint chiso was
 // built against has API-key auth DISABLED at the resource level, and a
 // consumer that assumes a key gets an HTTP 401 whose body says nothing about
 // which of the two credentials it should have presented. Naming the mode is
@@ -67,7 +67,7 @@ const (
 //
 // File-only (patch:"readonly"), for the same reason ServerConfig is: this
 // section names an outbound endpoint and an authentication mode, and a
-// browser PATCH /api/config must not be able to repoint muxterm's credential
+// browser PATCH /api/config must not be able to repoint chiso's credential
 // at a host of the caller's choosing.
 //
 // No secret lives here. The credential comes from Azure identity, an environment
@@ -115,7 +115,7 @@ type VoiceConfig struct {
 	// VoiceAuthAPIKey. The key's VALUE is never stored here.
 	APIKeyEnv string `toml:"api_key_env,omitempty" json:"api_key_env"`
 
-	// APIKeyStored says the key for VoiceAuthAPIKey lives in muxterm's
+	// APIKeyStored says the key for VoiceAuthAPIKey lives in chiso's
 	// owner-only credential file (internal/secretfile, 0600, alongside
 	// this config) rather than in an environment variable. It is what the
 	// settings UI sets when someone types a key into the browser.
@@ -138,7 +138,7 @@ type VoiceConfig struct {
 //
 // When Enabled is false the section is inapplicable and is ignored entirely
 // -- not an error -- so a half-filled [voice] section can sit in a config
-// file without preventing muxterm from starting.
+// file without preventing chiso from starting.
 func (v VoiceConfig) Validate() error {
 	if !v.Enabled {
 		return nil
@@ -221,16 +221,16 @@ const (
 	DefaultVoiceEntraScope = "https://ai.azure.com/.default"
 )
 
-// DefaultAddr is the ONE canonical listen address for muxterm's serve layer.
-// Loopback-only by default: muxterm hands out interactive shells, so a
+// DefaultAddr is the ONE canonical listen address for chiso's serve layer.
+// Loopback-only by default: chiso hands out interactive shells, so a
 // wildcard bind is an opt-in decision an operator makes deliberately, never
 // a default anyone backs into. Every default-addr site derives from here.
 const DefaultAddr = "127.0.0.1:8311"
 
-// ServerConfig holds deployment-topology settings: where muxterm listens,
+// ServerConfig holds deployment-topology settings: where chiso listens,
 // where it is publicly reachable, and whether the loopback auth bypass
 // applies. These are POLICY and live in the config file rather than in the
-// generated service unit, which `muxterm install` rewrites wholesale on
+// generated service unit, which `chiso install` rewrites wholesale on
 // every run.
 //
 // They are NEVER derived from request headers (X-Forwarded-Host,
@@ -243,7 +243,7 @@ const DefaultAddr = "127.0.0.1:8311"
 type ServerConfig struct {
 	// Addr is the address the serve layer listens on, e.g.
 	// "127.0.0.1:8311". This is POLICY and lives here rather than in the
-	// generated systemd unit or launchd plist: `muxterm install` is the
+	// generated systemd unit or launchd plist: `chiso install` is the
 	// documented upgrade command and rewrites those files wholesale, so a
 	// value that lives only in ExecStart is discarded on the next upgrade.
 	//
@@ -255,16 +255,16 @@ type ServerConfig struct {
 	// state off disk; ValidateAddr keeps it from being honored if it
 	// arrives some other way.
 	Addr string `toml:"addr,omitempty"       json:"addr"`
-	// PublicOrigin is the canonical public origin at which muxterm is
+	// PublicOrigin is the canonical public origin at which chiso is
 	// reachable through its fronting reverse proxy, e.g.
 	// "https://muxterm.ampbox.io". Scheme and host (with optional port)
 	// only — no path, no trailing slash. Empty by default. Ignored
 	// entirely when BehindReverseProxy is false.
 	PublicOrigin string `toml:"public_origin"        json:"public_origin"`
-	// BehindReverseProxy opts muxterm into reverse-proxy mode: every
-	// public-facing URL muxterm builds derives from PublicOrigin, and the
+	// BehindReverseProxy opts chiso into reverse-proxy mode: every
+	// public-facing URL chiso builds derives from PublicOrigin, and the
 	// IsLocalhost() auth bypass is disabled entirely. Opt-in, default
-	// false. The bypass must go, because the proxy's own hop to muxterm is
+	// false. The bypass must go, because the proxy's own hop to chiso is
 	// indistinguishable from a genuinely local caller at the RemoteAddr
 	// level — honoring it would silently grant unauthenticated access to
 	// genuinely remote traffic.
@@ -285,7 +285,7 @@ func (s ServerConfig) Validate() error {
 		return nil
 	}
 	if s.PublicOrigin == "" {
-		return errors.New(`config: behind_reverse_proxy is set but public_origin is empty; set public_origin (e.g. "https://muxterm.example.com") or unset behind_reverse_proxy`)
+		return errors.New(`config: behind_reverse_proxy is set but public_origin is empty; set public_origin (e.g. "https://chiso.example.com") or unset behind_reverse_proxy`)
 	}
 	u, err := url.Parse(s.PublicOrigin)
 	if err != nil {
@@ -357,7 +357,7 @@ func (s ServerConfig) IsZero() bool {
 
 // Warnings reports configuration that is accepted but will not do what the
 // operator most likely intended. These are deliberately NOT errors: unlike
-// the fail-closed cases in Validate, none of them leaves muxterm in an
+// the fail-closed cases in Validate, none of them leaves chiso in an
 // ambiguous security posture, and refusing to start would turn a harmless
 // misconfiguration into an outage on the one service the operator may need
 // in order to fix it.
@@ -366,14 +366,14 @@ func (s ServerConfig) Warnings() []string {
 	if s.PublicOrigin != "" && !s.BehindReverseProxy {
 		w = append(w, fmt.Sprintf(
 			"config: public_origin is set to %q but behind_reverse_proxy is false, so it is being IGNORED "+
-				"and muxterm will keep deriving its public URLs from the listen address. "+
+				"and chiso will keep deriving its public URLs from the listen address. "+
 				"Set behind_reverse_proxy = true to use it, or clear public_origin to silence this.",
 			s.PublicOrigin))
 	}
 	return w
 }
 
-// ValidateAddr checks that addr is a listen address muxterm can actually
+// ValidateAddr checks that addr is a listen address chiso can actually
 // bind, and returns a diagnosis naming the offending part when it is not.
 //
 // Deliberately stricter than net.SplitHostPort, which accepts several
@@ -469,8 +469,8 @@ type ChatConfig struct {
 	DefaultBaseHomeFolder string `toml:"default_base_home_folder" json:"default_base_home_folder"`
 }
 
-// KeysConfig defines muxterm's own UI keybindings.
-// These are muxterm UI actions only.
+// KeysConfig defines chiso's own UI keybindings.
+// These are chiso UI actions only.
 type KeysConfig struct {
 	NextSession    string `toml:"next_session"     json:"next_session"`
 	Split          string `toml:"split"            json:"split"`
@@ -674,7 +674,7 @@ func Defaults() Config {
 		},
 		Font: FontConfig{
 			// Default to the server-bundled JetBrains Mono Nerd Font.
-			// The WOFF2 files are served from /fonts/ by the muxterm server,
+			// The WOFF2 files are served from /fonts/ by the chiso server,
 			// so Nerd Font glyphs render correctly in any browser without
 			// requiring the user to install fonts on their client machine.
 			Family: "JetBrainsMonoNerdFont",

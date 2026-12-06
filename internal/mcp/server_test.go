@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/mcp"
+	"github.com/kenotron-ms/chiso/internal/mcp"
 )
 
 // rpcEnvelope is a minimal struct for reading both results and errors from the server.
@@ -77,8 +77,8 @@ func TestInitializeHandshake(t *testing.T) {
 	if result.ProtocolVersion != "2024-11-05" {
 		t.Errorf("protocolVersion = %q, want %q", result.ProtocolVersion, "2024-11-05")
 	}
-	if result.ServerInfo.Name != "muxterm" {
-		t.Errorf("serverInfo.name = %q, want %q", result.ServerInfo.Name, "muxterm")
+	if result.ServerInfo.Name != "chiso" {
+		t.Errorf("serverInfo.name = %q, want %q", result.ServerInfo.Name, "chiso")
 	}
 }
 

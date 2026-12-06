@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MuxStore } from '../state';
+import { ChisoStore } from '../state';
 import { SessiondType } from '../types';
 import type { SessiondMessage } from '../types';
 
@@ -36,9 +36,9 @@ const workspaceRenamed = (workspaceId: string, name?: string): SessiondMessage =
   name,
 });
 
-describe('MuxStore sessiond multiplexer path', () => {
+describe('ChisoStore sessiond multiplexer path', () => {
   it('starts with empty workspace/composition state', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     expect(store.workspaces).toEqual([]);
     expect(store.attached).toBeNull();
     expect(store.panes).toEqual([]);
@@ -46,7 +46,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('stores the workspace list', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([
         { workspaceId: 'ws-1', name: 'dev', paneCount: 2 },
@@ -57,7 +57,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('sets attachment and composition from a composition reply, including titles', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       composition('ws-1', [
         { paneId: 5, cols: 80, rows: 24, title: 'shell' },
@@ -72,7 +72,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('appends a pane on pane-added with size and title', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(composition('ws-1', [{ paneId: 5, cols: 80, rows: 24 }]));
     store.applySessiond(paneAdded(9, 100, 30, 'logs'));
     expect(store.panes.map((p) => p.paneId)).toEqual([5, 9]);
@@ -83,7 +83,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('is idempotent: a duplicate pane-added does not double the pane', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(composition('ws-1', [{ paneId: 5, cols: 80, rows: 24 }]));
     store.applySessiond(paneAdded(9, 100, 30));
     store.applySessiond(paneAdded(9, 100, 30)); // actor + broadcast echo
@@ -91,7 +91,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('removes a pane on pane-closed', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       composition('ws-1', [
         { paneId: 5, cols: 80, rows: 24 },
@@ -103,7 +103,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('re-points the active pane when the active pane is closed', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       composition('ws-1', [
         { paneId: 5, cols: 80, rows: 24 },
@@ -117,7 +117,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('workspace-closed is a no-op (server now sends workspace-list snapshots instead)', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'dev', paneCount: 1 }]),
     );
@@ -130,7 +130,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('workspace-renamed is a no-op (server now sends workspace-list snapshots with updated names)', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'dev', paneCount: 0 }]),
     );
@@ -140,7 +140,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('workspace-renamed with no name is a no-op (server sends workspace-list instead)', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'dev', paneCount: 0 }]),
     );
@@ -150,7 +150,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('notifies subscribers on composition changes', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     const listener = vi.fn();
     store.subscribe(listener);
     store.applySessiond(composition('ws-1', [{ paneId: 5, cols: 80, rows: 24 }]));
@@ -158,7 +158,7 @@ describe('MuxStore sessiond multiplexer path', () => {
   });
 
   it('clears attachment when the attached workspace is absent from a workspace-list snapshot', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond(
       workspaceList([{ workspaceId: 'ws-1', name: 'dev', paneCount: 1 }]),
     );
@@ -175,7 +175,7 @@ describe('MuxStore sessiond multiplexer path', () => {
 
 describe('workspace-created handler', () => {
   it('adds a new workspace to store.workspaces with name undefined and clientRef', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond({
       type: SessiondType.WorkspaceCreated,
       workspaceId: 'w5',
@@ -190,7 +190,7 @@ describe('workspace-created handler', () => {
   });
 
   it('is idempotent: duplicate workspace-created does not add a second entry', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond({
       type: SessiondType.WorkspaceCreated,
       workspaceId: 'w5',
@@ -207,7 +207,7 @@ describe('workspace-created handler', () => {
   });
 
   it('settles an optimistic create mutation whose predicate matches clientRef', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     const ref = 'ref-x';
 
     store.mutate({
@@ -235,9 +235,9 @@ describe('workspace-created handler', () => {
   });
 });
 
-describe('MuxStore.hasPendingKind', () => {
+describe('ChisoStore.hasPendingKind', () => {
   it('returns true when a non-errored mutation with matching kind is pending', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.mutate({
       kind: 'create',
       optimistic: () => {},
@@ -247,7 +247,7 @@ describe('MuxStore.hasPendingKind', () => {
   });
 
   it('returns false when no mutation of that kind is pending', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.mutate({
       kind: 'rename',
       optimistic: () => {},
@@ -258,7 +258,7 @@ describe('MuxStore.hasPendingKind', () => {
 
   it('returns false when the only matching mutation is errored', () => {
     vi.useFakeTimers();
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.mutate({
       kind: 'create',
       timeoutMs: 100,
@@ -271,14 +271,14 @@ describe('MuxStore.hasPendingKind', () => {
   });
 
   it('returns false when store has no pending mutations', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     expect(store.hasPendingKind('create')).toBe(false);
   });
 });
 
 describe('clientRef threading through base', () => {
   it('workspace-list entries keep clientRef', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     store.applySessiond({
       type: SessiondType.WorkspaceList,
       workspaces: [{ workspaceId: 'w1', paneCount: 0, clientRef: 'tmp-ws-1' }],
@@ -287,7 +287,7 @@ describe('clientRef threading through base', () => {
   });
 
   it('pane-added carries clientRef onto the base pane', () => {
-    const store = new MuxStore();
+    const store = new ChisoStore();
     // Handler requires _attached != null; attach with empty panes first.
     store.applySessiond({
       type: SessiondType.Composition,

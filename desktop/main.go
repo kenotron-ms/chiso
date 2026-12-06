@@ -21,10 +21,10 @@ func main() {
 	updater.HandleHelperMode()
 	companion := newCompanion()
 	// Wait for the local server before opening WebKit so the first window always
-	// contains muxterm instead of a transient connection or error page.
-	_, localErr := companion.startLocalMuxterm()
+	// contains Chiso instead of a transient connection or error page.
+	_, localErr := companion.startLocalChiso()
 	if localErr != nil {
-		log.Printf("could not start local muxterm: %v", localErr)
+		log.Printf("could not start local Chiso: %v", localErr)
 	}
 	var tokenBytes [32]byte
 	if _, err := rand.Read(tokenBytes[:]); err != nil {
@@ -32,8 +32,8 @@ func main() {
 	}
 	companion.token = hex.EncodeToString(tokenBytes[:])
 	app := application.New(application.Options{
-		Name:              "Muxterm",
-		Description:       "Muxterm for Mac",
+		Name:              "Chiso",
+		Description:       "Chiso for Mac",
 		Services:          []application.Service{application.NewService(companion)},
 		Assets:            application.AssetOptions{Handler: application.BundledAssetFileServer(assets)},
 		RawMessageHandler: companion.browserMessage,
@@ -54,11 +54,11 @@ func main() {
 	if runtime.GOOS == "darwin" {
 		menu.AddRole(application.AppMenu)
 	}
-	muxMenu := menu.AddSubmenu("Muxterm")
-	muxMenu.Add("Show muxterm").OnClick(func(*application.Context) {
-		_ = companion.openMuxtermWindow()
+	chisoMenu := menu.AddSubmenu("Chiso")
+	chisoMenu.Add("Show Chiso").OnClick(func(*application.Context) {
+		_ = companion.openChisoWindow()
 	})
-	muxMenu.Add("Connection and ports…").OnClick(func(*application.Context) {
+	chisoMenu.Add("Connection and ports…").OnClick(func(*application.Context) {
 		companion.showSettings()
 	})
 	if runtime.GOOS == "darwin" {
@@ -76,7 +76,7 @@ func main() {
 	menu.AddRole(application.WindowMenu)
 	app.Menu.Set(menu)
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: "companion", Title: "Muxterm Settings", URL: "/",
+		Name: "companion", Title: "Chiso Settings", URL: "/",
 		Width: 640, Height: 540, MinWidth: 520, MinHeight: 460,
 		JS:               "globalThis.muxtermCompanionToken = '" + companion.token + "'",
 		Hidden:           localErr == nil,
@@ -88,9 +88,9 @@ func main() {
 		},
 	})
 	if localErr == nil {
-		if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("MUXTERM_MAC_AUTO_VERIFY_HIDDEN") != "1" {
-			if err := companion.openMuxtermWindow(); err != nil {
-				log.Printf("could not open local muxterm: %v", err)
+		if os.Getenv("GITHUB_ACTIONS") != "true" || desktopEnv("MUXTERM_MAC_AUTO_VERIFY_HIDDEN") != "1" {
+			if err := companion.openChisoWindow(); err != nil {
+				log.Printf("could not open local Chiso: %v", err)
 				companion.showSettings()
 			}
 		}

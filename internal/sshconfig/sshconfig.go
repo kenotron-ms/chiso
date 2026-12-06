@@ -3,7 +3,7 @@
 // This file is the user's real credential config: it names their keys, jump
 // hosts, and internal machines, and breaking it locks them out of their own
 // infrastructure. So the operating rule is that EVERYTHING UNMANAGED IS
-// SACRED. muxterm writes only between its own markers, splices by byte offset
+// SACRED. chiso writes only between its own markers, splices by byte offset
 // rather than re-serializing a parsed model (which would quietly reformat
 // comments, blank lines, and ordering), preserves the file's trailing-newline
 // state, backs the file up before its first write, and replaces it atomically
@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 // EnvPath names the environment variable that redirects which ssh config is
@@ -39,11 +41,11 @@ const (
 	ActionUnchanged Action = "unchanged"
 )
 
-// Entry is one muxterm-managed host.
+// Entry is one chiso-managed host.
 //
-// The field set is deliberately small. muxterm owns these blocks, so anything
+// The field set is deliberately small. chiso owns these blocks, so anything
 // it emits it must also be prepared to overwrite; opinions beyond what is
-// needed to reach the host belong in the user's own config, where muxterm will
+// needed to reach the host belong in the user's own config, where chiso will
 // never touch them.
 type Entry struct {
 	Name         string // ssh alias, and the marker name that identifies the block
@@ -67,7 +69,7 @@ type Manager struct {
 // DefaultPath returns the config file to edit: $MUXTERM_SSH_CONFIG when set,
 // otherwise ~/.ssh/config.
 func DefaultPath() (string, error) {
-	if p := strings.TrimSpace(os.Getenv(EnvPath)); p != "" {
+	if p := strings.TrimSpace(identity.Getenv(EnvPath)); p != "" {
 		return p, nil
 	}
 	home, err := os.UserHomeDir()
@@ -94,11 +96,11 @@ func (m *Manager) BackupPath() string { return m.backupPath }
 // Listing is what List found.
 type Listing struct {
 	Path string
-	// Managed are the entries inside muxterm markers, in file order.
+	// Managed are the entries inside chiso markers, in file order.
 	Managed []Entry
 	// Others are Host aliases found in the same config (and its Includes) that
-	// muxterm did not write. They are reported, never touched: they are
-	// candidates the user could connect to, not entries muxterm owns.
+	// chiso did not write. They are reported, never touched: they are
+	// candidates the user could connect to, not entries chiso owns.
 	Others []string
 }
 
@@ -112,7 +114,7 @@ func (m *Manager) List() (Listing, error) {
 		return Listing{}, err
 	}
 	// Strict here: a malformed managed region means the listing would lie
-	// about what muxterm owns, and the user needs to know before they discover
+	// about what chiso owns, and the user needs to know before they discover
 	// it during a write.
 	blocks, err := findBlocks(content)
 	if err != nil {
@@ -157,16 +159,16 @@ func (m *Manager) Add(e Entry) (Action, error) {
 	}
 	blocks, err := findBlocks(content)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w\n\nmuxterm will not edit a config whose managed blocks are inconsistent; fix the markers by hand first", m.path, err)
+		return "", fmt.Errorf("%s: %w\n\nchiso will not edit a config whose managed blocks are inconsistent; fix the markers by hand first", m.path, err)
 	}
 
 	matches := findBlock(blocks, e.Name)
 	if len(matches) > 1 {
-		return "", fmt.Errorf("%s: found %d muxterm blocks named %q; refusing to guess which one to update — delete the extra blocks by hand", m.path, len(matches), e.Name)
+		return "", fmt.Errorf("%s: found %d chiso blocks named %q; refusing to guess which one to update — delete the extra blocks by hand", m.path, len(matches), e.Name)
 	}
 
 	// Refuse to hijack a Host the user wrote themselves. Silently shadowing it
-	// would be worse than failing: muxterm's block is read first, so ssh's
+	// would be worse than failing: chiso's block is read first, so ssh's
 	// first-value-wins rule would override their keys and jump hosts with no
 	// visible cause.
 	decls, err := unmanagedHosts(m.path)
@@ -174,7 +176,7 @@ func (m *Manager) Add(e Entry) (Action, error) {
 		return "", err
 	}
 	if d, ok := collidingHost(decls, e.Name); ok {
-		return "", fmt.Errorf("%s:%d already declares Host %q and muxterm did not write it\n\nmuxterm will not take over a host you configured by hand; choose another name or remove that block yourself", d.file, d.line, d.pattern)
+		return "", fmt.Errorf("%s:%d already declares Host %q and chiso did not write it\n\nchiso will not take over a host you configured by hand; choose another name or remove that block yourself", d.file, d.line, d.pattern)
 	}
 
 	rendered := render(e)
@@ -220,7 +222,7 @@ func (m *Manager) Add(e Entry) (Action, error) {
 //
 // It deletes the marker lines and everything between them, and nothing else —
 // not a neighbouring blank line, not a comment the user parked above it. On a
-// config whose blocks muxterm appended, this restores the file byte-for-byte.
+// config whose blocks chiso appended, this restores the file byte-for-byte.
 func (m *Manager) Remove(name string) (Action, error) {
 	if err := ValidateName(name); err != nil {
 		return "", err
@@ -235,12 +237,12 @@ func (m *Manager) Remove(name string) (Action, error) {
 	}
 	blocks, err := findBlocks(content)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w\n\nmuxterm will not edit a config whose managed blocks are inconsistent; fix the markers by hand first", m.path, err)
+		return "", fmt.Errorf("%s: %w\n\nchiso will not edit a config whose managed blocks are inconsistent; fix the markers by hand first", m.path, err)
 	}
 
 	matches := findBlock(blocks, name)
 	if len(matches) == 0 {
-		return "", fmt.Errorf("%s has no muxterm-managed entry named %q (hand-written Host blocks are never removed by muxterm)", m.path, name)
+		return "", fmt.Errorf("%s has no chiso-managed entry named %q (hand-written Host blocks are never removed by chiso)", m.path, name)
 	}
 
 	// Back to front, so each splice leaves the earlier offsets valid.
@@ -296,11 +298,11 @@ func (m *Manager) write(original, updated string, existed bool) error {
 // render turns an Entry into the exact bytes of a managed block, always ending
 // with a newline (callers strip it to preserve a file that ends without one).
 //
-// StrictHostKeyChecking accept-new is the single opinion muxterm adds: it
+// StrictHostKeyChecking accept-new is the single opinion chiso adds: it
 // matches the convention already in the user's config and is what makes a
 // first connection to a freshly provisioned host work without an interactive
 // prompt, while still refusing a host whose key later CHANGES. Nothing else is
-// emitted — every extra line is one more thing muxterm would silently
+// emitted — every extra line is one more thing chiso would silently
 // overwrite on the next `add`.
 func render(e Entry) string {
 	var b strings.Builder

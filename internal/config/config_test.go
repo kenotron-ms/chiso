@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/config"
+	"github.com/kenotron-ms/chiso/internal/config"
 )
 
 // writeTempConfig writes contents to a config.toml file inside t.TempDir()

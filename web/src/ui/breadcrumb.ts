@@ -5,8 +5,8 @@ export interface BreadcrumbItem { id:string; label:string; actionLabel?:string }
 
 /** A path through a document or project. Ancestors are native buttons;
  * the last item names the current location. The owner handles navigation. */
-@customElement('mux-ui-breadcrumb')
-export class MuxUIBreadcrumb extends LitElement {
+@customElement('chiso-ui-breadcrumb')
+export class ChisoUIBreadcrumb extends LitElement {
   @property({ attribute:false }) items: BreadcrumbItem[] = [];
   @property() label = 'Breadcrumb';
   @property({ reflect:true }) appearance: 'app' | 'document' = 'app';
@@ -84,4 +84,4 @@ export class MuxUIBreadcrumb extends LitElement {
   }
 }
 
-declare global { interface HTMLElementTagNameMap { 'mux-ui-breadcrumb': MuxUIBreadcrumb } }
+declare global { interface HTMLElementTagNameMap { 'chiso-ui-breadcrumb': ChisoUIBreadcrumb } }

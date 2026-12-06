@@ -1,0 +1,70 @@
+name: Release packaging
+
+on:
+  pull_request:
+    paths:
+      - '.goreleaser.yaml'
+      - '.github/workflows/release*.yml'
+      - '.github/workflows/linux-arm64.yml'
+      - 'scripts/render-homebrew-formula.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-arm64:
+    uses: ./.github/workflows/linux-arm64.yml
+
+  packaging:
+    needs: linux-arm64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: muxterm-linux-arm64
+          path: dist-arm64
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: 'v2.20.4'
+          args: check
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: 'v2.20.4'
+          args: release --snapshot --clean
+      - name: Verify every CLI archive and render the existing Homebrew formula
+        run: |
+          for platform in darwin_amd64 darwin_arm64 linux_amd64 linux_arm64; do
+            for name in chiso muxterm; do
+              archive="${name}_${platform}.tar.gz"
+              directory=dist
+              if [[ "$platform" == linux_arm64 ]]; then directory=dist-arm64; fi
+              tar -tzf "$directory/$archive" | grep -x chiso
+              tar -tzf "$directory/$archive" | grep -x muxterm
+              expected=$(awk -v asset="$archive" '$2 == asset {print $1}' dist/checksums.txt)
+              test -n "$expected"
+              echo "$expected  $directory/$archive" | sha256sum -c -
+            done
+          done
+          python3 scripts/render-homebrew-formula.py --tag v0.99.191 --checksums dist/checksums.txt --output "$RUNNER_TEMP/Formula/muxterm.rb"
+          ruby -c "$RUNNER_TEMP/Formula/muxterm.rb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chiso-release-preflight
+          path: |
+            dist/*tar.gz
+            dist/checksums.txt
+            dist-arm64/*tar.gz
+            ${{ runner.temp }}/Formula/muxterm.rb

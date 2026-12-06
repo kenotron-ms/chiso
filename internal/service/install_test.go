@@ -30,7 +30,7 @@ func TestInstall_Linux_WritesUnitFile(t *testing.T) {
 	unitPath := filepath.Join(tmp, "muxterm.service")
 	sessiondPath := filepath.Join(tmp, "muxterm-sessiond.service")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -46,13 +46,13 @@ func TestInstall_Linux_WritesUnitFile(t *testing.T) {
 		t.Fatalf("reading unit file: %v", err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "/usr/local/bin/muxterm") {
+	if !strings.Contains(content, "/usr/local/bin/chiso") {
 		t.Error("unit file missing binary path")
 	}
 	// The written unit is mechanism only: a bare `serve`, no --addr and no
-	// credential. Both are policy and live in muxterm's config file, which
+	// credential. Both are policy and live in chiso's config file, which
 	// this installer does not overwrite on an upgrade.
-	if !strings.Contains(content, "ExecStart=/usr/local/bin/muxterm serve\n") {
+	if !strings.Contains(content, "ExecStart=/usr/local/bin/chiso serve\n") {
 		t.Errorf("unit file missing bare 'serve' ExecStart, got:\n%s", content)
 	}
 	for _, unwanted := range []string{"--addr", "--secret", "localhost:8080"} {
@@ -67,7 +67,7 @@ func TestInstall_Linux_RunsSystemctlEnable(t *testing.T) {
 	unitPath := filepath.Join(tmp, "muxterm.service")
 	sessiondPath := filepath.Join(tmp, "muxterm-sessiond.service")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin",
 	}
@@ -108,7 +108,7 @@ func TestInstall_Linux_WritesBothUnitFiles(t *testing.T) {
 	unitPath := filepath.Join(tmp, "muxterm.service")
 	sessiondPath := filepath.Join(tmp, "muxterm-sessiond.service")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -131,8 +131,8 @@ func TestInstall_Linux_WritesBothUnitFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading sessiond unit file: %v", err)
 	}
-	if !strings.Contains(string(sessiondData), "/usr/local/bin/muxterm sessiond") {
-		t.Error("sessiond unit file missing '/usr/local/bin/muxterm sessiond'")
+	if !strings.Contains(string(sessiondData), "/usr/local/bin/chiso sessiond") {
+		t.Error("sessiond unit file missing '/usr/local/bin/chiso sessiond'")
 	}
 }
 
@@ -140,7 +140,7 @@ func TestInstall_Darwin_WritesPlistFile(t *testing.T) {
 	tmp := t.TempDir()
 	plistPath := filepath.Join(tmp, "com.muxterm.plist")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin:/usr/local/bin",
 	}
@@ -156,7 +156,7 @@ func TestInstall_Darwin_WritesPlistFile(t *testing.T) {
 		t.Fatalf("reading plist file: %v", err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "/usr/local/bin/muxterm") {
+	if !strings.Contains(content, "/usr/local/bin/chiso") {
 		t.Error("plist file missing binary path")
 	}
 	// Same as the systemd unit: ProgramArguments is {BinaryPath, "serve"}.
@@ -174,7 +174,7 @@ func TestInstall_Darwin_RunsLaunchctl(t *testing.T) {
 	tmp := t.TempDir()
 	plistPath := filepath.Join(tmp, "com.muxterm.plist")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin",
 	}
@@ -204,7 +204,7 @@ func TestInstall_Linux_CreatesMissingDirs(t *testing.T) {
 	unitPath := filepath.Join(tmp, "deep", "nested", "dir", "muxterm.service")
 	sessiondPath := filepath.Join(tmp, "deep", "nested", "dir", "muxterm-sessiond.service")
 	cfg := ServiceConfig{
-		BinaryPath: "/usr/local/bin/muxterm",
+		BinaryPath: "/usr/local/bin/chiso",
 		Addr:       "localhost:8080",
 		SafePATH:   "/usr/bin",
 	}

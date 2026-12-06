@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	muxcfg "github.com/kenotron-ms/muxterm/internal/config"
+	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 )
 
 // handleGetConfig returns the current resolved configuration as JSON.
@@ -28,7 +28,7 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "changes: cannot read request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	patch, err := muxcfg.ParsePatch(data)
+	patch, err := chisocfg.ParsePatch(data)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -48,7 +48,7 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	// Read the latest disk config to preserve owner edits, including lane policy
 	// when it is omitted. Explicit lane changes are applied AFTER this read.
-	base, malformed, err := muxcfg.LoadStrictServer(s.configPath)
+	base, malformed, err := chisocfg.LoadStrictServer(s.configPath)
 	if err != nil || malformed {
 		http.Error(w, fmt.Sprintf("%s: cannot update unreadable config file", patch), http.StatusInternalServerError)
 		return
@@ -58,7 +58,7 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := muxcfg.Write(s.configPath, newCfg); err != nil {
+	if err := chisocfg.Write(s.configPath, newCfg); err != nil {
 		http.Error(w, fmt.Sprintf("%s: persistence failed: %v", patch, err), http.StatusInternalServerError)
 		return
 	}
@@ -68,7 +68,7 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("%s: write verification failed: %v", patch, err), http.StatusInternalServerError)
 		return
 	}
-	persisted, malformed, err := muxcfg.LoadStrictServer(s.configPath)
+	persisted, malformed, err := chisocfg.LoadStrictServer(s.configPath)
 	if err != nil || malformed {
 		http.Error(w, fmt.Sprintf("%s: write verification failed: unreadable config file", patch), http.StatusInternalServerError)
 		return

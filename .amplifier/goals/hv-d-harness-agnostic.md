@@ -7,7 +7,7 @@
 
 ## Outcome
 
-muxterm's home view stops being an Amplifier feature and becomes a **fleet view
+chiso's home view stops being an Amplifier feature and becomes a **fleet view
 for any coding-agent CLI**. Claude Code sessions appear beside Amplifier ones,
 correctly classified, and any other job-runner can join with one command.
 
@@ -18,11 +18,11 @@ assumptions from leaking through, and to add two more producers.**
 
 ## ⛔ HARD SAFETY CONSTRAINT — read before running anything
 
-A human is **using a live muxterm right now**: `muxterm serve --addr
+A human is **using a live chiso right now**: `chiso serve --addr
 127.0.0.1:9090` (PID 243169) on the **default** sessiond socket, behind Caddy at
 https://muxterm.ampbox.io. Also running: `python3 -m http.server 8477` (mockups),
 `python3 -m http.server 8478` (the home-view demo, tunnel `pejz5`), a
-`muxterm-dev serve :8313`, and the user's sessiond PID 383383.
+`chiso-dev serve :8313`, and the user's sessiond PID 383383.
 
 - **NEVER** `pkill`, `killall`, or any broad process kill. Kill only by a PID
   **your own lane recorded**.
@@ -36,7 +36,7 @@ https://muxterm.ampbox.io. Also running: `python3 -m http.server 8477` (mockups)
 
 ## Working agreement
 
-- Working directory: `/home/ken/workspace/muxterm-hv-worktrees/hv-d-harness`
+- Working directory: `/home/ken/workspace/chiso-hv-worktrees/hv-d-harness`
 - Branch: `goal/hv-d-harness-agnostic`
 - Base: the `hv-integration` branch — lanes A, B and C already merged, `go build
   ./...` clean, `npm run check:fast` 8 warnings / 0 errors. **That is your
@@ -106,13 +106,13 @@ it a version field and document it properly:
 
 ## What to add
 
-### 4. `muxterm session report` — the universal producer
+### 4. `chiso session report` — the universal producer
 
 The escape hatch that makes "any job CLI" true. One command, no library, no
 language binding:
 
 ```
-muxterm session report --session-id <id> --state working \
+chiso session report --session-id <id> --state working \
     [--harness NAME] [--mode autonomous|interactive] \
     [--waiting-for REASON] [--doing TEXT] [--done-means TEXT] \
     [--name TEXT] [--knows PATH]... [--pr N] [--project DIR] [--json]
@@ -121,7 +121,7 @@ muxterm session report --session-id <id> --state working \
 It writes one snapshot to the spool and exits. That is all. A shell script, a
 Makefile, a CI job, or a Rust binary can now appear in the home view.
 
-Live in a **new file** `cmd/muxterm/session_report_cmd.go`. `session_cmd.go`
+Live in a **new file** `cmd/chiso/session_report_cmd.go`. `session_cmd.go`
 already exists (it has `list`/`attach`) — extend its dispatch, and add the verb
 to `printUsage` in `cli.go`.
 
@@ -149,7 +149,7 @@ Reported shape (**unverified, treat as a hint only**): `{cwd, kind, startedAt,
 id, state, pid, status, waitingFor, sessionId, name}` with
 `state ∈ working|blocked|done|failed|stopped`.
 
-If that holds, **the mapping is close to a field rename** — muxterm adopted
+If that holds, **the mapping is close to a field rename** — chiso adopted
 Claude Code's enum deliberately, which is why. Do not build a translation layer
 for a problem that turns out not to exist.
 
@@ -190,7 +190,7 @@ existing test breaks, fix it to match. `playwright-cli` is not installed.
 
 1. `go build ./...` clean and `npm run check:fast` **0 errors** — the baseline is
    8 warnings / 0 errors, do not regress it.
-2. **Exercise `muxterm session report` for real.** Build the binary, write a
+2. **Exercise `chiso session report` for real.** Build the binary, write a
    snapshot with it, `cat` the file. Paste real output into DONE.json.
 3. **Exercise the Claude adapter against a real `claude agents --json`** with at
    least one session alive. Real JSON in, mapped snapshot out, both pasted.
@@ -222,7 +222,7 @@ Terminal states: `PASS` / `FAIL-<named>` / `BLOCKED-<named>` / `PENDING-HUMAN`.
 2. `mode` renamed to `autonomous|interactive` everywhere, in one commit
 3. Snapshot schema versioned with `v`; unknown versions ignored with a reason
 4. `docs/session-state-protocol.md` written, with a non-Amplifier worked example
-5. `muxterm session report` implemented, enums validated, fails loudly
+5. `chiso session report` implemented, enums validated, fails loudly
 6. Claude Code adapter, opt-in, degrading silently when `claude` is absent
 7. Real `claude agents --json` output captured and mapped
 8. Harness badge in the UI; mixed fleet in the demo fixtures

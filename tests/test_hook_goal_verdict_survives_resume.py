@@ -9,7 +9,7 @@ that it is still working, indistinguishable from an interactive lane that never
 had a goal. Those are the two readings the mode distinction exists to prevent.
 
 This is where the adoption is proven. It cannot be proven end-to-end on a branch:
-behaviors/muxterm.yaml sources this module from git@main, and a bundle prepared
+behaviors/chiso.yaml sources this module from git@main, and a bundle prepared
 from that cache does not re-resolve to a working tree, so the live lane runs
 whatever hook main is publishing -- verified with a probe that never fired. The
 rules below are the whole of the decision, so testing them directly is testing it.
@@ -29,14 +29,14 @@ from pathlib import Path
 STATE_PY = (
     Path(__file__).parent.parent
     / "modules"
-    / "hooks-muxterm-session"
-    / "amplifier_module_hooks_muxterm_session"
+    / "hooks-chiso-session"
+    / "amplifier_module_hooks_chiso_session"
     / "state.py"
 )
 
 
 def _load_state_module():
-    spec = importlib.util.spec_from_file_location("_muxterm_hook_state", STATE_PY)
+    spec = importlib.util.spec_from_file_location("_chiso_hook_state", STATE_PY)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

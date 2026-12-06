@@ -5,14 +5,17 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 func setChatCaller(request *http.Request) error {
-	request.Header.Set("X-Muxterm-Agent", "1")
-	if token := os.Getenv("MUXTERM_CHAT_ORIGIN_TOKEN"); token != "" {
-		request.Header.Set("X-Muxterm-Origin", token)
+	defer identity.ExpandHeaders(request.Header)
+	request.Header.Set("X-Chiso-Agent", "1")
+	if token := identity.Getenv("MUXTERM_CHAT_ORIGIN_TOKEN"); token != "" {
+		request.Header.Set("X-Chiso-Origin", token)
 	}
-	if path := os.Getenv("MUXTERM_CHAT_ORIGIN_FILE"); path != "" {
+	if path := identity.Getenv("MUXTERM_CHAT_ORIGIN_FILE"); path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("read caller capability: %w", err)
@@ -20,7 +23,7 @@ func setChatCaller(request *http.Request) error {
 		if strings.TrimSpace(string(data)) == "" {
 			return fmt.Errorf("empty caller capability")
 		}
-		request.Header.Set("X-Muxterm-Origin", strings.TrimSpace(string(data)))
+		request.Header.Set("X-Chiso-Origin", strings.TrimSpace(string(data)))
 	}
 	return nil
 }

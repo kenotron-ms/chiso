@@ -23,14 +23,14 @@ if err := chatattachments.RegisterRoutes(s.mux, store, protect); err != nil { re
 `RegisterRoutes` registers these protected routes:
 
 * `POST /api/sdk-chat-attachments` — one `multipart/form-data` field named
-  `file`, with header `X-Muxterm-Chat-Attachment: 1`. Returns HTTP 201 and
+  `file`, with header `X-Chiso-Chat-Attachment: 1`. Returns HTTP 201 and
   `{id,filename,contentType,kind,size}`. `kind` is `image` only when magic
   bytes identify PNG, JPEG, GIF, or WebP; every other accepted type is `file`.
   An image MIME claim with non-image bytes is rejected.
 * `GET /api/sdk-chat-attachments/{id}` — returns the original bytes as a
   download, with stored content type and `X-Content-Type-Options: nosniff`.
 
-Both routes require muxterm's existing authentication wrapper. The upload
+Both routes require chiso's existing authentication wrapper. The upload
 header prevents a cross-origin form post from using an ambient cookie.
 The package does not mount itself in `server.New`: that route registration
 lives in an existing file outside this lane's new-files-only scope.

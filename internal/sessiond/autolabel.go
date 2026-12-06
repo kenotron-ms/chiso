@@ -62,7 +62,7 @@ var labelStopwords = wordSet(
 		// coding agent opens with some arrangement of "I want you to", "make
 		// sure you", "figure out a way to", "new worktree for you to work on
 		// this" -- and none of it says what the work is about. The nouns for
-		// the act of asking itself ("muxterm feedback:", "a note about",
+		// the act of asking itself ("chiso feedback:", "a note about",
 		// "question:") are here for the same reason.
 		` add added adding build building change changing create created
 	 creating figure fix fixed fixes fixing get gets getting help implement
@@ -72,10 +72,10 @@ var labelStopwords = wordSet(
 	 worktree worktrees write writing feedback note notes question request` +
 
 		// The repository's own name, which labels nothing inside its own
-		// repository -- every prompt here is about muxterm. A component name
-		// that merely starts with it ("muxterm-sessiond") is a different
+		// repository -- every prompt here is about chiso. A component name
+		// that merely starts with it ("chiso-sessiond") is a different
 		// matter and deliberately survives: that one does say which part.
-		` muxterm`,
+		` chiso`,
 )
 
 // wordSet turns a whitespace-separated word list into a lookup set. The list
@@ -94,7 +94,7 @@ func wordSet(words string) map[string]struct{} {
 // or "" when argv is not one of the shapes a lane is started with:
 //
 //	amplifier run <prompt> --mode chat        interactive lane
-//	bash -c <script> muxterm-goal-lane <cond> goal lane -- see goallane.go
+//	bash -c <script> chiso-goal-lane <cond> goal lane -- see goallane.go
 //	claude <prompt>
 //
 // Those are matched literally, straight off web/src/lib/harness.ts and
@@ -144,7 +144,7 @@ func promptFromArgv(argv []string) string {
 		}
 	case HarnessCodex:
 		// The prompt is positional too, but "first non-flag argument" is the
-		// WRONG rule here and would name every Codex pane after muxterm's own
+		// WRONG rule here and would name every Codex pane after chiso's own
 		// plumbing: the lane carries `-c notify=[...]` (codex_notify.go), and
 		// that override is a separate argv element which is not itself a flag.
 		//
@@ -213,7 +213,7 @@ func labelFromPrompt(prompt string) string {
 
 // firstMeaningfulLine picks the line of a prompt a human would read as its
 // subject. It mirrors _first_line() in the Amplifier hook
-// (modules/hooks-muxterm-session/.../state.py) on purpose: two producers of a
+// (modules/hooks-chiso-session/.../state.py) on purpose: two producers of a
 // session's name that disagree about where that name starts would name the
 // same session two different things.
 //
@@ -252,7 +252,7 @@ func firstMeaningfulLine(prompt string) string {
 // punctuation around it, so "This:", "this" and "(this)" are the same word and
 // a lone "-" is no word at all.
 //
-// Punctuation INSIDE the word is kept deliberately: "muxterm-sessiond" and
+// Punctuation INSIDE the word is kept deliberately: "chiso-sessiond" and
 // "don't" are each one word, and splitting them would produce a meaningless
 // fragment in the first case and a missed stopword in the second.
 func normalizeLabelWord(field string) string {

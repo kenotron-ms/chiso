@@ -12,7 +12,7 @@ import (
 // disk. sessionstore.go is the consumer half.
 //
 // This exists as exported package API, rather than being inlined into the CLI
-// verb that uses it, because `muxterm session report` and the common hook
+// verb that uses it, because `chiso session report` and the common hook
 // ingress both project snapshots through it. The atomic-write discipline,
 // the validation, and the schema version must have exactly ONE home. A second
 // copy is a second place to forget the .tmp rename.
@@ -30,7 +30,7 @@ const maxSessionIDLen = 128
 // This is a SECURITY boundary, not a style check. The session id is
 // concatenated into a path, so an id containing a separator or a parent
 // reference would let a producer write outside the spool directory entirely --
-// and `muxterm session report --session-id ...` takes that id from whatever
+// and `chiso session report --session-id ...` takes that id from whatever
 // shell script is calling it. An id is therefore restricted to characters that
 // cannot mean anything to a path resolver.
 //
@@ -59,8 +59,8 @@ func ValidSessionID(id string) bool {
 // pid is the process whose pane this session belongs to -- NOT necessarily the
 // caller's own pid. The daemon locates a row by walking /proc ancestry from
 // this pid up to a pane's root shell, so it must name a process that is alive
-// and inside a muxterm pane. A short-lived reporter (a shell script, a CI step)
-// should pass its parent's pid; see the --pid flag on `muxterm session report`.
+// and inside a chiso pane. A short-lived reporter (a shell script, a CI step)
+// should pass its parent's pid; see the --pid flag on `chiso session report`.
 //
 // Validation is strict and errors are returned rather than swallowed. A
 // producer that silently writes garbage is worse than one that fails: the
@@ -96,7 +96,7 @@ func writeSessionSnapshot(row SessionState, pid int, start uint64, sid int) (str
 		}, ", "))
 	}
 	if pid <= 0 && !sessionStateIsTerminal(row.State) {
-		return "", fmt.Errorf("invalid pid %d: must be a live process inside a muxterm pane", pid)
+		return "", fmt.Errorf("invalid pid %d: must be a live process inside a chiso pane", pid)
 	}
 
 	// The daemon fills these during the join; see the doc comment.

@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // fakeDaemonConn is a test double satisfying DaemonConn. It records the calls it

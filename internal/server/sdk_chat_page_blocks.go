@@ -194,7 +194,7 @@ func legacyNativePageBlocks(blocks []utilityPageBlock) []map[string]any {
 			props["caption"] = block.Text
 		case "page":
 			if block.ChildPageID != "" {
-				out = append(out, map[string]any{"type": "paragraph", "content": []map[string]any{{"type": "link", "href": "#muxterm-page-" + block.ChildPageID, "content": "↗ " + block.Text}}})
+				out = append(out, map[string]any{"type": "paragraph", "content": []map[string]any{{"type": "link", "href": "#chiso-page-" + block.ChildPageID, "content": "↗ " + block.Text}}})
 				continue
 			}
 		}

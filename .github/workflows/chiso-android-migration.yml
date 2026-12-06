@@ -1,0 +1,114 @@
+name: Chiso Android migration preview
+
+on:
+  workflow_call:
+    inputs:
+      baseline_tag:
+        default: v0.52.289
+        required: false
+        type: string
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_BASE64:
+        required: true
+      ANDROID_RELEASE_KEYSTORE_PASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      baseline_tag:
+        description: Published legacy APK to upgrade in the disposable emulator
+        default: v0.52.289
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  signed-android-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build the real browser and sessiond host
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpam0g-dev dbus-user-session
+          npm ci --prefix web
+          npm run build --prefix web
+          go build -ldflags '-X main.version=0.99.190' -o "$RUNNER_TEMP/chiso-android-host" ./cmd/chiso
+      - name: Prepare existing Android release signing identity
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_RELEASE_KEYSTORE_BASE64" || { echo 'BLOCKED-Android-release-keystore: repository signing secret is unavailable'; exit 1; }
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chiso-android-release.p12"
+          chmod 600 "$RUNNER_TEMP/chiso-android-release.p12"
+          echo "ANDROID_RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/chiso-android-release.p12" >> "$GITHUB_ENV"
+      - name: Build signed candidate without publishing a release
+        env:
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease -PchisoVersion=0.99.190 -PchisoVersionCode=99190
+      - name: Fetch published legacy APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASELINE_TAG: ${{ inputs.baseline_tag }}
+        run: |
+          [[ "$BASELINE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/chiso-android-baseline"
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "Muxterm-${BASELINE_TAG#v}-android.apk" --dir "$RUNNER_TEMP/chiso-android-baseline"
+      - name: Provision a fresh task-owned Android emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          mkdir -p "$RUNNER_TEMP/chiso-android-avd" "$RUNNER_TEMP/chiso-android-user"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/chiso-android-avd" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/chiso-android-user" >> "$GITHUB_ENV"
+          printf 'no\n' | ANDROID_AVD_HOME="$RUNNER_TEMP/chiso-android-avd" \
+            ANDROID_USER_HOME="$RUNNER_TEMP/chiso-android-user" \
+            "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name chiso-migration --path "$RUNNER_TEMP/chiso-android-avd/chiso-migration.avd" \
+            --package 'system-images;android-34;google_apis;x86_64' --device pixel_7
+      - name: Prepare failure-only observation of the unchanged signed WebView
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/chiso-frida-python"
+          "$RUNNER_TEMP/chiso-frida-python/bin/pip" install --disable-pip-version-check frida==16.7.19
+          mkdir -p "$RUNNER_TEMP/chiso-frida"
+          gh release download 16.7.19 --repo frida/frida \
+            --pattern frida-server-16.7.19-android-x86_64.xz --dir "$RUNNER_TEMP/chiso-frida"
+          xz -d "$RUNNER_TEMP/chiso-frida/frida-server-16.7.19-android-x86_64.xz"
+      - name: Verify signed update, saved host, browser data and permissions
+        env:
+          CHISO_DTU_BINARY: ${{ runner.temp }}/chiso-android-host
+          CHISO_ANDROID_CANDIDATE_APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
+          CHISO_ANDROID_BASELINE_TAG: ${{ inputs.baseline_tag }}
+        run: bash tools/verify-chiso-android-dtu.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chiso-android-migration-evidence
+          path: ${{ runner.temp }}/chiso-android-dtu
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: chiso-android-signed-preview
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

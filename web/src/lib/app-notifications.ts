@@ -53,7 +53,7 @@ export const appNotifications = {
       if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
-      window.dispatchEvent(new CustomEvent('mux-notification', {detail:n}));
+      window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
     });
   },
   async claim(id: string) {
@@ -73,7 +73,7 @@ export const appNotifications = {
   async act(n: AppNotification) {
     const action = actions.get(n.id);
     if (action) { await action(); return; }
-    window.dispatchEvent(new CustomEvent('mux-notification-open', {detail:n}));
+    window.dispatchEvent(new CustomEvent('chiso-notification-open', {detail:n}));
   },
 };
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
@@ -90,7 +90,7 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
     return response;
   } catch (error) {
     if (notification.reportErrors===false || (error as Error).name === 'AbortError') throw error;
-    const message='The request did not reach Muxterm. Check your connection and try again.';
+    const message='The request did not reach Chiso. Check your connection and try again.';
     await reportAppError('Connection failed', message, `network:${url}`);
     throw new TypeError(message,{cause:error});
   }
@@ -139,7 +139,7 @@ export function startAppNotifications() {
         const {events}=await response.json() as {events:InboxNotice[]};
         for(const event of events) { await receiveInbox(event,host); if(event.id) localStorage.setItem(cursorKey,event.id); }
       }
-    } catch { void reportAppError('Inbox notifications interrupted','Saved Inbox sources are unchanged. Muxterm will retry automatically.','inbox-delivery'); }
+    } catch { void reportAppError('Inbox notifications interrupted','Saved Inbox sources are unchanged. Chiso will retry automatically.','inbox-delivery'); }
     finally { inboxPending=false; }
   }
   void pollInbox();
@@ -147,7 +147,7 @@ export function startAppNotifications() {
 
   window.addEventListener('unhandledrejection', e => { void reportAppError('Application error', String(e.reason instanceof Error ? e.reason.message : e.reason)); });
   window.addEventListener('error', e => { if (e.message) void reportAppError('Application error', e.message); });
-  window.addEventListener('offline', () => { void reportAppError('You are offline', 'Muxterm will reconnect when your connection returns.', 'offline'); });
+  window.addEventListener('offline', () => { void reportAppError('You are offline', 'Chiso will reconnect when your connection returns.', 'offline'); });
   let pending = false;
   async function poll() {
     if (pending) return;
@@ -163,7 +163,7 @@ export function startAppNotifications() {
         localStorage.setItem(cursorKey, String(Math.max(result.cursor, Number(localStorage.getItem(cursorKey) || 0))));
       }
     } catch {
-      if (navigator.onLine) void reportAppError('Notification delivery interrupted', 'Your notification history is safe. Muxterm will retry automatically.', 'notification-sync');
+      if (navigator.onLine) void reportAppError('Notification delivery interrupted', 'Your notification history is safe. Chiso will retry automatically.', 'notification-sync');
     } finally { pending = false; }
   }
   void poll();

@@ -53,7 +53,7 @@ func (server *Server) connectionRequestMutation(writer http.ResponseWriter, requ
 		http.Error(writer, "Cross-site request denied", http.StatusForbidden)
 		return false
 	}
-	if request.Header.Get("X-Muxterm-Connection-Request") != "1" {
+	if request.Header.Get("X-Chiso-Connection-Request") != "1" {
 		http.Error(writer, "Missing connection request header", http.StatusForbidden)
 		return false
 	}

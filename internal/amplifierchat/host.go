@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const DefaultReadyTimeout = 90 * time.Second
@@ -65,7 +67,7 @@ func (s *Subscription) Close() {
 }
 
 func ResolveInterpreter() (string, error) {
-	if name := os.Getenv("MUXTERM_AMPLIFIER_PYTHON"); name != "" {
+	if name := identity.Getenv("MUXTERM_AMPLIFIER_PYTHON"); name != "" {
 		return exec.LookPath(name)
 	}
 	amp, err := exec.LookPath("amplifier")
@@ -122,17 +124,17 @@ func (h *Host) Start(mcpBinary string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("muxterm-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
+	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
 	cmd.Dir = cwd
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
-		if strings.HasPrefix(key, "MUXTERM_LANE_") || strings.HasPrefix(key, "MUXTERM_ROOT_") {
+		if strings.HasPrefix(key, "MUXTERM_LANE_") || strings.HasPrefix(key, "MUXTERM_ROOT_") || strings.HasPrefix(key, "CHISO_LANE_") || strings.HasPrefix(key, "CHISO_ROOT_") {
 			continue
 		}
 		env = append(env, item)
 	}
-	cmd.Env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=utf-8", "MUXTERM_CHAT_MCP_BIN="+mcpBinary)
+	cmd.Env = append(env, "PYTHONUNBUFFERED=1", "PYTHONIOENCODING=utf-8", "CHISO_CHAT_MCP_BIN="+mcpBinary, "MUXTERM_CHAT_MCP_BIN="+mcpBinary)
 	setPdeathsig(cmd)
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {

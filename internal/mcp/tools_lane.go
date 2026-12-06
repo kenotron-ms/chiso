@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
 
 // The coding-agent CLIs a lane can be launched into. These names are the ones
@@ -43,9 +43,9 @@ var Launchable = sessiond.LaunchableHarnesses
 // no `--mode chat`, and adding one would still destroy the loop.
 //
 // This is the ONE place lane argv is built. The MCP spawn_lane tool below and
-// the `muxterm spawn-lane` CLI subcommand (cmd/muxterm/spawn_lane_cmd.go) both
+// the `chiso spawn-lane` CLI subcommand (cmd/chiso/spawn_lane_cmd.go) both
 // call it, so a lane started by an agent and a lane started from a shell cannot
-// drift apart. The duplicated key table in cmd/muxterm/pane_cmd.go is what that
+// drift apart. The duplicated key table in cmd/chiso/pane_cmd.go is what that
 // drift looks like when it is allowed to happen.
 //
 // TWIN: harnessArgv in web/src/lib/harness.ts is the TypeScript version of
@@ -119,7 +119,7 @@ func checkWorkspaceName(name string) error {
 // possible in the daemon's registry; the first match in list order wins.
 func ResolveOrCreateWorkspace(c *sessiond.Client, name string) (id string, created bool, err error) {
 	// Validated HERE rather than in each caller: this is the one door through
-	// which both the MCP tool and the `muxterm spawn-lane` CLI reach
+	// which both the MCP tool and the `chiso spawn-lane` CLI reach
 	// CreateWorkspace, so it is the only place a bad name can be stopped once.
 	if err := checkWorkspaceName(name); err != nil {
 		return "", false, err

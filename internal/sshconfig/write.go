@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // configMode is the permission an ssh client config must have. 0600 is not
@@ -20,8 +20,8 @@ const configMode fs.FileMode = 0o600
 const sshDirMode fs.FileMode = 0o700
 
 // backupSuffix prefixes the timestamp in a backup file name, so backups sort
-// next to the config they came from and are obviously muxterm's doing.
-const backupSuffix = ".muxterm-backup-"
+// next to the config they came from and are obviously chiso's doing.
+const backupSuffix = ".chiso-backup-"
 
 // maxBackupAttempts bounds the search for an unused backup name within one
 // timestamp second.
@@ -32,7 +32,7 @@ const maxBackupAttempts = 100
 //
 // Once per invocation is the right granularity: a backup exists so the user can
 // undo what this command did, and a second copy taken after the first write
-// would capture muxterm's own output rather than the state worth restoring.
+// would capture chiso's own output rather than the state worth restoring.
 //
 // original is the exact content the edit was computed from, not a fresh read:
 // backing up anything else could preserve a state that was never the input.

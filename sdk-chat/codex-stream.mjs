@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { agentCommand } from './agent-command.mjs';
-import { instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 
 const tokenFields = ['inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens',
   'outputTokens', 'reasoningOutputTokens', 'totalTokens'];
@@ -90,30 +90,30 @@ function runtime() {
 }
 
 function mcpConfig(session) {
-  const muxterm = process.env.MUXTERM_CHAT_MCP_BIN;
-  if (!muxterm) return {};
+  const chiso = chisoEnv('MUXTERM_CHAT_MCP_BIN');
+  if (!chiso) return {};
   const dataDir = join(instanceDataHome(), 'muxterm', 'sdk-chat');
   const env = { ...instanceMcpEnv() };
   // App-server applies thread/start and thread/resume config to that thread's
   // MCP connections. Keep the native MCP processes and chat identity separate
   // even though the app-server transport is shared.
-  env.MUXTERM_CHAT_SESSION_ID = session.id;
-  env.MUXTERM_CHAT_ORIGIN_FILE = session.originFile;
-  const servers = { muxterm: { command: muxterm, args: ['mcp'], env } };
+  env.CHISO_CHAT_SESSION_ID = env.MUXTERM_CHAT_SESSION_ID = session.id;
+  env.CHISO_CHAT_ORIGIN_FILE = env.MUXTERM_CHAT_ORIGIN_FILE = session.originFile;
+  const servers = { chiso: { command: chiso, args: ['mcp'], env } };
   if (existsSync(join(dataDir, 'connections', 'github-enabled'))) {
     const githubEnv = { ...env };
     for (const key of ['PATH', 'HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR']) {
       if (process.env[key]) githubEnv[key] = process.env[key];
     }
-    servers.github = { command: muxterm, args: ['connection-mcp', 'github'], env: githubEnv };
+    servers.github = { command: chiso, args: ['connection-mcp', 'github'], env: githubEnv };
   }
   if (existsSync(join(dataDir, 'connections', 'remote.json')))
-    servers.remote = { command: muxterm, args: ['connection-mcp', 'remote'], env };
+    servers.remote = { command: chiso, args: ['connection-mcp', 'remote'], env };
   const microsoftRoot = join(dataDir, 'connections', 'microsoft-graph');
   if (existsSync(join(microsoftRoot, 'personal', 'enabled'))) {
     const microsoftEnv = { ...env };
     for (const key of ['PATH', 'HOME']) if (process.env[key]) microsoftEnv[key] = process.env[key];
-    servers.microsoft_personal = { command: muxterm, args: ['connection-mcp', 'microsoft-personal'], env: microsoftEnv };
+    servers.microsoft_personal = { command: chiso, args: ['connection-mcp', 'microsoft-personal'], env: microsoftEnv };
   }
   return { mcp_servers: servers };
 }
@@ -149,7 +149,7 @@ class CodexRuntime {
   }
 
   async initialize() {
-    await this.request('initialize', { clientInfo: { name: 'muxterm', title: 'muxterm SDK chat', version: '1' }, capabilities: { experimentalApi: true } });
+    await this.request('initialize', { clientInfo: { name: 'chiso', title: 'chiso SDK chat', version: '1' }, capabilities: { experimentalApi: true } });
     this.process.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
   }
 
@@ -300,7 +300,7 @@ export class CodexStream {
         } else if (account.account?.type === 'apiKey' && config &&
             !config.openai_base_url && standardTier(config.service_tier) && !config.model_providers?.openai) {
           this.usagePricing = {
-            reason: process.env.MUXTERM_CODEX_OPENAI_PROJECT_TIER === 'standard' ? undefined
+            reason: chisoEnv('MUXTERM_CODEX_OPENAI_PROJECT_TIER') === 'standard' ? undefined
               : 'The OpenAI project default service tier is unconfirmed.',
             nonstandardModels: new Set((catalog.data || []).filter(model => !standardTier(model.defaultServiceTier))
               .map(model => model.model || model.id)),

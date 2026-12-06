@@ -9,7 +9,7 @@ interface Args { value:string; options:ColorChoiceOption[]; fallbackColor:string
 const meta = {
   title:'Primitives/Color picker', tags:['autodocs'],
   args:{value:'#2b5889',options:dark,fallbackColor:'#16161e'},
-  render:(args:Args) => html`<div style="width:min(440px,100%)"><mux-ui-color-picker .value=${args.value} .options=${args.options} .fallbackColor=${args.fallbackColor} inputLabel="Pick a custom color"></mux-ui-color-picker></div>`,
+  render:(args:Args) => html`<div style="width:min(440px,100%)"><chiso-ui-color-picker .value=${args.value} .options=${args.options} .fallbackColor=${args.fallbackColor} inputLabel="Pick a custom color"></chiso-ui-color-picker></div>`,
 } satisfies Meta<Args>;
 export default meta;
 type Story = StoryObj<Args>;

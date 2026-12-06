@@ -1,6 +1,6 @@
 # One brief, six Work items
 
-A 22-second silent demo captured in one real Muxterm project. Keep the app full-frame. Use the recorded click positions for the pointer.
+A 22-second silent demo captured in one real Chiso project. Keep the app full-frame. Use the recorded click positions for the pointer.
 
 | Time | Action |
 | --- | --- |

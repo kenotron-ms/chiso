@@ -213,7 +213,7 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 // The caller holds the Work admission and chat adapter locks and has checked the chat state.
 func (s *Server) sendSDKRecovery(ctx context.Context, chat *sdkChat, inputID string, goalOnly bool, beforeSend func() error) (json.RawMessage, error) {
 	h := s.sdkChats
-	content := "Muxterm updated while your approved goal was active. Inspect the conversation and current work. Continue only unfinished work toward the approved goal, and verify before repeating an action. Briefly note the update in your response."
+	content := "Chiso updated while your approved goal was active. Inspect the conversation and current work. Continue only unfinished work toward the approved goal, and verify before repeating an action. Briefly note the update in your response."
 	displayContent := "Continue goal after update"
 	if !goalOnly {
 		lastRequest, err := sdkLastRecoverableInput(filepath.Join(h.dir, chat.ID+".ndjson"))

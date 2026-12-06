@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/kenotron-ms/muxterm/internal/sessiond"
-	"github.com/kenotron-ms/muxterm/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/sessiond"
+	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
 // trackingDaemonConn wraps fakeDaemonConn and records which create method was called.
@@ -23,7 +23,7 @@ func (f *trackingDaemonConn) CreatePane(cmd []string, placement string, referenc
 // TestAttachClient_OnPaneAdded_RelaysBrowserSurfaceKind and
 // TestHandleTextInput_TypeCreateBrowserPane_CallsCreateBrowserPane lived here,
 // along with trackingDaemonConn.CreateBrowserPane. They were removed when
-// muxterm dropped browser pane support: TypeCreateBrowserPane,
+// chiso dropped browser pane support: TypeCreateBrowserPane,
 // DaemonConn.CreateBrowserPane, and Message/PaneInfo.SurfaceKind no longer
 // exist. The surviving test below still covers the TypeCreatePane relay path.
 

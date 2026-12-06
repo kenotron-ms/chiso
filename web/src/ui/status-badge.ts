@@ -6,8 +6,8 @@ export type StatusBadgeAppearance = 'pill' | 'plain';
 
 /** Short, textual state label. The optional dot adds a visual cue but never
  * replaces the text that names the state. */
-@customElement('mux-ui-status-badge')
-export class MuxUIStatusBadge extends LitElement {
+@customElement('chiso-ui-status-badge')
+export class ChisoUIStatusBadge extends LitElement {
   @property({ reflect: true }) tone: StatusTone = 'neutral';
   @property({ reflect: true }) appearance: StatusBadgeAppearance = 'pill';
   @property({ type: Boolean, reflect: true }) dot = false;
@@ -53,5 +53,5 @@ export class MuxUIStatusBadge extends LitElement {
 }
 
 declare global {
-  interface HTMLElementTagNameMap { 'mux-ui-status-badge': MuxUIStatusBadge }
+  interface HTMLElementTagNameMap { 'chiso-ui-status-badge': ChisoUIStatusBadge }
 }

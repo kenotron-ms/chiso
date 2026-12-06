@@ -8,14 +8,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
 const anonymousReleaseCacheAge = 24 * time.Hour
 const authenticatedReleaseCacheAge = 15 * time.Minute
 const failedCheckAge = 2 * time.Minute
 
-// releaseCache is shared by every muxterm process under the same user. No
+// releaseCache is shared by every chiso process under the same user. No
 // credentials are stored here. The lock covers the network request as well as
 // the read/write, so simultaneous fresh processes spend only one API request.
 type releaseCache struct {
@@ -30,14 +31,14 @@ type releaseCache struct {
 }
 
 func releaseCachePath() (string, error) {
-	if dir := os.Getenv("MUXTERM_UPDATE_CACHE_DIR"); dir != "" {
+	if dir := identity.Getenv("MUXTERM_UPDATE_CACHE_DIR"); dir != "" {
 		return filepath.Join(dir, "github-release.json"), nil
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "muxterm", "github-release.json"), nil
+	return filepath.Join(identity.Directory(dir), "github-release.json"), nil
 }
 
 func lockedReleaseCache(fn func(*releaseCache) (*Release, error)) (*Release, error) {

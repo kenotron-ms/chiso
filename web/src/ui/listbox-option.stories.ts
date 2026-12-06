@@ -7,7 +7,7 @@ const meta = {
   title:'Components/Listbox Option', tags:['autodocs'],
   args:{label:'Atlas',description:'/home/demo/atlas',selected:true,active:false,showCheck:true,layout:'stacked' as const},
   render:(args:OptionArgs) => html`<div style="width:min(350px,100%);padding:var(--ui-space-5);background:var(--ui-surface-raised)">
-    <mux-ui-listbox-option .label=${args.label} .description=${args.description} .selected=${args.selected} .active=${args.active} .showCheck=${args.showCheck} .layout=${args.layout}></mux-ui-listbox-option>
+    <chiso-ui-listbox-option .label=${args.label} .description=${args.description} .selected=${args.selected} .active=${args.active} .showCheck=${args.showCheck} .layout=${args.layout}></chiso-ui-listbox-option>
   </div>`,
 } satisfies Meta<OptionArgs>;
 export default meta;

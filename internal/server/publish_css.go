@@ -7,7 +7,7 @@ package server
 // and because the page must render legibly even if the script never arrives.
 //
 // Deliberately plain: this page is somebody's document, seen by somebody who
-// has never heard of muxterm. It carries no app chrome, no branding beyond one
+// has never heard of chiso. It carries no app chrome, no branding beyond one
 // grey footer line, and no controls -- there is nothing here to click.
 //
 // ⛔ IT IS ALSO SERVED TO THE ARTIFACT VIEWER, VERBATIM, and that is what the
@@ -89,7 +89,7 @@ body, .doc-body {
 //
 // Deliberately typographic. No card, no rounded container, and no bolded
 // side border used as a status signal -- indentation, weight and ink carry
-// the structure, which is what a reader who has never heard of muxterm
+// the structure, which is what a reader who has never heard of chiso
 // actually needs from somebody's docs folder.
 const publicTreeCSS = `
 .pub-crumbs {

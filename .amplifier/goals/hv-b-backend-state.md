@@ -2,7 +2,7 @@
 
 ## Outcome
 
-muxterm learns, for every Amplifier session running in one of its panes, what
+chiso learns, for every Amplifier session running in one of its panes, what
 that session is actually doing — **declared by the session itself, not inferred
 from the terminal.** The daemon holds that state and pushes it to browsers
 across every workspace, following the `workspace-preview` precedent.
@@ -19,12 +19,12 @@ Amplifier's kernel already publishes it — this lane carries it across.
 
 ## ⛔ HARD SAFETY CONSTRAINT — read before running anything
 
-A human is **using a live muxterm right now** to talk to the orchestrator. It
-runs as `muxterm serve --addr 127.0.0.1:9090` on the **default** sessiond socket,
+A human is **using a live chiso right now** to talk to the orchestrator. It
+runs as `chiso serve --addr 127.0.0.1:9090` on the **default** sessiond socket,
 fronted by Caddy at https://muxterm.ampbox.io. There is also a `python3 -m
 http.server 8477` serving design mockups.
 
-- **NEVER** run `pkill muxterm`, `pkill sessiond`, `killall`, or any broad kill.
+- **NEVER** run `pkill chiso`, `pkill sessiond`, `killall`, or any broad kill.
 - **NEVER** touch anything on port 9090, port 8477, or the default socket.
 - **DO NOT run `make dev-local`.** It binds a single fixed port (8313) and one
   shared runtime dir; sibling lanes run concurrently and would collide. The
@@ -34,10 +34,10 @@ http.server 8477` serving design mockups.
 
 ## Working agreement
 
-- Working directory: `/home/ken/workspace/muxterm-hv-worktrees/hv-b-backend-state`
+- Working directory: `/home/ken/workspace/chiso-hv-worktrees/hv-b-backend-state`
 - Branch: `goal/hv-b-backend-state`
 - Base SHA: pinned by the launcher. Work ONLY here. Do not touch the main
-  checkout at `/home/ken/workspace/muxterm` or any sibling worktree.
+  checkout at `/home/ken/workspace/chiso` or any sibling worktree.
 - **Never merge to main.** Push your branch; the orchestrator merges.
 - **Commit early, push always.**
 
@@ -45,12 +45,12 @@ http.server 8477` serving design mockups.
 
 - `internal/sessiond/**` — including `sessionstate.go`, which is pre-committed
 - `internal/server/**` — `server.go`, `protocol.go`, `subscriber.go`, `ws.go`
-- `modules/hooks-muxterm-session/**`
+- `modules/hooks-chiso-session/**`
 
-**You do NOT own:** `cmd/muxterm/**` (Lane A), `web/**` (Lane C),
+**You do NOT own:** `cmd/chiso/**` (Lane A), `web/**` (Lane C),
 `internal/config/**` (Lane C owns config for the keybinding). If you need a
 change there, record it in `residuals[]` and continue. **Do not add a CLI
-subcommand** — `cmd/muxterm/cli.go` is Lane A's and a dispatch-case collision is
+subcommand** — `cmd/chiso/cli.go` is Lane A's and a dispatch-case collision is
 exactly the kind of merge conflict this batch exists to avoid.
 
 ## The contract is already pinned
@@ -78,7 +78,7 @@ and the whole home view becomes worthless. Get this right before anything else.
 
 ## Build in this order — each step is independently valuable
 
-### 1. Hook writes state snapshots (`modules/hooks-muxterm-session/`)
+### 1. Hook writes state snapshots (`modules/hooks-chiso-session/`)
 
 Extend the existing hook. It already mounts and fires on `SESSION_START`, where
 it calls `setproctitle` for crash recovery — **keep that behaviour intact.**
@@ -108,7 +108,7 @@ Import names come from `amplifier_core.events`. **Verified real event strings**
 
 **Transport: write a file. Do not speak the binary protocol from Python.**
 Atomic-write one JSON snapshot per session to a spool directory, e.g.
-`${XDG_RUNTIME_DIR:-/tmp}/muxterm/session-state/<session_id>.json` (write to
+`${XDG_RUNTIME_DIR:-/tmp}/chiso/session-state/<session_id>.json` (write to
 `.tmp` then `os.replace`). Snapshots are idempotent, so a missed write is
 self-healing on the next event. The hook must **never block or crash the
 session** — wrap everything in try/except and degrade silently, exactly as the
@@ -116,7 +116,7 @@ existing `setproctitle` path does.
 
 Pane and workspace association: the hook knows its own pid. sessiond knows which
 pane owns which pid. Let the daemon do that join rather than teaching the hook
-about muxterm internals.
+about chiso internals.
 
 ### 2. Daemon reads snapshots into a store (`internal/sessiond/`)
 

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 type workGraphNode struct {
@@ -223,7 +223,7 @@ func (s *Server) handleSDKWorkGraph(w http.ResponseWriter, r *http.Request) {
 		item.GraphIntegrationID = ids[req.Integration]
 	}
 	if h.updateUntil.Load() > time.Now().UnixNano() {
-		http.Error(w, "Muxterm is preparing an automatic update; retry the Work change shortly", http.StatusServiceUnavailable)
+		http.Error(w, "Chiso is preparing an automatic update; retry the Work change shortly", http.StatusServiceUnavailable)
 		return
 	}
 	data, err := json.Marshal(receipt)

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kenotron-ms/muxterm/internal/authserver"
+	"github.com/kenotron-ms/chiso/internal/authserver"
 )
 
 const (
@@ -24,7 +24,7 @@ type pkceState struct {
 	ReturnTo string `json:"return_to"`
 }
 
-// handleAuthLogin initiates the muxterm-web OAuth 2.1 + PKCE login flow: it
+// handleAuthLogin initiates the chiso-web OAuth 2.1 + PKCE login flow: it
 // generates a fresh code_verifier/state pair, stashes them (plus the
 // original return_to path) in a short-lived HttpOnly cookie, and redirects
 // the browser to /authorize. See design doc Data Flow "Browser login".
@@ -91,7 +91,7 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		msg := "missing or expired login state.\n\n" +
 			"If you waited more than a few minutes, start over.\n\n" +
 			"Otherwise you most likely began signing in at a different address than the one " +
-			"muxterm is configured to use"
+			"chiso is configured to use"
 		if base := s.publicBaseURL(); base != "" {
 			msg += " (" + base + ").\n\nStart at " + base + " and sign in there."
 		} else {
@@ -194,7 +194,7 @@ func randomURLSafeString(nBytes int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// publicBaseURL returns the configured public origin, or "" when muxterm is
+// publicBaseURL returns the configured public origin, or "" when chiso is
 // not in reverse-proxy mode.
 func (s *Server) publicBaseURL() string {
 	// s.behindReverseProxy, not s.cfg.Server.BehindReverseProxy: the
@@ -219,7 +219,7 @@ func (s *Server) secureCookies() bool {
 	return strings.HasPrefix(strings.ToLower(s.publicBaseURL()), "https://")
 }
 
-// safeReturnTo constrains a post-login redirect to a path inside muxterm.
+// safeReturnTo constrains a post-login redirect to a path inside chiso.
 //
 // Anything that could be read by a browser as another origin resolves to
 // "/". url.Parse alone is not sufficient: browsers following the WHATWG URL

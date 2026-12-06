@@ -2,7 +2,7 @@ import type { ChatReferenceTarget } from './chat-reference.js';
 
 declare global { interface Window { __muxtermOpenChatPopout?: (url: string) => void } }
 
-export const chatPopoutOpening = 'muxterm-chat-popout-opening';
+export const chatPopoutOpening = 'chiso-chat-popout-opening';
 
 export function openChatPopout({sessionId, host}: ChatReferenceTarget): string {
   if (!/^[0-9a-f]{32}$/i.test(sessionId)) return 'This chat is unavailable.';

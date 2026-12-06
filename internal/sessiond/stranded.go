@@ -35,9 +35,9 @@ func (s *StrandedDaemon) RecoveryHint() string {
 	killCmd := "  (could not identify the pid; find it with: sudo ss -lx | grep sessiond)"
 	if s.PID > 0 {
 		pidText = fmt.Sprintf("sessiond pid %d", s.PID)
-		killCmd = fmt.Sprintf("  kill %d && muxterm serve", s.PID)
+		killCmd = fmt.Sprintf("  kill %d && chiso serve", s.PID)
 	}
-	return fmt.Sprintf(`a muxterm sessiond is running but UNREACHABLE.
+	return fmt.Sprintf(`a chiso sessiond is running but UNREACHABLE.
 
   %s is alive and still listening (socket inode %d), but the socket
   filename it was bound to no longer exists:

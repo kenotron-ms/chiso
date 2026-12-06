@@ -69,7 +69,7 @@ func (h *sdkChatHost) pendingWorkBoundaryNotice(ownerID string) (string, []sdkWo
 	}
 	sort.Strings(lines)
 	sort.Slice(tokens, func(i, j int) bool { return tokens[i].WorkID < tokens[j].WorkID })
-	return "\n\nMuxterm Work notice (server-authored; comment text is not included):\n" + strings.Join(lines, "\n"), tokens
+	return "\n\nChiso Work notice (server-authored; comment text is not included):\n" + strings.Join(lines, "\n"), tokens
 }
 
 func (h *sdkChatHost) markWorkBoundaryNotices(tokens []sdkWorkBoundaryToken) {
@@ -93,7 +93,7 @@ func (h *sdkChatHost) markWorkBoundaryNotices(tokens []sdkWorkBoundaryToken) {
 		}
 		notice.At = time.Now().UTC()
 		copy.CommentBoundary = &notice
-		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-boundary:" + token.AnchorID, At: notice.At, Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Next-turn comment notice delivered", Text: "Muxterm Work included a check-comments notice in the owner's next turn.", CommentNoticeState: "next-turn-sent"})
+		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-boundary:" + token.AnchorID, At: notice.At, Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Next-turn comment notice delivered", Text: "Chiso Work included a check-comments notice in the owner's next turn.", CommentNoticeState: "next-turn-sent"})
 		copy.Revision++
 		copy.UpdatedAt = notice.At
 		_ = h.saveWorkLocked(&copy)
@@ -152,7 +152,7 @@ func (h *sdkChatHost) workCommentNoticeEligibleLocked(workID, ownerID, anchorID 
 }
 
 func (s *Server) deliverWorkCommentNotice(ctx context.Context, workID, ownerID, anchorID string) {
-	content := fmt.Sprintf("Muxterm Work: Work item %s has unread comments. Read them with get_work_item or read_work_comments, then acknowledge with acknowledge_work_comments. Comment ID: %s.", workID, anchorID)
+	content := fmt.Sprintf("Chiso Work: Work item %s has unread comments. Read them with get_work_item or read_work_comments, then acknowledge with acknowledge_work_comments. Comment ID: %s.", workID, anchorID)
 	body, _ := json.Marshal(map[string]string{"clientRef": "work-comment:" + workID + ":" + ownerID + ":" + anchorID, "content": content})
 	request := httptest.NewRequestWithContext(context.WithValue(ctx, sdkWorkCommentNoticeContextKey{}, sdkWorkCommentNotice{OwnerSessionID: ownerID, AnchorID: anchorID}), http.MethodPost, "/api/sdk-chats/"+ownerID+"/control-send", bytes.NewReader(body))
 	request.SetPathValue("id", ownerID)
@@ -185,7 +185,7 @@ func (s *Server) deliverWorkCommentNotice(ctx context.Context, workID, ownerID, 
 				copy.CommentBoundary = &sdkWorkCommentNotice{OwnerSessionID: ownerID, AnchorID: attention.LatestID, State: "pending", At: time.Now().UTC()}
 			}
 		}
-		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-comment-notice:" + anchorID, At: notice.At, Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "High-priority comment notification " + state, Text: "Muxterm Work " + state + " a check-comments steer to the current owner.", CommentNoticeState: state})
+		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "work-comment-notice:" + anchorID, At: notice.At, Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "High-priority comment notification " + state, Text: "Chiso Work " + state + " a check-comments steer to the current owner.", CommentNoticeState: state})
 		copy.Revision++
 		copy.UpdatedAt = notice.At
 		_ = h.saveWorkLocked(&copy)

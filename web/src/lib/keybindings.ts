@@ -87,14 +87,14 @@ export function installHomeToggle(chord: string, action: () => void): () => void
   return () => window.removeEventListener('keydown', handler, { capture: true });
 }
 
-/** Returns true when muxterm is running as an installed PWA in standalone mode. */
+/** Returns true when chiso is running as an installed PWA in standalone mode. */
 function isPwa(): boolean {
   return window.matchMedia('(display-mode: standalone), (display-mode: window-controls-overlay)').matches;
 }
 
 /**
  * Installs fixed app-level keyboard shortcuts that override browser defaults.
- * These are not user-configurable — they make muxterm feel like a native app.
+ * These are not user-configurable — they make chiso feel like a native app.
  *
  *   Cmd/Ctrl+W      — close the active pane   (interceptable in all modes)
  *   Cmd+Ctrl+T      — open a new pane          (interceptable in all modes —

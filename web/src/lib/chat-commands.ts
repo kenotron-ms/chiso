@@ -6,7 +6,7 @@ type CommandDefinition = {
   parse: (args: string) => ChatCommandInvocation | null;
 };
 
-// Muxterm commands live here. Other leading-slash text passes through to the
+// Chiso commands live here. Other leading-slash text passes through to the
 // selected harness, so its own commands remain available.
 const commands: CommandDefinition[] = [{
   name: 'goal',

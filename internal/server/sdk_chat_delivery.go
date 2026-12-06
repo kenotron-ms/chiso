@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/kenotron-ms/muxterm/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
 
 // A delivery record captures the subscribers at event time. It is committed
