@@ -20,6 +20,7 @@ server_pid = None
 forward = None
 session = None
 messages = []
+captured = False
 done = threading.Event()
 
 
@@ -121,12 +122,14 @@ Java.perform(()=>{
             if isinstance(value, str):
                 value = json.loads(value)
             (work/'failed-webview-dom.json').write_text(json.dumps(value, indent=2)+'\n')
+            captured = True
 except Exception as error:
     (work/'failed-webview-observer-error.txt').write_text(str(error)+'\n')
     raise
 finally:
     if session:
-        session.detach()
+        try: session.detach()
+        except Exception: pass
     if server_pid:
         try:
             if device('shell', 'readlink', '/proc/'+str(server_pid)+'/exe') == remote:
@@ -139,3 +142,6 @@ finally:
         pass
     if forward:
         device('forward', '--remove', 'tcp:'+forward)
+
+if not captured:
+    raise SystemExit(1)

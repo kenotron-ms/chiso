@@ -89,6 +89,28 @@ def tap_label(labels, timeout=30):
     raise RuntimeError('FAIL-Android-native-control: missing ' + repr(labels))
 
 
+def tap_terminal_input(timeout=30):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        xml=tree()
+        if control_bounds(xml, {'Terminal input'}):
+            tap_label({'Terminal input'})
+            return
+        # This WebView exposes xterm's textarea as an unlabeled EditText.
+        # Scope it to the confirmed terminal page, not a native URL dialog.
+        if xml and control_bounds(xml, {'Choose pane'}):
+            fields=[node for node in ET.fromstring(xml).iter('node')
+                    if node.get('package')==package and node.get('class')=='android.widget.EditText'
+                    and node.get('enabled')=='true']
+            if len(fields)==1:
+                bounds=list(map(int,re.findall(r'\d+',fields[0].get('bounds',''))))
+                if len(bounds)==4 and bounds[2]>bounds[0]>=0 and bounds[3]>bounds[1]>=0:
+                    device('shell','input','tap',str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
+                    return
+        time.sleep(1)
+    raise RuntimeError('FAIL-Android-terminal-input: no unique editable field in the real terminal page')
+
+
 def signer(apk):
     text = run(str(build / 'apksigner'), 'verify', '--print-certs', str(apk))
     return re.search(r'certificate SHA-256 digest: (\w+)', text).group(1)
@@ -190,7 +212,7 @@ try:
         raise RuntimeError('FAIL-Android-post-upgrade-WebView: terminal never appeared')
     capture('chiso-before-terminal-input')
     (work/'before-terminal-input.xml').write_text(tree() or '')
-    tap_label({'Terminal input'})
+    tap_terminal_input()
     marker = 'ANDROID_POST_UPGRADE_OK'
     device('shell', 'input', 'text', 'echo%s' + marker)
     device('shell', 'input', 'keyevent', '66')

@@ -83,12 +83,17 @@ def daemon(binary):
     found = {int(pid) for pid in pids.split()}
     if not found:
         raise RuntimeError('real launchd sessiond has no socket owner')
+    daemons = set()
     for pid in found:
         _, command = run('ps', '-p', str(pid), '-o', 'args=')
-        if 'sessiond' not in command or not any(str(p) in command for p in (old_bin, new_bin)):
-            raise RuntimeError('refusing foreign daemon '+command)
-    daemon_pids.update(found)
-    return sorted(found)
+        if not any(str(p) in command for p in (old_bin, new_bin)):
+            raise RuntimeError('refusing foreign socket owner '+command)
+        if 'sessiond' in command:
+            daemons.add(pid)
+    if len(daemons) != 1:
+        raise RuntimeError('expected exactly one real launchd daemon: '+repr(daemons))
+    daemon_pids.update(daemons)
+    return sorted(daemons)
 
 
 def stop_daemons():
@@ -113,16 +118,20 @@ def open_browser(stage, marker):
     if browser:
         pw('close')
         browser = False
-    pw('open', 'http://127.0.0.1:8360/', '--browser=chrome')
+    profile=temp/'chiso-launchd-profiles'/stage
+    profile.parent.mkdir(exist_ok=True)
+    pw('open', 'http://127.0.0.1:8360/', '--browser=chrome', '--persistent', '--profile='+str(profile))
     browser = True
+    expected_root = 'mux-app' if stage in ('legacy-launchd','rolled-back-launchd') else 'chiso-app'
     pw('run-code', """async(page)=>{
+      await page.locator(ROOT).waitFor();
       await page.getByRole('button',{name:'Terminal',exact:true}).click();
       await page.waitForFunction(()=> (window.__chiso||window.__muxterm)?.isAuthoritative(1));
       await page.getByRole('textbox',{name:'Terminal input',exact:true}).focus();
       await page.keyboard.type(COMMAND);
       await page.keyboard.press('Enter');
       await page.waitForFunction(()=> (window.__chiso||window.__muxterm)?.snapshot(1)?.rowText.some(line=>line.trim()===MARKER));
-    }""".replace('COMMAND', json.dumps('echo '+marker)).replace('MARKER', json.dumps(marker)))
+    }""".replace('ROOT', json.dumps(expected_root)).replace('COMMAND', json.dumps('echo '+marker)).replace('MARKER', json.dumps(marker)))
     pw('screenshot', '--filename='+str(work/(stage+'.png')))
 
 
@@ -147,9 +156,21 @@ def read_attachment(identifier, text):
 
 def install(binary):
     # The same safe operator restart boundary used by install.sh on macOS.
+    had_plist = False
     for plist in (old_plist, new_plist):
         if plist.exists():
+            had_plist = True
             run('launchctl', 'unload', plist, ok=False)
+    if had_plist:
+        deadline = time.monotonic()+45
+        while True:
+            try:
+                urlopen('http://127.0.0.1:8360/api/health',timeout=2).close()
+            except Exception:
+                break
+            if time.monotonic()>deadline:
+                raise RuntimeError('old launchd web service did not stop')
+            time.sleep(1)
     run(binary, 'install', '--addr', '127.0.0.1:8360')
     healthy()
 
@@ -174,18 +195,18 @@ try:
     install(old_bin)
     if not old_plist.exists() or new_plist.exists():
         raise RuntimeError('published baseline did not install the legacy launch agent')
-    original_daemon = daemon(old_bin)
     open_browser('legacy-launchd', 'MAC_LEGACY_LAUNCHD_OK')
+    original_daemon = daemon(old_bin)
     old_attachment = attachment('MAC_LEGACY_ATTACHMENT')
     passed('PASS-Mac-legacy-launchd', {'label': plistlib.loads(old_plist.read_bytes())['Label'], 'realBrowserAndSessiond': True})
     install(new_bin)
+    open_browser('upgraded-launchd', 'MAC_CHISO_LAUNCHD_OK')
     label = plistlib.loads(old_plist.read_bytes())['Label']
     if label != 'com.muxterm' or new_plist.exists() or daemon(new_bin) != original_daemon:
         raise RuntimeError('upgrade duplicated or renamed the existing supervisor/daemon')
     for base, canonical, legacy in roots[:3]:
         if not (base/canonical).samefile(base/legacy):
             raise RuntimeError('Mac roots diverged: '+str(base))
-    open_browser('upgraded-launchd', 'MAC_CHISO_LAUNCHD_OK')
     read_attachment(old_attachment, 'MAC_LEGACY_ATTACHMENT')
     later_attachment = attachment('MAC_AFTER_UPGRADE')
     passed('PASS-Mac-launchd-upgrade', {'label': label, 'sameDaemon': True, 'sharedRoots': True, 'legacyAttachment': True})
@@ -214,8 +235,8 @@ try:
     install(new_bin)
     if not new_plist.exists() or old_plist.exists() or plistlib.loads(new_plist.read_bytes())['Label'] != 'com.chiso':
         raise RuntimeError('clean install did not select canonical launchd identity')
-    daemon(new_bin)
     open_browser('clean-launchd', 'MAC_CLEAN_CHISO_LAUNCHD_OK')
+    daemon(new_bin)
     passed('PASS-Mac-clean-launchd', {'label': 'com.chiso', 'realBrowserAndSessiond': True})
     before = new_plist.read_bytes()
     old_plist.write_bytes(before.replace(b'com.chiso', b'com.muxterm'))
