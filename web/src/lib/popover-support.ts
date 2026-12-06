@@ -14,7 +14,7 @@ export function ensurePopoverStyles(root: ShadowRoot): void {
   const installed = installedStyles.get(root);
   if (installed && installed.sheets.every(sheet => root.adoptedStyleSheets?.includes(sheet))
     && installed.elements.every(element => element.parentNode === root)) return;
-  const beforeSheets = root.adoptedStyleSheets ?? [];
+  const beforeSheets = Array.from(root.adoptedStyleSheets ?? []);
   const beforeElements = new Set(root.children);
   injectStyles(root);
   installedStyles.set(root, {
