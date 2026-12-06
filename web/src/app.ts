@@ -54,6 +54,7 @@ import type { ChisoDock } from './components/chiso-dock.js';
 import './components/close-confirmation-modal.js';
 import type { CloseConfirmationModal } from './components/close-confirmation-modal.js';
 import './components/reconnect-overlay.js';
+import './components/terminal-connection-status.js';
 import './components/chiso-sidebar.js';
 import './components/chiso-sdk-chat.js';
 import type { ChisoSDKChat } from './components/chiso-sdk-chat.js';
@@ -812,6 +813,17 @@ export class ChisoApp extends LitElement {
   private _closeRequests = new Map<string, CloseRequestState>();
 
   private _socket: ChisoSocket | null = null;
+  private _appSocket: ChisoSocket | null = null;
+  private _terminalConnectionWanted = false;
+  private _pendingTerminalOpen: (() => void) | null = null;
+  private _terminalAttachTarget: string | null = null;
+  @state() private _terminalAttached = false;
+
+  private _withTerminalConnection(action: () => void): void {
+    this._selectMainSurface(null);
+    if (this._connectionStatus === 'connected') action();
+    else this._pendingTerminalOpen = action;
+  }
   private _unsubscribe: (() => void) | null = null;
   private _unsubscribeChats: (() => void) | null = null;
   private _unsubscribeVoiceCall: (() => void) | null = null;
@@ -910,18 +922,30 @@ export class ChisoApp extends LitElement {
     }
   }
 
-  /** Reveal connection loss above browser top-layer navigation and dialogs. */
+  /** Transport loss never dismisses application context. */
   private _revealReconnectOverlay(): void {
-    this._overlayPanel = null;
-    this._settingsOpenSection = null;
-    this._showCreateModal = false;
-    this._creatingWorkspace = false;
-    this._paletteOpen = false;
-    this._paletteProjectPanel = null;
-    this._paletteReturnFocus = null;
-    this._paletteProjectReturnFocus = null;
-    this._closeDrawer();
-    this._showReconnectOverlay = true;
+    this._showReconnectOverlay = this._updatePending;
+  }
+
+  private _syncTerminalConnection(): void {
+    if (!this._socket) return;
+    const wanted = this._sdkChatId === null && !this._chatPopout;
+    if (wanted === this._terminalConnectionWanted) return;
+    this._terminalConnectionWanted = wanted;
+    if (wanted) {
+      this._socket.connect();
+    } else {
+      this._pendingTerminalOpen = null;
+      this._terminalAttachTarget = null;
+      this._terminalAttached = false;
+      this._closeConfirmation = null;
+      this._confirmingCloseKey = null;
+      this._dropPendingDispatch('the terminal was closed');
+      this._terminalCreateRef = '';
+      this._socket.disconnect();
+      this._connectionStatus = 'disconnected';
+      homeSessions.markStale();
+    }
   }
 
   private _onUpdateStarted = (): void => {
@@ -1100,7 +1124,6 @@ export class ChisoApp extends LitElement {
     this._socket.onSessiondMessage = (msg) => {
       if (msg.type === SessiondType.WorkspaceCreated && this._terminalCreateRef && msg.clientRef === this._terminalCreateRef && msg.workspaceId) {
         this._terminalCreateRef = '';
-        this._socket?.attachWithBreakpoint(msg.workspaceId, currentLayoutMode());
       }
       // For pane-added events carrying an explicit placement token (e.g. from
       // an MCP create_pane call), pre-wire the dock's placement intent BEFORE
@@ -1115,6 +1138,10 @@ export class ChisoApp extends LitElement {
         msg.type !== SessiondType.PaneClosed ||
         (typeof msg.workspaceId === 'string' && msg.workspaceId === store.attached);
       if (appliesToAttachedWorkspace) store.applySessiond(msg);
+      if (msg.type === SessiondType.Composition) {
+        this._terminalAttached = true;
+        this._terminalAttachTarget = null;
+      }
       this._reconcileCloseAuthority(msg);
       this._controller?.onMessage(msg);
       // Replay setup: must run synchronously here, BEFORE binary replay frames
@@ -1270,11 +1297,18 @@ export class ChisoApp extends LitElement {
       this._routePaneOutput(paneId, data);
     });
     this._socket.onControlMessage((msg: Record<string, unknown>) => {
-      if (msg.type === SessiondType.Error) void reportAppError('Terminal request failed', String(msg.message || msg.error || msg.code || 'The terminal request could not complete.'));
+      if (msg.type === SessiondType.Error && msg.code !== 'daemon-unreachable') void reportAppError('Terminal request failed', String(msg.message || msg.error || msg.code || 'The terminal request could not complete.'));
 
-      if (typeof msg.goalChanged === 'string') window.dispatchEvent(new CustomEvent('chiso-goal-changed', { detail: msg.goalChanged }));
-      this._handleControlMessage(msg);
+      // App events are delivered separately, independent of sessiond.
+      if (msg.type === SessiondType.Error || 'detached' in msg) this._handleControlMessage(msg);
     });
+    this._appSocket = new ChisoSocket(store, buildWsUrl('/ws?app=1'));
+    this._appSocket.onControlMessage(msg => this._handleControlMessage(msg));
+    this._appSocket.onReconnect = () => {
+      window.dispatchEvent(new Event('chiso-goal-reconnected'));
+      void sdkChats.refresh();
+    };
+    this._appSocket.connect();
     // The overlay's honest state comes from the socket itself, not from a
     // fixed string set once at disconnect: only the socket knows whether an
     // attempt is in flight or a timer is pending, and when it is due.
@@ -1289,6 +1323,10 @@ export class ChisoApp extends LitElement {
       this._reconnectNextAttemptAt = state.phase === 'waiting' ? state.nextAttemptAt : 0;
     };
     this._socket.onDisconnect = () => {
+      this._terminalAttached = false;
+      this._pendingTerminalOpen = null;
+      this._terminalCreateRef = '';
+      this._creatingWorkspace = false;
       // Session-state subscription is scoped to this daemon connection. Retain
       // any prior rows as a visible fallback, but mark even an empty prior set
       // stale until the reconnect delivers a fresh whole-state snapshot.
@@ -1330,6 +1368,8 @@ export class ChisoApp extends LitElement {
       }
     };
     this._socket.onReconnect = () => {
+      this._connectionStatus = 'connected';
+      this._terminalAttached = false;
       // A socket may briefly reconnect to the old server during a service
       // restart. Keep the update wait visible until the version poll reloads.
       if (!this._updatePending) this._showReconnectOverlay = false;
@@ -1337,17 +1377,21 @@ export class ChisoApp extends LitElement {
       this._daemonUnreachable = false;
       this._reconnectDetail = '';
       chisoLogReset();
-      chisoLog('app reconnect', 'WS connected, bootstrapping');
+      this._reconnectMessage = '';
+      chisoLog('terminal reconnect', 'WS connected, bootstrapping');
       // On (re)connect: attach the last/known workspace, or list + attach the
       // first. This is where the initial composition sync is requested.
-      this._controller?.bootstrap();
+      const pendingOpen = this._pendingTerminalOpen;
+      this._pendingTerminalOpen = null;
+      if (pendingOpen) pendingOpen();
+      else this._controller?.bootstrap(this._terminalAttachTarget ?? undefined);
       // The preview opt-in is per daemon connection, so a reconnect (or a
       // daemon restart underneath us) silently loses it and tiles would just
       // stop arriving. Re-send it here, alongside the composition re-sync.
       // Re-negotiate first; this never replays a pending turn. The coordinator
       // explicitly chooses v2 selection or the unscoped legacy fallback.
     };
-    this._socket.connect();
+    this._syncTerminalConnection();
 
     // Reconnect-while-already-wide: if <chiso-app> disconnects and reconnects
     // while _layoutMode was already 'wide' throughout, no _layoutMode change
@@ -1398,6 +1442,9 @@ export class ChisoApp extends LitElement {
       this._unsubscribe();
       this._unsubscribe = null;
     }
+    this._appSocket?.disconnect();
+    this._appSocket = null;
+    this._terminalConnectionWanted = false;
     if (this._socket) {
       // An intentional close also creates a new relay Client on re-insertion.
       // Reset its per-connection Fleet revision fence before the old socket is
@@ -1421,6 +1468,9 @@ export class ChisoApp extends LitElement {
    */
   override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
     super.willUpdate(changedProperties);
+    if (changedProperties.has('_sdkChatId')) {
+      this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.prepareForDetach();
+    }
     if (this._terminalUtilityOpen) this._terminalUtilityMounted = true;
     this._syncTerminals();
     // Release Split's widths, gutter and drag listeners before hiding the
@@ -1433,6 +1483,7 @@ export class ChisoApp extends LitElement {
 
   override updated(changed: Map<PropertyKey, unknown>): void {
     super.updated(changed);
+    this._syncTerminalConnection();
     if (changed.has('_paletteProjectPanel') && this._paletteProjectPanel) {
       const panel = this.renderRoot.querySelector<HTMLDialogElement>('.palette-project-panel');
       if (panel && !panel.open) panel.showModal();
@@ -1679,15 +1730,20 @@ export class ChisoApp extends LitElement {
                 @pane-create-request="${this._createPaneOptimistic}"
               ></chiso-title-bar>`
             : ''}
-          ${selectedSDKChat ? '' : panes.length === 0
+          ${this._sdkChatId === null && (this._connectionStatus !== 'connected' || !this._terminalAttached) ? html`
+            <chiso-terminal-connection-status .phase=${this._reconnectPhase}
+              .nextAttemptAt=${this._reconnectNextAttemptAt} .message=${this._reconnectMessage}
+              .detail=${this._reconnectDetail} .fatal=${this._daemonUnreachable}
+              @retry-now=${this._onRetryNow}></chiso-terminal-connection-status>` : ''}
+          ${this._sdkChatId !== null ? '' : panes.length === 0
             ? html`
                 <div class="empty-workspace">
                   <div class="glyph">${icon(MonitorX, { size: 48 })}</div>
-                  <div class="headline">No panes</div>
+                  <div class="headline">${this._connectionStatus === 'connected' ? 'No panes' : 'Terminal'}</div>
                   <div class="subtext">
-                    This workspace has nothing running. Create a pane to get started.
+                    ${this._connectionStatus === 'connected' ? 'This workspace has nothing running. Create a pane to get started.' : 'Terminal output will appear when the connection is ready.'}
                   </div>
-                  <chiso-ui-button @click="${this._onCreatePane}"><span slot="leading">${icon(Plus,{size:16})}</span>New pane</chiso-ui-button>
+                  <chiso-ui-button ?disabled=${this._connectionStatus !== 'connected'} @click="${this._onCreatePane}"><span slot="leading">${icon(Plus,{size:16})}</span>New pane</chiso-ui-button>
                 </div>
               `
             : html`
@@ -1820,9 +1876,6 @@ export class ChisoApp extends LitElement {
             ></close-confirmation-modal>
           `
         : ''}
-      <div class="overlay ${this._connectionStatus === 'connected' ? 'hidden' : ''}">
-        Connecting to chiso...
-      </div>
 
       ${popupPresence(this._showCreateModal ? html`<chiso-workspace-create-dialog open .busy=${this._creatingWorkspace}
         @workspace-create-cancel=${this._cancelCreate}
@@ -1921,6 +1974,10 @@ export class ChisoApp extends LitElement {
   private _submitCreate = (event: CustomEvent<{name:string}>): void => {
     const name = event.detail.name.trim();
     if (!name || this._creatingWorkspace) return;
+    if (this._connectionStatus !== 'connected') {
+      this._withTerminalConnection(() => this._submitCreate(event));
+      return;
+    }
     this._creatingWorkspace = true;
     // '' is the local daemon, and createWorkspace then sends exactly today's
     // message — no workspaceId field at all.
@@ -1955,6 +2012,10 @@ export class ChisoApp extends LitElement {
    * at it.
    */
   private _spawnPane(cmd?: string[]): void {
+    if (this._connectionStatus !== 'connected' || !this._terminalAttached || !store.attached) {
+      this._selectMainSurface(null);
+      return;
+    }
     const ref = mintClientRef();
     const tempId = _nextTempPaneId--;
     store.mutate({
@@ -1973,6 +2034,7 @@ export class ChisoApp extends LitElement {
   };
 
   private _handleControlMessage = (msg: Record<string, unknown>): void => {
+    if (typeof msg.goalChanged === 'string') window.dispatchEvent(new CustomEvent('chiso-goal-changed', { detail: msg.goalChanged }));
     // The serve layer could not reach the session daemon, repeatedly. This is
     // NOT a transient disconnect: it arrives only after several consecutive
     // failed attach attempts, and it carries the reason plus the exact
@@ -2429,6 +2491,7 @@ export class ChisoApp extends LitElement {
     if (chatId && host) rememberChatHost(chatId, host);
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
+    this._syncTerminalConnection();
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
     if (this._chatPopout) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
@@ -2447,6 +2510,10 @@ export class ChisoApp extends LitElement {
   };
   private _onFileTerminalOpen = (event: CustomEvent<{directory: string}>): void => {
     const directory = event.detail.directory;
+    if (this._connectionStatus !== 'connected') {
+      this._withTerminalConnection(() => this._onFileTerminalOpen(event));
+      return;
+    }
     if (this._terminalCreateRef || !directory.startsWith('/')) return;
     const clientRef = mintClientRef();
     if (!this._socket?.createWorkspace(directory.split('/').filter(Boolean).at(-1) || 'Terminal', clientRef, undefined, directory)) return;
@@ -2458,15 +2525,8 @@ export class ChisoApp extends LitElement {
   private _onTerminalOpen = (): void => {
     this._selectMainSurface(null);
     this._closeDrawer();
-    if (store.attached) return;
-    const existing = store.workspaces[0];
-    if (existing) {
-      this._socket?.attachWithBreakpoint(existing.workspaceId, currentLayoutMode());
-      return;
-    }
-    if (this._terminalCreateRef) return;
-    const clientRef = mintClientRef();
-    if (this._socket?.createWorkspace('Terminal', clientRef)) this._terminalCreateRef = clientRef;
+    // Bootstrap owns attachment; never queue a create during recovery.
+    this._syncTerminalConnection();
   };
   private _onSettingsTerminalOpen = (): void => {
     this._overlayPanel = null;
@@ -2477,8 +2537,12 @@ export class ChisoApp extends LitElement {
     this._overlayPanel = null;
     this._selectMainSurface(null);
     this._closeDrawer();
+    if (this._connectionStatus !== 'connected') {
+      this._withTerminalConnection(() => this._onSettingsAgentCommand(event));
+      return;
+    }
 
-    if (store.attached) {
+    if (this._terminalAttached && store.attached) {
       this._spawnPane(cmd);
       return;
     }
@@ -2816,6 +2880,7 @@ export class ChisoApp extends LitElement {
   }
 
   private _onWorkspaceSelected = (e: CustomEvent<{ workspaceId: string }>): void => {
+    this._terminalAttachTarget = e.detail.workspaceId;
     // Picking a workspace closes the drawer covering the terminal.
     this._selectMainSurface(null);
     this._closeDrawer();
@@ -2828,7 +2893,7 @@ export class ChisoApp extends LitElement {
     // Do NOT call disposeAll() — workspace-scoped composite keys in
     // terminalRegistry isolate paneIds across workspaces, so old terminals
     // stay alive with their scrollback until explicitly pruned or disposed.
-    this._socket?.attachWithBreakpoint(e.detail.workspaceId, currentLayoutMode());
+    if (this._connectionStatus === 'connected') this._controller?.bootstrap(e.detail.workspaceId);
   };
 
   /** The live <chiso-dock> element in our shadow root, or null when absent. */

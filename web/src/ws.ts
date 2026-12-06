@@ -276,6 +276,7 @@ export class ChisoSocket {
   private _reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private _reconnectAttempts = 0;
   private _intentionalClose = false;
+  private _attachmentReady = false;
   private _nextCloseCid = 1;
   private _pendingCloseRequests = new Map<number, PendingCloseRequest>();
   private _nextWorkspaceScreenCid = 1;
@@ -295,6 +296,9 @@ export class ChisoSocket {
    * genuinely dead server in the aggressive 5s cap indefinitely.
    */
   private _outageStartedAt = 0;
+  private _probeTimer?: ReturnType<typeof setTimeout>;
+  private _heartbeatTimer?: ReturnType<typeof setInterval>;
+  private _probe?: () => void;
   private _disposeWakeListeners: (() => void) | null = null;
 
   onDisconnect: (() => void) | null = null;
@@ -386,6 +390,9 @@ export class ChisoSocket {
 
   disconnect(): void {
     this._intentionalClose = true;
+    this._attachmentReady = false;
+    this._lastAttachTarget = null;
+    this._clearHeartbeat();
     this._disposeWakeListeners?.();
     this._disposeWakeListeners = null;
     this._rejectPendingCloseRequests(
@@ -446,12 +453,14 @@ export class ChisoSocket {
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    window.addEventListener('pageshow', onFocus);
 
     this._disposeWakeListeners = () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      window.removeEventListener('pageshow', onFocus);
     };
   }
 
@@ -474,7 +483,10 @@ export class ChisoSocket {
   private _wake(): void {
     if (this._intentionalClose) return;
     const state = this._ws?.readyState;
-    if (state === WebSocket.OPEN) return;
+    if (state === WebSocket.OPEN) {
+      this._probe?.();
+      return;
+    }
 
     // The user is back. Whatever rung the ladder had climbed to is forfeit.
     this._reconnectAttempts = 0;
@@ -506,6 +518,8 @@ export class ChisoSocket {
    * choke point all three input paths already pass through.
    */
   sendPaneInput(paneId: number, data: Uint8Array): void {
+    // A cached terminal cannot authorize input on a new daemon connection.
+    if (!this._attachmentReady) return;
     const attached = this._store.attached;
     if (attached !== null) {
       const hostState = remotesStore.stateOf(attached);
@@ -611,6 +625,7 @@ export class ChisoSocket {
   attach(workspaceId: string): void {
     if (this.sendSessiond({ type: SessiondType.Attach, workspaceId })) {
       this._lastAttachTarget = workspaceId;
+      this._attachmentReady = false;
     }
   }
 
@@ -619,6 +634,7 @@ export class ChisoSocket {
   attachWithBreakpoint(workspaceId: string, breakpoint: string): void {
     if (this.sendSessiond({ type: SessiondType.Attach, workspaceId, breakpoint })) {
       this._lastAttachTarget = workspaceId;
+      this._attachmentReady = false;
     }
   }
 
@@ -842,6 +858,9 @@ export class ChisoSocket {
 
   destroy(): void {
     this._intentionalClose = true;
+    this._attachmentReady = false;
+    this._lastAttachTarget = null;
+    this._clearHeartbeat();
     this._disposeWakeListeners?.();
     this._disposeWakeListeners = null;
     this._rejectPendingCloseRequests(
@@ -1112,13 +1131,23 @@ export class ChisoSocket {
     }
   }
 
+  private _clearHeartbeat(): void {
+    clearTimeout(this._probeTimer);
+    clearInterval(this._heartbeatTimer);
+    this._probeTimer = undefined;
+    this._heartbeatTimer = undefined;
+    this._probe = undefined;
+  }
+
   private _open(): void {
     // Exactly one attempt may be in flight, and exactly one timer armed. Both
     // are torn down here rather than at each call site, so no future caller of
     // _open() can reintroduce a second ladder by forgetting.
     this._clearTimer();
+    this._clearHeartbeat();
     this._discard(this._ws);
     this._lastAttemptAt = Date.now();
+    this._attachmentReady = false;
 
     const ws = new WebSocket(this._url);
     ws.binaryType = 'arraybuffer';
@@ -1139,6 +1168,19 @@ export class ChisoSocket {
         this.sendSessiond({ type: SessiondType.SessionStateSubscribe, ok: true });
       }
       // COS replay is intentionally controlled by the app-wide COS store.
+      clearTimeout(this._probeTimer);
+      this._probeTimer = undefined;
+      this._probe = () => {
+        if (this._ws !== ws || ws.readyState !== WebSocket.OPEN || this._probeTimer) return;
+        ws.send(JSON.stringify({ type: 'connection-ping' }));
+        this._probeTimer = setTimeout(() => {
+          // A half-open socket may never finish its close handshake. Retire
+          // its authority now; the same loss path rejects uncertain actions.
+          ws.onclose?.(new CloseEvent('close'));
+          this._discard(ws);
+        }, 8000);
+      };
+      this._heartbeatTimer = setInterval(() => this._probe?.(), 15000);
       this.onReconnect?.();
       this._emitState();
     };
@@ -1155,6 +1197,12 @@ export class ChisoSocket {
       // Text frame — JSON control message
       if (typeof ev.data === 'string') {
         const raw = JSON.parse(ev.data) as Record<string, unknown>;
+        if (raw.type === SessiondType.Composition) this._attachmentReady = true;
+        if (raw.type === 'connection-pong') {
+          clearTimeout(this._probeTimer);
+          this._probeTimer = undefined;
+          return;
+        }
         if (this._resolveWorkspaceScreen(raw)) return;
         if (this._resolveFinishedClear(raw)) return;
         this._resolveCloseOutcome(raw);
@@ -1196,6 +1244,9 @@ export class ChisoSocket {
       // A socket this instance already walked away from. Its close is not our
       // outage and must not schedule a second ladder.
       if (this._ws !== ws) return;
+      this._clearHeartbeat();
+      this._ws = null;
+      this._attachmentReady = false;
       // Intent does not survive the connection that carried it. Leaving the
       // last attach target set would let a reader during the reconnect window
       // believe the connection is still headed somewhere it can no longer go.
@@ -1214,6 +1265,11 @@ export class ChisoSocket {
       this.onDisconnect?.();
       this._scheduleReconnect();
     };
+
+    this._probeTimer = setTimeout(() => {
+      ws.onclose?.(new CloseEvent('close'));
+      this._discard(ws);
+    }, 10000);
 
     ws.onerror = () => {
       // no-op — onclose fires after onerror

@@ -88,7 +88,7 @@ type DigestEntry = { workId:string; text:string; at:string; count:number; propos
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
-type CachedTranscript = { blocks: Block[]; chat?: SDKChat };
+type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?: {top:number; follow:boolean} };
 const transcriptCache = new Map<string, CachedTranscript>();
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scrollTop: number; follow: boolean }>();
 const transcriptCacheKey = (id: string) => `muxterm-chat-transcript:v3:${id}`;
@@ -107,6 +107,23 @@ function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
   } catch { /* Keep drafts for this tab when storage is unavailable. */ }
+}
+type PendingDraftReceipt = { inputId:string; draft:string };
+const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
+const pendingDraftKey = (id:string) => `chiso.chat.pending-inputs:${id}`;
+function pendingDrafts(id:string): PendingDraftReceipt[] {
+  try {
+    const rows:unknown = JSON.parse(localStorage.getItem(pendingDraftKey(id)) || 'null');
+    if (Array.isArray(rows)) return rows.filter((row):row is PendingDraftReceipt => !!row && typeof row.inputId === 'string' && typeof row.draft === 'string');
+  } catch { /* memory fallback */ }
+  return pendingDraftMemory.get(id) || [];
+}
+function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
+  pendingDraftMemory.set(id, rows.slice(-16));
+  try {
+    if (rows.length) localStorage.setItem(pendingDraftKey(id), JSON.stringify(rows.slice(-16)));
+    else localStorage.removeItem(pendingDraftKey(id));
+  } catch { /* memory fallback */ }
 }
 function readTranscriptCache(id: string): CachedTranscript | undefined {
   const memory = transcriptCache.get(id);
@@ -802,6 +819,7 @@ export class ChisoSDKChat extends LitElement {
     }
     this.flushDraft();
     this.flushAgentDraft();
+    this.persistTranscriptCache();
     this.idleSuspended = true;
     this.historyEpoch++;
     this.historyAbort?.abort();
@@ -1014,6 +1032,7 @@ export class ChisoSDKChat extends LitElement {
     this.drawerOpen = true;
   }
   private setPaneMode(mode: 'chat' | 'split' | 'preview') {
+    try { localStorage.setItem(`chiso.chat.pane-mode:${this.sessionId}`, mode); } catch { /* storage unavailable */ }
     if (mode === 'chat') {
       this.drawerOpen = false; this.previewFocused = false; this.mobileWorkDetail = false;
       const trigger = this.workReturnFocus || (this.shadowRoot?.querySelector('.drawer')?.contains(this.shadowRoot.activeElement) ? this.shadowRoot.querySelector<HTMLElement>('.pane-controls chiso-ui-button') : undefined);
@@ -1136,6 +1155,7 @@ export class ChisoSDKChat extends LitElement {
     this.flushAgentDraft();
     this.retainChatView();
     this.persistTranscriptCache();
+    this.detachingScroll = undefined;
     const call = sdkVoiceCall.active;
     this.voiceState = call?.chatId === this.sessionId ? call.state : 'idle';
     this.voiceStartedAt = call?.chatId === this.sessionId ? call.startedAt : 0;
@@ -1145,6 +1165,15 @@ export class ChisoSDKChat extends LitElement {
     this.clipboardError = '';
     this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
+    this.drawerOpen = false;
+    this.previewFocused = false;
+    try {
+      const mode = localStorage.getItem(`chiso.chat.pane-mode:${this.sessionId}`);
+      if (mode === 'split' || mode === 'preview') {
+        this.openDrawer();
+        this.previewFocused = mode === 'preview';
+      }
+    } catch { /* storage unavailable */ }
     this.chatActionError = '';
     if (this.mobileWorkDetail) { this.drawerOpen = false; this.previewFocused = false; }
     this.mobileWorkDetail = false; this.workReturnFocus = undefined; this.openWorkTitle = '';
@@ -1184,6 +1213,8 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     const cached = readTranscriptCache(this.sessionId);
+    const scroll = cached?.scroll;
+    this.resumeScroll = scroll && Number.isFinite(scroll.top) && scroll.top >= 0 ? scroll : undefined;
     this.chat = sdkChats.chats.find(c => c.id === this.sessionId) || cached?.chat;
     this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
     this.busy = this.chat?.state === 'working';
@@ -1195,7 +1226,7 @@ export class ChisoSDKChat extends LitElement {
       void this.updateComplete.then(() => {
         if (epoch !== this.historyEpoch || this.historyUserInteracted) return;
         const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-        if (body) body.scrollTop = body.scrollHeight;
+        if (body) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
       });
     }
     if (document.hidden) this.idleSuspended = true;
@@ -1236,7 +1267,6 @@ export class ChisoSDKChat extends LitElement {
       scrollTop: this.detachingScroll?.top ?? body?.scrollTop ?? 0,
       follow: this.detachingScroll?.follow ?? (!body || body.scrollHeight - body.scrollTop - body.clientHeight < 100),
     });
-    this.detachingScroll = undefined;
     while (retainedChatViews.size > 4) retainedChatViews.delete(retainedChatViews.keys().next().value!);
   }
   private async restoreRetainedScroll(epoch: number, top: number, follow: boolean) {
@@ -1279,6 +1309,8 @@ export class ChisoSDKChat extends LitElement {
     const textarea = event.currentTarget as HTMLTextAreaElement;
     const value = textarea.value;
     const previousValue = this.pendingDraft ?? this.draft;
+    // New composition owns its draft, even when it repeats prior wording.
+    if (this.activeSession) savePendingDrafts(this.activeSession, []);
     this.pendingDraft = value;
     if (this.sideParentId && !this.sessionId) this.dispatchSideDraft(value);
     this.draftHasContent = !!value.trim();
@@ -1419,6 +1451,7 @@ export class ChisoSDKChat extends LitElement {
   private retryAgentHistory() {
     void this.loadAgentHistory();
   }
+  private resumeScroll?: {top:number; follow:boolean};
   private persistTranscriptCache = () => {
     if (!this.activeSession) return;
     const pending = new Set(this.pendingInputs.values());
@@ -1426,16 +1459,18 @@ export class ChisoSDKChat extends LitElement {
       .slice(-80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
     if (!blocks.length) return;
     const chat = this.chat?.id === this.activeSession ? this.chat : undefined;
-    let encoded = JSON.stringify({ blocks, chat });
+    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
+    const scroll = this.selectedAgent ? undefined : this.detachingScroll ?? (body ? {top:body.scrollTop, follow:body.scrollHeight-body.scrollTop-body.clientHeight < 100} : undefined);
+    let encoded = JSON.stringify({ blocks, chat, scroll });
     while (encoded.length > 400_000 && blocks.length > 1) {
       blocks.shift();
-      encoded = JSON.stringify({ blocks, chat });
+      encoded = JSON.stringify({ blocks, chat, scroll });
     }
     if (encoded.length > 400_000) {
       blocks[0].text = `…${blocks[0].text.slice(-200_000)}`;
-      encoded = JSON.stringify({ blocks, chat });
+      encoded = JSON.stringify({ blocks, chat, scroll });
     }
-    const snapshot = { blocks, chat } as CachedTranscript;
+    const snapshot = { blocks, chat, scroll } as CachedTranscript;
     transcriptCache.set(this.activeSession, snapshot);
     try { localStorage.setItem(transcriptCacheKey(this.activeSession), encoded); } catch { /* storage can be unavailable */ }
   };
@@ -1463,7 +1498,7 @@ export class ChisoSDKChat extends LitElement {
       let events = page.events;
       // Keep the cached transcript visible while sparse recent pages fill in.
       const cachedTurns = new Set(this.blocks.filter(block => block.kind === 'user').map(block => block.turn)).size;
-      const targetTurns = Math.min(4, cachedTurns);
+      const targetTurns = this.resumeScroll && !this.resumeScroll.follow ? cachedTurns : Math.min(4, cachedTurns);
       const userTurns = () => events.filter(event => event.type === 'input.accepted' && event.kind !== 'steer' && event.source !== 'operator-lane' && event.source !== 'chat-message' && !event.origin).length;
       while (hasMore && userTurns() < targetTurns) {
         const olderResponse = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?before=${from}&view=messages`), { signal, cache:'no-store' }, {reportErrors:false});
@@ -1488,11 +1523,15 @@ export class ChisoSDKChat extends LitElement {
       await this.updateComplete;
       if (epoch !== this.historyEpoch) return;
       const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-      if (body && !this.historyUserInteracted) body.scrollTop = body.scrollHeight;
+      if (body && !this.historyUserInteracted) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
       // The byte offset precedes any events written during the history fetch.
       this.openStream(id, epoch);
       await this.fillRecentHistory(epoch);
-      if (epoch === this.historyEpoch) this.loadOpenWorkDetails();
+      if (epoch === this.historyEpoch) {
+        this.resumeScroll = undefined;
+        this.queueTranscriptCache();
+        this.loadOpenWorkDetails();
+      }
     } catch {
       if (epoch === this.historyEpoch && !signal.aborted) this.scheduleReconnect(epoch, () => void this.loadRecent(id, epoch, signal));
     }
@@ -1542,7 +1581,13 @@ export class ChisoSDKChat extends LitElement {
     const delay = Math.min(8_000, 500 * 2 ** (this.reconnectFailures - 1));
     this.reconnectTimer = window.setTimeout(() => { this.reconnectTimer = undefined; retry(); }, delay);
   }
+  private lastConnectionRetryAt = 0;
   private retryConnection() {
+    if (Date.now() - this.lastConnectionRetryAt < 250) return;
+    this.lastConnectionRetryAt = Date.now();
+    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
+    if (body && !this.selectedAgent) this.resumeScroll = {top:body.scrollTop, follow:body.scrollHeight-body.scrollTop-body.clientHeight < 100};
+    this.historyUserInteracted = false;
     this.historyEpoch++;
     this.historyAbort?.abort();
     this.stream?.close(); this.stream = undefined;
@@ -1646,7 +1691,7 @@ export class ChisoSDKChat extends LitElement {
           await this.updateComplete;
           if (epoch !== this.historyEpoch || this.historyUserInteracted) break;
           const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-          if (body) body.scrollTop = body.scrollHeight;
+          if (body) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
         }
       }
     }
@@ -1823,6 +1868,7 @@ export class ChisoSDKChat extends LitElement {
     this.firstRecoveredBoundary ??= this.currentTurn;
   }
   private onEvent(event: SDKEvent) {
+    if (event.type === 'input.accepted' && event.inputId) this.settleInputDraft(this.activeSession, event.inputId);
     if (event.type === 'thinking.delta') return;
     const harness = event.harness || this.chat?.priorNativeSegments?.[0]?.harness || this.chat?.harness;
     const unified = harness === 'amplifier-unified';
@@ -2867,6 +2913,7 @@ export class ChisoSDKChat extends LitElement {
     });
   }
   private onBodyScroll() {
+    if (!this.restoringScroll && !this.fillingRecent) this.queueTranscriptCache();
     // Prepending changes spacer heights before the anchor is restored. Keep
     // its row mounted until the restoration finishes.
     if (!this.restoringScroll) this.updateVisibleRows();
@@ -3297,6 +3344,17 @@ export class ChisoSDKChat extends LitElement {
       if (generation === this.commandGeneration) this.commandPending = false;
     }
   }
+  private settleInputDraft(sessionId:string, inputId:string): void {
+    const receipts = pendingDrafts(sessionId);
+    const receipt = receipts.find(row => row.inputId === inputId);
+    if (!receipt) return;
+    savePendingDrafts(sessionId, receipts.filter(row => row.inputId !== inputId));
+    if (this.activeSession === sessionId) this.flushDraft();
+    if (readDraft(sessionId, 'message') !== receipt.draft) return;
+    if (this.activeSession === sessionId) this.setDraft('');
+    else writeDraft(sessionId, 'message', '');
+  }
+
   private async send() {
     if (this.continuationOpen || this.stopPending()) return;
     this.stopDictation();
@@ -3327,6 +3385,7 @@ export class ChisoSDKChat extends LitElement {
     const draftRevision = this.draftRevisions.get(draftKey(sessionId, 'message')) || 0;
     const sent = this.attachments;
     const id = crypto.randomUUID();
+    savePendingDrafts(sessionId, [...pendingDrafts(sessionId), {inputId:id, draft:originalDraft}]);
     const wasBusy = this.busy;
     const key = ++this.nextBlockKey;
     this.pendingInputs.set(id, key);
@@ -3343,6 +3402,7 @@ export class ChisoSDKChat extends LitElement {
       await this.scrollToBottom();
       const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`), { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ kind, source:'browser', id, content, attachments: sent.map(a => a.id) }) });
       if (!response.ok) throw new Error(await response.text());
+      this.settleInputDraft(sessionId, id);
       if (this.activeSession === sessionId) this.flushDraft();
       if ((this.draftRevisions.get(draftKey(sessionId, 'message')) || 0) === draftRevision && readDraft(sessionId, 'message') === originalDraft) {
         if (this.activeSession === sessionId) this.setDraft('');
@@ -3365,6 +3425,7 @@ export class ChisoSDKChat extends LitElement {
         } catch { /* An unknown outcome keeps the original intervention path. */ }
       }
       if(accepted) {
+        this.settleInputDraft(sessionId, id);
         for(const item of sent) if(item.preview) URL.revokeObjectURL(item.preview);
         if(this.activeSession===sessionId) {this.attachments=this.attachments.filter(item=>!sent.includes(item));this.error='';}
         void sdkChats.refresh();

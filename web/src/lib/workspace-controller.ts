@@ -48,8 +48,8 @@ export class WorkspaceController {
   ) {}
 
   /** On connect: attach the last workspace if known, else list + attach first. */
-  bootstrap(): void {
-    const stored = localStorage.getItem(LAST_WS_KEY);
+  bootstrap(workspaceId?: string): void {
+    const stored = workspaceId ?? localStorage.getItem(LAST_WS_KEY);
     if (stored !== null) {
       this._attachInFlight = true;
       voiceInputController.invalidateIfActive();

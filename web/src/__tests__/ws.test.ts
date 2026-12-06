@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChisoStore } from '../state';
+import { SessiondType } from '../types';
 import { ChisoSocket, buildWsUrl } from '../ws';
 import type { PaneOutputCallback } from '../ws';
 
@@ -128,6 +129,7 @@ describe('ChisoSocket', () => {
     const ws = MockWebSocket.instances[0];
     ws.simulateOpen();
 
+    ws.simulateMessage(JSON.stringify({ type:SessiondType.Composition, workspaceId:'ws-1', panes:[] }));
     const inputData = new Uint8Array([104, 105]); // "hi"
     mux.sendPaneInput(7, inputData);
 

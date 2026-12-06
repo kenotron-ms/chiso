@@ -28,6 +28,8 @@ import (
 // the serve<->daemon cid is owned by the DaemonConn internally. serve never
 // rewrites browser cids onto daemon requests.
 type Client struct {
+	appOnly bool // immutable; app events must survive daemon unavailability
+
 	hub       *Hub
 	conn      *websocket.Conn
 	ctx       context.Context
@@ -554,6 +556,16 @@ func (c *Client) readPump() {
 			return
 		}
 
+		// This relay-level liveness probe carries no sessiond authority.
+		if msgType == websocket.MessageText && string(data) == `{"type":"connection-ping"}` {
+			_ = c.writeText([]byte(`{"type":"connection-pong"}`))
+			continue
+		}
+		// Application observers receive authenticated hub events but never route
+		// terminal input or acquire daemon lifecycle/resize authority.
+		if c.appOnly {
+			continue
+		}
 		switch msgType {
 		case websocket.MessageBinary:
 			c.handleBinaryInput(data)
@@ -1491,13 +1503,21 @@ func (h *Hub) attachClient(c *Client) error {
 		c.sendConfig(cfg)
 	}
 
-	workspaces, err := dc.ListWorkspaces()
-	if err != nil {
-		log.Printf("attachClient: ListWorkspaces error: %v", err)
+	// A daemon may accept without answering after suspend. Bound the initial
+	// wait before admitting browser requests to this connection.
+	var workspaces []sessiond.WorkspaceInfo
+	if bounded, ok := dc.(interface {
+		ListWorkspacesWithin(time.Duration) ([]sessiond.WorkspaceInfo, error)
+	}); ok {
+		workspaces, err = bounded.ListWorkspacesWithin(3 * time.Second)
 	} else {
-		c.setWorkspaces("", workspaces)
-		c.emitWorkspaceList(0)
+		workspaces, err = dc.ListWorkspaces()
 	}
+	if err != nil {
+		return fmt.Errorf("attachClient: list workspaces: %w", err)
+	}
+	c.setWorkspaces("", workspaces)
+	c.emitWorkspaceList(0)
 
 	// Every host the user has asked to reach gets its OWN session for THIS
 	// browser -- design D5 forbids sharing one, because PTY sizing authority
@@ -1644,7 +1664,18 @@ func (s *Server) handleWSImpl(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(1 << 20) // 1MB
 
 	client := newClient(s.hub, conn)
-	s.hub.Add(client)
+	if r.URL.Query().Get("app") == "1" {
+		client.appOnly = true
+		s.hub.mu.Lock()
+		s.hub.clients[client] = true
+		cfg := s.hub.resolvedConfig
+		s.hub.mu.Unlock()
+		if cfg != nil {
+			client.sendConfig(cfg)
+		}
+	} else {
+		s.hub.Add(client)
+	}
 	go client.readPump()
 	// Started beside readPump, not inside it: Ping waits for a pong that only
 	// readPump's Read can deliver, so the two must run concurrently.
