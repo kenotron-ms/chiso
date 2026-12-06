@@ -126,7 +126,7 @@ func (s *Server) handleWorkBlocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chat := *h.chats[item.OwnerSessionID]
-	doc, err := h.goals.updateGoal(chat, nil, false)
+	doc, err := h.goals.currentState(chat)
 	if err != nil {
 		http.Error(w, err.Error(), 503)
 		return
@@ -291,7 +291,7 @@ func (s *Server) handleWorkBlocker(w http.ResponseWriter, r *http.Request) {
 			probe := probeOperationalService(r.Context(), b.Target)
 			h.workSendMu.Lock()
 			h.mu.Lock()
-			latest, readErr := h.goals.updateGoal(chat, nil, false)
+			latest, readErr := h.goals.currentState(chat)
 			if h.workItems[item.ID].Revision != item.Revision || readErr != nil || latest.Version != doc.Version {
 				http.Error(w, "Work or goal changed during service probe; inspect before retry", 409)
 				return
@@ -371,7 +371,7 @@ func (s *Server) handleWorkBlocker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Managed Work projects its stopped state during the Work save.
-	if current, readErr := h.goals.updateGoal(chat, nil, false); readErr == nil {
+	if current, readErr := h.goals.currentState(chat); readErr == nil {
 		doc = current
 	}
 	if status == "dispatching" {
@@ -418,7 +418,7 @@ func (s *Server) reconcileOperationalDependencies(ctx context.Context) {
 		if chat == nil || chat.Archived || item.Status != "blocked" || item.NeedsHuman || item.HeldByHuman {
 			continue
 		}
-		doc, err := h.goals.updateGoal(*chat, nil, false)
+		doc, err := h.goals.currentState(*chat)
 		if err != nil || doc.HumanPaused || !slices.Contains([]string{"blocked", "paused"}, doc.State) || !workGoalMatches(item, chat.ID, doc) {
 			continue
 		}
@@ -468,7 +468,7 @@ func (s *Server) reconcileOperationalResumeFailures() {
 		if item.Status != "active" || chat == nil {
 			continue
 		}
-		doc, err := h.goals.updateGoal(*chat, nil, false)
+		doc, err := h.goals.currentState(*chat)
 		if err != nil || !workGoalMatches(item, chat.ID, doc) {
 			continue
 		}

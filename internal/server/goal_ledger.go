@@ -234,6 +234,11 @@ func (ledger *goalLedger) update(chat sdkChat, change func(*goalDocument) error)
 	return ledger.updateGoal(chat, change, change == nil)
 }
 
+// currentState reads the fields used to authorize recovery without replaying observations.
+func (ledger *goalLedger) currentState(chat sdkChat) (goalDocument, error) {
+	return ledger.updateGoal(chat, nil, false)
+}
+
 func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) error, history bool) (goalDocument, error) {
 	ledger.mu.Lock()
 	defer ledger.mu.Unlock()
@@ -248,7 +253,13 @@ func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) er
 	defer transaction.Rollback()
 	var data []byte
 	var migrated bool
-	err = transaction.QueryRow("SELECT goals.document, coalesce(migrated, 0) FROM goals LEFT JOIN goal_observation_migrations USING(chat_id) WHERE goals.chat_id = ?", chat.ID).Scan(&data, &migrated)
+	query := "SELECT goals.document, coalesce(migrated, 0) FROM goals LEFT JOIN goal_observation_migrations USING(chat_id) WHERE goals.chat_id = ?"
+	if change == nil && !history {
+		// Older ledgers store observations inside the document itself. Strip them
+		// before transferring the JSON to Go, including during partial migration.
+		query = "SELECT json_remove(document, '$.observations'), 0 FROM goals WHERE chat_id = ?"
+	}
+	err = transaction.QueryRow(query, chat.ID).Scan(&data, &migrated)
 	newGoal := errors.Is(err, sql.ErrNoRows)
 	if newGoal {
 		err = nil

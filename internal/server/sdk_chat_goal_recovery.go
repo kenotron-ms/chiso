@@ -22,7 +22,7 @@ func (h *sdkChatHost) nativeGoalRecoveryAllowedLocked(chat *sdkChat) bool {
 	if chat == nil || chat.Archived || chat.NativeID == "" || (chat.Harness != "codex" && chat.Harness != "copilot") {
 		return false
 	}
-	goal, err := h.goals.update(*chat, nil)
+	goal, err := h.goals.currentState(*chat)
 	if err != nil || goal.Mode == "muxterm-work" || goal.HumanPaused || goal.AgentPauseRevision != 0 || goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
 		return false
 	}
