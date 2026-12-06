@@ -45,6 +45,18 @@ Three ways, in precedence order:
 Gradle 8.5, AGP 8.2.2, Kotlin 1.9.22, compileSdk 34, minSdk 26, targetSdk 34,
 build-tools 34.0.0.
 
+## Diagnostics
+
+The wrapper, notification watcher and car client retain their diagnostic tags so
+one filter captures both sides of an upgrade:
+
+```sh
+adb logcat -s muxterm:* muxterm-notify:* muxterm-car:*
+```
+
+These tags identify log streams. They do not determine the displayed app name,
+application package, signing identity or private Kotlin class names.
+
 ## Historical verification, before the Chiso rename
 
 Verified on an Android 14 (API 34) Pixel 6 emulator, `google_apis x86_64`.
