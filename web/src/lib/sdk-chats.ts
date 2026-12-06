@@ -8,7 +8,7 @@ export type SDKHarnessName = typeof SDK_HARNESSES[number] | 'amplifier' | 'gemin
 export function sdkHarnessLabel(harness: SDKHarnessName): string {
   return { codex:'Codex', claude:'Claude Code', copilot:'GitHub Copilot', amplifier:'Amplifier (legacy)', 'amplifier-unified':'Amplifier', pi:'Pi', opencode:'OpenCode', deepseek:'DeepSeek Harness', gemini:'Gemini CLI', antigravity:'Antigravity', 'antigravity-sdk':'Antigravity SDK (legacy)' }[harness];
 }
-export interface SDKChat { id: string; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
+export interface SDKChat { id: string; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; recoveryChecking?: boolean; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
 export interface SDKProject { id: string; remoteHost?: string; name: string; path: string; managedFolder?: boolean; sourceFolders?: string[]; pinned?: boolean }
 export interface SDKRemoteHost { id: string; name: string; state: string }
 export interface FolderListing { path: string; base: string; parent: string; folders: string[] }
@@ -47,12 +47,24 @@ class SDKChatStore {
       if (this.listeners.size === 0) { this.nameEvents?.close(); this.nameEvents = undefined; this.remoteUnsub?.(); this.remoteUnsub = undefined; }
     };
   }
+  private refreshRetry?: number;
   async refresh() {
+    try {
+      await this.refreshCatalog();
+      window.clearTimeout(this.refreshRetry);
+      this.refreshRetry=undefined;
+    } catch {
+      // Keep the last authoritative catalog during a recoverable transport gap.
+      // Notification delivery owns the sustained-connection incident.
+      if(!this.refreshRetry) this.refreshRetry=window.setTimeout(()=>{this.refreshRetry=undefined;void this.refresh();},1500);
+    }
+  }
+  private async refreshCatalog() {
     const generation = ++this.refreshGeneration;
     const [response, projects, remotes] = await Promise.all([
-      fetch(apiPath('/api/sdk-chats?archived=false')),
-      fetch(apiPath('/api/sdk-projects')),
-      fetch(apiPath('/api/remotes')),
+      fetch(apiPath('/api/sdk-chats?archived=false'), undefined, {reportErrors:false}),
+      fetch(apiPath('/api/sdk-projects'), undefined, {reportErrors:false}),
+      fetch(apiPath('/api/remotes'), undefined, {reportErrors:false}),
     ]);
     if (!response.ok || !projects.ok) return;
     const [localChats, localProjects] = await Promise.all([response.json() as Promise<SDKChat[]>, projects.json() as Promise<SDKProject[]>]);
@@ -77,8 +89,8 @@ class SDKChatStore {
     const remoteResults = await Promise.all(hosts.map(async host => {
       try {
         const [chatResponse, projectResponse] = await Promise.all([
-          fetch(apiPath(remoteChatPath(host.id, '/api/sdk-chats?archived=false'))),
-          fetch(apiPath(remoteChatPath(host.id, '/api/sdk-projects'))),
+          fetch(apiPath(remoteChatPath(host.id, '/api/sdk-chats?archived=false')), undefined, {reportErrors:false}),
+          fetch(apiPath(remoteChatPath(host.id, '/api/sdk-projects')), undefined, {reportErrors:false}),
         ]);
         if (!chatResponse.ok || !projectResponse.ok) throw new Error('Remote chat backend unavailable');
         return { host:{...host, state:'connected'}, chats: await chatResponse.json() as SDKChat[], projects: await projectResponse.json() as SDKProject[], archived: Number(chatResponse.headers.get('X-Archived-Count') || 0) };

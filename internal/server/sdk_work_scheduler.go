@@ -88,6 +88,8 @@ func (s *Server) reconcileWork(ctx context.Context) {
 	s.reconcileWorkKickoffs(ctx)
 	s.reconcileWorkGoalCompletion(ctx)
 	s.reconcileOperationalResumeFailures()
+	s.reconcileNativeGoalResidency(ctx)
+	s.reconcileWorkRecoveries(ctx)
 	s.reconcileWorkFailures()
 	s.reconcileOperationalDependencies(ctx)
 	s.reconcileWorkOwnedGoals(ctx)
@@ -136,7 +138,7 @@ func (s *Server) reconcileWork(ctx context.Context) {
 }
 
 // A worker that exits before claiming, or fails after claiming, leaves an
-// inspectable record and frees the project slot. It is never retried silently.
+// inspectable record after supported receipt-aware recovery has exhausted.
 func (s *Server) reconcileWorkFailures() {
 	h := s.sdkChats
 	type notice struct{ sessionID, workID, title string }
@@ -151,6 +153,18 @@ func (s *Server) reconcileWorkFailures() {
 			workerID = item.Dispatch.SessionID
 		}
 		worker := h.chats[workerID]
+		if item.HeldByHuman || workerRecoveryPending(item) {
+			continue
+		}
+		if worker != nil {
+			goal, err := h.goals.update(*worker, nil)
+			if err == nil && (goal.HumanPaused || goal.RequestedRevision > 0 && (goal.State == "paused" || goal.State == "cleared")) {
+				continue
+			}
+		}
+		if worker != nil && worker.RecoveryChecking {
+			continue
+		}
 		if item.OwnerSessionID == "" && item.Dispatch != nil && item.Dispatch.State == "sent" &&
 			item.Dispatch.GoalMode == "native" && worker != nil && !worker.Archived &&
 			worker.State == "uncertain" && time.Since(item.Dispatch.UpdatedAt) < 30*time.Second {
@@ -190,12 +204,13 @@ func (s *Server) reconcileWorkFailures() {
 			copy.Dispatch = &dispatch
 			copy.Status = "blocked"
 			copy.NeedsHuman = true
-			copy.BlockedReason = "The selected worker stopped before claiming Work."
+			copy.BlockedReason = "The selected worker did not claim Work after receipt-aware recovery. " + workerRecoveryFailure(item)
 			copy.NextAction = "Open the selected chat to inspect its transcript and decide how to resume."
 		} else {
 			copy.Status = "blocked"
 			copy.NeedsHuman = true
-			copy.BlockedReason = "Worker chat stopped unexpectedly; inspect its transcript before choosing how to resume."
+			copy.BlockedReason = workerRecoveryFailure(item)
+			copy.NextAction = "Open Work and its chat, inspect the recorded recovery attempts and input receipts, and resolve the named authority or external gate before resuming."
 		}
 		copy.Updates = append(slices.Clone(copy.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: "worker-state:" + sdkID(), At: now, Actor: sdkWorkActor{Kind: "external-tool"}, Text: "Worker chat stopped before completing work", LinkedSessionID: workerID, Status: copy.Status})
 		copy.Revision++
@@ -214,7 +229,7 @@ func (s *Server) reconcileWorkFailures() {
 	}
 	h.mu.Unlock()
 	for _, item := range notices {
-		h.appendEvent(sdkEvent{SessionID: item.sessionID, Type: "work.attention", WorkID: item.workID, Text: "Work needs inspection: " + item.title + ". Open the Work tab for details."})
+		h.appendEvent(sdkEvent{SessionID: item.sessionID, Type: "work.attention", Recovery: "required", WorkID: item.workID, Text: "Work needs inspection: " + item.title + ". Open the Work tab for details."})
 	}
 }
 

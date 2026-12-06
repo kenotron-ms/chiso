@@ -30,6 +30,7 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	Recovery           *sdkWorkRecovery         `json:"recovery,omitempty"`
 	PurgedSessionIDs   []string                 `json:"purgedSessionIds,omitempty"`
 	MemoryCapture      *sdkMemoryCapture        `json:"memoryCapture,omitempty"`
 	GraphID            string                   `json:"graphId,omitempty"`
@@ -518,6 +519,12 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 	if h.updateUntil.Load() > time.Now().UnixNano() {
 		return errors.New("Chiso is preparing an automatic update; retry the Work change shortly")
 	}
+	if item.Recovery != nil && (item.Status == "done" || item.Status == "review" || item.Status == "cancelled") {
+		recovery := *item.Recovery
+		recovery.State = "recovered"
+		recovery.Detail = "Authoritative Work outcome observed: " + item.Status
+		item.Recovery = &recovery
+	}
 	h.stampWorkMemoryLocked(item)
 	data, err := json.Marshal(item)
 	if err != nil {
@@ -535,7 +542,7 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		return err
 	}
 	h.workItems[item.ID] = item
-	if previous.Status != item.Status {
+	if previous.Status != item.Status && !(item.Status == "blocked" && item.Recovery != nil && item.Recovery.State == "exhausted") {
 		severity := "info"
 		if item.Status == "done" {
 			severity = "success"
@@ -544,6 +551,18 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 			severity = "warning"
 		}
 		h.notifyApplicationLocked(appNotification{ID: fmt.Sprintf("work:%s:%d", item.ID, item.Revision), Type: "work.state", Severity: severity, Title: item.Reference + " · " + item.Status, Detail: item.Title, WorkID: item.ID, SessionID: item.OwnerSessionID})
+	}
+	if item.Status == "done" || item.Status == "review" || item.Status == "cancelled" {
+		if incident, target := h.workRecoveryTargetLocked(workRecoveryChat(item)); target != nil {
+			target.State = "recovered"
+			target.Evidence = "Observed authoritative Work outcome: " + item.Status
+			if chat := h.chats[workRecoveryChat(item)]; chat != nil {
+				chat.RecoveryChecking = false
+				_ = h.saveLocked(chat)
+				h.notifyChatSnapshotLocked(chat)
+			}
+			h.publishRecoveryIncidentLocked(incident)
+		}
 	}
 	h.syncWorkOwnedTerminalGoalLocked(item)
 	if h.onWorkChange != nil {

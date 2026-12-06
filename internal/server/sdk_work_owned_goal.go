@@ -227,6 +227,9 @@ func (h *sdkChatHost) syncWorkOwnedTerminalGoalLocked(item *sdkWorkItem) {
 // Caller holds h.mu. The event fence prevents an old completion from sending
 // after a new turn, Work update, or human pause changed the target.
 func (h *sdkChatHost) workContinuationEligibleLocked(workID, chatID, eventID string) bool {
+	if workRecoveryEvent(eventID) {
+		return h.workRecoveryAdmissionLocked(workID, chatID, eventID)
+	}
 	item := h.workItems[workID]
 	chat := h.chats[chatID]
 	if item == nil || chat == nil || item.Status != "active" || item.OwnerSessionID != chatID ||
@@ -297,7 +300,7 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 	var reserved sdkWorkItem
 	var chatID, eventID string
 	for _, item := range h.workItems {
-		if item.Status != "active" || item.OwnerSessionID == "" || item.Dispatch == nil || item.Dispatch.State == "starting" {
+		if workerRecoveryPending(item) || item.Status != "active" || item.OwnerSessionID == "" || item.Dispatch == nil || item.Dispatch.State == "starting" {
 			continue
 		}
 		chat := h.chats[item.OwnerSessionID]

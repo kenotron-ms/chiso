@@ -282,6 +282,10 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 	// A missing token is an external tool input; an invalid token is rejected.
 	// Only serve issues tokens that identify a sending chat.
 	origin, valid := h.controlOriginLocked(req.OriginToken, id)
+	if workRecoveryEvent(continuationEventID) {
+		origin = sdkEventOrigin{Type: "work-recovery", TargetChatID: id, Name: "Chiso recovery"}
+		valid = true
+	}
 	if isWorkNotice {
 		origin = sdkEventOrigin{Type: "work-comment", TargetChatID: id, Name: "Chiso Work"}
 		valid = true

@@ -63,7 +63,7 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 	if chat.LastTurnOutcome == "cancelled" {
 		return nil, goalDocument{}, nil, "Verify the goal after the cancelled worker turn."
 	}
-	if chat.State != "ready" && chat.State != "uncertain" {
+	if chat.RecoveryChecking || chat.State != "ready" && chat.State != "uncertain" {
 		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	goal, err := h.goals.update(*chat, nil)
@@ -185,7 +185,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	defer cancel()
 	result, err := h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID, "goalControlVersion": nativeWorkGoalControlVersion(goal), "revision": goal.RequestedRevision, "harness": chatCopy.Harness, "nativeId": chatCopy.NativeID, "cwd": chatCopy.ProjectPath})
 	if err != nil && (chatCopy.Harness == "codex" || chatCopy.Harness == "copilot") {
-		if err := h.resume(probeCtx, &chatCopy); err != nil {
+		if err := h.resume(context.WithValue(probeCtx, nativeGoalRecoveryContextKey{}, true), &chatCopy); err != nil {
 			h.recordWorkGoalCompletionError(id, workRevision, chatCopy, goal.ControlVersion, "Could not reattach to verify native goal completion: "+err.Error())
 			return
 		}

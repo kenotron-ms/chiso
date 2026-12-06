@@ -1,4 +1,4 @@
-import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
@@ -67,7 +67,7 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { recovery?: string; model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
 type TurnUsage = UsageObservation & { unavailable?: boolean };
 type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: string };
 type AgentLeg = { task: string; reply: string; status: string };
@@ -718,7 +718,7 @@ export class ChisoSDKChat extends LitElement {
       const updated = sdkChats.chats.find(chat => chat.id === this.sessionId);
       if (updated) {
         this.chat = updated;
-        this.recoveryRequired = updated.state === 'uncertain';
+        this.recoveryRequired = updated.state === 'uncertain' && !updated.recoveryChecking;
       }
       this.requestUpdate();
     });
@@ -1178,14 +1178,14 @@ export class ChisoSDKChat extends LitElement {
       retained.restore(this);
       if (this.workDigest.size) this.queueWorkDigestRefresh();
       this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId) || this.chat;
-      this.recoveryRequired = this.chat?.state === 'uncertain';
+      this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
       this.restoringScroll = true;
       void this.restoreRetainedScroll(epoch, retained.scrollTop, retained.follow);
       return;
     }
     const cached = readTranscriptCache(this.sessionId);
     this.chat = sdkChats.chats.find(c => c.id === this.sessionId) || cached?.chat;
-    this.recoveryRequired = this.chat?.state === 'uncertain';
+    this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
     this.busy = this.chat?.state === 'working';
     if (cached?.blocks.length) {
       this.blocks = cached.blocks;
@@ -1455,7 +1455,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private async loadRecent(id: string, epoch: number, signal: AbortSignal) {
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?view=messages`), { signal, cache:'no-store' });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?view=messages`), { signal, cache:'no-store' }, {reportErrors:false});
       if (!response.ok) throw new Error(`History request failed (${response.status})`);
       const page = await response.json() as HistoryPage;
       if (epoch !== this.historyEpoch) return;
@@ -1466,7 +1466,7 @@ export class ChisoSDKChat extends LitElement {
       const targetTurns = Math.min(4, cachedTurns);
       const userTurns = () => events.filter(event => event.type === 'input.accepted' && event.kind !== 'steer' && event.source !== 'operator-lane' && event.source !== 'chat-message' && !event.origin).length;
       while (hasMore && userTurns() < targetTurns) {
-        const olderResponse = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?before=${from}&view=messages`), { signal, cache:'no-store' });
+        const olderResponse = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?before=${from}&view=messages`), { signal, cache:'no-store' }, {reportErrors:false});
         if (!olderResponse.ok) throw new Error(`History request failed (${olderResponse.status})`);
         const older = await olderResponse.json() as HistoryPage;
         if (epoch !== this.historyEpoch) return;
@@ -1509,6 +1509,7 @@ export class ChisoSDKChat extends LitElement {
       catch { this.failStream(source, id, epoch); return; }
       if (this.reconnectFailed) { this.reconnectFailed = false; this.error = ''; }
       this.busy = this.chat.state === 'working';
+      this.recoveryRequired=this.chat.state==='uncertain' && !this.chat.recoveryChecking;
     });
     source.addEventListener('sdk', e => {
       if (epoch !== this.historyEpoch || this.stream !== source) return;
@@ -1536,7 +1537,7 @@ export class ChisoSDKChat extends LitElement {
     this.reconnectFailures = Math.min(this.reconnectFailures + 1, 8);
     if (this.reconnectFailures >= 7) {
       this.reconnectFailed = true;
-      this.error = 'Chat is offline. Reconnecting automatically…';
+      this.error = 'Chat connection interrupted. Reconnecting automatically…';
     }
     const delay = Math.min(8_000, 500 * 2 ** (this.reconnectFailures - 1));
     this.reconnectTimer = window.setTimeout(() => { this.reconnectTimer = undefined; retry(); }, delay);
@@ -1844,6 +1845,9 @@ export class ChisoSDKChat extends LitElement {
     }
     const ownedTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
     if (ownedTurn !== undefined && ownedTurn !== this.currentTurn && ['turn.cancelled', 'turn.completed'].includes(event.type)) {
+      this.recoveryRequired=false;
+      if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
+      if(!this.replaying) void sdkChats.refresh();
       if (event.type === 'turn.cancelled') this.unsuccessfulTurns.set(ownedTurn,
         event.cancelReason === 'user' || (!event.cancelReason && this.stopRequests.has(ownedTurn)) ? 'Stopped by you' : 'Turn cancelled');
       else this.unsuccessfulTurns.delete(ownedTurn);
@@ -2064,6 +2068,8 @@ export class ChisoSDKChat extends LitElement {
     } else if (event.type === 'turn.continued') {
       for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
     } else if (event.type === 'turn.completed') {
+      this.recoveryRequired=false;
+      if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
       this.busy = false;
       this.stopping = false;
       this.turnFinished.set(this.currentTurn, eventTime);
@@ -2073,6 +2079,8 @@ export class ChisoSDKChat extends LitElement {
       if (!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'turn.cancelled') {
+      this.recoveryRequired=false;
+      if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
       this.busy = false;
       this.stopping = false;
       this.turnFinished.set(this.currentTurn, eventTime);
@@ -2138,12 +2146,18 @@ export class ChisoSDKChat extends LitElement {
     }
     else if (event.type === 'session.harness.changed') { if (!this.replaying) void sdkChats.refresh(); }
     else if (event.type === 'session.renamed') { if (!this.replaying) void sdkChats.refresh(); }
-    else if (event.type === 'error' || event.type === 'session.uncertain') {
+    else if (event.type==='session.uncertain' && event.recovery==='checking') {
+      this.busy=false;
+      this.recoveryRequired=false;
+      if(this.chat) this.chat={...this.chat,state:'uncertain',recoveryChecking:true};
+      if(!this.replaying) void sdkChats.refresh();
+    }
+    else if (event.type === 'error' || event.type === 'session.uncertain' || event.type === 'session.recovery-required') {
       this.turnFinished.set(this.currentTurn, eventTime);
       this.unsuccessfulTurns.set(this.currentTurn, this.stopRequests.has(this.currentTurn) ? 'Stop unconfirmed' : event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
       this.stopping = false;
       if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' });
-      else this.recoveryRequired = true;
+      else {this.recoveryRequired = true;if(this.chat) this.chat={...this.chat,state:'uncertain',recoveryChecking:false};}
       this.advanceTurn(blocks);
       this.busy = false;
       if (!this.replaying) void sdkChats.refresh();
@@ -3340,6 +3354,22 @@ export class ChisoSDKChat extends LitElement {
         this.error = '';
       }
     } catch (error) {
+      // A lost HTTP acknowledgement is not a failed input. Native acceptance
+      // in the stream or durable history settles this exact input ID without
+      // sending it again or putting an already accepted action back in draft.
+      let accepted=this.activeSession===sessionId && this.loadedEvents.some(event=>event.type==='input.accepted' && event.inputId===id);
+      if(!accepted && isConnectionRecoveryError(error)) {
+        try {
+          const response=await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`),{cache:'no-store'},{reportErrors:false});
+          if(response.ok) {const history=await response.json() as HistoryPage;accepted=history.events.some(event=>event.type==='input.accepted' && event.inputId===id);}
+        } catch { /* An unknown outcome keeps the original intervention path. */ }
+      }
+      if(accepted) {
+        for(const item of sent) if(item.preview) URL.revokeObjectURL(item.preview);
+        if(this.activeSession===sessionId) {this.attachments=this.attachments.filter(item=>!sent.includes(item));this.error='';}
+        void sdkChats.refresh();
+        return;
+      }
       if (this.activeSession === sessionId) this.flushDraft();
       const saved = readDraft(sessionId, 'message');
       const edited = (this.draftRevisions.get(draftKey(sessionId, 'message')) || 0) !== draftRevision || saved !== originalDraft;
@@ -3502,6 +3532,7 @@ export class ChisoSDKChat extends LitElement {
     const disabled = sideStart ? !this.draftHasContent || this.startingSideChat || !this.sideSelection
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending()
+      : this.chat?.recoveryChecking ? true
       : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
@@ -3523,14 +3554,14 @@ export class ChisoSDKChat extends LitElement {
   private async refreshGoal() {
     const id = this.activeSession;
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/goal`), { cache:'no-store' });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/goal`), { cache:'no-store' }, {reportErrors:false});
       if (!response.ok) throw new Error(await response.text());
       const record = await response.json() as GoalDocument;
       if (id !== this.activeSession) return;
       if (this.goalDocument && record.version < this.goalDocument.version) return;
       this.goalDocument = record;
       this.goalNotice = '';
-    } catch (error) { if (id === this.activeSession) this.goalNotice = String(error); }
+    } catch (error) { if (id === this.activeSession && !isConnectionRecoveryError(error)) this.goalNotice = String(error); }
   }
   private currentGoalText(record = this.goalDocument): string {
     const latestControl = record?.receipts.findLast(receipt => ['set','approve','start','resume','clear'].includes(receipt.action));
@@ -3672,7 +3703,8 @@ export class ChisoSDKChat extends LitElement {
       ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</chiso-ui-feedback>` : html`
 
       ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<chiso-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</chiso-ui-feedback>` : nothing}
-      ${this.recoveryRequired && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
+      ${this.chat?.recoveryChecking ? html`<div class="recovery-row" role="status">Checking the interrupted turn…</div>` : nothing}
+      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state!=='paused' && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
       ${sideStart ? nothing : this.activity()}
       ${this.commandNotice ? html`<chiso-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</chiso-ui-feedback>` : nothing}
       ${this.goalNotice ? html`<chiso-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</chiso-ui-feedback>` : nothing}

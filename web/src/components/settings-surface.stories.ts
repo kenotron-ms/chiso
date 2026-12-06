@@ -137,13 +137,14 @@ function agentForceRestartFixture(actionFails = false): ApiFixture {
   };
 }
 
-function remotesLoadFailureFixture(): ApiFixture {
+function remotesLoadFailureFixture(status = 500): ApiFixture {
   const base = fixtureForVoice(DEFAULT_VOICE_STATUS);
   let failed = false;
   return request => {
     if (request.url.pathname.endsWith('/api/remotes') && request.method === 'GET' && !failed) {
       failed = true;
-      return fixtureJSON({ error:'Could not load remote hosts. Try again.' }, 503);
+      // Gateway 503s recover through read retries; this default models a real server error.
+      return fixtureJSON({ error:'Could not load remote hosts. Try again.' }, status);
     }
     return base(request);
   };
@@ -391,6 +392,7 @@ const remotesReconnectingFixture: ApiFixture = request => request.url.pathname.e
 export const RemotesReconnecting: Story = {args:{section:'remotes'},parameters:{apiFixture:remotesReconnectingFixture}};
 export const PhoneRemotesReconnecting: Story = {args:{section:'remotes'},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:remotesReconnectingFixture},render:renderPhonePage};
 export const RemotesLoadError: Story = { args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture()} };
+export const RemotesRecoveredTransient: Story = { args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture(503)} };
 export const PhoneRemotesLoadError: Story = { args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesLoadFailureFixture()}, render:renderPhonePage };
 export const PhoneRemotesAddError: Story = { args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesAddFailureFixture()}, render:renderPhonePage, play:async ({canvasElement}) => submitRejectedHost(canvasElement) };
 export const KeyboardShortcuts: Story = { args: { section:'shortcuts' } };
