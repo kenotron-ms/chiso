@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
@@ -51,6 +52,7 @@ func runAmplifier(args []string) error {
 	}
 	env := append(os.Environ(), "CHISO_AMPLIFIER_BRIDGE="+self, "MUXTERM_AMPLIFIER_BRIDGE="+self)
 	cmd := exec.Command(amplifier, argv[1:]...)
+	agentproc.Isolate(cmd)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

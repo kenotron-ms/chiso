@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/amplifierchat"
 	"github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/identity"
@@ -912,6 +913,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 		return fmt.Errorf("SDK sidecar unavailable at %s: %w", path, err)
 	}
 	cmd := exec.Command("node", path, h.socket)
+	agentproc.Isolate(cmd)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Stderr = os.Stderr
 	// Give SDK chats the MCP server belonging to this serve process. Looking up
