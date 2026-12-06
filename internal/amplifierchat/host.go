@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
@@ -124,7 +125,7 @@ func (h *Host) Start(mcpBinary string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
+	cmd := agentproc.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
 	cmd.Dir = cwd
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {

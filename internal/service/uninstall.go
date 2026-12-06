@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 )
 
 func Uninstall() error {
@@ -23,13 +25,16 @@ func Uninstall() error {
 func uninstallLinux(webUnitPath, sessiondUnitPath string, cmd Commander) error {
 	cmd.Run("systemctl", "--user", "disable", "--now", filepath.Base(webUnitPath))
 	cmd.Run("systemctl", "--user", "disable", "--now", filepath.Base(sessiondUnitPath))
-	cmd.Run("systemctl", "--user", "daemon-reload")
 	if err := os.Remove(webUnitPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove unit file: %w", err)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(sessiondUnitPath), agentproc.SliceName)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove agent slice unit: %w", err)
 	}
 	if err := os.Remove(sessiondUnitPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove sessiond unit file: %w", err)
 	}
+	cmd.Run("systemctl", "--user", "daemon-reload")
 	return nil
 }
 

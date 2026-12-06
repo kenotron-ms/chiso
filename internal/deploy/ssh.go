@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 )
 
 // Runner abstracts command execution for testability.
@@ -131,6 +133,8 @@ chmod 755 '%s'
 mv -f '%s' /usr/local/bin/chiso
 ln -s chiso /usr/local/bin/.muxterm-alias.$$
 mv -f /usr/local/bin/.muxterm-alias.$$ /usr/local/bin/muxterm
+cat > /etc/systemd/system/%s <<'EOF'
+%sEOF
 cat > /etc/systemd/system/$family-sessiond.service <<EOF
 [Unit]
 Description=Chiso session persistence daemon
@@ -144,6 +148,8 @@ Environment=XDG_DATA_HOME=$data_root
 Environment=CHISO_SERVICE_SCOPE=system
 ExecStart=/usr/local/bin/chiso sessiond
 Restart=on-failure
+OOMPolicy=continue
+Environment=CHISO_AGENT_SLICE_MANAGED=1
 RestartSec=5
 KillMode=mixed
 TimeoutStopSec=20s
@@ -159,7 +165,7 @@ sed -i "s/chiso-sessiond.service/$family-sessiond.service/g; s|CHISO_CONFIG_ROOT
 systemctl daemon-reload
 systemctl enable --now $family-sessiond.service $family.service
 systemctl restart $family.service
-`, upload, upload, systemdUnit(remoteAddr))
+`, upload, upload, agentproc.SliceName, agentproc.SliceUnit, systemdUnit(remoteAddr))
 }
 
 // systemdUnit is the web half of a deployment. The session daemon is managed
@@ -177,6 +183,8 @@ Environment=XDG_DATA_HOME=CHISO_DATA_ROOT
 Environment=CHISO_SERVICE_SCOPE=system
 ExecStart=/usr/local/bin/chiso serve --addr %s
 Restart=on-failure
+OOMPolicy=continue
+Environment=CHISO_AGENT_SLICE_MANAGED=1
 RestartSec=5
 [Install]
 WantedBy=multi-user.target

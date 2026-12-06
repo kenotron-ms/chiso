@@ -1,6 +1,7 @@
 package sessiond
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -105,4 +106,24 @@ func matchAmplifierSessionID(argv []string) (sessionID string, ok bool) {
 		}
 	}
 	return "", false
+}
+
+// Only inspect the executable and the Chiso wrapper's subcommand. A plain
+// shell or editor can have an agent name in its arguments.
+func isAgentPane(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	if _, goal := goalLaneGoal(argv); goal {
+		return true
+	}
+	executable := argv[0]
+	if len(argv) > 1 {
+		self, _ := os.Executable()
+		if executable == self || filepath.Base(executable) == "chiso" || filepath.Base(executable) == "muxterm" {
+			executable = argv[1]
+		}
+	}
+	_, agent := matchAgent([]string{executable}, defaultAgentCatalog())
+	return agent
 }

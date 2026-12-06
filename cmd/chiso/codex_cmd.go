@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 )
@@ -54,5 +53,5 @@ func runCodex(args []string) error {
 		"CHISO_CODEX_PID="+strconv.Itoa(os.Getpid()),
 		"MUXTERM_CODEX_PID="+strconv.Itoa(os.Getpid()),
 	)
-	return syscall.Exec(codex, argv, env)
+	return execAgent(codex, argv, env)
 }

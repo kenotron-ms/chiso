@@ -57,6 +57,68 @@ def service(*args, ok=True):
     return run('systemctl', '--user', *args, ok=ok)
 
 
+def verify_agent_scopes():
+    # A real provider-shaped PTY child with no external credentials. Only the
+    # disposable runner's bounded child allocates memory to exercise a kernel OOM.
+    fixture = work / 'agent-scopes'
+    fixture.mkdir()
+    provider = home / '.local/bin/amplifier'
+    if provider.exists() or provider.is_symlink():
+        raise RuntimeError('fixture Amplifier command is occupied')
+    provider.write_text("""#!/usr/bin/python3
+import os, pathlib, subprocess, sys, time
+root = pathlib.Path(%r)
+role = sys.argv[2] if sys.argv[1:2] == ['run'] and len(sys.argv) > 2 else ''
+if role not in ('pressure', 'sibling'):
+    sys.exit(2)
+(root / role).write_text(str(os.getpid()))
+while not (root / 'allocate').exists():
+    time.sleep(0.1)
+if role == 'pressure':
+    code = subprocess.call([sys.executable, '-c', "open('/proc/self/oom_score_adj','w').write('900'); bytearray(128 * 1024 * 1024)"])
+    (root / 'exit').write_text(str(code))
+time.sleep(180)
+""" % str(fixture))
+    provider.chmod(0o755)
+
+    def wait_file(path):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if path.exists() and path.read_text():
+                return path.read_text()
+            time.sleep(0.1)
+        raise RuntimeError('missing agent fixture receipt: ' + path.name)
+
+    try:
+        units = ['chiso.service', 'chiso-sessiond.service']
+        before = [service('show', name, '-p', 'MainPID', '--value')[1].strip() for name in units]
+        scopes = []
+        processes = []
+        for role in ('pressure', 'sibling'):
+            run(installed, 'spawn-lane', role, '--harness', 'amplifier', '--prompt', role)
+            pid = wait_file(fixture / role)
+            processes.append(Path('/proc') / pid)
+            group = (processes[-1] / 'cgroup').read_text().strip().split('::')[-1]
+            if '/chiso-agents.slice/chiso-agent-' not in group or not group.endswith('.scope'):
+                raise RuntimeError('agent has unexpected cgroup: ' + group)
+            scopes.append(Path(group).name)
+        if len(set(scopes)) != 2:
+            raise RuntimeError('independent panes shared an agent scope')
+        service('set-property', '--runtime', scopes[0], 'MemoryMax=64M')
+        (fixture / 'allocate').touch()
+        if wait_file(fixture / 'exit') != '-9' or not all(proc.exists() for proc in processes):
+            raise RuntimeError('bounded child OOM affected an agent host or sibling')
+        after = [service('show', name, '-p', 'MainPID', '--value')[1].strip() for name in units]
+        if before != after or '0' in after:
+            raise RuntimeError('agent OOM interrupted Chiso supervisors')
+        if api('clean', '/api/sdk-chats') != []:
+            raise RuntimeError('unexpected chat state after agent OOM')
+        passed('PASS-agent-scope-oom', {'distinctScopes': len(set(scopes)), 'sameSupervisors': before == after})
+        return scopes
+    finally:
+        provider.unlink(missing_ok=True)
+
+
 def wait_http(port):
     deadline = time.monotonic()+120
     while time.monotonic() < deadline:
@@ -565,7 +627,8 @@ os.execv('/usr/bin/curl',['curl',*args])
         for name in ('chiso','muxterm'):
             path=base/name
             if path.exists() or path.is_symlink():shutil.move(str(path),destination/name)
-    run(installed,'install','--addr','127.0.0.1:8351','--public-origin',origin,'--behind-reverse-proxy')
+    clean_env = {**os.environ, 'PATH': str(home/'.local/bin') + os.pathsep + os.environ['PATH']}
+    run(installed,'install','--addr','127.0.0.1:8351','--public-origin',origin,'--behind-reverse-proxy',env=clean_env)
     wait_http(8351);browser_open('clean',origin);login('clean')
     for base,label in roots:
         expected, absent = ('muxterm', 'chiso') if label == 'runtime' else ('chiso', 'muxterm')
@@ -574,12 +637,16 @@ os.execv('/usr/bin/curl',['curl',*args])
     if api('clean','/api/sdk-chats'):
         raise RuntimeError('clean install discovered retained fixture chats')
     passed('PASS-clean-canonical-install',{'chats':0,'service':service('show','chiso.service','-p','Names','--value')[1].strip()})
+    agent_scopes = verify_agent_scopes()
     screenshot('clean','clean-chiso')
     home_work=new_work('clean','HOME_INSTANCE_SENTINEL')
     api('clean','/api/ai/key',{'apiKey':'sk-ant-home-instance-fixture-not-a-live-key'},'PUT')
     browser_close('clean')
     phase='independent-store-refusal'
     service('stop','chiso.service','chiso-sessiond.service')
+    for scope in agent_scopes:
+        if service('is-active', scope, ok=False)[0] == 0:
+            raise RuntimeError('agent scope outlived its stopped supervisor')
     root=home/'.local/share'
     (root/'muxterm').mkdir()
     sentinel=root/'chiso/migration-sentinel';sentinel.write_text('LATER_WRITES_MUST_STAY')

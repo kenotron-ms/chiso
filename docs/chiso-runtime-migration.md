@@ -166,3 +166,11 @@ first-boot service updates inside the disposable emulator. It uses the supported
 nonblinking-cursor preference for accessibility observation; actual native
 keyboard input must still produce exact sessiond output. These local-host
 checks do not establish external Google or model-provider connectivity.
+
+### Agent memory on Linux
+
+On a systemd installation with cgroup v2, Chiso runs the shared Node chat runtime, the Python Amplifier chat runtime, and explicitly launched agent panes in sibling scopes under `chiso-agents.slice`. Tool commands and background builds inherit their agent's scope. A plain terminal stays with sessiond. Running `chiso codex`, `chiso claude`, or `chiso amplifier` from that terminal also enters an agent scope. Commands started directly from an ordinary shell follow the shell's cgroup.
+
+The installed slice starts reclaiming memory at 20% of system memory and limits the combined agent workloads to 25%. On a 32 GiB machine those thresholds are 6.4 GiB and 8 GiB. The kernel can kill a process in the slice when it cannot reclaim enough memory. Chats sharing a runtime can be interrupted if the kernel selects that runtime. The web server and session daemon have separate memory accounting. Their units use `OOMPolicy=continue` so a child OOM alone does not trigger a service restart. System-wide memory exhaustion can still affect either daemon.
+
+Use `systemd-cgls --user-unit chiso-agents.slice` to inspect a user installation. To change its budget, use `systemctl --user set-property chiso-agents.slice MemoryHigh=6G MemoryMax=8G` with limits suitable for the machine. For a system installation, omit `--user`. A binary-only upgrade that retains older unit files applies the same default thresholds per new scope. Refreshing the installed units applies the shared budget. Existing processes keep their original cgroups.

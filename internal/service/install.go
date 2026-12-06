@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 )
 
 type execCommander struct{}
@@ -63,6 +65,9 @@ func installLinux(cfg ServiceConfig, webUnitPath, sessiondUnitPath string, cmd C
 	}
 	if err := os.MkdirAll(filepath.Dir(sessiondUnitPath), 0755); err != nil {
 		return fmt.Errorf("create directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(sessiondUnitPath), agentproc.SliceName), []byte(agentproc.SliceUnit), 0644); err != nil {
+		return fmt.Errorf("write agent slice unit: %w", err)
 	}
 	if err := os.WriteFile(sessiondUnitPath, []byte(sessiondContent), 0644); err != nil {
 		return fmt.Errorf("write sessiond unit file: %w", err)

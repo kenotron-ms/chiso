@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"golang.org/x/sys/unix"
 )
 
@@ -204,7 +205,11 @@ func NewPane(
 		}
 	}
 
-	c := exec.Command(launch.argv[0], launch.argv[1:]...)
+	command := exec.Command
+	if isAgentPane(argv) {
+		command = agentproc.Command
+	}
+	c := command(launch.argv[0], launch.argv[1:]...)
 	c.Env = append(os.Environ(), "TERM=xterm-256color")
 	// Every pane, not just lanes spawned by spawn_lane. A pane is a pane
 	// however it was created, and an agent started by hand inside one can

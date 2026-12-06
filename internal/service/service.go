@@ -24,6 +24,8 @@ Type=simple
 # mechanism and belongs here.
 ExecStart={{.BinaryPath}} serve
 Restart=on-failure
+OOMPolicy=continue
+Environment=CHISO_AGENT_SLICE_MANAGED=1
 RestartSec=5s
 Environment=PATH={{.SafePATH}}
 
@@ -40,6 +42,8 @@ After=network.target
 Type=simple
 ExecStart={{.BinaryPath}} sessiond
 Restart=on-failure
+OOMPolicy=continue
+Environment=CHISO_AGENT_SLICE_MANAGED=1
 RestartSec=5s
 Environment=PATH={{.SafePATH}}
 # KillMode=mixed (not the systemd default, control-group): on stop/restart,
