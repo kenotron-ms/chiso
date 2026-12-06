@@ -450,35 +450,82 @@ func (s *Server) handleSDKControlHistory(w http.ResponseWriter, r *http.Request)
 		http.NotFound(w, r)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(h.dir, id+".ndjson"))
+	file, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	events := make([]sdkEvent, 0, min(len(lines), 200))
-	milestones := make([]sdkEvent, 0, min(len(lines), 100))
-	var output strings.Builder
-	for _, line := range lines {
-		var event sdkEvent
-		if json.Unmarshal([]byte(line), &event) != nil {
-			continue
+	events := sdkControlEventTail{events: make([]sdkEvent, 0, 200)}
+	milestones := sdkControlEventTail{events: make([]sdkEvent, 0, 100)}
+	var output [8000]rune
+	outputNext, outputLength := 0, 0
+	if file != nil {
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
 		}
-		if event.Type == "assistant.delta" {
-			output.WriteString(event.Text)
-		}
-		if event.Type == "input.accepted" || event.Type == "input.delivered" || event.Type == "goal.progress" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" {
-			milestones = append(milestones, event)
-		}
-		if event.Type == "input.accepted" || event.Type == "input.delivered" || event.Type == "assistant.delta" || event.Type == "tool.started" || event.Type == "tool.completed" || event.Type == "goal.progress" || event.Type == "turn.continued" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" {
-			events = append(events, event)
+		// A working chat may keep appending while the response is decoded.
+		// Bound this read to its initial snapshot rather than chasing writers.
+		reader := bufio.NewReaderSize(io.LimitReader(file, info.Size()), 64<<10)
+		for {
+			line, readErr := reader.ReadBytes('\n')
+			var event sdkEvent
+			if len(line) > 0 && json.Unmarshal(line, &event) == nil {
+				if event.Type == "assistant.delta" {
+					for _, character := range event.Text {
+						output[outputNext] = character
+						outputNext = (outputNext + 1) % len(output)
+						outputLength = min(outputLength+1, len(output))
+					}
+				}
+				if event.Type == "input.accepted" || event.Type == "input.delivered" || event.Type == "goal.progress" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" {
+					milestones.append(event)
+				}
+				if event.Type == "input.accepted" || event.Type == "input.delivered" || event.Type == "assistant.delta" || event.Type == "tool.started" || event.Type == "tool.completed" || event.Type == "goal.progress" || event.Type == "turn.continued" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" {
+					events.append(event)
+				}
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				http.Error(w, readErr.Error(), 500)
+				return
+			}
 		}
 	}
-	if len(events) > 200 {
-		events = events[len(events)-200:]
+	recentOutput := make([]rune, outputLength)
+	for i := range recentOutput {
+		recentOutput[i] = output[(outputNext-outputLength+i+len(output))%len(output)]
 	}
-	if len(milestones) > 100 {
-		milestones = milestones[len(milestones)-100:]
+	writeSDKJSON(w, 200, map[string]any{"session": chat, "events": events.ordered(), "milestones": milestones.ordered(), "recentOutput": string(recentOutput)})
+}
+
+// Overwrite evicted entries as the journal is read so their tool payloads can
+// be collected immediately. Slicing an accumulated history retains its backing
+// array and earlier payload references until the whole response has finished.
+type sdkControlEventTail struct {
+	events []sdkEvent
+	next   int
+}
+
+func (tail *sdkControlEventTail) append(event sdkEvent) {
+	if len(tail.events) < cap(tail.events) {
+		tail.events = append(tail.events, event)
+		return
 	}
-	writeSDKJSON(w, 200, map[string]any{"session": chat, "events": events, "milestones": milestones, "recentOutput": sdkTail(output.String(), 8000)})
+	tail.events[tail.next] = event
+	tail.next = (tail.next + 1) % len(tail.events)
+}
+
+func (tail *sdkControlEventTail) ordered() []sdkEvent {
+	if tail.next == 0 {
+		return tail.events
+	}
+	events := make([]sdkEvent, len(tail.events))
+	n := copy(events, tail.events[tail.next:])
+	copy(events[n:], tail.events[:tail.next])
+	return events
 }
