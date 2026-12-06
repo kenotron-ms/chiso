@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Bell, X } from 'lucide';
 import { icon } from '../lib/icons.js';
-import { appNotifications } from '../lib/app-notifications.js';
+import { appNotifications, notificationOriginLabel, type NotificationReceipt } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import './button.js';
 import './menu.js';
@@ -50,12 +50,17 @@ export class ChisoNotificationBell extends LitElement {
     await this.updateComplete;
     this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
   }
+  private async dismissAll(snapshot:NotificationReceipt[]) {
+    await appNotifications.dismissAll(snapshot);
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
+  }
   override render() {
     void this.revision;
     const rows=appNotifications.history;
     const unread=rows.filter(n=>!n.read).length;
     return html`<chiso-ui-button icon-only variant="quiet" size=${this.compact ? 'large' : 'small'} accessible-label=${unread ? `Notifications, ${unread} unread` : 'Notifications'} tooltip="Notifications" haspopup="dialog" .expanded=${this.open} @click=${()=>this.open ? this.close() : this.open=true}>${icon(Bell,{size:17})}${unread ? html`<span class="dot" aria-hidden="true"></span>` : nothing}</chiso-ui-button>
       ${popupPresence(this.open ? html`<chiso-ui-menu content label="Notification history" .reference=${this.renderRoot.querySelector('chiso-ui-button')} @menu-dismiss=${(e:CustomEvent)=>{e.stopPropagation();this.close(e.detail?.restoreFocus !== false);}}><section><header><h2>Notifications</h2><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Close notifications" @click=${()=>this.close()}>${icon(X,{size:16})}</chiso-ui-button></header>
-      ${rows.length ? html`<div class="actions">${unread ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.markRead(rows.map(n=>n.id))}>Mark all read</chiso-ui-button>` : nothing}</div><ol>${[...rows].reverse().map(n=>html`<li class=${n.read ? '' : 'unread'} data-notification-id=${n.id}><div class="title">${n.title}</div>${n.detail ? html`<p>${n.detail}</p>` : nothing}<time>${new Date(n.at).toLocaleString()}</time><div class="actions">${n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.close();void appNotifications.act(n);}}>${n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat')}</chiso-ui-button>` : nothing}${(n.sessionIds?.length || 0)>1 ? n.sessionIds!.map((sessionId,index)=>html`<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.close();void appNotifications.act({...n,workId:undefined,sessionId});}}>${n.sessionNames?.[sessionId] || `Chat ${index+1}`}</chiso-ui-button>`) : nothing}${!n.read ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.markRead([n.id])}>Mark read</chiso-ui-button>` : nothing}<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.dismissNotice(n.id)}>Dismiss</chiso-ui-button></div></li>`)}</ol>` : html`<p class="empty">No notifications yet.</p>`}</section></chiso-ui-menu>` : nothing)}`;
+      ${rows.length ? html`<div class="actions">${unread ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.markRead(rows.map(n=>n.id))}>Mark all read</chiso-ui-button>` : nothing}<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.dismissAll(rows)}>Dismiss all</chiso-ui-button></div><ol>${[...rows].reverse().map(n=>html`<li class=${n.read ? '' : 'unread'} data-notification-id=${n.id}><div class="title">${n.title}</div>${n.origin ? html`<p>${notificationOriginLabel(n)}</p>` : nothing}${n.detail ? html`<p>${n.detail}</p>` : nothing}<time>${new Date(n.at).toLocaleString()}</time><div class="actions">${n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.close();void appNotifications.act(n);}}>${n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat')}</chiso-ui-button>` : nothing}${(n.sessionIds?.length || 0)>1 ? n.sessionIds!.map((sessionId,index)=>html`<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.close();void appNotifications.act({...n,workId:undefined,sessionId});}}>${n.sessionNames?.[sessionId] || `Chat ${index+1}`}</chiso-ui-button>`) : nothing}${!n.read ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.markRead([n.id])}>Mark read</chiso-ui-button>` : nothing}<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.dismissNotice(n.id)}>Dismiss</chiso-ui-button></div></li>`)}</ol>` : html`<p class="empty">No notifications yet.</p>`}</section></chiso-ui-menu>` : nothing)}`;
   }
 }

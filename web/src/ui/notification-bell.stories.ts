@@ -25,3 +25,6 @@ export const Dismissed:Story={play:async({canvasElement})=>{await clear();const 
 export const Phone:Story={...Populated,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Light:Story={...Populated,globals:{appMode:'light'}};
 export const Dark:Story={...Populated,globals:{appMode:'dark'}};
+
+export const AgentOutcomes:Story={play:async({canvasElement})=>{await clear();for(const [harness,severity] of [['codex','success'],['copilot','warning']] as const)await appNotifications.publish({id:crypto.randomUUID(),type:'agent.notification',severity,title:'Verification finished',detail:'The release is ready for your next step.',origin:{chatId:harness,chatTitle:'Release checks',harness,projectName:'Chiso',machine:'dev-machine'},workId:'example'});await open(canvasElement);}};
+export const PhoneAgentOutcomes:Story={...AgentOutcomes,globals:{viewport:{value:'phone390',isRotated:false}}};

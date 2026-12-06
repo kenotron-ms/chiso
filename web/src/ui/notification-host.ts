@@ -4,7 +4,7 @@ import 'sonner-web-component';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
-import { appNotifications, type NotificationReceipt } from '../lib/app-notifications.js';
+import { appNotifications, notificationDescription, type NotificationReceipt } from '../lib/app-notifications.js';
 
 function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | undefined {
   let found:HTMLDialogElement | undefined;
@@ -107,7 +107,7 @@ export class ChisoNotificationHost extends LitElement {
         if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
         else if((current.revision || 0)>(item.notification.revision || 0)) {
           const target=current.workId || current.sessionId || current.repo || current.sourceId || current.actionLabel;
-          stack.add(current.severity,current.title,{id:item.id,description:current.detail,action:target ? {label:current.actionLabel || (current.workId ? 'View work' : current.repo || current.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(n=>n.id===current.id) || current);}} : null});
+          stack.add(current.severity,current.title,{id:item.id,description:notificationDescription(current),action:target ? {label:current.actionLabel || (current.workId ? 'View work' : current.repo || current.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(n=>n.id===current.id) || current);}} : null});
           item.notification=current;
         }
       }
@@ -133,7 +133,7 @@ export class ChisoNotificationHost extends LitElement {
         const dismiss=() => { if(this.visible.has(n.id)) void appNotifications.dismiss(n.id); finish(); };
         const hasTarget=n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel;
         const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
-          description:n.detail, duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
+          description:notificationDescription(n), duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
           closeButton:true, onDismiss:dismiss, onAutoClose:finish,
           action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(current=>current.id===n.id) || n);}} : undefined,
         });
