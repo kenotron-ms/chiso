@@ -98,8 +98,9 @@ ditto -x -k "$zip" "$work/zip-check"
 codesign --verify --deep --strict "$work/zip-check/Muxterm.app"
 spctl --assess --type execute "$work/zip-check/Muxterm.app"
 rm -rf "$work/zip-check"
-shasum -a 256 "$zip" | awk -v name="$(basename "$zip")" '{ print $1 "  " name }' \
-  > "$root/desktop/bin/macos-checksums.txt"
+for mac_artifact in "$zip" "$dmg"; do
+  shasum -a 256 "$mac_artifact" | awk -v name="$(basename "$mac_artifact")" '{ print $1 "  " name }'
+done > "$root/desktop/bin/macos-checksums.txt"
 
 # CI has finished compiling the app; release packaging needs the disk space.
 if [[ "${CHISO_RELEASE_CLEAN_BUILD_DEPS-${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}}" == 1 ]]; then

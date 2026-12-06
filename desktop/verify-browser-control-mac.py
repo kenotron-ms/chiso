@@ -148,8 +148,8 @@ def native(*args):
     return subprocess.check_output([helper, *args], text=True)
 
 
-def native_ready(command):
-    return subprocess.run([helper, command], capture_output=True).returncode == 0
+def native_ready(command, *arguments):
+    return subprocess.run([helper, command, *arguments], capture_output=True).returncode == 0
 
 
 def capture(name, target=None):
@@ -178,8 +178,7 @@ try:
 
     def select_chat(title):
         wait_for("the Sessions sidebar", lambda: has_control("Chat") or has_control(title))
-        if not has_control(title):
-            native("press", "Chat")
+        wait_for("expanded Chat group", lambda: native_ready("expand-focused-control", "Chat"))
         wait_for(f"{title} in the sidebar", lambda: has_control(title))
         native("press", title)
 
@@ -200,7 +199,9 @@ try:
         select_chat("Chat pop-out check")
         native("composer")
         native("type", "manual")
-        wait_for("session sidebar actions", lambda: focused_has_control("Options for Chat pop-out check"))
+        wait_for("manual draft before pop-out", lambda: json.loads(native("focused-composer-state"))["draft"] == "manual")
+        wait_for("session sidebar actions", lambda: native_ready("expand-focused-control", "Chat")
+                 and focused_has_control("Options for Chat pop-out check"))
         native("press", "Options for Chat pop-out check")
         wait_for("Pop out action in the sessions sidebar", lambda: focused_has_control("Pop out"))
         native("press", "Pop out")

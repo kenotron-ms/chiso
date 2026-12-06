@@ -221,6 +221,20 @@ case "right-click-focused-control":
         CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: center, mouseButton: .right)?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.05)
     }
+case "expand-focused-control":
+    guard let window = attribute(application, kAXFocusedWindowAttribute),
+          let control = findButton(window as! AXUIElement, title: args[2]),
+          let expanded = attribute(control, kAXExpandedAttribute) as? Bool else {
+        fail("Expandable control is missing from the focused window: " + args[2])
+    }
+    if !expanded {
+        guard AXUIElementPerformAction(control, kAXPressAction as CFString) == .success else {
+            fail("Could not expand control: " + args[2])
+        }
+    }
+    guard attribute(control, kAXExpandedAttribute) as? Bool == true else {
+        fail("Control has not expanded yet: " + args[2])
+    }
 case "focused-window-has-control", "close-popout":
     guard let window = attribute(application, kAXFocusedWindowAttribute),
           findButton(window as! AXUIElement, title: args[2]) != nil else {
