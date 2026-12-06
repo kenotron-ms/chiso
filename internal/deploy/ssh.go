@@ -107,7 +107,7 @@ for unit in chiso chiso-sessiond; do
   if [ -e "/etc/systemd/system/$unit.service" ] && [ ! -L "/etc/systemd/system/$unit.service" ]; then canonical=1; fi
 done
 if [ "$legacy" = 1 ] && [ "$canonical" = 1 ]; then
-  echo 'Mixed Chiso/Muxterm system services: reconcile supervisors before retrying.' >&2
+  echo 'Mixed chiso.service/muxterm.service system units: reconcile supervisors before retrying.' >&2
   exit 1
 fi
 if [ "$legacy" = 1 ]; then family=muxterm; fi
@@ -115,7 +115,7 @@ alias_family=muxterm
 if [ "$family" = muxterm ]; then alias_family=chiso; fi
 for suffix in .service -sessiond.service; do
   if [ -e "/etc/systemd/system/chiso$suffix" ] && [ -e "/etc/systemd/system/muxterm$suffix" ] && ! [ "/etc/systemd/system/chiso$suffix" -ef "/etc/systemd/system/muxterm$suffix" ]; then
-    echo 'Independent Chiso/Muxterm service files; reconcile before retrying.' >&2
+    echo 'Independent chiso.service/muxterm.service files; reconcile before retrying.' >&2
     exit 1
   fi
 done

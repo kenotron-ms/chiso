@@ -57,31 +57,31 @@ func (b *syncBuffer) String() string {
 }
 
 type Companion struct {
-	mu               sync.Mutex
-	localStartMu     sync.Mutex
-	bridgeMu         sync.Mutex
-	updateMu         sync.Mutex
-	autoMu           sync.Mutex
-	autoRecord       macAutomaticRecord
-	macUpdaterReady  atomic.Bool
-	autoStop         chan struct{}
-	autoWake         chan struct{}
-	app              *application.App
-	token            string
-	settings         Settings
-	local            *runningLocal
-	localError       string
-	activeMuxtermURL string
-	forwards         map[int]*runningForward
-	browserSeq       int
-	browserTabs      map[string]*browserTab
-	activeBrowser    string
-	browserRect      browserRect
-	browserVisible   bool
-	browserControl   *http.Server
-	browserListener  net.Listener
-	browserSocket    string
-	browserRefs      map[string]browserRefSnapshot
+	mu              sync.Mutex
+	localStartMu    sync.Mutex
+	bridgeMu        sync.Mutex
+	updateMu        sync.Mutex
+	autoMu          sync.Mutex
+	autoRecord      macAutomaticRecord
+	macUpdaterReady atomic.Bool
+	autoStop        chan struct{}
+	autoWake        chan struct{}
+	app             *application.App
+	token           string
+	settings        Settings
+	local           *runningLocal
+	localError      string
+	activeChisoURL  string
+	forwards        map[int]*runningForward
+	browserSeq      int
+	browserTabs     map[string]*browserTab
+	activeBrowser   string
+	browserRect     browserRect
+	browserVisible  bool
+	browserControl  *http.Server
+	browserListener net.Listener
+	browserSocket   string
+	browserRefs     map[string]browserRefSnapshot
 }
 
 func (c *Companion) authorize(token string) error {
@@ -208,7 +208,7 @@ func (c *Companion) OpenMuxtermWindow(token string) error {
 	if err := c.authorize(token); err != nil {
 		return err
 	}
-	if err := c.openMuxtermWindow(); err != nil {
+	if err := c.openChisoWindow(); err != nil {
 		return err
 	}
 	if window, ok := c.app.Window.GetByName("companion"); ok {
@@ -217,12 +217,12 @@ func (c *Companion) OpenMuxtermWindow(token string) error {
 	return nil
 }
 
-func (c *Companion) openMuxtermWindow() error {
-	localURL, err := c.startLocalMuxterm()
+func (c *Companion) openChisoWindow() error {
+	localURL, err := c.startLocalChiso()
 	if err != nil {
 		return err
 	}
-	return c.openMuxtermURL(localURL)
+	return c.openChisoURL(localURL)
 }
 
 func (c *Companion) OpenRemoteMuxtermWindow(token string) error {
@@ -245,7 +245,7 @@ func (c *Companion) OpenRemoteMuxtermWindow(token string) error {
 			return err
 		}
 	}
-	if err := c.openMuxtermURL(s.ServerURL); err != nil {
+	if err := c.openChisoURL(s.ServerURL); err != nil {
 		return err
 	}
 	if window, ok := c.app.Window.GetByName("companion"); ok {
@@ -254,10 +254,10 @@ func (c *Companion) OpenRemoteMuxtermWindow(token string) error {
 	return nil
 }
 
-func (c *Companion) openMuxtermURL(rawURL string) error {
+func (c *Companion) openChisoURL(rawURL string) error {
 	c.bridgeMu.Lock()
 	c.mu.Lock()
-	c.activeMuxtermURL = rawURL
+	c.activeChisoURL = rawURL
 	c.mu.Unlock()
 	c.browserCloseAll()
 	c.bridgeMu.Unlock()
@@ -309,7 +309,7 @@ func (c *Companion) OpenMuxtermBrowser(token string) error {
 	if err := c.authorize(token); err != nil {
 		return err
 	}
-	localURL, err := c.startLocalMuxterm()
+	localURL, err := c.startLocalChiso()
 	if err != nil {
 		return err
 	}
@@ -343,7 +343,7 @@ func (c *Companion) openBrowserTab(token, rawURL string, background bool) (strin
 		URL        string `json:"url"`
 		Background bool   `json:"background,omitempty"`
 	}{id, rawURL, background})
-	c.evalMuxtermJS("(() => { const detail = " + string(payload) + "; if (window.__muxtermDesktopOpen) window.__muxtermDesktopOpen(detail); else (window.__muxtermPendingBrowserOpens ||= []).push(detail); })()")
+	c.evalChisoJS("(() => { const detail = " + string(payload) + "; if (window.__muxtermDesktopOpen) window.__muxtermDesktopOpen(detail); else (window.__muxtermPendingBrowserOpens ||= []).push(detail); })()")
 	return id, nil
 }
 
@@ -515,7 +515,7 @@ func (c *Companion) close() {
 	for _, running := range forwards {
 		_ = running.cmd.Process.Kill()
 	}
-	c.stopLocalMuxterm()
+	c.stopLocalChiso()
 	if stopSessions {
 		stopOwnedSessiond()
 	}

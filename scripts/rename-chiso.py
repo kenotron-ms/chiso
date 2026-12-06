@@ -95,6 +95,8 @@ COMPAT = re.compile(
 # Inventory-only classifications for Work #190. These never affect --apply,
 # so replay of the original source rename remains deterministic.
 MIGRATION_CONTRACTS = {
+    'scripts/render-homebrew-formula.py': 'Homebrew formula class and executable upgrade compatibility',
+    'scripts/audit-chiso-delivery.py': 'final legacy-reference disposition specification',
     'tools/verify-chiso-android-upgrade.py': 'published Android package, preferences and signing compatibility rehearsal',
     'tools/verify-chiso-runtime-migration.py': 'real browser/sessiond legacy store, service and rollback compatibility rehearsal',
     'internal/identity/paths.go': 'shared legacy/canonical directory discovery and migration',

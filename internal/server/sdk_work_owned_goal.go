@@ -157,6 +157,7 @@ func (h *sdkChatHost) projectWorkGoalObservationLocked(chat *sdkChat, event sdkE
 // Reconciliation repeats this projection after a crash between Work and ledger
 // writes, without ever starting another agent turn.
 func (h *sdkChatHost) syncWorkOwnedTerminalGoalLocked(item *sdkWorkItem) {
+	h.syncHumanCompletedWorkGoalLocked(item)
 	if item.Dispatch == nil || item.Dispatch.GoalMode != "muxterm-work" || item.OwnerSessionID == "" {
 		return
 	}

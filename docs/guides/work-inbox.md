@@ -5,12 +5,12 @@ Open a project's **Work** tool and choose **Inbox**. Add a GitHub source using
 selects unassigned issues; `*` selects assigned issues. Choose an account from
 GitHub Connections or leave it blank to use its active account.
 
-Sources and their filters belong to that project on that Muxterm server. They
+Sources and their filters belong to that project on that Chiso server. They
 survive navigation, browser reload and server restart. **Edit** changes the saved
 filters. **Remove** disconnects retrieval and retains imported Work and its source
 snapshot. Authentication failures retain the source and show reconnect feedback.
 
-**Start work** admits one canonical local Work for the GitHub issue on this Muxterm server. Overlapping sources in different
+**Start work** admits one canonical local Work for the GitHub issue on this Chiso server. Overlapping sources in different
 projects link the same Work and retain its existing project assignment.
 The issue leaves **Incoming** and appears in **Processed** with its Work link.
 Repeated or simultaneous starts resolve that same Work, including after restart.
@@ -20,7 +20,7 @@ does not reset its status or overwrite edits to its title, brief or labels.
 An optional acknowledgment label, such as `muxterm:claimed`, signals handoff on
 GitHub. Local admission succeeds independently of label permission. A failed
 acknowledgment stays visible beside the Work link and can be retried after the
-backoff. Labeling is not an exclusive reservation between Muxterm servers.
+backoff. Labeling is not an exclusive reservation between Chiso servers.
 
 Reopening an issue on GitHub retains its processed disposition. **Return to
 Inbox** explicitly exposes an open matching issue again. Its existing Work and

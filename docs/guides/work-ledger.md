@@ -74,7 +74,7 @@ goal draft and approval before the scheduler can send them to a worker.
 
 ## What happens when Work is Ready
 
-Muxterm's scheduler creates a new worker chat by default. It reuses a chat only
+Chiso's scheduler creates a new worker chat by default. It reuses a chat only
 when that chat completed a direct prerequisite Work item, is ready and goal-free
 in the same project, owns no unfinished Work, and its configuration remains
 available. A recent chat, similar title, or participant link alone does not

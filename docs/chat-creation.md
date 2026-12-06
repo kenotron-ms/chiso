@@ -1,6 +1,6 @@
 # Chat projects and folders
 
-Chat projects are muxterm metadata stored with SDK chat records under the configured data home. Each project has a stable ID and a folder path. Multiple projects can use the same folder. Removing a project removes only its muxterm catalog row and moves its chats to Ungrouped; it does not touch the folder or native session data.
+Chat projects are chiso metadata stored with SDK chat records under the configured data home. Each project has a stable ID and a folder path. Multiple projects can use the same folder. Removing a project removes only its chiso catalog row and moves its chats to Ungrouped; it does not touch the folder or native session data.
 
 The new chat screen starts with Ungrouped selected. Select an existing project by name or choose New project and a folder. The first message starts the SDK session. The server creates a missing folder before starting it.
 

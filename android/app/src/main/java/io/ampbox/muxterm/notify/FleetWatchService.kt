@@ -145,7 +145,7 @@ class FleetWatchService : Service() {
         snapshots = 0
 
         val builder = Request.Builder().url(url)
-        // muxterm's /ws is behind AuthMiddleware (internal/server/server.go:
+        // Chiso's /ws is behind AuthMiddleware (internal/server/server.go:
         // `protect(...)`), which accepts the `muxterm_session` cookie. The
         // WebView already holds that cookie - login persists across a force
         // stop - so borrow it rather than inventing a second auth path. A

@@ -240,11 +240,11 @@ if [ "$OS" = linux ]; then
     if [ -e "$unit_path" ] && [ ! -L "$unit_path" ]; then legacy_units=1; fi
   done
   if [ "$canonical_units" = 1 ] && [ "$legacy_units" = 1 ]; then
-    printf 'Independent Chiso/Muxterm services exist; reconcile them before retrying.\n' >&2
+    printf 'Independent chiso.service/muxterm.service units exist; reconcile them before retrying.\n' >&2
     exit 1
   fi
 elif [ -e "$HOME/Library/LaunchAgents/com.chiso.plist" ] && [ -e "$HOME/Library/LaunchAgents/com.muxterm.plist" ] && ! [ "$HOME/Library/LaunchAgents/com.chiso.plist" -ef "$HOME/Library/LaunchAgents/com.muxterm.plist" ]; then
-  printf 'Independent Chiso/Muxterm launch agents exist; reconcile them before retrying.\n' >&2
+  printf 'Independent com.chiso/com.muxterm launch agents exist; reconcile them before retrying.\n' >&2
   exit 1
 fi
 mkdir -p "$INSTALL_DIR"

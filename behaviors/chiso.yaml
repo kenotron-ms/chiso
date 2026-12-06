@@ -72,11 +72,11 @@ tools:
                 exit 127
               fi
           # chiso mcp connects to the running chiso server via WebSocket.
-          # By default it targets localhost:8080. Override with MUXTERM_ADDR env var
+          # By default it targets localhost:8080. Override with CHISO_ADDR env var
           # if your chiso server is running on a different address.
           #
           # env:
-          #   MUXTERM_ADDR: "localhost:8311"
+          #   CHISO_ADDR: "localhost:8311"
 
 agents:
   include:

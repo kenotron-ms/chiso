@@ -4,7 +4,7 @@ html, body {
   background: var(--chrome-bar, #16161e) !important;
 }
 
-/* Reserve the native traffic lights inside muxterm's own sidebar header. */
+/* Reserve the native traffic lights inside Chiso's own sidebar header. */
 :root {
   --wco-left-inset: 116px;
   /* Let WKWebView use the 6px WebKit thumb and transparent track. */

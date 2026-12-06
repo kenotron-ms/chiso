@@ -1,14 +1,14 @@
 # Session-state protocol
 
-**How any program tells muxterm what it is doing, so it shows up in the home
+**How any program tells chiso what it is doing, so it shows up in the home
 view.**
 
-muxterm's home view is a fleet view for coding-agent CLIs. Amplifier sessions,
+chiso's home view is a fleet view for coding-agent CLIs. Amplifier sessions,
 Claude Code sessions, and a nightly shell script can appear in it side by side,
-because none of them talk to muxterm directly: each one writes a small JSON file
+because none of them talk to chiso directly: each one writes a small JSON file
 into a spool directory, and the daemon reads that directory.
 
-Muxterm-owned harness launchers use the versioned `muxterm session hook-report`
+Chiso-owned harness launchers use the versioned `chiso session hook-report`
 ingress described below. The snapshot format remains the compatibility contract
 for `session report` and existing producers while those producers migrate.
 
@@ -17,14 +17,14 @@ integration contract**, not an implementation detail — if you follow it, your
 tool appears in the fleet.
 
 If you only want to report from a shell script, skip to
-[The easy way](#the-easy-way-muxterm-session-report). You do not need any of
+[The easy way](#the-easy-way-chiso-session-report). You do not need any of
 the rest.
 
 ---
 
 ## Why a file
 
-muxterm's daemon already classifies pane activity by asking the kernel which
+chiso's daemon already classifies pane activity by asking the kernel which
 process group owns the terminal. That signal cannot answer the only question
 the home view cares about: **an agent that is thinking owns the terminal, and an
 agent sitting at a permission prompt waiting for a human also owns the
@@ -38,12 +38,12 @@ integration.
 
 ---
 
-## The easy way: `muxterm session report`
+## The easy way: `chiso session report`
 
 One command. No library, no language binding, no daemon connection.
 
 ```bash
-muxterm session report --session-id nightly-smoke --harness ci-runner \
+chiso session report --session-id nightly-smoke --harness ci-runner \
     --mode autonomous --state working --name 'nightly smoke' \
     --doing 'stage 3 of 6' --done-means 'all six stages green'
 ```
@@ -55,14 +55,14 @@ reported nightly-smoke (working, autonomous) pid 624507 -> /run/user/1000/muxter
 Call it again whenever something changes. Each call replaces the whole
 document, so there is no state to keep and nothing to clean up.
 
-Run `muxterm session report --help` for the full flag list. Enum values are
+Run `chiso session report --help` for the full flag list. Enum values are
 validated and a bad one is a loud non-zero exit — a producer that silently
 writes garbage is worse than one that errors, because the garbage is skipped by
 the reader with no explanation.
 
 ---
 
-## Harness hooks: `muxterm session hook-report`
+## Harness hooks: `chiso session hook-report`
 
 Harness adapters write one JSON envelope (maximum 1 MiB) to stdin. The command
 atomically queues and fsyncs it under
@@ -76,7 +76,7 @@ deduplicated.
 Required envelope fields are `v` (currently `2`), `harness`,
 `native_session_id`, `native_event`, normalized `event`, stable `event_id`, and
 RFC 3339 `observed_at`. `process`, `turn_id`, `run_id`, `set`, and `clear` are
-optional. Producers cannot set muxterm session, pane, workspace, goal, or origin
+optional. Producers cannot set chiso session, pane, workspace, goal, or origin
 identity. Unknown versions, fields, harnesses, and events are rejected and
 appear as reporting diagnostics in the fleet.
 
@@ -91,7 +91,7 @@ this order:
 |---|--------|------|
 | 1 | `$MUXTERM_SESSION_STATE_DIR` | used verbatim |
 | 2 | `$XDG_RUNTIME_DIR` | `$XDG_RUNTIME_DIR/muxterm/session-state` |
-| 3 | fallback | `<tmpdir>/muxterm-<uid>/session-state` |
+| 3 | fallback | `<tmpdir>/chiso-<uid>/session-state` |
 
 Deriving the default from `XDG_RUNTIME_DIR` is what makes development isolation
 automatic. `make dev-local` overrides that variable, sessiond inherits it, panes
@@ -174,7 +174,7 @@ from mismatched process evidence (see `pidStart`).
 None of this depends on anyone watching. The row is optionally attached from
 the `sid` you recorded in the file, not from your `/proc` entry, so a session
 that starts and finishes with no browser open still has its ending waiting when
-one opens. A session outside muxterm has `null` pane and workspace attachments.
+one opens. A session outside chiso has `null` pane and workspace attachments.
 
 ### `sid` — how a finished session is still found
 
@@ -192,7 +192,7 @@ sid=$(awk '{ n = index($0, ")"); split(substr($0, n + 2), f, " "); print f[4] }'
 
 Omit it and the daemon falls back to walking your process ancestry, which works
 while you are running and is impossible afterwards — so your ending would be
-reclaimed unseen. `muxterm session report` fills this in for you.
+reclaimed unseen. `chiso session report` fills this in for you.
 
 ### Cleaning up
 
@@ -210,7 +210,7 @@ disappear *while its process keeps running*.
   "pidStart": 288874457,
   "sessionId": "nightly-smoke",
   "harness": "ci-runner",
-  "project": "/home/ken/workspace/muxterm",
+  "project": "/home/ken/workspace/chiso",
   "name": "nightly smoke",
   "label": "smoke matrix",
   "mode": "autonomous",
@@ -219,7 +219,7 @@ disappear *while its process keeps running*.
   "doing": "stage 3 of 6 — reconnect matrix",
   "summary": "Completed all reconnect scenarios; the 18-case matrix passed.",
   "doneMeans": "all six stages green",
-  "knows": ["/home/ken/workspace/muxterm/AGENTS.md"],
+  "knows": ["/home/ken/workspace/chiso/AGENTS.md"],
   "pr": 0,
   "updatedAt": 1788535722
 }
@@ -253,7 +253,7 @@ silently never read, which is the most confusing possible outcome.
 | `label` | string | 1–3 words naming the work, for a pane tab. Not a shorter `name`; see below. |
 | `waitingFor` | enum | Why it is blocked. Only meaningful with `state: "blocked"`. |
 | `doing` | string | One short line of current activity. |
-| `summary` | string | The lane's raw final assistant message exactly as supplied by its turn-end hook, including original line breaks and structure. Muxterm does not shorten this field. Kept separate from `doing` so lifecycle notices and Fleet retain concrete result details without bloating the resting row. |
+| `summary` | string | The lane's raw final assistant message exactly as supplied by its turn-end hook, including original line breaks and structure. Chiso does not shorten this field. Kept separate from `doing` so lifecycle notices and Fleet retain concrete result details without bloating the resting row. |
 | `todo` | object | Optional structured task-list progress: counts, current item, and the complete `items` array. See below. |
 | `doneMeans` | string | This session's own definition of finished. |
 | `knows` | string[] | Distinct paths this session has read. |
@@ -267,7 +267,7 @@ characters, e.g. `auth redirect`. Two rules make it useful: name the *subject*
 of the work rather than the request for it, and **derive it once and then stop
 changing it**. A label that moves is a session you cannot find twice, which is
 worse than one that was never labelled at all. Omit the field entirely if you
-have nothing to say; an absent `label` means "keep whatever muxterm already
+have nothing to say; an absent `label` means "keep whatever chiso already
 worked out from the pane's command line", while a label that appears and then
 churns actively costs the user something.
 
@@ -309,7 +309,7 @@ cannot:
 `goalId` is deliberately not a substitute for `doneMeans`, and it is not derived
 from it. `doneMeans` is what the session says finished means *now*, and it goes
 away the moment a human takes over a finished goal lane and it stops calling
-itself autonomous. `goalId` is what muxterm *launched* — so "which goal was this
+itself autonomous. `goalId` is what chiso *launched* — so "which goal was this
 lane for?" is still answerable after the conversation has moved on. Two runs of
 one condition share an id; it names the condition, not the run.
 
@@ -318,7 +318,7 @@ one condition share an id; it names the condition, not the run.
 A snapshot must be under 1 MiB. The turn-end `summary` is retained unabridged;
 keep `doing` to about 120 characters, `doneMeans` to about 400, and `knows`
 to about 50 entries of 256 characters. The
-reader silently skips an oversized file; `muxterm session report` refuses to
+reader silently skips an oversized file; `chiso session report` refuses to
 write one.
 
 ---
@@ -330,7 +330,7 @@ write one.
 You report a pid; the daemon walks *up* the process tree from it until it
 reaches a pane's root shell, and that is how a row learns which terminal it
 belongs to. The division of labour is deliberate: a producer knows its own
-process and nothing about muxterm, and the daemon knows which pane owns which
+process and nothing about chiso, and the daemon knows which pane owns which
 process. Teaching every producer about panes would duplicate knowledge the
 daemon already has, in every language anybody ever writes a producer in.
 
@@ -338,11 +338,11 @@ Consequences:
 
 - **The pid must be alive** when the daemon looks. A short-lived reporter that
   exits immediately must report a *longer-lived ancestor* — its parent script or
-  shell — not itself. This is why `muxterm session report` defaults `--pid` to
+  shell — not itself. This is why `chiso session report` defaults `--pid` to
   its caller.
 - **Any live ancestor inside the pane works.** The walk goes upward, so a
   script, its subshell, and its parent shell all resolve to the same pane.
-- **A process outside every muxterm pane still creates a session.** Its
+- **A process outside every chiso pane still creates a session.** Its
   `paneId` and `workspaceId` are `null`, terminal-only actions are unavailable,
   and the fleet labels it `no terminal` rather than inventing a location.
 
@@ -391,11 +391,11 @@ runs.)*
 
 ## `harness`
 
-Which agent CLI is running this session. muxterm recognizes `amplifier`,
+Which agent CLI is running this session. chiso recognizes `amplifier`,
 `claude`, `codex`, and `opencode` — these are the same names it uses to identify
 agent CLIs everywhere else, so use them if one fits.
 
-**The field is open.** Declare any string you like. A value muxterm does not
+**The field is open.** Declare any string you like. A value chiso does not
 recognize renders with a neutral badge; it is **never** a reason to drop the
 row. A fleet view that hides part of the fleet because it has not heard of the
 runner would be lying about the fleet.
@@ -425,15 +425,15 @@ instead of mis-displaying a document it does not understand.
 
 ## A complete worked example
 
-A nightly build script, in plain `bash` and `python3` — no muxterm code, no
-`muxterm` binary, nothing but a file write. This is the whole integration.
+A nightly build script, in plain `bash` and `python3` — no chiso code, no
+`chiso` binary, nothing but a file write. This is the whole integration.
 
 ```bash
 #!/usr/bin/env bash
-# nightly.sh -- runs six build stages and reports each one to muxterm.
+# nightly.sh -- runs six build stages and reports each one to chiso.
 set -euo pipefail
 
-SPOOL="${MUXTERM_SESSION_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/muxterm/session-state}"
+SPOOL="${MUXTERM_SESSION_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/chiso/session-state}"
 SESSION_ID="nightly-build"
 SELF_PID=$$          # this script's own pid: alive for the whole run,
                      # and a descendant of the pane it was started in.
@@ -489,15 +489,15 @@ done
 report done "all six stages green"
 ```
 
-Run it in a muxterm pane and it appears in the home view as an `autonomous`
+Run it in a chiso pane and it appears in the home view as an `autonomous`
 session badged `nightly-build`, updating as it goes, and turning red if a stage
 fails. Nothing had to be registered, no daemon had to be running when it
 started, and if the machine loses a write the next stage repairs it.
 
-The same thing with the built-in verb, if `muxterm` is on your `PATH`:
+The same thing with the built-in verb, if `chiso` is on your `PATH`:
 
 ```bash
-muxterm session report --session-id nightly-build --harness nightly-build \
+chiso session report --session-id nightly-build --harness nightly-build \
     --mode autonomous --state working --doing "stage $STAGE of 6" \
     --done-means 'all six stages green'
 ```
@@ -508,12 +508,12 @@ muxterm session report --session-id nightly-build --harness nightly-build \
 
 | Producer | Kind | Where |
 |----------|------|-------|
-| Amplifier | in-process hook | `modules/hooks-muxterm-session` |
-| any tool | one-shot CLI | `muxterm session report` |
-| Claude Code | invocation-scoped native plugin hooks | `cmd/muxterm/claude_plugin` |
-| Codex | invocation-scoped rich hooks, plus legacy turn-complete compatibility | `cmd/muxterm/codex_hook_cmd.go`, `internal/sessiond/codex_notify.go` |
+| Amplifier | in-process hook | `modules/hooks-chiso-session` |
+| any tool | one-shot CLI | `chiso session report` |
+| Claude Code | invocation-scoped native plugin hooks | `cmd/chiso/claude_plugin` |
+| Codex | invocation-scoped rich hooks, plus legacy turn-complete compatibility | `cmd/chiso/codex_hook_cmd.go`, `internal/sessiond/codex_notify.go` |
 
-The supported manual entry points are `muxterm claude` and `muxterm codex`.
+The supported manual entry points are `chiso claude` and `chiso codex`.
 They configure reporting for only the child invocation and do not edit global
 harness settings.
 
@@ -527,31 +527,31 @@ operator believes is running.
 
 ### Claude Code — invocation plugin
 
-`muxterm claude` loads the bundled `muxterm-session` plugin with `--plugin-dir`.
+`chiso claude` loads the bundled `chiso-session` plugin with `--plugin-dir`.
 Native prompt, tool, permission, notification, Stop and session lifecycle hooks
-translate into the common durable hook-report envelope. A muxterm-started Claude
+translate into the common durable hook-report envelope. A chiso-started Claude
 lane uses that same wrapper. Raw `claude` invocations are outside guaranteed
-coverage; muxterm performs no background `claude agents` polling and does not
+coverage; chiso performs no background `claude agents` polling and does not
 edit `~/.claude/settings.json`.
 
 ### Codex — rich hooks with legacy notify compatibility
 
-`muxterm codex` injects invocation-scoped SessionStart, UserPromptSubmit, tool,
+`chiso codex` injects invocation-scoped SessionStart, UserPromptSubmit, tool,
 permission, Stop, interruption, compaction, subagent, and SessionEnd hooks. Each
 native event is translated into the common hook-report envelope. The legacy
 `notify` slot remains a completion-only compatibility source:
 
 ```
-codex -c notify=["<muxterm>","session","codex-notify"] -- <prompt>
+codex -c notify=["<chiso>","session","codex-notify"] -- <prompt>
 ```
 
 Codex appends one JSON document to that argv after each completed agent turn.
-`muxterm session codex-notify` translates it into the same ingress. Muxterm-owned
+`chiso session codex-notify` translates it into the same ingress. Chiso-owned
 rich launches suppress that compatibility event so Stop and notify cannot
 double-count one completion.
 
-Use `muxterm codex` for an interactive session with reporting; muxterm does not
-edit `~/.codex/config.toml`. A lane muxterm starts needs no persistent setup.
+Use `chiso codex` for an interactive session with reporting; chiso does not
+edit `~/.codex/config.toml`. A lane chiso starts needs no persistent setup.
 Note that `-c` **replaces** your own
 `notify` program for that lane's lifetime rather than appending to it — that is
 the cost of needing no setup, and `MUXTERM_CODEX_NOTIFY=0` is the way out.

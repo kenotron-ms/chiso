@@ -414,7 +414,7 @@ async function prepareContinuation(cmd) {
   const target = {
     id: sessionId, runtimeKey: randomUUID(), harness, cwd, sourceFolders: cmd.sourceFolders || [],
     model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission,
-    mode: cmd.mode, provider: cmd.provider || '', openingTitle: cmd.title, approval: 'never', originFile: originFile(sessionId, cmd.originToken),
+    mode: cmd.mode, provider: cmd.provider || '', bundle: cmd.bundle || '', openingTitle: cmd.title, approval: 'never', originFile: originFile(sessionId, cmd.originToken),
   };
   try {
     if (harness === 'opencode') {
@@ -511,7 +511,7 @@ async function command(cmd) {
       developerInstructions: cmd.developerInstructions,
       claudeContinuationHistory: cmd.claudeContinuationHistory,
       continuationAttachment: cmd.continuationAttachment,
-      provider: cmd.provider || '',
+      provider: cmd.provider || '', bundle: cmd.bundle || '',
       inputs: [], pendingInputs: new Map(), inFlightInputs: new Set(), busy: false, closed: false, cancelRequested: false, model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission || 'full-permission', mode: cmd.mode || 'agent' };
     sessions.set(sessionId, s);
     if (['pi', 'deepseek', 'amplifier-unified'].includes(harness)) {

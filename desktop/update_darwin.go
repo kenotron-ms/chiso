@@ -55,7 +55,7 @@ func (c *Companion) initMacUpdater() error {
 func (c *Companion) emitMacUpdate(event macUpdateEvent) {
 	c.recordMacAutomaticUpdate(event)
 	encoded, _ := json.Marshal(event)
-	c.evalMuxtermJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) runMacUpdate(parent context.Context, action string) {

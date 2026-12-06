@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  muxterm is served over HTTPS with a real certificate, so the wrapper gets a
+  Chiso is served over HTTPS with a real certificate, so the wrapper gets a
   secure context for free and needs no exception - getUserMedia requires one.
   Cleartext stays OFF everywhere by default.
 

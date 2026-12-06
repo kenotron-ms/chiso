@@ -21,8 +21,8 @@ func main() {
 	updater.HandleHelperMode()
 	companion := newCompanion()
 	// Wait for the local server before opening WebKit so the first window always
-	// contains muxterm instead of a transient connection or error page.
-	_, localErr := companion.startLocalMuxterm()
+	// contains Chiso instead of a transient connection or error page.
+	_, localErr := companion.startLocalChiso()
 	if localErr != nil {
 		log.Printf("could not start local Chiso: %v", localErr)
 	}
@@ -54,11 +54,11 @@ func main() {
 	if runtime.GOOS == "darwin" {
 		menu.AddRole(application.AppMenu)
 	}
-	muxMenu := menu.AddSubmenu("Chiso")
-	muxMenu.Add("Show Chiso").OnClick(func(*application.Context) {
-		_ = companion.openMuxtermWindow()
+	chisoMenu := menu.AddSubmenu("Chiso")
+	chisoMenu.Add("Show Chiso").OnClick(func(*application.Context) {
+		_ = companion.openChisoWindow()
 	})
-	muxMenu.Add("Connection and ports…").OnClick(func(*application.Context) {
+	chisoMenu.Add("Connection and ports…").OnClick(func(*application.Context) {
 		companion.showSettings()
 	})
 	if runtime.GOOS == "darwin" {
@@ -89,7 +89,7 @@ func main() {
 	})
 	if localErr == nil {
 		if os.Getenv("GITHUB_ACTIONS") != "true" || desktopEnv("MUXTERM_MAC_AUTO_VERIFY_HIDDEN") != "1" {
-			if err := companion.openMuxtermWindow(); err != nil {
+			if err := companion.openChisoWindow(); err != nil {
 				log.Printf("could not open local Chiso: %v", err)
 				companion.showSettings()
 			}

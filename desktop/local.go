@@ -37,10 +37,10 @@ func (c *Companion) GetLocalStatus(token string) (LocalStatus, error) {
 	return LocalStatus{Error: c.localError}, nil
 }
 
-// startLocalMuxterm launches only the server bundled inside this app. All of
+// startLocalChiso launches only the server bundled inside this app. All of
 // its config, session socket, and durable pane data live under this app's own
-// Application Support directory, away from any separately installed muxterm.
-func (c *Companion) startLocalMuxterm() (string, error) {
+// Application Support directory, away from any separately installed Chiso.
+func (c *Companion) startLocalChiso() (string, error) {
 	c.localStartMu.Lock()
 	defer c.localStartMu.Unlock()
 	c.mu.Lock()
@@ -67,7 +67,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 	}
 	serverPath := filepath.Join(filepath.Dir(executable), "muxterm-server")
 	if _, err := os.Stat(serverPath); err != nil {
-		return "", c.localFailure(fmt.Errorf("bundled muxterm server is missing: %w", err))
+		return "", c.localFailure(fmt.Errorf("bundled Chiso server is missing: %w", err))
 	}
 	logPath := filepath.Join(root, "server.log")
 	for attempt := 0; attempt < 3; attempt++ {
@@ -90,7 +90,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 		cmd.Stderr = logFile
 		if err := cmd.Start(); err != nil {
 			_ = logFile.Close()
-			return "", c.localFailure(fmt.Errorf("launch bundled muxterm server: %w", err))
+			return "", c.localFailure(fmt.Errorf("launch bundled Chiso server: %w", err))
 		}
 		_ = logFile.Close()
 
@@ -101,7 +101,7 @@ func (c *Companion) startLocalMuxterm() (string, error) {
 			c.mu.Lock()
 			if c.local == running {
 				c.local = nil
-				c.localError = fmt.Sprintf("Local muxterm stopped. See %s", logPath)
+				c.localError = fmt.Sprintf("Local Chiso stopped. See %s", logPath)
 			}
 			c.mu.Unlock()
 		}()
@@ -184,7 +184,7 @@ func localServerEnv(root, macOSDir string) []string {
 	)
 }
 
-func (c *Companion) stopLocalMuxterm() {
+func (c *Companion) stopLocalChiso() {
 	c.mu.Lock()
 	running := c.local
 	c.local = nil

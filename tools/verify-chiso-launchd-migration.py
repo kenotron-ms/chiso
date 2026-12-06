@@ -241,7 +241,7 @@ try:
     before = new_plist.read_bytes()
     old_plist.write_bytes(before.replace(b'com.chiso', b'com.muxterm'))
     code, output = run(new_bin, 'install', '--addr', '127.0.0.1:8360', ok=False)
-    if code == 0 or 'independent Chiso/Muxterm launch agents' not in output or new_plist.read_bytes() != before:
+    if code == 0 or 'independent com.chiso/com.muxterm launch agents' not in output or new_plist.read_bytes() != before:
         raise RuntimeError('independent launch agents were not refused: '+output)
     old_plist.unlink()
     passed('PASS-Mac-independent-launchd-refusal', {'canonicalPlistUnchanged': True, 'refusal': output.strip()})

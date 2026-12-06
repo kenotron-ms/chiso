@@ -13,4 +13,4 @@ In the Mac desktop app, the **Browser** tool opens a page beside the conversatio
 
 Ask the agent to search a catalog, compare delivered prices, and read the reviews that matter to your decision. Set a clear limit such as “recommend one pair under $80 delivered and stop before checkout.” If you sign in first, keep credentials out of the chat and stop the agent before opening sensitive pages.
 
-If you don’t see **Browser**, check that you opened Muxterm in the Mac desktop app.
+If you don’t see **Browser**, check that you opened Chiso in the Mac desktop app.
