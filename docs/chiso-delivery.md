@@ -2,15 +2,16 @@
 
 The canonical repository is [`kenotron-ms/chiso`](https://github.com/kenotron-ms/chiso).
 GitHub redirects the previous repository URL. Contributor history is retained.
-The intended brand domain is `chiso.ai`; it is not an automatic migration of an
+The public brand domain is `chiso.ai`; it is not an automatic migration of an
 installed server's origin, saved hosts, browser storage or credentials.
 
 ## Publication surfaces
 
-The repository's Pages configuration currently publishes the website, user guide
-and Storybook at <https://kenotron-ms.github.io/chiso/>. Public links and canonical
-metadata use that working destination until the brand domain is configured and
-verified. No CNAME or DNS change is included in this preparation.
+The repository's GitHub Pages configuration publishes the website, user guide
+and Storybook at <https://chiso.ai/>, `/docs/` and `/storybook/`. Cloudflare provides
+DNS-only apex A records pointing to GitHub Pages. Public links and canonical
+metadata use the brand domain; the previous repository Pages URL redirects to it.
+This website binding preserves installed application and server origins.
 
 Current README, user/developer guides, design-system documentation, marketing
 copy and Storybook publication names say Chiso. Dated designs, research, plans,
