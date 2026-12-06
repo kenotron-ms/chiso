@@ -48,7 +48,7 @@ jobs:
           target_version="$(printf '%s' "$TARGET_TAG" | cut -c2-)"
           baseline_version="$(printf '%s' "$BASELINE_TAG" | cut -c2-)"
           gh release download "$TARGET_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$target_version-macos-arm64.zip" --pattern "Muxterm-$target_version-macos-arm64.dmg" --pattern macos-checksums.txt --dir "$RUNNER_TEMP/chiso-published-target"
-          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$baseline_version-macos-arm64.zip" --pattern macos-checksums.txt --dir "$RUNNER_TEMP/chiso-published-baseline"
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "Muxterm-$baseline_version-macos-arm64.zip" --pattern "Muxterm-$baseline_version-macos-arm64.dmg" --pattern macos-checksums.txt --dir "$RUNNER_TEMP/chiso-published-baseline"
           (cd "$RUNNER_TEMP/chiso-published-target" && shasum -a 256 -c macos-checksums.txt)
           (cd "$RUNNER_TEMP/chiso-published-baseline" && shasum -a 256 -c macos-checksums.txt)
           ditto -x -k "$RUNNER_TEMP/chiso-published-target/Muxterm-$target_version-macos-arm64.zip" "$RUNNER_TEMP/chiso-published-target"
