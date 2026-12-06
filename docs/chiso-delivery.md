@@ -72,9 +72,15 @@ tag pushes. Pages deployment on main does not itself publish a binary release.
 
 ## Final integration gates
 
-Preparation does not authorize intermediate rename publication. Preserve and
-merge source PR #762, then reconcile the final migration PR #763 and native
-Browser fix #764 with the delivery PR. Refresh their heads and current CI.
+Preparation does not authorize intermediate rename publication. Preserve the
+actual source PR #762 as the final integrated merge to main. Once the final
+migration handoff, current platform checks and identity gates pass, merge the
+native baseline fix #764, merge delivery PR #766 into its migration branch,
+then merge migration PR #763 into the source branch. Refresh each exact head,
+review the resulting diff and wait for its required checks before advancing.
+The resulting source PR must include the migration, delivery and native histories
+before its merge to main; do not publish the source-only rename as an intermediate
+application. Keep merge commits so the original phase commits remain auditable.
 
 Before tagging, verify the integrated code with a real dev-local browser and
 sessiond, harness/MCP calls, required Android/PWA and upgrade DTU evidence,
