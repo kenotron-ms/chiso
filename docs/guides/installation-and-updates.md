@@ -112,4 +112,10 @@ cd web && npm run check:fast
 make dev-local
 ```
 
+Development instances share a separate cache at `~/.cache/chiso-dev`. Set
+`CHISO_DEV_CACHE_HOME` to use another disk-backed location. Runtime, data and
+configuration directories remain separate for each instance. Keep large SDK
+installs and build caches out of RAM-backed temporary directories; fresh
+verification runtimes should reuse the development cache.
+
 Before running tests or browser verification on a machine with chiso installed, read [AGENTS.md](../../AGENTS.md). Some service tests operate on real user services. Do not use production ports `8311` or `9090` for verification.
