@@ -24,17 +24,16 @@ MemoryMax=25%
 
 const SliceName = "chiso-agents.slice"
 
-// Command preserves the caller's stdin, PTY, working directory and environment.
+// Isolate preserves the caller's stdin, PTY, working directory and environment.
 // In scope mode systemd-run execs the target with the same PID. Only children
 // launched from Chiso's managed service cgroups need to cross this boundary.
-func Command(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...)
+func Isolate(cmd *exec.Cmd) {
 	if runtime.GOOS != "linux" || cmd.Err != nil {
-		return cmd
+		return
 	}
 	data, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
-		return cmd
+		return
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		group, unified := strings.CutPrefix(line, "0::")
@@ -45,7 +44,7 @@ func Command(name string, args ...string) *exec.Cmd {
 		switch owner {
 		case "chiso.service", "muxterm.service", "chiso-sessiond.service", "muxterm-sessiond.service":
 		default:
-			return cmd
+			return
 		}
 		manager := "--system"
 		if strings.Contains(group, "/user@"+strconv.Itoa(os.Getuid())+".service/") {
@@ -63,8 +62,14 @@ func Command(name string, args ...string) *exec.Cmd {
 		if os.Getenv("CHISO_AGENT_SLICE_MANAGED") != "1" {
 			options = append(options, "--property=MemoryHigh=20%", "--property=MemoryMax=25%")
 		}
+		runner, err := exec.LookPath("systemd-run")
+		if err != nil {
+			cmd.Err = err
+			return
+		}
 		options = append(options, "--", cmd.Path)
-		return exec.Command("systemd-run", append(options, args...)...)
+		cmd.Path = runner
+		cmd.Args = append(append([]string{"systemd-run"}, options...), cmd.Args[1:]...)
+		return
 	}
-	return cmd
 }

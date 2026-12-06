@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
@@ -118,6 +119,7 @@ func Prepare() (string, error) {
 	defer cancel()
 	// npm can mistake a symlinked --prefix for a package link during validation.
 	cmd := exec.CommandContext(installCtx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+	agentproc.Isolate(cmd)
 	cmd.Dir = tmp
 	output, err := cmd.CombinedOutput()
 	if err != nil {

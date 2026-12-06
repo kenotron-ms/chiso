@@ -125,7 +125,8 @@ func (h *Host) Start(mcpBinary string) error {
 	if err != nil {
 		return err
 	}
-	cmd := agentproc.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
+	cmd := exec.Command(python, script, "--session-id", fmt.Sprintf("chiso-sdk-host-%d", time.Now().UnixNano()), "--cwd", cwd)
+	agentproc.Isolate(cmd)
 	cmd.Dir = cwd
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {

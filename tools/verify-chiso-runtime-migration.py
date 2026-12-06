@@ -57,11 +57,42 @@ def service(*args, ok=True):
     return run('systemctl', '--user', *args, ok=ok)
 
 
+def prepare_scope_sidecars():
+    # Use the real Go sidecar launchers with credential-free protocol fixtures.
+    fixture = work / 'agent-scopes'
+    fixture.mkdir()
+    node = fixture / 'sidecar.mjs'
+    node.write_text(r"""import fs from 'node:fs';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+const child = spawn('sleep', ['180'], { stdio: 'ignore' });
+fs.writeFileSync(new URL('tool.pid', import.meta.url), String(child.pid));
+fs.writeFileSync(new URL('node.pid', import.meta.url), String(process.pid));
+net.createServer(socket => {
+  socket.on('data', data => {
+    const {requestId} = JSON.parse(data);
+    socket.end(JSON.stringify({requestId, result:{}}) + '\n');
+  });
+}).listen(process.argv[2]);
+""")
+    python = fixture / 'python'
+    python.write_text("""#!/usr/bin/python3
+import os, pathlib, sys
+if sys.argv[1] == '-c':
+    sys.exit(0)
+pathlib.Path(__file__).with_name('python.pid').write_text(str(os.getpid()))
+print('{"ev":"ready"}', flush=True)
+for line in sys.stdin:
+    pass
+""")
+    python.chmod(0o755)
+    service('set-environment', 'CHISO_SDK_CHAT_SIDECAR='+str(node), 'CHISO_AMPLIFIER_PYTHON='+str(python))
+
+
 def verify_agent_scopes():
     # A real provider-shaped PTY child with no external credentials. Only the
     # disposable runner's bounded child allocates memory to exercise a kernel OOM.
     fixture = work / 'agent-scopes'
-    fixture.mkdir()
     provider = home / '.local/bin/amplifier'
     if provider.exists() or provider.is_symlink():
         raise RuntimeError('fixture Amplifier command is occupied')
@@ -75,7 +106,7 @@ if role not in ('pressure', 'sibling'):
 while not (root / 'allocate').exists():
     time.sleep(0.1)
 if role == 'pressure':
-    code = subprocess.call([sys.executable, '-c', "open('/proc/self/oom_score_adj','w').write('900'); bytearray(128 * 1024 * 1024)"])
+    code = subprocess.call([sys.executable, '-c', "open('/proc/self/oom_score_adj','w').write('900'); p=bytearray(128 * 1024 * 1024); p[::4096]=b'x'*32768"])
     (root / 'exit').write_text(str(code))
 time.sleep(180)
 """ % str(fixture))
@@ -92,19 +123,27 @@ time.sleep(180)
     try:
         units = ['chiso.service', 'chiso-sessiond.service']
         before = [service('show', name, '-p', 'MainPID', '--value')[1].strip() for name in units]
+        api('clean', '/api/sdk-chat-start-options')
+        api('clean', '/api/ai/agents/amplifier/runtime/restart', {}, 'POST')
+        def agent_group(pid):
+            group = (Path('/proc') / pid / 'cgroup').read_text().strip().split('::')[-1]
+            if '/chiso-agents.slice/chiso-agent-' not in group or not group.endswith('.scope'):
+                raise RuntimeError('agent has unexpected cgroup: ' + group)
+            return Path(group).name
+        sdk_groups = [agent_group(wait_file(fixture / name)) for name in ('node.pid', 'python.pid')]
+        if agent_group(wait_file(fixture / 'tool.pid')) != sdk_groups[0]:
+            raise RuntimeError('sidecar tool did not inherit SDK scope')
         scopes = []
         processes = []
         for role in ('pressure', 'sibling'):
             run(installed, 'spawn-lane', role, '--harness', 'amplifier', '--prompt', role)
             pid = wait_file(fixture / role)
             processes.append(Path('/proc') / pid)
-            group = (processes[-1] / 'cgroup').read_text().strip().split('::')[-1]
-            if '/chiso-agents.slice/chiso-agent-' not in group or not group.endswith('.scope'):
-                raise RuntimeError('agent has unexpected cgroup: ' + group)
-            scopes.append(Path(group).name)
-        if len(set(scopes)) != 2:
-            raise RuntimeError('independent panes shared an agent scope')
-        service('set-property', '--runtime', scopes[0], 'MemoryMax=64M')
+            scopes.append(agent_group(pid))
+        scopes += sdk_groups
+        if len(set(scopes)) != 4:
+            raise RuntimeError('sidecars and panes must have independent agent scopes')
+        service('set-property', '--runtime', scopes[0], 'MemoryMax=64M', 'MemorySwapMax=0')
         (fixture / 'allocate').touch()
         if wait_file(fixture / 'exit') != '-9' or not all(proc.exists() for proc in processes):
             raise RuntimeError('bounded child OOM affected an agent host or sibling')
@@ -627,6 +666,7 @@ os.execv('/usr/bin/curl',['curl',*args])
         for name in ('chiso','muxterm'):
             path=base/name
             if path.exists() or path.is_symlink():shutil.move(str(path),destination/name)
+    prepare_scope_sidecars()
     clean_env = {**os.environ, 'PATH': str(home/'.local/bin') + os.pathsep + os.environ['PATH']}
     run(installed,'install','--addr','127.0.0.1:8351','--public-origin',origin,'--behind-reverse-proxy',env=clean_env)
     wait_http(8351);browser_open('clean',origin);login('clean')
@@ -644,6 +684,7 @@ os.execv('/usr/bin/curl',['curl',*args])
     browser_close('clean')
     phase='independent-store-refusal'
     service('stop','chiso.service','chiso-sessiond.service')
+    service('unset-environment', 'CHISO_SDK_CHAT_SIDECAR', 'CHISO_AMPLIFIER_PYTHON')
     for scope in agent_scopes:
         if service('is-active', scope, ok=False)[0] == 0:
             raise RuntimeError('agent scope outlived its stopped supervisor')

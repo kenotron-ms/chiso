@@ -51,7 +51,8 @@ func runAmplifier(args []string) error {
 		argv = append(argv, "--bundle", bundleName)
 	}
 	env := append(os.Environ(), "CHISO_AMPLIFIER_BRIDGE="+self, "MUXTERM_AMPLIFIER_BRIDGE="+self)
-	cmd := agentproc.Command(amplifier, argv[1:]...)
+	cmd := exec.Command(amplifier, argv[1:]...)
+	agentproc.Isolate(cmd)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
