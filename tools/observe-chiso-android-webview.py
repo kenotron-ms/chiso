@@ -95,10 +95,10 @@ Java.perform(()=>{
     methods:{onReceiveValue(value){send({kind:'dom',value:String(value)});}}
   });
   let found=false;
-  Java.choose('io.ampbox.muxterm.MuxtermWebView',{
+  Java.choose('io.ampbox.muxterm.MainActivity',{
     onMatch(instance){
       found=true;
-      const view=Java.retain(instance);
+      const view=Java.retain(instance.webView.value);
       Java.scheduleOnMainThread(()=>{
         try{view.evaluateJavascript(EXPRESSION,Callback.$new());}
         catch(error){send({kind:'error',error:String(error)});}
@@ -133,5 +133,9 @@ finally:
                 device('shell', 'kill', str(server_pid))
         except Exception:
             pass
+    try:
+        device('pull', '/data/local/tmp/chiso-190-frida.log', work/'failed-webview-frida-server.log')
+    except Exception:
+        pass
     if forward:
         device('forward', '--remove', 'tcp:'+forward)
