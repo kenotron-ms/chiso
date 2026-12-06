@@ -107,6 +107,13 @@ CONTEXT_RULES += [
     (re.compile(r'(?:const val TAG|TAG|tag)\s*=\s*["\x27](?P<legacy>muxterm(?:-car|-notify)?)["\x27]'), 'Exact native diagnostic log tag preserves troubleshooting commands.'),
 ]
 SCOPED_RULES = {
+    'internal/transport/ssh/provision.go': [r'command -v chiso \|\| command -v (?P<legacy>muxterm)\b'],
+    'internal/transport/ssh/ssh.go': [
+        r'Empty resolves chiso first, then the legacy (?P<legacy>muxterm) command through a login shell[.]',
+        r'(?:command -v|exec) (?P<legacy>muxterm)\b',
+        r'chiso or legacy (?P<legacy>muxterm) command not found',
+    ],
+    'tools/verify-chiso-ssh-compat/main.go': [r'os[.]Args\[1\] != "chiso" && os[.]Args\[1\] != "(?P<legacy>muxterm)"'],
     'tools/verify-chiso-launchd-migration.py': [r"'chiso',\s*'(?P<legacy>muxterm)'", r"'(?P<legacy>muxterm-)'\+str\(os[.]getuid\(\)\)"],
     'desktop/bridge.go': [r'GetByName\("(?P<legacy>muxterm)"', r'window[.]Name\(\) != "(?P<legacy>muxterm)"'],
     'desktop/browser_darwin.go': [r'GetByName\("(?P<legacy>muxterm)"'],
