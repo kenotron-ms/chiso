@@ -199,14 +199,21 @@ try:
     original_daemon = daemon(old_bin)
     old_attachment = attachment('MAC_LEGACY_ATTACHMENT')
     passed('PASS-Mac-legacy-launchd', {'label': plistlib.loads(old_plist.read_bytes())['Label'], 'realBrowserAndSessiond': True})
+    existing_aliases = {
+        base/name: os.readlink(base/name)
+        for base, canonical, legacy in roots for name in (canonical, legacy)
+        if (base/name).is_symlink()
+    }
     install(new_bin)
     open_browser('upgraded-launchd', 'MAC_CHISO_LAUNCHD_OK')
     label = plistlib.loads(old_plist.read_bytes())['Label']
     if label != 'com.muxterm' or new_plist.exists() or daemon(new_bin) != original_daemon:
         raise RuntimeError('upgrade duplicated or renamed the existing supervisor/daemon')
-    for base, canonical, legacy in roots[:3]:
-        if not (base/canonical).samefile(base/legacy):
-            raise RuntimeError('Mac roots diverged: '+str(base))
+    for base, canonical, legacy in roots:
+        for name in (canonical, legacy):
+            path = base/name
+            if path.is_symlink() and os.readlink(path) != existing_aliases.get(path):
+                raise RuntimeError('Mac upgrade created a state alias: '+str(path))
     read_attachment(old_attachment, 'MAC_LEGACY_ATTACHMENT')
     later_attachment = attachment('MAC_AFTER_UPGRADE')
     passed('PASS-Mac-launchd-upgrade', {'label': label, 'sameDaemon': True, 'sharedRoots': True, 'legacyAttachment': True})
@@ -237,6 +244,10 @@ try:
         raise RuntimeError('clean install did not select canonical launchd identity')
     open_browser('clean-launchd', 'MAC_CLEAN_CHISO_LAUNCHD_OK')
     daemon(new_bin)
+    for index, (base, canonical, legacy) in enumerate(roots):
+        expected, absent = (canonical, legacy) if index < 3 else (legacy, canonical)
+        if not (base/expected).is_dir() or (base/expected).is_symlink() or (base/absent).exists() or (base/absent).is_symlink():
+            raise RuntimeError('Mac clean install did not create one real state directory in '+str(base))
     passed('PASS-Mac-clean-launchd', {'label': 'com.chiso', 'realBrowserAndSessiond': True})
     before = new_plist.read_bytes()
     old_plist.write_bytes(before.replace(b'com.chiso', b'com.muxterm'))
