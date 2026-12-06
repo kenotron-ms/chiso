@@ -1,5 +1,6 @@
 export type MetaEvent = {
   type: string;
+  recovery?: string;
   at?: string;
   kind?: string;
   generationId?: string;
@@ -139,11 +140,11 @@ export function chatMeta(events: MetaEvent[]) {
     if (active && (event.type === 'assistant.delta' || event.type === 'commentary.delta')) {
       active.firstOutput ??= at;
     }
-    if (['turn.completed', 'turn.cancelled', 'error', 'session.uncertain'].includes(event.type)) {
+    if (event.recovery!=='checking' && ['turn.completed', 'turn.cancelled', 'error', 'session.uncertain', 'session.recovery-required'].includes(event.type)) {
       const turn = event.generationId ? byGeneration.get(event.generationId) : active;
       if (!turn || turn.outcome) continue;
       if (event.inputIds?.length && inputs.size && turn === active && !event.inputIds.some(id => inputs.has(id))) continue;
-      turn.outcome = event.type === 'error' ? 'Error' : event.type === 'session.uncertain' ? 'Uncertain'
+      turn.outcome = event.type === 'error' ? 'Error' : event.type === 'session.uncertain' || event.type === 'session.recovery-required' ? 'Uncertain'
         : event.type === 'turn.cancelled' ? 'Cancelled' : 'Completed';
       turn.ended = at;
       if (turn === active) active = undefined;

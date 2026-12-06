@@ -4,6 +4,10 @@ import { BASE_PATH } from './base-path.js';
 
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'error';
 export interface AppNotification {
+  revision?: number;
+  resolved?: boolean;
+  sessionIds?: string[];
+  sessionNames?: Record<string,string>;
   id: string;
   type: string;
   severity: NotificationSeverity;
@@ -55,24 +59,31 @@ async function transaction<T>(fn: () => T): Promise<T> {
   return fn();
 }
 export const appNotifications = {
-  get history() { return read(); },
+  get history() { return read().filter(n=>!n.resolved); },
   get windowId() { return windowId; },
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
     await transaction(() => {
       const rows = read();
-      if (dismissedIds.has(n.id) || rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
-      if (action) actions.set(n.id, action);
+      if(dismissedIds.has(n.id)) return;
+      const existing=rows.find(row=>row.id===n.id);
+      if(existing && n.type==='chat.incident' && (n.revision || 0)>(existing.revision || 0)) {
+        Object.assign(existing,n,{presented:existing.presented,presenter:existing.presenter,read:existing.read});
+        write(rows);
+        return;
+      }
+      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
+      if(action) actions.set(n.id,action);
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
-      window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
+      if(!n.resolved) window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
     });
   },
   async claim(id: string) {
     return transaction(() => {
       const rows = read();
       const row = rows.find(n => n.id === id);
-      if (!row || row.presented || row.dismissed) return false;
+      if (!row || row.resolved || row.presented || row.dismissed) return false;
       row.presented = true;
       row.presenter = windowId;
       write(rows);
@@ -94,21 +105,64 @@ export const appNotifications = {
 };
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
-/** Shared error boundary for API calls. No automatic replay of mutations. */
+class ConnectionRecoveryError extends TypeError {}
+const connectionEpisodes=new Map<string,{id:string;started:number;revision:number;notified:boolean;lastSuccess?:number}>();
+function transportHost(url:string) {
+  const parsed=new URL(url,location.href);
+  return parsed.origin+':' + (parsed.pathname.match(/\/api\/remote-chat\/([^/]+)/)?.[1] || 'local');
+}
+// One backend episode spans every polling endpoint and window. A short outage
+// creates no notification receipt at all. Only an exhausted 30s reconnect
+// window escalates; successful observation retracts that same episode.
+async function observeTransport(host:string,failed:boolean,requestStarted:number) {
+  let notice:AppNotification | undefined;
+  await transaction(()=>{
+    const stateKey=key+':connection:'+host;
+    let state=connectionEpisodes.get(host);
+    try {const saved=localStorage.getItem(stateKey);if(saved) state=JSON.parse(saved);} catch { /* memory fallback */ }
+    if(failed) {
+      if(state?.lastSuccess && requestStarted<state.lastSuccess) return;
+      if(!state || !state.started) state={id:'connection:'+host+':'+crypto.randomUUID(),started:Date.now(),revision:0,notified:false};
+      if(Date.now()-state.started>=30000 && !state.notified) {
+        state.notified=true;state.revision++;
+        notice={id:state.id,type:'chat.incident',severity:'error',title:'Chiso connection needs attention',detail:'Chiso could not reconnect after 30 seconds of read-only checks. Check the host connection before continuing. For any action awaiting acknowledgement, inspect its current state before retrying.',revision:state.revision};
+      }
+    } else {
+      if(state?.started && state.notified) notice={id:state.id,type:'chat.incident',severity:'error',title:'Chiso connection restored',resolved:true,revision:state.revision+1};
+      state={id:'',started:0,revision:0,notified:false,lastSuccess:Date.now()};
+    }
+    connectionEpisodes.set(host,state);
+    try {localStorage.setItem(stateKey,JSON.stringify(state));}catch { /* memory fallback */ }
+  });
+  if(notice) await appNotifications.publish(notice);
+}
+
+/** Read-only retries are safe; accepted mutations are never replayed. */
 export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, notification: {reportErrors?:boolean} = {}): Promise<Response> {
-  const url = input instanceof Request ? input.url : String(input);
-  try {
-    const response = await globalThis.fetch(input, init);
-    if (notification.reportErrors!==false && !response.ok && !init?.signal?.aborted) {
-      const message = (await response.clone().text()).trim().slice(0, 800);
-      await reportAppError(`Request failed (${response.status})`, message || response.statusText, `http:${url}:${response.status}`);
+  const url=input instanceof Request ? input.url : String(input);
+  const host=transportHost(url);
+  const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  const readOnly=['GET','HEAD'].includes(method);
+  const startedAt=Date.now();
+  for(let attempt=0;;attempt++) {
+    let response:Response;
+    try {response=await globalThis.fetch(input,init);} catch(error) {
+      if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
+      if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
+      await observeTransport(host,true,startedAt);
+      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
+    }
+    if([502,503,504].includes(response.status)) {
+      if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
+      await observeTransport(host,true,startedAt);
+    } else {
+      await observeTransport(host,false,startedAt);
+      if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && !init?.signal?.aborted) {
+        const message=(await response.clone().text()).trim().slice(0,800);
+        await reportAppError(`Request failed (${response.status})`,message || response.statusText,`http:${url}:${response.status}`);
+      }
     }
     return response;
-  } catch (error) {
-    if (notification.reportErrors===false || (error as Error).name === 'AbortError') throw error;
-    const message='The request did not reach Chiso. Check your connection and try again.';
-    await reportAppError('Connection failed', message, `network:${url}`);
-    throw new TypeError(message,{cause:error});
   }
 }
 export async function reportAppError(title: string, detail: string, source = title) {
@@ -142,44 +196,49 @@ export function startAppNotifications() {
   // and never issues provider requests. Missing endpoints on older remote hosts
   // are ignored while their other notification producers continue to work.
   let inboxPending=false;
+  let inboxHost='';
   async function pollInbox() {
     if(inboxPending) return;
     inboxPending=true;
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h=>h.state==='connected').map(h=>h.id)]) {
+        inboxHost=host;
         const cursorKey=key+':inbox-cursor:'+host;
         const cursor=localStorage.getItem(cursorKey) || '';
-        const response=await globalThis.fetch(`${BASE_PATH}${remoteChatPath(host,'/api/work-inbox/events').slice(1)}?after=${encodeURIComponent(cursor)}`,{cache:'no-store'});
+        const response=await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/work-inbox/events').slice(1)}?after=${encodeURIComponent(cursor)}`,{cache:'no-store'},{reportErrors:false});
         if(response.status===404) continue;
         if(!response.ok) throw new Error(`HTTP ${response.status}`);
         const {events}=await response.json() as {events:InboxNotice[]};
         for(const event of events) { await receiveInbox(event,host); if(event.id) localStorage.setItem(cursorKey,event.id); }
       }
-    } catch { void reportAppError('Inbox notifications interrupted','Saved Inbox sources are unchanged. Chiso will retry automatically.','inbox-delivery'); }
+    } catch { await observeTransport(transportHost(remoteChatPath(inboxHost,'/api/work-inbox/events')),true,Date.now()); }
     finally { inboxPending=false; }
   }
   void pollInbox();
   window.setInterval(()=>{void pollInbox();},15000);
 
-  window.addEventListener('unhandledrejection', e => { void reportAppError('Application error', String(e.reason instanceof Error ? e.reason.message : e.reason)); });
+  window.addEventListener('unhandledrejection', e => { if(e.reason instanceof ConnectionRecoveryError) return; void reportAppError('Application error', String(e.reason instanceof Error ? e.reason.message : e.reason)); });
   window.addEventListener('error', e => { if (e.message) void reportAppError('Application error', e.message); });
-  window.addEventListener('offline', () => { void reportAppError('You are offline', 'Chiso will reconnect when your connection returns.', 'offline'); });
+  // Offline/online transitions are recoverable observations; failed actions
+  // retain their own actionable receipts through notificationFetch.
   let pending = false;
+  let deliveryHost='';
   async function poll() {
     if (pending) return;
     pending = true;
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h => h.state === 'connected').map(h => h.id)]) {
+        deliveryHost=host;
         const cursorKey = key + ':cursor:' + host;
         const after = Number(localStorage.getItem(cursorKey) || 0);
-        const response = await globalThis.fetch(`${BASE_PATH}${remoteChatPath(host,'/api/notifications').slice(1)}?after=${after}`, {cache:'no-store'});
+        const response = await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/notifications').slice(1)}?after=${after}`, {cache:'no-store'},{reportErrors:false});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const result = await response.json() as {events:AppNotification[];cursor:number};
         for (const n of result.events) await appNotifications.publish({...n, host, id:`${host}:${n.id}`});
         localStorage.setItem(cursorKey, String(Math.max(result.cursor, Number(localStorage.getItem(cursorKey) || 0))));
       }
     } catch {
-      if (navigator.onLine) void reportAppError('Notification delivery interrupted', 'Your notification history is safe. Chiso will retry automatically.', 'notification-sync');
+      await observeTransport(transportHost(remoteChatPath(deliveryHost,'/api/notifications')),true,Date.now());
     } finally { pending = false; }
   }
   void poll();

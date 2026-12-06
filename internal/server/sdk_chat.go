@@ -63,6 +63,7 @@ type sdkChat struct {
 	Mode                string     `json:"mode,omitempty"`
 	NativeID            string     `json:"nativeId,omitempty"`
 	State               string     `json:"state"`
+	RecoveryChecking    bool       `json:"recoveryChecking,omitempty"`
 	UpdateRecoveryUnix  int64      `json:"updateRecoveryUnix,omitempty"`
 	UpdateRecoveryGoal  bool       `json:"updateRecoveryGoal,omitempty"`
 	Archived            bool       `json:"archived,omitempty"`
@@ -101,6 +102,9 @@ type sdkProject struct {
 	WorkControlVersion int       `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
+	IncidentKey         string                 `json:"incidentKey,omitempty"`
+	IncidentOccurrence  string                 `json:"incidentOccurrence,omitempty"`
+	Recovery            string                 `json:"recovery,omitempty"`
 	MemoryCapture       *sdkMemoryCapture      `json:"memoryCapture,omitempty"`
 	ID                  string                 `json:"id,omitempty"`
 	SessionID           string                 `json:"sessionId"`
@@ -200,6 +204,8 @@ type sdkChatHost struct {
 	adapterLocks      map[string]*sync.Mutex
 	migrationLocks    map[string]*sync.Mutex
 	notificationIDs   map[string]bool
+	recoveryIncidents map[string]*chatRecoveryIncident
+	recoveryClosing   bool
 	dir               string
 	socket            string
 	process           *exec.Cmd
@@ -318,6 +324,28 @@ func newSDKChatHost() *sdkChatHost {
 	}
 	h.recoverPendingDeliveries()
 	h.loadAgentHistory()
+	h.loadRecoveryIncidents()
+	h.mu.Lock()
+	var restartEvents []sdkEvent
+	for _, chat := range h.chats {
+		if chat.State != "uncertain" {
+			continue
+		}
+		covered := false
+		for _, incident := range h.recoveryIncidents {
+			if target := incident.Chats[chat.ID]; target != nil && target.State != "recovered" {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			restartEvents = append(restartEvents, sdkEvent{ID: "restart:" + chat.ID + ":" + chat.TurnStartedAt.Format(time.RFC3339Nano), SessionID: chat.ID, Type: "session.uncertain", IncidentKey: "runtime:server", IncidentOccurrence: "restart:" + chat.TurnStartedAt.Format(time.RFC3339Nano), Message: "Checking interrupted turn after server restart; accepted input was not replayed."})
+		}
+	}
+	h.mu.Unlock()
+	for _, event := range restartEvents {
+		h.appendEvent(event)
+	}
 	return h
 }
 func sdkID() string { var b [16]byte; _, _ = rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -427,6 +455,18 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.mu.Unlock()
 		return
 	}
+	if event.Type == "session.recovery-required" {
+		incident := h.recoveryIncidents[event.IncidentKey]
+		if incident == nil {
+			h.mu.Unlock()
+			return
+		}
+		target := incident.Chats[c.ID]
+		if target == nil || target.EventID != event.InputID || target.State != "required" {
+			h.mu.Unlock()
+			return
+		}
+	}
 	event.Harness = c.Harness
 	// Persist selection metadata with the turn, rather than borrowing mutable
 	// chat settings when its history is replayed. Native attribution wins.
@@ -460,8 +500,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			event.Message = "Pi model authentication failed. Configure Pi's provider credentials, then send a new message here."
 		}
 	}
-	if event.Type == "error" || event.Type == "session.uncertain" {
-		h.notifyApplicationLocked(appNotification{ID: "chat:" + event.ID, Type: "chat.error", Severity: "error", Title: "Chat needs attention", Detail: event.Message, SessionID: event.SessionID, At: event.At})
+	if h.observeRecoveryNotificationLocked(c, &event) {
+		h.mu.Unlock()
+		return
 	}
 	if event.NativeID != "" {
 		if c.NativeID == "" && event.Type == "session.started" {
@@ -481,10 +522,12 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	}
 	switch event.Type {
 	case "turn.started":
+		c.RecoveryChecking = false
 		delete(h.workInterrupted, c.ID)
 		c.State = "working"
 		c.TurnStartedAt = event.At
 	case "input.accepted":
+		c.RecoveryChecking = false
 		if event.ContinuationContext && c.Harness == "amplifier-unified" {
 			c.ContinuationAttachment = ""
 		}
@@ -519,6 +562,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	case "assistant.interim":
 		c.LastOutput = ""
 	case "turn.completed":
+		c.RecoveryChecking = false
 		c.State = "ready"
 		c.LastTurnOutcome = "completed"
 		c.LastTurnEventID = event.ID
@@ -535,6 +579,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			c.LastActivity = "Goal: " + event.GoalState
 		}
 	case "turn.cancelled":
+		c.RecoveryChecking = false
 		c.State = "ready"
 		c.LastTurnOutcome = "cancelled"
 		c.LastTurnEventID = event.ID
@@ -549,6 +594,10 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	case "error":
 		c.State = "failed"
 		c.LastActivity = "Error: " + sdkPreview(event.Message, 160)
+	case "session.recovery-required":
+		c.RecoveryChecking = false
+		c.State = "uncertain"
+		c.LastActivity = "Turn interrupted · inspect current work"
 	case "session.uncertain":
 		c.State = "uncertain"
 		c.LastActivity = "Delivery uncertain"
@@ -606,7 +655,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	switch event.Type {
-	case "session.renamed", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "goal.progress":
+	case "session.renamed", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required", "goal.progress":
 		h.notifyCatalogLocked(event.SessionID)
 	}
 	// Name once after the opening turn settles. The native title store is
@@ -615,7 +664,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.scheduleNamingLocked(c)
 	}
 	h.mu.Unlock()
-	if h.onWorkChange != nil && (event.Type == "input.accepted" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" || event.Type == "goal.progress" || event.Type == "goal.snapshot") {
+	if h.onWorkChange != nil && (event.Type == "input.accepted" || event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error" || event.Type == "session.uncertain" || event.Type == "session.recovery-required" || event.Type == "goal.progress" || event.Type == "goal.snapshot") {
 		h.onWorkChange()
 	}
 	// The pending plan and source journal are durable before fanout. Subscriber
@@ -987,7 +1036,7 @@ func (h *sdkChatHost) observeAmplifier(sub *amplifierchat.Subscription) {
 			}
 			h.mu.Unlock()
 			for _, id := range ids {
-				h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", Message: "The supervised Amplifier sidecar stopped before the turn completed. The accepted input was not replayed."})
+				h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:amplifier", IncidentOccurrence: fmt.Sprintf("amplifier:%p", sub), Message: "The supervised Amplifier sidecar stopped before the turn completed. The accepted input was not replayed."})
 			}
 			continue
 		}
@@ -1020,11 +1069,14 @@ func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 	}
 	h.mu.Unlock()
 	for _, id := range uncertain {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", Message: "The SDK sidecar stopped before the turn reached a terminal event. The accepted input was not replayed."})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:node", IncidentOccurrence: fmt.Sprintf("node:%d", cmd.Process.Pid), Message: "The SDK sidecar stopped before the turn reached a terminal event. The accepted input was not replayed."})
 	}
 	log.Printf("sdk chat sidecar exited: %v", err)
 }
 func (h *sdkChatHost) close() {
+	h.mu.Lock()
+	h.recoveryClosing = true
+	h.mu.Unlock()
 	h.goalDispatch.mu.Lock()
 	h.goalDispatch.closed = true
 	h.goalDispatch.cancel()
@@ -2779,6 +2831,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		message := fmt.Sprintf("chat %s opening turn acceptance uncertain: %v", c.ID, err)
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "session.uncertain", Message: message})
+		w.Header().Set("X-Chiso-Recovery", "checking")
 		http.Error(w, message, 502)
 		return
 	}

@@ -4,7 +4,7 @@ import { unlink } from 'node:fs/promises';
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread } from './codex-stream.mjs';
+import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread, inspectCodexTurn } from './codex-stream.mjs';
 import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
@@ -489,6 +489,10 @@ async function command(cmd) {
       return { status: 'deleted' };
     }
     throw new Error('No supported native deletion adapter');
+  }
+  if (op === 'inspect-turn') {
+    if (harness === 'codex' && nativeId && cmd.generationId) return await inspectCodexTurn(nativeId, cmd.generationId);
+    return { status: 'unsupported' };
   }
   if (op === 'capabilities') return { capabilities: sessions.get(sessionId)?.acp?.capabilities() || capabilities(harness) };
   if (op === 'copilot-auth-status') return { authenticated: await copilotAuthenticated() };

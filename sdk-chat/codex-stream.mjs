@@ -127,6 +127,7 @@ class CodexRuntime {
     this.closed = false;
     this.stopping = false;
     this.stderr = '';
+    this.incidentId = randomUUID();
     this.process = spawn(agentCommand('codex', 'MUXTERM_CODEX_COMMAND'), ['app-server', '--stdio', '-c', 'model_reasoning_summary="none"', '-c', 'tools.update_plan.enabled=true'], {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -405,7 +406,7 @@ export class CodexStream {
       turn.id ||= result.turn.id;
       if (model) this.threadModel = model;
       if (!turn.completed) this.turnId = result.turn.id;
-      this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: input.kind, source: input.source,
+      this.emit(this.session.id, 'input.accepted', { inputId: input.id, generationId: turn.id, kind: input.kind, source: input.source,
         text: input.displayContent || input.content,
         attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
     } catch (error) {
@@ -704,6 +705,7 @@ export class CodexStream {
       if (turn) turn.uncertain = true;
       this.session.busy = false;
       this.emit(this.session.id, 'session.uncertain', { inputIds: [...new Set([...(turn?.inputIds || []), ...(turn?.pendingIds || [])])],
+        generationId: turn?.id, incidentKey: 'runtime:codex', incidentOccurrence: this.runtime.incidentId,
         message: `Codex app-server stopped before the turn completed: ${error}. The input was not replayed.` });
     }
     this.onFailure?.();
@@ -734,4 +736,17 @@ export async function purgeCodexThread(nativeId) {
   catch (error) { if (await locate()) throw error; }
   if (await locate()) throw new Error('Codex still reports the deleted thread');
   return { status:'deleted' };
+}
+
+// Read a known turn without resuming a thread, sending input or changing a goal.
+// A different/latest turn is never evidence for the interrupted generation.
+export async function inspectCodexTurn(nativeId, generationId) {
+  const host = runtime();
+  await host.ready;
+  const result = await host.request('thread/read', { threadId: nativeId, includeTurns: true });
+  const turn = result.thread?.turns?.find(turn => turn.id === generationId);
+  if (!turn) return { status: 'unknown' };
+  let goal;
+  try { goal=(await host.request('thread/goal/get', {threadId:nativeId})).goal; } catch { /* Older runtimes may lack goals. The host retains goal uncertainty. */ }
+  return { status: turn.status, generationId: turn.id, items: turn.items || [], error: turn.error, goal };
 }

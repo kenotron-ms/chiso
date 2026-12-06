@@ -102,7 +102,15 @@ export class ChisoNotificationHost extends LitElement {
       const restore = !this.restored;
       this.restored = true;
       const rows=appNotifications.history;
-      for (const [id,item] of this.visible) if (!rows.some(n=>n.id===id)) { this.visible.delete(id); stack.dismiss(item.id); }
+      for (const [id,item] of this.visible) {
+        const current=rows.find(n=>n.id===id);
+        if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
+        else if((current.revision || 0)>(item.notification.revision || 0)) {
+          stack.add(current.severity,current.title,{id:item.id,description:current.detail});
+          item.notification=current;
+        }
+      }
+
       const pending = rows.filter(n => !n.dismissed && (!n.presented || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
       const latest = new Map<string, NotificationReceipt>();
       for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
@@ -176,5 +184,6 @@ export class ChisoNotificationHost extends LitElement {
   override render() {
     void this.revision;
     return html`<sonner-toaster position="bottom-right" window="false" gap="8" burst-window="0" burst-linger="0" close-button></sonner-toaster><div class="announcer" role="status" aria-live="polite" aria-atomic="true">${this.announcement}</div><div class="announcer" role="alert" aria-live="assertive" aria-atomic="true">${this.urgentAnnouncement}</div>`;
+
   }
 }

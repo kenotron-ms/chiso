@@ -7,7 +7,7 @@ import './chiso-sdk-chat.js';
 import './title-bar.js';
 
 type ChatEvent = {
-  at:string; type:string; workId?:string; workGoalRevision?:number; text?:string; kind?:string; source?:string;
+  recovery?:string; at:string; type:string; workId?:string; workGoalRevision?:number; text?:string; kind?:string; source?:string;
   generationId?:string; inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
   toolId?:string; name?:string; raw?:unknown; summary?:boolean;
   agent?:string; childSessionId?:string; parentSessionId?:string;
@@ -126,6 +126,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
+  if(id.includes('recovery-checking')) chat.recoveryChecking=true;
   const goal = {
     schema:1, chatId:id, harness:chat.harness, version:goalState === 'none' ? 0 : 3,
     controlVersion:goalState === 'none' ? 0 : 3,
@@ -187,6 +188,10 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     {at:at(28),type:'work.goal.proposed',workId:proposedWork.id,workGoalRevision:3},
     {at:at(29),type:'work.goal.proposed',workId:proposedWork.id,workGoalRevision:2},
   ];
+  if(id.includes('recovery-checking') || id.includes('recovery-reconciled')) {
+    events=[...running,{at:at(27),type:'session.uncertain',recovery:'checking'}];
+    if(id.includes('recovery-reconciled')) events.push({at:at(28),type:'assistant.delta',text:'The phone composer follows the shared controls.'},{at:at(29),type:'turn.completed',inputIds:['message-3'],recovery:'reconciled'});
+  }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -902,3 +907,6 @@ export const PhonePwaUtility: Story = {
   ...PhonePwaHeader,
   play:openGoalTab,
 };
+
+export const RecoveryChecking:Story={args:{sessionId:'storybook-recovery-checking'},parameters:{apiFixture:chatFixture('storybook-recovery-checking','uncertain')}};
+export const RecoveryReconciled:Story={args:{sessionId:'storybook-recovery-reconciled'},parameters:{apiFixture:chatFixture('storybook-recovery-reconciled')}};

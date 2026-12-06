@@ -31,3 +31,12 @@ export const PendingAndRetry:Story={...Playground,play:async()=>{
   const id=crypto.randomUUID();
   await appNotifications.publish({id,type:'pending',severity:'info',title:'Syncing Inbox…',detail:'Waiting for GitHub.',actionLabel:'Retry'},async()=>{await appNotifications.dismiss(id);show('success','Inbox synced');});
 }};
+
+// Recovery diagnostics never become a pending toast. Only confirmed user
+// intervention enters this shared, durable incident surface.
+const recoveryRender=(label:string)=>html`<main style="padding:24px;font:var(--ui-text-md)/1.5 var(--ui-font-sans);color:var(--ui-text)"><h2>${label}</h2><p>Interrupted turns are checked before a notice is shown.</p><input placeholder="Continue typing while Chiso checks"><chiso-notification-bell></chiso-notification-bell><chiso-notification-host></chiso-notification-host></main>`;
+async function resetRecoveryNotices() { for(const n of appNotifications.history) await appNotifications.dismiss(n.id); }
+export const RecoveryChecking:Story={render:()=>recoveryRender('Checking the interrupted turn…'),play:resetRecoveryNotices};
+export const RecoveryReconciled:Story={render:()=>recoveryRender('Turn recovered'),play:async()=>{await resetRecoveryNotices();await appNotifications.publish({id:'story-recovered',type:'chat.incident',severity:'error',title:'Interrupted chat needs attention',resolved:true,revision:2});}};
+export const SharedOutage:Story={render:()=>recoveryRender('Shared runtime interruption'),play:async()=>{await resetRecoveryNotices();await appNotifications.publish({id:crypto.randomUUID(),type:'chat.incident',severity:'error',title:'3 interrupted chats need attention',detail:'2 runtime interruptions. Open the affected chats, inspect current work and tool results, then choose Continue where work remains. Accepted inputs were not resent.',sessionId:'chat-a',sessionIds:['chat-a','chat-b','chat-c'],revision:2});}};
+export const PhoneSharedOutage:Story={...SharedOutage,globals:{viewport:{value:'phone390',isRotated:false}}};

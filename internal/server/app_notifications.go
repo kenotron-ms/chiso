@@ -14,15 +14,19 @@ import (
 // appNotification is the common durable receipt for background application
 // producers. It deliberately carries stable object IDs, never a cached owner URL.
 type appNotification struct {
-	ID        string    `json:"id"`
-	Type      string    `json:"type"`
-	Severity  string    `json:"severity"`
-	Title     string    `json:"title"`
-	Detail    string    `json:"detail,omitempty"`
-	WorkID    string    `json:"workId,omitempty"`
-	SessionID string    `json:"sessionId,omitempty"`
-	Repo      string    `json:"repo,omitempty"`
-	At        time.Time `json:"at"`
+	Revision     int               `json:"revision,omitempty"`
+	Resolved     bool              `json:"resolved,omitempty"`
+	SessionNames map[string]string `json:"sessionNames,omitempty"`
+	SessionIDs   []string          `json:"sessionIds,omitempty"`
+	ID           string            `json:"id"`
+	Type         string            `json:"type"`
+	Severity     string            `json:"severity"`
+	Title        string            `json:"title"`
+	Detail       string            `json:"detail,omitempty"`
+	WorkID       string            `json:"workId,omitempty"`
+	SessionID    string            `json:"sessionId,omitempty"`
+	Repo         string            `json:"repo,omitempty"`
+	At           time.Time         `json:"at"`
 }
 
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
@@ -64,6 +68,26 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 	}
 	if err != nil {
 		log.Printf("application notification %s: %v", n.ID, err)
+	}
+}
+
+// Updates share the original identity. Clients preserve dismissal/presentation
+// while replacing incident details, and remove resolved incidents entirely.
+func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
+	n.At = time.Now().UTC()
+	data, err := json.Marshal(n)
+	if err == nil {
+		var f *os.File
+		f, err = os.OpenFile(filepath.Join(h.dir, "notifications.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err == nil {
+			_, err = f.Write(append(data, '\n'))
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+		}
+	}
+	if err != nil {
+		log.Printf("application incident %s: %v", n.ID, err)
 	}
 }
 

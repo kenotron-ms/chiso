@@ -228,7 +228,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		if view == "meta" {
 			switch header.Type {
-			case "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain",
+			case "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required",
 				"assistant.delta", "commentary.delta", "tool.started", "tool.completed", "usage.observed":
 				var event struct {
 					Type         string          `json:"type"`
@@ -296,7 +296,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 
 func sdkMessageHistoryEvent(eventType string) bool {
 	switch eventType {
-	case "input.accepted", "assistant.delta", "commentary.delta", "voice.input.delta", "voice.input.done", "voice.output.delta", "voice.output.done", "voice.session.error", "question.requested", "question.suggested", "question.answered", "question.resolved", "task.cancel.requested", "task.cancel.unconfirmed", "turn.started", "turn.completed", "turn.cancelled", "turn.continued", "usage.observed", "error", "session.uncertain", "goal.progress", "session.renamed", "delegate.spawned", "delegate.completed", "operator.lane.status", "operator.lane.report", "work.goal.proposed", "work.attention":
+	case "input.accepted", "assistant.delta", "commentary.delta", "voice.input.delta", "voice.input.done", "voice.output.delta", "voice.output.done", "voice.session.error", "question.requested", "question.suggested", "question.answered", "question.resolved", "task.cancel.requested", "task.cancel.unconfirmed", "turn.started", "turn.completed", "turn.cancelled", "turn.continued", "usage.observed", "error", "session.uncertain", "session.recovery-required", "goal.progress", "session.renamed", "delegate.spawned", "delegate.completed", "operator.lane.status", "operator.lane.report", "work.goal.proposed", "work.attention":
 		return true
 	default:
 		return false
