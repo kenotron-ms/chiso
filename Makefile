@@ -39,6 +39,12 @@ DEV_LOCAL_ADDR ?= 127.0.0.1:8313
 #     restore-snapshot.json periodically and on shutdown.
 #   XDG_CONFIG_HOME  -- settings written by PATCH /api/config. Without it a
 #     dev browser changes the installed instance's config.toml.
+#   XDG_CACHE_HOME   -- reusable development-only SDK and Go build caches.
+#     Keep these outside the runtime directory: /tmp can be RAM-backed, and
+#     each fresh verification runtime otherwise retains another full SDK
+#     install and build cache. Content-addressed SDK installs use a file lock
+#     and atomic publication, so dev instances can safely reuse this cache.
+#     CHISO_DEV_CACHE_HOME overrides the default ~/.cache/chiso-dev location.
 #   INVOCATION_ID    -- unset because it is INHERITED by every descendant of a
 #     systemd unit, including every shell in every chiso pane. Leaving it set
 #     makes EnsureDaemon's systemd gate fire for a dev serve that genuinely
@@ -52,7 +58,7 @@ XDG_RUNTIME_DIR="$${TMPDIR:-/tmp}"; \
 XDG_RUNTIME_DIR="$${XDG_RUNTIME_DIR%/}/chiso-$(1)"; \
 XDG_DATA_HOME="$$XDG_RUNTIME_DIR/data"; \
 XDG_CONFIG_HOME="$$XDG_RUNTIME_DIR/config"; \
-XDG_CACHE_HOME="$$XDG_RUNTIME_DIR/cache"; \
+XDG_CACHE_HOME="$${CHISO_DEV_CACHE_HOME:-$$HOME/.cache/chiso-dev}"; \
 MUXTERM_DEV_INSTANCE=1; \
 export XDG_RUNTIME_DIR XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME MUXTERM_DEV_INSTANCE; \
 case "$$XDG_RUNTIME_DIR" in \
@@ -60,7 +66,7 @@ case "$$XDG_RUNTIME_DIR" in \
     echo "refusing: dev isolation resolved to $$XDG_RUNTIME_DIR, which looks like production state"; \
     exit 1;; \
 esac; \
-mkdir -p "$$XDG_RUNTIME_DIR" "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME";
+mkdir -p "$$XDG_RUNTIME_DIR" "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME" "$$XDG_CACHE_HOME";
 endef
 
 # Build the frontend and copy dist into the Go embed directory, then build Go binary.
