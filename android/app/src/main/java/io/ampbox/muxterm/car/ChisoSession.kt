@@ -13,7 +13,7 @@ import io.ampbox.muxterm.UrlResolver
  * recreated (day/night switch, rotation on some heads) without the socket
  * being torn down and redialed underneath it.
  */
-class MuxtermSession : Session(), DefaultLifecycleObserver {
+class ChisoSession : Session(), DefaultLifecycleObserver {
 
     init {
         lifecycle.addObserver(this)

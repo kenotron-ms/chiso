@@ -38,7 +38,7 @@ import android.webkit.WebView
  * measurement. It is pinned only while VoiceSessionService is running, never
  * unconditionally, which is the conservative constraint the doc asks for.
  */
-class MuxtermWebView(ctx: Context) : WebView(ctx) {
+class ChisoWebView(ctx: Context) : WebView(ctx) {
 
     /** Set true only while VoiceSessionService is running. */
     var pinVisible: Boolean = false
