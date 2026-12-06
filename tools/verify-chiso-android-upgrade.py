@@ -48,9 +48,9 @@ def tree():
     # same fresh emulator instead of treating that transient as XML.
     try:
         dump = device('shell', 'uiautomator', 'dump', remote)
-        raw = device('exec-out', 'cat', remote)
         with (work/'ui-observations.log').open('a') as log:
             log.write(str(ui_observation)+' '+dump.strip()+'\n')
+        raw = device('exec-out', 'cat', remote)
     except subprocess.CalledProcessError as error:
         (work / 'last-ui-observation.txt').write_text(str(error.output))
         return None
@@ -65,6 +65,15 @@ def tree():
         (work / 'last-ui-observation.txt').write_text(raw)
         return None
     return xml
+
+
+def ime_shown(stage):
+    state = device('shell', 'dumpsys', 'input_method')
+    (work/('ime-'+stage+'.txt')).write_text(state)
+    flags = re.findall(r'\b(?:mInputShown|mIsInputViewShown|isInputViewShown)=(true|false)\b', state)
+    if not flags:
+        raise RuntimeError('FAIL-Android-ime-observation: visibility flags unavailable')
+    return 'true' in flags
 
 
 def control_bounds(xml, labels):
@@ -265,11 +274,17 @@ try:
     (work / 'post-upgrade-sessiond-screen.json').write_text(json.dumps(observed, indent=2)+'\n')
     result['postUpgradeTerminal'] = {'keyboardInput': True, 'sessiondOutput': marker, 'workspaceId': observed['workspaceId'], 'paneId': observed['paneId']}
     capture('chiso-terminal-after-upgrade')
-    ime = device('shell', 'dumpsys', 'input_method')
-    (work/'ime-before-web-controls.txt').write_text(ime)
-    if re.search(r'(?:mInputShown|mIsInputViewShown|isInputViewShown)=true', ime):
+    was_shown = ime_shown('before-web-controls')
+    if was_shown:
         device('shell', 'input', 'keyevent', '4')
-        time.sleep(1)
+        deadline = time.monotonic()+30
+        while ime_shown('after-back'):
+            if time.monotonic() > deadline:
+                raise RuntimeError('FAIL-Android-ime-transition: keyboard stayed shown after Back')
+            time.sleep(0.25)
+        time.sleep(0.5)
+        capture('chiso-terminal-ime-hidden')
+    result['postUpgradeIme'] = {'wasShown': was_shown, 'backSent': was_shown, 'hidden': True}
     # Complete web interactions before entering native dialogs; every dump
     # has its own file so an old native-window XML cannot be reused.
     # Exercise a web popover on the same old WebView that previously threw
