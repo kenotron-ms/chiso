@@ -296,6 +296,41 @@ try:
     if url not in xml:
         raise RuntimeError('FAIL-Android-saved-host: new native dialog did not read the old host')
     capture('chiso-saved-host')
+    # Observe the installed icon through the real Android launcher after the
+    # in-place upgrade; APK resource names alone do not prove its appearance.
+    device('shell', 'input', 'keyevent', '3')
+    display = device('shell', 'wm', 'size')
+    width, height = map(int, re.findall(r'(\d+)x(\d+)', display)[-1])
+    time.sleep(1)
+    device('shell', 'input', 'swipe', str(width//2), str(height*9//10),
+           str(width//2), str(height//5), '500')
+    deadline = time.monotonic() + 30
+    launcher_icon = None
+    while time.monotonic() < deadline:
+        xml = tree()
+        if xml:
+            for node in ET.fromstring(xml).iter('node'):
+                owner = node.get('package', '')
+                if 'launcher' not in owner.lower() or node.get('enabled') != 'true':
+                    continue
+                if not any(node.get(key, '').strip() == 'Chiso' for key in ('text', 'content-desc')):
+                    continue
+                bounds = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+                if len(bounds) == 4 and bounds[2] > bounds[0] >= 0 and bounds[3] > bounds[1] >= 0:
+                    launcher_icon = (owner, bounds)
+                    break
+        if launcher_icon:
+            break
+        time.sleep(1)
+    if launcher_icon is None:
+        raise RuntimeError('FAIL-Android-launcher-icon: upgraded Chiso absent from real app drawer')
+    (work/'chiso-launcher.xml').write_text(xml)
+    capture('chiso-launcher')
+    owner, (left, top, right, bottom) = launcher_icon
+    device('shell', 'input', 'tap', str((left+right)//2), str((top+bottom)//2))
+    wait_visible_text('Server URL')
+    result['launcher'] = {'package': owner, 'label': 'Chiso',
+                          'openedInstalledApp': True, 'screenshot': 'chiso-launcher.png'}
     result.update(status='PASS-Android-signed-upgrade', package=package, savedHost=url,
                   browserFilesPreserved=len(before), permissionsPreserved=True)
 except Exception as exc:
