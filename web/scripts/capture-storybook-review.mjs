@@ -6,6 +6,13 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file: 'notification-recovery-checking.png', id: 'ui-notifications--recovery-checking', width: 1200, height: 800, ready: 'h2', readyText: 'Checking the interrupted turn…', noNotifications: true },
+  { file: 'notification-recovery-reconciled.png', id: 'ui-notifications--recovery-reconciled', width: 1200, height: 800, ready: 'h2', readyText: 'Turn recovered', noNotifications: true },
+  { file: 'notification-shared-outage.png', id: 'ui-notifications--shared-outage', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-shared-outage-phone.png', id: 'ui-notifications--shared-outage', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.recovery-row', readyText: 'Checking the interrupted turn…', noNotifications: true },
+  { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },
+  { file: 'settings-remotes-recovered.png', id: 'screens-settings--remotes-recovered-transient', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'side-chat-source-citations.png', id: 'screens-chat--side-chat-source-citations', width: 1200, height: 900, ready: 'chiso-side-chat chiso-sdk-chat .md-file-link' },
   { file: 'side-chat-source-file.png', id: 'screens-chat--side-chat-source-file', width: 1200, height: 900, ready: 'chiso-monaco-source .monaco-editor' },
   { file: 'side-chat-source-unavailable.png', id: 'screens-chat--side-chat-source-unavailable', width: 1200, height: 900, ready: 'chiso-ui-feedback[kind="error"]' },
@@ -177,6 +184,15 @@ try {
       if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
+      if (capture.noNotifications) {
+        const active = await page.evaluate(() => {
+          const saved = JSON.parse(localStorage.getItem('muxterm:notifications:v1:/') || '{}');
+          return (Array.isArray(saved) ? saved : saved.rows || []).filter(row => !row.resolved);
+        });
+        if (active.length || await page.locator('chiso-notification-host [data-sonner-toast]').count()) {
+          throw new Error(`${capture.id} promoted a recovered interruption to a notification`);
+        }
+      }
       await page.screenshot({ path: join(outputDir, capture.file), fullPage: true });
       console.log(`${capture.file}: ${url}`);
     } finally {
