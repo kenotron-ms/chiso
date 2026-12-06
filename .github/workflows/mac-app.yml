@@ -184,6 +184,7 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$input/Muxterm-$target_version-android.apk" > "$evidence/target-certificate.txt"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$input/Muxterm-$baseline_version-android.apk" > "$evidence/baseline-certificate.txt"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$input/Muxterm-$target_version-android.apk" > "$evidence/target-package.txt"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$input/Muxterm-$baseline_version-android.apk" > "$evidence/baseline-package.txt"
           python3 - "$TARGET_TAG" "$evidence" <<'CERTPY'
           import json,pathlib,re,sys
           root=pathlib.Path(sys.argv[2])
@@ -194,8 +195,13 @@ jobs:
           badge=(root/'target-package.txt').read_text()
           assert "package: name='io.ampbox.muxterm'" in badge and "application-label:'Chiso'" in badge
           assert "versionName='"+sys.argv[1][1:]+"'" in badge
+          major,minor,patch=map(int,sys.argv[1][1:].split('.'))
+          code=major*1000000+minor*1000+patch
+          actual_code=int(re.search(r"versionCode='(\d+)'",badge).group(1))
+          baseline_code=int(re.search(r"versionCode='(\d+)'",(root/'baseline-package.txt').read_text()).group(1))
+          assert actual_code==code and actual_code>baseline_code
           assert "launchable-activity: name='io.ampbox.muxterm.MainActivity'" in badge
-          report={'status':'PASS-published-Android-package-signature','tag':sys.argv[1],'version':sys.argv[1][1:],'package':'io.ampbox.muxterm','label':'Chiso','publishedBaselineCertificateMatches':True,'signerSha256':digest}
+          report={'status':'PASS-published-Android-package-signature','tag':sys.argv[1],'version':sys.argv[1][1:],'versionCode':actual_code,'baselineVersionCode':baseline_code,'package':'io.ampbox.muxterm','label':'Chiso','publishedBaselineCertificateMatches':True,'signerSha256':digest}
           (root/'result.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report,indent=2))
           CERTPY
       - uses: actions/upload-artifact@v4
