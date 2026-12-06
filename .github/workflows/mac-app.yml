@@ -1,225 +1,101 @@
-name: Mac App
-
+name: Publish Chiso rename inventories
 on:
-  push:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/mac-app.yml'
-  pull_request:
-    paths:
-      - 'desktop/**'
-      - '.github/workflows/mac-app.yml'
   workflow_dispatch:
     inputs:
-      signed_preview:
-        description: Build a Developer ID signed and notarized DMG
-        type: boolean
-        default: false
-      android_only:
-        description: Run only the isolated Android migration rehearsal
-        type: boolean
-        default: false
-      runtime_only:
-        description: Run only the isolated runtime migration rehearsal
-        type: boolean
-        default: false
-
+      audit_ref:
+        description: Exact reviewed application commit to inventory
+        required: true
+        default: 68d2998156e99771611d9b53f4a05977532960f3
+        type: string
 permissions:
   contents: read
-
 jobs:
-  validate-scope:
-    if: github.event_name == 'workflow_dispatch' && inputs.android_only && inputs.runtime_only
+  inventory:
+    name: Generate downloadable inventories and report naming status
     runs-on: ubuntu-24.04
-    steps:
-      - run: |
-          echo 'Choose only one focused rehearsal input.' >&2
-          exit 1
-
-  build:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
-    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      AUDIT_REF: ${{ inputs.audit_ref }}
+      BASELINE: 49658356c0c11ad0ff1fd265ef1f3534de16a114
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build and sign Mac app
-        id: native-build
-        run: desktop/build-mac.sh
-
-      - name: Verify and archive app
+          fetch-depth: 0
+      - name: Verify CI wrapper and isolate the exact application tree
+        shell: bash
         run: |
-          codesign --verify --strict --verbose=2 'desktop/bin/Muxterm.app'
-          ditto -c -k --sequesterRsrc --keepParent \
-            'desktop/bin/Muxterm.app' \
-            'desktop/bin/Muxterm-macos-arm64.zip'
-
-      - name: Verify Mac Quit and background session choice
-        run: bash desktop/verify-quit-mac.sh
-
-      - name: Verify native browser control
+          set -euo pipefail
+          printf 'AUDIT_REPORTS=%s/chiso-rename-inventory\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD^)" = 68d2998156e99771611d9b53f4a05977532960f3
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/mac-app.yml
+          [[ "$AUDIT_REF" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$AUDIT_REF^{commit}"
+          git cat-file -e "$BASELINE^{commit}"
+          git worktree add --detach "$RUNNER_TEMP/chiso-inventory-source" "$AUDIT_REF"
+      - name: Generate complete tracked-content and named-path reports
+        shell: bash
+        working-directory: ${{ runner.temp }}/chiso-inventory-source
         run: |
-          defaults write com.apple.universalaccess reduceMotion -bool false
-          MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py
+          set -euo pipefail
+          mkdir -p "$AUDIT_REPORTS"
+          set +e
+          python3 scripts/audit-chiso-delivery.py --output "$AUDIT_REPORTS" --compare "$BASELINE" > "$AUDIT_REPORTS/generation.log" 2>&1
+          audit_exit=$?
+          set -e
+          printf '%s\n' "$audit_exit" > "$AUDIT_REPORTS/audit-exit-code.txt"
+          python3 - <<'PY'
+          import json,os,pathlib,subprocess
+          root=pathlib.Path(os.environ['AUDIT_REPORTS'])
+          report=json.loads((root/'delivery-audit.json').read_text())
+          assert report['head']==os.environ['AUDIT_REF']
+          assert not report['dirtyTrackedCorpus']
+          counted=subprocess.run(['git','grep','-I','-i','-o','muxterm',os.environ['AUDIT_REF'],'--','.'],text=True,stdout=subprocess.PIPE)
+          assert counted.returncode in (0,1)
+          assert len(counted.stdout.splitlines())==report['legacyTermCount']
+          paths=subprocess.check_output(['git','ls-tree','-r','--name-only','-z',os.environ['AUDIT_REF']],text=True).split('\0')
+          literal_paths={p for p in paths if 'muxterm' in p.lower()}
+          assert literal_paths<={p['path'] for p in report['namedPaths']}
+          coverage={'auditedCommit':report['head'],'baseline':os.environ['BASELINE'],'literalTextCount':report['legacyTermCount'],'literalNamedPathCount':len(literal_paths),'manifestNamedPathCount':len(report['namedPaths']),'independentCountMatches':True,'unclassified':len(report['unclassified']),'missingPaths':len(report['missingPaths']),'overallNamingStatus':report['status'],'visualResiduals':report['visualResiduals']}
+          (root/'independent-coverage.json').write_text(json.dumps(coverage,indent=2)+'\n')
+          text='''# Chiso naming inventories
 
-      - name: Verify native browser with macOS Reduce Motion
-        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
-        run: |
-          trap 'defaults delete com.apple.universalaccess reduceMotion || true' EXIT
-          defaults write com.apple.universalaccess reduceMotion -bool true
-          MUXTERM_VERIFY_REDUCED_MOTION=1 python3 desktop/verify-browser-control-mac.py
+          Audited application commit: `{head}`
+          Baseline commit: `{baseline}`
+          Naming status: **{status}**
 
+          These reports enumerate tracked content, named paths, per-file dispositions, aliases and explicit retained-name reasons. The CI wrapper changes only its workflow file; the audited tree is a separate clean checkout of the exact application commit above.
+
+          - `baseline-inventory/inventory.json`: every baseline occurrence and branded path.
+          - `source-inventory/inventory.json`: current source-phase inventory, including phase boundaries.
+          - `delivery-audit.json`: authoritative strict final per-occurrence and named-path classifications, aliases, links and visual residuals.
+          - `file-dispositions.json`: every affected baseline file mapped to its resulting path and disposition.
+          - `independent-coverage.json`: independent Git content/path counts and exact provenance.
+
+          Literal legacy text matches: **{count}**. Branded named paths: **{paths}**. Unclassified entries: **{unknown}**. Missing paths: **{missing}**.
+
+          The final step retains the audit's real exit status. A failed audit with inherited M artwork is not branding readiness. Runtime, signing, native, provider and release verification are separate requirements. No server, installer, service or browser runs in this inventory job.
+
+          Reproduce from the audited application checkout:
+
+          ```sh
+          python3 scripts/audit-chiso-delivery.py --output /tmp/chiso-inventory --compare {baseline}
+          ```
+          '''.format(head=report['head'],baseline=os.environ['BASELINE'],status=report['status'],count=report['legacyTermCount'],paths=len(report['namedPaths']),unknown=len(report['unclassified']),missing=len(report['missingPaths']))
+          (root/'README.md').write_text(text)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:summary.write(text)
+          print(json.dumps(coverage))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-browser-captures
-          path: ${{ runner.temp }}/muxterm-browser-captures
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: muxterm-macos-arm64
-          path: desktop/bin/Muxterm-macos-arm64.zip
+          name: chiso-rename-inventories-${{ inputs.audit_ref }}
+          path: ${{ runner.temp }}/chiso-rename-inventory
           if-no-files-found: error
-
-  signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop/go.mod
-          cache-dependency-path: desktop/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-
-      - name: Fetch the published signed app baseline
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/muxterm-published"
-          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
-            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
-            --dir "$RUNNER_TEMP/muxterm-published"
-          (cd "$RUNNER_TEMP/muxterm-published" && shasum -a 256 -c macos-checksums.txt)
-          ditto -x -k "$RUNNER_TEMP/muxterm-published/Muxterm-0.52.289-macos-arm64.zip" "$RUNNER_TEMP/muxterm-published"
-          codesign --verify --deep --strict "$RUNNER_TEMP/muxterm-published/Muxterm.app"
-          spctl --assess --type execute "$RUNNER_TEMP/muxterm-published/Muxterm.app"
-
-      - name: Sign, notarize, and package the Chiso candidate
-        env:
-          MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_P12_BASE64 }}
-          MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_NOTARY_APPLE_ID: ${{ vars.APPLE_NOTARY_APPLE_ID }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: bash desktop/release-mac.sh 0.99.190
-
-      - name: Compare signing identity and verify the real installed-app upgrade
-        env:
-          CHISO_MAC_TARGET_VERSION: '0.99.190'
-        run: |
-          baseline="$RUNNER_TEMP/muxterm-published/Muxterm.app"
-          source_team="$(codesign -dv --verbose=4 "$baseline" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-          target_team="$(codesign -dv --verbose=4 desktop/bin/Muxterm.app 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-          test -n "$source_team"
-          test "$source_team" = "$target_team"
-          echo "PASS-Mac-signing-team: $source_team"
-          bash desktop/verify-auto-update-mac.sh \
-            "$baseline" desktop/bin/Muxterm-0.99.190-macos-arm64.zip desktop/bin/macos-checksums.txt
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chiso-signed-macos-arm64
-          path: |
-            desktop/bin/Muxterm-0.99.190-macos-arm64.dmg
-            desktop/bin/Muxterm-0.99.190-macos-arm64.zip
-            desktop/bin/macos-checksums.txt
-          if-no-files-found: error
-
-  automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: web/package-lock.json
-      - name: Build embedded web assets
-        run: |
-          npm ci --prefix web
-          npm run build --prefix web
-      - name: Install Linux build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
-      - name: Verify service-manager update path in disposable VM
-        run: bash tools/verify-automatic-updates-dtu.sh
-
-  android-migration-preview:
-    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only
-    uses: ./.github/workflows/chiso-android-migration.yml
-    with:
-      baseline_tag: v0.52.289
-    secrets: inherit
-
-  runtime-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
-    uses: ./.github/workflows/chiso-runtime-migration.yml
-
-  launchd-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: muxterm-macos-arm64
-          path: ${{ runner.temp }}/chiso-launchd-artifact
-      - name: Prepare exact candidate and published legacy CLI
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/chiso-launchd-candidate" "$RUNNER_TEMP/chiso-launchd-published"
-          ditto -x -k "$RUNNER_TEMP/chiso-launchd-artifact/Muxterm-macos-arm64.zip" "$RUNNER_TEMP/chiso-launchd-candidate"
-          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
-            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
-            --dir "$RUNNER_TEMP/chiso-launchd-published"
-          cd "$RUNNER_TEMP/chiso-launchd-published"
-          shasum -a 256 -c macos-checksums.txt
-          ditto -x -k Muxterm-0.52.289-macos-arm64.zip .
-          codesign --verify --strict --verbose=2 Muxterm.app
-          npm install --prefix "$RUNNER_TEMP/chiso-launchd-tools" @playwright/cli@0.1.25
-      - name: Verify actual launchd legacy upgrade, rollback and clean install
-        run: python3 tools/verify-chiso-launchd-migration.py
-      - uses: actions/upload-artifact@v4
+          retention-days: 90
+      - name: Preserve the actual naming-audit outcome
         if: always()
-        with:
-          name: chiso-launchd-migration-evidence
-          path: ${{ runner.temp }}/chiso-launchd-evidence
-          if-no-files-found: warn
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$AUDIT_REPORTS/audit-exit-code.txt"
+          exit "$(cat "$AUDIT_REPORTS/audit-exit-code.txt")"
