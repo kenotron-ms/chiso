@@ -2,8 +2,9 @@
 
 This phase starts from source PR #762 at
 `da9db21d4b8a6b94649effdf70cafc0863840dc9` and preserves the subsequent source
-history through `00e3afbdbcbf33ff1c44384911e00c2045999570`, including canonical
-bundle references and private Android helper names. The baseline native
+history through `51b19761dbcd38ae75a85e09ae55a05ffb4840dd`, including canonical
+bundle references, private Android helper names and refreshed behavior startup
+that can still find the legacy command. The baseline native
 Browser-tab fix from PR #764, `23d1026e042e7dd0a906f289947a78824fab61b8`,
 is also preserved through the source rename. This is a reviewable draft for
 Work #191; integrated review, merge and publication remain that node's work.

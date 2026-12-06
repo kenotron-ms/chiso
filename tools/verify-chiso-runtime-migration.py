@@ -324,8 +324,8 @@ def verify_system_deployment():
 test -f /usr/local/bin/chiso
 test -L /usr/local/bin/muxterm
 test ! -e /usr/local/bin/.chiso-ssh-compat-190
-ln /usr/local/bin/chiso /usr/local/bin/.muxterm-ssh-compat-190
-mv -f /usr/local/bin/.muxterm-ssh-compat-190 /usr/local/bin/muxterm
+ln /usr/local/bin/chiso /usr/local/bin/.chiso-legacy-stage-190
+mv -f /usr/local/bin/.chiso-legacy-stage-190 /usr/local/bin/muxterm
 mv /usr/local/bin/chiso /usr/local/bin/.chiso-ssh-compat-190
 """,env=deployment)
         old_code,old_error=run('ssh','root@chiso-dtu',"bash -lc 'chiso sessiond-connect'",env=deployment,ok=False)
@@ -347,8 +347,8 @@ fi
 test -f /usr/local/bin/chiso
 if [ ! -L /usr/local/bin/muxterm ]; then
   test /usr/local/bin/chiso -ef /usr/local/bin/muxterm
-  ln -s chiso /usr/local/bin/.muxterm-ssh-restore-190
-  mv -f /usr/local/bin/.muxterm-ssh-restore-190 /usr/local/bin/muxterm
+  ln -s chiso /usr/local/bin/.chiso-legacy-restore-190
+  mv -f /usr/local/bin/.chiso-legacy-restore-190 /usr/local/bin/muxterm
 fi
 """,env=deployment)
     browser_close('deployed')
