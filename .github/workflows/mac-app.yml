@@ -95,16 +95,14 @@ jobs:
           done
           [[ "$ready" == true ]]
           screencapture -x "$capture/installed-native-and-Dock.png"
-          osascript - "$app" <<'FINDER'
-          on run argv
-            tell application "Finder"
-              activate
-              reveal POSIX file (item 1 of argv)
-              delay 1
-              set current view of front Finder window to icon view
-              delay 1
-            end tell
-          end run
+          open -R "$app"
+          osascript <<'FINDER'
+          tell application "Finder"
+            activate
+            delay 1
+            set current view of front Finder window to icon view
+            delay 1
+          end tell
           FINDER
           screencapture -x "$capture/installed-Finder.png"
           python3 - "$TARGET_TAG" "$capture" <<'REPORTPY'
