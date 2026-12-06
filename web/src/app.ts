@@ -2632,12 +2632,18 @@ export class ChisoApp extends LitElement {
       if(!response?.ok) {
         const dialog=document.createElement('chiso-ui-dialog');
         dialog.label=notificationDisplay(n).title;
-        const message=document.createElement('p');
+        dialog.size='compact';dialog.presentation='adaptive';
+        const content=document.createElement('section');
+        content.style.cssText='padding:var(--ui-space-7);display:grid;gap:var(--ui-space-5);font:var(--ui-text-md)/1.5 var(--ui-font-sans)';
+        const heading=document.createElement('h2');heading.textContent=dialog.label;
+        heading.style.cssText='margin:0;font-size:var(--ui-text-lg);overflow-wrap:anywhere';
+        const message=document.createElement('p');message.style.margin='0';
         message.textContent=response?.status===404 || response?.status===410
           ? 'This chat is no longer available. The notification keeps its last known name.'
           : 'This chat cannot be opened right now. Check its machine connection and access, then try again.';
         const close=document.createElement('chiso-ui-button');close.textContent='Close';close.addEventListener('click',()=>dialog.remove());
-        dialog.addEventListener('dismiss',()=>dialog.remove());dialog.append(message,close);document.body.append(dialog);dialog.open=true;
+        close.style.justifySelf='end';
+        dialog.addEventListener('dismiss',()=>dialog.remove());content.append(heading,message,close);dialog.append(content);document.body.append(dialog);dialog.open=true;
         return;
       }
       await this._showChatReference({sessionId:n.sessionId,host}); return;
