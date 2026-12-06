@@ -87,20 +87,25 @@ jobs:
           support=home/'Library/Application Support/muxterm-desktop/local'
           env={**os.environ,'HOME':str(home),'XDG_RUNTIME_DIR':str(support/'runtime'),'XDG_CONFIG_HOME':str(support/'config'),'XDG_DATA_HOME':str(support/'data')}
           server=str(app/'Contents/MacOS/muxterm-server');started=time.monotonic()
+          registry=json.loads(subprocess.check_output([server,'workspace','list','--json'],env=env,text=True))
+          (root/'post-upgrade-workspaces.json').write_text(json.dumps(registry,indent=2)+'\n')
+          owned=[w for w in registry if w.get('name')=='mac-auto-dtu']
+          assert len(owned)==1, 'The actual updater fixture workspace was not preserved: '+str(registry)
+          workspace=owned[0]['workspaceId']
           marker='publishedmacpostupgradeok'
           while True:
-              sent=subprocess.run([server,'pane','send','1','--workspace','w1','--text','echo '+marker,'--keys','Enter'],env=env,text=True,capture_output=True)
+              sent=subprocess.run([server,'pane','send','1','--workspace',workspace,'--text','echo '+marker,'--keys','Enter'],env=env,text=True,capture_output=True)
               if sent.returncode==0:break
               assert 'preparing a safe update' in sent.stderr+sent.stdout, sent.stderr+sent.stdout
               assert time.monotonic()-started<240, 'Legacy daemon update gate did not expire'
               time.sleep(2)
           for attempt in range(30):
-              result=subprocess.run([server,'read-screen','1','--workspace','w1','--json'],env=env,text=True,capture_output=True,check=True)
+              result=subprocess.run([server,'read-screen','1','--workspace',workspace,'--json'],env=env,text=True,capture_output=True,check=True)
               screen=json.loads(result.stdout)
               if marker in [line.strip() for line in screen.get('text','').splitlines()]:break
               time.sleep(1)
           else:raise AssertionError('Published update did not retain a usable real terminal')
-          (root/'post-upgrade-terminal.json').write_text(json.dumps({'marker':marker,'workspace':'w1','pane':1,'gateWaitSeconds':round(time.monotonic()-started,1),'screen':screen},indent=2)+'\n')
+          (root/'post-upgrade-terminal.json').write_text(json.dumps({'marker':marker,'workspace':workspace,'pane':1,'gateWaitSeconds':round(time.monotonic()-started,1),'screen':screen},indent=2)+'\n')
           print('PASS-published-Mac-post-upgrade-terminal',marker)
           TERMPY
           cp "$app/Contents/Info.plist" "$capture/installed-Info.plist"
