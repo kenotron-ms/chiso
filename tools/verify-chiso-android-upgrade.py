@@ -24,6 +24,7 @@ activity = package + '/.MainActivity'
 url = 'http://127.0.0.1:8340/'
 source = Path(os.environ['RUNNER_TEMP']) / 'chiso-android-baseline' / ('Muxterm-' + os.environ['CHISO_ANDROID_BASELINE_TAG'].removeprefix('v') + '-android.apk')
 candidate = Path(os.environ['CHISO_ANDROID_CANDIDATE_APK'])
+ui_observation = 0
 
 
 def run(*args, binary=False):
@@ -39,12 +40,17 @@ def capture(name):
 
 
 def tree():
+    global ui_observation
+    ui_observation += 1
+    remote = '/sdcard/chiso-190-ui-' + str(ui_observation) + '.xml'
     # During the first WebView launch, UIAutomator can return an empty-root
     # diagnostic before an accessibility hierarchy exists. Keep observing the
     # same fresh emulator instead of treating that transient as XML.
     try:
-        device('shell', 'uiautomator', 'dump', '/sdcard/chiso-migration.xml')
-        raw = device('exec-out', 'cat', '/sdcard/chiso-migration.xml')
+        dump = device('shell', 'uiautomator', 'dump', remote)
+        raw = device('exec-out', 'cat', remote)
+        with (work/'ui-observations.log').open('a') as log:
+            log.write(str(ui_observation)+' '+dump.strip()+'\n')
     except subprocess.CalledProcessError as error:
         (work / 'last-ui-observation.txt').write_text(str(error.output))
         return None
@@ -109,6 +115,23 @@ def tap_terminal_input(timeout=30):
                     return
         time.sleep(1)
     raise RuntimeError('FAIL-Android-terminal-input: no unique editable field in the real terminal page')
+
+
+def wait_visible_text(fragment, timeout=30):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        xml=tree()
+        if xml:
+            for node in ET.fromstring(xml).iter('node'):
+                if node.get('package')!=package:
+                    continue
+                if not any(fragment in node.get(key,'') for key in ('text','content-desc')):
+                    continue
+                bounds=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+                if len(bounds)==4 and bounds[2]>bounds[0]>=0 and bounds[3]>bounds[1]>=0:
+                    return xml
+        time.sleep(1)
+    raise RuntimeError('FAIL-Android-visible-content: missing '+fragment)
 
 
 def signer(apk):
@@ -196,6 +219,7 @@ try:
     for permission in ('android.permission.RECORD_AUDIO', 'android.permission.POST_NOTIFICATIONS'):
         if not re.search(re.escape(permission) + r': granted=true', permissions):
             raise RuntimeError('FAIL-Android-permission-continuity: ' + permission)
+    result.update(package=package, savedHost=url, browserFilesPreserved=len(before), permissionsPreserved=True)
     # No URL extra: this launch must use the preference written by the old app.
     device('shell', 'am', 'start', '-n', activity)
     # Require the actual upgraded WebView to load and accept keyboard input.
@@ -241,6 +265,18 @@ try:
     (work / 'post-upgrade-sessiond-screen.json').write_text(json.dumps(observed, indent=2)+'\n')
     result['postUpgradeTerminal'] = {'keyboardInput': True, 'sessiondOutput': marker, 'workspaceId': observed['workspaceId'], 'paneId': observed['paneId']}
     capture('chiso-terminal-after-upgrade')
+    # Complete web interactions before entering native dialogs; every dump
+    # has its own file so an old native-window XML cannot be reused.
+    # Exercise a web popover on the same old WebView that previously threw
+    # on the notification library's unguarded showPopover call.
+    if not control_bounds(tree(), {'Close navigation'}):
+        tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
+    capture('chiso-web-navigation')
+    tap_label({'New Chat'})
+    tap_label({'Activity'})
+    activity_xml = wait_visible_text('No turn yet.')
+    (work/'chiso-web-popover.xml').write_text(activity_xml)
+    capture('chiso-web-popover')
     for _ in range(5):
         device('shell', 'input', 'keyevent', '4')
         time.sleep(1)
@@ -255,18 +291,6 @@ try:
     if url not in xml:
         raise RuntimeError('FAIL-Android-saved-host: new native dialog did not read the old host')
     capture('chiso-saved-host')
-    # Exercise a web popover on the same old WebView that previously threw
-    # on the notification library's unguarded showPopover call.
-    tap_label({'CANCEL', 'Cancel'})
-    if not control_bounds(tree(), {'New chat'}):
-        tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
-    capture('chiso-web-navigation')
-    tap_label({'New Chat'})
-    tap_label({'Activity'})
-    activity_xml = tree() or ''
-    if 'No turn yet.' not in activity_xml:
-        raise RuntimeError('FAIL-Android-popover-fallback: activity content did not open')
-    capture('chiso-web-popover')
     result.update(status='PASS-Android-signed-upgrade', package=package, savedHost=url,
                   browserFilesPreserved=len(before), permissionsPreserved=True)
 except Exception as exc:
