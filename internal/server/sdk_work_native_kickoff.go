@@ -63,7 +63,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		// Resume of the adapter does not invoke goal activation again.
 		inspect, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		if err := h.resume(inspect, &chat); err != nil {
+		if err := h.resume(context.WithValue(inspect, nativeGoalRecoveryContextKey{}, true), &chat); err != nil {
 			log.Printf("observe native Work kickoff %s: %v", id, err)
 		}
 		return

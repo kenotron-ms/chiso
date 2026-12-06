@@ -88,6 +88,7 @@ func (s *Server) reconcileWork(ctx context.Context) {
 	s.reconcileWorkKickoffs(ctx)
 	s.reconcileWorkGoalCompletion(ctx)
 	s.reconcileOperationalResumeFailures()
+	s.reconcileNativeGoalResidency(ctx)
 	s.reconcileWorkRecoveries(ctx)
 	s.reconcileWorkFailures()
 	s.reconcileOperationalDependencies(ctx)

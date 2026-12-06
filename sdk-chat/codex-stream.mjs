@@ -136,7 +136,7 @@ class CodexRuntime {
     this.process.on('error', error => this.fail(error));
     this.process.on('exit', (code, signal) => this.fail(new Error(
       `Codex app-server exited (${signal || code}): ${this.stderr}`)));
-    this.ready = this.initialize();
+    this.ready=this.initialize().catch(error=>{this.fail(error);this.process.stdin?.end();if(this.process.pid&&this.process.exitCode===null) this.process.kill('SIGTERM');throw error;});
   }
 
   request(method, params) {
@@ -184,9 +184,9 @@ class CodexRuntime {
 
   async detach(adapter) {
     this.adapters.delete(adapter);
-    if (this.byThread.get(adapter.session.nativeId) === adapter)
-      this.byThread.delete(adapter.session.nativeId);
-    if (!this.closed && adapter.session.nativeId)
+    const registered=this.byThread.get(adapter.session.nativeId)===adapter;
+    if (registered) this.byThread.delete(adapter.session.nativeId);
+    if (!this.closed && registered && adapter.session.nativeId)
       await this.request('thread/unsubscribe', { threadId: adapter.session.nativeId });
   }
 
@@ -235,7 +235,14 @@ export class CodexStream {
     this.cancelRequested = false;
     this.childThreads = new Map();
     this.goalSequence = 0;
-    this.ready = this.initialize().catch(error => { this.fail(error); throw error; });
+    this.ready = this.initialize().catch(error => {
+      this.fail(error);
+      if(this.runtime.byThread.get(this.session.nativeId)===this) {
+        if(this.previousAdapter&&this.runtime.adapters.has(this.previousAdapter)) this.runtime.byThread.set(this.session.nativeId,this.previousAdapter);
+        else this.runtime.byThread.delete(this.session.nativeId);
+      }
+      this.runtime.adapters.delete(this);throw error;
+    });
   }
 
   request(method, params) { return this.runtime.request(method, params); }
@@ -272,10 +279,15 @@ export class CodexStream {
     this.usageTurns = new Map();
     this.resumed = !fresh;
     this.threadUsage = fresh ? Object.fromEntries(tokenFields.map(field => [field, 0])) : undefined;
+    // Subscribe before resuming a known thread: its active goal can emit the
+    // first turn frame in the same stdout chunk as the resume acknowledgement.
+    if(this.session.nativeId) {this.previousAdapter=this.runtime.byThread.get(this.session.nativeId);this.runtime.register(this,this.session.nativeId);}
     const result = await this.request(this.session.nativeId ? 'thread/resume' : 'thread/start',
-      this.session.nativeId ? { threadId: this.session.nativeId, ...options } : options);
+      this.session.nativeId ? { threadId: this.session.nativeId, excludeTurns:true, initialTurnsPage:{limit:1,itemsView:'notLoaded'}, ...options } : options);
     this.session.nativeId = result.thread.id;
     this.runtime.register(this, result.thread.id);
+    const live=result.initialTurnsPage?.data?.[0];
+    if(!this.activeTurn && result.thread.status?.type==='active' && live?.status==='inProgress') this.onNotification('turn/started',{threadId:result.thread.id,turn:live});
     if (fresh && this.session.continuationHistory?.length) {
       const items = this.session.continuationHistory.map(({ role, text }) => ({
         type: 'message',
@@ -743,10 +755,39 @@ export async function purgeCodexThread(nativeId) {
 export async function inspectCodexTurn(nativeId, generationId) {
   const host = runtime();
   await host.ready;
-  const result = await host.request('thread/read', { threadId: nativeId, includeTurns: true });
-  const turn = result.thread?.turns?.find(turn => turn.id === generationId);
-  if (!turn) return { status: 'unknown' };
+  await host.request('thread/read', {threadId:nativeId,includeTurns:false});
+  // Read bounded native receipts, never hydrate an entire long conversation
+  // while several chats are recovering from the same memory-pressure event.
+  let cursor = null;
+  let turn;
+  for (let page = 0; page < 4; page++) {
+    const result = await host.request('thread/turns/list', {
+      threadId:nativeId, cursor, limit:8, sortDirection:'desc', itemsView:'notLoaded',
+    });
+    if (!Array.isArray(result.data)) throw new Error('Native turn receipt page is invalid');
+    turn = result.data.find(item => item.id === generationId);
+    if (turn || !result.nextCursor) break;
+    cursor = result.nextCursor;
+  }
+  if (!turn) return { status:'unknown', reason:'The exact interrupted turn was not found in the bounded native receipt window.' };
+  let items = [];
+  if (turn.status === 'completed') {
+    const result = await host.request('thread/items/list', {
+      threadId:nativeId, turnId:generationId, limit:64, sortDirection:'desc',
+      deferOutput:{commandExecution:true,mcpToolCall:true},
+    });
+    if (!Array.isArray(result.data)) throw new Error('Native turn item page is invalid');
+    items = result.data.map(entry => entry.item).filter(item => item?.type === 'agentMessage').reverse();
+    if (items.reduce((bytes,item) => bytes + Buffer.byteLength(item.text || '', 'utf8'), 0) > 2*1024*1024)
+      return { status:'unknown', generationId, reason:'The recovered answer exceeds the bounded output window; inspect the native transcript.' };
+  }
   let goal;
   try { goal=(await host.request('thread/goal/get', {threadId:nativeId})).goal; } catch { /* Older runtimes may lack goals. The host retains goal uncertainty. */ }
-  return { status: turn.status, generationId: turn.id, items: turn.items || [], error: turn.error, goal };
+  return { status:turn.status, generationId:turn.id, items, error:turn.error, goal };
+}
+
+export async function inspectCodexGoal(nativeId) {
+ const host=runtime();await host.ready;
+ const current=await host.request('thread/goal/get',{threadId:nativeId});
+ return {goal:current.goal?.objective || '',goalState:current.goal?.status || 'cleared'};
 }

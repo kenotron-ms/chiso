@@ -368,3 +368,10 @@ export async function purgeCopilotSession(nativeId) {
   if (await client.getSessionMetadata(nativeId)) throw new Error('Copilot still reports the deleted session');
   return { status: 'deleted' };
 }
+
+// Observe persisted native goal authority without resuming its session.
+export async function inspectCopilotGoal(nativeId) {
+ const client=await copilotClient();
+ const {state}=await client.connection.sendRequest('session.autopilotObjective.getState',{sessionId:nativeId});
+ return state ? {goal:state.objective,goalState:state.status,goalReason:state.pauseReason || ''} : {goal:'',goalState:'cleared'};
+}

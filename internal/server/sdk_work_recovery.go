@@ -49,7 +49,7 @@ func (h *sdkChatHost) workerRecoveryAuthorityLocked(item *sdkWorkItem, chat *sdk
 	if err != nil {
 		return false, "The goal ledger could not be read: " + err.Error()
 	}
-	if goal.HumanPaused || goal.State == "paused" || goal.State == "cleared" {
+	if goal.HumanPaused || goal.AgentPauseRevision != 0 || goal.State == "paused" || goal.State == "cleared" || goal.State == "blocked" {
 		return false, "The human goal pause or clear remains in effect."
 	}
 	candidate := *item
@@ -145,7 +145,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 			next := sdkWorkRecovery{EventID: "recovery:" + id + ":" + chat.TurnStartedAt.Format(time.RFC3339Nano), State: "exhausted", Detail: reason}
 			_ = h.saveWorkerRecoveryLocked(item, next, "Worker recovery requires an authority decision")
 			if incident != nil && target != nil {
-				target.State = "required"
+				h.markRecoveryRequiredLocked(incident, target)
 				target.Evidence = reason
 				chat.RecoveryChecking = false
 				_ = h.saveLocked(chat)
@@ -170,7 +170,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 			recovery.Detail = fmt.Sprintf("Worker recovery exhausted %d receipt-aware attempts. Last observation: %s", recovery.Attempts, recovery.Detail)
 			_ = h.saveWorkerRecoveryLocked(item, recovery, "Worker recovery exhausted supported attempts")
 			if target != nil {
-				target.State = "required"
+				h.markRecoveryRequiredLocked(incident, target)
 				target.Evidence = recovery.Detail
 				chat.RecoveryChecking = false
 				_ = h.saveLocked(chat)
@@ -207,15 +207,45 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	payload, _ := json.Marshal(map[string]string{"clientRef": recovery.ClientRef, "content": content})
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	sendCtx = context.WithValue(sendCtx, nativeGoalRecoveryContextKey{}, true)
 	sendCtx = context.WithValue(sendCtx, sdkWorkKickoffContextKey{}, selected.ID)
 	sendCtx = context.WithValue(sendCtx, sdkWorkContinuationContextKey{}, recovery.EventID)
 	request := httptest.NewRequestWithContext(sendCtx, http.MethodPost, "/api/sdk-chats/"+chatID+"/control-send", bytes.NewReader(payload))
 	request.SetPathValue("id", chatID)
 	response := httptest.NewRecorder()
-	// Reusing a control reference reads its durable receipt before any mutation.
-	s.handleSDKControlSend(response, request)
+	nativeAttached := false
+	h.mu.Lock()
+	chat := h.chats[chatID]
+	nativeGoal := chat != nil && (chat.Harness == "codex" || chat.Harness == "copilot") && selected.Dispatch != nil && selected.Dispatch.GoalMode == "native"
+	var snapshot sdkChat
+	if chat != nil {
+		snapshot = *chat
+	}
+	h.mu.Unlock()
+	if nativeGoal {
+		lock := h.adapterLock(chatID)
+		lock.Lock()
+		probeErr := h.resume(sendCtx, &snapshot)
+		lock.Unlock()
+		if probeErr != nil {
+			http.Error(response, probeErr.Error(), 502)
+		} else {
+			h.mu.Lock()
+			currentChat := h.chats[chatID]
+			if currentChat != nil {
+				goal, _ := h.goals.update(*currentChat, nil)
+				nativeAttached = h.nativeGoalRecoveryAllowedLocked(currentChat) && (goal.State == "active" || goal.State == "continuing")
+			}
+			h.mu.Unlock()
+			if !nativeAttached {
+				s.handleSDKControlSend(response, request)
+			}
+		}
+	} else {
+		s.handleSDKControlSend(response, request)
+	}
 	var ack sdkControlReceipt
-	accepted := (response.Code == 200 || response.Code == 202) && json.Unmarshal(response.Body.Bytes(), &ack) == nil && ack.Status == "accepted"
+	accepted := nativeAttached || (response.Code == 200 || response.Code == 202) && json.Unmarshal(response.Body.Bytes(), &ack) == nil && ack.Status == "accepted"
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	current := h.workItems[selected.ID]
@@ -223,9 +253,31 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 		return
 	}
 	recovery = *current.Recovery
+	if !accepted {
+		if chat := h.chats[chatID]; chat != nil {
+			goal, _ := h.goals.update(*chat, nil)
+			if goalRecoveryHeld(goal) {
+				recovery.State = "held"
+				recovery.Detail = "Recovery held by the existing native goal pause."
+				if incident, target := h.workRecoveryTargetLocked(chatID); target != nil {
+					target.State = "held"
+					target.Evidence = recovery.Detail
+					h.publishRecoveryIncidentLocked(incident)
+				}
+				chat.RecoveryChecking = false
+				_ = h.saveLocked(chat)
+				h.notifyChatSnapshotLocked(chat)
+				_ = h.saveWorkerRecoveryLocked(current, recovery, "Worker recovery held by goal pause")
+				return
+			}
+		}
+	}
 	if accepted {
 		recovery.State = "accepted"
 		recovery.Detail = "The recovery instruction was accepted in the existing worker; the original action was not replayed."
+		if nativeAttached {
+			recovery.Detail = "Reattached the same approved native goal; no input or goal activation was replayed."
+		}
 	} else {
 		recovery.State = "waiting"
 		recovery.Detail = fmt.Sprintf("Recovery attempt %d returned HTTP %d: %s", recovery.Attempts, response.Code, sdkTail(response.Body.String(), 1200))

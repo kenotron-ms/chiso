@@ -106,7 +106,8 @@ export class ChisoNotificationHost extends LitElement {
         const current=rows.find(n=>n.id===id);
         if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
         else if((current.revision || 0)>(item.notification.revision || 0)) {
-          stack.add(current.severity,current.title,{id:item.id,description:current.detail});
+          const target=current.workId || current.sessionId || current.repo || current.sourceId || current.actionLabel;
+          stack.add(current.severity,current.title,{id:item.id,description:current.detail,action:target ? {label:current.actionLabel || (current.workId ? 'View work' : current.repo || current.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(n=>n.id===current.id) || current);}} : null});
           item.notification=current;
         }
       }
@@ -134,7 +135,7 @@ export class ChisoNotificationHost extends LitElement {
         const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
           description:n.detail, duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
           closeButton:true, onDismiss:dismiss, onAutoClose:finish,
-          action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(n);}} : undefined,
+          action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(current=>current.id===n.id) || n);}} : undefined,
         });
         const element=stack.getToasts().find(t=>t.id===id)?.el;
         if(element) element.dataset.notificationId=n.id;

@@ -5,6 +5,8 @@ import { BASE_PATH } from './base-path.js';
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'error';
 export interface AppNotification {
   revision?: number;
+  occurrences?: number;
+  attentionVersion?: number;
   resolved?: boolean;
   sessionIds?: string[];
   sessionNames?: Record<string,string>;
@@ -34,16 +36,19 @@ let started = false;
 const actions = new Map<string, () => void | Promise<void>>();
 // Dismissed events retain only their identity, never their visible content.
 let dismissedIds = new Set<string>();
+let dismissedOccurrences=new Map<string,number>();
 function read(): NotificationReceipt[] {
   if (!storageAvailable) return memory;
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '[]');
     const rows: NotificationReceipt[] = Array.isArray(saved) ? saved : Array.isArray(saved?.rows) ? saved.rows : [];
     dismissedIds = new Set(Array.isArray(saved?.dismissed) ? saved.dismissed.filter((id:unknown) => typeof id === 'string') : []);
+    const versions:unknown[]=Array.isArray(saved?.dismissedOccurrences) ? saved.dismissedOccurrences : [];
+    dismissedOccurrences=new Map(versions.filter((v):v is [string,number]=>Array.isArray(v)&&v.length===2&&typeof v[0]==='string'&&typeof v[1]==='number'&&Number.isFinite(v[1])&&v[1]>=0));
     for (const row of rows) if (row?.dismissed && typeof row.id === 'string') dismissedIds.add(row.id);
     memory = rows.filter(n => n && typeof n.id === 'string' && typeof n.title === 'string' && ['info','success','warning','error'].includes(n.severity) && !dismissedIds.has(n.id));
     if (Array.isArray(saved) || rows.some(row => row?.dismissed)) {
-      localStorage.setItem(key, JSON.stringify({rows:memory, dismissed:[...dismissedIds]}));
+      localStorage.setItem(key, JSON.stringify({rows:memory, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]}));
     }
     return memory;
   } catch { storageAvailable=false; return memory; }
@@ -51,7 +56,7 @@ function read(): NotificationReceipt[] {
 function emit() { for (const listener of listeners) listener(); }
 function write(rows: NotificationReceipt[]) {
   memory = rows;
-  try { localStorage.setItem(key, JSON.stringify({rows, dismissed:[...dismissedIds]})); } catch { storageAvailable=false; }
+  try { localStorage.setItem(key, JSON.stringify({rows, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]})); } catch { storageAvailable=false; }
   emit();
 }
 async function transaction<T>(fn: () => T): Promise<T> {
@@ -65,13 +70,19 @@ export const appNotifications = {
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
     await transaction(() => {
       const rows = read();
-      if(dismissedIds.has(n.id)) return;
+      if(dismissedIds.has(n.id)) {
+        const dismissedAt=dismissedOccurrences.get(n.id);
+        if(n.type==='chat.incident'&&!n.resolved&&dismissedAt!==undefined&&(n.attentionVersion ?? n.occurrences ?? 0)>dismissedAt) dismissedIds.delete(n.id);
+        else return;
+      }
       const existing=rows.find(row=>row.id===n.id);
       if(existing && n.type==='chat.incident' && (n.revision || 0)>(existing.revision || 0)) {
-        Object.assign(existing,n,{presented:existing.presented,presenter:existing.presenter,read:existing.read});
+        const newFailure=(n.attentionVersion ?? n.occurrences ?? 0)>(existing.attentionVersion ?? existing.occurrences ?? 0);
+        rows[rows.indexOf(existing)]={...n,at:n.at || existing.at,presented:existing.presented,presenter:existing.presenter,read:newFailure ? false : existing.read};
         write(rows);
         return;
       }
+      if(existing && existing.occurrences===undefined && n.occurrences!==undefined) {existing.occurrences=n.occurrences;existing.attentionVersion=n.attentionVersion;write(rows);return;}
       if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
       if(action) actions.set(n.id,action);
       rows.push({...n, at:n.at || new Date().toISOString()});
@@ -91,7 +102,11 @@ export const appNotifications = {
     });
   },
   async dismiss(id: string) {
-    await transaction(() => { const rows = read(); dismissedIds.add(id); actions.delete(id); write(rows.filter(row => row.id !== id)); });
+    await transaction(() => {
+      const rows=read();const row=rows.find(n=>n.id===id);
+      if(row?.type==='chat.incident'&&row.occurrences!==undefined) dismissedOccurrences.set(id,row.attentionVersion ?? row.occurrences);
+      dismissedIds.add(id);actions.delete(id);write(rows.filter(n=>n.id!==id));
+    });
   },
   async markRead(ids: string[]) {
     await transaction(() => { const rows = read(); for (const row of rows) if (ids.includes(row.id)) row.read = true; write(rows); });
@@ -105,7 +120,13 @@ export const appNotifications = {
 };
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
-class ConnectionRecoveryError extends TypeError {}
+// Legacy inline alerts stringify errors before the notification bridge sees
+// them. Retain the read-only recovery classification across that conversion.
+const quietTransportDetails=new Set<string>();
+class ConnectionRecoveryError extends TypeError {
+  constructor(message:string,options:ErrorOptions,readOnly:boolean) {super(message,options);if(readOnly) quietTransportDetails.add(message);}
+}
+export function isConnectionRecoveryError(error:unknown):boolean {return error instanceof ConnectionRecoveryError;}
 const connectionEpisodes=new Map<string,{id:string;started:number;revision:number;notified:boolean;lastSuccess?:number}>();
 function transportHost(url:string) {
   const parsed=new URL(url,location.href);
@@ -150,11 +171,12 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
       if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
       await observeTransport(host,true,startedAt);
-      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
+      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error},readOnly);
     }
     if([502,503,504].includes(response.status)) {
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
       await observeTransport(host,true,startedAt);
+      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)},true);
     } else {
       await observeTransport(host,false,startedAt);
       if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && !init?.signal?.aborted) {
@@ -167,6 +189,7 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
 }
 export async function reportAppError(title: string, detail: string, source = title) {
   detail=detail.replace(/^(?:(?:Error|TypeError): )+/, '').trim();
+  if(quietTransportDetails.has(detail)) return;
   // One active receipt per error identity. A dismissed error can occur again.
   const active = read().find(n => n.severity === 'error' && (n.detail === detail || n.title === detail) && !n.dismissed);
   if (active) return;

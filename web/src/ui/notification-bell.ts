@@ -19,6 +19,9 @@ export class ChisoNotificationBell extends LitElement {
     .dot { position:absolute; top:20%; right:20%; width:var(--ui-space-3); height:var(--ui-space-3); border-radius:var(--ui-radius-pill); background:var(--ui-attention); pointer-events:none; }
     chiso-ui-menu { --ui-menu-width:var(--ui-notification-history-width); width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-8))); padding:var(--ui-space-5); }
     header, .actions { display:flex; align-items:center; gap:var(--ui-space-2); }
+    .actions { flex-wrap:wrap; }
+    .actions chiso-ui-button { min-width:0; max-width:100%; }
+    .actions chiso-ui-button::part(button) { white-space:normal; overflow-wrap:anywhere; text-align:start; }
     header { justify-content:space-between; } h2 { margin:0; font-size:var(--ui-text-lg); }
     ol { margin:0; padding:0; list-style:none; }
     li { padding:var(--ui-space-5) 0; border-bottom:var(--ui-space-px) solid var(--ui-border); }

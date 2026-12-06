@@ -205,6 +205,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     if (showReferences && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
       return fixtureJSON({work:[referenceWork, secondReferenceWork]});
     }
+    if (method === 'GET' && url.pathname.endsWith('/api/sdk-work')) return fixtureJSON({work:[]});
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-projects')) return fixtureJSON([{id:'project-1',name:'Component library',path:'/home/demo/chiso'}]);
     if (scenario === 'source-citations' && method === 'GET') {
       if (url.pathname.endsWith('/utility/files')) return fixtureJSON({path:'.',root:chat.projectPath,entries:[]});

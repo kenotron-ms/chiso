@@ -327,8 +327,14 @@ func newSDKChatHost() *sdkChatHost {
 	h.loadRecoveryIncidents()
 	h.mu.Lock()
 	var restartEvents []sdkEvent
+	restartOccurrence := "restart:" + sdkID()
 	for _, chat := range h.chats {
 		if chat.State != "uncertain" {
+			continue
+		}
+		if h.closedWorkOwnsInterruptedTurnLocked(chat) {
+			chat.RecoveryChecking = false
+			_ = h.saveLocked(chat)
 			continue
 		}
 		covered := false
@@ -339,7 +345,7 @@ func newSDKChatHost() *sdkChatHost {
 			}
 		}
 		if !covered {
-			restartEvents = append(restartEvents, sdkEvent{ID: "restart:" + chat.ID + ":" + chat.TurnStartedAt.Format(time.RFC3339Nano), SessionID: chat.ID, Type: "session.uncertain", IncidentKey: "runtime:server", IncidentOccurrence: "restart:" + chat.TurnStartedAt.Format(time.RFC3339Nano), Message: "Checking interrupted turn after server restart; accepted input was not replayed."})
+			restartEvents = append(restartEvents, sdkEvent{ID: "restart:" + chat.ID + ":" + chat.TurnStartedAt.Format(time.RFC3339Nano), SessionID: chat.ID, Type: "session.uncertain", IncidentKey: "runtime:server", IncidentOccurrence: restartOccurrence, Message: "Checking interrupted turn after server restart; accepted input was not replayed."})
 		}
 	}
 	h.mu.Unlock()
@@ -1022,6 +1028,7 @@ func (h *sdkChatHost) ensureAmplifier() error {
 	return nil
 }
 func (h *sdkChatHost) observeAmplifier(sub *amplifierchat.Subscription) {
+	occurrence := "amplifier:" + sdkID()
 	defer sub.Close()
 	for ev := range sub.C() {
 		if ev.Ev == amplifierchat.EvSidecarUncertain || (ev.Ev == amplifierchat.EvError && ev.Code == amplifierchat.CodeSidecarExit) {
@@ -1036,7 +1043,7 @@ func (h *sdkChatHost) observeAmplifier(sub *amplifierchat.Subscription) {
 			}
 			h.mu.Unlock()
 			for _, id := range ids {
-				h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:amplifier", IncidentOccurrence: fmt.Sprintf("amplifier:%p", sub), Message: "The supervised Amplifier sidecar stopped before the turn completed. The accepted input was not replayed."})
+				h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:amplifier", IncidentOccurrence: occurrence, Message: "The supervised Amplifier sidecar stopped before the turn completed. The accepted input was not replayed."})
 			}
 			continue
 		}
@@ -1054,6 +1061,7 @@ func (h *sdkChatHost) observeAmplifier(sub *amplifierchat.Subscription) {
 func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 	defer close(done)
 	err := cmd.Wait()
+	occurrence := "node:" + sdkID()
 	var uncertain []string
 	h.mu.Lock()
 	if harness == "node" && h.process == cmd {
@@ -1069,7 +1077,7 @@ func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 	}
 	h.mu.Unlock()
 	for _, id := range uncertain {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:node", IncidentOccurrence: fmt.Sprintf("node:%d", cmd.Process.Pid), Message: "The SDK sidecar stopped before the turn reached a terminal event. The accepted input was not replayed."})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "session.uncertain", IncidentKey: "runtime:node", IncidentOccurrence: occurrence, Message: "The SDK sidecar stopped before the turn reached a terminal event. The accepted input was not replayed."})
 	}
 	log.Printf("sdk chat sidecar exited: %v", err)
 }
@@ -1339,6 +1347,27 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if len(document.Revisions) > 0 {
 		approvedGoal = document.Revisions[len(document.Revisions)-1].Condition
 	}
+	if ctx.Value(nativeGoalRecoveryContextKey{}) == true && document.Mode != "muxterm-work" && (document.RequestedRevision > 0 || c.Harness == "codex" || c.Harness == "copilot") {
+		if document.HumanPaused || document.AgentPauseRevision != 0 || document.RequestedRevision > 0 && document.ExecutionAuthorizedRevision != document.RequestedRevision {
+			return errNativeGoalRecoveryHeld
+		}
+		raw, probeErr := h.call(ctx, "inspect-goal", map[string]any{"sessionId": c.ID, "harness": c.Harness, "nativeId": c.NativeID})
+		if probeErr != nil {
+			return fmt.Errorf("read-only native goal preflight: %w", probeErr)
+		}
+		var native struct {
+			Goal      string `json:"goal"`
+			GoalState string `json:"goalState"`
+		}
+		if json.Unmarshal(raw, &native) != nil || native.Goal != approvedGoal {
+			return errors.New("native goal does not match the approved condition; inspect its goal receipt before loading it")
+		}
+		if native.GoalState == "paused" || native.GoalState == "blocked" {
+			version := document.ControlVersion
+			h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.snapshot", Goal: &native.Goal, GoalState: native.GoalState, GoalControlVersion: &version})
+			return errNativeGoalRecoveryHeld
+		}
+	}
 	controlVersion := document.ControlVersion
 	needsReconciliation := document.Mode != "muxterm-work" && ctx.Value(goalControlContextKey{}) != true &&
 		((document.RequestedRevision > 0 && document.State == "uncertain") ||
@@ -1476,16 +1505,24 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	if err := h.resume(ctx, c); err != nil {
-		http.Error(w, err.Error(), 502)
-		return
+	catalogOnly := r.Method == http.MethodGet && c.Harness == "codex"
+	if !catalogOnly {
+		if err := h.resume(ctx, c); err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
 	}
 	if r.Method == "GET" {
 		operation := "options"
+		args := map[string]any{"sessionId": id, "provider": r.URL.Query().Get("provider")}
+		if catalogOnly {
+			operation = "catalog"
+			args = map[string]any{"harness": "codex", "cwd": c.ProjectPath}
+		}
 		if c.Harness == "amplifier" {
 			operation = "settings"
 		}
-		result, err := h.call(ctx, operation, map[string]any{"sessionId": id, "provider": r.URL.Query().Get("provider")})
+		result, err := h.call(ctx, operation, args)
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
@@ -1494,6 +1531,10 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(result, &settings); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
+		}
+		if catalogOnly {
+			settings["permissions"] = []string{"read-only", "workspace-write", "full-permission"}
+			settings["modes"] = []string{"agent", "plan"}
 		}
 		if c.Harness != "amplifier-unified" && c.Model != "" {
 			settings["model"] = c.Model

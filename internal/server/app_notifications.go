@@ -14,19 +14,21 @@ import (
 // appNotification is the common durable receipt for background application
 // producers. It deliberately carries stable object IDs, never a cached owner URL.
 type appNotification struct {
-	Revision     int               `json:"revision,omitempty"`
-	Resolved     bool              `json:"resolved,omitempty"`
-	SessionNames map[string]string `json:"sessionNames,omitempty"`
-	SessionIDs   []string          `json:"sessionIds,omitempty"`
-	ID           string            `json:"id"`
-	Type         string            `json:"type"`
-	Severity     string            `json:"severity"`
-	Title        string            `json:"title"`
-	Detail       string            `json:"detail,omitempty"`
-	WorkID       string            `json:"workId,omitempty"`
-	SessionID    string            `json:"sessionId,omitempty"`
-	Repo         string            `json:"repo,omitempty"`
-	At           time.Time         `json:"at"`
+	AttentionVersion int               `json:"attentionVersion,omitempty"`
+	Occurrences      int               `json:"occurrences,omitempty"`
+	Revision         int               `json:"revision,omitempty"`
+	Resolved         bool              `json:"resolved,omitempty"`
+	SessionNames     map[string]string `json:"sessionNames,omitempty"`
+	SessionIDs       []string          `json:"sessionIds,omitempty"`
+	ID               string            `json:"id"`
+	Type             string            `json:"type"`
+	Severity         string            `json:"severity"`
+	Title            string            `json:"title"`
+	Detail           string            `json:"detail,omitempty"`
+	WorkID           string            `json:"workId,omitempty"`
+	SessionID        string            `json:"sessionId,omitempty"`
+	Repo             string            `json:"repo,omitempty"`
+	At               time.Time         `json:"at"`
 }
 
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
@@ -74,7 +76,9 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 // Updates share the original identity. Clients preserve dismissal/presentation
 // while replacing incident details, and remove resolved incidents entirely.
 func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
-	n.At = time.Now().UTC()
+	if n.At.IsZero() {
+		n.At = time.Now().UTC()
+	}
 	data, err := json.Marshal(n)
 	if err == nil {
 		var f *os.File
@@ -104,6 +108,7 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 	defer h.mu.Unlock()
 	events := []appNotification{}
 	cursor := 0
+	seenIncidents := map[string]bool{}
 	f, err := os.Open(filepath.Join(h.dir, "notifications.jsonl"))
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, "Could not read notification history", 500)
@@ -120,6 +125,17 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 			}
 			var n appNotification
 			if json.Unmarshal(scanner.Bytes(), &n) == nil {
+				if incident := h.recoveryIncidents[n.ID]; n.Type == "chat.incident" && incident != nil {
+					if seenIncidents[n.ID] {
+						continue
+					}
+					current, ready := h.recoveryNotificationLocked(incident)
+					if !ready {
+						continue
+					}
+					seenIncidents[n.ID] = true
+					n = current
+				}
 				events = append(events, n)
 			}
 			if len(events) >= 250 {

@@ -1,4 +1,4 @@
-import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
@@ -3354,6 +3354,22 @@ export class ChisoSDKChat extends LitElement {
         this.error = '';
       }
     } catch (error) {
+      // A lost HTTP acknowledgement is not a failed input. Native acceptance
+      // in the stream or durable history settles this exact input ID without
+      // sending it again or putting an already accepted action back in draft.
+      let accepted=this.activeSession===sessionId && this.loadedEvents.some(event=>event.type==='input.accepted' && event.inputId===id);
+      if(!accepted && isConnectionRecoveryError(error)) {
+        try {
+          const response=await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`),{cache:'no-store'},{reportErrors:false});
+          if(response.ok) {const history=await response.json() as HistoryPage;accepted=history.events.some(event=>event.type==='input.accepted' && event.inputId===id);}
+        } catch { /* An unknown outcome keeps the original intervention path. */ }
+      }
+      if(accepted) {
+        for(const item of sent) if(item.preview) URL.revokeObjectURL(item.preview);
+        if(this.activeSession===sessionId) {this.attachments=this.attachments.filter(item=>!sent.includes(item));this.error='';}
+        void sdkChats.refresh();
+        return;
+      }
       if (this.activeSession === sessionId) this.flushDraft();
       const saved = readDraft(sessionId, 'message');
       const edited = (this.draftRevisions.get(draftKey(sessionId, 'message')) || 0) !== draftRevision || saved !== originalDraft;
@@ -3545,7 +3561,7 @@ export class ChisoSDKChat extends LitElement {
       if (this.goalDocument && record.version < this.goalDocument.version) return;
       this.goalDocument = record;
       this.goalNotice = '';
-    } catch (error) { if (id === this.activeSession) this.goalNotice = String(error); }
+    } catch (error) { if (id === this.activeSession && !isConnectionRecoveryError(error)) this.goalNotice = String(error); }
   }
   private currentGoalText(record = this.goalDocument): string {
     const latestControl = record?.receipts.findLast(receipt => ['set','approve','start','resume','clear'].includes(receipt.action));
@@ -3688,7 +3704,7 @@ export class ChisoSDKChat extends LitElement {
 
       ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<chiso-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</chiso-ui-feedback>` : nothing}
       ${this.chat?.recoveryChecking ? html`<div class="recovery-row" role="status">Checking the interrupted turn…</div>` : nothing}
-      ${this.recoveryRequired && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
+      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state!=='paused' && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
       ${sideStart ? nothing : this.activity()}
       ${this.commandNotice ? html`<chiso-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</chiso-ui-feedback>` : nothing}
       ${this.goalNotice ? html`<chiso-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</chiso-ui-feedback>` : nothing}

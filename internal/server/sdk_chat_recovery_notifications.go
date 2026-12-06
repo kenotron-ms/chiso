@@ -20,14 +20,21 @@ import (
 // a notification. Persist the correlation and attempts independently of the
 // browser so a reload, second window, or server restart cannot mint new notices.
 type chatRecoveryIncident struct {
-	ID          string                         `json:"id"`
-	Key         string                         `json:"key"`
-	Chats       map[string]*chatRecoveryTarget `json:"chats"`
-	Occurrences map[string]bool                `json:"occurrences"`
-	Revision    int                            `json:"revision"`
-	Resolved    bool                           `json:"resolved"`
+	ID                    string                         `json:"id"`
+	Key                   string                         `json:"key"`
+	Chats                 map[string]*chatRecoveryTarget `json:"chats"`
+	Sources               map[string]bool                `json:"sources,omitempty"`
+	AttentionVersion      int                            `json:"attentionVersion,omitempty"`
+	RequiredEvents        map[string]bool                `json:"requiredEvents,omitempty"`
+	NotifiedAt            time.Time                      `json:"notifiedAt,omitzero"`
+	ActionableOccurrences map[string]bool                `json:"actionableOccurrences,omitempty"`
+	Occurrences           map[string]bool                `json:"occurrences"`
+	Revision              int                            `json:"revision"`
+	Resolved              bool                           `json:"resolved"`
 }
 type chatRecoveryTarget struct {
+	running      bool
+	Occurrence   string   `json:"occurrence,omitempty"`
 	EventID      string   `json:"eventId"`
 	GenerationID string   `json:"generationId,omitempty"`
 	InputIDs     []string `json:"inputIds,omitempty"`
@@ -60,11 +67,42 @@ func (h *sdkChatHost) loadRecoveryIncidents() {
 		h.recoveryIncidents = map[string]*chatRecoveryIncident{}
 	}
 	for _, incident := range h.recoveryIncidents {
+		if incident.ActionableOccurrences == nil {
+			incident.ActionableOccurrences = map[string]bool{}
+			for _, target := range incident.Chats {
+				if target.State == "required" {
+					for key := range incident.Occurrences {
+						incident.ActionableOccurrences[key] = true
+					}
+					break
+				}
+			}
+		}
+		if incident.RequiredEvents == nil {
+			incident.RequiredEvents = map[string]bool{}
+			for _, target := range incident.Chats {
+				if target.State == "required" {
+					incident.RequiredEvents[target.EventID] = true
+				}
+			}
+			if len(incident.RequiredEvents) > 0 {
+				incident.AttentionVersion = len(incident.Occurrences)
+			}
+		}
+	}
+	for _, incident := range h.recoveryIncidents {
 		for id, target := range incident.Chats {
+			if chat := h.chats[id]; chat != nil && h.closedWorkOwnsInterruptedTurnLocked(chat) {
+				target.State = "recovered"
+				target.Evidence = "The exact Work execution was already closed by an authoritative decision."
+				chat.RecoveryChecking = false
+				_ = h.saveLocked(chat)
+			}
 			if target.State == "checking" {
 				go h.reconcileInterruptedTurn(incident.ID, id, target.EventID)
 			}
 		}
+		h.publishRecoveryIncidentLocked(incident)
 	}
 }
 
@@ -159,7 +197,14 @@ func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sd
 	if key == "" {
 		key = "chat:" + chat.ID
 	}
+	sourceToken := "event:" + event.ID
+	if event.GenerationID != "" {
+		sourceToken = "generation:" + chat.ID + ":" + event.GenerationID
+	}
 	for _, prior := range h.recoveryIncidents {
+		if prior.Sources[sourceToken] {
+			return true
+		}
 		if target := prior.Chats[chat.ID]; target != nil && target.EventID == event.ID {
 			return true
 		}
@@ -185,6 +230,13 @@ func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sd
 	if old := incident.Chats[chat.ID]; old != nil && generation != "" && old.GenerationID == generation {
 		occurrence := event.IncidentOccurrence
 		if occurrence != "" && !incident.Occurrences[occurrence] {
+			if incident.Sources == nil {
+				incident.Sources = map[string]bool{}
+			}
+			incident.Sources[sourceToken] = true
+			if generation != "" {
+				incident.Sources["generation:"+chat.ID+":"+generation] = true
+			}
 			incident.Occurrences[occurrence] = true
 			h.publishRecoveryIncidentLocked(incident)
 		}
@@ -195,7 +247,14 @@ func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sd
 		occurrence = event.ID
 	}
 	incident.Occurrences[occurrence] = true
-	target := &chatRecoveryTarget{EventID: event.ID, GenerationID: generation, InputIDs: inputs, State: "checking"}
+	if incident.Sources == nil {
+		incident.Sources = map[string]bool{}
+	}
+	incident.Sources[sourceToken] = true
+	if generation != "" {
+		incident.Sources["generation:"+chat.ID+":"+generation] = true
+	}
+	target := &chatRecoveryTarget{Occurrence: occurrence, EventID: event.ID, GenerationID: generation, InputIDs: inputs, State: "checking"}
 	incident.Chats[chat.ID] = target
 	event.Recovery = "checking"
 	chat.RecoveryChecking = true
@@ -211,12 +270,12 @@ func chatActionableError(message string) string {
 	return "The turn could not finish. Open the chat to inspect its diagnostics and current work before deciding what to retry."
 }
 
-func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncident) {
+func (h *sdkChatHost) recoveryNotificationLocked(incident *chatRecoveryIncident) (appNotification, bool) {
 	ids := []string{}
 	allRecovered := true
 	checking := false
 	for id, target := range incident.Chats {
-		if target.State != "recovered" {
+		if target.State != "recovered" && target.State != "held" {
 			allRecovered = false
 		}
 		if target.State == "required" {
@@ -228,21 +287,14 @@ func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncide
 	}
 	// Allow the shared failure fanout and all supported checks to finish first.
 	if checking || len(ids) == 0 && !allRecovered {
-		h.saveRecoveryIncidentsLocked()
-		return
+		return appNotification{}, false
 	}
-	incident.Resolved = allRecovered
-	incident.Revision++
-	h.saveRecoveryIncidentsLocked()
 	sort.Strings(ids)
 	detail := "The interrupted turn could not be confirmed from native receipts. Open the chat, inspect current work and tool results, then choose Continue if work remains. Accepted input was not resent."
 	title := "Interrupted chat needs attention"
 	if len(ids) > 1 {
 		title = fmt.Sprintf("%d interrupted chats need attention", len(ids))
 		detail = fmt.Sprintf("%d chats share an interrupted runtime. Open the affected chats, inspect current work and tool results, then choose Continue where work remains. Accepted inputs were not resent.", len(ids))
-	}
-	if len(incident.Occurrences) > 1 {
-		detail = fmt.Sprintf("%d runtime interruptions. ", len(incident.Occurrences)) + detail
 	}
 	workID := ""
 	var workRefs []string
@@ -256,7 +308,14 @@ func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncide
 	}
 	if len(workRefs) > 0 {
 		sort.Strings(workRefs)
-		detail = "Worker recovery needs a decision for " + strings.Join(workRefs, ", ") + ". Open Work to inspect the recorded attempts, resolve the named gate, then resume. Accepted actions were not replayed."
+		detail = "Worker recovery needs a decision for " + strings.Join(workRefs, ", ") + ". Open Work to inspect the recorded attempts, resolve the named gate, then resume. "
+		if len(ids) > len(workRefs) {
+			detail += "For the other affected chats, inspect current work and tool results before choosing Continue. "
+		}
+		detail += "Accepted actions were not replayed."
+	}
+	if len(incident.ActionableOccurrences) > 1 {
+		detail = fmt.Sprintf("%d runtime interruptions. ", len(incident.ActionableOccurrences)) + detail
 	}
 	names := map[string]string{}
 	for _, id := range ids {
@@ -270,7 +329,22 @@ func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncide
 	}
 	// Resolving an incident retracts it from unread/history surfaces; it does not
 	// create a success toast or resurrect an already dismissed notice.
-	h.upsertApplicationNotificationLocked(appNotification{ID: incident.ID, Type: "chat.incident", Severity: "error", Title: title, Detail: detail, SessionID: first, WorkID: workID, SessionIDs: ids, SessionNames: names, Revision: incident.Revision, Resolved: allRecovered})
+	return appNotification{ID: incident.ID, Type: "chat.incident", Severity: "error", Title: title, Detail: detail, SessionID: first, WorkID: workID, SessionIDs: ids, SessionNames: names, Occurrences: len(incident.ActionableOccurrences), Revision: incident.Revision, AttentionVersion: incident.AttentionVersion, At: incident.NotifiedAt, Resolved: allRecovered}, true
+}
+
+func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncident) {
+	n, ready := h.recoveryNotificationLocked(incident)
+	if !ready {
+		h.saveRecoveryIncidentsLocked()
+		return
+	}
+	incident.Resolved = n.Resolved
+	incident.Revision++
+	incident.NotifiedAt = time.Now().UTC()
+	h.saveRecoveryIncidentsLocked()
+	n.Revision = incident.Revision
+	n.At = incident.NotifiedAt
+	h.upsertApplicationNotificationLocked(n)
 }
 
 func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
@@ -307,6 +381,7 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 				Objective string `json:"objective"`
 				Status    string `json:"status"`
 			} `json:"goal"`
+			Reason       string `json:"reason"`
 			Status       string `json:"status"`
 			GenerationID string `json:"generationId"`
 			Items        []struct {
@@ -328,7 +403,7 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 		} else {
 			result.Status = "unsupported"
 		}
-		evidence := fmt.Sprintf("read-only native turn inspection: status=%s generation=%s", result.Status, result.GenerationID)
+		evidence := fmt.Sprintf("read-only native turn inspection: status=%s generation=%s reason=%s", result.Status, result.GenerationID, result.Reason)
 		if err != nil {
 			evidence = err.Error()
 		}
@@ -390,7 +465,7 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 
 func (h *sdkChatHost) recoverNativeMessage(id, generation, itemID, text, phase string) {
 	h.mu.Lock()
-	sent := ""
+	var sent strings.Builder
 	f, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err == nil {
 		scan := bufio.NewScanner(f)
@@ -398,7 +473,7 @@ func (h *sdkChatHost) recoverNativeMessage(id, generation, itemID, text, phase s
 		for scan.Scan() {
 			var e sdkEvent
 			if json.Unmarshal(scan.Bytes(), &e) == nil && e.ItemID == itemID && (e.Type == "assistant.delta" || e.Type == "commentary.delta") {
-				sent += e.Text
+				sent.WriteString(e.Text)
 			}
 		}
 		if scan.Err() != nil {
@@ -409,12 +484,13 @@ func (h *sdkChatHost) recoverNativeMessage(id, generation, itemID, text, phase s
 		_ = f.Close()
 	}
 	h.mu.Unlock()
-	if strings.HasPrefix(text, sent) && len(text) > len(sent) {
+	delivered := sent.String()
+	if strings.HasPrefix(text, delivered) && len(text) > len(delivered) {
 		kind := "assistant.delta"
 		if phase == "commentary" {
 			kind = "commentary.delta"
 		}
-		h.appendEvent(sdkEvent{SessionID: id, Type: kind, GenerationID: generation, ItemID: itemID, Text: text[len(sent):], Complete: true, Recovery: "reconciled"})
+		h.appendEvent(sdkEvent{SessionID: id, Type: kind, GenerationID: generation, ItemID: itemID, Text: text[len(delivered):], Complete: true, Recovery: "reconciled"})
 	}
 }
 
@@ -426,7 +502,34 @@ func (h *sdkChatHost) requireInterruptedTurn(incidentID, id, eventID, evidence s
 		return
 	}
 	target := incident.Chats[id]
-	if target == nil || target.EventID != eventID || target.State != "checking" {
+	if target == nil || target.EventID != eventID || (target.State != "checking" && target.State != "goal-recovery") {
+		h.mu.Unlock()
+		return
+	}
+	chat := h.chats[id]
+	if chat == nil || chat.Archived {
+		target.State = "recovered"
+		target.Evidence = "Chat was removed from the active recovery target."
+		h.publishRecoveryIncidentLocked(incident)
+		h.mu.Unlock()
+		return
+	}
+	goal, _ := h.goals.update(*chat, nil)
+	if goalRecoveryHeld(goal) {
+		target.State = "held"
+		target.Evidence = "Recovery held by the existing goal pause."
+		chat := h.chats[id]
+		chat.RecoveryChecking = false
+		_ = h.saveLocked(chat)
+		h.notifyChatSnapshotLocked(chat)
+		h.publishRecoveryIncidentLocked(incident)
+		h.mu.Unlock()
+		return
+	}
+	if h.manualStopped {
+		target.State = "goal-recovery"
+		target.Evidence = "The runtime is intentionally stopped."
+		h.saveRecoveryIncidentsLocked()
 		h.mu.Unlock()
 		return
 	}
@@ -440,10 +543,67 @@ func (h *sdkChatHost) requireInterruptedTurn(incidentID, id, eventID, evidence s
 		}
 		return
 	}
-	target.State = "required"
+	if target.State == "checking" && h.nativeGoalRecoveryAllowedLocked(h.chats[id]) {
+		target.State = "goal-recovery"
+		target.Evidence = evidence
+		target.running = true
+		h.saveRecoveryIncidentsLocked()
+		h.mu.Unlock()
+		go h.reattachNativeGoal(incidentID, id, eventID)
+		return
+	}
+	h.markRecoveryRequiredLocked(incident, target)
 	target.Evidence = evidence
 	generation := target.GenerationID
 	h.publishRecoveryIncidentLocked(incident)
 	h.mu.Unlock()
 	h.appendEvent(sdkEvent{SessionID: id, Type: "session.recovery-required", IncidentKey: incidentID, InputID: eventID, GenerationID: generation, Recovery: "required", Message: "The interrupted turn could not be confirmed. Inspect current work and tool results before choosing Continue."})
+}
+
+// Only a failure that remains actionable advances the user's dismissal fence.
+// Successfully reconciled interruptions remain diagnostic occurrences only.
+func (h *sdkChatHost) markRecoveryRequiredLocked(incident *chatRecoveryIncident, target *chatRecoveryTarget) {
+	target.State = "required"
+	if incident.RequiredEvents == nil {
+		incident.RequiredEvents = map[string]bool{}
+	}
+	if !incident.RequiredEvents[target.EventID] {
+		incident.RequiredEvents[target.EventID] = true
+		incident.AttentionVersion++
+	}
+	if incident.ActionableOccurrences == nil {
+		incident.ActionableOccurrences = map[string]bool{}
+	}
+	key := target.Occurrence
+	if key == "" {
+		key = "legacy:" + incident.ID
+	}
+	incident.ActionableOccurrences[key] = true
+}
+
+// A human/verified terminal Work decision settles only its original execution.
+// Later turns in the same chat still receive normal recovery and escalation.
+func (h *sdkChatHost) closedWorkOwnsInterruptedTurnLocked(chat *sdkChat) bool {
+	if chat.TurnStartedAt.IsZero() {
+		return false
+	}
+	goal, err := h.goals.update(*chat, nil)
+	if err != nil {
+		return false
+	}
+	for _, item := range h.workItems {
+		if (item.Status != "done" && item.Status != "cancelled") || !workGoalMatches(item, chat.ID, goal) {
+			continue
+		}
+		var closedAt time.Time
+		for _, update := range item.Updates {
+			if (update.Status == "done" || update.Status == "cancelled") && update.At.After(closedAt) {
+				closedAt = update.At
+			}
+		}
+		if !closedAt.IsZero() && !chat.TurnStartedAt.After(closedAt) {
+			return true
+		}
+	}
+	return false
 }

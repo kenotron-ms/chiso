@@ -4,11 +4,11 @@ import { unlink } from 'node:fs/promises';
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread, inspectCodexTurn } from './codex-stream.mjs';
+import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread, inspectCodexTurn, inspectCodexGoal } from './codex-stream.mjs';
 import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
-import { CopilotStream, copilotAuthenticated, stopCopilotClient, purgeCopilotSession } from './copilot-stream.mjs';
+import { CopilotStream, copilotAuthenticated, stopCopilotClient, purgeCopilotSession, inspectCopilotGoal } from './copilot-stream.mjs';
 import { agentCommand } from './agent-command.mjs';
 import { ACPStream, isACPHarness, prepareOpenCodeContinuation, stopACPRuntimes, purgeOpenCodeSession, acpPurgeCapability } from './acp-stream.mjs';
 import { PiStream } from './pi-stream.mjs';
@@ -464,7 +464,7 @@ async function command(cmd) {
   if (op === 'antigravity-login-cancel') return cancelAntigravityLogin();
   if (op === 'antigravity-login-finish') return await finishAntigravityLogin(cmd.callbackURL);
   if (op === 'prepare-continuation') return await prepareContinuation(cmd);
-  if (op === 'runtime-busy') return { sessionIds: [...sessions.values()]
+  if (op === 'runtime-busy') return { residentIds:[...sessions.keys()],sessionIds: [...sessions.values()]
     .filter(s => s.busy || s.acp?.busy || s.pendingInputs?.size || s.inFlightInputs?.size)
     .map(s => s.id) };
   if (op === 'native-purge-capability' && harness === 'antigravity') return acpPurgeCapability({id:sessionId,harness,cwd});
@@ -489,6 +489,11 @@ async function command(cmd) {
       return { status: 'deleted' };
     }
     throw new Error('No supported native deletion adapter');
+  }
+  if(op==='inspect-goal') {
+    if(harness==='codex') return await inspectCodexGoal(nativeId);
+    if(harness==='copilot') return await inspectCopilotGoal(nativeId);
+    throw new Error('Read-only native goal observation is unavailable for this harness');
   }
   if (op === 'inspect-turn') {
     if (harness === 'codex' && nativeId && cmd.generationId) return await inspectCodexTurn(nativeId, cmd.generationId);
