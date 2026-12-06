@@ -83,6 +83,17 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name chiso-migration --path "$RUNNER_TEMP/chiso-android-avd/chiso-migration.avd" \
             --package 'system-images;android-34;google_apis;x86_64' --device pixel_7
+      - name: Prepare failure-only observation of the unchanged signed WebView
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/chiso-frida-python"
+          "$RUNNER_TEMP/chiso-frida-python/bin/pip" install --disable-pip-version-check frida==16.7.19
+          mkdir -p "$RUNNER_TEMP/chiso-frida"
+          gh release download 16.7.19 --repo frida/frida \
+            --pattern frida-server-16.7.19-android-x86_64.xz --dir "$RUNNER_TEMP/chiso-frida"
+          xz -d "$RUNNER_TEMP/chiso-frida/frida-server-16.7.19-android-x86_64.xz"
       - name: Verify signed update, saved host, browser data and permissions
         env:
           CHISO_DTU_BINARY: ${{ runner.temp }}/chiso-android-host

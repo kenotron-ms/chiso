@@ -246,6 +246,16 @@ except Exception as exc:
         (work / 'FAIL-Android-ui.xml').write_text(tree() or 'No hierarchy available')
     except Exception:
         pass
+    # Observe the unchanged release APK only after the real assertion failed.
+    # This never changes the verdict or enables debugging in a release build.
+    try:
+        observer = Path(os.environ['RUNNER_TEMP'])/'chiso-frida-python/bin/python'
+        diagnostic = subprocess.run([str(observer), 'tools/observe-chiso-android-webview.py'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
+        (work/'failed-webview-observer.log').write_text(diagnostic.stdout)
+        result['failureObserverExit'] = diagnostic.returncode
+    except Exception as diagnostic_error:
+        (work/'failed-webview-observer.log').write_text(str(diagnostic_error))
     raise
 finally:
     if logcat is not None:
