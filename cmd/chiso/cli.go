@@ -70,6 +70,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  chiso                     Open in browser ("+config.DefaultAddr+", default)")
 	fmt.Fprintln(w, "  chiso serve [flags]       Start server for remote access")
 	fmt.Fprintln(w, "  chiso install [flags]     Install as a system service")
+	fmt.Fprintln(w, "  chiso migrate-state       Rename state directories while Chiso is offline")
 	fmt.Fprintln(w, "  chiso uninstall           Remove system service")
 	fmt.Fprintln(w, "  chiso deploy <host>       Deploy to a remote host via SSH")
 	fmt.Fprintln(w, "  chiso remote <cmd>        add | list | remove ssh config entries for remotes")
@@ -204,6 +205,11 @@ func parseCommand(args []string) (Config, error) {
 		return Config{Mode: "version"}, nil
 	case "install":
 		return parseInstall(args[1:])
+	case "migrate-state":
+		if len(args) != 1 {
+			return Config{}, fmt.Errorf("usage: chiso migrate-state")
+		}
+		return Config{Mode: "migrate-state"}, nil
 	case "uninstall":
 		return Config{Mode: "uninstall"}, nil
 	case "goal-observations-backfill", "goal-objectives-backfill":

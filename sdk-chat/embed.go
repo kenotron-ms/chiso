@@ -116,7 +116,9 @@ func Prepare() (string, error) {
 	}
 	installCtx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(installCtx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", tmp)
+	// npm can mistake a symlinked --prefix for a package link during validation.
+	cmd := exec.CommandContext(installCtx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+	cmd.Dir = tmp
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		message := string(output)

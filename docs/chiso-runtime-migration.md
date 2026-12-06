@@ -10,38 +10,34 @@ is also preserved through the source rename. This is a reviewable draft for
 Work #191; integrated review, merge and publication remain that node's work.
 The PR records the actual DTU/native verification receipts and their scope.
 
-## One directory, two discovery names
+## State directory discovery
 
-Before starting a server, daemon or installer, Chiso prepares paired directory
-names. An existing `muxterm` directory stays in place and `chiso` becomes a
-relative symlink to it. On a clean installation, Chiso creates `chiso` and links
-`muxterm` to it. Both spellings therefore see later writes immediately, including
-writes made after rolling back the executable. No database, attachment, key,
-resume pointer or journal is copied, renamed, restored or schema-rewritten by
-this identity migration.
+Chiso discovers existing installations in place. Fresh installations create
+physical `chiso` directories for configuration, data, and cache. The runtime
+directory retains the `muxterm` spelling used by older socket and hook clients.
 
-| Root | Canonical clean-install directory | Retained discovery alias |
-| --- | --- | --- |
-| Configuration | `$XDG_CONFIG_HOME/chiso`, otherwise `~/.config/chiso` | `muxterm` in the same base |
-| Data | `$XDG_DATA_HOME/chiso`, otherwise `~/.local/share/chiso` | `muxterm` in the same base |
-| Cache | `chiso` in the platform's `os.UserCacheDir()` | `muxterm` in the same base |
-| Runtime with XDG | `$XDG_RUNTIME_DIR/chiso` | `$XDG_RUNTIME_DIR/muxterm` |
-| Runtime without XDG | `$TMPDIR/chiso-<uid>` | `$TMPDIR/muxterm-<uid>` |
+| Root | Fresh installation directory |
+| --- | --- |
+| Configuration | `$XDG_CONFIG_HOME/chiso`, otherwise `~/.config/chiso` |
+| Data | `$XDG_DATA_HOME/chiso`, otherwise `~/.local/share/chiso` |
+| Cache | `chiso` in the platform's `os.UserCacheDir()` |
+| Runtime with XDG | `$XDG_RUNTIME_DIR/muxterm` |
+| Runtime without XDG | `$TMPDIR/muxterm-<uid>` |
 
-Socket and hook readers retain the historical discovery spelling, including
-`muxterm/sessiond.sock`, `server.url`, `sessiond.spawn.lock` and `session-state`.
-Those files share the canonical physical directory. Explicit XDG roots take
-precedence over HOME defaults; relative XDG roots are refused by preparation.
-Read-only path discovery can find an unprepared legacy installation. `help`,
-`version` and `doctor` do not prepare or migrate directories.
+During a maintenance window, stop the server, session daemon, and any older
+writers, then run `chiso migrate-state` with the service account and its XDG
+environment. It renames the actual directories within their existing parent
+and removes aliases that point to the corresponding sibling directory.
+The command checks for a listening session daemon and current data owners
+before moving anything. Each rename is atomic, and rerunning the command
+completes a partially finished migration. Older releases that only discover
+`muxterm` state require moving the directories back while offline before
+rolling back.
 
-Preparation serializes Chiso migrators with an owned, no-follow lock file in
-each base. Existing aliases and their resolved targets must belong to the current
-user. Symlink targets must resolve.
-Independent `chiso` and `muxterm` directories are a conflict even if one looks
-empty. Chiso refuses to merge or overwrite them. Preparation interrupted between
-directory creation and alias creation is safe to retry. A dangling alias requires
-restoring its target or explicitly repairing the alias before retrying.
+Explicit XDG roots take precedence over HOME defaults. Preparation requires
+absolute roots, validates ownership and refuses dangling aliases and
+independent stores. It serializes Chiso processes with an owned, no-follow
+lock file in each base. Read-only discovery does not prepare directories.
 
 A server and a sessiond each hold a separate lifetime lock in the shared data
 root before opening stores or restoring snapshots. Sessiond also probes the

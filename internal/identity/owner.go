@@ -19,6 +19,10 @@ func LockData(role string) (func(), error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
+	return lockDataAt(root, role)
+}
+
+func lockDataAt(root, role string) (func(), error) {
 	file, err := os.OpenFile(filepath.Join(root, "."+role+".owner.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, err

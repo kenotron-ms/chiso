@@ -100,6 +100,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+	case "migrate-state":
+		if err := identity.MigrateState(); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 	case "uninstall":
 		if err := runUninstall(); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
