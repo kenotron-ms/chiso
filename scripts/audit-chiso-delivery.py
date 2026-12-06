@@ -65,7 +65,7 @@ TOKEN_RULES = [
     (DELIVERY_COMPAT, 'Exact legacy environment, stored preference, auth/wire, native bridge or installed-domain contract retained for older clients and rollback.'),
     (re.compile(r'Muxterm\.(?:app|icns)|Muxterm-[A-Za-z0-9_${}#.*+-]+\.(?:zip|dmg|apk|png)|muxterm_(?:linux|darwin)_[a-z0-9_*]+(?:\.tar\.gz)?'), 'Existing published native/CLI archive or app/icon filename remains discoverable by installed updaters.'),
     (re.compile(r'muxterm-(?:server|android|linux-arm64|macos-arm64|published|browser-captures|home)(?:[-_.][A-Za-z0-9*]+)*'), 'Exact native executable, signing alias or shared release/rehearsal artifact name remains consumed by the existing installer/verifier.'),
-    (re.compile(r'io[./]ampbox[./]muxterm(?:[./][A-Za-z0-9_]+)*|Muxterm(?:WebView|ChromeClient|CarAppService|Session)'), 'Existing Android installed namespace/component/native class identity remains aligned with the upgrade-compatible application package.'),
+    (re.compile(r'io[./]ampbox[./]muxterm(?:[.]desktop)?|MuxtermCarAppService'), 'Existing Android installed namespace/component/native class identity remains aligned with the upgrade-compatible application package.'),
     (re.compile(r'(?:hooks-)?muxterm-session|muxterm-agent'), 'External agent/hook distribution or cached source entry point keeps its published compatibility name.'),
 ]
 # Capture groups narrow a surrounding-context rule to the actual identity.
@@ -107,6 +107,7 @@ CONTEXT_RULES += [
     (re.compile(r'(?:const val TAG|TAG|tag)\s*=\s*["\x27](?P<legacy>muxterm(?:-car|-notify)?)["\x27]'), 'Exact native diagnostic log tag preserves troubleshooting commands.'),
 ]
 SCOPED_RULES = {
+    'tools/verify-chiso-launchd-migration.py': [r"'chiso',\s*'(?P<legacy>muxterm)'", r"'(?P<legacy>muxterm-)'\+str\(os[.]getuid\(\)\)"],
     'desktop/bridge.go': [r'GetByName\("(?P<legacy>muxterm)"', r'window[.]Name\(\) != "(?P<legacy>muxterm)"'],
     'desktop/browser_darwin.go': [r'GetByName\("(?P<legacy>muxterm)"'],
     'desktop/companion.go': [r'GetByName\("(?P<legacy>muxterm)"', r'Name:\s*"(?P<legacy>muxterm)", Title: "Chiso"'],
@@ -144,10 +145,22 @@ def reason(path, text, column=1, token='', named=False, lineno=None):
         if re.fullmatch(r'desktop/build/Muxterm(?:-1024\.png|\.icns)', path):
             return 'Installed Mac icon resource filename remains referenced by bundle packaging and signing; actual artwork is separately verified.'
     start, end = column-1, column-1+len(token)
+    for match in re.finditer(r'Muxterm(?:WebView|ChromeClient|Session)\b', text):
+        if match.start() <= start and end <= match.end():
+            return 'UNCLASSIFIED-private-Android-helper'
     if path in ACTIVE_BUNDLE_SOURCES:
         for match in re.finditer(r'muxterm:', text, re.I):
             if match.start() <= start and end <= match.end():
                 return 'UNCLASSIFIED-active-self-namespace'
+    selectors = {
+        'tools/observe-chiso-android-webview.py': r"querySelector\('chiso-app,(?P<legacy>mux-app)'\)",
+        'tools/verify-chiso-launchd-migration.py': r"expected_root = '(?P<legacy>mux-app)' if stage in ",
+    }
+    if path in selectors:
+        for match in re.finditer(selectors[path], text):
+            left, right = match.span('legacy')
+            if left <= start and end <= right:
+                return 'Real platform verifier recognizes the published legacy frontend root separately from the canonical candidate; no current product label is exempted.'
     if path == '.github/workflows/release.yml':
         for value in [r'^\s*(?P<legacy>muxterm) version$', r'\$\((?P<legacy>muxterm) version\)']:
             for match in re.finditer(value, text):

@@ -48,8 +48,8 @@ class MainActivity : android.app.Activity() {
     }
 
     private lateinit var root: FrameLayout
-    private lateinit var webView: MuxtermWebView
-    private lateinit var chromeClient: MuxtermChromeClient
+    private lateinit var webView: ChisoWebView
+    private lateinit var chromeClient: ChisoChromeClient
     private var currentUrl: String = ""
 
     /** Origin of the page actually committed in the WebView. Read by NativeBridge
@@ -88,7 +88,7 @@ class MainActivity : android.app.Activity() {
 
         // The service flips this whenever a session starts or ends. Pinning the
         // window visible is the only defence against Blink freezing the page
-        // with the screen off - design doc W1.4b, and MuxtermWebView.
+        // with the screen off - design doc W1.4b, and ChisoWebView.
         VoiceSessionService.onRunningChanged = { running ->
             runOnUiThread { webView.pinVisible = running }
         }
@@ -181,7 +181,7 @@ class MainActivity : android.app.Activity() {
     // -----------------------------------------------------------------------
 
     private fun attachWebView() {
-        webView = MuxtermWebView(this)
+        webView = ChisoWebView(this)
         root.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -207,7 +207,7 @@ class MainActivity : android.app.Activity() {
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
-        chromeClient = MuxtermChromeClient(this).apply {
+        chromeClient = ChisoChromeClient(this).apply {
             onAudioGranted = {
                 // The web app has no native bridge yet, so this is the honest
                 // signal that a voice session is starting: the page just asked

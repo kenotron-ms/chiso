@@ -8,7 +8,7 @@ import io.ampbox.muxterm.R
 
 /**
  * Entry point Android Auto binds to. All display logic lives in
- * [MuxtermSession] / [FleetScreen]; this class only answers "who may connect"
+ * [ChisoSession] / [FleetScreen]; this class only answers "who may connect"
  * and "give me a session".
  */
 class MuxtermCarAppService : CarAppService() {
@@ -25,5 +25,5 @@ class MuxtermCarAppService : CarAppService() {
                 .build()
         }
 
-    override fun onCreateSession(): Session = MuxtermSession()
+    override fun onCreateSession(): Session = ChisoSession()
 }
