@@ -80,6 +80,7 @@ jobs:
           set -euo pipefail
           app="/tmp/ma-$GITHUB_RUN_ID/Muxterm.app"
           capture="$RUNNER_TEMP/chiso-published-mac"
+          trap 'screencapture -x "$capture/observation-failure.png" || true' ERR
           cmp "$app/Contents/Resources/Muxterm.icns" "$capture/tagged-icon.icns"
           python3 - "$app" "$capture" <<'TERMPY'
           import json,os,pathlib,subprocess,sys,time
@@ -112,8 +113,24 @@ jobs:
           cp "$app/Contents/Resources/Muxterm.icns" "$capture/installed-icon.icns"
           sips -s format png "$capture/installed-icon.icns" --out "$capture/installed-icon.png" > /dev/null
           shasum -a 256 "$capture/installed-icon.icns" > "$capture/installed-icon-sha256.txt"
+          open -R "$app"
+          osascript <<'FINDER'
+          tell application "Finder"
+            activate
+            delay 1
+            set current view of front Finder window to icon view
+            delay 1
+          end tell
+          FINDER
+          screencapture -x "$capture/installed-Finder.png"
           xcrun swiftc desktop/verify-browser-focus-mac.swift -o "$RUNNER_TEMP/chiso-published-focus"
           "$RUNNER_TEMP/chiso-published-focus" show-main
+          terminal_ready=false
+          for attempt in {1..100}; do
+            if "$RUNNER_TEMP/chiso-published-focus" has-control Terminal; then terminal_ready=true; break; fi
+            sleep 0.2
+          done
+          [[ "$terminal_ready" == true ]]
           "$RUNNER_TEMP/chiso-published-focus" press Terminal
           sleep 1
           screencapture -x "$capture/installed-terminal.png"
@@ -125,16 +142,6 @@ jobs:
           done
           [[ "$ready" == true ]]
           screencapture -x "$capture/installed-native-and-Dock.png"
-          open -R "$app"
-          osascript <<'FINDER'
-          tell application "Finder"
-            activate
-            delay 1
-            set current view of front Finder window to icon view
-            delay 1
-          end tell
-          FINDER
-          screencapture -x "$capture/installed-Finder.png"
           python3 - "$TARGET_TAG" "$capture" <<'REPORTPY'
           import hashlib,json,pathlib,plistlib,sys
           root=pathlib.Path(sys.argv[2]);info=plistlib.loads((root/'installed-Info.plist').read_bytes())
