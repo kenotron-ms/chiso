@@ -28,19 +28,30 @@ func main() {
 func verify() error {
 	temp := os.Getenv("RUNNER_TEMP")
 	config := os.Getenv("CHISO_SSH_CONFIG")
+	legacyFixture := len(os.Args) == 3 && os.Args[2] == "legacy"
+	fixtureName, fixturePort := "chiso-ssh-fixture", "2222"
+	addr := "root@chiso-dtu"
+	if legacyFixture {
+		fixtureName, fixturePort = "chiso-ssh-legacy-fixture", "2223"
+		user := os.Getenv("USER")
+		if user == "" || strings.ContainsAny(user, " /\\\r\n@") || os.Geteuid() == 0 {
+			return fmt.Errorf("legacy fixture requires the hosted runner's ordinary user")
+		}
+		addr = user + "@chiso-legacy-dtu"
+	}
 	if os.Getenv("GITHUB_ACTIONS") != "true" || temp == "" ||
-		!strings.HasPrefix(config, filepath.Join(temp, "chiso-ssh-fixture")+string(os.PathSeparator)) ||
-		len(os.Args) != 2 || (os.Args[1] != "chiso" && os.Args[1] != "muxterm") {
+		!strings.HasPrefix(config, filepath.Join(temp, fixtureName)+string(os.PathSeparator)) ||
+		(len(os.Args) != 2 && !legacyFixture) || (os.Args[1] != "chiso" && os.Args[1] != "muxterm") {
 		return fmt.Errorf("refusing SSH compatibility observation outside the owned DTU")
 	}
 	data, err := os.ReadFile(config)
 	if err != nil || !strings.Contains(string(data), "HostName 127.0.0.1") ||
-		!strings.Contains(string(data), "Port 2222") {
+		!strings.Contains(string(data), "Port "+fixturePort) {
 		return fmt.Errorf("SSH fixture config is not the expected loopback server")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	host := transport.HostRef{ID: "ssh:root@chiso-dtu", DisplayName: "owned SSH DTU", Addr: "root@chiso-dtu"}
+	host := transport.HostRef{ID: "ssh:" + addr, DisplayName: "owned SSH DTU", Addr: addr}
 	tr := sshtransport.New()
 	probe, err := tr.Probe(ctx, host)
 	if err != nil {
@@ -86,6 +97,9 @@ func verify() error {
 	if err != nil || response.StatusCode != http.StatusOK || !json.Valid(body) {
 		return fmt.Errorf("real SSH chat bridge response: status=%d error=%v body=%s", response.StatusCode, err, body)
 	}
+	if legacyFixture && !strings.Contains(string(body), "migration-work") {
+		return fmt.Errorf("legacy chat bridge did not return its known Work fixture")
+	}
 	pinned := sshtransport.New()
 	pinned.RemoteBinary = "/chiso-dtu-deliberately-absent-pin"
 	pin, err := pinned.Probe(ctx, host)
@@ -94,6 +108,7 @@ func verify() error {
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"command": probe.Path, "probe": probe.State.String(), "workspaceCount": len(workspaces),
-		"chatHTTPStatus": response.StatusCode, "explicitPinHonored": true,
+		"chatHTTPStatus": response.StatusCode, "explicitProbePinHonored": true,
+		"actualLegacyFixture": legacyFixture,
 	})
 }

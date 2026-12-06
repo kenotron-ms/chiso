@@ -252,6 +252,61 @@ def new_work(session, ref):
     return api(session,'/api/sdk-work',{'clientRef':ref,'title':ref,'draft':True},'POST')['id']
 
 
+def verify_actual_legacy_ssh():
+    # Exercise the pre-rename helpers against their own live server/runtime,
+    # rather than putting an old helper in a new system-runtime receipt fixture.
+    if installed.exists() or installed.is_symlink():
+        raise RuntimeError('legacy SSH fixture unexpectedly has the canonical command')
+    if hashlib.sha256(old_command.read_bytes()).digest()!=hashlib.sha256(legacy.read_bytes()).digest():
+        raise RuntimeError('legacy SSH command is not the compiled pre-rename executable')
+    secret_dir=temp/'chiso-ssh-legacy-fixture';secret_dir.mkdir(mode=0o700)
+    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'client')
+    run('ssh-keygen','-q','-t','ed25519','-N','','-f',secret_dir/'host')
+    (secret_dir/'authorized_keys').write_text((secret_dir/'client.pub').read_text())
+    (secret_dir/'known_hosts').write_text('[127.0.0.1]:2223 '+(secret_dir/'host.pub').read_text())
+    user=os.environ['USER']
+    (secret_dir/'sshd_config').write_text('Port 2223\nListenAddress 127.0.0.1\nHostKey '+str(secret_dir/'host')+'\nPidFile '+str(secret_dir/'sshd.pid')+'\nAuthorizedKeysFile '+str(secret_dir/'authorized_keys')+'\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nAllowUsers '+user+'\nUsePAM yes\nSetEnv XDG_RUNTIME_DIR='+os.environ['XDG_RUNTIME_DIR']+' PATH='+str(old_command.parent)+':/usr/local/bin:/usr/bin:/bin\n')
+    config=secret_dir/'ssh_config'
+    config.write_text('Host chiso-legacy-dtu\n  HostName 127.0.0.1\n  Port 2223\n  User '+user+'\n  IdentityFile '+str(secret_dir/'client')+'\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile '+str(secret_dir/'known_hosts')+'\n')
+    run('sudo','mkdir','-p','/run/sshd')
+    unit='chiso-fixture-legacy-sshd-191'
+    admitted=False
+    try:
+        run('sudo','systemd-run','--unit='+unit,'--collect','/usr/sbin/sshd','-D','-e','-f',secret_dir/'sshd_config')
+        admitted=True
+        target=user+'@chiso-legacy-dtu'
+        for _ in range(30):
+            code,_=run('/usr/bin/ssh','-F',config,target,'true',ok=False)
+            if code==0:break
+            time.sleep(1)
+        else:
+            raise RuntimeError('actual legacy SSH fixture did not accept its generated key')
+        identity_script='set -eu; test -z "$(command -v chiso || true)"; muxterm version; sha256sum "$(command -v muxterm)"'
+        _,identity=run('/usr/bin/ssh','-F',config,target,'bash -lc '+shlex.quote(identity_script))
+        identity_lines=identity.strip().splitlines()
+        legacy_digest=hashlib.sha256(legacy.read_bytes()).hexdigest()
+        if len(identity_lines)!=2 or identity_lines[0]!='muxterm 0.1.190 (MCP: stdio)' or identity_lines[1].split()[0]!=legacy_digest:
+            raise RuntimeError('unexpected actual legacy remote executable identity: '+identity)
+        # Reaffirm real shell I/O while this exact old daemon is live.
+        pw('migration','run-code',"""async(page)=>{
+          await page.getByRole('button',{name:'Terminal',exact:true}).click();
+          await page.waitForFunction(()=>window.__muxterm?.isAuthoritative(1));
+          await page.getByRole('textbox',{name:'Terminal input',exact:true}).focus();
+          await page.keyboard.type('echo ACTUAL_LEGACY_SSH_SESSIOND_OK');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(()=>window.__muxterm.snapshot(1).rowText.some(line=>line.trim()==='ACTUAL_LEGACY_SSH_SESSIOND_OK'));
+        }""")
+        screenshot('migration','actual-legacy-ssh-terminal')
+        env=os.environ.copy();env['CHISO_SSH_CONFIG']=str(config);env['MUXTERM_SSH_CONFIG']=str(config)
+        _,observed=run('go','run','./tools/verify-chiso-ssh-compat','muxterm','legacy',env=env)
+        evidence=json.loads(observed);evidence.update(legacyVersion=identity_lines[0],legacyExecutableSha256=legacy_digest,legacySource=result['legacySource'],actualLegacyServerAndDaemon=True)
+        (work/'ssh-actual-legacy.json').write_text(json.dumps(evidence,indent=2)+'\n')
+        passed('PASS-SSH-actual-legacy-remote',evidence)
+        select_chat('migration','DRAFT_BEFORE_UPGRADE')
+    finally:
+        if admitted:run('sudo','systemctl','stop',unit,ok=False)
+
+
 def verify_system_deployment():
     global system_deploy_owned,ssh_fixture_owned
     for unit in ('chiso.service','chiso-sessiond.service','muxterm.service','muxterm-sessiond.service'):
@@ -324,8 +379,8 @@ def verify_system_deployment():
 test -f /usr/local/bin/chiso
 test -L /usr/local/bin/muxterm
 test ! -e /usr/local/bin/.chiso-ssh-compat-190
-ln /usr/local/bin/chiso /usr/local/bin/.muxterm-ssh-compat-190
-mv -f /usr/local/bin/.muxterm-ssh-compat-190 /usr/local/bin/muxterm
+ln /usr/local/bin/chiso /usr/local/bin/.chiso-ssh-command-stage-190
+mv -f /usr/local/bin/.chiso-ssh-command-stage-190 /usr/local/bin/muxterm
 mv /usr/local/bin/chiso /usr/local/bin/.chiso-ssh-compat-190
 """,env=deployment)
         old_code,old_error=run('ssh','root@chiso-dtu',"bash -lc 'chiso sessiond-connect'",env=deployment,ok=False)
@@ -347,8 +402,8 @@ fi
 test -f /usr/local/bin/chiso
 if [ ! -L /usr/local/bin/muxterm ]; then
   test /usr/local/bin/chiso -ef /usr/local/bin/muxterm
-  ln -s chiso /usr/local/bin/.muxterm-ssh-restore-190
-  mv -f /usr/local/bin/.muxterm-ssh-restore-190 /usr/local/bin/muxterm
+  ln -s chiso /usr/local/bin/.chiso-ssh-alias-stage-190
+  mv -f /usr/local/bin/.chiso-ssh-alias-stage-190 /usr/local/bin/muxterm
 fi
 """,env=deployment)
     browser_close('deployed')
@@ -452,6 +507,9 @@ os.execv('/usr/bin/curl',['curl',*args])
         raise RuntimeError('cached legacy hook source lost an entry-point alias')
     passed('PASS-legacy-hook-source-build',{'sourceAlias':'modules/hooks-muxterm-session','canonicalWheel':wheel.name,'bothEntryPoints':True})
     inspect_mcp(candidate,'new-client-legacy-server')
+    phase='legacy-ssh'
+    verify_actual_legacy_ssh()
+    phase='legacy-installed-pwa'
     before_pwa=evaluate('migration',"""async () => {
       const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
       const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;

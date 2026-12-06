@@ -130,7 +130,12 @@ SCOPED_RULES = {
     'modules/hooks-chiso-session/amplifier_module_hooks_chiso_session/state.py': [r'(?P<legacy>muxterm)-\{os.getuid\(\)\}'],
     'scripts/verify-arm64-self-update.py': [r'\("(?P<legacy>muxterm) "', r'"(?P<legacy>muxterm) " \+ TARGET_VERSION'],
     'tools/verify-chiso-android-upgrade.py': [r'log.tag[.](?P<legacy>muxterm)', r'\x27(?P<legacy>Muxterm):V\x27'],
-    'tools/verify-chiso-runtime-migration.py': [r'\x27(?P<legacy>muxterm)\x27'],
+    'tools/verify-chiso-runtime-migration.py': [
+        r'\x27(?P<legacy>muxterm)\x27',
+        r'; (?P<legacy>muxterm) version\b',
+        r'command -v (?P<legacy>muxterm)\b',
+        r"identity_lines\[0\]!='(?P<legacy>muxterm) 0[.]1[.]190 \(MCP: stdio\)'",
+    ],
 }
 
 
