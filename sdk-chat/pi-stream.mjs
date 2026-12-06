@@ -4,7 +4,7 @@ import { createAgentSession, createMcpExtension, createCodemodeExtension,
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { nativeConnectors, inputText, nativeImageBlocks, acceptInput, simpleTitle } from './native-common.mjs';
-import { instanceDataHome } from './instance-xdg.mjs';
+import { instanceStateDir } from './instance-xdg.mjs';
 
 export class PiStream {
   constructor(session, emit) {
@@ -16,7 +16,7 @@ export class PiStream {
   async initialize() {
     const s = this.session;
     const agentDir = getAgentDir();
-    const sessionDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'pi', s.id);
+    const sessionDir = join(instanceStateDir(), 'sdk-chat', 'pi', s.id);
     mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
     const settingsManager = SettingsManager.create(s.cwd, agentDir);
     const servers = nativeConnectors(s).map(item => ({ name: item.name, scope: 'extension', source: 'chiso',

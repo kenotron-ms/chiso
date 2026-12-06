@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
-import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
 const profiles = {
   opencode: { command: 'opencode', args: ['acp'], env: 'MUXTERM_ACP_OPENCODE_COMMAND', mcp: true },
@@ -192,8 +192,8 @@ export async function stopACPRuntimes() {
 
 export function connectorServers(mcpBin, originFile) {
   if (!mcpBin) return [];
-  const dataHome = instanceDataHome();
-  const connectionDir = join(dataHome, 'muxterm', 'sdk-chat', 'connections');
+  const stateDir = instanceStateDir();
+  const connectionDir = join(stateDir, 'sdk-chat', 'connections');
   const envEntries = keys => keys.filter(name => process.env[name])
     .map(name => ({ name, value: process.env[name] }));
   const localEnv = Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value }));
@@ -212,9 +212,9 @@ export function connectorServers(mcpBin, originFile) {
 
 export function antigravityCommand() {
   if (chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND')) return chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND');
-  const dataHome = instanceDataHome();
+  const stateDir = instanceStateDir();
   const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch] || process.arch;
-  const managed = join(dataHome, 'muxterm', 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
+  const managed = join(stateDir, 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
   try { accessSync(managed, constants.X_OK); return managed; } catch { /* Try the user's CLI. */ }
   for (const directory of (process.env.PATH || '').split(delimiter)) {
     if (!isAbsolute(directory)) continue;
@@ -226,8 +226,8 @@ export function antigravityCommand() {
 }
 
 export function antigravityMode() {
-  const dataHome = instanceDataHome();
-  try { return readFileSync(join(dataHome, 'muxterm', 'antigravity-auth-mode'), 'utf8').trim() === 'api-key' ? 'api-key' : 'google'; }
+  const stateDir = instanceStateDir();
+  try { return readFileSync(join(stateDir, 'antigravity-auth-mode'), 'utf8').trim() === 'api-key' ? 'api-key' : 'google'; }
   catch { return 'google'; }
 }
 

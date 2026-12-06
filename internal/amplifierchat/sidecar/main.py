@@ -52,6 +52,14 @@ def chiso_env(name):
     return os.environ.get(canonical) if canonical in os.environ else os.environ.get(legacy)
 
 
+def instance_state_dir():
+    base = Path(chiso_env("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    canonical, legacy = base / "chiso", base / "muxterm"
+    if canonical.is_dir() and not canonical.is_symlink():
+        return canonical
+    return legacy if legacy.exists() else canonical
+
+
 def timing(stage: str, started: float | None = None) -> None:
     now = time.monotonic()
     logger.info("TIMING %s elapsed_ms=%.1f process_ms=%.1f", stage,
@@ -354,8 +362,7 @@ class SDKChatSession:
         mcp_tool = {"module": "tool-mcp",
                     "source": "git+https://github.com/microsoft/amplifier-module-tool-mcp@main",
                     "config": {"servers": {"chiso": {"command": mcp_bin, "args": ["mcp"], "env": {"CHISO_CHAT_ORIGIN_TOKEN": self.origin_token, "MUXTERM_CHAT_ORIGIN_TOKEN": self.origin_token, "CHISO_CHAT_ORIGIN_FILE": "", "MUXTERM_CHAT_ORIGIN_FILE": ""}}}}}
-        github_marker = (Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share")))
-                         / "muxterm" / "sdk-chat" / "connections" / "github-enabled")
+        github_marker = (instance_state_dir() / "sdk-chat" / "connections" / "github-enabled")
         github_enabled = github_marker.is_file()
         if github_enabled:
             mcp_tool["config"]["servers"]["github"] = {"command": mcp_bin,
@@ -727,7 +734,7 @@ class SDKChatSession:
         return {"status": "accepted", "inputId": input_id}
 
     def save_goal_receipt(self, snapshot):
-        directory = Path(chiso_env("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        directory = instance_state_dir() / "sdk-chat/goal-receipts"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = directory / (self.id + ".json")
         temp = path.with_suffix(".next")
@@ -816,7 +823,7 @@ async def command(cmd):
             SDK_CHAT_SESSIONS[sid] = session
         return {"sessionId": sid, "capabilities": CAPS}
     if op == "goal-snapshot":
-        directory = Path(chiso_env("MUXTERM_INSTANCE_XDG_DATA_HOME") or os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muxterm/sdk-chat/goal-receipts"
+        directory = instance_state_dir() / "sdk-chat/goal-receipts"
         receipt = json.loads((directory / (sid + ".json")).read_text())
         if (receipt.get("nativeId") != cmd.get("nativeId") or
                 receipt.get("goalControlVersion") != cmd.get("goalControlVersion") or

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { attachChisoMcp } from './unified-mcp.mjs';
-import { instanceDataHome } from './instance-xdg.mjs';
+import { instanceStateDir } from './instance-xdg.mjs';
 
 const capabilities = { approvals: false, transcript_read: false, interrupt: true,
   live_input: true, attributed_service_input: false, native_steering: true };
@@ -21,7 +21,7 @@ function nativeSessionId(chisoId) {
 function connection() {
   let settings = { mode: 'local' };
   try {
-    settings = JSON.parse(readFileSync(join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified', 'connection.json'), 'utf8'));
+    settings = JSON.parse(readFileSync(join(instanceStateDir(), 'sdk-chat', 'unified', 'connection.json'), 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT') throw new Error('Could not read Unified connection settings. Reconnect in AI settings.');
   }
@@ -29,7 +29,7 @@ function connection() {
   const configured = settings.mode === 'local' ? 'http://127.0.0.1:8941' : settings.url;
   const tokenFile = settings.mode === 'local'
     ? join(homedir(), '.amplifier-unified', 'config', 'auth', 'control-token')
-    : join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified', 'control-token');
+    : join(instanceStateDir(), 'sdk-chat', 'unified', 'control-token');
   let url;
   try { url = new URL(configured); }
   catch { throw new Error('Invalid Unified host address. Reconnect in AI settings.'); }
@@ -102,7 +102,7 @@ export class UnifiedStream {
     this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
     this.currentInputId = '';
     this.usageSnapshot = '';
-    this.inputDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'unified-inputs', session.id);
+    this.inputDir = join(instanceStateDir(), 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
     this.emittedToolEvents = new Set();

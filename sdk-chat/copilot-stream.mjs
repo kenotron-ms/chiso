@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { CopilotClient } from '@github/copilot-sdk';
 import { connectorServers } from './acp-stream.mjs';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
-import { chisoEnv, instanceDataHome } from './instance-xdg.mjs';
+import { chisoEnv, instanceStateDir } from './instance-xdg.mjs';
 
-const dataDir = join(instanceDataHome(), 'muxterm', 'sdk-chat');
+const dataDir = join(instanceStateDir(), 'sdk-chat');
 let sharedClient;
 let sharedReady;
 let sharedStopping = Promise.resolve();
