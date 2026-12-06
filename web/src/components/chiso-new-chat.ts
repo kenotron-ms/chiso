@@ -7,6 +7,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { sdkChats, sdkHarnessLabel, type FolderListing, type SDKProject, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { apiPath } from '../lib/base-path.js';
+import { appIconImage } from '../lib/pwa-icon.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
 import { ArrowLeft, ArrowUp, Check, ChevronDown, FileSearch, Folder, ListTodo, MessageCircle, Network, Plus, SquareTerminal } from 'lucide';
 import { icon } from '../lib/icons.js';
@@ -44,6 +45,8 @@ type Attachment = { localId: string; file: File; id?: string; kind?: string; pre
 
 @customElement('chiso-new-chat')
 export class ChisoNewChat extends LitElement {
+  @property() backdrop = 'none';
+  @property() appTheme = 'neutral';
   @property({ type: Boolean, reflect: true }) compact = false;
   @property() initialHarness: SDKHarnessName = 'antigravity';
   @property() initialFolder = '';
@@ -114,8 +117,11 @@ export class ChisoNewChat extends LitElement {
     chiso-ui-screen-header { --ui-screen-header-background:transparent; }
     .main { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; align-items:center; padding:var(--ui-space-8); overflow:auto; }
     .main.setup { justify-content:flex-start; }
-    .identity { display:flex; justify-content:center; margin:0 0 var(--ui-space-11); }
-    .identity img { width:var(--ui-space-14); height:var(--ui-space-14); border-radius:var(--ui-radius-xl); }
+    .identity { position:relative; width:var(--ui-space-14); height:var(--ui-space-14); margin:0 auto var(--ui-space-11); }
+    .stamp-layer { position:absolute; inset:0; mask-position:center; mask-repeat:no-repeat; mask-size:contain; }
+    .stamp-ink { background:color-mix(in srgb, var(--ui-accent) 45%, transparent); }
+    .stamp-paper { background:color-mix(in srgb, var(--ui-accent) 20%, transparent); }
+    @media (forced-colors:active) { .stamp-ink { background:CanvasText; } .stamp-paper { background:GrayText; } }
     .starter-prompts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--ui-space-5); margin-top:var(--ui-space-11); }
     .starter-prompt { display:flex; flex-direction:column; align-items:flex-start; gap:var(--ui-space-6); min-height:var(--ui-new-chat-starter-min-height); padding:var(--ui-space-6); border:1px solid var(--ui-shell-divider); border-radius:var(--ui-radius-xl); background:var(--ui-surface-base); color:var(--ui-text); text-align:left; font:var(--ui-text-md)/1.45 var(--ui-font-sans); cursor:pointer; }
     .starter-prompt::part(button) { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:var(--ui-space-6); width:100%; min-height:0; padding:0; border:0; border-radius:0; background:transparent; color:inherit; font:inherit; white-space:normal; text-align:left; }
@@ -633,7 +639,10 @@ export class ChisoNewChat extends LitElement {
     return html`
     ${this.renderTopbar(projectName)}
     <div class="main"><div class="content">
-      <div class="identity"><img src=${apiPath('/icons/icon.svg')} alt="Chiso"></div>
+      <div class="identity" role="img" aria-label="Chiso">
+        <span class="stamp-layer stamp-ink" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-ink.png', this.appTheme)}")`}></span>
+        <span class="stamp-layer stamp-paper" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
+      </div>
       ${chatActivity()}
       <div class="composer" @paste=${this.onPaste} @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
         ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}

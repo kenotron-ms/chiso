@@ -1,7 +1,7 @@
 import { apiPath } from './base-path.js';
 
 // Keep in sync with pwaIconArtworkRevision in internal/server/pwa_icon.go.
-const artworkRevision = 3;
+const artworkRevision = 4;
 
 export function appIconImage(backdrop: string, filename: string, theme = 'neutral'): string {
   const family = backdrop === 'none' ? `themes/${encodeURIComponent(theme)}` : `backdrops/${encodeURIComponent(backdrop)}`;

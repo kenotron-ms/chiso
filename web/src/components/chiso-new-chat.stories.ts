@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { sdkChats, type SDKHarnessName } from '../lib/sdk-chats.js';
+import { BACKDROPS } from '../lib/app-appearance.js';
 import './chiso-new-chat.js';
 import type { ChisoNewChat } from './chiso-new-chat.js';
 
@@ -63,6 +64,7 @@ const failedUploadFixture: ApiFixture = request =>
     : fixture(request);
 
 interface NewChatArgs {
+  backdrop: string;
   project: string;
   prompt: string;
   harness: SDKHarnessName;
@@ -73,12 +75,14 @@ const meta = {
   title: 'Screens/New chat',
   tags: ['autodocs'],
   parameters: { layout:'fullscreen', apiFixture:fixture },
-  args: { project:'', prompt:'', harness:'codex' as SDKHarnessName, compact:false },
+  args: { backdrop:'none', project:'', prompt:'', harness:'codex' as SDKHarnessName, compact:false },
   argTypes: {
+    backdrop: { control:'select', options:BACKDROPS.map(backdrop => backdrop.id) },
     project: { control:'select', options:['', 'atlas', 'research'] },
     harness: { control:'select', options:['codex', 'claude', 'copilot', 'pi', 'amplifier-unified'] },
   },
   render: (args: NewChatArgs) => html`<chiso-new-chat
+    .backdrop=${args.backdrop}
     .initialProject=${args.project}
     .initialFolder=${projects.find(project => project.id === args.project)?.path || ''}
     .initialPrompt=${args.prompt}
@@ -90,6 +94,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<NewChatArgs>;
 export const Chat: Story = {};
+export const BackdropStamp: Story = { args:{backdrop:'citylights'} };
 export const Copilot: Story = { args:{harness:'copilot'} };
 export const AgentMenu: Story = { play:async ({canvasElement}) => {
   const screen = canvasElement.querySelector<ChisoNewChat>('chiso-new-chat');

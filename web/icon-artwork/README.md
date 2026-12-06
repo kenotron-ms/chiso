@@ -1,6 +1,6 @@
 # Chiso bowl artwork
 
-These lossless raster masters preserve the Gemini-generated folded-bowl family.
+These transparent lossless raster masters preserve the Gemini-generated folded-bowl family.
 The original Lagoon duotone/tritone bowl is the identity anchor selected in the
 logo session. Color-theme variants share its silhouette; backdrop variants give
 the vessel its own folded-paper motif. Arcade uses the revised three arches.
@@ -18,12 +18,22 @@ Rebuild committed platform exports with:
 uv run --script web/scripts/build-chiso-icons.py
 ```
 
-The exporter crops/resizes the finished artwork, uses duotone for compact
-favicons and tritone for launcher artwork, and derives native alpha masks from
-the original pixels. It does not reconstruct the logo with vector paths.
-Android foregrounds fit inside the adaptive icon's 33dp safe radius. Monochrome
-alpha retains the front fold; Mac gets a transparent rounded plate. Existing
-native resource filenames stay in place for installed-app update continuity.
+The generated presentation plates and shadows have been removed from the
+masters' alpha channels. Their original RGB artwork is retained; the marks are
+not reconstructed with vector paths. Keep replacement masters transparent so
+the exporter cannot accidentally reintroduce a tile inside the OS icon canvas.
+
+The exporter sizes the visible foreground, uses duotone for compact favicons
+and tritone for launcher artwork, and preserves transparency in normal web and
+Mac icons. Apple touch icons and maskable exports get one plain full-bleed
+canvas, with the maskable mark inside its central safe circle. Android
+foregrounds fit inside the adaptive icon's 33dp safe radius. Existing native
+resource filenames stay in place for installed-app update continuity.
+
+Each family also exports `stamp-ink.png` and `stamp-paper.png`: complementary
+alpha layers derived from its duotone mark. New Chat colors these with the active
+theme's accent at two quiet strengths. It follows the selected backdrop (or
+Plain's color theme) without a background plate, border, or shadow.
 
 Plain's installed web icon follows the app color palette. A selected backdrop
 uses its corresponding bowl variant. Manifest identity, start URL and scope stay
