@@ -4,6 +4,7 @@ import { BASE_PATH } from './base-path.js';
 
 export type NotificationSeverity = 'info' | 'success' | 'warning' | 'error';
 export interface AppNotification {
+  origin?: {chatId:string; chatTitle:string; harness:string; projectId?:string; projectName?:string; machine:string};
   revision?: number;
   occurrences?: number;
   attentionVersion?: number;
@@ -23,6 +24,12 @@ export interface AppNotification {
   host?: string;
   at?: string;
   actionLabel?: string;
+}
+export function notificationOriginLabel(n:AppNotification):string {
+  return n.origin ? [n.origin.chatTitle || 'Untitled chat', n.origin.harness, n.origin.projectName, n.origin.machine].filter(Boolean).join(' · ') : '';
+}
+export function notificationDescription(n:AppNotification):string | undefined {
+  return [notificationOriginLabel(n),n.detail].filter(Boolean).join('\n') || undefined;
 }
 export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
 const key = `muxterm:notifications:v1:${BASE_PATH}`;
@@ -83,7 +90,7 @@ export const appNotifications = {
         return;
       }
       if(existing && existing.occurrences===undefined && n.occurrences!==undefined) {existing.occurrences=n.occurrences;existing.attentionVersion=n.attentionVersion;write(rows);return;}
-      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
+      if (rows.some(row => row.id === n.id || (n.type==='app.error' && row.severity==='error' && !row.dismissed && (row.detail===n.detail || row.title===n.detail)) || (n.type!=='agent.notification' && n.sourceId && row.sourceId===n.sourceId && n.severity==='error' && !row.dismissed && row.title===n.title))) return;
       if(action) actions.set(n.id,action);
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
@@ -106,6 +113,21 @@ export const appNotifications = {
       const rows=read();const row=rows.find(n=>n.id===id);
       if(row?.type==='chat.incident'&&row.occurrences!==undefined) dismissedOccurrences.set(id,row.attentionVersion ?? row.occurrences);
       dismissedIds.add(id);actions.delete(id);write(rows.filter(n=>n.id!==id));
+    });
+  },
+  async dismissAll(snapshot: readonly NotificationReceipt[]) {
+    await transaction(() => {
+      const rows=read();
+      const targets=new Map(snapshot.map(n=>[n.id,n]));
+      write(rows.filter(row=>{
+        const shown=targets.get(row.id);
+        // A newer occurrence received while waiting for the lock still needs attention.
+        if(!shown || (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) return true;
+        if(row.type==='chat.incident'&&row.occurrences!==undefined) dismissedOccurrences.set(row.id,row.attentionVersion ?? row.occurrences);
+        dismissedIds.add(row.id);
+        actions.delete(row.id);
+        return false;
+      }));
     });
   },
   async markRead(ids: string[]) {

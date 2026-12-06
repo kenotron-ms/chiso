@@ -14,21 +14,23 @@ import (
 // appNotification is the common durable receipt for background application
 // producers. It deliberately carries stable object IDs, never a cached owner URL.
 type appNotification struct {
-	AttentionVersion int               `json:"attentionVersion,omitempty"`
-	Occurrences      int               `json:"occurrences,omitempty"`
-	Revision         int               `json:"revision,omitempty"`
-	Resolved         bool              `json:"resolved,omitempty"`
-	SessionNames     map[string]string `json:"sessionNames,omitempty"`
-	SessionIDs       []string          `json:"sessionIds,omitempty"`
-	ID               string            `json:"id"`
-	Type             string            `json:"type"`
-	Severity         string            `json:"severity"`
-	Title            string            `json:"title"`
-	Detail           string            `json:"detail,omitempty"`
-	WorkID           string            `json:"workId,omitempty"`
-	SessionID        string            `json:"sessionId,omitempty"`
-	Repo             string            `json:"repo,omitempty"`
-	At               time.Time         `json:"at"`
+	Origin           *notificationOrigin `json:"origin,omitempty"`
+	PayloadHash      string              `json:"payloadHash,omitempty"`
+	AttentionVersion int                 `json:"attentionVersion,omitempty"`
+	Occurrences      int                 `json:"occurrences,omitempty"`
+	Revision         int                 `json:"revision,omitempty"`
+	Resolved         bool                `json:"resolved,omitempty"`
+	SessionNames     map[string]string   `json:"sessionNames,omitempty"`
+	SessionIDs       []string            `json:"sessionIds,omitempty"`
+	ID               string              `json:"id"`
+	Type             string              `json:"type"`
+	Severity         string              `json:"severity"`
+	Title            string              `json:"title"`
+	Detail           string              `json:"detail,omitempty"`
+	WorkID           string              `json:"workId,omitempty"`
+	SessionID        string              `json:"sessionId,omitempty"`
+	Repo             string              `json:"repo,omitempty"`
+	At               time.Time           `json:"at"`
 }
 
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
