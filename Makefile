@@ -17,6 +17,8 @@ CADDY := $(shell command -v caddy 2>/dev/null || echo $(HOME)/go/bin/caddy)
 DEV_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 DEV_LOCAL_NAME ?= dev-local
 DEV_LOCAL_ADDR ?= 127.0.0.1:8313
+# Sequential build and serve for memory-constrained verification; same isolation.
+DEV_LOCAL_WATCH ?= 1
 
 # ---------------------------------------------------------------------------
 # DEV_ISOLATE -- the ONE mechanism that separates a dev instance from production.
@@ -157,6 +159,12 @@ dev: web-public
 dev-local: web-public sdk-chat-deps
 	@mkdir -p tmp
 	@$(call DEV_ISOLATE,$(DEV_LOCAL_NAME)) \
+	if [ "$(DEV_LOCAL_WATCH)" = "0" ]; then \
+		(cd $(WEB_SRC) && npx vite build) && \
+		go build -o ./bin/chiso-dev ./cmd/chiso && \
+		exec ./bin/chiso-dev serve --addr $(DEV_LOCAL_ADDR) --no-auth; \
+		exit $$?; \
+	fi; \
 	cd $(WEB_SRC) && npx vite build --watch > ../tmp/dev-local-vite.out 2>&1 & VITE_PID=$$!; \
 	$(AIR) -c .air.local.toml -build.args_bin "serve --addr $(DEV_LOCAL_ADDR) --no-auth" & AIR_PID=$$!; \
 	kill_tree() { \

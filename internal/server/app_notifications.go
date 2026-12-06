@@ -14,15 +14,22 @@ import (
 // appNotification is the common durable receipt for background application
 // producers. It deliberately carries stable object IDs, never a cached owner URL.
 type appNotification struct {
-	ID        string    `json:"id"`
-	Type      string    `json:"type"`
-	Severity  string    `json:"severity"`
-	Title     string    `json:"title"`
-	Detail    string    `json:"detail,omitempty"`
-	WorkID    string    `json:"workId,omitempty"`
-	SessionID string    `json:"sessionId,omitempty"`
-	Repo      string    `json:"repo,omitempty"`
-	At        time.Time `json:"at"`
+	IncidentID  string    `json:"incidentId,omitempty"`
+	ResolvesID  string    `json:"resolvesId,omitempty"`
+	LastAttempt time.Time `json:"lastAttempt,omitzero"`
+	Attempts    int       `json:"failures,omitempty"`
+	ID          string    `json:"id"`
+	Type        string    `json:"type"`
+	Severity    string    `json:"severity"`
+	Title       string    `json:"title"`
+	Detail      string    `json:"detail,omitempty"`
+	WorkID      string    `json:"workId,omitempty"`
+	SessionID   string    `json:"sessionId,omitempty"`
+	ProjectID   string    `json:"projectId,omitempty"`
+	ProjectName string    `json:"projectName,omitempty"`
+	SessionName string    `json:"sessionName,omitempty"`
+	Repo        string    `json:"repo,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
@@ -42,6 +49,7 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 			_ = f.Close()
 		}
 	}
+	h.notificationOriginLocked(&n)
 	if h.notificationIDs[n.ID] {
 		return
 	}
@@ -96,6 +104,7 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 			}
 			var n appNotification
 			if json.Unmarshal(scanner.Bytes(), &n) == nil {
+				h.notificationOriginLocked(&n)
 				events = append(events, n)
 			}
 			if len(events) >= 250 {
@@ -109,4 +118,19 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeSDKJSON(w, 200, map[string]any{"events": events, "cursor": cursor})
+}
+
+// Resolve current names at delivery; snapshots survive origin deletion.
+// Caller holds h.mu.
+func (h *sdkChatHost) notificationOriginLocked(n *appNotification) {
+	if c := h.chats[n.SessionID]; c != nil {
+		n.SessionName = c.Title
+		n.ProjectID = c.WorkspaceID
+		if n.Type == "inbox.session-check" && n.ResolvesID == "" && (c.InboxCheck == nil || c.InboxCheck.ID != n.IncidentID) {
+			n.ResolvesID = n.IncidentID
+		}
+	}
+	if p := h.projects[n.ProjectID]; p != nil {
+		n.ProjectName = p.Name
+	}
 }

@@ -84,6 +84,8 @@ type sdkChat struct {
 	BranchPending       bool       `json:"branchPending,omitempty"`
 	LibrarySources      *[]string  `json:"librarySources,omitempty"`
 
+	InboxCheck *inboxCheckState `json:"inboxCheck,omitempty"`
+
 	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
 	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
 	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`

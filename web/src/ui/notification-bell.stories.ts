@@ -25,3 +25,36 @@ export const Dismissed:Story={play:async({canvasElement})=>{await clear();const 
 export const Phone:Story={...Populated,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Light:Story={...Populated,globals:{appMode:'light'}};
 export const Dark:Story={...Populated,globals:{appMode:'dark'}};
+
+export const InboxFailures:Story={play:async({canvasElement})=>{
+ await clear();
+ for(const [sourceId,sourceName,projectName,host] of [['api','example/api','Atlas',''],['docs','example/docs','Atlas',''],['remote','example/worker','Orion','ssh:build-machine']]) {
+ await appNotifications.publish({id:crypto.randomUUID(),type:'inbox.error',severity:'error',title:'Inbox check unsuccessful',detail:'GitHub account unavailable; reconnect in Connections',sourceId,sourceName,projectId:projectName,projectName,host,lastAttempt:new Date().toISOString(),nextSync:new Date(Date.now()+120000).toISOString(),failures:2,actionLabel:'Open source'});
+ }
+ await open(canvasElement);
+}};
+export const SessionInboxBlocked:Story={play:async({canvasElement})=>{
+ await clear();
+ await appNotifications.publish({id:crypto.randomUUID(),type:'inbox.session-check',severity:'error',title:'Session Inbox check blocked',detail:'Access to the saved session Inbox was denied. Restore access, then retry the Inbox read.',sessionId:'session-review',sessionName:'Review incoming changes',projectName:'Atlas',host:'ssh:build-machine',actionLabel:'View chat'});
+ await open(canvasElement);
+}};
+export const DeletedOrigin:Story={play:async({canvasElement})=>{
+ await clear();
+ await appNotifications.publish({id:crypto.randomUUID(),type:'inbox.error',severity:'error',title:'Inbox check unsuccessful',detail:'GitHub HTTP 404; check account permissions in Connections',sourceId:'removed',sourceName:'example/retired-service',projectName:'Archived migration',actionLabel:'Open source'});
+ await open(canvasElement);
+}};
+export const InboxFailuresPhone:Story={...InboxFailures,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const QuietRecovery:Story={play:async({canvasElement})=>{
+ await clear();
+ const id=crypto.randomUUID();
+ await appNotifications.publish({id,type:'inbox.session-check',severity:'error',title:'Session Inbox check blocked',sessionName:'Review incoming changes',projectName:'Atlas'});
+ await appNotifications.publish({id:crypto.randomUUID(),resolvesId:id,type:'inbox.session-check',severity:'info',title:'Recovered'});
+ await open(canvasElement);
+}};
+
+export const DeletedSession:Story={play:async({canvasElement})=>{
+ await clear();
+ await appNotifications.publish({id:crypto.randomUUID(),type:'inbox.session-check',severity:'error',title:'Session Inbox check blocked',detail:'The notification keeps the last known chat name when its conversation is removed.',sessionId:'removed-session',sessionName:'Archived intake review',projectName:'Atlas',actionLabel:'Open chat'});
+ await open(canvasElement);
+}};

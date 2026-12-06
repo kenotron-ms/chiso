@@ -10,11 +10,11 @@ export type InboxEntry = {
 export type InboxSource = {
   id:string; provider:'github'; projectId:string; repository:string; account:string;
   labels:string; assignee:string; claimLabel:string; revision:number;
-  lastSync:string; nextSync:string; error?:string; requests:number; notModified:number;
+  lastAttempt?:string; failures?:number; lastSync:string; nextSync:string; error?:string; requests:number; notModified:number;
   items:InboxEntry[];
 };
 /** Typed integration seam for the common toast surface. No dependency on a toast renderer. */
-export type WorkInboxNotification = {id?:string;projectId:string;at?:string} & (
+export type WorkInboxNotification = {host?:string;sourceName?:string;projectName?:string;id?:string;projectId:string;at?:string} & (
   | { kind:'inbox.source-saved' | 'inbox.source-removed' | 'inbox.synced'; sourceId:string; message:string; severity:'success' }
   | { kind:'inbox.arrivals'; id:string; sourceId:string; projectId:string; message:string; severity:'success'; count:number; at:string }
   | { kind:'inbox.handoff'; sourceId:string; workId:string; message:string; severity:'success' }

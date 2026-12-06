@@ -324,12 +324,23 @@ func (s *Server) handleSDKInbox(w http.ResponseWriter, r *http.Request) {
 	defer deadline.Stop()
 	for {
 		items, cursor, end, readErr := h.readInbox(id, after, limit)
+		if readErr != nil && !errors.Is(readErr, errInboxCursor) {
+			// One read-only retry handles a transient storage interruption.
+			items, cursor, end, readErr = h.readInbox(id, after, limit)
+		}
+		if !errors.Is(readErr, errInboxCursor) {
+			h.recordInboxCheck(id, readErr)
+		}
 		if readErr != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(readErr, errInboxCursor) {
 				status = http.StatusBadRequest
 			}
-			http.Error(w, readErr.Error(), status)
+			message := "Session Inbox could not be read; check storage access and retry"
+			if status == http.StatusBadRequest {
+				message = "Inbox cursor is no longer valid; read again from the beginning"
+			}
+			http.Error(w, message, status)
 			return
 		}
 		if len(items) > 0 || waitMS == 0 {

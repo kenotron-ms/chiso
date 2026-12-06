@@ -2,7 +2,7 @@
 import './lib/popover-support.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
-import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
+import { startAppNotifications, reportAppError, notificationDisplay, type AppNotification } from './lib/app-notifications.js';
 import { notificationFetch as fetch } from './lib/app-notifications.js';
 import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
 import { popupPresence } from './lib/popup-presence.js';
@@ -2626,7 +2626,22 @@ export class ChisoApp extends LitElement {
       }
       if (source) { await this._navigateWork(n.workId, host, source); return; }
     }
-    if (n.sessionId && !n.workId) { await this._showChatReference({sessionId:n.sessionId,host}); return; }
+    if (n.sessionId && !n.workId) {
+      let response:Response | undefined;
+      try { response=await globalThis.fetch(BASE_PATH+remoteChatPath(host,`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1),{cache:'no-store'}); } catch { /* Explain the unavailable origin in context. */ }
+      if(!response?.ok) {
+        const dialog=document.createElement('chiso-ui-dialog');
+        dialog.label=notificationDisplay(n).title;
+        const message=document.createElement('p');
+        message.textContent=response?.status===404 || response?.status===410
+          ? 'This chat is no longer available. The notification keeps its last known name.'
+          : 'This chat cannot be opened right now. Check its machine connection and access, then try again.';
+        const close=document.createElement('chiso-ui-button');close.textContent='Close';close.addEventListener('click',()=>dialog.remove());
+        dialog.addEventListener('dismiss',()=>dialog.remove());dialog.append(message,close);document.body.append(dialog);dialog.open=true;
+        return;
+      }
+      await this._showChatReference({sessionId:n.sessionId,host}); return;
+    }
     const dialog = document.createElement('chiso-ui-dialog');
     dialog.label=n.workId ? 'Work item' : 'Inbox';
     dialog.size='wide';
@@ -2636,6 +2651,8 @@ export class ChisoApp extends LitElement {
     const panel=document.createElement('chiso-chat-coordination') as ChisoChatCoordination;
     panel.style.cssText='display:block;height:min(72dvh,var(--ui-dialog-wide-height))';
     panel.remoteHost=host;
+    panel.projectLabel=n.projectName || '';
+    if(n.repo || n.sourceId) panel.initialView='inbox';
     if(n.projectId) panel.projectId=n.projectId;
     dialog.append(close,panel); document.body.append(dialog); dialog.open=true; await panel.updateComplete;
     if (n.workId) panel.showWorkItem(n.workId);

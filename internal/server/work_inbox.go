@@ -39,24 +39,26 @@ type workInboxWork struct {
 	Status    string `json:"status"`
 }
 type workInboxSource struct {
-	ID          string            `json:"id"`
-	Provider    string            `json:"provider"`
-	ProjectID   string            `json:"projectId"`
-	Repository  string            `json:"repository"`
-	Account     string            `json:"account"`
-	Labels      string            `json:"labels"`
-	Assignee    string            `json:"assignee"`
-	ClaimLabel  string            `json:"claimLabel"`
-	Revision    int               `json:"revision"`
-	LastSync    time.Time         `json:"lastSync"`
-	NextSync    time.Time         `json:"nextSync"`
-	Error       string            `json:"error,omitempty"`
-	Requests    int               `json:"requests"`
-	CacheKey    string            `json:"cacheKey,omitempty"`
-	CacheHits   int               `json:"cacheHits"`
-	NotModified int               `json:"notModified"`
-	Failures    int               `json:"failures"`
-	Issues      []workGitHubIssue `json:"issues"`
+	ID            string            `json:"id"`
+	Provider      string            `json:"provider"`
+	ProjectID     string            `json:"projectId"`
+	Repository    string            `json:"repository"`
+	Account       string            `json:"account"`
+	Labels        string            `json:"labels"`
+	Assignee      string            `json:"assignee"`
+	ClaimLabel    string            `json:"claimLabel"`
+	Revision      int               `json:"revision"`
+	ErrorIncident string            `json:"errorIncident,omitempty"`
+	LastAttempt   time.Time         `json:"lastAttempt"`
+	LastSync      time.Time         `json:"lastSync"`
+	NextSync      time.Time         `json:"nextSync"`
+	Error         string            `json:"error,omitempty"`
+	Requests      int               `json:"requests"`
+	CacheKey      string            `json:"cacheKey,omitempty"`
+	CacheHits     int               `json:"cacheHits"`
+	NotModified   int               `json:"notModified"`
+	Failures      int               `json:"failures"`
+	Issues        []workGitHubIssue `json:"issues"`
 }
 type workInboxAcknowledgment struct {
 	Claim     string    `json:"claim"`
@@ -355,6 +357,8 @@ func (s *Server) handleWorkInbox(w http.ResponseWriter, r *http.Request) {
 		if req.Repository == old.Repository && req.Labels == old.Labels && req.Assignee == old.Assignee && req.Account == old.Account {
 			req.Issues = old.Issues
 			req.CacheKey = old.CacheKey
+			req.LastAttempt = old.LastAttempt
+			req.ErrorIncident = old.ErrorIncident
 			req.LastSync = old.LastSync
 			req.NextSync = old.NextSync
 			req.Error = old.Error
@@ -372,8 +376,13 @@ func (s *Server) handleWorkInbox(w http.ResponseWriter, r *http.Request) {
 		req.Issues = []workGitHubIssue{}
 	}
 	previous := b.Sources[req.ID]
+	previousEvents := append([]workInboxEvent{}, b.Events...)
 	b.Sources[req.ID] = &req
+	if previous != nil && previous.Error != "" && req.Error == "" {
+		b.eventLocked(workInboxEvent{Kind: "inbox.synced", SourceID: req.ID, ProjectID: req.ProjectID, IncidentID: previous.ErrorIncident, Resolved: true, Message: "Source configuration changed; a new check is scheduled", Severity: "info"})
+	}
 	if err := b.saveLocked(); err != nil {
+		b.Events = previousEvents
 		if previous == nil {
 			delete(b.Sources, req.ID)
 		} else {
@@ -496,6 +505,7 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		return
 	}
 	source := *ptr
+	source.LastAttempt = time.Now().UTC()
 	previousError := source.Error
 	previousRequests := source.Requests
 	limited := false
@@ -534,6 +544,9 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		source.CacheKey = cacheKey
 		if cachedAt.IsZero() && time.Now().Before(b.AccountNext[accountKey]) {
 			ptr.NextSync = b.AccountNext[accountKey]
+			if ptr.Error != "" {
+				b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: ptr.ID, ProjectID: ptr.ProjectID, Message: ptr.Error, Severity: "error"})
+			}
 			_ = b.saveLocked()
 			b.mu.Unlock()
 			return
@@ -614,6 +627,9 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		}
 	}
 	if err != nil {
+		if previousError == "" || source.ErrorIncident == "" {
+			source.ErrorIncident = sdkID()
+		}
 		source.Failures++
 		backoff := time.Minute * time.Duration(1<<min(source.Failures, 6))
 		if date := time.Now().Add(backoff); date.After(next) {
@@ -630,9 +646,13 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		source.Issues = incoming
 	}
 	source.NextSync = next
+	projectName := ""
 	processed := map[int64]bool{}
 	h := s.sdkChats
 	h.mu.Lock()
+	if p := h.projects[source.ProjectID]; p != nil {
+		projectName = p.Name
+	}
 	for _, item := range h.workItems {
 		if item.GitHubSource != nil {
 			processed[item.GitHubSource.ID] = true
@@ -658,8 +678,8 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	if err != nil && next.After(b.AccountNext[accountKey]) {
 		b.AccountNext[accountKey] = next
 	}
-	if source.Error != "" && source.Error != previousError {
-		b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + ": " + source.Error, Severity: "error"})
+	if source.Error != "" {
+		b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: source.ProjectID, ProjectName: projectName, Message: source.Error, Severity: "error"})
 	}
 	if source.Error == "" {
 		added := 0
@@ -672,7 +692,7 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 			b.eventLocked(workInboxEvent{Kind: "inbox.arrivals", SourceID: id, ProjectID: source.ProjectID, Message: fmt.Sprintf("%d incoming issues in %s", added, source.Repository), Severity: "success", Count: added})
 		}
 		if previousError != "" {
-			b.eventLocked(workInboxEvent{Kind: "inbox.synced", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + " reconnected", Severity: "success"})
+			b.eventLocked(workInboxEvent{Kind: "inbox.synced", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + " reconnected", Severity: "success", Resolved: true})
 		}
 	}
 	if e := b.saveLocked(); e != nil {
