@@ -31,6 +31,37 @@ done
 [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 "$adb" -s "$serial" root
 "$adb" -s "$serial" wait-for-device
+# Freeze external fixture inputs. GMS first-boot module updates were observed
+# killing the signed app through its FontsProvider dependency during a run.
+# These rules apply only INSIDE this task-owned emulator. Keep loopback and
+# the emulator's host bridge available for real ADB/HTTP/WebSocket traffic.
+for netfilter in iptables ip6tables; do
+  "$adb" -s "$serial" shell "$netfilter" -w 5 -N CHISO190
+done
+"$adb" -s "$serial" shell iptables -w 5 -A CHISO190 -d 127.0.0.0/8 -j RETURN
+"$adb" -s "$serial" shell iptables -w 5 -A CHISO190 -d 10.0.2.0/24 -j RETURN
+"$adb" -s "$serial" shell iptables -w 5 -A CHISO190 -j REJECT
+"$adb" -s "$serial" shell ip6tables -w 5 -A CHISO190 -d ::1/128 -j RETURN
+"$adb" -s "$serial" shell ip6tables -w 5 -A CHISO190 -d fe80::/10 -j RETURN
+"$adb" -s "$serial" shell ip6tables -w 5 -A CHISO190 -j REJECT
+for netfilter in iptables ip6tables; do
+  "$adb" -s "$serial" shell "$netfilter" -w 5 -I OUTPUT 1 -j CHISO190
+  "$adb" -s "$serial" shell "$netfilter" -S CHISO190 >> "$work/device-egress.txt"
+done
+gms_previous=
+gms_stable=0
+for attempt in $(seq 1 90); do
+  gms_current=$("$adb" -s "$serial" shell pidof com.google.android.gms.persistent | tr -d '\r' || true)
+  printf '%s pid=%s\n' "$attempt" "$gms_current" >> "$work/provider-stability.log"
+  if [[ "$gms_current" == "$gms_previous" ]]; then gms_stable=$((gms_stable+1)); else gms_stable=0; fi
+  gms_previous=$gms_current
+  if (( gms_stable >= 23 )); then break; fi
+  sleep 2
+done
+if (( gms_stable < 23 )); then
+  echo 'FAIL-Android-fixture-provider-unstable: GMS never remained stable for 46 seconds' >&2
+  exit 1
+fi
 "$adb" -s "$serial" reverse tcp:8340 tcp:8340
 "$adb" -s "$serial" shell wm dismiss-keyguard
 sudo loginctl enable-linger "$USER"

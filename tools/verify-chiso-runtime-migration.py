@@ -289,17 +289,25 @@ def verify_system_deployment():
     _,remote=run('ssh','root@chiso-dtu','/usr/local/bin/chiso workspace list --json',env=deployment)
     if not json.loads(remote):
         raise RuntimeError('deployed CLI did not discover the real system daemon')
+    _,doctor=run('ssh','root@chiso-dtu','/usr/local/bin/chiso doctor',env=deployment)
+    (work/'ssh-doctor.txt').write_text(doctor)
+    if not re.search(r'daemon:\s+running',doctor):
+        raise RuntimeError('read-only doctor disagreed with daemon discovery: '+doctor)
+
     _,remote_via_transport=run(candidate,'--remote','root@chiso-dtu','workspace','list','--json',env=deployment)
     if json.loads(remote_via_transport) != json.loads(remote):
         raise RuntimeError('SSH sessiond-connect discovered a different daemon')
     code,isolated=run('ssh','root@chiso-dtu','XDG_RUNTIME_DIR=/run/chiso-isolated-check /usr/local/bin/chiso workspace list --json',env=deployment,ok=False)
     if code == 0 or 'daemon not running' not in isolated:
         raise RuntimeError('custom runtime escaped to the system daemon: '+isolated)
+    passed('PASS-SSH-runtime-discovery',{'plainRootCLI':True,'remoteTransportMatches':True,'doctorAgrees':True,'customRuntimeStayedIsolated':True})
 
     browser_open('deployed','http://127.0.0.1:8080/')
     pw('deployed','run-code',"""async(page)=>{
       await page.getByRole('button',{name:'Terminal',exact:true}).click();
-      await page.getByRole('textbox',{name:'Terminal input',exact:true}).fill("printf 'SSH_DEPLOY_REAL_SESSIOND_OK\\n'");
+      await page.waitForFunction(()=>window.__chiso?.isAuthoritative(1));
+      await page.getByRole('textbox',{name:'Terminal input',exact:true}).focus();
+      await page.keyboard.type('echo SSH_DEPLOY_REAL_SESSIOND_OK');
       await page.keyboard.press('Enter');
       await page.waitForFunction(()=>window.__chiso?.snapshot(1)?.rowText.some(line=>line.trim()==='SSH_DEPLOY_REAL_SESSIOND_OK'));
     }""")
@@ -581,6 +589,17 @@ finally:
             verify_system_deployment()
         except Exception as error:
             result.setdefault('failedCases',[]).append({'name':'FAIL-SSH-system-deploy','error':str(error)})
+            if 'deployed' in browsers:
+                try:
+                    (work/'FAIL-SSH-browser-snapshot.txt').write_text(pw('deployed','snapshot'))
+                    screenshot('deployed','FAIL-SSH-browser')
+                    (work/'FAIL-SSH-browser-terminals.json').write_text(json.dumps(evaluate('deployed', '()=>Array.from({length:20},(_,i)=>window.__chiso?.snapshot(i+1))'), indent=2))
+                except Exception:pass
+                try:
+                    deployment=os.environ.copy();deployment['PATH']=str(work/'shims')+os.pathsep+deployment['PATH']
+                    _,screen=run('ssh','root@chiso-dtu','/usr/local/bin/chiso read-screen 1 --json',env=deployment,ok=False)
+                    (work/'FAIL-SSH-daemon-screen.txt').write_text(screen)
+                except Exception:pass
     for session in list(browsers):
         try:browser_close(session)
         except Exception:pass

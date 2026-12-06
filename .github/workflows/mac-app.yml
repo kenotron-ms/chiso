@@ -15,12 +15,17 @@ on:
         description: Build a Developer ID signed and notarized DMG
         type: boolean
         default: false
+      android_only:
+        description: Run only the isolated Android migration rehearsal
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +141,7 @@ jobs:
           if-no-files-found: error
 
   automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -167,5 +172,42 @@ jobs:
     secrets: inherit
 
   runtime-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
     uses: ./.github/workflows/chiso-runtime-migration.yml
+
+  launchd-migration-rehearsal:
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: muxterm-macos-arm64
+          path: ${{ runner.temp }}/chiso-launchd-artifact
+      - name: Prepare exact candidate and published legacy CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/chiso-launchd-candidate" "$RUNNER_TEMP/chiso-launchd-published"
+          ditto -x -k "$RUNNER_TEMP/chiso-launchd-artifact/Muxterm-macos-arm64.zip" "$RUNNER_TEMP/chiso-launchd-candidate"
+          gh release download v0.52.289 --repo "$GITHUB_REPOSITORY" \
+            --pattern Muxterm-0.52.289-macos-arm64.zip --pattern macos-checksums.txt \
+            --dir "$RUNNER_TEMP/chiso-launchd-published"
+          cd "$RUNNER_TEMP/chiso-launchd-published"
+          shasum -a 256 -c macos-checksums.txt
+          ditto -x -k Muxterm-0.52.289-macos-arm64.zip .
+          codesign --verify --strict --verbose=2 Muxterm.app
+          npm install --prefix "$RUNNER_TEMP/chiso-launchd-tools" @playwright/cli@0.1.25
+      - name: Verify actual launchd legacy upgrade, rollback and clean install
+        run: python3 tools/verify-chiso-launchd-migration.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chiso-launchd-migration-evidence
+          path: ${{ runner.temp }}/chiso-launchd-evidence
+          if-no-files-found: warn
