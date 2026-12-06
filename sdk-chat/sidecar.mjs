@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CodexStream, codexAuthenticated, stopCodexRuntime, purgeCodexThread, inspectCodexTurn, inspectCodexGoal } from './codex-stream.mjs';
-import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
 import { CopilotStream, copilotAuthenticated, stopCopilotClient, purgeCopilotSession, inspectCopilotGoal } from './copilot-stream.mjs';
@@ -26,7 +26,7 @@ let shuttingDown = false;
 const claudeModels = new Map();
 const claudeModelLoads = new Map();
 const originFiles = new Set();
-const originDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'origin');
+const originDir = join(instanceStateDir(), 'sdk-chat', 'origin');
 // A previous serve may have stopped abruptly. Its in-memory capabilities are
 // gone, so its files cannot authenticate a new MCP process and can be pruned.
 try {
@@ -56,9 +56,9 @@ const githubMcpEnv = Object.fromEntries([
   ...Object.entries(instanceMcpEnv()),
   ...['PATH', 'HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR'].filter(key => process.env[key]).map(key => [key, process.env[key]]),
 ]);
-const githubMarker = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'connections', 'github-enabled');
-const remoteConnectionFile = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'connections', 'remote.json');
-const microsoftRoot = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'connections', 'microsoft-graph');
+const githubMarker = join(instanceStateDir(), 'sdk-chat', 'connections', 'github-enabled');
+const remoteConnectionFile = join(instanceStateDir(), 'sdk-chat', 'connections', 'remote.json');
+const microsoftRoot = join(instanceStateDir(), 'sdk-chat', 'connections', 'microsoft-graph');
 const microsoftMcpEnv = Object.fromEntries([
   ...Object.entries(instanceMcpEnv()),
   ...['PATH', 'HOME'].filter(key => process.env[key]).map(key => [key, process.env[key]]),

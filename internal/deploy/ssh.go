@@ -125,7 +125,7 @@ config_root=/root/.config
 data_root=/root/.local/share
 if [ "$legacy" = 1 ]; then
   if [ -d /.config/muxterm ]; then config_root=/.config; fi
-  if [ -d /.local/share/muxterm ]; then data_root=/.local/share; fi
+  if [ -d /.local/share/muxterm ] || [ -d /.local/share/chiso ]; then data_root=/.local/share; fi
 fi
 chmod 755 '%s'
 mv -f '%s' /usr/local/bin/chiso

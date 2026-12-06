@@ -518,8 +518,8 @@ os.execv('/usr/bin/curl',['curl',*args])
     inspect_mcp(legacy,'legacy-client-new-server')
     inspect_mcp(old_command,'retained-command-registration')
     for base,label in roots:
-        if not os.path.samefile(base/'chiso',base/'muxterm'):
-            raise RuntimeError('split '+label+' roots')
+        if not (base/'muxterm').is_dir() or (base/'chiso').exists() or (base/'chiso').is_symlink():
+            raise RuntimeError('upgrade did not retain a single legacy '+label+' root')
     duplicate=run(candidate,'sessiond',ok=False)
     if duplicate[0]==0 or service('show','muxterm-sessiond.service','-p','MainPID','--value')[1].strip()!=daemon_pid:
         raise RuntimeError('competing new daemon disturbed the old owner')
@@ -568,8 +568,9 @@ os.execv('/usr/bin/curl',['curl',*args])
     run(installed,'install','--addr','127.0.0.1:8351','--public-origin',origin,'--behind-reverse-proxy')
     wait_http(8351);browser_open('clean',origin);login('clean')
     for base,label in roots:
-        if (base/'chiso').is_symlink() or not (base/'muxterm').is_symlink() or not os.path.samefile(base/'chiso',base/'muxterm'):
-            raise RuntimeError('clean canonical '+label+' directory/alias incorrect')
+        expected, absent = ('muxterm', 'chiso') if label == 'runtime' else ('chiso', 'muxterm')
+        if not (base/expected).is_dir() or (base/expected).is_symlink() or (base/absent).exists() or (base/absent).is_symlink():
+            raise RuntimeError('clean '+label+' root must be a single real '+expected+' directory')
     if api('clean','/api/sdk-chats'):
         raise RuntimeError('clean install discovered retained fixture chats')
     passed('PASS-clean-canonical-install',{'chats':0,'service':service('show','chiso.service','-p','Names','--value')[1].strip()})
@@ -580,7 +581,7 @@ os.execv('/usr/bin/curl',['curl',*args])
     phase='independent-store-refusal'
     service('stop','chiso.service','chiso-sessiond.service')
     root=home/'.local/share'
-    (root/'muxterm').unlink();(root/'muxterm').mkdir()
+    (root/'muxterm').mkdir()
     sentinel=root/'chiso/migration-sentinel';sentinel.write_text('LATER_WRITES_MUST_STAY')
     blocked=run(candidate,'sessiond',ok=False)
     if blocked[0]==0 or 'independent directories' not in blocked[1] or sentinel.read_text()!='LATER_WRITES_MUST_STAY':
@@ -590,14 +591,14 @@ os.execv('/usr/bin/curl',['curl',*args])
     passed('PASS-mixed-store-refusal-and-retry',{'refusal':blocked[1].strip(),'laterWritePreserved':True})
     phase='foreign-owned-state-alias'
     service('stop','chiso.service','chiso-sessiond.service')
-    legacy_alias=home/'.local/share/muxterm'
-    run('sudo','chown','-h','65534:65534',legacy_alias)
+    state_alias=home/'.local/share/muxterm'
+    run('sudo','chown','-h','65534:65534',state_alias)
     try:
         refused=run('timeout','10',candidate,'sessiond',ok=False)
-        if refused[0]==0 or 'alias '+str(legacy_alias)+' is not owned by the current user' not in refused[1]:
+        if refused[0]==0 or 'alias '+str(state_alias)+' is not owned by the current user' not in refused[1]:
             raise RuntimeError('foreign-owned alias was not refused: '+refused[1])
     finally:
-        run('sudo','chown','-h',str(os.getuid())+':'+str(os.getgid()),legacy_alias)
+        run('sudo','chown','-h',str(os.getuid())+':'+str(os.getgid()),state_alias)
     service('start','chiso-sessiond.service','chiso.service');wait_http(8351)
     passed('PASS-foreign-owned-alias-refusal',{'refusal':refused[1].strip(),'ownershipRepairRetry':True})
     phase='environment-precedence'

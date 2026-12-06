@@ -15,18 +15,13 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
-// socketDir resolves the directory that holds the daemon's Unix socket and
-// log file. It follows the XDG Base Directory spec for the runtime dir:
-//   - If XDG_RUNTIME_DIR is set, uses $XDG_RUNTIME_DIR/muxterm.
-//   - Otherwise falls back to a uid-scoped directory under the system temp
-//     dir (e.g. /tmp/chiso-1000) so two users never collide.
+// socketDir resolves the shared directory for the daemon socket and log.
 func socketDir() string {
-	if base := os.Getenv("XDG_RUNTIME_DIR"); base != "" {
-		return filepath.Join(base, "muxterm")
-	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("muxterm-%d", os.Getuid()))
+	return identity.RuntimeDirectory()
 }
 
 // SocketPath returns the path to the daemon's Unix socket.

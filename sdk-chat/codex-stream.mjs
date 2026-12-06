@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { agentCommand } from './agent-command.mjs';
-import { chisoEnv, instanceDataHome, instanceMcpEnv } from './instance-xdg.mjs';
+import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
 const tokenFields = ['inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens',
   'outputTokens', 'reasoningOutputTokens', 'totalTokens'];
@@ -92,7 +92,7 @@ function runtime() {
 function mcpConfig(session) {
   const chiso = chisoEnv('MUXTERM_CHAT_MCP_BIN');
   if (!chiso) return {};
-  const dataDir = join(instanceDataHome(), 'muxterm', 'sdk-chat');
+  const dataDir = join(instanceStateDir(), 'sdk-chat');
   const env = { ...instanceMcpEnv() };
   // App-server applies thread/start and thread/resume config to that thread's
   // MCP connections. Keep the native MCP processes and chat identity separate

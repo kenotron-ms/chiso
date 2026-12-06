@@ -1,10 +1,10 @@
 import { mkdirSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { instanceDataHome } from './instance-xdg.mjs';
+import { instanceStateDir } from './instance-xdg.mjs';
 
 // Event-only native adapters journal before sending their observation. A lost
 // socket event or sidecar restart can then be observed without replaying a goal.
-const receiptDir = () => join(instanceDataHome(), 'muxterm', 'sdk-chat', 'goal-receipts');
+const receiptDir = () => join(instanceStateDir(), 'sdk-chat', 'goal-receipts');
 function receiptPath(id) {
   if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('Invalid goal receipt session');
   return join(receiptDir(), `${id}.json`);

@@ -2,9 +2,9 @@ import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DeepSeekHarness } from '@deepseek-ai/dsh-sdk-client';
 import { nativeConnectors, inputText, nativeImageBlocks, acceptInput, simpleTitle } from './native-common.mjs';
-import { instanceDataHome } from './instance-xdg.mjs';
+import { instanceStateDir } from './instance-xdg.mjs';
 
-const patchDir = join(instanceDataHome(), 'muxterm', 'sdk-chat', 'deepseek-patches');
+const patchDir = join(instanceStateDir(), 'sdk-chat', 'deepseek-patches');
 
 export class DeepSeekStream {
   constructor(session, emit) {

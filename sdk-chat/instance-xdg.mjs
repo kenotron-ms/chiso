@@ -1,3 +1,4 @@
+import { lstatSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,8 +12,12 @@ import { join } from 'node:path';
 export function instanceXdg(name) {
   return chisoEnv(`MUXTERM_INSTANCE_XDG_${name}`) || process.env[`XDG_${name}`] || '';
 }
-export function instanceDataHome() {
-  return instanceXdg('DATA_HOME') || join(homedir(), '.local', 'share');
+export function instanceStateDir() {
+  const base = instanceXdg('DATA_HOME') || join(homedir(), '.local', 'share');
+  const canonical = join(base, 'chiso');
+  const legacy = join(base, 'muxterm');
+  if (lstatSync(canonical, { throwIfNoEntry: false })?.isDirectory()) return canonical;
+  return statSync(legacy, { throwIfNoEntry: false }) ? legacy : canonical;
 }
 export function instanceRuntimeDir() {
   return instanceXdg('RUNTIME_DIR') || `/tmp/chiso-${process.getuid()}`;
