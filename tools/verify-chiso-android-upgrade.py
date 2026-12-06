@@ -213,8 +213,16 @@ try:
     capture('chiso-before-terminal-input')
     (work/'before-terminal-input.xml').write_text(tree() or '')
     tap_terminal_input()
-    marker = 'ANDROID_POST_UPGRADE_OK'
-    device('shell', 'input', 'text', 'echo%s' + marker)
+    marker = 'androidpostupgradeok'
+    # Let the real IME finish opening, then pace ordinary lowercase key events.
+    # A single all-caps input-text batch produced an extra token on Gboard.
+    time.sleep(1)
+    for character in 'echo ' + marker:
+        if character == ' ':
+            device('shell', 'input', 'keyevent', '62')
+        else:
+            device('shell', 'input', 'text', character)
+        time.sleep(0.1)
     device('shell', 'input', 'keyevent', '66')
     host = os.environ['CHISO_DTU_BINARY']
     deadline = time.monotonic() + 45
