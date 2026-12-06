@@ -52,7 +52,11 @@ class `Muxterm`. An explicit tag-workflow job renders it from the published
 checksum manifest, using canonical Chiso archive URLs and installing both
 commands. This preserves upgrades without GoReleaser's deprecated `brews`
 configuration. The renderer refuses missing platforms or malformed checksums.
-GoReleaser is pinned to the version used for packaging verification.
+GoReleaser is pinned to the version used for packaging verification. After publication,
+a disposable Mac job installs the previous formula, upgrades to the newly published
+formula, checks both command names and observes the actual Homebrew app/terminal
+with a real browser and sessiond. This is a required release result, not a syntax-only
+formula check.
 
 The Mac app keeps `Muxterm.app` and `Muxterm-<version>-macos-arm64` distribution
 filenames for installed updater continuity; menus and display names say Chiso.

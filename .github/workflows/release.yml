@@ -84,6 +84,76 @@ jobs:
           git commit -m "Update Chiso to $GITHUB_REF_NAME"
           git push origin HEAD:main
 
+  verify-homebrew:
+    needs: homebrew
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Upgrade the existing formula and verify both command names
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          brew tap kenotron-ms/tap
+          tap_dir="$(brew --repository kenotron-ms/tap)"
+          if [[ "$(git -C "$tap_dir" rev-parse --is-shallow-repository)" == true ]]; then
+            git -C "$tap_dir" fetch --unshallow origin
+          fi
+          published_tap="$(git -C "$tap_dir" rev-parse HEAD)"
+          baseline_tap="$(git -C "$tap_dir" log -n 2 --format=%H -- Formula/muxterm.rb | tail -1)"
+          test -n "$baseline_tap"
+          test "$baseline_tap" != "$(git -C "$tap_dir" log -n 1 --format=%H -- Formula/muxterm.rb)"
+          git -C "$tap_dir" checkout --detach "$baseline_tap"
+          brew install kenotron-ms/tap/muxterm
+          muxterm version
+          git -C "$tap_dir" checkout --detach "$published_tap"
+          brew upgrade kenotron-ms/tap/muxterm
+          release_version="${GITHUB_REF_NAME#v}"
+          test "$(chiso version)" = "chiso $release_version (MCP: stdio)"
+          test "$(muxterm version)" = "chiso $release_version (MCP: stdio)"
+          brew test kenotron-ms/tap/muxterm
+      - name: Observe the Homebrew app with a real browser and sessiond
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          browser_dir="$RUNNER_TEMP/chiso-homebrew-browser"
+          mkdir -p "$browser_dir"
+          npm install --prefix "$browser_dir" @playwright/cli@0.1.25
+          cli="$browser_dir/node_modules/@playwright/cli/playwright-cli.js"
+          if [[ ! -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]]; then
+            node "$cli" install-browser chrome
+          fi
+          runtime_dir="$(mktemp -d /tmp/chiso-brew.XXXXXX)"
+          mkdir -p "$runtime_dir/runtime" "$runtime_dir/data" "$runtime_dir/config" "$runtime_dir/cache"
+          XDG_RUNTIME_DIR="$runtime_dir/runtime" XDG_DATA_HOME="$runtime_dir/data" XDG_CONFIG_HOME="$runtime_dir/config" XDG_CACHE_HOME="$runtime_dir/cache" CHISO_DEV_INSTANCE=1 \
+            chiso serve --addr 127.0.0.1:8359 --no-auth > "$browser_dir/server.log" 2>&1 &
+          server_pid=$!
+          trap 'node "$cli" -s=chiso-homebrew close || true; kill -TERM "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 180); do
+            if curl --fail --silent http://127.0.0.1:8359/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8359/api/health > /dev/null
+          cd "$browser_dir"
+          node "$cli" -s=chiso-homebrew open http://127.0.0.1:8359 --browser chrome > browser-open.log
+          if grep -q '^### Error' browser-open.log; then cat browser-open.log; exit 1; fi
+          node "$cli" -s=chiso-homebrew run-code 'async (page) => { await page.getByRole("button", {name:"Terminal", exact:true}).click(); await page.getByRole("textbox", {name:"Terminal input", exact:true}).click(); await page.keyboard.type("echo CHISO_HOMEBREW_RELEASE_OK"); await page.keyboard.press("Enter"); await page.waitForFunction(() => window.__chiso?.snapshot(1)?.rowText?.some(line => line.trim() === "CHISO_HOMEBREW_RELEASE_OK"), null, {timeout:90000}); const worker = await page.request.get("http://127.0.0.1:8359/sw.js"); if (worker.status() !== 200) throw new Error("Homebrew artifact lost its service worker"); await page.screenshot({path:"homebrew-chiso.png"}); return {terminal:"CHISO_HOMEBREW_RELEASE_OK",serviceWorker:worker.status()}; }' > browser-check.log
+          cat browser-check.log
+          if grep -q '^### Error' browser-check.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chiso-homebrew-release-verification
+          path: |
+            ${{ runner.temp }}/chiso-homebrew-browser/*.log
+            ${{ runner.temp }}/chiso-homebrew-browser/homebrew-chiso.png
+
   macos-app:
     needs: release
     runs-on: macos-26
