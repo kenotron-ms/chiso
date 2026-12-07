@@ -1472,7 +1472,9 @@ export class ChisoSDKChat extends LitElement {
     return value;
   }
   private chatPath(path: string, id = this.sessionId) {
-    const host = this.sideMode ? this.sideRemoteHost : chatHost(id) || this.chat?.remoteHost || '';
+    // A local ID resolves to ''. Do not borrow the previous chat's remote
+    // host while the component is switching to a different conversation.
+    const host = this.sideMode ? this.sideRemoteHost : chatHost(id) || (this.chat?.id === id ? this.chat.remoteHost || '' : '');
     return apiPath(remoteChatPath(host, path));
   }
   private async loadAgentHistory() {
@@ -3680,7 +3682,7 @@ export class ChisoSDKChat extends LitElement {
   private async refreshGoal() {
     const id = this.activeSession;
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/goal`), { cache:'no-store' }, {reportErrors:false});
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/goal`, id), { cache:'no-store' }, {reportErrors:false});
       if (!response.ok) throw new Error(await response.text());
       const record = await response.json() as GoalDocument;
       if (id !== this.activeSession) return;
