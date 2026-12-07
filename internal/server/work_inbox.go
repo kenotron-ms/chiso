@@ -51,6 +51,7 @@ type workInboxSource struct {
 	LastSync    time.Time         `json:"lastSync"`
 	NextSync    time.Time         `json:"nextSync"`
 	Error       string            `json:"error,omitempty"`
+	AttentionID string            `json:"attentionId,omitempty"`
 	Requests    int               `json:"requests"`
 	CacheKey    string            `json:"cacheKey,omitempty"`
 	CacheHits   int               `json:"cacheHits"`
@@ -349,6 +350,9 @@ func (s *Server) handleWorkInbox(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		req.Revision++
+		// Configuration edits do not prove an access gate was corrected. Keep
+		// the incident identity until retrieval confirms success.
+		req.AttentionID = old.AttentionID
 		req.Requests = old.Requests
 		req.NotModified = old.NotModified
 		req.CacheHits = old.CacheHits
@@ -404,10 +408,15 @@ func (s *Server) handleWorkInboxSource(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Source changed; refresh before removing", 409)
 			return
 		}
+		previousEvents := slices.Clone(b.Events)
+		if old.AttentionID != "" {
+			b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: old.ProjectID, Message: old.Repository + ": source removed", Severity: "error", IncidentID: old.AttentionID, Revision: 2, Resolved: true})
+		}
 		delete(b.Sources, id)
 		// Cached source content and Work are retained; removal only disconnects retrieval.
 		if err := b.saveLocked(); err != nil {
 			b.Sources[id] = old
+			b.Events = previousEvents
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -496,7 +505,6 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		return
 	}
 	source := *ptr
-	previousError := source.Error
 	previousRequests := source.Requests
 	limited := false
 	oldIDs := map[int64]bool{}
@@ -593,6 +601,8 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 					err = fmt.Errorf("GitHub rate limited retrieval (HTTP %d); waiting for the shared rate budget", response.StatusCode)
 				} else if response.StatusCode == http.StatusUnauthorized {
 					err = fmt.Errorf("GitHub authentication expired; reconnect in Connections")
+				} else if response.StatusCode >= 500 || response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusTooEarly {
+					err = fmt.Errorf("GitHub temporarily unavailable (HTTP %d); cached Inbox items retained while retrieval retries", response.StatusCode)
 				} else {
 					err = fmt.Errorf("GitHub HTTP %d; check account permissions in Connections", response.StatusCode)
 				}
@@ -658,8 +668,9 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	if err != nil && next.After(b.AccountNext[accountKey]) {
 		b.AccountNext[accountKey] = next
 	}
-	if source.Error != "" && source.Error != previousError {
-		b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + ": " + source.Error, Severity: "error"})
+	if source.Error != "" && !limited && source.AttentionID == "" && inboxNeedsAttention(source.Error) {
+		source.AttentionID = "inbox-access:" + sdkID()
+		b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + ": " + source.Error, Severity: "error", IncidentID: source.AttentionID, Revision: 1})
 	}
 	if source.Error == "" {
 		added := 0
@@ -671,8 +682,9 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		if added > 0 {
 			b.eventLocked(workInboxEvent{Kind: "inbox.arrivals", SourceID: id, ProjectID: source.ProjectID, Message: fmt.Sprintf("%d incoming issues in %s", added, source.Repository), Severity: "success", Count: added})
 		}
-		if previousError != "" {
-			b.eventLocked(workInboxEvent{Kind: "inbox.synced", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + " reconnected", Severity: "success"})
+		if source.AttentionID != "" {
+			b.eventLocked(workInboxEvent{Kind: "inbox.error", SourceID: id, ProjectID: source.ProjectID, Message: source.Repository + ": access restored", Severity: "error", IncidentID: source.AttentionID, Revision: 2, Resolved: true})
+			source.AttentionID = ""
 		}
 	}
 	if e := b.saveLocked(); e != nil {
@@ -864,4 +876,10 @@ func (s *Server) handleGitHubInboxItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeSDKJSON(w, 200, map[string]any{"work": item, "claim": ack.Claim, "claimError": ack.Error})
+}
+
+// Unknown/provider/read errors retain automatic sync and scoped diagnostics.
+// Only explicit gates that name an action enter the attention event stream.
+func inboxNeedsAttention(message string) bool {
+	return recoveryNeedsAccess(message) || strings.Contains(message, "reconnect in Connections") || strings.Contains(message, "connect GitHub in Connections") || strings.Contains(message, "Source exceeds 1,000 issues") || strings.Contains(message, "GitHub HTTP 404")
 }

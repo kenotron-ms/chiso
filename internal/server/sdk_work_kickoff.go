@@ -222,18 +222,19 @@ func (s *Server) reconcileWorkKickoff(ctx context.Context, id string) {
 	dispatch := *item.Dispatch
 	exists, accepted, receiptErr := h.workKickoffReceiptLocked(item)
 	elapsed := time.Since(dispatch.UpdatedAt)
+	automatic := automaticRecoveryFailure(dispatch.Detail) || receiptErr != nil && automaticRecoveryFailure(receiptErr.Error())
 	state, detail := "", ""
 	switch {
 	case accepted:
 		state = "sent"
-	case exists && elapsed >= 4*time.Minute:
+	case exists && elapsed >= 4*time.Minute && !automatic:
 		state, detail = "uncertain", "Kickoff delivery could not be confirmed. Open the selected chat and inspect its transcript before resolving the dispatch."
 		if receiptErr != nil {
 			detail += " Receipt error: " + receiptErr.Error()
 		}
 	case !exists && (h.chats[dispatch.SessionID] == nil || h.chats[dispatch.SessionID].Archived):
 		state, detail = "failed", "The selected chat is missing or archived."
-	case !exists && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute:
+	case !exists && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute && !automatic:
 		state, detail = "failed", "The selected chat could not receive kickoff after three attempts. Check its availability and reopen Work to retry."
 	}
 	if state != "" {
@@ -246,9 +247,9 @@ func (s *Server) reconcileWorkKickoff(ctx context.Context, id string) {
 		}
 		return
 	}
-	backoff := time.Duration(dispatch.KickoffAttempts) * 15 * time.Second
+	backoff := time.Duration(min(dispatch.KickoffAttempts, 4)) * 15 * time.Second
 	admission := workKickoffAdmission{ref: dispatch.ClientRef, attempt: dispatch.KickoffAttempts}
-	if exists || dispatch.KickoffAttempts >= maxWorkKickoffAttempts || elapsed < backoff || !h.checkWorkKickoffLocked(id, dispatch.SessionID, workKickoffRef(item), admission) {
+	if exists || dispatch.KickoffAttempts >= maxWorkKickoffAttempts && !automatic || elapsed < backoff || !h.checkWorkKickoffLocked(id, dispatch.SessionID, workKickoffRef(item), admission) {
 		h.mu.Unlock()
 		return
 	}
@@ -290,7 +291,7 @@ func (s *Server) reconcileWorkKickoff(ctx context.Context, id string) {
 		if !accepted && response.Code >= 400 {
 			next := *current
 			outcome := *current.Dispatch
-			outcome.Detail = sdkTail(response.Body.String(), 4096)
+			outcome.Detail = fmt.Sprintf("HTTP %d: %s", response.Code, sdkTail(response.Body.String(), 4000))
 			next.Dispatch = &outcome
 			if err := h.saveWorkLocked(&next); err != nil {
 				log.Printf("record Work kickoff attempt %s: %v", id, err)

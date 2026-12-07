@@ -81,7 +81,7 @@ class SDKChatStore {
       this.refreshRetry=undefined;
       if (this.remoteHosts.some(host => host.state === 'unreachable')) this.scheduleRefresh();
     } catch {
-      // Retain the last catalog; transport incidents belong to notifications.
+      // Retain the last catalog while automatic refresh and wake catch-up recover.
       if (generation === this.refreshGeneration) this.scheduleRefresh();
     }
   }

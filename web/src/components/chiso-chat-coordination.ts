@@ -1,5 +1,5 @@
 import { NotificationErrors } from '../lib/notification-errors.js';
-import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { notificationFetch as fetch, isManagedRequestError } from '../lib/app-notifications.js';
 import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
 import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
@@ -1211,7 +1211,7 @@ export class ChisoChatCoordination extends LitElement {
     } catch(error) {
       if (key === this.refreshKey) {
         this.githubError = (error as Error).message;
-        notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
+        if(!isManagedRequestError(error)) notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.error',sourceId:source.id,message:this.githubError,severity:'error'});
         // Reconcile a lost admission response from durable Work identity.
         await this.loadInbox().catch(() => {});
       }
