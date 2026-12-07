@@ -42,6 +42,10 @@ export default defineConfig({
   // root './assets/x.js' resolves to exactly the same '/assets/x.js' request
   // the absolute form produced.
   base: './',
+  // Keep vendor mappings without embedding all vendor source text in dev responses.
+  optimizeDeps: {
+    rolldownOptions: { output: { sourcemapExcludeSources: true } },
+  },
   plugins: [
     rebuildSignal(),
     VitePWA({
