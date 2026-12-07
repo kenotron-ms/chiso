@@ -10,7 +10,7 @@ import './notification-host.js';
 const meta:Meta={title:'UI/Notification history',component:'chiso-notification-bell',parameters:{layout:'fullscreen'},render:()=>html`<header style="display:flex;justify-content:flex-end;align-items:center;height:var(--ui-nav-height);padding:0 var(--ui-space-5);background:var(--ui-surface-nav)"><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Library">${icon(BookOpen,{size:17})}</chiso-ui-button><chiso-notification-bell></chiso-notification-bell></header><chiso-notification-host></chiso-notification-host>`};
 export default meta;
 type Story=StoryObj;
-async function clear() {for(const n of appNotifications.history)await appNotifications.dismiss(n.id);}
+async function clear() {await appNotifications.dismissAll(appNotifications.history);}
 async function open(canvas:HTMLElement) {
  const bell=canvas.querySelector<ChisoNotificationBell>('chiso-notification-bell');
  await bell?.updateComplete;
@@ -28,3 +28,33 @@ export const Dark:Story={...Populated,globals:{appMode:'dark'}};
 
 export const AgentOutcomes:Story={play:async({canvasElement})=>{await clear();for(const [harness,severity] of [['codex','success'],['copilot','warning']] as const)await appNotifications.publish({id:crypto.randomUUID(),type:'agent.notification',severity,title:'Verification finished',detail:'The release is ready for your next step.',origin:{chatId:harness,chatTitle:'Release checks',harness,projectName:'Chiso',machine:'dev-machine'},workId:'example'});await open(canvasElement);}};
 export const PhoneAgentOutcomes:Story={...AgentOutcomes,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const DismissAll:Story={play:async({canvasElement})=>{
+ await clear();
+ for(const [type,severity,title,actionLabel] of [
+  ['app.error','error','Connection needs attention',''],
+  ['inbox.updated','info','Inbox has three updates','Open Inbox'],
+  ['work.state','success','Work is ready for review','View work'],
+  ['inbox.updated','warning','Inbox source needs attention','Open Inbox'],
+ ] as const) await appNotifications.publish({id:crypto.randomUUID(),type,severity,title,actionLabel});
+ await open(canvasElement);
+}};
+export const AfterDismissAll:Story={play:async({canvasElement})=>{
+ await clear();
+ const n={id:crypto.randomUUID(),type:'work.state',severity:'success' as const,title:'Dismissed work update'};
+ await appNotifications.publish(n);
+ await appNotifications.dismissAll(appNotifications.history);
+ await appNotifications.publish(n);
+ await open(canvasElement);
+}};
+export const NewAfterDismissAll:Story={play:async({canvasElement})=>{
+ await clear();
+ await appNotifications.publish({id:crypto.randomUUID(),type:'inbox.updated',severity:'info',title:'Earlier Inbox update'});
+ const snapshot=appNotifications.history;
+ await appNotifications.publish({id:crypto.randomUUID(),type:'work.state',severity:'success',title:'New work update remains visible',actionLabel:'View work'});
+ await appNotifications.dismissAll(snapshot);
+ await open(canvasElement);
+}};
+export const PhoneDismissAll:Story={...DismissAll,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const LightDismissAll:Story={...DismissAll,globals:{appMode:'light'}};
+export const DarkDismissAll:Story={...DismissAll,globals:{appMode:'dark'}};
