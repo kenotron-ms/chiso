@@ -28,6 +28,9 @@ import (
 // the serve<->daemon cid is owned by the DaemonConn internally. serve never
 // rewrites browser cids onto daemon requests.
 type Client struct {
+	appOnly          bool // immutable; app events must survive daemon unavailability
+	appRemotesWanted bool // guarded by sessMu; no workspace attachment authority
+
 	hub       *Hub
 	conn      *websocket.Conn
 	ctx       context.Context
@@ -554,6 +557,23 @@ func (c *Client) readPump() {
 			return
 		}
 
+		// This relay-level liveness probe carries no sessiond authority.
+		if msgType == websocket.MessageText && string(data) == `{"type":"connection-ping"}` {
+			_ = c.writeText([]byte(`{"type":"connection-pong"}`))
+			continue
+		}
+		// Application observers receive authenticated hub events but never route
+		// terminal input or acquire daemon lifecycle/resize authority.
+		if c.appOnly {
+			var subscription struct {
+				Type    string `json:"type"`
+				Enabled bool   `json:"enabled"`
+			}
+			if msgType == websocket.MessageText && json.Unmarshal(data, &subscription) == nil && subscription.Type == "app-remotes-subscribe" {
+				c.setAppRemoteControls(subscription.Enabled)
+			}
+			continue
+		}
 		switch msgType {
 		case websocket.MessageBinary:
 			c.handleBinaryInput(data)
@@ -675,7 +695,7 @@ func (c *Client) handleTextInput(data []byte) {
 	// the local session and strips nothing, so everything below is unchanged.
 	sess, browserWSID, err := c.route(&msg)
 	if err != nil {
-		c.sendError(msg.CID, browserWSID, err)
+		c.sendError(msg.CID, browserWSID, err, msg.ClientRef)
 		return
 	}
 	host := sess.host.ID
@@ -771,7 +791,7 @@ func (c *Client) handleTextInput(data []byte) {
 	case sessiond.TypeCreateWorkspace:
 		id, err := dc.CreateWorkspace(msg.Name, msg.ProjectPath)
 		if err != nil {
-			c.sendError(msg.CID, browserWSID, err)
+			c.sendError(msg.CID, browserWSID, err, msg.ClientRef)
 			return
 		}
 		c.sendMessage(&sessiond.Message{
@@ -1237,12 +1257,15 @@ func (c *Client) sendConfig(cfg any) {
 // sendError relays a TypeError envelope to the browser, echoing cid. A
 // *sessiond.DaemonError preserves the machine-readable Code (and its
 // human-readable text and workspace id) so the browser sees the original error.
-func (c *Client) sendError(cid uint64, workspaceID string, err error) {
+func (c *Client) sendError(cid uint64, workspaceID string, err error, clientRef ...string) {
 	m := &sessiond.Message{
 		Type:        sessiond.TypeError,
 		CID:         cid,
 		WorkspaceID: workspaceID,
 		Error:       err.Error(),
+	}
+	if len(clientRef) > 0 {
+		m.ClientRef = clientRef[0]
 	}
 	var de *sessiond.DaemonError
 	if errors.As(err, &de) {
@@ -1491,14 +1514,50 @@ func (h *Hub) attachClient(c *Client) error {
 		c.sendConfig(cfg)
 	}
 
-	workspaces, err := dc.ListWorkspaces()
-	if err != nil {
-		log.Printf("attachClient: ListWorkspaces error: %v", err)
+	// A daemon may accept without answering after suspend. Bound the initial
+	// wait before admitting browser requests to this connection.
+	var workspaces []sessiond.WorkspaceInfo
+	if bounded, ok := dc.(interface {
+		ListWorkspacesWithin(time.Duration) ([]sessiond.WorkspaceInfo, error)
+	}); ok {
+		workspaces, err = bounded.ListWorkspacesWithin(3 * time.Second)
 	} else {
-		c.setWorkspaces("", workspaces)
-		c.emitWorkspaceList(0)
+		workspaces, err = dc.ListWorkspaces()
 	}
+	if err != nil {
+		return fmt.Errorf("attachClient: list workspaces: %w", err)
+	}
+	c.setWorkspaces("", workspaces)
+	c.emitWorkspaceList(0)
 
+	h.attachRemoteControls(c, remotes)
+	return nil
+}
+
+// App observers retain the explicit remote-connection boundary while terminal
+// surfaces are hidden. They never attach workspaces or forward terminal input.
+func (c *Client) setAppRemoteControls(enabled bool) {
+	if !c.appOnly {
+		return
+	}
+	c.sessMu.Lock()
+	if c.appRemotesWanted == enabled {
+		c.sessMu.Unlock()
+		return
+	}
+	c.appRemotesWanted = enabled
+	c.sessMu.Unlock()
+	if !enabled {
+		c.teardownSessions()
+		return
+	}
+	c.hub.mu.RLock()
+	remotes := c.hub.remotes
+	c.hub.mu.RUnlock()
+	c.hub.attachRemoteControls(c, remotes)
+}
+
+func (h *Hub) attachRemoteControls(c *Client, remotes *RemoteRegistry) {
 	// Every host the user has asked to reach gets its OWN session for THIS
 	// browser -- design D5 forbids sharing one, because PTY sizing authority
 	// is keyed on daemon-connection pointer identity.
@@ -1509,6 +1568,11 @@ func (h *Hub) attachClient(c *Client) error {
 	if remotes != nil {
 		unsub := remotes.Subscribe(c)
 		c.sessMu.Lock()
+		if c.ctx.Err() != nil || (c.appOnly && !c.appRemotesWanted) {
+			c.sessMu.Unlock()
+			unsub()
+			return
+		}
 		c.unsubscribeRemotes = unsub
 		c.sessMu.Unlock()
 
@@ -1521,7 +1585,6 @@ func (h *Hub) attachClient(c *Client) error {
 		}
 	}
 
-	return nil
 }
 
 // Add registers a client in the hub and attaches its daemon connection. If
@@ -1579,7 +1642,7 @@ func (c *Client) sendDaemonUnreachable(attempts int, cause error) {
 	data, err := json.Marshal(map[string]any{
 		"type":     sessiond.TypeError,
 		"code":     sessiond.CodeDaemonUnreachable,
-		"error":    fmt.Sprintf("Cannot reach the chiso session daemon (%d attempts).", attempts),
+		"error":    "Cannot reach the chiso session daemon.",
 		"detail":   detail,
 		"attempts": attempts,
 	})
@@ -1603,7 +1666,7 @@ func daemonUnreachableDetail(cause error) string {
 		if stranded, ok := sessiond.FindStrandedListener(sock); ok {
 			return stranded.RecoveryHint()
 		}
-		return fmt.Sprintf("No daemon is listening on %s.\n\nStart one with: chiso serve\nDiagnose with:  chiso doctor\n\nUnderlying error: %v", sock, cause)
+		return fmt.Sprintf("The session daemon is unavailable at %s.\n\nDiagnose with: chiso doctor\n\nUnderlying error: %v", sock, cause)
 	}
 	return fmt.Sprintf("Underlying error: %v", cause)
 }
@@ -1644,7 +1707,18 @@ func (s *Server) handleWSImpl(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(1 << 20) // 1MB
 
 	client := newClient(s.hub, conn)
-	s.hub.Add(client)
+	if r.URL.Query().Get("app") == "1" {
+		client.appOnly = true
+		s.hub.mu.Lock()
+		s.hub.clients[client] = true
+		cfg := s.hub.resolvedConfig
+		s.hub.mu.Unlock()
+		if cfg != nil {
+			client.sendConfig(cfg)
+		}
+	} else {
+		s.hub.Add(client)
+	}
 	go client.readPump()
 	// Started beside readPump, not inside it: Ping waits for a pong that only
 	// readPump's Read can deliver, so the two must run concurrently.

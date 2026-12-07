@@ -1,16 +1,19 @@
-import { LitElement, css, html } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { ChisoUIDialog } from '../ui/dialog.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
 import '../ui/dialog.js';
 import '../ui/text-field.js';
 import '../ui/button.js';
+import '../ui/feedback.js';
 
 /** Workspace creation UI. The app owns the sessiond request and result. */
 @customElement('chiso-workspace-create-dialog')
 export class ChisoWorkspaceCreateDialog extends LitElement {
   @property({ type:Boolean }) open = false;
   @property({ type:Boolean }) busy = false;
+  @property({ type:Boolean }) connecting = false;
+  @property() error = '';
   @state() private name = '';
 
   static styles = css`
@@ -34,7 +37,7 @@ export class ChisoWorkspaceCreateDialog extends LitElement {
   private submit(): void {
     const field = this.renderRoot.querySelector<ChisoUITextField>('chiso-ui-text-field');
     const name = (field?.liveValue ?? this.name).trim();
-    if (!name || this.busy) return;
+    if (!name || this.busy || this.connecting) return;
     this.dispatchEvent(new CustomEvent('workspace-create-submit',{detail:{name},bubbles:true,composed:true}));
   }
   private onNameKeyDown(event: KeyboardEvent): void {
@@ -46,11 +49,12 @@ export class ChisoWorkspaceCreateDialog extends LitElement {
     return html`<chiso-ui-dialog .open=${this.open} .dismissable=${!this.busy} size="compact" presentation="adaptive" label="New workspace" @dismiss=${this.cancel}>
       <div class="content">
         <h2>New workspace</h2>
-        <chiso-ui-text-field aria-label="Workspace name" placeholder="Workspace name" .value=${this.name} ?disabled=${this.busy}
+        ${this.connecting ? html`<chiso-ui-feedback kind="loading" compact>Connecting to the terminal… You can cancel this request.</chiso-ui-feedback>` : this.error ? html`<chiso-ui-feedback kind="error" compact>${this.error}</chiso-ui-feedback>` : nothing}
+        <chiso-ui-text-field aria-label="Workspace name" placeholder="Workspace name" .value=${this.name} ?disabled=${this.busy || this.connecting}
           @input=${(event:Event) => { this.name=(event.target as ChisoUITextField).value; }} @keydown=${this.onNameKeyDown}></chiso-ui-text-field>
         <div class="actions">
           <chiso-ui-button variant="quiet" ?disabled=${this.busy} @click=${this.cancel}>Cancel</chiso-ui-button>
-          <chiso-ui-button variant="primary" ?busy=${this.busy} ?disabled=${!this.name.trim()} @click=${this.submit}>${this.busy ? 'Creating…' : 'Create'}</chiso-ui-button>
+          <chiso-ui-button variant="primary" ?busy=${this.busy} ?disabled=${!this.name.trim() || this.connecting} @click=${this.submit}>${this.busy ? 'Creating…' : 'Create'}</chiso-ui-button>
         </div>
       </div>
     </chiso-ui-dialog>`;

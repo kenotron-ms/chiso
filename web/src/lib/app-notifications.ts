@@ -288,5 +288,15 @@ export function startAppNotifications() {
   }
   void poll();
   window.setInterval(() => { void poll(); }, 2500);
-  window.addEventListener('online', () => { void poll(); });
+  let lastWake = 0;
+  const catchUp = () => {
+    if (document.hidden || Date.now() - lastWake < 250) return;
+    lastWake = Date.now();
+    void poll();
+    void pollInbox();
+  };
+  window.addEventListener('online', catchUp);
+  window.addEventListener('focus', catchUp);
+  window.addEventListener('pageshow', catchUp);
+  document.addEventListener('visibilitychange', catchUp);
 }

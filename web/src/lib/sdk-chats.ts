@@ -27,36 +27,62 @@ class SDKChatStore {
   private nameEvents?: EventSource;
   private remoteUnsub?: () => void;
   private refreshGeneration = 0;
+  private lastResumeAt = 0;
+  private connectNameEvents() {
+    this.nameEvents?.close();
+    const source = new EventSource(apiPath('/api/sdk-chat-names/events'));
+    this.nameEvents = source;
+    source.onopen = () => {
+      if (this.nameEvents === source && Date.now()-this.lastResumeAt >= 250) void this.refresh();
+    };
+    source.onmessage = event => {
+      if (this.nameEvents !== source) return;
+      try {
+        const {id} = JSON.parse(event.data) as {id?: string};
+        const chat = this.chats.find(row => row.id === id);
+        if (!chat || chat.archived) this.archiveSearchDirty = true;
+      } catch { this.archiveSearchDirty = true; }
+      void this.refresh();
+    };
+  }
+  resume() {
+    if (!this.listeners.size || document.hidden || Date.now()-this.lastResumeAt < 250) return;
+    this.lastResumeAt = Date.now();
+    this.connectNameEvents();
+    void this.refresh();
+  }
+  suspend() {
+    this.lastResumeAt = 0;
+    this.nameEvents?.close();
+    this.nameEvents = undefined;
+    window.clearTimeout(this.refreshRetry);
+    this.refreshRetry = undefined;
+  }
   subscribe(fn: () => void) {
     this.listeners.add(fn);
-    if (!this.nameEvents) {
-      this.nameEvents = new EventSource(apiPath('/api/sdk-chat-names/events'));
-      this.nameEvents.onopen = () => { void this.refresh(); };
-      this.nameEvents.onmessage = event => {
-        try {
-          const {id} = JSON.parse(event.data) as {id?: string};
-          const chat = this.chats.find(row => row.id === id);
-          if (!chat || chat.archived) this.archiveSearchDirty = true;
-        } catch { this.archiveSearchDirty = true; }
-        void this.refresh();
-      };
-      this.remoteUnsub = remotesStore.subscribe(() => { void this.refresh(); });
-    }
+    if (!this.nameEvents && !document.hidden) this.connectNameEvents();
+    this.remoteUnsub ??= remotesStore.subscribe(() => { void this.refresh(); });
     return () => {
       this.listeners.delete(fn);
-      if (this.listeners.size === 0) { this.nameEvents?.close(); this.nameEvents = undefined; this.remoteUnsub?.(); this.remoteUnsub = undefined; }
+      if (!this.listeners.size) { this.suspend(); this.remoteUnsub?.(); this.remoteUnsub = undefined; }
     };
   }
   private refreshRetry?: number;
+  private scheduleRefresh() {
+    if (!this.listeners.size || document.hidden || this.refreshRetry) return;
+    this.refreshRetry = window.setTimeout(() => { this.refreshRetry=undefined; void this.refresh(); },1500);
+  }
   async refresh() {
+    const generation = this.refreshGeneration+1;
     try {
       await this.refreshCatalog();
+      if (generation !== this.refreshGeneration) return;
       window.clearTimeout(this.refreshRetry);
       this.refreshRetry=undefined;
+      if (this.remoteHosts.some(host => host.state === 'unreachable')) this.scheduleRefresh();
     } catch {
-      // Keep the last authoritative catalog during a recoverable transport gap.
-      // Notification delivery owns the sustained-connection incident.
-      if(!this.refreshRetry) this.refreshRetry=window.setTimeout(()=>{this.refreshRetry=undefined;void this.refresh();},1500);
+      // Retain the last catalog; transport incidents belong to notifications.
+      if (generation === this.refreshGeneration) this.scheduleRefresh();
     }
   }
   private async refreshCatalog() {
@@ -66,13 +92,16 @@ class SDKChatStore {
       fetch(apiPath('/api/sdk-projects'), undefined, {reportErrors:false}),
       fetch(apiPath('/api/remotes'), undefined, {reportErrors:false}),
     ]);
-    if (!response.ok || !projects.ok) return;
+    if (!response.ok || !projects.ok) throw new Error('Chat catalog temporarily unavailable');
     const [localChats, localProjects] = await Promise.all([response.json() as Promise<SDKChat[]>, projects.json() as Promise<SDKProject[]>]);
     const remoteRows = remotes.ok ? await remotes.json() as {connected?:SDKRemoteHost[];discovered?:SDKRemoteHost[];errors?:SDKRemoteHost[]} : {};
     // Discovery and reconnection are not chat connections. Hide remote rows
     // until the daemon link is live again, including after transient drops.
     const hosts = (remoteRows.connected || []).filter(host => host.state === 'connected');
     if (generation !== this.refreshGeneration) return;
+    // A connected host is not a completed remote chat inventory. Keep boot
+    // restoration pending until its HTTP catalog has reconciled.
+    this.remoteInventoryReady = false;
     this.remoteHosts = hosts;
     this.archivedCount = Number(response.headers.get('X-Archived-Count') || 0);
     for (const chat of localChats) this.archivedCache.delete(chat.id);

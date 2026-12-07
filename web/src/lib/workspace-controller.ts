@@ -13,6 +13,7 @@ import { SessiondType, SessiondErrorCode, type SessiondMessage } from '../types'
 import { WorkspaceMru } from './workspace-mru.js';
 import { chooseRecoveryTarget } from './workspace-recovery.js';
 import { currentLayoutMode } from './breakpoint.js';
+import { parseHostRef } from './host-ref.js';
 import { voiceInputController } from './voice-input-controller.js';
 
 const LAST_WS_KEY = 'muxterm.lastWorkspaceId';
@@ -22,6 +23,8 @@ const LAST_WS_KEY = 'muxterm.lastWorkspaceId';
  * lets tests inject a fakeSocket of plain spies without the full socket.
  */
 export interface WorkspaceSocket {
+  expectAttachment?(workspaceId:string): void;
+  isHostConnected?(host:string): boolean;
   attachWithBreakpoint(workspaceId: string, breakpoint: string): void;
   createWorkspace(name?: string): void;
   listWorkspaces(): void;
@@ -41,21 +44,35 @@ export class WorkspaceController {
   // active pane, but the second resets _activePaneId = panes[0], causing
   // Case 3 in chiso-dock to switch away from the restored pane.
   private _attachInFlight = false;
+  private _expectedWorkspace: string | null = null;
 
   constructor(
     private store: ChisoStore,
     private socket: WorkspaceSocket,
   ) {}
 
+  deferAttachment(): void {
+    this._recoveringFrom = null;
+    this._expectedWorkspace = null;
+    this._attachInFlight = true;
+  }
+
   /** On connect: attach the last workspace if known, else list + attach first. */
-  bootstrap(): void {
-    const stored = localStorage.getItem(LAST_WS_KEY);
+  bootstrap(workspaceId?: string): void {
+    const stored = workspaceId ?? localStorage.getItem(LAST_WS_KEY);
     if (stored !== null) {
+      this._recoveringFrom = null;
+      this._expectedWorkspace = stored;
       this._attachInFlight = true;
+      this.socket.expectAttachment?.(stored);
+      const host = parseHostRef(stored).host;
+      if (host && this.socket.isHostConnected && !this.socket.isHostConnected(host)) return;
       voiceInputController.invalidateIfActive();
       this.socket.attachWithBreakpoint(stored, currentLayoutMode());
       return;
     }
+    this._expectedWorkspace = null;
+    this._attachInFlight = false;
     this._recoveringFrom = '';
     this.socket.listWorkspaces();
   }
@@ -66,6 +83,8 @@ export class WorkspaceController {
       // attach reply: binds us to a workspace -> record MRU + persist last.
       case SessiondType.Composition: {
         const id = msg.workspaceId ?? '';
+        if (this._expectedWorkspace && this._expectedWorkspace !== id) return;
+        this._expectedWorkspace = null;
         this._attachInFlight = false; // attach confirmed
         this._mru.touch(id);
         localStorage.setItem(LAST_WS_KEY, id);
@@ -95,6 +114,8 @@ export class WorkspaceController {
           if (localStorage.getItem(LAST_WS_KEY) === stale) {
             localStorage.removeItem(LAST_WS_KEY);
           }
+          this._expectedWorkspace = null;
+          this._attachInFlight = false;
           this._recoveringFrom = stale;
           this.socket.listWorkspaces();
         }
@@ -113,6 +134,7 @@ export class WorkspaceController {
           if (target.action === 'attach') {
             this._attachInFlight = true;
             voiceInputController.invalidateIfActive();
+            this._expectedWorkspace = target.workspaceId;
             this.socket.attachWithBreakpoint(target.workspaceId, currentLayoutMode());
           } else {
             this.socket.createWorkspace();
@@ -129,6 +151,7 @@ export class WorkspaceController {
           if (target.action === 'attach') {
             this._attachInFlight = true;
             voiceInputController.invalidateIfActive();
+            this._expectedWorkspace = target.workspaceId;
             this.socket.attachWithBreakpoint(target.workspaceId, currentLayoutMode());
           }
         }
@@ -137,6 +160,8 @@ export class WorkspaceController {
 
       // no-survivor recovery path: attach the freshly-created workspace.
       case SessiondType.WorkspaceCreated: {
+        if (this._expectedWorkspace && this._expectedWorkspace !== msg.workspaceId) return;
+        this._expectedWorkspace = msg.workspaceId ?? '';
         this._attachInFlight = true;
         voiceInputController.invalidateIfActive();
         this.socket.attachWithBreakpoint(msg.workspaceId ?? '', currentLayoutMode());
