@@ -30,6 +30,7 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	ArchiveState       *sdkWorkArchiveState     `json:"archiveState,omitempty"`
 	Recovery           *sdkWorkRecovery         `json:"recovery,omitempty"`
 	PurgedSessionIDs   []string                 `json:"purgedSessionIds,omitempty"`
 	MemoryCapture      *sdkMemoryCapture        `json:"memoryCapture,omitempty"`
@@ -106,6 +107,7 @@ type sdkWorkItem struct {
 }
 
 type sdkWorkUpdate struct {
+	ArchiveRestore     *workRestoreRequest   `json:"archiveRestore,omitempty"`
 	Completion         *sdkWorkCompletion    `json:"completion,omitempty"`
 	ID                 string                `json:"id"`
 	ClientRef          string                `json:"clientRef"`
