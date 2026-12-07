@@ -643,6 +643,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	if err == nil {
+		h.reconcileCompletedWorkInputLocked(c, event)
 		h.projectWorkGoalObservationLocked(c, event)
 	}
 	if err != nil {

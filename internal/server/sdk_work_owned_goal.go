@@ -295,6 +295,11 @@ func (s *Server) reconcileWorkOwnedGoals(ctx context.Context) {
 	h := s.sdkChats
 	h.mu.Lock()
 	for _, item := range h.workItems {
+		// Reconcile persisted successful retries too, including turns that
+		// finished before this server version learned to separate input state.
+		if chat := h.chats[item.OwnerSessionID]; chat != nil && chat.LastTurnOutcome == "completed" {
+			h.reconcileCompletedWorkInputLocked(chat, sdkEvent{Type: "turn.completed", ID: chat.LastTurnEventID})
+		}
 		h.syncWorkOwnedTerminalGoalLocked(item)
 	}
 	var reserved sdkWorkItem

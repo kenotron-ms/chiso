@@ -218,7 +218,9 @@ func (ledger *goalLedger) recover() error {
 					document.State = "uncertain"
 				}
 			}
-			if document.State == "active" || document.State == "continuing" {
+			// Managed Work authority lives in this durable ledger. Losing a
+			// runtime interrupts its input, not its already applied condition.
+			if document.Mode != "muxterm-work" && (document.State == "active" || document.State == "continuing") {
 				document.State = "uncertain"
 			}
 			return nil
@@ -414,7 +416,11 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 		} else if event.Type == "goal.command" {
 			document.State = "awaiting-native-observation"
 		} else if event.Type == "session.uncertain" {
-			document.State = "uncertain"
+			if document.Mode == "muxterm-work" {
+				document.ExecutionState = event.Type
+			} else {
+				document.State = "uncertain"
+			}
 		} else if event.Type == "goal.capability" {
 			document.Gap = event.Message
 		} else {

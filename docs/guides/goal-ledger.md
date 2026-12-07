@@ -69,7 +69,9 @@ missing proposals (404), stale control versions (409), pending native controls
 (423), and unavailable ledger storage (503). Storage failures fail closed without
 being reported as human authorization decisions.
 
-On restart, pending receipts become uncertain and active state becomes uncertain.
+On restart, pending goal-control receipts become uncertain and native active
+state becomes uncertain. A Chiso-owned Work goal keeps its applied authority;
+an interrupted input is tracked separately in the chat's recovery state.
 Nothing is replayed. Human pause holds survive restart, including failed or
 uncertain native acknowledgements. Reconcile before making another request.
 For Codex, opening an uncertain chat reads the native goal and reconciles the
@@ -79,6 +81,14 @@ ordinary chat input blocked until an explicit goal control resolves it.
 Passive settings/title loads cannot restart an
 uncertain goal. Legacy native conditions without a human ledger revision require
 explicit adoption through the `/goal` command, not inferred provenance.
+
+An input interruption does not invalidate the Chiso-owned Work condition. For
+older ledgers left uncertain by an input failure, a later accepted input with a
+matching completed-turn receipt restores active goal state when the same Work
+assignment remains authorized. Human holds, blocked Work, changed conditions,
+and unconfirmed goal controls prevent this recovery. The original input receipt
+and interruption history remain intact; neither the input nor its external
+actions are replayed or declared unsuccessful.
 
 ## Authority
 
@@ -96,7 +106,8 @@ human may start it or release a human pause.
 
 ### Conversational resume
 
-A clear human instruction such as “Good to go”, “Go ahead”, or “Resume this goal”
+A clear human instruction such as “Good to go”, “Go ahead”, “Resume this goal”,
+or “Resume the goal for Work #31”
 can unblock and resume the existing goal without another click. Direct main and
 side-chat input is recorded before quoted context is added. Voice uses completed
 provider transcription from a browser-started call. The server records the source
