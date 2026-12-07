@@ -78,10 +78,21 @@ def verify_native_recovery(native, native_ready, select_chat, chat_dir, captures
                 result["powerSettingsAfterEnable"] = command(["pmset", "-g"])
             started = time.time()
             result["sleepRequest"] = command(["sudo", "-n", "pmset", "sleepnow"])
+            effective_request = result["sleepRequest"]
+            # Try the logged-in user's public power paths only after a
+            # definite rejection. An accepted or uncertain request is never
+            # replayed; its OS receipts remain the only success authority.
+            if effective_request["code"] == 71:
+                result["userSleepRequest"] = command(["pmset", "sleepnow"])
+                effective_request = result["userSleepRequest"]
+            if effective_request["code"] == 71:
+                result["interactiveSleepRequest"] = command(["osascript", "-e", 'tell application "System Events" to sleep'])
+                effective_request = result["interactiveSleepRequest"]
             deadline = started + 75
             relevant = []
             while time.time() < deadline:
                 power_log = command(["pmset", "-g", "log"])
+                result["powerLogQuery"] = {"code": power_log["code"], "stderr": power_log["stderr"]}
                 relevant = []
                 for line in power_log["stdout"].splitlines():
                     try:
@@ -92,7 +103,7 @@ def verify_native_recovery(native, native_ready, select_chat, chat_dir, captures
                         relevant.append(line)
                 if any("Entering Sleep state" in line for line in relevant) and any("Wake from" in line for line in relevant):
                     break
-                if result["sleepRequest"]["code"] not in (0, 124):
+                if effective_request["code"] not in (0, 124):
                     break
                 time.sleep(2)
             result["powerEvents"] = relevant
