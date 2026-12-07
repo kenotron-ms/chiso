@@ -119,3 +119,31 @@ installs and build caches out of RAM-backed temporary directories; fresh
 verification runtimes should reuse the development cache.
 
 Before running tests or browser verification on a machine with chiso installed, read [AGENTS.md](../../AGENTS.md). Some service tests operate on real user services. Do not use production ports `8311` or `9090` for verification.
+
+## Agent package update checks
+
+Agent version checks use `npm view <package> version --json`, inheriting the
+server process's working directory and environment. npm resolves
+`npm_config_registry`, project, user and global `.npmrc` settings, scoped
+registries, authentication, certificates and proxies. To override the registry,
+configure npm for the account running the server (or set `npm_config_registry`
+in that process's environment). No separate public-registry fallback is used.
+
+To disable agent registry checks, add this to Chiso's `config.toml` before
+starting the server:
+
+```toml
+[agent_updates]
+disabled = true
+```
+
+This also applies to **Refresh agent scan**. Installed CLI versions are still
+inspected locally. File changes take effect on the next server start.
+
+Successful checks run every 15 minutes. A failed package check logs one generic
+message per failure streak, waits one hour, then doubles the delay on subsequent
+failures up to 24 hours. Refreshing the scan respects this delay. A successful
+check resets the delay. npm output and registry credentials are not logged.
+
+Chiso does not query PyPI or uv indexes for agent versions. Python package
+installation continues through its package manager and its own index settings.

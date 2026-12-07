@@ -19,6 +19,7 @@ import (
 
 // Config is the top-level configuration for chiso.
 type Config struct {
+	AgentUpdates AgentUpdatesConfig `toml:"agent_updates" json:"agent_updates" patch:"readonly"`
 	// Global lane approval policy; omitted preferences preserve the on-disk value.
 	Lanes     LanesConfig     `toml:"lanes" json:"lanes"`
 	Theme     ThemeConfig     `toml:"theme"      json:"theme"`
@@ -33,6 +34,12 @@ type Config struct {
 	Server    ServerConfig    `toml:"server"     json:"server" patch:"readonly"`
 	Restore   RestoreConfig   `toml:"restore"    json:"restore" patch:"readonly"`
 	Voice     VoiceConfig     `toml:"voice"      json:"voice" patch:"readonly"`
+}
+
+// AgentUpdatesConfig controls background package-registry lookups. File-only:
+// changing this setting requires restarting the server.
+type AgentUpdatesConfig struct {
+	Disabled bool `toml:"disabled" json:"disabled"`
 }
 
 // LanesConfig controls newly launched Codex and Claude lanes.

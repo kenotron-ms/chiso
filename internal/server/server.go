@@ -202,7 +202,6 @@ func New(cfg Config) *Server {
 	s.sdkChats.onWorkChange = s.wakeWork
 	s.sdkChats.onWorkResume = s.resumeUnclaimedWorkKickoff
 	s.sdkChats.onHumanGoalResume = s.resumeVoiceGoalIntent
-	s.agentVersions = &codingAgentVersionCache{}
 	s.sdkChats.goals.onChange = s.hub.BroadcastGoalChanged
 	s.sdkJobs = newSDKJobs(s.sdkChats)
 	s.sdkChats.goalDispatch.wg.Add(1)
@@ -227,6 +226,7 @@ func New(cfg Config) *Server {
 	if s.cfg.Theme.Palette == "" {
 		s.cfg = chisocfg.Defaults()
 	}
+	s.agentVersions = &codingAgentVersionCache{disabled: s.cfg.AgentUpdates.Disabled}
 	s.hub.SetResolvedConfig(s.cfg)
 	s.autoUpdate = newAutomaticUpdateState(cfg.ConfigPath)
 	s.reconcileAutomaticUpdate()
