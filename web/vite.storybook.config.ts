@@ -4,6 +4,10 @@ import { defineConfig } from 'vite';
 // those hooks are for the dev-local server and would trigger an air rebuild.
 export default defineConfig({
   base: './',
+  // Keep vendor mappings without embedding all vendor source text in dev responses.
+  optimizeDeps: {
+    rolldownOptions: { output: { sourcemapExcludeSources: true } },
+  },
   // Storybook copies public assets through staticDirs.
   publicDir: false,
   // Only explicitly public Storybook variables may enter a Pages bundle.

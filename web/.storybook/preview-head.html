@@ -1,1 +1,15 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+  // Storybook retains instrumented canvas queries in its parent window. Those
+  // queries belong to this document and must not keep an unloaded preview alive.
+  window.addEventListener('pagehide', () => {
+    try {
+      const state = window.__STORYBOOK_ADDON_INTERACTIONS_INSTRUMENTER__?.state;
+      if (state && window.parent.__STORYBOOK_ADDON_INTERACTIONS_INSTRUMENTER_STATE__ === state) {
+        delete window.parent.__STORYBOOK_ADDON_INTERACTIONS_INSTRUMENTER_STATE__;
+      }
+    } catch {
+      // Cross-origin composed previews do not own a parent-side state cache.
+    }
+  });
+</script>
