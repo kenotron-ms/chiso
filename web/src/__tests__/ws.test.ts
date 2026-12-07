@@ -129,6 +129,7 @@ describe('ChisoSocket', () => {
     const ws = MockWebSocket.instances[0];
     ws.simulateOpen();
 
+    mux.expectAttachment('ws-1');
     ws.simulateMessage(JSON.stringify({ type:SessiondType.Composition, workspaceId:'ws-1', panes:[] }));
     const inputData = new Uint8Array([104, 105]); // "hi"
     mux.sendPaneInput(7, inputData);

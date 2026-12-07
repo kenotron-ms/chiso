@@ -277,6 +277,7 @@ export class ChisoSocket {
   private _reconnectAttempts = 0;
   private _intentionalClose = false;
   private _attachmentReady = false;
+  private _hostStates = new Map<string,string>();
   private _nextCloseCid = 1;
   private _pendingCloseRequests = new Map<number, PendingCloseRequest>();
   private _nextWorkspaceScreenCid = 1;
@@ -381,6 +382,18 @@ export class ChisoSocket {
     return () => this._workspaceListListeners.delete(cb);
   }
 
+  isHostConnected(host:string): boolean { return this._hostStates.get(host) === 'connected'; }
+  hostState(host:string): string | undefined { return this._hostStates.get(host); }
+  expectAttachment(workspaceId:string): void {
+    this._lastAttachTarget = workspaceId;
+    this._attachmentReady = false;
+  }
+
+  /** App-only relay subscription; never buffered and never sent to sessiond. */
+  appRemotesSubscribe(enabled:boolean): void {
+    if (this._ws?.readyState === WebSocket.OPEN) this._ws.send(JSON.stringify({type:'app-remotes-subscribe',enabled}));
+  }
+
   connect(): void {
     this._intentionalClose = false;
     this._reconnectAttempts = 0;
@@ -392,6 +405,7 @@ export class ChisoSocket {
     this._intentionalClose = true;
     this._attachmentReady = false;
     this._lastAttachTarget = null;
+    this._hostStates.clear();
     this._clearHeartbeat();
     this._disposeWakeListeners?.();
     this._disposeWakeListeners = null;
@@ -401,10 +415,8 @@ export class ChisoSocket {
     this._rejectPendingWorkspaceScreens(new Error('The workspace preview connection closed.'));
     this._rejectPendingFinishedClears(new Error('The Fleet connection closed.'));
     this._clearTimer();
-    if (this._ws) {
-      this._ws.close();
-      this._ws = null;
-    }
+    this._discard(this._ws);
+    this._ws = null;
   }
 
   // --- waking up ------------------------------------------------------------
@@ -835,6 +847,7 @@ export class ChisoSocket {
    * call resize).
    */
   resize(paneId: number, cols: number, rows: number): void {
+    if (!this._attachmentReady) return;
     this.sendSessiond({ type: SessiondType.Resize, paneId, cols, rows });
   }
 
@@ -847,6 +860,7 @@ export class ChisoSocket {
    * resize()'s shape exactly — same three fields, different type.
    */
   paneFocus(paneId: number, cols: number, rows: number): void {
+    if (!this._attachmentReady) return;
     this.sendSessiond({
       type: SessiondType.PaneFocus,
       paneId,
@@ -860,6 +874,7 @@ export class ChisoSocket {
     this._intentionalClose = true;
     this._attachmentReady = false;
     this._lastAttachTarget = null;
+    this._hostStates.clear();
     this._clearHeartbeat();
     this._disposeWakeListeners?.();
     this._disposeWakeListeners = null;
@@ -1148,6 +1163,7 @@ export class ChisoSocket {
     this._discard(this._ws);
     this._lastAttemptAt = Date.now();
     this._attachmentReady = false;
+    this._hostStates.clear();
 
     const ws = new WebSocket(this._url);
     ws.binaryType = 'arraybuffer';
@@ -1186,6 +1202,7 @@ export class ChisoSocket {
     };
 
     ws.onmessage = (ev: MessageEvent) => {
+      if (this._ws !== ws) return;
       // Binary pane-data frame: [4-byte LE paneId][raw bytes].
       if (ev.data instanceof ArrayBuffer) {
         if (ev.data.byteLength >= 4) {
@@ -1197,7 +1214,7 @@ export class ChisoSocket {
       // Text frame — JSON control message
       if (typeof ev.data === 'string') {
         const raw = JSON.parse(ev.data) as Record<string, unknown>;
-        if (raw.type === SessiondType.Composition) this._attachmentReady = true;
+        if (raw.type === SessiondType.Composition) this._attachmentReady = raw.workspaceId === this._lastAttachTarget;
         if (raw.type === 'connection-pong') {
           clearTimeout(this._probeTimer);
           this._probeTimer = undefined;
@@ -1234,6 +1251,7 @@ export class ChisoSocket {
             // Relay-only, and inert for the frozen store: state.ts's
             // applySessiond already ends in `default: return`, so this frame
             // passing through onSessiondMessage above changes nothing there.
+            if (typeof raw.host === 'string' && typeof raw.state === 'string') this._hostStates.set(raw.host,raw.state);
             this.onHostState?.(raw);
           }
         }

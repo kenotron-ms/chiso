@@ -864,6 +864,10 @@ func (c *Client) startHostSession(h transport.HostRef, generation uint64) {
 	var stale *hostSession
 
 	c.sessMu.Lock()
+	if c.appOnly && !c.appRemotesWanted {
+		c.sessMu.Unlock()
+		return
+	}
 	if c.sessions == nil {
 		c.sessions = make(map[string]*hostSession)
 	}
@@ -1014,10 +1018,13 @@ func (c *Client) sessionsSnapshot() []*hostSession {
 	return out
 }
 
-// teardownSessions cancels every session and closes every connection. Called
-// when the browser goes away.
+// teardownSessions cancels every session and closes every connection when
+// the browser leaves, or its app observer hands remote control to a terminal.
 func (c *Client) teardownSessions() {
 	c.sessMu.Lock()
+	if c.appOnly {
+		c.appRemotesWanted = false
+	}
 	sessions := make([]*hostSession, 0, len(c.sessions))
 	for id, s := range c.sessions {
 		sessions = append(sessions, s)

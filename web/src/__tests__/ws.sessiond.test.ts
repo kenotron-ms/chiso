@@ -184,6 +184,7 @@ describe('ChisoSocket sessiond senders', () => {
 
   it('sendPaneInput() emits a binary frame that round-trips via decodePaneFrame', () => {
     const { mux, ws } = openSocket();
+    mux.expectAttachment('ws-1');
     ws.onmessage?.({ data:JSON.stringify({ type:SessiondType.Composition, workspaceId:'ws-1', panes:[] }) } as MessageEvent);
     const input = new Uint8Array([104, 105]); // "hi"
     mux.sendPaneInput(7, input);

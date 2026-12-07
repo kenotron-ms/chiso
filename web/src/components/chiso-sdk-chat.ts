@@ -88,9 +88,11 @@ type DigestEntry = { workId:string; text:string; at:string; count:number; propos
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
-type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?: {top:number; follow:boolean} };
+type ChatScrollAnchor = { kind:'user'|'assistant'; id?:string; at?:string; offset:number };
+type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor };
+type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
 const transcriptCache = new Map<string, CachedTranscript>();
-const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scrollTop: number; follow: boolean }>();
+const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
 const transcriptCacheKey = (id: string) => `muxterm-chat-transcript:v3:${id}`;
 const draftCache = new Map<string, string>();
 const draftKey = (id: string, kind: 'message' | 'agent') => `muxterm-chat-draft:${kind}:${id}`;
@@ -241,6 +243,7 @@ export class ChisoSDKChat extends LitElement {
   @state() private drawerOpen = false;
   private drawerMounted = false;
   private drawerMotion = false;
+  @state() private restoringView = false;
   private workDigest = new Map<string, DigestEntry>();
   private workDigestTimer?: number;
   private workReturnFocus?: HTMLElement;
@@ -681,6 +684,7 @@ export class ChisoSDKChat extends LitElement {
     @media (prefers-reduced-motion:reduce) { .send-icon { animation:none; } }
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
     .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
+    .drawer[data-restoring] { transition:none; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
     .text .md-file-link::part(button) { min-inline-size:0; min-height:0; justify-content:flex-start; background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; }
@@ -704,6 +708,7 @@ export class ChisoSDKChat extends LitElement {
     window.addEventListener('focus', this.resumeConnection);
     window.addEventListener('online', this.onOnline);
     window.addEventListener('pageshow', this.resumeConnection);
+    window.addEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.observe(this);
     window.addEventListener('keydown', this.stopVoiceOnEscape);
     window.addEventListener('dragover', this.preventFileNavigation);
@@ -778,6 +783,7 @@ export class ChisoSDKChat extends LitElement {
     window.removeEventListener('focus', this.resumeConnection);
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('pageshow', this.resumeConnection);
+    window.removeEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.disconnect();
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
@@ -821,6 +827,7 @@ export class ChisoSDKChat extends LitElement {
     this.flushAgentDraft();
     this.persistTranscriptCache();
     this.idleSuspended = true;
+    this.lastConnectionRetryAt = 0;
     this.historyEpoch++;
     this.historyAbort?.abort();
     this.stream?.close(); this.stream = undefined;
@@ -858,6 +865,7 @@ export class ChisoSDKChat extends LitElement {
     const away = Date.now() - this.lastActivationAt;
     this.lastActivationAt = Date.now();
     if (!this.isConnected || !this.activeSession || document.hidden) return;
+    if (away < 250 && !this.idleSuspended && !this.reconnectFailed) return;
     void fetchVoiceStatus().then(status => {
       this.voiceAvailable = status.enabled && !status.restartRequired;
     });
@@ -865,6 +873,11 @@ export class ChisoSDKChat extends LitElement {
     if (this.idleSuspended || this.reconnectFailed || away > 60_000 || (this.reconnectFailures > 0 && !this.reconnectTimer)) {
       this.idleSuspended = false;
       this.retryConnection();
+    } else if (this.stream?.readyState === EventSource.OPEN) {
+      // Focus can return without a visibility change after a short sleep.
+      // Reopen from the accepted event cursor without resetting pending input.
+      this.stream.close(); this.stream = undefined;
+      this.openStream(this.activeSession, this.historyEpoch);
     }
   };
   private readonly onOnline = () => {
@@ -1150,6 +1163,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private connect() {
     if (!this.isConnected || !this.sessionId || this.activeSession === this.sessionId) return;
+    this.restoringView = true;
     this.stopDictation();
     this.flushDraft();
     this.flushAgentDraft();
@@ -1209,12 +1223,17 @@ export class ChisoSDKChat extends LitElement {
       this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId) || this.chat;
       this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
       this.restoringScroll = true;
-      void this.restoreRetainedScroll(epoch, retained.scrollTop, retained.follow);
+      void this.restoreRetainedScroll(epoch, retained.scroll);
       return;
     }
     const cached = readTranscriptCache(this.sessionId);
     const scroll = cached?.scroll;
-    this.resumeScroll = scroll && Number.isFinite(scroll.top) && scroll.top >= 0 ? scroll : undefined;
+    const anchor = scroll?.anchor;
+    this.resumeScroll = scroll && Number.isFinite(scroll.top) && scroll.top >= 0 ? {
+      top:scroll.top, follow:scroll.follow === true,
+      anchor:anchor && (anchor.kind === 'user' || anchor.kind === 'assistant') && Number.isFinite(anchor.offset) &&
+        ((typeof anchor.id === 'string' && anchor.id.length > 0) || (typeof anchor.at === 'string' && Number.isFinite(Date.parse(anchor.at)))) ? anchor : undefined,
+    } : undefined;
     this.chat = sdkChats.chats.find(c => c.id === this.sessionId) || cached?.chat;
     this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
     this.busy = this.chat?.state === 'working';
@@ -1223,25 +1242,51 @@ export class ChisoSDKChat extends LitElement {
       this.currentTurn = Math.max(...cached.blocks.map(block => block.turn));
       this.nextBlockKey = Math.max(...cached.blocks.map(block => block.key));
       this.visibleEnd = this.transcriptRows().length;
-      void this.updateComplete.then(() => {
-        if (epoch !== this.historyEpoch || this.historyUserInteracted) return;
-        const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-        if (body) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
-      });
+      void this.restoreScrollAfterLayout(epoch, this.resumeScroll);
     }
     if (document.hidden) this.idleSuspended = true;
     else {
       void this.loadRecent(this.sessionId, epoch, this.historyAbort.signal);
     }
   }
-  private detachingScroll?: { top:number; follow:boolean };
+  private detachingScroll?: ChatScrollSnapshot;
   prepareForDetach(): void {
+    this.detachingScroll = this.captureScrollPosition();
+  }
+  private captureScrollPosition(): ChatScrollSnapshot | undefined {
     const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-    if (body) this.detachingScroll = {top:body.scrollTop, follow:body.scrollHeight - body.scrollTop - body.clientHeight < 100};
+    if (!body || body.clientHeight === 0) return undefined;
+    const scroll:ChatScrollSnapshot = {top:body.scrollTop, follow:body.scrollHeight-body.scrollTop-body.clientHeight < 100};
+    if (scroll.follow || this.selectedAgent) return scroll;
+    const bounds = body.getBoundingClientRect();
+    const rows = this.transcriptRows();
+    for (const node of body.querySelectorAll<HTMLElement>('[data-row-index]')) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue;
+      const block = rows[Number(node.dataset.rowIndex)]?.block;
+      if (!block || (block.kind !== 'user' && block.kind !== 'assistant')) continue;
+      const at = block.firstDeltaAt || block.at;
+      if (block.id || at) scroll.anchor = {kind:block.kind, id:block.id, at, offset:rect.top-bounds.top};
+      break;
+    }
+    return scroll;
+  }
+  private matchesScrollAnchor(block:Block, anchor:ChatScrollAnchor): boolean {
+    return block.kind === anchor.kind && (anchor.id ? block.id === anchor.id : (block.firstDeltaAt || block.at) === anchor.at);
+  }
+  private scrollAnchorIndex(scroll:ChatScrollSnapshot | undefined): number {
+    const anchor = scroll?.anchor;
+    return anchor ? this.transcriptRows().findIndex(row => this.matchesScrollAnchor(row.block, anchor)) : -1;
+  }
+  private restoreScrollPosition(body:HTMLElement, scroll:ChatScrollSnapshot | undefined): void {
+    if (!scroll || scroll.follow) { body.scrollTop = body.scrollHeight; return; }
+    const index = this.scrollAnchorIndex(scroll);
+    const node = index < 0 ? null : body.querySelector<HTMLElement>(`[data-row-index="${index}"]`);
+    if (node && scroll.anchor) body.scrollTop += node.getBoundingClientRect().top-body.getBoundingClientRect().top-scroll.anchor.offset;
+    else body.scrollTop = scroll.top;
   }
   private retainChatView() {
     if (!this.activeSession || !this.loadedEvents.length) return;
-    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
     const state = {
       chat: this.chat, blocks: this.blocks, voiceEntries: this.voiceEntries, trajectory: this.trajectory, busy: this.busy,
       loadedEvents: [...this.loadedEvents], liveEvents: [...this.liveEvents],
@@ -1264,25 +1309,34 @@ export class ChisoSDKChat extends LitElement {
     retainedChatViews.delete(this.activeSession);
     retainedChatViews.set(this.activeSession, {
       restore: view => { Object.assign(view, state); },
-      scrollTop: this.detachingScroll?.top ?? body?.scrollTop ?? 0,
-      follow: this.detachingScroll?.follow ?? (!body || body.scrollHeight - body.scrollTop - body.clientHeight < 100),
+      scroll: this.detachingScroll ?? this.captureScrollPosition() ?? {top:0, follow:true},
     });
     while (retainedChatViews.size > 4) retainedChatViews.delete(retainedChatViews.keys().next().value!);
   }
-  private async restoreRetainedScroll(epoch: number, top: number, follow: boolean) {
+  private async restoreScrollAfterLayout(epoch:number, scroll:ChatScrollSnapshot | undefined) {
+    this.restoringScroll = true;
     try {
       for (let frame = 0; frame < 3; frame++) {
         await this.updateComplete;
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         if (epoch !== this.historyEpoch || !this.isConnected) return;
         const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-        if (body && !this.historyUserInteracted) body.scrollTop = follow ? body.scrollHeight : top;
+        if (body && !this.historyUserInteracted) this.restoreScrollPosition(body, scroll);
       }
     } finally {
-      if (epoch === this.historyEpoch) this.restoringScroll = false;
+      if (epoch === this.historyEpoch) {
+        this.restoringScroll = false;
+        this.restoringView = false;
+      }
     }
+    if (epoch === this.historyEpoch && this.isConnected) {
+      this.updateVisibleRows();
+      this.updateScrollBottomVisibility();
+    }
+  }
+  private async restoreRetainedScroll(epoch:number, scroll:ChatScrollSnapshot) {
+    await this.restoreScrollAfterLayout(epoch, scroll);
     if (epoch !== this.historyEpoch || !this.isConnected) return;
-    this.updateScrollBottomVisibility();
     if (document.hidden) this.idleSuspended = true;
     else this.openStream(this.activeSession, epoch);
     if (this.selectedAgent || this.workExpanded.size) void this.loadAgentHistory();
@@ -1451,16 +1505,20 @@ export class ChisoSDKChat extends LitElement {
   private retryAgentHistory() {
     void this.loadAgentHistory();
   }
-  private resumeScroll?: {top:number; follow:boolean};
+  private resumeScroll?: ChatScrollSnapshot;
   private persistTranscriptCache = () => {
     if (!this.activeSession) return;
     const pending = new Set(this.pendingInputs.values());
-    const blocks = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key))
-      .slice(-80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
+    const messages = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key));
+    const scroll = this.selectedAgent ? readTranscriptCache(this.activeSession)?.scroll : this.detachingScroll ?? this.captureScrollPosition();
+    const anchor = scroll?.anchor;
+    const anchorIndex = anchor ? messages.findIndex(block => this.matchesScrollAnchor(block, anchor)) : -1;
+    // Keep the reading window within the existing bounded cache. Its pixel
+    // offset in a longer transcript cannot be applied to a truncated tail.
+    const start = Math.max(0, anchorIndex < 0 ? messages.length-80 : Math.min(messages.length-80, anchorIndex-10));
+    const blocks = messages.slice(start,start+80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
     if (!blocks.length) return;
     const chat = this.chat?.id === this.activeSession ? this.chat : undefined;
-    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-    const scroll = this.selectedAgent ? undefined : this.detachingScroll ?? (body ? {top:body.scrollTop, follow:body.scrollHeight-body.scrollTop-body.clientHeight < 100} : undefined);
     let encoded = JSON.stringify({ blocks, chat, scroll });
     while (encoded.length > 400_000 && blocks.length > 1) {
       blocks.shift();
@@ -1500,7 +1558,12 @@ export class ChisoSDKChat extends LitElement {
       const cachedTurns = new Set(this.blocks.filter(block => block.kind === 'user').map(block => block.turn)).size;
       const targetTurns = this.resumeScroll && !this.resumeScroll.follow ? cachedTurns : Math.min(4, cachedTurns);
       const userTurns = () => events.filter(event => event.type === 'input.accepted' && event.kind !== 'steer' && event.source !== 'operator-lane' && event.source !== 'chat-message' && !event.origin).length;
-      while (hasMore && userTurns() < targetTurns) {
+      const anchor = this.resumeScroll?.anchor;
+      const anchorTime = anchor?.at ? Date.parse(anchor.at) : NaN;
+      const hasAnchorContext = () => !anchor || events.some(event =>
+        Number.isFinite(anchorTime) ? event.type === 'input.accepted' && Date.parse(event.at || '') <= anchorTime
+          : !!anchor.id && (event.inputId === anchor.id || event.itemId === anchor.id));
+      while (hasMore && (userTurns() < targetTurns || !hasAnchorContext())) {
         const olderResponse = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?before=${from}&view=messages`), { signal, cache:'no-store' }, {reportErrors:false});
         if (!olderResponse.ok) throw new Error(`History request failed (${olderResponse.status})`);
         const older = await olderResponse.json() as HistoryPage;
@@ -1519,16 +1582,19 @@ export class ChisoSDKChat extends LitElement {
       this.queueTranscriptCache();
       this.busy = this.chat?.state === 'working';
       const rows = this.transcriptRows();
-      this.visibleStart = rows.length <= 80 ? 0 : Math.max(0, rows.length - 35); this.visibleEnd = rows.length;
+      const anchorIndex = this.scrollAnchorIndex(this.resumeScroll);
+      this.visibleStart = anchorIndex >= 0 ? Math.max(0,anchorIndex-10) : rows.length <= 80 ? 0 : Math.max(0,rows.length-35);
+      this.visibleEnd = anchorIndex >= 0 ? Math.min(rows.length,anchorIndex+20) : rows.length;
       await this.updateComplete;
       if (epoch !== this.historyEpoch) return;
       const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-      if (body && !this.historyUserInteracted) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
+      if (body && !this.historyUserInteracted) this.restoreScrollPosition(body, this.resumeScroll);
       // The byte offset precedes any events written during the history fetch.
       this.openStream(id, epoch);
       await this.fillRecentHistory(epoch);
       if (epoch === this.historyEpoch) {
         this.resumeScroll = undefined;
+        this.restoringView = false;
         this.queueTranscriptCache();
         this.loadOpenWorkDetails();
       }
@@ -1585,8 +1651,7 @@ export class ChisoSDKChat extends LitElement {
   private retryConnection() {
     if (Date.now() - this.lastConnectionRetryAt < 250) return;
     this.lastConnectionRetryAt = Date.now();
-    const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-    if (body && !this.selectedAgent) this.resumeScroll = {top:body.scrollTop, follow:body.scrollHeight-body.scrollTop-body.clientHeight < 100};
+    if (!this.selectedAgent) this.resumeScroll = this.captureScrollPosition();
     this.historyUserInteracted = false;
     this.historyEpoch++;
     this.historyAbort?.abort();
@@ -1691,7 +1756,7 @@ export class ChisoSDKChat extends LitElement {
           await this.updateComplete;
           if (epoch !== this.historyEpoch || this.historyUserInteracted) break;
           const body = this.shadowRoot?.querySelector<HTMLElement>('.body');
-          if (body) body.scrollTop = this.resumeScroll && !this.resumeScroll.follow ? this.resumeScroll.top : body.scrollHeight;
+          if (body) this.restoreScrollPosition(body, this.resumeScroll);
         }
       }
     }
@@ -3738,7 +3803,7 @@ export class ChisoSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <chiso-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''} ${this.drawerMotion ? 'pane-motion' : ''}" style=${`--utility-width:${this.drawerWidth}px`} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+    <chiso-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''} ${this.drawerMotion && !this.restoringView ? 'pane-motion' : ''}" style=${`--utility-width:${this.drawerWidth}px`} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
       ${this.compact && !this.standalone ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
@@ -3786,7 +3851,7 @@ export class ChisoSDKChat extends LitElement {
     </div></div>
       ${this.drawerOpen || this.drawerMounted ? keyed(this.sessionId, this.mobileWorkDetail
         ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.setPaneMode('chat'); }}><chiso-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${() => this.setPaneMode('chat')}>← Back to chat</chiso-ui-button>${this.utilityContent()}</dialog>`
-        : html`<aside class="drawer utility-motion" ?data-open=${this.drawerOpen} ?inert=${!this.drawerOpen} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><chiso-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></chiso-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
+        : html`<aside class="drawer utility-motion" ?data-restoring=${this.restoringView} ?data-open=${this.drawerOpen} ?inert=${!this.drawerOpen} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><chiso-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></chiso-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
     </div>${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}`;
   }
 }
