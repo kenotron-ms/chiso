@@ -133,7 +133,6 @@ for index, (chat_id, title) in enumerate([
 }) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
-session_socket = server_url.with_name("sessiond.sock")
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 settings.write_text('{"keepSessionsOnQuit":false}\n')
@@ -169,7 +168,7 @@ try:
         check=True,
     )
     wait_for("local Chiso server", server_url.exists)
-    wait_for("isolated sessiond socket", session_socket.is_socket)
+    # Browser controls must be usable before a terminal lazily starts sessiond.
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
