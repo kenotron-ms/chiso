@@ -58,6 +58,9 @@ func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
 }
 
 func agentChatPathAllowed(method, path string) bool {
+	if path == "/api/feedback/github" {
+		return method == http.MethodPost
+	}
 	if path == "/api/notifications" {
 		return method == http.MethodPost
 	}
