@@ -61,6 +61,7 @@ func (h *sdkChatHost) finishArchivedWorkLocked(c *sdkChat) error {
 			continue
 		}
 		updated := *item
+		updated.ArchiveState = &sdkWorkArchiveState{Status: item.Status, Outcome: item.Outcome, NextAction: item.NextAction, BlockedReason: item.BlockedReason, NeedsHuman: item.NeedsHuman}
 		updated.Status = "cancelled"
 		updated.Outcome = archivedByUser
 		updated.NextAction, updated.BlockedReason = "", ""

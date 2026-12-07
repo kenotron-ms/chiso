@@ -121,6 +121,29 @@ condition cannot be changed after dispatch; steering the running native goal
 requires its own human goal control. A human pause remains in force until a
 human resumes it.
 
+## Recover Work after accidental archiving
+
+Restoring a chat alone leaves its unfinished Work cancelled. After explicitly
+asking to continue the same task in the restored owner chat, use
+`restore_archived_work` with the original `work_id`, unchanged `owner_session_id`,
+current `expected_revision`, a stable `client_ref`, and a `reason` recording the
+recovery request. The corresponding operation is
+`POST /api/sdk-work/{id}/restore`, with `clientRef`, `ownerSessionId`,
+`expectedRevision`, and `reason`.
+
+The owner chat, an authenticated human, or a trusted same-user external tool can
+request recovery. Other chats cannot. The operation requires an actual
+archive-induced cancellation and a restored owner; it cannot recover deliberately
+cancelled Work. It retains the Work identity, dependencies, goal, finished plan
+steps, evidence, history, and existing dispatch. Retrying the same request returns
+the current record without replaying effects.
+
+Recovery restores the previous blocker when available. Human holds and paused,
+changed, or unconfirmed owner goals keep recovered Work blocked. Goal controls
+still require their existing authorization. Recovery itself never resumes a goal,
+starts a turn, or dispatches another worker. Read the recovered Work and owner's
+Goal tab before continuing.
+
 ## Fields and tools
 
 `createdBy` is immutable provenance; `ownerSessionId` is the current worker.
