@@ -143,10 +143,11 @@ export const appNotifications = {
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
 // Legacy inline alerts stringify errors before the notification bridge sees
-// them. Retain the read-only recovery classification across that conversion.
+// them. Retain scoped recovery classification across that conversion,
+// including an uncertain mutation acknowledgement while receipts are checked.
 const quietTransportDetails=new Set<string>();
 class ConnectionRecoveryError extends TypeError {
-  constructor(message:string,options:ErrorOptions,readOnly:boolean) {super(message,options);if(readOnly) quietTransportDetails.add(message);}
+  constructor(message:string,options:ErrorOptions) {super(message,options);quietTransportDetails.add(message);}
 }
 export function isConnectionRecoveryError(error:unknown):boolean {return error instanceof ConnectionRecoveryError;}
 export function isManagedRequestError(error:unknown):boolean {
@@ -216,11 +217,11 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
     try {response=await globalThis.fetch(input,init);} catch(error) {
       if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error},readOnly);
+      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
     }
     if([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After')) {
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)},true);
+      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});
       const detail=(await response.clone().text()).trim();
       if(detail) quietTransportDetails.add(detail);
     } else {

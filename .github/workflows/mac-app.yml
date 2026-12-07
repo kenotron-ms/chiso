@@ -23,13 +23,24 @@ on:
         description: Run only the isolated runtime migration rehearsal
         type: boolean
         default: false
+      native_only:
+        description: Run only the native app, browser and recovery verification
+        type: boolean
+        default: false
+      verification_runner:
+        description: Runner for native_only verification (Intel bypasses ARM capacity constraints)
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
 
 permissions:
   contents: read
 
 jobs:
   validate-scope:
-    if: github.event_name == 'workflow_dispatch' && inputs.android_only && inputs.runtime_only
+    if: github.event_name == 'workflow_dispatch' && ((inputs.android_only && inputs.runtime_only) || (inputs.native_only && (inputs.android_only || inputs.runtime_only || inputs.signed_preview)))
     runs-on: ubuntu-24.04
     steps:
       - run: |
@@ -38,7 +49,7 @@ jobs:
 
   build:
     if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.native_only && inputs.verification_runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -59,11 +70,16 @@ jobs:
         run: desktop/build-mac.sh
 
       - name: Verify and archive app
+        id: native-archive
+        env:
+          ARCHIVE_ARCH: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
         run: |
           codesign --verify --strict --verbose=2 'desktop/bin/Muxterm.app'
           ditto -c -k --sequesterRsrc --keepParent \
             'desktop/bin/Muxterm.app' \
-            'desktop/bin/Muxterm-macos-arm64.zip'
+            "desktop/bin/Muxterm-macos-${ARCHIVE_ARCH}.zip"
+          echo "archive=desktop/bin/Muxterm-macos-${ARCHIVE_ARCH}.zip" >> "$GITHUB_OUTPUT"
+          echo "arch=${ARCHIVE_ARCH}" >> "$GITHUB_OUTPUT"
 
       - name: Verify Mac Quit and background session choice
         run: bash desktop/verify-quit-mac.sh
@@ -88,12 +104,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muxterm-macos-arm64
-          path: desktop/bin/Muxterm-macos-arm64.zip
+          name: muxterm-macos-${{ steps.native-archive.outputs.arch }}
+          path: ${{ steps.native-archive.outputs.archive }}
           if-no-files-found: error
 
   signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -154,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -178,18 +194,18 @@ jobs:
         run: bash tools/verify-automatic-updates-dtu.sh
 
   android-migration-preview:
-    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only && !inputs.native_only
     uses: ./.github/workflows/chiso-android-migration.yml
     with:
       baseline_tag: v0.52.289
     secrets: inherit
 
   runtime-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.native_only
     uses: ./.github/workflows/chiso-runtime-migration.yml
 
   launchd-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
     needs: build
     runs-on: macos-26
     timeout-minutes: 30
