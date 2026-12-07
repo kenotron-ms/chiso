@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -57,6 +58,9 @@ def verify_native_recovery(native, native_ready, select_chat, chat_dir, captures
         raise AssertionError("Native Terminal did not establish a real sessiond shell")
 
     result["powerCapabilities"] = command(["pmset", "-g", "cap"])
+    result["powerSettings"] = command(["pmset", "-g"])
+    result["powerAssertions"] = command(["pmset", "-g", "assertions"])
+    sleep_disabled = bool(re.search(r"(?m)^\s*SleepDisabled\s+1\s*$", result["powerSettings"]["stdout"]))
     wake = (datetime.now() + timedelta(seconds=45)).strftime("%m/%d/%y %H:%M:%S")
     result["scheduleWake"] = command(["sudo", "-n", "pmset", "schedule", "wakeorpoweron", wake])
     result.update(status="checking", scheduledWake=wake)
@@ -66,6 +70,12 @@ def verify_native_recovery(native, native_ready, select_chat, chat_dir, captures
         if result["scheduleWake"]["code"] != 0:
             result.update(status="BLOCKED", reason="Runner refused the scheduled wake required for an isolated sleep check")
         else:
+            # Hosted images may explicitly disable sleep. This is an owned,
+            # disposable runner; temporarily restore normal sleep only after
+            # its wake is confirmed, then restore the original preference.
+            if sleep_disabled:
+                result["enableRunnerSleep"] = command(["sudo", "-n", "pmset", "-a", "disablesleep", "0"])
+                result["powerSettingsAfterEnable"] = command(["pmset", "-g"])
             started = time.time()
             result["sleepRequest"] = command(["sudo", "-n", "pmset", "sleepnow"])
             deadline = started + 75
@@ -92,6 +102,8 @@ def verify_native_recovery(native, native_ready, select_chat, chat_dir, captures
             result.update(status="PASS" if slept and woke else "BLOCKED",
                           reason="Observed OS sleep/wake receipts" if slept and woke else "Runner did not produce OS sleep/wake receipts for the scheduled request")
     finally:
+        if "enableRunnerSleep" in result:
+            result["restoreRunnerSleepPreference"] = command(["sudo", "-n", "pmset", "-a", "disablesleep", "1"])
         if result["scheduleWake"]["code"] in (0, 124):
             result["scheduledState"] = command(["pmset", "-g", "sched"])
             result["cancelOwnWake"] = command(["sudo", "-n", "pmset", "schedule", "cancel", "wakeorpoweron", wake])
