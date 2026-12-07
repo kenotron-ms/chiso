@@ -3,9 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +17,8 @@ import (
 )
 
 // The installer is interactive, but these checks only inspect installed CLIs
-// and public package metadata. They run even when no settings page is open.
+// and package metadata through the configured package manager. They run even
+// when no settings page is open.
 var codingAgentVersions = []struct {
 	harness, executable, npmPackage string
 }{
@@ -46,6 +47,15 @@ type codingAgentVersionCache struct {
 	mu        sync.RWMutex
 	refreshMu sync.Mutex
 	agents    []codingAgentVersion
+	disabled  bool
+	registry  map[string]*agentRegistryCheck
+}
+
+// registry is accessed only during refresh, under refreshMu. Each worker owns
+// one package's state; separate packages can fail and recover independently.
+type agentRegistryCheck struct {
+	nextAttempt time.Time
+	backoff     time.Duration
 }
 
 func (c *codingAgentVersionCache) snapshot() []codingAgentVersion {
@@ -72,12 +82,20 @@ func (c *codingAgentVersionCache) refresh(ctx context.Context) {
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
 	agents := make([]codingAgentVersion, len(codingAgentVersions))
+	if c.registry == nil {
+		c.registry = make(map[string]*agentRegistryCheck)
+	}
+	for _, info := range codingAgentVersions {
+		if c.registry[info.npmPackage] == nil {
+			c.registry[info.npmPackage] = &agentRegistryCheck{}
+		}
+	}
 	var workers sync.WaitGroup
 	for i, info := range codingAgentVersions {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			agents[i] = inspectCodingAgent(ctx, info.harness, info.executable, info.npmPackage)
+			agents[i] = c.inspectCodingAgent(ctx, info.harness, info.executable, info.npmPackage)
 		}()
 	}
 	workers.Wait()
@@ -89,7 +107,7 @@ func (c *codingAgentVersionCache) refresh(ctx context.Context) {
 	c.mu.Unlock()
 }
 
-func inspectCodingAgent(ctx context.Context, harness, executable, npmPackage string) codingAgentVersion {
+func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harness, executable, npmPackage string) codingAgentVersion {
 	status := codingAgentVersion{Harness: harness, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	path, err := sdkExecutablePath(executable)
 	if harness == "opencode" {
@@ -120,36 +138,57 @@ func inspectCodingAgent(ctx context.Context, harness, executable, npmPackage str
 			status.Installed = false
 		}
 	}
-	if npmPackage != "" {
-		status.LatestVersion = latestNPMPackageVersion(ctx, npmPackage)
+	if npmPackage != "" && !c.disabled {
+		status.LatestVersion = c.latestNPMPackageVersion(ctx, npmPackage)
 		status.UpdateAvailable = status.Installed && olderAgentVersion(status.Version, status.LatestVersion)
 	}
 	return status
 }
 
-func latestNPMPackageVersion(ctx context.Context, packageName string) string {
-	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (c *codingAgentVersionCache) latestNPMPackageVersion(ctx context.Context, packageName string) string {
+	check := c.registry[packageName]
+	if time.Now().Before(check.nextAttempt) {
+		return ""
+	}
+	version, err := queryNPMPackageVersion(ctx, packageName)
+	if ctx.Err() != nil {
+		return ""
+	}
+	if err == nil {
+		*check = agentRegistryCheck{}
+		return version
+	}
+	if check.backoff == 0 {
+		// Do not log npm output: it may contain registry credentials or private URLs.
+		log.Printf("agent updates: npm metadata check failed for %s; backing off (up to 24h)", packageName)
+		check.backoff = time.Hour
+	} else {
+		check.backoff = min(check.backoff*2, 24*time.Hour)
+	}
+	check.nextAttempt = time.Now().Add(check.backoff)
+	return ""
+}
+
+func queryNPMPackageVersion(ctx context.Context, packageName string) (string, error) {
+	requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	endpoint := "https://registry.npmjs.org/" + url.PathEscape(packageName) + "/latest"
-	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
+	npm, err := sdkExecutablePath("npm")
 	if err != nil {
-		return ""
+		return "", err
 	}
-	response, err := http.DefaultClient.Do(request)
+	// Inherit cwd and environment, just like npm installs. npm owns registry
+	// selection (including scopes), authentication, TLS and proxy configuration.
+	// Bound each attempt; our cache owns retries rather than npm's retry loop.
+	cmd := exec.CommandContext(requestCtx, npm, "view", packageName, "version", "--json", "--fetch-retries=0", "--fetch-timeout=10000", "--update-notifier=false")
+	output, err := cmd.Output()
 	if err != nil {
-		return ""
+		return "", err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return ""
+	var version string
+	if json.Unmarshal(output, &version) != nil || agentSemver.FindString(version) != version || version == "" {
+		return "", errors.New("npm returned an invalid version")
 	}
-	var packageInfo struct {
-		Version string `json:"version"`
-	}
-	if json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&packageInfo) != nil {
-		return ""
-	}
-	return packageInfo.Version
+	return version, nil
 }
 
 func olderAgentVersion(current, latest string) bool {
