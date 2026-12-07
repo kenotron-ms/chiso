@@ -56,15 +56,40 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		return
 	}
 	elapsed := time.Since(dispatch.UpdatedAt)
-	if index >= 0 && chat.State == "uncertain" && goal.State == "uncertain" && !goal.HumanPaused &&
-		(chat.Harness == "codex" || chat.Harness == "copilot") && elapsed < 4*time.Minute {
+	accessGate := recoveryNeedsAccess(dispatch.Detail)
+	if index >= 0 {
+		accessGate = accessGate || recoveryNeedsAccess(goal.Receipts[index].Detail)
+	}
+	if index >= 0 && goal.State == "uncertain" && !goal.HumanPaused && !accessGate &&
+		goal.Receipts[index].Status != "unsupported" && (chat.Harness == "codex" || chat.Harness == "copilot") {
+		// A pending native mutation is observed, never activated again. Time
+		// offline only changes probe cadence; it cannot create a human gate.
+		if elapsed < time.Minute {
+			h.mu.Unlock()
+			return
+		}
+		next := *item
+		dispatch.UpdatedAt = time.Now().UTC()
+		next.Dispatch = &dispatch
+		if err := h.saveWorkLocked(&next); err != nil {
+			h.mu.Unlock()
+			log.Printf("reserve native Work observation %s: %v", id, err)
+			return
+		}
 		h.mu.Unlock()
-		// Reattach to the existing thread to observe the native goal.
-		// Resume of the adapter does not invoke goal activation again.
 		inspect, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if err := h.resume(context.WithValue(inspect, nativeGoalRecoveryContextKey{}, true), &chat); err != nil {
 			log.Printf("observe native Work kickoff %s: %v", id, err)
+			h.mu.Lock()
+			if current := h.workItems[id]; workStarting(current) && current.Dispatch.ClientRef == dispatch.ClientRef {
+				copy := *current
+				outcome := *current.Dispatch
+				outcome.Detail = sdkTail(err.Error(), 4096)
+				copy.Dispatch = &outcome
+				_ = h.saveWorkLocked(&copy)
+			}
+			h.mu.Unlock()
 		}
 		return
 	}
@@ -72,9 +97,9 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	switch {
 	case index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]):
 		state = "sent"
-	case index >= 0 && (goal.Receipts[index].Status == "unsupported" || elapsed >= 4*time.Minute):
+	case accessGate || index >= 0 && (goal.Receipts[index].Status == "unsupported" || elapsed >= 4*time.Minute):
 		state, detail = "uncertain", "Native goal activation could not be confirmed. Open the selected chat and inspect its goal before resolving this dispatch."
-	case index < 0 && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute:
+	case index < 0 && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute && !automaticRecoveryFailure(dispatch.Detail):
 		state, detail = "failed", "The selected native goal could not be started after three attempts."
 	}
 	if state != "" {
@@ -92,7 +117,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		return
 	}
 	if goal.HumanPaused || !h.workKickoffEligibleLocked(item) ||
-		dispatch.KickoffAttempts >= maxWorkKickoffAttempts || elapsed < time.Duration(dispatch.KickoffAttempts)*15*time.Second {
+		dispatch.KickoffAttempts >= maxWorkKickoffAttempts && !automaticRecoveryFailure(dispatch.Detail) || elapsed < time.Duration(min(dispatch.KickoffAttempts, 4))*15*time.Second {
 		h.mu.Unlock()
 		return
 	}

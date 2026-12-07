@@ -11,3 +11,5 @@ Titles are limited to 160 bytes, details to 4096 and references to 256. Reuse th
 Use notifications for meaningful outcomes and actionable blockers. Follow the existing recovery policy: reconcile lost acknowledgements against durable receipts, attempt authorized recovery, and keep transient retry diagnostics in the chat. Do not wire this tool into automatic transport-error or retry handlers. System recovery incidents keep their own grouping and escalation path.
 
 Explicit dismissal, including Dismiss all, retains deduplication identities. Replaying the journal or retrying the tool does not resurrect a dismissed item. Automatic toast timeout can retain the bell entry.
+
+The [shared recovery and attention policy](recovery-attention-policy.md) applies to every producer and delivery channel. Offline duration, suspension and retry-budget expiry alone never justify a notice while automatic recovery remains available. Human-action notices name the source and concrete action; successful recovery resolves the incident quietly.

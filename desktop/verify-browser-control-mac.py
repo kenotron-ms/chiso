@@ -454,6 +454,9 @@ try:
     ))
     action(path, {"action": "inspect", "id": target}, error="native browser tab not found")
     print("Native Browser MCP verified the never-shown tab, preserved the other chat draft and pane selection, and rejected remote or closed targets.")
+    if not expect_reduced:
+        from verify_recovery_mac import verify_native_recovery
+        verify_native_recovery(native, native_ready, select_chat, chat_dir, captures)
     if reduced:
         raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:

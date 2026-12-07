@@ -34,13 +34,14 @@ type chatRecoveryIncident struct {
 }
 type chatRecoveryTarget struct {
 	running      bool
-	Occurrence   string   `json:"occurrence,omitempty"`
-	EventID      string   `json:"eventId"`
-	GenerationID string   `json:"generationId,omitempty"`
-	InputIDs     []string `json:"inputIds,omitempty"`
-	State        string   `json:"state"` // checking, required, recovered
-	Evidence     string   `json:"evidence,omitempty"`
-	Attempts     int      `json:"attempts"`
+	Occurrence   string    `json:"occurrence,omitempty"`
+	EventID      string    `json:"eventId"`
+	GenerationID string    `json:"generationId,omitempty"`
+	InputIDs     []string  `json:"inputIds,omitempty"`
+	State        string    `json:"state"` // checking, required, recovered
+	Evidence     string    `json:"evidence,omitempty"`
+	Attempts     int       `json:"attempts"`
+	NextCheckAt  time.Time `json:"nextCheckAt,omitzero"`
 }
 
 func (h *sdkChatHost) saveRecoveryIncidentsLocked() {
@@ -98,7 +99,8 @@ func (h *sdkChatHost) loadRecoveryIncidents() {
 				chat.RecoveryChecking = false
 				_ = h.saveLocked(chat)
 			}
-			if target.State == "checking" {
+			if target.State == "checking" || target.State == "retry-check" {
+				target.State = "checking"
 				go h.reconcileInterruptedTurn(incident.ID, id, target.EventID)
 			}
 		}
@@ -150,6 +152,21 @@ func (h *sdkChatHost) interruptedGenerationLocked(id string) (string, []string) 
 }
 
 func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sdkEvent) bool {
+	if event.Type == "turn.completed" {
+		for _, incident := range h.recoveryIncidents {
+			if incident.Key == "access:"+chat.ID && !incident.Resolved {
+				if target := incident.Chats[chat.ID]; target != nil {
+					target.State = "recovered"
+					target.Evidence = "A successful turn confirmed access after correction."
+					h.publishRecoveryIncidentLocked(incident)
+				}
+			}
+		}
+	}
+	if event.Type == "error" && recoveryNeedsAccess(event.Message) && !h.recoveryClosing {
+		h.observeChatAccessLocked(chat, event)
+		return false
+	}
 	// A supported native reattach can wake the already approved Work goal
 	// before the scheduler needs to admit an explicit recovery instruction.
 	if event.Type == "turn.started" && h.automaticWorkRecoveryLocked(chat.ID) {
@@ -176,7 +193,7 @@ func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sd
 			}
 		}
 	}
-	if event.Type == "error" && event.Recovery == "" && h.automaticWorkRecoveryLocked(chat.ID) {
+	if event.Type == "error" && event.Recovery == "" && (h.automaticWorkRecoveryLocked(chat.ID) || automaticRecoveryFailure(event.Message)) {
 		event.Type = "session.uncertain"
 		event.Kind = "runtime-error"
 	}
@@ -262,6 +279,26 @@ func (h *sdkChatHost) observeRecoveryNotificationLocked(chat *sdkChat, event *sd
 	go h.reconcileInterruptedTurn(incident.ID, chat.ID, event.ID)
 	return false
 }
+
+// Explicit credential failures share one persisted incident until a successful
+// turn confirms correction. Repeated error frames never advance dismissal.
+func (h *sdkChatHost) observeChatAccessLocked(chat *sdkChat, event *sdkEvent) {
+	if h.recoveryIncidents == nil {
+		h.recoveryIncidents = map[string]*chatRecoveryIncident{}
+	}
+	for _, incident := range h.recoveryIncidents {
+		if incident.Key == "access:"+chat.ID && !incident.Resolved {
+			return
+		}
+	}
+	incident := &chatRecoveryIncident{ID: "recovery:" + sdkID(), Key: "access:" + chat.ID, Chats: map[string]*chatRecoveryTarget{}, Occurrences: map[string]bool{event.ID: true}}
+	target := &chatRecoveryTarget{EventID: event.ID, GenerationID: event.GenerationID, Occurrence: event.ID, Evidence: event.Message}
+	incident.Chats[chat.ID] = target
+	h.recoveryIncidents[incident.ID] = incident
+	h.markRecoveryRequiredLocked(incident, target)
+	h.publishRecoveryIncidentLocked(incident)
+}
+
 func chatActionableError(message string) string {
 	// Keep explicit sign-in guidance, while raw provider stacks stay in diagnostics.
 	if strings.Contains(message, "authentication failed.") {
@@ -295,6 +332,13 @@ func (h *sdkChatHost) recoveryNotificationLocked(incident *chatRecoveryIncident)
 	if len(ids) > 1 {
 		title = fmt.Sprintf("%d interrupted chats need attention", len(ids))
 		detail = fmt.Sprintf("%d chats share an interrupted runtime. Open the affected chats, inspect current work and tool results, then choose Continue where work remains. Accepted inputs were not resent.", len(ids))
+	}
+	if strings.HasPrefix(incident.Key, "access:") {
+		id := strings.TrimPrefix(incident.Key, "access:")
+		if chat := h.chats[id]; chat != nil {
+			title = chat.Title + " · Access required"
+			detail = "The " + chat.Harness + " provider cannot continue with its current credentials or permissions. Correct access in AI Settings, then return to the chat."
+		}
 	}
 	workID := ""
 	var workRefs []string
@@ -457,6 +501,35 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 			case <-time.After(time.Second):
 			}
 			continue
+		}
+		runningReceipt := err == nil && result.GenerationID == generation && result.Status == "inProgress"
+		if runningReceipt {
+			h.mu.Lock()
+			approvedRecovery := h.automaticWorkRecoveryLocked(id) || h.nativeGoalRecoveryAllowedLocked(h.chats[id])
+			h.mu.Unlock()
+			if approvedRecovery {
+				// Reattach the approved goal instead of observing a stale running
+				// receipt forever after its process disappeared.
+				h.requireInterruptedTurn(incidentID, id, eventID, evidence)
+				return
+			}
+			probe, cancel := context.WithTimeout(h.goalDispatch.ctx, 2*time.Second)
+			raw, probeErr := h.callNode(probe, "runtime-busy", map[string]any{})
+			cancel()
+			var residency struct {
+				ResidentIDs []string `json:"residentIds"`
+			}
+			runningReceipt = probeErr == nil && json.Unmarshal(raw, &residency) == nil && slices.Contains(residency.ResidentIDs, id) || probeErr != nil && automaticRecoveryFailure(probeErr.Error())
+		}
+		if err != nil && automaticRecoveryFailure(evidence) || runningReceipt {
+			h.mu.Lock()
+			if target.EventID == eventID && target.State == "checking" {
+				target.State = "retry-check"
+				target.NextCheckAt = time.Now().Add(time.Minute)
+				h.saveRecoveryIncidentsLocked()
+			}
+			h.mu.Unlock()
+			return
 		}
 		h.requireInterruptedTurn(incidentID, id, eventID, evidence)
 		return

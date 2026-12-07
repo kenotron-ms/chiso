@@ -9,14 +9,17 @@ import (
 // Consumers deduplicate by ID. Short reads avoid exhausting HTTP/1.1 browser
 // connection pools when several tabs already hold chat/name event streams.
 type workInboxEvent struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	SourceID  string    `json:"sourceId"`
-	ProjectID string    `json:"projectId"`
-	Message   string    `json:"message"`
-	Severity  string    `json:"severity"`
-	Count     int       `json:"count,omitempty"`
-	At        time.Time `json:"at"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	SourceID   string    `json:"sourceId"`
+	ProjectID  string    `json:"projectId"`
+	Message    string    `json:"message"`
+	Severity   string    `json:"severity"`
+	Count      int       `json:"count,omitempty"`
+	IncidentID string    `json:"incidentId,omitempty"`
+	Revision   int       `json:"revision,omitempty"`
+	Resolved   bool      `json:"resolved,omitempty"`
+	At         time.Time `json:"at"`
 }
 
 func (b *workInbox) eventLocked(event workInboxEvent) {

@@ -143,39 +143,65 @@ export const appNotifications = {
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
 // Legacy inline alerts stringify errors before the notification bridge sees
-// them. Retain the read-only recovery classification across that conversion.
+// them. Retain scoped recovery classification across that conversion,
+// including an uncertain mutation acknowledgement while receipts are checked.
 const quietTransportDetails=new Set<string>();
 class ConnectionRecoveryError extends TypeError {
-  constructor(message:string,options:ErrorOptions,readOnly:boolean) {super(message,options);if(readOnly) quietTransportDetails.add(message);}
+  constructor(message:string,options:ErrorOptions) {super(message,options);quietTransportDetails.add(message);}
 }
 export function isConnectionRecoveryError(error:unknown):boolean {return error instanceof ConnectionRecoveryError;}
-const connectionEpisodes=new Map<string,{id:string;started:number;revision:number;notified:boolean;lastSuccess?:number}>();
-function transportHost(url:string) {
-  const parsed=new URL(url,location.href);
-  return parsed.origin+':' + (parsed.pathname.match(/\/api\/remote-chat\/([^/]+)/)?.[1] || 'local');
+export function isManagedRequestError(error:unknown):boolean {
+  return isConnectionRecoveryError(error) || quietTransportDetails.has(String(error instanceof Error ? error.message : error).replace(/^(?:(?:Error|TypeError): )+/, '').trim());
 }
-// One backend episode spans every polling endpoint and window. A short outage
-// creates no notification receipt at all. Only an exhausted 30s reconnect
-// window escalates; successful observation retracts that same episode.
-async function observeTransport(host:string,failed:boolean,requestStarted:number) {
+// Transport failures never create attention receipts: polling, reconnect and
+// renewed activity remain credible recovery paths, regardless of elapsed time.
+// Auth is different: this source cannot proceed until the person corrects access.
+interface AccessEpisode {id:string;revision:number;paths:string[];started:number}
+interface AccessState {episode?:AccessEpisode;successes:Record<string,number>}
+const accessStates=new Map<string,AccessState>();
+async function observeAccess(url:string,status:number,requestStarted:number,method:string) {
+  const source=new URL(url,location.href);
+  const remote=source.pathname.match(/\/api\/remote-chat\/([^/]+)/)?.[1];
+  const sourceId=source.origin+':'+(remote || 'local');
+  // Read permission does not establish write permission. Keep stable project
+  // scope, excluding volatile cursors and any credential query values.
+  const resource=method+' '+source.pathname+':'+(source.searchParams.get('project_id') || '');
+  const stateKey=key+':access:'+sourceId;
   let notice:AppNotification | undefined;
   await transaction(()=>{
-    const stateKey=key+':connection:'+host;
-    let state=connectionEpisodes.get(host);
-    try {const saved=localStorage.getItem(stateKey);if(saved) state=JSON.parse(saved);} catch { /* memory fallback */ }
-    if(failed) {
-      if(state?.lastSuccess && requestStarted<state.lastSuccess) return;
-      if(!state || !state.started) state={id:'connection:'+host+':'+crypto.randomUUID(),started:Date.now(),revision:0,notified:false};
-      if(Date.now()-state.started>=30000 && !state.notified) {
-        state.notified=true;state.revision++;
-        notice={id:state.id,type:'chat.incident',severity:'error',title:'Chiso connection needs attention',detail:'Chiso could not reconnect after 30 seconds of read-only checks. Check the host connection before continuing. For any action awaiting acknowledgement, inspect its current state before retrying.',revision:state.revision};
+    let state=accessStates.get(sourceId) || {successes:{}};
+    try {
+      const saved=localStorage.getItem(stateKey);
+      if(saved) {const value=JSON.parse(saved);state=value.successes ? value : {episode:value,successes:{}};}
+      else state={successes:{}};
+    } catch { /* memory fallback */ }
+    let episode=state.episode;
+    if(status===401 || status===403) {
+      // A newer confirmed request wins over a delayed old-credential failure.
+      if(requestStarted<(state.successes[resource] || 0)) return;
+      if(!episode) {
+        episode={id:'access:'+crypto.randomUUID(),revision:1,paths:[],started:Date.now()};
+        notice={id:episode.id,type:'chat.incident',severity:'error',
+          title:`${source.pathname.includes('/work-inbox') ? 'Inbox' : source.pathname.includes('/notifications') ? 'Notifications' : 'Chiso'} on ${remote || source.host} · ${status===401 ? 'Sign in required' : 'Permission required'}`,
+          detail:status===401 ? 'Sign in to this Chiso host, then return to continue.' : 'Ask the host owner to grant access, then return to continue.',
+          revision:episode.revision,attentionVersion:1,occurrences:1};
       }
-    } else {
-      if(state?.started && state.notified) notice={id:state.id,type:'chat.incident',severity:'error',title:'Chiso connection restored',resolved:true,revision:state.revision+1};
-      state={id:'',started:0,revision:0,notified:false,lastSuccess:Date.now()};
+      if(!episode.paths.includes(resource)) episode.paths.push(resource);
+    } else if(status>=200 && status<300) {
+      state.successes[resource]=Math.max(requestStarted,state.successes[resource] || 0);
+      const resources=Object.keys(state.successes);
+      if(resources.length>256) for(const path of resources.sort((a,b)=>state.successes[b]-state.successes[a]).slice(256)) delete state.successes[path];
+      if(episode && requestStarted>=episode.started) {
+        episode.paths=episode.paths.filter(path=>path!==resource);
+        if(!episode.paths.length) {
+          notice={id:episode.id,type:'chat.incident',severity:'error',title:'Access restored',resolved:true,revision:episode.revision+1};
+          episode=undefined;
+        }
+      }
     }
-    connectionEpisodes.set(host,state);
-    try {localStorage.setItem(stateKey,JSON.stringify(state));}catch { /* memory fallback */ }
+    state.episode=episode;
+    accessStates.set(sourceId,state);
+    try {localStorage.setItem(stateKey,JSON.stringify(state));} catch { /* memory fallback */ }
   });
   if(notice) await appNotifications.publish(notice);
 }
@@ -183,25 +209,30 @@ async function observeTransport(host:string,failed:boolean,requestStarted:number
 /** Read-only retries are safe; accepted mutations are never replayed. */
 export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, notification: {reportErrors?:boolean} = {}): Promise<Response> {
   const url=input instanceof Request ? input.url : String(input);
-  const host=transportHost(url);
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const readOnly=['GET','HEAD'].includes(method);
-  const startedAt=Date.now();
   for(let attempt=0;;attempt++) {
+    const requestStarted=Date.now();
     let response:Response;
     try {response=await globalThis.fetch(input,init);} catch(error) {
       if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      await observeTransport(host,true,startedAt);
-      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error},readOnly);
+      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
     }
-    if([502,503,504].includes(response.status)) {
+    if([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After')) {
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      await observeTransport(host,true,startedAt);
-      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)},true);
+      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});
+      const detail=(await response.clone().text()).trim();
+      if(detail) quietTransportDetails.add(detail);
     } else {
-      await observeTransport(host,false,startedAt);
-      if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && !init?.signal?.aborted) {
+      if([401,403].includes(response.status)) {
+        // Inline callers may stringify this response. The source incident has
+        // already taken responsibility for the one global announcement.
+        const detail=(await response.clone().text()).trim().replace(/^(?:(?:Error|TypeError): )+/, '');
+        if(detail) quietTransportDetails.add(detail);
+      }
+      await observeAccess(url,response.status,requestStarted,method);
+      if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && ![401,403].includes(response.status) && !init?.signal?.aborted) {
         const message=(await response.clone().text()).trim().slice(0,800);
         await reportAppError(`Request failed (${response.status})`,message || response.statusText,`http:${url}:${response.status}`);
       }
@@ -218,8 +249,9 @@ export async function reportAppError(title: string, detail: string, source = tit
   await appNotifications.publish({id:`${source}:${crypto.randomUUID()}`, type:'app.error', severity:'error', title, detail});
 }
 
-interface InboxNotice { id?:string; kind:string; sourceId:string; projectId?:string; message:string; severity:NotificationSeverity; workId?:string; at?:string }
+interface InboxNotice { incidentId?:string;revision?:number;resolved?:boolean;id?:string; kind:string; sourceId:string; projectId?:string; message:string; severity:NotificationSeverity; workId?:string; at?:string }
 function receiveInbox(n:InboxNotice, host='') {
+  if(n.incidentId) return appNotifications.publish({id:`inbox:${host}:${n.incidentId}`,type:'chat.incident',severity:n.severity,title:n.message,sourceId:n.sourceId,projectId:n.projectId,host,at:n.at,revision:n.revision,resolved:n.resolved,attentionVersion:1,occurrences:1,actionLabel:'Open Inbox'});
   return appNotifications.publish({id:`inbox:${host}:${n.id || `${n.sourceId}:${n.kind}:${n.message}`}`,type:n.kind,severity:n.severity,title:n.message,sourceId:n.sourceId,projectId:n.projectId,workId:n.workId,host,at:n.at,actionLabel:n.workId ? 'View work' : 'Open Inbox'});
 }
 
@@ -241,13 +273,11 @@ export function startAppNotifications() {
   // and never issues provider requests. Missing endpoints on older remote hosts
   // are ignored while their other notification producers continue to work.
   let inboxPending=false;
-  let inboxHost='';
   async function pollInbox() {
     if(inboxPending) return;
     inboxPending=true;
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h=>h.state==='connected').map(h=>h.id)]) {
-        inboxHost=host;
         const cursorKey=key+':inbox-cursor:'+host;
         const cursor=localStorage.getItem(cursorKey) || '';
         const response=await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/work-inbox/events').slice(1)}?after=${encodeURIComponent(cursor)}`,{cache:'no-store'},{reportErrors:false});
@@ -256,7 +286,7 @@ export function startAppNotifications() {
         const {events}=await response.json() as {events:InboxNotice[]};
         for(const event of events) { await receiveInbox(event,host); if(event.id) localStorage.setItem(cursorKey,event.id); }
       }
-    } catch { await observeTransport(transportHost(remoteChatPath(inboxHost,'/api/work-inbox/events')),true,Date.now()); }
+    } catch { /* Automatic polling and wake catch-up retain the cursor. */ }
     finally { inboxPending=false; }
   }
   void pollInbox();
@@ -267,13 +297,11 @@ export function startAppNotifications() {
   // Offline/online transitions are recoverable observations; failed actions
   // retain their own actionable receipts through notificationFetch.
   let pending = false;
-  let deliveryHost='';
   async function poll() {
     if (pending) return;
     pending = true;
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h => h.state === 'connected').map(h => h.id)]) {
-        deliveryHost=host;
         const cursorKey = key + ':cursor:' + host;
         const after = Number(localStorage.getItem(cursorKey) || 0);
         const response = await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/notifications').slice(1)}?after=${after}`, {cache:'no-store'},{reportErrors:false});
@@ -283,7 +311,7 @@ export function startAppNotifications() {
         localStorage.setItem(cursorKey, String(Math.max(result.cursor, Number(localStorage.getItem(cursorKey) || 0))));
       }
     } catch {
-      await observeTransport(transportHost(remoteChatPath(deliveryHost,'/api/notifications')),true,Date.now());
+      // Retain the cursor; polling and wake catch-up retry automatically.
     } finally { pending = false; }
   }
   void poll();

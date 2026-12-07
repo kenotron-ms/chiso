@@ -59,7 +59,11 @@ func (s *Server) reconcileNativeGoalResidency(ctx context.Context) {
 	}
 	for _, incident := range h.recoveryIncidents {
 		for id, target := range incident.Chats {
-			if target.State == "goal-recovery" && !target.running {
+			if target.State == "retry-check" && !time.Now().Before(target.NextCheckAt) {
+				target.State = "checking"
+				go h.reconcileInterruptedTurn(incident.ID, id, target.EventID)
+			}
+			if target.State == "goal-recovery" && !target.running && !time.Now().Before(target.NextCheckAt) {
 				target.running = true
 				go h.reattachNativeGoal(incident.ID, id, target.EventID)
 			}
@@ -179,6 +183,15 @@ func (h *sdkChatHost) reattachNativeGoal(incidentID, id, eventID string) {
 			case <-time.After(time.Duration(attempt+1) * time.Second):
 			}
 			continue
+		}
+		if err != nil && automaticRecoveryFailure(evidence) {
+			h.mu.Lock()
+			if target.EventID == eventID && target.State == "goal-recovery" {
+				target.NextCheckAt = time.Now().Add(time.Minute)
+				h.saveRecoveryIncidentsLocked()
+			}
+			h.mu.Unlock()
+			return
 		}
 		h.requireInterruptedTurn(incidentID, id, eventID, evidence)
 		return

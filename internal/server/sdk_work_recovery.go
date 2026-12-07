@@ -23,6 +23,7 @@ type sdkWorkRecovery struct {
 	EventID   string    `json:"eventId"`
 	ClientRef string    `json:"clientRef"`
 	State     string    `json:"state"`
+	Automatic bool      `json:"automatic,omitempty"`
 	Attempts  int       `json:"attempts"`
 	NextAt    time.Time `json:"nextAt"`
 	Detail    string    `json:"detail,omitempty"`
@@ -165,7 +166,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 				recovery = *item.Recovery
 			}
 		}
-		if recovery.Attempts >= maxWorkerRecoveryAttempts {
+		if recovery.Attempts >= maxWorkerRecoveryAttempts && !recovery.Automatic {
 			recovery.State = "exhausted"
 			recovery.Detail = fmt.Sprintf("Worker recovery exhausted %d receipt-aware attempts. Last observation: %s", recovery.Attempts, recovery.Detail)
 			_ = h.saveWorkerRecoveryLocked(item, recovery, "Worker recovery exhausted supported attempts")
@@ -181,8 +182,8 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 		}
 		recovery.State = "preparing"
 		recovery.Attempts++
-		recovery.NextAt = time.Now().Add(time.Duration(recovery.Attempts) * 15 * time.Second)
-		recovery.Detail = fmt.Sprintf("Checking prior receipts and recovering the same worker, attempt %d of %d; accepted actions will not be replayed.", recovery.Attempts, maxWorkerRecoveryAttempts)
+		recovery.NextAt = time.Now().Add(time.Duration(min(recovery.Attempts, 4)) * 15 * time.Second)
+		recovery.Detail = fmt.Sprintf("Checking prior receipts and recovering the same worker, attempt %d; transport failures back off after %d fast attempts. Accepted actions will not be replayed.", recovery.Attempts, maxWorkerRecoveryAttempts)
 		if err := h.saveWorkerRecoveryLocked(item, recovery, "Recovering interrupted worker"); err != nil {
 			log.Printf("reserve Work recovery %s: %v", item.ID, err)
 			continue
@@ -281,6 +282,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	} else {
 		recovery.State = "waiting"
 		recovery.Detail = fmt.Sprintf("Recovery attempt %d returned HTTP %d: %s", recovery.Attempts, response.Code, sdkTail(response.Body.String(), 1200))
+		recovery.Automatic = automaticRecoveryFailure(recovery.Detail)
 		// Inspect whether native resume itself woke the approved goal. Do not send
 		// again when a receipt or a new running generation establishes admission.
 		if chat := h.chats[chatID]; chat != nil && chat.State == "working" {

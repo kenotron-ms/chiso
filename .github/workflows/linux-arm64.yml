@@ -154,7 +154,7 @@ jobs:
             '
 
       - name: Verify published arm64 release-to-release self-update
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.update_from != '' && inputs.update_to != ''
         env:
           SOURCE_TAG: ${{ inputs.update_from }}
           TARGET_TAG: ${{ inputs.update_to }}

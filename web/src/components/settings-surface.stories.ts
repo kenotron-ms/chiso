@@ -391,9 +391,9 @@ const remotesReconnectingFixture: ApiFixture = request => request.url.pathname.e
   : reconnectingBaseFixture(request);
 export const RemotesReconnecting: Story = {args:{section:'remotes'},parameters:{apiFixture:remotesReconnectingFixture}};
 export const PhoneRemotesReconnecting: Story = {args:{section:'remotes'},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:remotesReconnectingFixture},render:renderPhonePage};
-export const RemotesLoadError: Story = { args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture()} };
+export const RemotesLoadError: Story = { name:'Remotes recover after transient 500', args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture()} };
 export const RemotesRecoveredTransient: Story = { args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture(503)} };
-export const PhoneRemotesLoadError: Story = { args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesLoadFailureFixture()}, render:renderPhonePage };
+export const PhoneRemotesLoadError: Story = { name:'Phone remotes recover after transient 500', args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesLoadFailureFixture()}, render:renderPhonePage };
 export const PhoneRemotesAddError: Story = { args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesAddFailureFixture()}, render:renderPhonePage, play:async ({canvasElement}) => submitRejectedHost(canvasElement) };
 export const KeyboardShortcuts: Story = { args: { section:'shortcuts' } };
 export const AboutDevelopmentBuild: Story = { args: { section:'about' } };
