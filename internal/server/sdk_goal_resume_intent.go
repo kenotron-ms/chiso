@@ -55,7 +55,7 @@ func (h *sdkChatHost) humanResumeOriginRequest(r *http.Request, sourceChatID str
 // about what somebody said, and an instruction in an attachment cannot mint
 // authority. Unrecognized phrasing asks for clarification; the model never
 // decides whether its own prose is human authorization.
-var goalResumeInstruction = regexp.MustCompile(`(?i)^(?:(?:yes|okay|ok)[,!. ]+)?(?:(?:can|could|would) you |please )?(?:(?:you(?:'re| are)|we(?:'re| are)|it(?:'s| is)) )?(?:good to go|go ahead(?: and (?:resume|continue))?|(?:unblock and |resolve (?:the )?blocker and )?resume|continue)(?: (?:please|now|it|this|this goal|the goal|my goal|this work|the work|work #[0-9]+))?(?:[;.] [^;\n\r"` + "`" + `<>]{1,160} is resolved)?[.!? ]*$`)
+var goalResumeInstruction = regexp.MustCompile(`(?i)^(?:(?:yes|okay|ok)[,!. ]+)?(?:(?:can|could|would) you |please )?(?:(?:you(?:'re| are)|we(?:'re| are)|it(?:'s| is)) )?(?:good to go|go ahead(?: and (?:resume|continue))?|(?:unblock and |resolve (?:the )?blocker and )?resume|continue)(?: (?:please|now|it|this|this goal|the goal|my goal|this work|the work|(?:the goal for )?work #[0-9]+))?(?:[;.] [^;\n\r"` + "`" + `<>]{1,160} is resolved)?[.!? ]*$`)
 var goalResumeWorkReference = regexp.MustCompile(`(?i)work #[0-9]+`)
 
 type goalResumeIntent struct {
@@ -190,7 +190,7 @@ func (h *sdkChatHost) recordGoalResumeIntent(chatID, inputID, source, actor, tex
 			}
 		}
 		if document.RequestedRevision == 0 || document.AppliedRevision != document.RequestedRevision ||
-			(!document.HumanPaused && !slices.Contains([]string{"blocked", "paused"}, document.State) && (item == nil || item.Status != "blocked" && !item.HeldByHuman)) {
+			(!document.HumanPaused && !slices.Contains([]string{"blocked", "paused", "uncertain"}, document.State) && (item == nil || item.Status != "blocked" && !item.HeldByHuman)) {
 			intent.Clarification = "Which blocked or paused existing goal should resume? No matching stopped goal is confirmed here."
 		}
 		if item != nil {
