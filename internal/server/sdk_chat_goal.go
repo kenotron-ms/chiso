@@ -295,6 +295,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			document.AgentPauseRevision = 0
 		}
 		if req.Action == "start" || req.Action == "resume" {
+			if human && intent == nil {
+				if err := h.checkBrowserWorkResumeLocked(id, *document); err != nil {
+					return &goalRequestError{http.StatusConflict, err.Error()}
+				}
+			}
 			if !human && req.Action == "resume" {
 				if err := h.checkAgentWorkResumeLocked(id, *document); err != nil {
 					return &goalRequestError{http.StatusForbidden, err.Error()}

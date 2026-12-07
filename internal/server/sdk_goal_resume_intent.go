@@ -271,6 +271,11 @@ func (h *sdkChatHost) checkGoalResumeDispatchLocked(chat sdkChat, receiptID stri
 		return err
 	}
 	for _, receipt := range document.Receipts {
+		if receipt.ID == receiptID && (receipt.Action == "resume" || receipt.Action == "start") && strings.HasPrefix(receipt.Actor, "human") && receipt.HumanIntent == nil {
+			if err := h.checkBrowserWorkResumeLocked(chat.ID, document); err != nil {
+				return err
+			}
+		}
 		if receipt.ID == receiptID &&
 			(receipt.Status != "dispatching" || document.ControlVersion != controlVersion || document.RequestedRevision != revision || receipt.Action == "resume" && document.HumanPaused) {
 			return errors.New("Goal control changed before dispatch; no native command sent")
