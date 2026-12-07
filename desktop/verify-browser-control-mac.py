@@ -161,8 +161,7 @@ def capture(name, target=None):
     return path
 
 try:
-    if not expect_reduced:
-        subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
+    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
         ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
         check=True,
@@ -181,9 +180,13 @@ try:
         wait_for(f"{title} in the sidebar", lambda: has_control(title))
         native("press", title)
 
+    # Both modes start from a painted chat. Startup view restoration can hide
+    # a browser tab opened before the app has finished choosing its main view.
+    wait_for("native Chiso window", lambda: native_ready("window-ready"))
+    select_chat("Browser control check")
+    wait_for("painted chat controls", lambda: has_control("Chat options"))
+
     if not expect_reduced:
-        wait_for("native Chiso window", lambda: native_ready("window-ready"))
-        select_chat("Browser control check")
         native("open-settings")
         wait_for("painted Chiso native settings", lambda: native_ready("settings-ready"))
         subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-remote.png")], check=True)
