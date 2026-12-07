@@ -1161,7 +1161,7 @@ export class ChisoChatCoordination extends LitElement {
     this.inboxSources = result.sources;
   }
   private editInbox(source?:InboxSource) {
-    this.inboxEditing = source ? {...source} : {repository:this.githubRepo, labels:'muxterm:work', account:'', assignee:'', claimLabel:''};
+    this.inboxEditing = source ? {...source} : {repository:this.githubRepo, labels:'chiso:work', account:'', assignee:'', claimLabel:''};
     this.githubError = '';
   }
   private async saveInbox() {

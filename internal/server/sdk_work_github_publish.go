@@ -122,8 +122,8 @@ func (s *Server) publishWorkToGitHub(w http.ResponseWriter, r *http.Request, res
 func publishWorkGitHubIssue(ctx context.Context, gh string, item sdkWorkItem, owner, repo, assignee string) (*workGitHubSource, error) {
 	path := "repos/" + owner + "/" + repo
 	labels := slices.Clone(item.Labels)
-	if !slices.Contains(labels, "muxterm:work") {
-		labels = append(labels, "muxterm:work")
+	if !slices.Contains(labels, "chiso:work") {
+		labels = append(labels, "chiso:work")
 	}
 	for _, label := range labels {
 		if err := workGitHubAPI(ctx, gh, http.MethodGet, path+"/labels/"+url.PathEscape(label), nil, nil); err != nil {

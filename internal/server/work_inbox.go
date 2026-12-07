@@ -761,7 +761,7 @@ func (s *Server) handleGitHubInboxItem(w http.ResponseWriter, r *http.Request) {
 	github := workGitHubSource{ID: issue.ID, Owner: parts[0], Repo: parts[1], Number: issue.Number}
 	title := inboxPrefix(issue.Title, 200)
 	brief := inboxPrefix(issue.Body, 32000)
-	payload, _ := json.Marshal(map[string]any{"clientRef": "github:" + key, "title": title, "brief": brief, "source": github.url(), "projectIds": []string{copySource.ProjectID}, "labels": []string{"muxterm:work"}, "githubSource": github, "githubOriginal": issue, "goalCondition": "## Outcome\nComplete the requested task in " + github.url() + " and record verification results in Work.\n\n## Scope\nUse the issue's stated acceptance criteria and leave issue closure to the user. If blocked, record the blocker with evidence and stop."})
+	payload, _ := json.Marshal(map[string]any{"clientRef": "github:" + key, "title": title, "brief": brief, "source": github.url(), "projectIds": []string{copySource.ProjectID}, "labels": workGitHubIssueLabels(*issue), "githubSource": github, "githubOriginal": issue, "goalCondition": "## Outcome\nComplete the requested task in " + github.url() + " and record verification results in Work.\n\n## Scope\nUse the issue's stated acceptance criteria and leave issue closure to the user. If blocked, record the blocker with evidence and stop."})
 	admission := &inboxAdmission{header: http.Header{}}
 	request := r.Clone(r.Context())
 	request.Method = http.MethodPost
@@ -882,4 +882,20 @@ func (s *Server) handleGitHubInboxItem(w http.ResponseWriter, r *http.Request) {
 // Only explicit gates that name an action enter the attention event stream.
 func inboxNeedsAttention(message string) bool {
 	return recoveryNeedsAccess(message) || strings.Contains(message, "reconnect in Connections") || strings.Contains(message, "connect GitHub in Connections") || strings.Contains(message, "Source exceeds 1,000 issues") || strings.Contains(message, "GitHub HTTP 404")
+}
+
+// Preserve upstream Work classification when importing canonical or legacy
+// sources. Canonical identity remains the provider-global GitHub issue ID.
+func workGitHubIssueLabels(issue workGitHubIssue) []string {
+	var labels []struct {
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(issue.Labels, &labels)
+	out := []string{}
+	for _, label := range labels {
+		if label.Name == "chiso:work" || label.Name == "muxterm:work" {
+			out = append(out, label.Name)
+		}
+	}
+	return out
 }

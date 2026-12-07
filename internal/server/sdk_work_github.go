@@ -96,24 +96,26 @@ func (s *Server) handleWorkGitHubSync(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		path := "repos/" + owner + "/" + repo + "/issues?state=open&labels=chiso%3Awork&per_page=100"
-		list := exec.CommandContext(ctx, gh, "api", "--hostname", "github.com", "--paginate", "--slurp", path)
-		list.Env = append(append([]string(nil), env...), "GH_TOKEN="+strings.TrimSpace(string(token)))
-		data, err := list.Output()
-		var pages [][]workGitHubIssue
-		if err != nil || json.Unmarshal(data, &pages) != nil {
-			continue
-		}
-		readable = true
-		for _, page := range pages {
-			for _, issue := range page {
-				eligible := len(issue.Assignees) == 0
-				for _, assignee := range issue.Assignees {
-					eligible = eligible || signedIn[strings.ToLower(assignee.Login)]
-				}
-				if eligible && len(issue.PullRequest) == 0 && !seen[issue.ID] {
-					seen[issue.ID] = true
-					incoming = append(incoming, issue)
+		for _, label := range []string{"chiso%3Awork", "muxterm%3Awork"} {
+			path := "repos/" + owner + "/" + repo + "/issues?state=open&labels=" + label + "&per_page=100"
+			list := exec.CommandContext(ctx, gh, "api", "--hostname", "github.com", "--paginate", "--slurp", path)
+			list.Env = append(append([]string(nil), env...), "GH_TOKEN="+strings.TrimSpace(string(token)))
+			data, err := list.Output()
+			var pages [][]workGitHubIssue
+			if err != nil || json.Unmarshal(data, &pages) != nil {
+				continue
+			}
+			readable = true
+			for _, page := range pages {
+				for _, issue := range page {
+					eligible := len(issue.Assignees) == 0
+					for _, assignee := range issue.Assignees {
+						eligible = eligible || signedIn[strings.ToLower(assignee.Login)]
+					}
+					if eligible && len(issue.PullRequest) == 0 && !seen[issue.ID] {
+						seen[issue.ID] = true
+						incoming = append(incoming, issue)
+					}
 				}
 			}
 		}

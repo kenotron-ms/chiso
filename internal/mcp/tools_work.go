@@ -11,7 +11,7 @@ func registerWorkTools(srv *Server) {
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}
-	srv.Register("sync_github_work", "Read open GitHub issues labeled muxterm:work that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
+	srv.Register("sync_github_work", "Read open GitHub issues labeled chiso:work or legacy muxterm:work (deduplicated by GitHub issue ID) that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
 		map[string]any{"type": "object", "properties": map[string]any{"owner": stringProp, "repo": stringProp}, "required": []string{"owner", "repo"}},
 		func(args map[string]any) (string, error) {
 			owner, err := argString(args, "owner")

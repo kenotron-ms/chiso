@@ -14,6 +14,7 @@ Start with the current guides:
 | [Agent integration](guides/agent-integration.md) | MCP setup, native session reporting, and lane approvals |
 | [Amplifier Unified and Codex coverage](guides/amplifier-unified-parity.md) | Compare chat capabilities, prerequisites, and verification evidence |
 | [Automatic goal-to-Work completion](guides/work-goal-completion.md) | Harness completion contracts, verified recovery, and runtime prerequisites |
+| [Feedback through MCP](guides/feedback-mcp.md) | File structured GitHub feedback, reconcile retries, and configure Inbox labels |
 | [Scheduled jobs through MCP](guides/scheduled-jobs-mcp.md) | Job tools, machine routing, and safe retries |
 
 ## Contracts and decisions

@@ -493,6 +493,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/notifications", protect(http.HandlerFunc(s.handleSendNotification)))
 	s.mux.Handle("GET /api/notifications", protect(http.HandlerFunc(s.handleAppNotifications)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
+	s.mux.Handle("POST /api/feedback/github", protect(http.HandlerFunc(s.handleGitHubFeedback)))
 	s.mux.Handle("POST /api/work-github-sync/{owner}/{repo}", protect(http.HandlerFunc(s.handleWorkGitHubSync)))
 	s.mux.Handle("GET /api/work-inbox/events", protect(http.HandlerFunc(s.handleWorkInboxEvents)))
 	s.mux.Handle("GET /api/work-inbox", protect(http.HandlerFunc(s.handleWorkInbox)))
