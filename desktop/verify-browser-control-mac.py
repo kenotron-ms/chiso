@@ -133,7 +133,6 @@ for index, (chat_id, title) in enumerate([
 }) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
-session_socket = server_url.with_name("sessiond.sock")
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 settings.write_text('{"keepSessionsOnQuit":false}\n')
@@ -162,14 +161,13 @@ def capture(name, target=None):
     return path
 
 try:
-    if not expect_reduced:
-        subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
+    subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
         ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
         check=True,
     )
     wait_for("local Chiso server", server_url.exists)
-    wait_for("isolated sessiond socket", session_socket.is_socket)
+    # Browser controls must be usable before a terminal lazily starts sessiond.
     wait_for("native browser control socket", socket_path.exists)
     if socket_path.stat().st_mode & 0o777 != 0o600:
         raise AssertionError("Native browser control socket is not mode 0600")
@@ -182,9 +180,13 @@ try:
         wait_for(f"{title} in the sidebar", lambda: has_control(title))
         native("press", title)
 
+    # Both modes start from a painted chat. Startup view restoration can hide
+    # a browser tab opened before the app has finished choosing its main view.
+    wait_for("native Chiso window", lambda: native_ready("window-ready"))
+    select_chat("Browser control check")
+    wait_for("painted chat controls", lambda: has_control("Chat options"))
+
     if not expect_reduced:
-        wait_for("native Chiso window", lambda: native_ready("window-ready"))
-        select_chat("Browser control check")
         native("open-settings")
         wait_for("painted Chiso native settings", lambda: native_ready("settings-ready"))
         subprocess.run(["screencapture", "-x", str(captures / "chiso-settings-remote.png")], check=True)
