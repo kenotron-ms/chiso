@@ -19,7 +19,11 @@ var pwaBackdrops = []string{
 
 // Bump this together with artworkRevision in web/src/lib/pwa-icon.ts when the
 // raster artwork changes, so installed browsers request fresh icon bytes.
-const pwaIconArtworkRevision = "3"
+const pwaIconArtworkRevision = "4"
+
+func validPwaArtworkRevision(revision string) bool {
+	return revision == "1" || revision == "2" || revision == "3" || revision == pwaIconArtworkRevision
+}
 
 var pwaThemes = []string{
 	"neutral", "mist", "linden", "iris", "coral", "lagoon", "pearl",
@@ -119,12 +123,12 @@ func (s *Server) handlePWAIcon(w http.ResponseWriter, r *http.Request) {
 		// available with the canonical Lagoon bowl while new manifests include
 		// the palette, so Plain can change without reusing immutable icon URLs.
 		theme = "lagoon"
-		if len(parts) == 2 && parts[1] != "1" && parts[1] != "2" && parts[1] != pwaIconArtworkRevision {
+		if len(parts) == 2 && !validPwaArtworkRevision(parts[1]) {
 			http.NotFound(w, r)
 			return
 		}
 		if len(parts) == 3 {
-			if !validPwaTheme(parts[1]) || parts[2] != pwaIconArtworkRevision {
+			if !validPwaTheme(parts[1]) || !validPwaArtworkRevision(parts[2]) {
 				http.NotFound(w, r)
 				return
 			}
