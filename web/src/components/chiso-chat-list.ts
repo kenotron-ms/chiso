@@ -200,7 +200,7 @@ export class ChisoChatWorkspace extends LitElement {
     .archive-list { box-sizing:border-box; }
     .archive-list .chat-row { height:var(--ui-space-9); min-height:var(--ui-space-9); }
     .archive-spacer { pointer-events:none; }
-    .archive-scope { margin:0; padding:var(--ui-space-3); max-width:240px; color:var(--ui-text-muted); font-size:var(--ui-text-xs); overflow-wrap:anywhere; }
+    .archive-scope { margin:0; padding:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-xs); overflow-wrap:anywhere; }
     .archive-status { padding:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .result-meta { flex:none; margin-right:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .chat-row[selected] { background:var(--ui-nav-selected); }
@@ -555,7 +555,7 @@ export class ChisoChatList extends LitElement {
     .heading-row { display:flex; align-items:center; justify-content:space-between; }
     .heading-actions { display:flex; align-items:center; }
     .sweep-actions { position:relative; }
-    .sweep-scope { margin:0; padding:var(--ui-space-3); max-width:240px; font-size:var(--ui-text-xs); color:var(--ui-text-muted); overflow-wrap:anywhere; }
+    .sweep-scope { margin:0; padding:var(--ui-space-3); font-size:var(--ui-text-xs); color:var(--ui-text-muted); overflow-wrap:anywhere; }
     .sweep-feedback { margin:var(--ui-space-2); overflow-wrap:anywhere; }
 
     .pinned { margin-bottom:var(--ui-space-4); }
