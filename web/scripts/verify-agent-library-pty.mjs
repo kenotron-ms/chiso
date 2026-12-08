@@ -162,6 +162,7 @@ try {
   await page.getByRole('button', { name: /^Antigravity\./ }).click();
   assert.equal((await agent()).operation.id, operation);
   await terminal.locator('textarea').waitFor();
+  await terminal.locator('[aria-label="Official agent setup terminal"][aria-busy="false"]').waitFor();
   await page.setViewportSize({ width: 840, height: 1000 });
   const cols = await until('PTY resize', async () => {
     const current = await terminal.evaluate(element => element.terminal.cols);
