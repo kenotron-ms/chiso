@@ -7,7 +7,8 @@ GitHub Connections or leave it blank to use its active account.
 
 Sources and their filters belong to that project on that Chiso server. They
 survive navigation, browser reload and server restart. **Edit** changes the saved
-filters. **Remove** disconnects retrieval and retains imported Work and its source
+filters. Open the source’s **Source actions** menu for **Edit** and **Remove**.
+**Remove** disconnects retrieval and retains imported Work and its source
 snapshot. Authentication failures retain the source and show reconnect feedback.
 
 **Start work** admits one canonical local Work for the GitHub issue on this Chiso server. Overlapping sources in different
@@ -30,7 +31,8 @@ creating another Work or resuming a canceled/held execution.
 Retrieval runs on the server without a browser owner. Sources normally refresh
 every two minutes; a shared serial queue selects at most one due source every
 15 seconds and spaces account retrievals by at least one minute. **Refresh**
-respects that schedule and all rate gates. Authenticated ETags cache each page,
+respects that schedule and all rate gates. Select the source’s sync status to see
+request counts, unchanged responses, the next retrieval time and rate-budget guidance. Authenticated ETags cache each page,
 including its body. Rate budgets, Retry-After, poll intervals and exponential
 backoff postpone retrieval while retaining previous items. Sources exceeding
 1,000 matching issues need narrower filters; incomplete retrieval never replaces

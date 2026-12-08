@@ -53,8 +53,12 @@ function activityPreview(value: string): string {
   return characters.slice(0, 157).join('').replace(/\s+\S*$/, '').trimEnd() + '…';
 }
 
-const icon = (name: 'work' | 'folder' | 'play' | 'pause' | 'chevron' | 'back' | 'clock' | 'check' | 'chat' | 'wait' | 'alert' | 'flag' | 'github') => {
+const icon = (name: 'work' | 'folder' | 'play' | 'pause' | 'chevron' | 'back' | 'clock' | 'check' | 'chat' | 'wait' | 'alert' | 'flag' | 'github' | 'refresh' | 'more' | 'edit' | 'remove') => {
   const paths = {
+    refresh: svg`<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.5-2L20 8M4 16l2.4 3A7 7 0 0 0 18 17"/>`,
+    more: svg`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`,
+    edit: svg`<path d="m16 3 5 5-12 12H4v-5ZM14 5l5 5"/>`,
+    remove: svg`<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>`,
     github: svg`<path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.86c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.64.35-1.09.64-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03A9.6 9.6 0 0 1 12 6.82a9.6 9.6 0 0 1 2.5.34c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/>`,
     work: svg`<path d="M13 5h8M13 12h8M13 19h8m-18-2 2 2 4-4"/><rect x="3" y="4" width="6" height="6" rx="1"/>`,
     folder: svg`<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"/>`,
@@ -227,10 +231,22 @@ export class ChisoChatCoordination extends LitElement {
     .inbox-heading { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-4); }
     .inbox-heading h3 { margin:0; overflow-wrap:anywhere; }
     .inbox-heading p { margin:var(--ui-space-2) 0; }
-    .inbox-count { color:var(--ui-text-muted); font-weight:400; }
+    .github-sync { margin-top:var(--ui-space-6); }
+    .inbox-count { margin-inline-start:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-md); font-weight:400; }
     .inbox-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); align-items:center; }
     .inbox-source { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-7); padding-top:var(--ui-space-6); }
-    .inbox-sync { font-size:var(--ui-text-sm); line-height:1.6; }
+    .inbox-source:first-of-type { border-top:0; margin-top:0; padding-top:var(--ui-space-5); }
+    .inbox-source .inbox-heading { flex-wrap:nowrap; gap:var(--ui-space-3); }
+    .inbox-source .inbox-heading > div:first-child { min-width:0; }
+    .inbox-source h3 { font-size:var(--ui-text-lg); margin:0; }
+    .inbox-source .inbox-actions { flex:none; flex-wrap:nowrap; }
+    .inbox-source .inbox-context { margin:var(--ui-space-2) 0 0; font-size:var(--ui-text-sm); }
+    .inbox-sync { margin-block:var(--ui-space-2) var(--ui-space-4); color:var(--ui-text-muted); font-size:var(--ui-text-sm); line-height:1.6; }
+    .inbox-sync summary { width:fit-content; max-width:100%; cursor:pointer; }
+    .inbox-sync dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--ui-space-2) var(--ui-space-5); margin:var(--ui-space-4) 0; }
+    .inbox-sync dd { margin:0; overflow-wrap:anywhere; }
+    .inbox-sync p { margin:var(--ui-space-3) 0; }
+    .inbox-empty { padding-block:var(--ui-space-7); color:var(--ui-text-muted); }
     .inbox-items { list-style:none; padding:0; margin:0; }
     .inbox-items li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--ui-space-4); padding-block:var(--ui-space-5); border-top:1px solid var(--ui-border); }
     .inbox-issue { flex:1 1 240px; min-width:0; display:grid; gap:var(--ui-space-2); overflow-wrap:anywhere; }
@@ -311,6 +327,7 @@ export class ChisoChatCoordination extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     document.addEventListener('click', this.onWorkActionsOutsideClick, true);
+    document.addEventListener('click', this.onInboxActionsOutsideClick, true);
     void this.refresh();
     this.poll = window.setInterval(() => { if (!document.hidden) void this.refresh(); }, 3000);
   }
@@ -320,6 +337,8 @@ export class ChisoChatCoordination extends LitElement {
     this.loading = false;
     this.pendingControl = undefined;
     document.removeEventListener('click', this.onWorkActionsOutsideClick, true);
+    document.removeEventListener('click', this.onInboxActionsOutsideClick, true);
+    this.closeInboxActions();
     this.closeWorkActions();
     super.disconnectedCallback();
   }
@@ -335,6 +354,7 @@ export class ChisoChatCoordination extends LitElement {
       this.labelProjectId = '';
       this.labelFilter = '';
       this.githubRepo = localStorage.getItem(`work-github-repo:${this.workProjectId}`) ?? '';
+      this.closeInboxActions();
       this.inboxSources = [];
       this.inboxEditing = undefined;
       this.githubError = '';
@@ -1160,9 +1180,54 @@ export class ChisoChatCoordination extends LitElement {
     if (key !== this.refreshKey) return;
     this.inboxSources = result.sources;
   }
+  @state() private inboxActions?: {sourceId:string; trigger:HTMLElement};
+
+  private closeInboxActions(restoreFocus = false) {
+    const trigger = this.inboxActions?.trigger;
+    this.inboxActions = undefined;
+    if (restoreFocus) trigger?.focus();
+  }
+  private onInboxActionsOutsideClick = (event:MouseEvent) => {
+    if (!this.inboxActions) return;
+    const path = event.composedPath();
+    const menu = this.renderRoot.querySelector('.inbox-source-menu');
+    if (!path.includes(this.inboxActions.trigger) && (!menu || !path.includes(menu))) this.closeInboxActions();
+  };
+  private async focusInboxSource(sourceId = '') {
+    await this.updateComplete;
+    const trigger = sourceId ? this.renderRoot.querySelector<HTMLElement>(`[data-inbox-source="${CSS.escape(sourceId)}"] .inbox-more`) : null;
+    (trigger ?? this.renderRoot.querySelector<HTMLElement>('.inbox-add'))?.focus();
+  }
+  private cancelInboxEdit() {
+    const sourceId = this.inboxEditing?.id;
+    this.inboxEditing = undefined;
+    void this.focusInboxSource(sourceId);
+  }
+  private inboxSourceControls(source:InboxSource) {
+    const open = this.inboxActions?.sourceId === source.id;
+    return html`<div class="inbox-actions">
+      <chiso-ui-button variant="quiet" icon-only accessible-label=${`Refresh ${source.repository}`} tooltip="Refresh" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source)}>${icon('refresh')}</chiso-ui-button>
+      <chiso-ui-button class="inbox-more" variant="quiet" icon-only accessible-label=${`Actions for ${source.repository}`} tooltip="Source actions" haspopup="menu" .expanded=${open}
+        @keydown=${(event:KeyboardEvent) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.inboxActions = {sourceId:source.id,trigger:event.currentTarget as HTMLElement};
+          }
+        }} @click=${(event:Event) => {
+          if (open) this.closeInboxActions(true);
+          else this.inboxActions = {sourceId:source.id,trigger:event.currentTarget as HTMLElement};
+        }}>${icon('more')}</chiso-ui-button>
+      ${popupPresence(open ? html`<chiso-ui-menu class="inbox-source-menu" label=${`Actions for ${source.repository}`} .reference=${this.inboxActions!.trigger}
+        @menu-dismiss=${(event:CustomEvent<{restoreFocus:boolean}>) => {event.stopPropagation();this.closeInboxActions(event.detail.restoreFocus);}}>
+        <chiso-ui-menu-item ?disabled=${this.githubSyncing} @click=${() => {this.closeInboxActions();this.editInbox(source);}}>${icon('edit')}Edit</chiso-ui-menu-item>
+        <chiso-ui-menu-item tone="danger" ?disabled=${this.githubSyncing} @click=${() => {this.closeInboxActions(true);void this.inboxSourceAction(source,true);}}>${icon('remove')}Remove</chiso-ui-menu-item>
+      </chiso-ui-menu>` : nothing)}
+    </div>`;
+  }
   private editInbox(source?:InboxSource) {
     this.inboxEditing = source ? {...source} : {repository:this.githubRepo, labels:'chiso:work', account:'', assignee:'', claimLabel:''};
     this.githubError = '';
+    void this.updateComplete.then(() => this.renderRoot.querySelector<ChisoUITextField>('.inbox-repository')?.focus());
   }
   private async saveInbox() {
     if (this.githubSyncing || !this.inboxEditing) return;
@@ -1178,6 +1243,7 @@ export class ChisoChatCoordination extends LitElement {
       this.githubError = '';
       notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-saved',id:`inbox.source-saved:${saved.id}:${saved.revision}`,sourceId:saved.id,message:`${saved.repository} saved`,severity:'success'});
       await this.loadInbox();
+      await this.focusInboxSource(saved.id);
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
     finally { if (key === this.refreshKey) this.githubSyncing = false; }
   }
@@ -1191,6 +1257,7 @@ export class ChisoChatCoordination extends LitElement {
       if (remove) notifyWorkInbox(this,{projectId:this.workProjectId,kind:'inbox.source-removed',sourceId:source.id,message:`${source.repository} disconnected. Imported Work is retained.`,severity:'success'});
       await this.loadInbox();
       this.githubError = '';
+      if (remove) await this.focusInboxSource();
     } catch(error) { if (key === this.refreshKey) this.githubError = (error as Error).message; }
     finally { if (key === this.refreshKey) this.githubSyncing = false; }
   }
@@ -1220,9 +1287,10 @@ export class ChisoChatCoordination extends LitElement {
   private githubInbox() {
     const draft = this.inboxEditing;
     const count = this.inboxSources.reduce((n,source) => n + source.items.filter(item => item.incoming).length,0);
+    const visibleCount = this.inboxSources.reduce((n,source) => n + source.items.filter(item => this.inboxHistory ? !item.incoming : item.incoming).length,0);
     return html`<section class="section github-sync" aria-label="Inbox">
-      <div class="inbox-heading"><div><h3>Inbox <span class="inbox-count">${count}</span></h3><p>Incoming issues from your saved GitHub sources.</p></div>
-        <chiso-ui-button variant="secondary" @click=${() => this.editInbox()}>Add source</chiso-ui-button></div>
+      <div class="inbox-heading"><div><h3>Inbox${count ? html`<span class="inbox-count" aria-label=${`${count} incoming issues`}>${count}</span>` : nothing}</h3></div>
+        <chiso-ui-button class="inbox-add" variant="secondary" @click=${() => this.editInbox()}>Add source</chiso-ui-button></div>
       <div class="filters" aria-label="Inbox disposition">
         <chiso-ui-button variant="quiet" toggle .pressed=${!this.inboxHistory} @click=${() => {this.inboxHistory=false;}}>Incoming</chiso-ui-button>
         <chiso-ui-button variant="quiet" toggle .pressed=${this.inboxHistory} @click=${() => {this.inboxHistory=true;}}>Processed</chiso-ui-button>
@@ -1235,16 +1303,23 @@ export class ChisoChatCoordination extends LitElement {
         <chiso-ui-text-field class="inbox-assignee" label="Assignee (optional)" placeholder="Username, * for assigned, none for unassigned" .value=${draft.assignee || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
         <chiso-ui-text-field class="inbox-claim" label="Acknowledgment label (optional)" placeholder="muxterm:claimed" .value=${draft.claimLabel || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
         <p>Start work links one local Work. An optional GitHub label signals handoff to teammates; it does not reserve exclusive ownership.</p>
-        <div class="inbox-actions"><chiso-ui-button type="submit" variant="primary" ?disabled=${this.githubSyncing} @click=${(event:Event) => {event.preventDefault();void this.saveInbox();}}>Save source</chiso-ui-button><chiso-ui-button variant="quiet" ?disabled=${this.githubSyncing} @click=${() => {this.inboxEditing=undefined;}}>Cancel</chiso-ui-button></div>
+        <div class="inbox-actions"><chiso-ui-button type="submit" variant="primary" ?disabled=${this.githubSyncing} @click=${(event:Event) => {event.preventDefault();void this.saveInbox();}}>Save source</chiso-ui-button><chiso-ui-button variant="quiet" ?disabled=${this.githubSyncing} @click=${this.cancelInboxEdit}>Cancel</chiso-ui-button></div>
       </form>` : nothing}
       ${this.githubError ? html`<p class="error" role="alert">${this.githubError}</p>` : nothing}
       ${!this.inboxSources.length ? html`<div class="empty"><strong>No sources yet</strong>Add a GitHub repository to collect incoming work for this project.</div>` : nothing}
       ${this.inboxSources.map(source => {
         const items = source.items.filter(entry => this.inboxHistory ? !entry.incoming : entry.incoming);
         return html`<section class="inbox-source" data-inbox-source=${source.id} aria-label=${source.repository}>
-          <div class="inbox-heading"><div><h3>${source.repository}</h3><p>${source.labels || 'All labels'}${source.assignee ? ` · ${source.assignee}` : ''}${source.account ? ` · ${source.account}` : ''}</p></div>
-            <div class="inbox-actions"><chiso-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source)}>Refresh</chiso-ui-button><chiso-ui-button variant="quiet" size="small" @click=${() => this.editInbox(source)}>Edit</chiso-ui-button><chiso-ui-button variant="quiet" size="small" ?disabled=${this.githubSyncing} @click=${() => void this.inboxSourceAction(source,true)}>Remove</chiso-ui-button></div></div>
-          <p class="inbox-sync" role="status">${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'} · ${source.requests} requests · ${source.notModified} unchanged<br>Next retrieval: ${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleTimeString() : 'scheduled'}. Refresh respects the shared rate budget.</p>
+          <div class="inbox-heading"><div><h3>${source.repository}</h3>
+            ${source.labels || source.assignee ? html`<p class="inbox-context">${[source.labels ? `Labels: ${source.labels}` : '',source.assignee ? `Assignee: ${source.assignee}` : ''].filter(Boolean).join(' · ')}</p>` : nothing}</div>
+            ${this.inboxSourceControls(source)}</div>
+          <details class="inbox-sync">
+            <summary title="Source details">${source.lastSync && !source.lastSync.startsWith('0001') ? `Synced ${this.date(source.lastSync)}` : 'Waiting for first sync'}</summary>
+            <dl><dt>Account</dt><dd>${source.account || 'Active GitHub account'}</dd>
+              <dt>Requests</dt><dd>${source.requests}</dd><dt>Unchanged</dt><dd>${source.notModified}</dd>
+              <dt>Next retrieval</dt><dd>${source.nextSync && !source.nextSync.startsWith('0001') ? new Date(source.nextSync).toLocaleString() : 'Scheduled'}</dd></dl>
+            <p>Refresh respects the shared rate budget.</p>
+          </details>
           ${source.error ? html`<p class="error" role="alert" aria-live="off" data-notification-managed>${source.error}. Cached items are retained.</p>` : nothing}
           ${items.length ? html`<ul class="inbox-items">${items.map(entry => html`<li>
             <div class="inbox-issue"><a target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.repository}/issues/${entry.issue.number}`}>#${entry.issue.number} ${entry.issue.title}</a>
@@ -1254,10 +1329,11 @@ export class ChisoChatCoordination extends LitElement {
             </div>
             <div class="inbox-actions">${entry.incoming ? html`<chiso-ui-button variant="secondary" size="small" ?disabled=${this.githubStarting !== undefined} @click=${() => void this.inboxItemAction(source,entry,'start')}>${this.githubStarting === entry.issue.id ? 'Starting…' : entry.work ? 'Use linked Work' : 'Start work'}</chiso-ui-button>` : html`<chiso-ui-button variant="quiet" size="small" ?disabled=${this.githubStarting !== undefined || entry.issue.state === 'closed' || !entry.present} @click=${() => void this.inboxItemAction(source,entry,'return')}>Return to Inbox</chiso-ui-button>`}
               ${entry.work && source.claimLabel && entry.claim !== 'upstream' ? html`<chiso-ui-button variant="secondary" size="small" ?disabled=${this.githubStarting !== undefined || !entry.present} @click=${() => void this.inboxItemAction(source,entry,'claim')}>${entry.claim === 'failed' ? 'Retry acknowledgment' : 'Acknowledge on GitHub'}</chiso-ui-button>` : nothing}</div>
-          </li>`)}</ul>` : html`<p>${this.inboxHistory ? 'No processed issues.' : 'No incoming issues.'}</p>`}
+          </li>`)}</ul>` : nothing}
         </section>`;
       })}
-      ${this.inboxHistory ? html`<p>Reopening an issue on GitHub keeps its Work link and processed disposition. Return it to Inbox explicitly to revisit it. A failed or canceled worker remains linked here for recovery in Work.</p>` : nothing}
+      ${this.inboxSources.length && !visibleCount ? html`<p class="inbox-empty">${this.inboxHistory ? 'No processed issues yet.' : 'No incoming issues.'}</p>` : nothing}
+      ${this.inboxHistory && visibleCount ? html`<p>Reopening an issue on GitHub keeps its Work link and processed disposition. Return it to Inbox explicitly to revisit it. A failed or canceled worker remains linked here for recovery in Work.</p>` : nothing}
     </section>`;
   }
 

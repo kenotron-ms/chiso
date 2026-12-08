@@ -234,6 +234,27 @@ export const InboxProcessed:Story = {play:async context => {await activate('.wor
 export const InboxSourceEditor:Story = {play:async context => {await activate('.work-tabs chiso-ui-button','Inbox')(context);await activate('.inbox-heading chiso-ui-button','Add source')(context);}};
 export const InboxEmpty:Story = {parameters:{apiFixture:((request) => request.url.pathname==='/api/work-inbox' ? fixtureJSON({sources:[]}) : fixture(request)) satisfies ApiFixture},play:activate('.work-tabs chiso-ui-button','Inbox')};
 
+// Presentation states keep the real shared source controls and diagnostics.
+const inboxState = (sources:InboxSource[]):Pick<Story,'parameters'|'play'> => ({
+  parameters:{apiFixture:((request) => request.url.pathname === '/api/work-inbox' ? fixtureJSON({sources}) : fixture(request)) satisfies ApiFixture},
+  play:activate('.work-tabs chiso-ui-button','Inbox'),
+});
+const emptySavedSources = inboxSources.map(source => ({...source,error:undefined,items:[]}));
+export const InboxSavedEmpty:Story = {...inboxState([emptySavedSources[0]!])};
+export const InboxMultipleEmpty:Story = {...inboxState(emptySavedSources)};
+export const InboxEmptyLight:Story = {...inboxState([emptySavedSources[0]!]),globals:{appMode:'light'}};
+export const InboxEmptyPhone:Story = {...inboxState(emptySavedSources),globals:{viewport:{value:'phone390',isRotated:false},appMode:'light'}};
+export const InboxSourceActions:Story = {play:async context => {
+  await SavedInbox.play!(context);
+  await activate('[accessible-label="Actions for example/member-welcome"]')(context);
+}};
+export const InboxSourceActionsPhone:Story = {...InboxSourceActions,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const InboxSourceDetails:Story = {play:async context => {
+  await SavedInbox.play!(context);
+  await activate('.inbox-sync summary')(context);
+}};
+export const InboxRetry:Story = {...inboxState([{...inboxSources[0]!,error:'GitHub temporarily unavailable (HTTP 503); cached Inbox items retained while retrieval retries'}])};
+
 // The same direct action applies to graph Work, including unfinished plans.
 const humanCompletionFixture = (failure = false): ApiFixture => {
   const initial = {
