@@ -100,16 +100,22 @@ const transcriptCacheKey = (id: string,host='') => offlineStorageKey(`muxterm-ch
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);
-  try {if(isOfflineScopeConfirmed()) localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+  if(isOfflineScopeConfirmed()) {
+    for(const key of [transcriptCacheKey(id,host),draftKey(id,'message',host),draftKey(id,'agent',host),pendingDraftKey(id,host)]) {
+      draftCache.delete(key);pendingDraftMemory.delete(key);
+      try {localStorage.removeItem(key);} catch { /* storage unavailable */ }
+    }
+  }
 });
 const draftCache = new Map<string, string>();
-const draftKey = (id: string, kind: 'message' | 'agent') => `muxterm-chat-draft:${kind}:${id}`;
+const draftKey = (id: string, kind: 'message' | 'agent',host=chatHost(id)) => offlineStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`,!host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
 function readDraft(id: string, kind: 'message' | 'agent'): string {
   const key = draftKey(id, kind);
   try { return localStorage.getItem(key) ?? draftCache.get(key) ?? ''; }
   catch { return draftCache.get(key) ?? ''; }
 }
 function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
+  if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   const key = draftKey(id, kind);
   if (value) draftCache.set(key, value);
   else draftCache.delete(key);
@@ -120,16 +126,17 @@ function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
 }
 type PendingDraftReceipt = { inputId:string; draft:string };
 const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
-const pendingDraftKey = (id:string) => `chiso.chat.pending-inputs:${id}`;
+const pendingDraftKey = (id:string,host=chatHost(id)) => offlineStorageKey(`pending-inputs:${JSON.stringify([host,id])}`,!host ? `chiso.chat.pending-inputs:${id}` : undefined);
 function pendingDrafts(id:string): PendingDraftReceipt[] {
   try {
     const rows:unknown = JSON.parse(localStorage.getItem(pendingDraftKey(id)) || 'null');
     if (Array.isArray(rows)) return rows.filter((row):row is PendingDraftReceipt => !!row && typeof row.inputId === 'string' && typeof row.draft === 'string');
   } catch { /* memory fallback */ }
-  return pendingDraftMemory.get(id) || [];
+  return pendingDraftMemory.get(pendingDraftKey(id)) || [];
 }
 function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
-  pendingDraftMemory.set(id, rows.slice(-16));
+  if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
+  pendingDraftMemory.set(pendingDraftKey(id), rows.slice(-16));
   try {
     if (rows.length) localStorage.setItem(pendingDraftKey(id), JSON.stringify(rows.slice(-16)));
     else localStorage.removeItem(pendingDraftKey(id));

@@ -152,7 +152,7 @@ onMissingChat(target => {
     const rows=read();
     for(const row of rows) {
       if(row.workId) continue;
-      const request=row.sourceId?.match(/^http:(.*):\d+$/)?.[1];
+      const request=row.sourceId?.match(/^http:(.*):\d+$/)?.[1] ?? row.id.match(/^http:(.*):\d+:[^:]+$/)?.[1];
       const sameRequest=request && chatTarget(request)?.key===target.key;
       const sameSession=(row.host || '')===target.host && (row.sessionId===target.id || row.sessionIds?.length===1 && row.sessionIds[0]===target.id);
       if(sameSession || sameRequest) {
@@ -167,6 +167,7 @@ window.addEventListener('storage', e => { if (e.key === key) emit(); });
 // Legacy inline alerts stringify errors before the notification bridge sees
 // them. Retain scoped recovery classification across that conversion,
 // including an uncertain mutation acknowledgement while receipts are checked.
+const missingChatProbes=new Map<string,Promise<Response>>();
 const quietTransportDetails=new Set<string>(['This chat is no longer available.']);
 class ConnectionRecoveryError extends TypeError {
   constructor(message:string,options:ErrorOptions) {super(message,options);quietTransportDetails.add(message);}
@@ -250,6 +251,22 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
       markMissingChat(url);
       return missingChatResponse();
     }
+    // Older remotes do not distinguish a missing chat from a missing leaf.
+    // Confirm the whole entity once for concurrent consumers before invalidating.
+    if(target && !rootChat && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking') {
+      let probe=missingChatProbes.get(target.key);
+      if(!probe) {
+        const root=new URL(url,location.href);
+        const path=/^(?:\/api\/remote-chat\/[^/]+)?\/api\/sdk-chats\/[^/]+/.exec(root.pathname.slice(BASE_PATH.length-1))![0];
+        root.pathname=BASE_PATH.slice(0,-1)+path;root.search='';
+        probe=notificationFetch(root.href,{cache:'no-store',headers:init?.headers ?? (input instanceof Request ? input.headers : undefined),credentials:init?.credentials ?? (input instanceof Request ? input.credentials : 'same-origin')},{reportErrors:false}).finally(()=>missingChatProbes.delete(target.key));
+        missingChatProbes.set(target.key,probe);
+      }
+      const entity=await probe;
+      if(isMissingChat(url)) return missingChatResponse();
+      if([401,403].includes(entity.status)) return entity.clone();
+      if(!entity.ok) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`Chat existence is unconfirmed (${entity.status})`)});
+    }
     // A response started before confirmed deletion cannot repopulate a cache.
     if(isMissingChat(url)) return missingChatResponse();
     if([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After')) {
@@ -279,7 +296,7 @@ export async function reportAppError(title: string, detail: string, source = tit
   // One active receipt per error identity. A dismissed error can occur again.
   const active = read().find(n => n.severity === 'error' && (n.detail === detail || n.title === detail) && !n.dismissed);
   if (active) return;
-  await appNotifications.publish({id:`${source}:${crypto.randomUUID()}`, type:'app.error', severity:'error', title, detail});
+  await appNotifications.publish({id:`${source}:${crypto.randomUUID()}`, type:'app.error', severity:'error', title, detail, sourceId:source});
 }
 
 interface InboxNotice { incidentId?:string;revision?:number;resolved?:boolean;id?:string; kind:string; sourceId:string; projectId?:string; message:string; severity:NotificationSeverity; workId?:string; at?:string }
