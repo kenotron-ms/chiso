@@ -1,4 +1,4 @@
-import { offlineStorageKey } from '../lib/offline-scope.js';
+import { isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
@@ -100,7 +100,7 @@ const transcriptCacheKey = (id: string,host='') => offlineStorageKey(`muxterm-ch
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);
-  try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+  try {if(isOfflineScopeConfirmed()) localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
 });
 const draftCache = new Map<string, string>();
 const draftKey = (id: string, kind: 'message' | 'agent') => `muxterm-chat-draft:${kind}:${id}`;
@@ -1188,7 +1188,7 @@ export class ChisoSDKChat extends LitElement {
     this.loadedEvents=[];this.liveEvents=[];this.resetTranscript();
     const id=this.sessionId, host=this.currentChatHost();
     transcriptCache.delete(transcriptIdentity(id,host));retainedChatViews.delete(transcriptIdentity(id,host));
-    try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+    try {if(isOfflineScopeConfirmed()) localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
     this.chat=undefined;
   }
   private connect() {
@@ -1565,7 +1565,7 @@ export class ChisoSDKChat extends LitElement {
     }
     const snapshot = { blocks, chat, scroll } as CachedTranscript;
     transcriptCache.set(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)), snapshot);
-    try { localStorage.setItem(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)), encoded); } catch { /* storage can be unavailable */ }
+    try { if(isOfflineScopeConfirmed()) localStorage.setItem(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)), encoded); } catch { /* storage can be unavailable */ }
   };
   private queueTranscriptCache() {
     if (this.cacheTimer) return;

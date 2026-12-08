@@ -1,4 +1,4 @@
-import { offlineStorageKey } from './offline-scope.js';
+import { isOfflineScopeConfirmed, offlineStorageKey } from './offline-scope.js';
 import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 import { remotesStore } from './remotes-store.js';
 import { remoteChatPath } from './remote-chat-routes.js';
@@ -79,7 +79,10 @@ export const appNotifications = {
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
     await transaction(() => {
       const rows = read();
-      if(!n.workId && n.sessionId && isMissingChat(`${BASE_PATH}${remoteChatPath(n.host || '',`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1)}`)) n={...n,resolved:true};
+      if(!n.workId && n.sessionId && isMissingChat(`${BASE_PATH}${remoteChatPath(n.host || '',`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1)}`)) {
+        if(!isOfflineScopeConfirmed()) return;
+        n={...n,resolved:true};
+      }
       if(dismissedIds.has(n.id)) {
         const dismissedAt=dismissedOccurrences.get(n.id);
         if(n.type==='chat.incident'&&!n.resolved&&dismissedAt!==undefined&&(n.attentionVersion ?? n.occurrences ?? 0)>dismissedAt) dismissedIds.delete(n.id);
@@ -144,6 +147,7 @@ export const appNotifications = {
   },
 };
 onMissingChat(target => {
+  if(!isOfflineScopeConfirmed()) return;
   void transaction(() => {
     const rows=read();
     for(const row of rows) {
@@ -231,6 +235,7 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
   const readOnly=['GET','HEAD'].includes(method);
   if(isMissingChat(url)) {quietTransportDetails.add('This chat is no longer available.');return missingChatResponse();}
   for(let attempt=0;;attempt++) {
+    if(isMissingChat(url)) return missingChatResponse();
     const requestStarted=Date.now();
     let response:Response;
     try {response=await globalThis.fetch(input,init);} catch(error) {

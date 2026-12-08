@@ -4,11 +4,13 @@ const identityKey = `chiso.offline.identity:${BASE_PATH}`;
 const prefix = `chiso.offline.data:${BASE_PATH}:`;
 let identity = '';
 let migrateLegacy = false;
+let confirmedThisVisit = false;
+const unconfirmed = `unconfirmed-${crypto.randomUUID()}`;
 try { identity = localStorage.getItem(identityKey) || ''; } catch { /* Storage is optional. */ }
 
 /** The server has one OS account; its opaque identity also separates host/data roots. */
 export function offlineStorageKey(key:string, legacyKey?:string):string {
-  const scoped = `${prefix}${identity || 'unconfirmed'}:${key}`;
+  const scoped = `${prefix}${identity || unconfirmed}:${key}`;
   // One-time root/local migration preserves drafts from builds predating identity.
   // Remote or prefixed legacy keys are ambiguous and are retained, never adopted.
   if (migrateLegacy && legacyKey) {
@@ -23,6 +25,7 @@ export function offlineStorageKey(key:string, legacyKey?:string):string {
   return scoped;
 }
 export function hasOfflineIdentity():boolean { return !!identity; }
+export function isOfflineScopeConfirmed():boolean {return confirmedThisVisit;}
 
 export function clearOfflineState():void {
   try {
@@ -30,6 +33,7 @@ export function clearOfflineState():void {
     localStorage.removeItem(identityKey);
   } catch { /* Storage can be disabled. */ }
   identity = '';
+  confirmedThisVisit = false;
 }
 
 export async function initializeOfflineScope():Promise<boolean> {
@@ -45,6 +49,7 @@ export async function initializeOfflineScope():Promise<boolean> {
     migrateLegacy = !identity && BASE_PATH === '/';
     if (identity && identity !== next) clearOfflineState();
     identity = next;
+    confirmedThisVisit = true;
     try { localStorage.setItem(identityKey, identity); } catch { /* Memory-only use remains available. */ }
   } catch { /* Offline may use only its previously confirmed identity. */ }
   finally { window.clearTimeout(timer); }
