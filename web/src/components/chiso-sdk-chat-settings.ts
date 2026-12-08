@@ -1,3 +1,5 @@
+import { chatTarget, onMissingChat } from '../lib/missing-chats.js';
+import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -40,6 +42,23 @@ export class ChisoSDKChatSettings extends LitElement {
   @state() private loading = false;
   @state() private error = '';
   private requestVersion = 0;
+  private readController?: AbortController;
+  private confirmedAt = 0;
+  private refreshIfStale = () => {
+    if (this.settings && !this.loading && !this.turnBusy && Date.now() - this.confirmedAt > 30_000) void this.load(this.sessionId);
+  };
+  private stopMissing?: () => void;
+  private retryRead = () => { if (this.isConnected && !this.deferLoad && this.error && !this.loading) void this.load(this.sessionId); };
+  override connectedCallback() {
+    super.connectedCallback(); window.addEventListener('online', this.retryRead); this.addEventListener('click', this.refreshIfStale);
+    this.stopMissing = onMissingChat(target => {
+      const url = apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/settings`));
+      if (chatTarget(url)?.key !== target.key) return;
+      this.requestVersion++; this.readController?.abort(); this.settings = undefined;
+      this.loading = false; this.error = 'This chat is no longer available.'; this.pending(false);
+    });
+  }
+  override disconnectedCallback() { this.removeEventListener('click', this.refreshIfStale); this.stopMissing?.(); this.requestVersion++; this.readController?.abort(); window.removeEventListener('online', this.retryRead); super.disconnectedCallback(); }
   static styles = css`
     ${subtleScrollbars}
     :host { display:flex; align-items:center; flex:0 1 auto; min-width:0; justify-content:flex-start; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
@@ -50,44 +69,53 @@ export class ChisoSDKChatSettings extends LitElement {
     .load-feedback { flex:1; }
   `;
   override updated(changed: Map<string, unknown>) {
+    if (changed.has('deferLoad') && this.deferLoad) { this.requestVersion++; this.readController?.abort(); this.loading = false; this.pending(false); }
     if (changed.has('sessionId') || changed.has('remoteHost')) {
+      this.readController?.abort();
       this.requestVersion++;
       this.settings = undefined;
+      this.pending(false);
       this.loading = false;
       this.error = '';
     }
     if (this.sessionId && !this.deferLoad && !this.settings && (changed.has('sessionId') || changed.has('remoteHost') || changed.has('deferLoad'))) {
       void this.load(this.sessionId);
     }
-    if (this.harness === 'amplifier-unified' && this.settings && changed.get('turnBusy') === true && !this.turnBusy) {
+    if (!this.deferLoad && this.harness === 'amplifier-unified' && this.settings && changed.get('turnBusy') === true && !this.turnBusy) {
       void this.load(this.sessionId);
     }
   }
   private pending(value: boolean) { this.dispatchEvent(new CustomEvent('settings-pending', { detail:value, bubbles:true, composed:true })); }
   private async load(sessionId: string, provider = '') {
+    this.readController?.abort();
+    const controller = this.readController = new AbortController();
     const version = ++this.requestVersion;
     this.loading = true; this.error = '';
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(sessionId)}/settings${provider ? `?${new URLSearchParams({ provider })}` : ''}`)));
+      const response = await readChatChoices(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(sessionId)}/settings${provider ? `?${new URLSearchParams({ provider })}` : ''}`)), controller.signal);
       if (!response.ok) throw new Error(await response.text());
       const settings = await response.json() as Settings;
-      if (this.sessionId === sessionId && this.requestVersion === version) {
-        this.settings = settings;
+      if (this.isConnected && this.sessionId === sessionId && this.requestVersion === version) {
+        this.settings = settings; this.confirmedAt = Date.now();
         if (!provider) this.dispatchEvent(new CustomEvent('settings-changed', { detail:settings, bubbles:true, composed:true }));
       }
-    } catch (error) { if (this.sessionId === sessionId && this.requestVersion === version) this.error = error instanceof Error ? error.message : String(error); }
+    } catch (error) { if (this.isConnected && this.sessionId === sessionId && this.requestVersion === version) this.error = error instanceof Error ? error.message : String(error); }
     finally { if (this.requestVersion === version) this.loading = false; }
   }
   private async select(change: Record<string, string>) {
     if (this.loading || this.turnBusy || !this.settings) return;
+    const version = ++this.requestVersion;
+    this.readController?.abort();
     this.loading = true; this.error = ''; this.pending(true);
     try {
       const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/settings`)), { method:'PATCH', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ...change, ...(this.settings.configurationRevision !== undefined ? { configurationRevision:String(this.settings.configurationRevision) } : {}) }) });
       if (!response.ok) throw new Error(await response.text());
-      this.settings = await response.json() as Settings;
+      const settings = await response.json() as Settings;
+      if (!this.isConnected || version !== this.requestVersion) return;
+      this.settings = settings; this.confirmedAt = Date.now();
       if (!change.executionSetting) this.dispatchEvent(new CustomEvent('settings-changed', { detail:this.settings, bubbles:true, composed:true }));
-    } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
-    finally { this.loading = false; this.pending(false); }
+    } catch (error) { if (version === this.requestVersion) this.error = error instanceof Error ? error.message : String(error); }
+    finally { if (version === this.requestVersion) { this.loading = false; this.pending(false); } }
   }
   /** Amplifier has no permission switch to offer -- its tool access comes from
    *  the composed bundle. What it does have, and nothing else exposed, is its
@@ -101,7 +129,7 @@ export class ChisoSDKChatSettings extends LitElement {
           ${this.choice('Default', 'No overlay — the bundle exactly as composed', active === '', true, () => void this.select({ mode:'' }))}
           ${options.map(option => this.choice(modeLabel(option.name), option.description || '', active === option.name, true, () => void this.select({ mode:option.name })))}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
   private choice(name: string, hint: string, selected: boolean, available: boolean, action: () => void) {
@@ -119,10 +147,10 @@ export class ChisoSDKChatSettings extends LitElement {
     return html`
       <chiso-ui-choice-picker class="picker execution-picker" label="Unified execution settings" .summary=${modes?.active ? modeLabel(modes.active) : 'Execution'} placement="above" appearance="plain" panel-align="left">
         <chiso-ui-choice-section heading="Bundle" .description=${config?.bundle ? `Current conversation bundle: ${config.bundle}` : 'Unified chooses the default bundle.'}>
-          ${config?.nextBundle ? html`<chiso-ui-feedback kind="empty" density="compact">Saved for next message: ${config.nextBundle}</chiso-ui-feedback>` : nothing}
-          ${config?.blockedReason ? html`<chiso-ui-feedback kind="empty" density="compact">The host is holding bundle changes for this conversation.</chiso-ui-feedback>` : nothing}
+          ${config?.nextBundle ? html`<chiso-ui-feedback local kind="empty" density="compact">Saved for next message: ${config.nextBundle}</chiso-ui-feedback>` : nothing}
+          ${config?.blockedReason ? html`<chiso-ui-feedback local kind="empty" density="compact">The host is holding bundle changes for this conversation.</chiso-ui-feedback>` : nothing}
           ${bundles?.map(row => this.choice(row.label, 'Save for the next message', selectedBundle === row.value, !config?.blockedReason, () => change('bundle', row.value)))}
-          ${bundles?.length === 0 ? html`<chiso-ui-feedback kind="empty" density="compact">Unified reports no registered bundle choices.</chiso-ui-feedback>` : nothing}
+          ${bundles?.length === 0 ? html`<chiso-ui-feedback local kind="empty" density="compact">Unified reports no registered bundle choices.</chiso-ui-feedback>` : nothing}
           <chiso-ui-button variant="quiet" size="small" ?disabled=${this.loading || this.turnBusy} @click=${() => change('loadBundles')}>${bundles ? 'Refresh bundles' : 'Load bundles'}</chiso-ui-button>
         </chiso-ui-choice-section>
         <chiso-ui-choice-section heading="Mode" separated .description=${modes?.available && modes.modes.length ? `Active: ${modeLabel(modes.active || '')}` : 'Modes are defined by the current bundle. Plan is available when the bundle provides it.'}>
@@ -130,7 +158,7 @@ export class ChisoSDKChatSettings extends LitElement {
             this.choice('Default', 'Clear the active mode', !modes.active, true, () => change('mode')),
             ...modes.modes.map(row => this.choice(modeLabel(row.name), row.description || '', modes.active === row.name, true, () => change('mode', row.name))),
           ] : nothing}
-          ${modes && (!modes.available || !modes.modes.length) ? html`<chiso-ui-feedback kind="empty" density="compact">The current bundle reports no modes.</chiso-ui-feedback>` : nothing}
+          ${modes && (!modes.available || !modes.modes.length) ? html`<chiso-ui-feedback local kind="empty" density="compact">The current bundle reports no modes.</chiso-ui-feedback>` : nothing}
           <chiso-ui-button variant="quiet" size="small" ?disabled=${this.loading || this.turnBusy} @click=${() => change('loadModes')}>${modes ? 'Refresh modes' : 'Load modes'}</chiso-ui-button>
         </chiso-ui-choice-section>
         <chiso-ui-choice-section heading="Access policy" separated .description=${access ? `Effective: ${accessLabels[access.mode] || access.mode} · ${access.source}` : 'The connected host did not report an access policy.'}>
@@ -142,7 +170,7 @@ export class ChisoSDKChatSettings extends LitElement {
             }),
           ] : nothing}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
   private renderUnified(settings: Settings) {
@@ -157,15 +185,15 @@ export class ChisoSDKChatSettings extends LitElement {
       <chiso-ui-choice-section heading="Model" separated>
         <chiso-ui-choice-list>
           ${settings.models.map(row => this.choice(row.label, row.id, settings.model === row.id, true, () => void this.select({ provider:settings.provider || '', model:row.id, effort:'' })))}
-          ${!settings.models.length ? html`<chiso-ui-feedback kind="empty" density="compact">${providerAvailable ? 'No available models for this provider.' : 'Choose an available provider.'}</chiso-ui-feedback>` : nothing}
+          ${!settings.models.length ? html`<chiso-ui-feedback local kind="empty" density="compact">${providerAvailable ? 'No available models for this provider.' : 'Choose an available provider.'}</chiso-ui-feedback>` : nothing}
         </chiso-ui-choice-list>
       </chiso-ui-choice-section>
       ${model?.efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>
         ${['', ...model.efforts].map(value => this.choice(value || 'Default', '', settings.effort === value, true, () => void this.select({ provider:settings.provider || '', model:model.id, effort:value })))}
       </chiso-ui-choice-section>` : nothing}
-      ${settings.unifiedConfiguration?.nextModel ? html`<chiso-ui-feedback kind="empty" density="compact">Saved for next message: ${settings.unifiedConfiguration.nextModel}</chiso-ui-feedback>` : nothing}
-      ${unavailable ? html`<chiso-ui-feedback kind="error" density="compact">The saved Unified choice is unavailable.</chiso-ui-feedback>` : nothing}
-      ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
+      ${settings.unifiedConfiguration?.nextModel ? html`<chiso-ui-feedback local kind="empty" density="compact">Saved for next message: ${settings.unifiedConfiguration.nextModel}</chiso-ui-feedback>` : nothing}
+      ${unavailable ? html`<chiso-ui-feedback local kind="error" density="compact">The saved Unified choice is unavailable.</chiso-ui-feedback>` : nothing}
+      ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
     </chiso-ui-choice-picker>`;
   }
   override render() {
@@ -173,7 +201,7 @@ export class ChisoSDKChatSettings extends LitElement {
     if (!s && this.deferLoad && !this.loading && !this.error) {
       return html`<chiso-ui-button variant="quiet" size="small" @click=${() => void this.load(this.sessionId)}>Load chat controls</chiso-ui-button>`;
     }
-    if (!s) return html`<chiso-ui-feedback class="load-feedback" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading controls…'}${this.error ? html`<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Retry</chiso-ui-button>` : nothing}</chiso-ui-feedback>`;
+    if (!s) return html`<chiso-ui-feedback local class="load-feedback" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading controls…'}${this.error ? html`<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Retry</chiso-ui-button>` : nothing}</chiso-ui-feedback>`;
     if (this.harness === 'amplifier-unified') return this.renderUnified(s);
     const model = s.models.find(item => item.id === s.model);
     const models = model ? s.models : s.model ? [{ id:s.model, label:s.model, efforts:[] }, ...s.models] : s.models;
@@ -191,7 +219,7 @@ export class ChisoSDKChatSettings extends LitElement {
           ${this.choice('Agent', 'Work with the selected permission', mode === 'agent', s.modes.includes('agent') && (this.harness !== 'claude' || permission !== 'read-only'), () => void this.select({ mode:'agent' }))}
           ${this.choice('Plan', 'Explore and prepare a plan', mode === 'plan', s.modes.includes('plan') && (this.harness !== 'claude' || permission === 'read-only'), () => void this.select({ mode:'plan' }))}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`}
       <chiso-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${model?.label || s.model || this.harness} placement="above" appearance="plain" panel-align="right">
         ${this.harness === 'amplifier' ? html`
@@ -199,10 +227,10 @@ export class ChisoSDKChatSettings extends LitElement {
           <chiso-ui-choice-section heading="Provider" separated>${(s.providers || []).map(value => this.choice(providerLabel(value), '', s.provider === value, true, () => void this.select({ provider:value })))}</chiso-ui-choice-section>
         ` : html`<chiso-ui-choice-section heading="Provider" .description=${`${this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent'} · managed by ${this.harness}`}></chiso-ui-choice-section>`}
         <chiso-ui-choice-section heading="Model" separated>
-          <chiso-ui-choice-list>${models.length ? models.map(item => this.choice(item.label, item.id, s.model === item.id, true, () => void this.select({ model:item.id, effort:item.defaultEffort || '' }))) : html`<chiso-ui-feedback kind="empty" density="compact">No models advertised by this harness.</chiso-ui-feedback>`}</chiso-ui-choice-list>
+          <chiso-ui-choice-list>${models.length ? models.map(item => this.choice(item.label, item.id, s.model === item.id, true, () => void this.select({ model:item.id, effort:item.defaultEffort || '' }))) : html`<chiso-ui-feedback local kind="empty" density="compact">No models advertised by this harness.</chiso-ui-feedback>`}</chiso-ui-choice-list>
         </chiso-ui-choice-section>
         ${efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading || this.turnBusy} @change=${(event:Event) => void this.select({ effort:efforts[(event.target as ChisoUIRangeField).value] })}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
-        ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
 }

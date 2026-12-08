@@ -666,7 +666,7 @@ async function command(cmd) {
   if (op === 'options') {
     if (s.native) return await s.native.options(cmd.provider || undefined);
     if (s.copilot) return s.copilot.options();
-    if (s.acp) return s.acp.options();
+    if (s.acp) { await s.acp.ready; return s.acp.options(); }
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
       return await s.codex.options();
