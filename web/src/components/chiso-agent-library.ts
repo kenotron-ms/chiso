@@ -1,9 +1,16 @@
-import { LitElement, css, html, nothing } from 'lit';
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
-import { RefreshCw, X } from 'lucide';
+import { RefreshCw, Sparkles, Star, X } from 'lucide';
+import { agentLibrary, type LibraryAgent } from '../lib/agent-library-store.js';
+import { DEFAULT_RESOLVED_CONFIG, newChatDefaultHarness, parseResolvedConfig, type AIHarnessDefault, type ResolvedConfig } from '../lib/config.js';
+import { store } from '../state.js';
+import type { ChisoUISelect } from '../ui/select.js';
+import type { ChisoUIRangeField } from '../ui/range-field.js';
+import '../ui/select.js';
+import '../ui/range-field.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -20,13 +27,9 @@ import pi from '../assets/agent-library/icons/pi.svg?url';
 import deepseek from '../assets/agent-library/icons/deepseek.png?url';
 import amplifier from '../assets/agent-library/icons/amplifier.png?url';
 
-interface AgentOperation { id: string; kind: string; state: string; authConfirmed?: boolean; workspace?: string; pane?: number; error?: string }
-export interface LibraryAgent {
-  id: string; name: string; installation: 'unknown' | 'absent' | 'present'; enabled: boolean;
-  auth: string; runtime: string; revision: number; checking?: boolean;
-  version?: string; latestVersion?: string; updateAvailable: boolean; uncertainty?: string; error?: string;
-  operation?: AgentOperation;
-}
+export type { LibraryAgent } from '../lib/agent-library-store.js';
+interface AgentModel { id:string; label:string; efforts?:string[]; defaultEffort?:string; unlisted?:boolean }
+interface AgentCatalog { models:AgentModel[]; provider?:string; providers?:string[]; model?:string; defaultModel?:string }
 export const AGENT_LIBRARY_NAMES: Record<string,string> = {codex:'Codex',claude:'Claude Code',antigravity:'Antigravity',copilot:'GitHub Copilot',opencode:'OpenCode',pi:'Pi',deepseek:'DeepSeek Harness','amplifier-unified':'Amplifier'};
 const marks: Record<string, string> = { codex, claude, antigravity, copilot, opencode, pi, deepseek, 'amplifier-unified': amplifier };
 const tileColors: Record<string,string> = Object.fromEntries(Object.keys(AGENT_LIBRARY_NAMES).map(id=>[id,`var(--ui-agent-tile-${id})`]));
@@ -44,19 +47,53 @@ function description(a: LibraryAgent): string {
 
 @customElement('chiso-agent-library')
 export class ChisoAgentLibrary extends LitElement {
+  @property({attribute:false}) config:ResolvedConfig = DEFAULT_RESOLVED_CONFIG;
   @state() private agents: LibraryAgent[] = Object.entries(AGENT_LIBRARY_NAMES).map(([id,name])=>({id,name,installation:'unknown',enabled:false,auth:'unknown',runtime:'unknown',revision:0,updateAvailable:false}));
   @state() private selected = '';
   @state() private busy: ReadonlySet<string> = new Set();
   @state() private error = '';
   @state() private actionErrors: ReadonlyMap<string,string> = new Map();
-  private timer?: number;
-  private generation = 0;
-  private readonly resumed = (): void => { if (!document.hidden) { void fetch(apiPath('/api/ai/library/reconcile'),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}}); void this.load(); } };
+  @state() private pendingDefault = '';
+  @state() private configSaving = false;
+  @state() private models?:AgentCatalog;
+  @state() private modelsLoading = false;
+  @state() private modelsError = '';
+  @state() private preferenceError = '';
+  @state() private preferenceSaved = false;
+  @state() private draft:AIHarnessDefault = {provider:'',model:'',effort:''};
+  private unsubscribe?:()=>void;
+  private modelRequest = 0;
+  private modelKey = '';
+  private preferenceSignature = '';
+  private readonly libraryChanged=():void=>{
+    const terminalHadFocus=!!this.renderRoot.querySelector('chiso-agent-terminal')?.matches(':focus-within');
+    if(agentLibrary.ready)this.agents=agentLibrary.agents;
+    if(terminalHadFocus)void this.updateComplete.then(async()=>{
+      if(this.renderRoot.querySelector('chiso-agent-terminal'))return;
+      const control=this.renderRoot.querySelector<LitElement>('.row chiso-ui-switch, .row chiso-ui-button:not([disabled])');
+      if(control)await control.updateComplete;
+      control?.shadowRoot?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled)')?.focus({preventScroll:true});
+    });
+    void this.ensureModels();
+  };
   static override styles = css`
     :host { display:block; }
     h2 { margin:0 0 var(--ui-space-4); font-size:var(--ui-text-4xl); letter-spacing:-.035em; }
     .intro { margin:0; color:var(--ui-text-muted); line-height:1.5; }
     .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--ui-space-10) var(--ui-space-8); max-width:var(--ui-agent-library-width); padding:var(--ui-space-11) 0 var(--ui-space-8); }
+    .agent-cell { position:relative; min-width:0; }
+    .agent-cell .agent { width:100%; }
+    .favorite { position:absolute; z-index:var(--ui-z-local); top:var(--ui-space-3); left:calc(50% - var(--ui-agent-icon-size)/2 - var(--ui-space-4)); opacity:0; transform:rotate(-12deg) scale(.9); transition:opacity var(--ui-motion-fast),transform var(--ui-motion-fast); }
+    .favorite::part(button) { border:var(--ui-divider-thickness) dashed var(--ui-text-muted); background:var(--ui-surface-overlay); border-radius:var(--ui-radius-lg); color:var(--ui-text-muted); }
+    .agent-cell:hover .favorite,.agent-cell:focus-within .favorite,.favorite.selected { opacity:1; transform:rotate(-12deg) scale(1); }
+    .favorite.selected::part(button) { background:var(--ui-agent-sticker-paper); border-style:solid; border-color:var(--ui-agent-sticker-paper); box-shadow:var(--ui-shadow-control); color:var(--ui-agent-star-outline); }
+    .favorite.selected svg { fill:var(--ui-agent-star-fill); }
+    .preferences { display:grid; gap:var(--ui-space-6); margin-top:var(--ui-space-8); padding-top:var(--ui-space-7); border-top:var(--ui-divider-thickness) solid var(--ui-border); }
+    .preferences chiso-ui-range-field { padding:0; }
+    .thinking-heading { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-agent-magic-start); }
+    .preference-status { margin:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    @media(hover:none) { .favorite { opacity:1; } }
+    @media(prefers-reduced-motion:reduce) { .favorite { transition:none; } }
     .agent { appearance:none; display:flex; flex-direction:column; align-items:center; gap:var(--ui-space-6); padding:var(--ui-space-5) var(--ui-space-2); background:transparent; border:0; color:var(--ui-text); font:inherit; cursor:pointer; border-radius:var(--ui-radius-xl); }
     .agent:focus-visible { outline:var(--ui-space-1) solid var(--ui-focus); outline-offset:var(--ui-space-3); }
     .tile { position:relative; display:grid; place-items:center; width:var(--ui-agent-icon-size); height:var(--ui-agent-icon-size); border-radius:var(--ui-agent-icon-radius); box-shadow:var(--ui-shadow-control); }
@@ -92,40 +129,98 @@ export class ChisoAgentLibrary extends LitElement {
   `;
   override connectedCallback(): void {
     super.connectedCallback();
-    document.addEventListener('visibilitychange', this.resumed);
-    window.addEventListener('focus', this.resumed);
-    void this.load();
+    this.unsubscribe=agentLibrary.subscribe(this.libraryChanged);
+    this.libraryChanged();
   }
   override disconnectedCallback(): void {
-    ++this.generation; window.clearTimeout(this.timer);
-    document.removeEventListener('visibilitychange', this.resumed);
-    window.removeEventListener('focus', this.resumed);
+    this.modelRequest++;
+    this.unsubscribe?.();
     super.disconnectedCallback();
   }
   private async load(): Promise<void> {
-    const generation = ++this.generation;
-    window.clearTimeout(this.timer);
-    try {
-      const response = await fetch(apiPath('/api/ai/library'));
-      if (!response.ok) throw new Error('Could not read agent library');
-      const data = await response.json() as { agents: LibraryAgent[] };
-      if (!Array.isArray(data.agents)) throw new Error('Could not read agent library');
-      if (generation !== this.generation || !this.isConnected) return;
-      const terminalHadFocus = !!this.renderRoot.querySelector('chiso-agent-terminal')?.matches(':focus-within');
-      const selected = this.selected;
-      this.agents = data.agents; this.error = '';
-      this.dispatchEvent(new CustomEvent('library-state', { detail: this.agents, bubbles: true, composed: true }));
-      if (terminalHadFocus) {
-        await this.updateComplete;
-        if (this.selected === selected && !this.renderRoot.querySelector('chiso-agent-terminal')) {
-          const control = this.renderRoot.querySelector<LitElement>('.row chiso-ui-switch, .row chiso-ui-button:not([disabled])');
-          if (control) await control.updateComplete;
-          const target = control?.shadowRoot?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled)') || this.renderRoot.querySelector<LitElement>('.details header chiso-ui-button')?.shadowRoot?.querySelector<HTMLElement>('button');
-          if (target?.isConnected && this.selected === selected) target.focus({preventScroll:true});
-        }
-      }
-    } catch (error) { if (generation === this.generation) this.error = error instanceof Error ? error.message : 'Could not read agent library'; }
-    finally { if (generation === this.generation && this.isConnected) this.timer = window.setTimeout(() => void this.load(), document.hidden ? 15_000 : 2000); }
+    await agentLibrary.refresh();
+    this.libraryChanged();
+  }
+  protected override updated(changed:PropertyValues<this>):void {
+    if(changed.has('config')&&this.selected&&!this.configSaving){
+      const saved=this.config.ai.harnessDefaults[this.selected]||{provider:'',model:'',effort:''};
+      if(JSON.stringify(saved)!==this.preferenceSignature){this.draft={...saved};this.preferenceSignature=JSON.stringify(saved);this.modelKey='';void this.ensureModels();}
+    }
+  }
+  private acceptConfig(next:ResolvedConfig,before:ResolvedConfig):void {
+    // Ordered config broadcasts may already contain a newer write from another
+    // tab. Never replace that observation with a delayed HTTP response.
+    const current=store.config!==before?store.config:next;
+    this.config=current;
+    if(store.config===before)store.setConfig(current);
+    this.dispatchEvent(new CustomEvent('config-saved',{detail:current,bubbles:true,composed:true}));
+  }
+  private async setDefault(a:LibraryAgent):Promise<void> {
+    if(this.configSaving||newChatDefaultHarness(this.config.ai.defaultHarness)===a.id)return;
+    this.configSaving=true;this.pendingDefault=a.id;this.error='';
+    const before=store.config;
+    try{
+      const response=await fetch(apiPath('/api/config'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{default_harness:a.id}})});
+      if(!response.ok)throw Error((await response.text()).trim());
+      const persisted=parseResolvedConfig(await response.json());
+      this.acceptConfig({...this.config,ai:{...this.config.ai,defaultHarness:persisted.ai.defaultHarness}},before);
+    }catch(error){this.error=error instanceof Error?error.message:'Could not save default agent';}
+    finally{this.configSaving=false;this.pendingDefault='';}
+  }
+  private async ensureModels(force=false):Promise<void> {
+    const a=this.agents.find(a=>a.id===this.selected);
+    if(!a||a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state)){
+      if(this.modelsLoading){this.modelRequest++;this.modelsLoading=false;}
+      return;
+    }
+    const key=JSON.stringify([a.id,a.revision,this.draft.provider,this.draft.model]);
+    if(!force&&(key===this.modelKey||this.modelsLoading))return;
+    this.modelKey=key;
+    const request=++this.modelRequest,id=a.id;
+    this.modelsLoading=true;this.modelsError='';
+    const params=new URLSearchParams({harness:id,provider:this.draft.provider,model:this.draft.model});
+    try{
+      const response=await fetch(apiPath('/api/sdk-chat-catalog?'+params));
+      if(!response.ok)throw Error((await response.text()).trim());
+      const catalog=await response.json() as AgentCatalog;
+      catalog.models=catalog.models.filter(m=>!m.unlisted);
+      if(this.isConnected&&this.selected===id&&request===this.modelRequest)this.models=catalog;
+    }catch(error){if(this.selected===id&&request===this.modelRequest)this.modelsError=error instanceof Error?error.message:'Could not load models';}
+    finally{if(request===this.modelRequest)this.modelsLoading=false;}
+  }
+  private async savePreferences():Promise<void> {
+    if(this.configSaving)return;
+    const id=this.selected,draft={...this.draft};
+    const provider=id==='amplifier-unified'&&draft.model?this.models?.provider||draft.provider:'';
+    this.configSaving=true;this.preferenceError='';this.preferenceSaved=false;
+    const before=store.config;
+    try{
+      const response=await fetch(apiPath('/api/config'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{harness_defaults:{[id]:{...draft,provider}}}})});
+      if(!response.ok)throw Error((await response.text()).trim());
+      const persisted=parseResolvedConfig(await response.json());
+      const saved=persisted.ai.harnessDefaults[id];
+      if(this.selected===id){this.preferenceSignature=JSON.stringify(saved||{provider:'',model:'',effort:''});this.preferenceSaved=true;}
+      this.acceptConfig({...this.config,ai:{...this.config.ai,harnessDefaults:{...this.config.ai.harnessDefaults,[id]:saved||{provider:'',model:'',effort:''}}}},before);
+    }catch(error){if(this.selected===id)this.preferenceError=error instanceof Error?error.message:'Could not save defaults';}
+    finally{this.configSaving=false;}
+  }
+  private renderPreferences(a:LibraryAgent) {
+    const model=this.models?.models.find(m=>m.id===(this.draft.model||this.models?.defaultModel||this.models?.model));
+    const efforts=model?.efforts||[];
+    const unavailable=!!this.models&&!!this.draft.model&&!model;
+    const labels=['Model default',...efforts.map(e=>({low:'Low',medium:'Medium',high:'High',xhigh:'Very high',max:'Maximum',ultra:'Ultra'})[e]||e)];
+    return html`<section class="preferences" aria-label=${`${a.name} defaults`}>
+      ${a.id==='amplifier-unified'&&this.models?.providers?.length?html`<chiso-ui-select label="Provider" .value=${this.models.provider||this.draft.provider} ?disabled=${this.configSaving} .options=${this.models.providers.map(value=>({value,label:value}))} @change=${(e:Event)=>{this.draft={provider:(e.target as ChisoUISelect).value,model:'',effort:''};void this.ensureModels(true);}}></chiso-ui-select>`:nothing}
+      <chiso-ui-select label="Default model" .value=${this.draft.model} ?disabled=${this.configSaving||this.modelsLoading||!this.models}
+        .options=${[{value:'',label:this.models?.defaultModel||this.models?.model?`Harness default (${this.models.defaultModel||this.models.model})`:'Harness default'},...(this.models?.models||[]).map(m=>({value:m.id,label:m.label||m.id})),...(this.draft.model&&!this.models?.models.some(m=>m.id===this.draft.model)?[{value:this.draft.model,label:`${this.draft.model} (unavailable)`}]:[])]}
+        @change=${async(e:Event)=>{this.draft={...this.draft,model:(e.target as ChisoUISelect).value,effort:''};this.preferenceSaved=false;if(['antigravity','opencode'].includes(a.id))await this.ensureModels(true);await this.savePreferences();}}></chiso-ui-select>
+      ${this.modelsLoading?html`<p class="preference-status" role="status">Loading models…</p>`:nothing}
+      ${efforts.length?html`<div class="thinking-heading">${icon(Sparkles,{size:16})}<span>Thinking</span></div><chiso-ui-range-field appearance="magic" label="Default thinking level" accessible-label="Default thinking level" .min=${0} .max=${efforts.length} .value=${this.draft.effort?efforts.indexOf(this.draft.effort)+1:0} .valueLabels=${labels} min-label="Model default" .maxLabel=${labels[labels.length-1]} ?disabled=${this.configSaving||this.modelsLoading}
+        @input=${(e:Event)=>{const level=(e.target as ChisoUIRangeField).value;this.draft={...this.draft,model:level?(this.draft.model||model?.id||''):this.draft.model,effort:level?efforts[level-1]:''};this.preferenceSaved=false;}}
+        @change=${()=>void this.savePreferences()}></chiso-ui-range-field>`:this.models&&!this.modelsLoading&&!unavailable?html`<p class="preference-status">This model manages thinking automatically.</p>`:nothing}
+      ${unavailable?html`<p class="error" role="alert">The saved model is unavailable. Choose a model to update this default.</p>`:nothing}
+      ${this.modelsError||this.preferenceError?html`<p class="error" role="alert">${this.preferenceError||this.modelsError}</p>`:html`<p class="preference-status" role="status">${this.configSaving?'Saving…':this.preferenceSaved?'Saved':nothing}</p>`}
+    </section>`;
   }
   private async action(a: LibraryAgent, action: string): Promise<void> {
     if (this.busy.has(a.id)) return;
@@ -133,14 +228,20 @@ export class ChisoAgentLibrary extends LitElement {
     try {
       const response = await fetch(apiPath(`/api/ai/library/${a.id}/${action}`), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1' } });
       if (!response.ok) throw new Error((await response.text()).trim() || 'Agent operation failed');
+      agentLibrary.adopt(await response.json());
       const errors = new Map(this.actionErrors); errors.delete(a.id); this.actionErrors = errors;
+      if(action==='refresh')this.modelKey='';
       await this.load();
     } catch (error) { this.actionErrors = new Map([...this.actionErrors, [a.id, error instanceof Error ? error.message : 'Agent operation failed']]); }
     finally { this.busy = new Set([...this.busy].filter(id => id !== a.id)); }
   }
   private openAgent(a: LibraryAgent): void {
+    this.modelRequest++;this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaved=false;
     this.selected = a.id;
+    this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
+    this.preferenceSignature=JSON.stringify(this.draft);
     if (!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed)) void this.action(a, 'refresh');
+    void this.ensureModels();
   }
   private details(a: LibraryAgent) {
     const operation = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) ? a.operation : undefined;
@@ -162,22 +263,24 @@ export class ChisoAgentLibrary extends LitElement {
         ${a.error || this.actionErrors.has(a.id) ? html`<p class="error" role="alert">${a.error || this.actionErrors.get(a.id)}</p>` : nothing}
         ${a.uncertainty || operation?.error ? html`<p class="uncertain">${a.uncertainty || operation?.error}</p>` : nothing}
         ${terminal && operation.workspace ? keyed(operation.id, html`<chiso-agent-terminal .agent=${a.id} .operation=${operation.id}></chiso-agent-terminal>`) : nothing}
+        ${installed&&a.enabled&&!terminal?this.renderPreferences(a):nothing}
       </div>
     </chiso-ui-dialog>`;
   }
   override render() {
     const selected = this.agents.find(a => a.id === this.selected);
+    const defaultId=this.pendingDefault||newChatDefaultHarness(this.config.ai.defaultHarness);
     return html`<h2>Agents</h2><p class="intro">Choose an agent to set it up or manage it.</p>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
       <div class="grid" aria-label="Agent library">${this.agents.map(a => {
         const installing = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) && a.operation.kind === 'install';
         const state = description(a);
-        return html`<button class="agent" data-agent=${a.id} title=${state} aria-label=${state} @click=${() => this.openAgent(a)}>
+        return html`<div class="agent-cell"><button class="agent" data-agent=${a.id} title=${state} aria-label=${state+(defaultId===a.id?'. Default agent':'')} @click=${() => this.openAgent(a)}>
           <span style=${`--tile-color:${tileColors[a.id] || 'var(--ui-agent-mark-surface)'}`} class=${`tile ${installing ? 'installing' : a.installation === 'absent' ? 'absent' : ''}`}>
             <img class=${a.id === 'amplifier-unified' ? 'native-size' : ''} src=${marks[a.id]} alt="">
             ${a.error || !this.error && (a.runtime === 'running' || a.runtime === 'starting') ? html`<span class=${`dot ${a.error ? 'failure' : a.runtime === 'starting' ? 'starting' : ''}`} aria-hidden="true"></span>` : nothing}
           </span><span class="name">${a.name}</span>
-        </button>`;
+        </button><chiso-ui-button class=${`favorite ${defaultId===a.id?'selected':''}`} variant="quiet" size="small" icon-only toggle ?pressed=${defaultId===a.id} ?disabled=${this.configSaving} accessible-label=${defaultId===a.id?`${a.name} is the default agent`:`Make ${a.name} the default agent`} .tooltip=${defaultId===a.id?'Default for new chats':'Make default for new chats'} @click=${()=>void this.setDefault(a)}>${icon(Star,{size:22})}</chiso-ui-button></div>`;
       })}</div>${selected ? this.details(selected) : nothing}`;
   }
 }

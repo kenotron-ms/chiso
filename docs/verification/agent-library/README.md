@@ -9,3 +9,7 @@ response with the selected model/default.
 The implementation PR records the acceptance matrix, command results and platform
 limitations. These screenshots establish the visible states; they do not establish
 Mac Gatekeeper, native account handoff or VoiceOver acceptance.
+
+The current grid includes the default-agent star sticker. Desktop and phone model
+default captures show the installed/enabled detail controls and horizontal thinking
+meter. Cross-tab enable/disable and draft preservation were verified in Chromium.

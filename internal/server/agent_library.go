@@ -4,6 +4,7 @@ package server
 // contacts a provider/registry. Selected checks are coordinated here, including
 // callers outside Settings, so windows cannot race an older result into view.
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -83,10 +84,12 @@ type agentLibrary struct {
 	runtime  map[string]libraryRuntimeObservation
 	catalogs map[string]*libraryCatalogCheck
 	ctx      context.Context
+	epoch    string
+	sequence uint64
 }
 
 func newAgentLibrary() *agentLibrary {
-	l := &agentLibrary{records: map[string]*libraryAgent{}, intents: map[string]bool{}, path: filepath.Join(sdkDataDir(), "agent-library.json"), slots: make(chan struct{}, 2), wake: make(chan string, 32)}
+	l := &agentLibrary{records: map[string]*libraryAgent{}, intents: map[string]bool{}, path: filepath.Join(sdkDataDir(), "agent-library.json"), slots: make(chan struct{}, 2), wake: make(chan string, 32), epoch: sdkID()}
 	if data, err := os.ReadFile(l.path); err == nil {
 		_ = json.Unmarshal(data, &l.intents)
 	}
@@ -450,7 +453,20 @@ func (s *Server) runAgentLibrary(ctx context.Context) {
 		}
 	}
 }
-func (s *Server) librarySnapshot(id string) []libraryAgent {
+
+type libraryState struct {
+	Agents   []libraryAgent  `json:"agents"`
+	Choices  []libraryChoice `json:"choices"`
+	Epoch    string          `json:"epoch"`
+	Sequence uint64          `json:"sequence"`
+	Full     bool            `json:"full"`
+}
+type libraryChoice struct {
+	Harness  string `json:"harness"`
+	Provider string `json:"provider"`
+}
+
+func (s *Server) libraryStateSnapshot(id string) libraryState {
 	l := s.agentLibrary
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -480,11 +496,66 @@ func (s *Server) librarySnapshot(id string) []libraryAgent {
 		}
 		result = append(result, a)
 	}
-	return result
+	l.sequence++
+	choices := []libraryChoice{}
+	for _, d := range libraryAgents {
+		a := l.records[d.ID]
+		if a.Installation != "present" || !a.Enabled || a.Uncertainty != "" {
+			continue
+		}
+		provider := map[string]string{"codex": "openai", "claude": "anthropic", "copilot": "github"}[d.ID]
+		if provider == "" {
+			provider = "configured"
+		}
+		choices = append(choices, libraryChoice{Harness: d.ID, Provider: provider})
+	}
+	return libraryState{Agents: result, Choices: choices, Epoch: l.epoch, Sequence: l.sequence, Full: id == ""}
 }
 func (s *Server) handleAgentLibrary(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeSDKJSON(w, 200, map[string]any{"agents": s.librarySnapshot(r.PathValue("harness"))})
+	writeSDKJSON(w, 200, s.libraryStateSnapshot(r.PathValue("harness")))
+}
+
+// A metadata-only stream keeps every open picker current. It never starts a
+// harness, checks authentication or queries a registry. Sequence numbers are
+// assigned with the snapshot lock so delayed HTTP responses cannot undo events.
+func (s *Server) handleAgentLibraryEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unavailable", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	var previous []byte
+	lastSent := time.Now()
+	for {
+		state := s.libraryStateSnapshot("")
+		facts, _ := json.Marshal(state.Agents)
+		if !bytes.Equal(previous, facts) {
+			data, _ := json.Marshal(state)
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+				return
+			}
+			flusher.Flush()
+			previous = facts
+			lastSent = time.Now()
+		} else if time.Since(lastSent) >= 15*time.Second {
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+			lastSent = time.Now()
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool) bool {
@@ -753,6 +824,7 @@ func (s *Server) registerAgentLibrary(protect func(http.Handler) http.Handler) {
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	s.mux.Handle("GET /api/ai/library", protect(http.HandlerFunc(s.handleAgentLibrary)))
+	s.mux.Handle("GET /api/ai/library/events", protect(http.HandlerFunc(s.handleAgentLibraryEvents)))
 	s.mux.Handle("GET /api/ai/library/{harness}", protect(http.HandlerFunc(s.handleAgentLibrary)))
 	s.mux.Handle("POST /api/ai/library/{harness}/{action}", protect(http.HandlerFunc(s.handleAgentLibraryAction)))
 	s.mux.Handle("GET /api/ai/library/{harness}/terminal", protect(http.HandlerFunc(s.handleAgentLibraryTerminal)))

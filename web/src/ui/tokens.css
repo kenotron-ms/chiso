@@ -3,6 +3,11 @@
 :root {
   /* Agent library: reviewed icon-grid bounds and vendor-neutral mark surfaces. */
   --ui-agent-library-width: 880px;
+  --ui-agent-star-fill: #ffd56b;
+  --ui-agent-star-outline: #8c6512;
+  --ui-agent-sticker-paper: #fff9e8;
+  --ui-agent-magic-start: #a18bfa;
+  --ui-agent-magic-end: #6bdeeb;
   --ui-agent-icon-size: 88px;
   --ui-agent-icon-radius: 21px;
   --ui-agent-mark-size: 66px;

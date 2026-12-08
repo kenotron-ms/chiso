@@ -25,8 +25,9 @@ function fixture(state: ViewState): ApiFixture {
     operation: id === 'codex' && operationKind ? { id: '', kind: operationKind, state: 'running', workspace: 'preview' } : undefined,
   }));
   return ({url,method})=>{
+    if(url.pathname.endsWith('/api/sdk-chat-catalog'))return fixtureJSON({provider:'openai',model:'gpt-6.2',defaultModel:'gpt-6.2',models:[{id:'gpt-6.2',label:'GPT 6.2',efforts:['low','medium','high','xhigh']} ]});
     if(url.pathname.endsWith('/api/ai/library/reconcile'))return fixtureJSON({},202);
-    if(url.pathname.endsWith('/api/ai/library'))return fixtureJSON({agents});
+    if(url.pathname.endsWith('/api/ai/library'))return fixtureJSON({agents,full:true,choices:enabled?[{harness:'codex',provider:'openai'}]:[]});
     const selected=url.pathname.match(/\/api\/ai\/library\/([^/]+)/)?.[1];
     if(selected){if(method==='POST'&&!url.pathname.endsWith('/refresh'))return new Response('Installer unavailable',{status:503});return fixtureJSON({agents:agents.filter(a=>a.id===selected)})}
     return fixtureJSON({});

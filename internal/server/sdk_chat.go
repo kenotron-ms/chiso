@@ -2201,28 +2201,8 @@ func amplifierProviderModule(harness, provider string) string {
 // call can still fail later, but the composer must not offer choices that this
 // server already knows it cannot start.
 func (s *Server) handleSDKChatStartOptions(w http.ResponseWriter, r *http.Request) {
-	type option struct {
-		Harness  string `json:"harness"`
-		Provider string `json:"provider"`
-	}
-	candidates := []option{
-		{Harness: "codex", Provider: "openai"},
-		{Harness: "claude", Provider: "anthropic"},
-		{Harness: "copilot", Provider: "github"},
-		{Harness: "amplifier-unified", Provider: "configured"},
-		{Harness: "pi", Provider: "configured"},
-		{Harness: "opencode", Provider: "configured"},
-		{Harness: "deepseek", Provider: "configured"},
-		{Harness: "antigravity", Provider: "configured"},
-	}
-	options := make([]option, 0, len(candidates))
-	for _, candidate := range candidates {
-		if s.libraryAgentOffered(candidate.Harness) {
-			options = append(options, candidate)
-		}
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeSDKJSON(w, 200, options)
+	writeSDKJSON(w, 200, s.libraryStateSnapshot("").Choices)
 }
 
 // Admission is server-owned. Client lists and saved defaults are only hints.
