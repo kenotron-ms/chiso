@@ -2569,7 +2569,10 @@ export class ChisoApp extends LitElement {
     }
     // Keep an unavailable remote chat selected until that host reconnects.
     if (this._bootChatHost && (!sdkChats.remoteInventoryReady || !sdkChats.remoteHosts.some(host => host.id === this._bootChatHost && host.state === 'connected'))) return;
-    this._selectMainSurface('new', 'replace');
+    // An explicit/history target gets its own local unavailable state after
+    // authenticated reconciliation, rather than silently losing navigation.
+    this._bootChatId = null;
+    this._bootChatHost = '';
   }
 
   private _rememberHistorySurface(view: string | null): void {

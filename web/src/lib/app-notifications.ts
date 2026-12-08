@@ -1,3 +1,4 @@
+import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 import { remotesStore } from './remotes-store.js';
 import { remoteChatPath } from './remote-chat-routes.js';
 import { BASE_PATH } from './base-path.js';
@@ -77,6 +78,7 @@ export const appNotifications = {
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
     await transaction(() => {
       const rows = read();
+      if(!n.workId && n.sessionId && isMissingChat(`${BASE_PATH}${remoteChatPath(n.host || '',`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1)}`)) n={...n,resolved:true};
       if(dismissedIds.has(n.id)) {
         const dismissedAt=dismissedOccurrences.get(n.id);
         if(n.type==='chat.incident'&&!n.resolved&&dismissedAt!==undefined&&(n.attentionVersion ?? n.occurrences ?? 0)>dismissedAt) dismissedIds.delete(n.id);
@@ -140,12 +142,27 @@ export const appNotifications = {
     window.dispatchEvent(new CustomEvent('chiso-notification-open', {detail:n}));
   },
 };
+onMissingChat(target => {
+  void transaction(() => {
+    const rows=read();
+    for(const row of rows) {
+      if(row.workId) continue;
+      const request=row.sourceId?.match(/^http:(.*):\d+$/)?.[1];
+      const sameRequest=request && chatTarget(request)?.key===target.key;
+      const sameSession=(row.host || '')===target.host && (row.sessionId===target.id || row.sessionIds?.length===1 && row.sessionIds[0]===target.id);
+      if(sameSession || sameRequest) {
+        row.resolved=true; row.read=true; actions.delete(row.id);
+      }
+    }
+    write(rows);
+  });
+});
 window.addEventListener('storage', e => { if (e.key === key) emit(); });
 
 // Legacy inline alerts stringify errors before the notification bridge sees
 // them. Retain scoped recovery classification across that conversion,
 // including an uncertain mutation acknowledgement while receipts are checked.
-const quietTransportDetails=new Set<string>();
+const quietTransportDetails=new Set<string>(['This chat is no longer available.']);
 class ConnectionRecoveryError extends TypeError {
   constructor(message:string,options:ErrorOptions) {super(message,options);quietTransportDetails.add(message);}
 }
@@ -211,6 +228,7 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
   const url=input instanceof Request ? input.url : String(input);
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const readOnly=['GET','HEAD'].includes(method);
+  if(isMissingChat(url)) {quietTransportDetails.add('This chat is no longer available.');return missingChatResponse();}
   for(let attempt=0;;attempt++) {
     const requestStarted=Date.now();
     let response:Response;
@@ -219,6 +237,15 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
       throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
     }
+    const target=chatTarget(url);
+    const rootChat=target && /\/sdk-chats\/[^/]+\/?$/.test(new URL(url,location.href).pathname);
+    if(target && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking' && (response.headers.get('X-Chiso-Chat-Missing')==='true' || rootChat)) {
+      quietTransportDetails.add('This chat is no longer available.');
+      markMissingChat(url);
+      return missingChatResponse();
+    }
+    // A response started before confirmed deletion cannot repopulate a cache.
+    if(isMissingChat(url)) return missingChatResponse();
     if([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After')) {
       if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
       if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});

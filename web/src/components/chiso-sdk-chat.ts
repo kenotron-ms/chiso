@@ -1,3 +1,4 @@
+import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { popupPresence } from '../lib/popup-presence.js';
@@ -18,7 +19,7 @@ import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-imag
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { CONTINUATION_HARNESSES } from './chiso-chat-continuation.js';
-import { apiPath } from '../lib/base-path.js';
+import { apiPath, apiPathForHost, BASE_PATH } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import { fetchVoiceStatus } from '../lib/voice-settings.js';
 import { sdkVoiceCall, type SDKVoiceState } from '../lib/sdk-voice-session.js';
@@ -93,7 +94,13 @@ type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor
 type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
 const transcriptCache = new Map<string, CachedTranscript>();
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
-const transcriptCacheKey = (id: string) => `muxterm-chat-transcript:v3:${id}`;
+const transcriptIdentity = (id:string,host='') => JSON.stringify([BASE_PATH,host,id]);
+const transcriptCacheKey = (id: string,host='') => `muxterm-chat-transcript:v4:${transcriptIdentity(id,host)}`;
+onMissingChat(({id,host})=>{
+  const identity=transcriptIdentity(id,host);
+  transcriptCache.delete(identity);retainedChatViews.delete(identity);
+  try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+});
 const draftCache = new Map<string, string>();
 const draftKey = (id: string, kind: 'message' | 'agent') => `muxterm-chat-draft:${kind}:${id}`;
 function readDraft(id: string, kind: 'message' | 'agent'): string {
@@ -127,15 +134,16 @@ function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
     else localStorage.removeItem(pendingDraftKey(id));
   } catch { /* memory fallback */ }
 }
-function readTranscriptCache(id: string): CachedTranscript | undefined {
-  const memory = transcriptCache.get(id);
+function readTranscriptCache(id: string,host=''): CachedTranscript | undefined {
+  const identity=transcriptIdentity(id,host);
+  const memory = transcriptCache.get(identity);
   if (memory) return memory;
   try {
-    const parsed = JSON.parse(localStorage.getItem(transcriptCacheKey(id)) || 'null') as CachedTranscript | null;
-    if (parsed && (!parsed.chat || parsed.chat.id === id) && Array.isArray(parsed.blocks) && parsed.blocks.every(block =>
+    const parsed = JSON.parse(localStorage.getItem(transcriptCacheKey(id,host)) || 'null') as CachedTranscript | null;
+    if (parsed && (!parsed.chat || parsed.chat.id === id && (parsed.chat.remoteHost || '')===host) && Array.isArray(parsed.blocks) && parsed.blocks.every(block =>
       (block.kind === 'user' || block.kind === 'assistant') && typeof block.text === 'string' &&
       Number.isSafeInteger(block.turn) && Number.isSafeInteger(block.key))) {
-      transcriptCache.set(id, parsed);
+      transcriptCache.set(identity, parsed);
       return parsed;
     }
   } catch { /* storage can be unavailable */ }
@@ -224,6 +232,8 @@ export class ChisoSDKChat extends LitElement {
   @state() private draft = '';
   @state() private draftHasContent = false;
   @state() private error = '';
+  @state() private missingChat = false;
+  private unsubscribeMissing?: () => void;
   @state() private startingSideChat = false;
   @state() private sideSelection?: SideChatSelection;
   @state() private clipboardError = '';
@@ -736,6 +746,9 @@ export class ChisoSDKChat extends LitElement {
       }
     });
     this.unsubscribeDictation = () => { unsubscribeTranscript(); unsubscribeState(); unsubscribeError(); };
+    this.unsubscribeMissing=onMissingChat(({id,host})=>{
+      if(id===this.sessionId && this.currentChatHost()===host) this.reconcileMissingChat();
+    });
     this.unsubscribeChats = sdkChats.subscribe(() => {
       const updated = sdkChats.chats.find(chat => chat.id === this.sessionId);
       if (updated) {
@@ -813,6 +826,7 @@ export class ChisoSDKChat extends LitElement {
     this.observedRows.clear();
     this.activeSession = '';
     for (const a of this.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
+    this.unsubscribeMissing?.();
     super.disconnectedCallback();
   }
   private readonly onVisibilityChange = () => {
@@ -1161,8 +1175,24 @@ export class ChisoSDKChat extends LitElement {
     }
     return [...found].slice(-30).reverse();
   }
+  private reconcileMissingChat() {
+    this.missingChat=true;
+    this.historyEpoch++;
+    this.historyAbort?.abort();
+    this.stream?.close(); this.stream=undefined;
+    window.clearTimeout(this.reconnectTimer);this.reconnectTimer=undefined;
+    window.clearTimeout(this.cacheTimer);this.cacheTimer=undefined;
+    this.drawerOpen=false;this.drawerMounted=false;this.busy=false;
+    this.error='';this.reconnectFailed=false;
+    this.loadedEvents=[];this.liveEvents=[];this.resetTranscript();
+    const id=this.sessionId, host=this.currentChatHost();
+    transcriptCache.delete(transcriptIdentity(id,host));retainedChatViews.delete(transcriptIdentity(id,host));
+    try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+    this.chat=undefined;
+  }
   private connect() {
     if (!this.isConnected || !this.sessionId || this.activeSession === this.sessionId) return;
+    this.missingChat=isMissingChat(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}`));
     this.restoringView = true;
     this.stopDictation();
     this.flushDraft();
@@ -1215,9 +1245,10 @@ export class ChisoSDKChat extends LitElement {
     this.selectedAgent = ''; this.parentScrollTop = 0; this.agentEvents = null; this.agentHistoryError = '';
     this.recoveryPending = false; this.recoveryError = ''; this.recoveryErrorDetail = '';
     this.error = ''; this.continuationOpen = false; this.settingsPending = false; this.showScrollBottom = false;
-    const retained = retainedChatViews.get(this.sessionId);
+    if(this.missingChat) {this.reconcileMissingChat();return;}
+    const retained = retainedChatViews.get(transcriptIdentity(this.sessionId,this.currentChatHost()));
     if (retained) {
-      retainedChatViews.delete(this.sessionId);
+      retainedChatViews.delete(transcriptIdentity(this.sessionId,this.currentChatHost()));
       retained.restore(this);
       if (this.workDigest.size) this.queueWorkDigestRefresh();
       this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId) || this.chat;
@@ -1226,7 +1257,7 @@ export class ChisoSDKChat extends LitElement {
       void this.restoreRetainedScroll(epoch, retained.scroll);
       return;
     }
-    const cached = readTranscriptCache(this.sessionId);
+    const cached = readTranscriptCache(this.sessionId,this.currentChatHost());
     const scroll = cached?.scroll;
     const anchor = scroll?.anchor;
     this.resumeScroll = scroll && Number.isFinite(scroll.top) && scroll.top >= 0 ? {
@@ -1286,7 +1317,7 @@ export class ChisoSDKChat extends LitElement {
     else body.scrollTop = scroll.top;
   }
   private retainChatView() {
-    if (!this.activeSession || !this.loadedEvents.length) return;
+    if (this.missingChat || !this.activeSession || !this.loadedEvents.length) return;
     const state = {
       chat: this.chat, blocks: this.blocks, voiceEntries: this.voiceEntries, trajectory: this.trajectory, busy: this.busy,
       loadedEvents: [...this.loadedEvents], liveEvents: [...this.liveEvents],
@@ -1306,8 +1337,8 @@ export class ChisoSDKChat extends LitElement {
       selectedAgent: this.selectedAgent, agentEvents: this.agentEvents, agentHistoryError: this.agentHistoryError,
       parentScrollTop: this.parentScrollTop,
     };
-    retainedChatViews.delete(this.activeSession);
-    retainedChatViews.set(this.activeSession, {
+    retainedChatViews.delete(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)));
+    retainedChatViews.set(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)), {
       restore: view => { Object.assign(view, state); },
       scroll: this.detachingScroll ?? this.captureScrollPosition() ?? {top:0, follow:true},
     });
@@ -1471,11 +1502,12 @@ export class ChisoSDKChat extends LitElement {
     this.setAgentDraft(value, false);
     return value;
   }
+  private currentChatHost(id=this.sessionId) {return this.sideMode ? this.sideRemoteHost : chatHost(id) || (this.chat?.id===id ? this.chat.remoteHost || '' : '');}
   private chatPath(path: string, id = this.sessionId) {
     // A local ID resolves to ''. Do not borrow the previous chat's remote
     // host while the component is switching to a different conversation.
-    const host = this.sideMode ? this.sideRemoteHost : chatHost(id) || (this.chat?.id === id ? this.chat.remoteHost || '' : '');
-    return apiPath(remoteChatPath(host, path));
+    const host = this.currentChatHost(id);
+    return apiPathForHost(host,path);
   }
   private async loadAgentHistory() {
     const id = this.activeSession;
@@ -1509,10 +1541,10 @@ export class ChisoSDKChat extends LitElement {
   }
   private resumeScroll?: ChatScrollSnapshot;
   private persistTranscriptCache = () => {
-    if (!this.activeSession) return;
+    if (this.missingChat || !this.activeSession) return;
     const pending = new Set(this.pendingInputs.values());
     const messages = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key));
-    const scroll = this.selectedAgent ? readTranscriptCache(this.activeSession)?.scroll : this.detachingScroll ?? this.captureScrollPosition();
+    const scroll = this.selectedAgent ? readTranscriptCache(this.activeSession,this.currentChatHost(this.activeSession))?.scroll : this.detachingScroll ?? this.captureScrollPosition();
     const anchor = scroll?.anchor;
     const anchorIndex = anchor ? messages.findIndex(block => this.matchesScrollAnchor(block, anchor)) : -1;
     // Keep the reading window within the existing bounded cache. Its pixel
@@ -1531,8 +1563,8 @@ export class ChisoSDKChat extends LitElement {
       encoded = JSON.stringify({ blocks, chat, scroll });
     }
     const snapshot = { blocks, chat, scroll } as CachedTranscript;
-    transcriptCache.set(this.activeSession, snapshot);
-    try { localStorage.setItem(transcriptCacheKey(this.activeSession), encoded); } catch { /* storage can be unavailable */ }
+    transcriptCache.set(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)), snapshot);
+    try { localStorage.setItem(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)), encoded); } catch { /* storage can be unavailable */ }
   };
   private queueTranscriptCache() {
     if (this.cacheTimer) return;
@@ -1605,7 +1637,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private openStream(id: string, epoch: number) {
-    if (epoch !== this.historyEpoch) return;
+    if (this.missingChat || epoch !== this.historyEpoch) return;
     const source = new EventSource(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
     this.stream = source;
     this.streamOpenedAt = Date.now();
@@ -1636,7 +1668,10 @@ export class ChisoSDKChat extends LitElement {
     if (epoch !== this.historyEpoch || this.stream !== source) return;
     source.close(); this.stream = undefined;
     if (Date.now() - this.streamOpenedAt > 10_000) this.reconnectFailures = 0;
-    this.scheduleReconnect(epoch, () => this.openStream(id, epoch));
+    // EventSource hides HTTP status. Confirm existence through authenticated
+    // HTTP before reconnecting; network/auth failures remain recoverable.
+    void fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}`),{cache:'no-store'},{reportErrors:false})
+      .catch(()=>undefined).finally(()=>{if(!this.missingChat) this.scheduleReconnect(epoch, () => this.openStream(id, epoch));});
   }
   private scheduleReconnect(epoch: number, retry: () => void) {
     if (epoch !== this.historyEpoch) return;
@@ -1651,7 +1686,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private lastConnectionRetryAt = 0;
   private retryConnection() {
-    if (Date.now() - this.lastConnectionRetryAt < 250) return;
+    if (this.missingChat || Date.now() - this.lastConnectionRetryAt < 250) return;
     this.lastConnectionRetryAt = Date.now();
     if (!this.selectedAgent) this.resumeScroll = this.captureScrollPosition();
     this.historyUserInteracted = false;
@@ -3789,6 +3824,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
+    if(this.missingChat) return html`<chiso-ui-screen-header heading="Chat unavailable"></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;

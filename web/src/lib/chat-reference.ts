@@ -1,3 +1,4 @@
+import { isMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
 import { popupPresence } from './popup-presence.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -6,7 +7,7 @@ import { MessageSquare } from 'lucide';
 import { icon } from './icons.js';
 import { harnessMarks } from './harness-marks.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
-import { apiPath } from './base-path.js';
+import { apiPathForHost } from './base-path.js';
 import { chatMenuItems } from './chat-menu-items.js';
 import { openChatPopout } from './chat-popout.js';
 import { pointReference, type PopupReference } from './floating-popup.js';
@@ -15,7 +16,7 @@ import '../ui/dialog.js';
 import '../components/chiso-chat-purge.js';
 import '../ui/button.js';
 import '../ui/text-field.js';
-import { rememberChatHost, remoteChatPath } from './remote-chat-routes.js';
+import { rememberChatHost } from './remote-chat-routes.js';
 
 export interface ChatReferenceTarget {
   sessionId: string;
@@ -46,11 +47,10 @@ function ambiguousTarget({sessionId, host}: ChatReferenceTarget): boolean {
 export async function readChatReference(target: ChatReferenceTarget, signal?: AbortSignal): Promise<SDKChat | undefined> {
   if (ambiguousTarget(target)) return;
   const {sessionId, host} = target;
-  const path = remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(sessionId)}`);
-  const response = await fetch(apiPath(path), {cache:'no-store', signal});
+  const response = await fetch(apiPathForHost(host, `/api/sdk-chats/${encodeURIComponent(sessionId)}`), {cache:'no-store', signal});
   if (!response.ok) return;
   const chat = await response.json() as SDKChat;
-  if (chat.id === sessionId) return chat;
+  if (chat.id === sessionId && !isMissingChat(apiPathForHost(host, `/api/sdk-chats/${encodeURIComponent(sessionId)}`))) return chat;
 }
 
 @customElement('chiso-chat-ref')
@@ -71,6 +71,7 @@ export class ChisoChatReference extends LitElement {
   @state() private renaming = false;
   private unsubscribe?: () => void;
   private navigation?: AbortController;
+  private unsubscribeMissing?: () => void;
 
   static override styles = css`
     /* References appear in prose that preserves user-entered newlines.
@@ -93,11 +94,15 @@ export class ChisoChatReference extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.unsubscribeMissing=onMissingChat(({id,host})=>{
+      if(this.target?.sessionId===id && this.target.host===host) {this.closeMenu();this.menuChat=undefined;this.notice='This chat is no longer available.';this.requestUpdate();}
+    });
     this.unsubscribe = sdkChats.subscribe(() => this.requestUpdate());
   }
 
   override disconnectedCallback() {
     this.unsubscribe?.();
+    this.unsubscribeMissing?.();
     this.navigation?.abort();
     this.closeMenu();
     super.disconnectedCallback();
@@ -210,16 +215,16 @@ export class ChisoChatReference extends LitElement {
     const {sessionId, host} = this.target;
     const chat = this.findChat();
     const title = chat?.title || this.fallbackTitle || sessionId.slice(0, 8);
-    const label = this.label(title) + (host ? ` on ${host}` : '');
     const menuChat = chat ?? this.menuChat;
     const renameTarget = this.renameTarget;
     const mark = chat && harnessMarks[chat.harness];
-    const ambiguous = ambiguousTarget(this.target);
+    const ambiguous = ambiguousTarget(this.target) || isMissingChat(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(sessionId)}`));
+    const label = this.label(title) + (host ? ` on ${host}` : '') + (ambiguous ? ' · Unavailable' : '');
     return html`<a href=${ambiguous ? nothing : chatReferenceHref(this.target)}
       role=${ambiguous ? 'link' : nothing} aria-disabled=${ambiguous ? 'true' : nothing} draggable="false"
       title=${label} aria-label=${label} @click=${this.open} @contextmenu=${this.showMenu} @keydown=${this.showMenu}>
       <span class="mark" aria-hidden="true">${mark ? html`<span class="harness" style=${`--mark:url("${mark}")`}></span>` : icon(MessageSquare, {size:15})}</span>
-      ${this.variant === 'icon' ? nothing : html`<span class="title">${title}</span>`}
+      ${this.variant === 'icon' ? nothing : html`<span class="title">${title}${ambiguous ? ' · Unavailable' : ''}</span>`}
     </a>
     ${popupPresence(menuChat && !ambiguous && this.menuReference ? html`<chiso-ui-menu .reference=${this.menuReference} placement="bottom-start"
       label=${this.moving ? 'Move chat to project' : 'Chat actions'}

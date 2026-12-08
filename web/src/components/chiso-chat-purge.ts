@@ -1,8 +1,9 @@
+import { markMissingChat } from '../lib/missing-chats.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { apiPath } from '../lib/base-path.js';
+import { apiPath, apiPathForHost } from '../lib/base-path.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
 import { sdkChats, sdkHarnessLabel, type SDKHarnessName } from '../lib/sdk-chats.js';
 import '../ui/dialog.js';
@@ -139,6 +140,7 @@ export class ChisoChatPurge extends LitElement {
         this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`,{action:'step'});
         if (this.batch.items.some(item=>item.state==='failed')) {this.error='Cleanup paused. Fix the failed item, then retry remaining chats.'; break;}
       }
+      for(const item of this.batch.items) if(item.state==='purged') markMissingChat(apiPathForHost(this.host,`/api/sdk-chats/${encodeURIComponent(item.id)}`));
       await sdkChats.refresh();
       this.dispatchEvent(new CustomEvent('purge-progress',{bubbles:true,composed:true}));
     } catch (error) { this.error=`Processing paused. Reload the saved receipt or retry remaining chats. ${String(error)}`; }
