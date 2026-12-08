@@ -175,10 +175,10 @@ class ACPRuntime {
     for (const adapter of this.adapters.values()) adapter.onExit(error);
     this.adapters.clear();
   }
-  async stop() {
+  async stop(reason) {
     if (this.stopping) return;
     this.stopping = true;
-    this.onExit(new Error(`${this.harness} ACP runtime stopped`));
+    this.onExit(reason || new Error(`${this.harness} ACP runtime stopped`));
     this.process.stdin.end();
     if (this.process.exitCode === null) this.process.kill('SIGTERM');
   }
@@ -328,6 +328,12 @@ export class ACPStream {
     this.exited = this.runtime.exited;
     this.connection = this.runtime.connection;
     this.ready = this.initialize();
+    // Every ACP process here belongs to this chat. Bound initialization itself,
+    // not only the HTTP waiter, so abandoned reads cannot leave a native load
+    // alive forever or hold the native initialization queue.
+    const startupTimer = setTimeout(() => void this.runtime.stop(
+      new Error(`${session.harness} ACP initialization timed out after 30000ms`)), 30_000);
+    void this.ready.finally(() => clearTimeout(startupTimer)).catch(() => {});
   }
 
   async initialize() {
@@ -344,7 +350,7 @@ export class ACPStream {
     const priorInit = this.runtime.sessionInit;
     let releaseInit;
     this.runtime.sessionInit = new Promise(resolve => { releaseInit = resolve; });
-    await priorInit;
+    await this.withExit(priorInit);
     try {
     let session;
     const params = { cwd: this.session.cwd, mcpServers: this.mcpServers,
@@ -969,15 +975,16 @@ export class ACPStream {
     if (this.closed) return;
     this.closed = true;
     this.resolveElicitations('Chat closed');
-    await this.ready.catch(() => {});
     this.runtime.detach(this);
     if (this.session.harness === 'opencode' || this.session.harness === 'antigravity') {
       // These processes belong to one chat. Reusing Antigravity after
       // closeSession can retain a stale MCP catalog when scoped credentials
       // change on resume. A fresh process reloads the tools for the saved ID.
       await this.runtime.stop();
+      await this.ready.catch(() => {});
       return;
     }
+    await this.ready.catch(() => {});
     if (!this.runtime.exitError && this.session.nativeId)
       await this.withExit(this.connection.closeSession({ sessionId: this.session.nativeId }));
   }

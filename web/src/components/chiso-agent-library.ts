@@ -7,6 +7,7 @@ import { RefreshCw, Sparkles, Star, Wrench, X } from 'lucide';
 import { agentLibrary, type AgentFavorite, type AgentRecovery, type LibraryAgent } from '../lib/agent-library-store.js';
 import { DEFAULT_RESOLVED_CONFIG, newChatDefaultHarness, parseResolvedConfig, type AIHarnessDefault, type ResolvedConfig } from '../lib/config.js';
 import { store } from '../state.js';
+import { readChatChoices } from '../lib/chat-choice-reads.js';
 import type { ChisoUISelect } from '../ui/select.js';
 import type { ChisoUIRangeField } from '../ui/range-field.js';
 import '../ui/select.js';
@@ -68,6 +69,7 @@ export class ChisoAgentLibrary extends LitElement {
   @state() private draft:AIHarnessDefault = {provider:'',model:'',effort:''};
   private unsubscribe?:()=>void;
   private modelRequest = 0;
+  private modelsController?:AbortController;
   private modelKey = '';
   private preferenceSignature = '';
   private pendingPreference?:{id:string;value:AIHarnessDefault};
@@ -168,6 +170,7 @@ export class ChisoAgentLibrary extends LitElement {
   }
   override disconnectedCallback(): void {
     this.modelRequest++;
+    this.modelsController?.abort();
     this.unsubscribe?.();
     super.disconnectedCallback();
   }
@@ -213,17 +216,19 @@ export class ChisoAgentLibrary extends LitElement {
   private async ensureModels(force=false):Promise<void> {
     const a=this.agents.find(a=>a.id===this.selected);
     if(!a||a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state)){
-      if(this.modelsLoading){this.modelRequest++;this.modelsLoading=false;}
+      if(this.modelsLoading){this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
       return;
     }
     const key=JSON.stringify([a.id,a.revision,this.draft.provider,this.draft.model]);
     if(!force&&(key===this.modelKey||this.modelsLoading))return;
     this.modelKey=key;
     const request=++this.modelRequest,id=a.id;
+    this.modelsController?.abort();
+    const controller=this.modelsController=new AbortController();
     this.modelsLoading=true;this.modelsError='';
     const params=new URLSearchParams({harness:id,provider:this.draft.provider,model:this.draft.model});
     try{
-      const response=await fetch(apiPath('/api/sdk-chat-catalog?'+params));
+      const response=await readChatChoices(apiPath('/api/sdk-chat-catalog?'+params),controller.signal);
       if(!response.ok)throw Error((await response.text()).trim());
       const catalog=await response.json() as AgentCatalog;
       catalog.models=catalog.models.filter(m=>!m.unlisted);
@@ -302,7 +307,7 @@ export class ChisoAgentLibrary extends LitElement {
   }
   private openAgent(a: LibraryAgent,refresh=true): void {
     this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.connectionSaveError='';this.pendingPreference=undefined;
-    this.modelRequest++;this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaveUncertain=false;
+    this.modelRequest++;this.modelsController?.abort();this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaveUncertain=false;
     this.selected = a.id;
     this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
     this.preferenceSignature=JSON.stringify(this.draft);
@@ -348,8 +353,8 @@ export class ChisoAgentLibrary extends LitElement {
     await this.action(a,kind);
   }
   private recoveryPanel(a:LibraryAgent,recovery:AgentRecovery,diagnostic='') {
-    const unavailable=this.busy.has(a.id)||this.configSaving||this.connectionBusy;
-    return html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" .notify=${false}>
+    const unavailable=this.busy.has(a.id)||this.configSaving||this.connectionBusy||this.modelsLoading;
+    return html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" local>
       <h4 class="recovery-title">${icon(Wrench,{size:17})}${recovery.title}</h4><p>${recovery.message}</p>
       ${diagnostic&&diagnostic!==recovery.message?html`<p class="diagnostic">${diagnostic}</p>`:nothing}
       <div slot="action" class="recovery-actions">${recovery.actions.map((item,index)=>html`<chiso-ui-button size="small" variant=${index===0?'primary':'quiet'} ?disabled=${unavailable} @click=${()=>void this.recoveryAction(a,item.kind)}>${item.label}</chiso-ui-button>`)}</div>
@@ -372,7 +377,7 @@ export class ChisoAgentLibrary extends LitElement {
     if(this.models&&!this.models.models.length&&!this.modelsLoading)return this.recoveryPanel(a,{code:'no-models',title:'No models are available yet',message:'Finish configuring the provider, then load its available models.',actions:[{kind:this.models.providers?.length?'choose-provider':a.id==='amplifier-unified'?'connection':'setup',label:this.models.providers?.length?'Choose provider':a.id==='amplifier-unified'?'Connection settings':'Finish setup'},{kind:'retry-models',label:'Retry models'}]});
     return nothing;
   }
-  private closeAgent():void {this.selected='';this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.modelRequest++;this.modelsLoading=false;}
+  private closeAgent():void {this.selected='';this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
   private async openConnection(a:LibraryAgent):Promise<void> {
     this.connectionBusy=true;this.connectionSaveError='';this.showConnection=true;
     try{
@@ -402,7 +407,7 @@ export class ChisoAgentLibrary extends LitElement {
       <chiso-ui-select label="Amplifier host" .value=${this.connectionMode} .options=${[{value:'local',label:'This computer'},{value:'existing',label:'Existing host'}]} ?disabled=${this.connectionBusy} @change=${(e:Event)=>{this.connectionMode=(e.target as ChisoUISelect).value;}}></chiso-ui-select>
       ${this.connectionMode==='existing'?html`<chiso-ui-text-field label="Host URL" type="url" .value=${this.connectionURL} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionURL=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>
       <chiso-ui-text-field label="Control token" type="password" .value=${this.connectionToken} .placeholder=${this.connectionHasToken&&this.connectionURL===this.connectionSavedURL?'Leave blank to keep the saved token':'Enter the host’s control token'} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionToken=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>`:nothing}
-      ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" .notify=${false}>${this.connectionSaveError}</chiso-ui-feedback>`:nothing}
+      ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" local>${this.connectionSaveError}</chiso-ui-feedback>`:nothing}
       <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.connectionBusy} @click=${()=>void this.saveConnection(a)}>Save and check</chiso-ui-button>${this.connectionMode==='existing'&&this.connectionURL===this.connectionSavedURL&&this.connectionSavedURL?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>window.open(this.connectionSavedURL,'_blank','noopener,noreferrer')}>Open host</chiso-ui-button>`:nothing}<chiso-ui-button size="small" variant="quiet" ?disabled=${this.connectionBusy} @click=${()=>{this.showConnection=false;this.connectionToken='';}}>Cancel</chiso-ui-button></div>
     </section>`;
   }
@@ -439,7 +444,7 @@ export class ChisoAgentLibrary extends LitElement {
     const defaultId=this.agents.some(a=>a.id===savedDefault&&a.installation==='present'&&a.enabled)?savedDefault:'';
     return html`<h2>Agents</h2><p class="intro">Choose an agent to set it up or manage it.</p>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-      ${this.connectionError&&!selected?html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" .notify=${false}><strong>Reconnect to your agents</strong><p>${this.connectionError}</p><chiso-ui-button slot="action" size="small" variant="primary" @click=${()=>void this.reconnectLibrary()}>Reconnect</chiso-ui-button></chiso-ui-feedback>`:nothing}
+      ${this.connectionError&&!selected?html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" local><strong>Reconnect to your agents</strong><p>${this.connectionError}</p><chiso-ui-button slot="action" size="small" variant="primary" @click=${()=>void this.reconnectLibrary()}>Reconnect</chiso-ui-button></chiso-ui-feedback>`:nothing}
       <div class="grid" aria-label="Agent library">${this.agents.map(a => {
         const installing = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) && ['install','reinstall'].includes(a.operation.kind);
         const state = description(a);

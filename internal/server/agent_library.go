@@ -84,7 +84,6 @@ type agentLibrary struct {
 	slots      chan struct{}
 	wake       chan string
 	runtime    map[string]libraryRuntimeObservation
-	catalogs   map[string]*libraryCatalogCheck
 	ctx        context.Context
 	epoch      string
 	sequence   uint64
@@ -794,18 +793,10 @@ func (s *Server) refreshLibraryAgent(ctx context.Context, id string) {
 		}
 		return
 	}
-	for key, entry := range l.catalogs {
-		if entry.harness == id {
-			select {
-			case <-entry.done:
-				delete(l.catalogs, key)
-			default:
-			}
-		}
-	}
 	f := &libraryCheck{key: a.Revision, done: make(chan struct{})}
 	a.refresh = f
 	l.mu.Unlock()
+	s.sdkChats.reads.invalidateOperation(id + ":catalog")
 	go func() {
 		defer func() {
 			l.mu.Lock()
@@ -858,7 +849,7 @@ func (s *Server) prepareLibraryAgent(ctx context.Context, id string) {
 	if uncertain {
 		return
 	}
-	if libraryRuntimeDependencyFailure(discovery) {
+	if s.sdkChats.reads.pendingOperation(id+":catalog") || libraryRuntimeDependencyFailure(discovery) {
 		return
 	}
 	if id == "amplifier-unified" {

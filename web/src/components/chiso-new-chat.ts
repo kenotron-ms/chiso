@@ -1,3 +1,4 @@
+import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
@@ -80,6 +81,7 @@ export class ChisoNewChat extends LitElement {
   @state() private waitingForAgent = false;
   @state() private catalogError = '';
   private catalogVersion = 0;
+  private catalogController?: AbortController;
   private startOptionsVersion = 0;
   private userSelectedHarness = false;
   private catalogHarness = '';
@@ -268,6 +270,8 @@ export class ChisoNewChat extends LitElement {
     void sdkChats.folders('', this.remoteHost).then(listing => { this.listing = listing; if (!this.folder) { this.folder = listing.base; void this.loadCatalog(); } }).catch(error => { this.error = String(error); });
   }
   override disconnectedCallback() {
+    this.catalogVersion++;
+    this.catalogController?.abort();
     this.stopLocationFloating?.();
     this.stopLocationFloating = undefined;
     this.flushPrompt();
@@ -467,6 +471,8 @@ export class ChisoNewChat extends LitElement {
   private async loadCatalog() {
     if (!this.startOptions?.some(item => item.harness === this.harness)) return;
     this.catalogAttemptKey=this.agentCatalogKey();
+    this.catalogController?.abort();
+    const controller = this.catalogController = new AbortController();
     const version = ++this.catalogVersion;
     const path = this.folder || this.listing?.base || '';
     const previous = this.catalogHarness === `${this.remoteHost}:${this.harness}` && this.catalogPath === path ? this.catalog : undefined;
@@ -477,9 +483,7 @@ export class ChisoNewChat extends LitElement {
     this.catalog = previous;
     const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     try {
-      // Selection can change before discovery finishes. Keep model/setup
-      // failures local so a stale response cannot raise a toast over Settings.
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)),{}, {reportErrors:false});
+      const response = await readChatChoices(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)), controller.signal);
       if (!response.ok) throw new Error((await response.text()).trim());
       const catalog = await response.json() as ChatCatalog;
       if (!this.isConnected || version !== this.catalogVersion) return;
@@ -719,7 +723,7 @@ export class ChisoNewChat extends LitElement {
       </div></chiso-ui-dialog>` : nothing)}
       ${this.busy ? html`<div class="receipt" role="status">Message received · Creating chat…</div>` : nothing}
       ${this.savedDefaultError ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.savedDefaultError}. Choose another model or update AI Settings.</chiso-ui-feedback>` : nothing}
-      ${this.catalogError ? html`<chiso-ui-feedback kind="error" appearance="panel" .notify=${false}>Could not load models: ${this.catalogError}<chiso-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
+      ${this.catalogError ? html`<chiso-ui-feedback local kind="error" appearance="panel">Could not load models: ${this.catalogError}<chiso-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
       ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
     </div></div>
   `; }

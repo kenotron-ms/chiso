@@ -12,13 +12,6 @@ import (
 )
 
 type libraryCheckSlot struct{}
-type libraryCatalogCheck struct {
-	harness string
-	done    chan struct{}
-	data    json.RawMessage
-	err     error
-	at      time.Time
-}
 
 // Project-scoped discovery has the same ownership as selected readiness. Only
 // declared configuration files are observed; neither rendering nor a timer
@@ -37,12 +30,16 @@ func libraryProjectFingerprint(cwd string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
-	l := s.agentLibrary
-	if l == nil {
-		return s.inspectSDKChatCatalog(ctx, harness, cwd, bundle, provider, model)
+	if _, traced := ctx.Value(sdkReadTraceKey{}).(string); !traced {
+		ctx = context.WithValue(ctx, sdkReadTraceKey{}, sdkID())
 	}
-	if _, ok := libraryDefinition(harness); !ok {
-		return s.inspectSDKChatCatalog(ctx, harness, cwd, bundle, provider, model)
+	l := s.agentLibrary
+	_, known := libraryDefinition(harness)
+	if l == nil || !known {
+		key, _ := json.Marshal([]string{"catalog", harness, cwd, bundle, provider, model})
+		return s.sdkChats.reads.get(ctx, string(key), harness+":catalog", 30*time.Second, func(loadCtx context.Context) (json.RawMessage, error) {
+			return s.inspectSDKChatCatalog(loadCtx, harness, cwd, bundle, provider, model)
+		})
 	}
 	s.reconcileLibraryAgent(harness, true)
 	if provider == "" && isSDKConfiguredHarness(harness) {
@@ -52,90 +49,35 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 	l.mu.Lock()
 	a := l.records[harness]
 	revision, runtimeRevision := a.Revision, a.RuntimeRevision
-	params, _ := json.Marshal([]any{harness, revision, runtimeRevision, cwd, bundle, provider, model, projectKey})
-	key := string(params)
-	if l.catalogs == nil {
-		l.catalogs = map[string]*libraryCatalogCheck{}
-	}
-	if entry := l.catalogs[key]; entry != nil {
-		select {
-		case <-entry.done:
-			if entry.err == nil && time.Since(entry.at) < 5*time.Minute {
-				data := append(json.RawMessage(nil), entry.data...)
-				l.mu.Unlock()
-				return data, nil
-			}
-		default:
-			l.mu.Unlock()
-			select {
-			case <-entry.done:
-				return append(json.RawMessage(nil), entry.data...), entry.err
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
-	}
-	entry := &libraryCatalogCheck{harness: harness, done: make(chan struct{})}
-	l.catalogs[key] = entry
 	l.mu.Unlock()
-	// A readiness worker already owns one of the two slots while waiting for its
-	// nested discovery. Other clients use the same budget without nesting locks.
-	alreadyHeld, _ := ctx.Value(libraryCheckSlot{}).(bool)
-	timeout := 45 * time.Second
-	if deadline, ok := ctx.Deadline(); alreadyHeld && ok {
-		timeout = time.Until(deadline)
-	}
-	go func() {
-		defer close(entry.done)
-		checkCtx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
+	params, _ := json.Marshal([]any{"catalog", harness, revision, runtimeRevision, cwd, bundle, provider, model, projectKey})
+	// One bounded coordinator owns interest, cancellation, negative backoff
+	// and cache publication. Library revisions remain part of its key.
+	return s.sdkChats.reads.get(ctx, string(params), harness+":catalog", 30*time.Second, func(loadCtx context.Context) (json.RawMessage, error) {
+		alreadyHeld, _ := loadCtx.Value(libraryCheckSlot{}).(bool)
 		if !alreadyHeld {
 			select {
 			case l.slots <- struct{}{}:
 				defer func() { <-l.slots }()
-			case <-checkCtx.Done():
-				entry.err = checkCtx.Err()
-				return
+			case <-loadCtx.Done():
+				return nil, loadCtx.Err()
 			}
 		}
-		data, err := s.inspectSDKChatCatalog(checkCtx, harness, cwd, bundle, provider, model)
+		data, err := s.inspectSDKChatCatalog(loadCtx, harness, cwd, bundle, provider, model)
 		s.reconcileLibraryAgent(harness, true)
 		sameProject := libraryProjectFingerprint(cwd) == projectKey
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		current := l.records[harness]
 		if current.Revision != revision || !sameProject {
-			entry.err = errors.New("Agent configuration changed during model discovery; refresh the selected agent")
-			return
+			return nil, errors.New("Agent configuration changed during model discovery; refresh the selected agent")
 		}
-		entry.data, entry.err, entry.at = append(json.RawMessage(nil), data...), err, time.Now()
 		current.discoveryError = err
-		// A cold runtime can become observable during its own discovery. The result
-		// belongs to that caller, but is not reused across another runtime revision.
-		if current.RuntimeRevision != runtimeRevision {
-			delete(l.catalogs, key)
+		if err == nil && (harness == "deepseek" || harness == "pi" || harness == "antigravity") {
+			current.Ready = true
+			current.Auth = "unknown"
+			current.CheckedAt = time.Now()
 		}
-		// Bound retained selected/project keys without evicting live operations.
-		if len(l.catalogs) > 128 {
-			for k, old := range l.catalogs {
-				if old == entry {
-					continue
-				}
-				select {
-				case <-old.done:
-					delete(l.catalogs, k)
-				default:
-				}
-				if len(l.catalogs) <= 96 {
-					break
-				}
-			}
-		}
-	}()
-	select {
-	case <-entry.done:
-		return append(json.RawMessage(nil), entry.data...), entry.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+		return data, err
+	})
 }

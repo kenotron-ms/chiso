@@ -54,6 +54,9 @@ class AgentLibraryStore {
   };
   private wake=():void=>{this.connect();void this.refresh();};
   private connect():void {
+    // Local state rides the app's existing chat-name event stream. Keep the
+    // dedicated stream only for remote hosts, which have no local app channel.
+    if(!this.host)return;
     if(this.source||document.hidden||!this.listeners.size)return;
     const source=new EventSource(apiPath(remoteChatPath(this.host,'/api/ai/library/events')));
     this.source=source;
@@ -65,6 +68,7 @@ class AgentLibraryStore {
       if(this.source===source){this.setConnectionError('The connection to Chiso was interrupted. Your setup and running agents are kept.');window.clearTimeout(this.retry);this.retry=window.setTimeout(()=>void this.refresh(),2000);}
     };
   }
+  connectionInterrupted():void {this.setConnectionError('The connection to Chiso was interrupted. Your setup and running agents are kept.');}
   adopt(snapshot:Snapshot):void {
     if(!Array.isArray(snapshot.agents))return;
     if(snapshot.epoch){
