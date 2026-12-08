@@ -38,7 +38,7 @@ func cachedAgentVersion(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	key := fmt.Sprintf("%s:%v:%d:%d:%d", resolved, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info))
+	key := fmt.Sprintf("%s:%s:%v:%d:%d:%d", absolute, resolved, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info))
 	cache := &agentVersionProbes
 	cache.Lock()
 	if previous := cache.entries[key]; previous != nil {
@@ -66,7 +66,7 @@ func cachedAgentVersion(ctx context.Context, path string) (string, error) {
 		defer close(probe.done)
 		checkCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(checkCtx, resolved, "--version")
+		cmd := exec.CommandContext(checkCtx, absolute, "--version")
 		cmd.Dir = os.TempDir()
 		output, err := cmd.CombinedOutput()
 		probe.version, probe.err, probe.at = agentSemver.FindString(string(output)), err, time.Now()

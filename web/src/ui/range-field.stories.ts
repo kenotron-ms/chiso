@@ -20,7 +20,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<RangeArgs>;
 export const Thinking: Story = {};
-export const Magic: Story = { args:{appearance:'magic',label:'Default thinking level',valueLabels:['Model default','Low','Medium','High','Very high'],minLabel:'Model default',maxLabel:'Very high'} };
+export const Magic: Story = { args:{appearance:'magic',label:'Thinking',valueLabels:['Auto','Low','Medium','High','Very high'],minLabel:'',maxLabel:''} };
 export const Disabled: Story = { args:{disabled:true} };
 export const FontSize: Story = { args:{label:'Size',accessibleLabel:'Terminal font size',valueLabels:[],unit:' px',minLabel:'',maxLabel:'',min:8,max:24,value:14,layout:'inline'} };
 export const PhoneThinking: Story = { globals:{viewport:{value:'phone390',isRotated:false}} };

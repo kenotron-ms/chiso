@@ -2280,7 +2280,9 @@ func (s *Server) inspectNewChatHarness(parent context.Context, harness string) b
 		return unifiedConnectionAvailable(ctx)
 	case "pi", "deepseek":
 		home, _ := os.UserHomeDir()
-		_, err := s.sdkChatCatalog(ctx, harness, home, "", "configured", "")
+		// Native SDK boot includes profile preparation. Retain the selected
+		// check's bounded lifetime rather than the short CLI-status timeout.
+		_, err := s.sdkChatCatalog(parent, harness, home, "", "configured", "")
 		return err == nil
 	}
 	return false
@@ -2293,7 +2295,30 @@ func newChatHarness(harness string) string {
 	return harness
 }
 
-func newChatHarnessError(harness string) string {
+func (s *Server) newChatHarnessError(harness string) string {
+	if s.agentLibrary != nil {
+		s.agentLibrary.mu.Lock()
+		a := s.agentLibrary.records[harness]
+		var discovery error
+		name := harness
+		if a != nil {
+			discovery = a.discoveryError
+			name = a.Name
+		}
+		s.agentLibrary.mu.Unlock()
+		if discovery != nil {
+			message := discovery.Error()
+			// Report the cause without exposing SDK stderr, environment values,
+			// provider payloads or local paths in a public error response.
+			if strings.Contains(message, "node-addon-require-builtin") || strings.Contains(message, "required native runtime component") {
+				return name + " could not start because a required runtime component is missing or could not load."
+			}
+			if errors.Is(discovery, context.DeadlineExceeded) {
+				return name + " did not finish starting in time. Try again."
+			}
+			return name + " could not start its runtime. Check its setup in AI Settings and try again."
+		}
+	}
 	if harness == "amplifier-unified" {
 		return "Amplifier is unavailable for new chats. Check its host connection in AI Settings."
 	}
@@ -2316,7 +2341,7 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 		harness = newChatHarness(harness)
 	}
 	if !s.eligibleNewChatHarness(r.Context(), harness) {
-		http.Error(w, newChatHarnessError(harness), http.StatusUnprocessableEntity)
+		http.Error(w, s.newChatHarnessError(harness), http.StatusUnprocessableEntity)
 		return
 	}
 	cwd := r.URL.Query().Get("projectPath")
@@ -2547,7 +2572,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.eligibleNewChatHarness(r.Context(), req.Harness) {
-		http.Error(w, newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
+		http.Error(w, s.newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
 		return
 	}
 	if strings.TrimSpace(req.Prompt) == "" && strings.TrimSpace(req.Goal) == "" && len(req.Attachments) == 0 {

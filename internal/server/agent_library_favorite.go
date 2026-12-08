@@ -206,7 +206,7 @@ func (s *Server) runLibraryFavorite(ctx context.Context, requestID string) {
 					a.Enabled = true
 					a.Revision++
 				}
-				l.favorite.Stage = "save"
+				l.favorite.Stage = "prepare"
 				l.favorite.Operation = ""
 				err := l.saveFavoriteLocked()
 				l.mu.Unlock()
@@ -214,25 +214,38 @@ func (s *Server) runLibraryFavorite(ctx context.Context, requestID string) {
 					s.failLibraryFavorite(requestID, "Could not retain default-agent setup")
 					return
 				}
-				if changed {
-					s.sdkChats.setRuntimeStopped(false, false)
-					s.prepareLibraryAgent(ctx, f.Harness)
-				}
-				l.mu.Lock()
-				if l.favorite.ID == requestID {
-					if op := l.records[f.Harness].Operation; libraryOperationPending(op) {
-						l.favorite.Operation = op.ID
-						_ = l.saveFavoriteLocked()
-					}
-				}
-				l.mu.Unlock()
 			}
+		case "prepare":
+			if a.Installation != "present" || !a.Enabled {
+				s.failLibraryFavorite(requestID, "The agent must remain installed and enabled to finish setup")
+				return
+			}
+			if !pending {
+				s.sdkChats.setRuntimeStopped(false, false)
+				s.prepareLibraryAgent(ctx, f.Harness)
+			}
+			l.mu.Lock()
+			if l.favorite.ID == requestID {
+				l.favorite.Stage = "save"
+				if op := l.records[f.Harness].Operation; libraryOperationPending(op) || op != nil && op.StartedAt.After(f.StartedAt) && op.State == "failed" {
+					l.favorite.Operation = op.ID
+				}
+				_ = l.saveFavoriteLocked()
+			}
+			l.mu.Unlock()
 		case "save":
 			if a.Installation != "present" || !a.Enabled {
 				s.failLibraryFavorite(requestID, "The agent must remain installed and enabled to become the default")
 				return
 			}
 			if !pending {
+				if !a.Ready {
+					if !s.checkLibraryAgent(ctx, f.Harness, true) {
+						s.failLibraryFavorite(requestID, "Finish the agent setup before making it the default")
+						return
+					}
+					continue
+				}
 				l.favoriteMu.Lock()
 				l.mu.Lock()
 				current := l.favorite.ID == requestID && l.favorite.State == "running"
@@ -242,7 +255,7 @@ func (s *Server) runLibraryFavorite(ctx context.Context, requestID string) {
 					l.favoriteMu.Unlock()
 					return
 				}
-				if agent.Installation != "present" || !agent.Enabled || agent.Uncertainty != "" {
+				if agent.Installation != "present" || !agent.Enabled || !agent.Ready || agent.Uncertainty != "" {
 					l.mu.Unlock()
 					l.favoriteMu.Unlock()
 					s.failLibraryFavorite(requestID, "The agent must remain installed and enabled to become the default")

@@ -194,6 +194,10 @@ func (s *Server) handleUnifiedConnectionGet(w http.ResponseWriter, _ *http.Reque
 }
 
 func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Request) {
+	if s.sdkChats != nil && s.libraryHasActiveChats("amplifier-unified") || s.agentLibrary != nil && s.libraryHasProtectedSetup("amplifier-unified") {
+		http.Error(w, "Finish active Amplifier work before changing its connection", http.StatusConflict)
+		return
+	}
 	var input struct {
 		Mode       string `json:"mode"`
 		URL        string `json:"url"`

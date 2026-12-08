@@ -477,7 +477,9 @@ export class ChisoNewChat extends LitElement {
     this.catalog = previous;
     const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)));
+      // Selection can change before discovery finishes. Keep model/setup
+      // failures local so a stale response cannot raise a toast over Settings.
+      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)),{}, {reportErrors:false});
       if (!response.ok) throw new Error((await response.text()).trim());
       const catalog = await response.json() as ChatCatalog;
       if (!this.isConnected || version !== this.catalogVersion) return;
@@ -717,7 +719,7 @@ export class ChisoNewChat extends LitElement {
       </div></chiso-ui-dialog>` : nothing)}
       ${this.busy ? html`<div class="receipt" role="status">Message received · Creating chat…</div>` : nothing}
       ${this.savedDefaultError ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.savedDefaultError}. Choose another model or update AI Settings.</chiso-ui-feedback>` : nothing}
-      ${this.catalogError ? html`<chiso-ui-feedback kind="error" appearance="panel">Could not load models: ${this.catalogError}<chiso-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
+      ${this.catalogError ? html`<chiso-ui-feedback kind="error" appearance="panel" .notify=${false}>Could not load models: ${this.catalogError}<chiso-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
       ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
     </div></div>
   `; }

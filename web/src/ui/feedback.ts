@@ -15,6 +15,7 @@ export class ChisoUIFeedback extends LitElement {
   @property({ reflect: true }) density: FeedbackDensity = 'regular';
   @property({ reflect: true }) layout: FeedbackLayout = 'stacked';
   @property({ reflect: true }) align: 'start' | 'center' = 'start';
+  @property({ type:Boolean }) notify = true;
   @state() private hasAction = false;
 
   static override styles = css`
@@ -76,12 +77,12 @@ export class ChisoUIFeedback extends LitElement {
     if (this.kind === 'error' || this.kind === 'warning') this.reportNotice();
   }
   private reportNotice = () => {
-    if (!document.querySelector('chiso-notification-host') || !['error','warning'].includes(this.kind)) return;
+    if (!this.notify || !document.querySelector('chiso-notification-host') || !['error','warning'].includes(this.kind)) return;
     const message = [...this.childNodes].filter(n => n.nodeType !== Node.COMMENT_NODE && (!(n instanceof Element) || !n.getAttribute('slot'))).map(n=>n.textContent || '').join(' ').trim();
     if (message) void reportAppError('Action needs attention', message);
   };
   override render() {
-    const role = document.querySelector('chiso-notification-host') && ['error','warning'].includes(this.kind) ? nothing : this.kind === 'error' || this.kind === 'warning' ? 'alert' : this.kind === 'success' || this.kind === 'loading' ? 'status' : nothing;
+    const role = this.notify && document.querySelector('chiso-notification-host') && ['error','warning'].includes(this.kind) ? nothing : this.kind === 'error' || this.kind === 'warning' ? 'alert' : this.kind === 'success' || this.kind === 'loading' ? 'status' : nothing;
     return html`<div class="body" role=${role} aria-busy=${this.kind === 'loading' ? 'true' : nothing}>
       <div class="content"><span class="spinner" aria-hidden="true"></span><div class="message"><slot @slotchange=${this.reportNotice}></slot></div></div>
       <div class="action" ?hidden=${!this.hasAction}><slot name="action" @slotchange=${this.onActionSlotChange}></slot></div>

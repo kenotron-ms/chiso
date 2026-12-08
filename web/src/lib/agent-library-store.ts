@@ -2,12 +2,14 @@ import { apiPath } from './base-path.js';
 import { remoteChatPath } from './remote-chat-routes.js';
 import type { SDKHarnessName } from './sdk-chats.js';
 
-export interface AgentOperation { id:string; kind:string; state:string; authConfirmed?:boolean; workspace?:string; pane?:number; error?:string }
+export interface AgentOperation { id:string; kind:string; state:string; authConfirmed?:boolean; workspace?:string; pane?:number; error?:string; commandRequested?:boolean; ptyKnown?:boolean; ptyAlive?:boolean; outputAvailable?:boolean }
+export interface AgentRecovery { code:string; title:string; message:string; actions:{kind:string;label:string}[] }
 export interface LibraryAgent {
   id:string; name:string; installation:'unknown'|'absent'|'present'; enabled:boolean;
   auth:string; runtime:string; revision:number; ready?:boolean; checking?:boolean;
   version?:string; latestVersion?:string; updateAvailable:boolean; uncertainty?:string; error?:string;
   operation?:AgentOperation;
+  recovery?:AgentRecovery;
 }
 export interface AgentChoice { harness:SDKHarnessName; provider:'openai'|'anthropic'|'github'|'configured' }
 export interface AgentFavorite { id:string; harness:string; state:string; stage:string; error?:string }
@@ -20,6 +22,8 @@ class AgentLibraryStore {
   ready = false;
   choices?:AgentChoice[];
   favorite?:AgentFavorite|null;
+  connectionError='';
+  connectionAuthRequired=false;
   private listeners = new Set<() => void>();
   private source?:EventSource;
   private pending?:Promise<void>;
@@ -58,7 +62,7 @@ class AgentLibraryStore {
       try{this.adopt(JSON.parse(event.data) as Snapshot);}catch{/* Retain the last authoritative snapshot. */}
     };
     source.onerror=()=>{
-      if(this.source===source){window.clearTimeout(this.retry);this.retry=window.setTimeout(()=>void this.refresh(),2000);}
+      if(this.source===source){this.setConnectionError('The connection to Chiso was interrupted. Your setup and running agents are kept.');window.clearTimeout(this.retry);this.retry=window.setTimeout(()=>void this.refresh(),2000);}
     };
   }
   adopt(snapshot:Snapshot):void {
@@ -75,11 +79,17 @@ class AgentLibraryStore {
     if(snapshot.full)rows.clear();
     for(const a of snapshot.agents)rows.set(a.id,a);
     const next=[...rows.values()];
-    const changed=JSON.stringify(next)!==JSON.stringify(this.agents)||JSON.stringify(snapshot.choices)!==JSON.stringify(this.choices)||JSON.stringify(snapshot.favorite)!==JSON.stringify(this.favorite)||!this.ready;
+    const changed=JSON.stringify(next)!==JSON.stringify(this.agents)||JSON.stringify(snapshot.choices)!==JSON.stringify(this.choices)||JSON.stringify(snapshot.favorite)!==JSON.stringify(this.favorite)||!this.ready||!!this.connectionError;
+    this.connectionError='';
+    this.connectionAuthRequired=false;
     this.agents=next;this.ready=true;
     if(snapshot.choices)this.choices=snapshot.choices;
     if('favorite' in snapshot)this.favorite=snapshot.favorite;
     if(changed)for(const listener of this.listeners)listener();
+  }
+  private setConnectionError(message:string,authRequired=false):void {
+    if(this.connectionError===message&&this.connectionAuthRequired===authRequired)return;
+    this.connectionError=message;this.connectionAuthRequired=authRequired;for(const listener of this.listeners)listener();
   }
   startOptions():Promise<AgentChoice[]> {
     if(this.ready&&this.choices)return Promise.resolve(this.choices);
@@ -100,7 +110,8 @@ class AgentLibraryStore {
       try{
         const response=await fetch(apiPath(remoteChatPath(this.host,'/api/ai/library')),{cache:'no-store'});
         if(response.ok)this.adopt(await response.json() as Snapshot);
-      }catch{/* EventSource reconnect and focus catch-up retain known facts. */}
+        else this.setConnectionError(response.status===401||response.status===403?'Reconnect to Chiso to continue managing your agents.':'Chiso couldn’t refresh agent status. Your last known settings are kept.',response.status===401||response.status===403);
+      }catch{this.setConnectionError('Chiso couldn’t be reached. Your setup and running agents are kept.');}
       finally{this.pending=undefined;}
     })();
     return this.pending;

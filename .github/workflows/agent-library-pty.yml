@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y -qq libpam0g-dev
           sudo install -d -o "$USER" -g "$(id -gn)" /home/ken/artifacts/agent-library-ci
           npm --prefix web ci --prefer-offline
-          npm --prefix sdk-chat ci --omit=optional --ignore-scripts --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
       - name: Build the actual application
         run: |
           npm --prefix web run build

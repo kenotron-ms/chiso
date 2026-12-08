@@ -4,11 +4,11 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { AGENT_LIBRARY_NAMES, type LibraryAgent, type ChisoAgentLibrary } from './chiso-agent-library.js';
 
 type ViewState = 'unknown' | 'absent' | 'installed' | 'enabled-stopped' | 'running' |
-  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed';
+  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed' | 'install-failed' | 'needs-setup' | 'runtime-unavailable' | 'setup-uncertain' | 'setup-not-started' | 'access-denied';
 function fixture(state: ViewState): ApiFixture {
-  const present = !['unknown', 'absent', 'installing','favoriting','favorite-failed'].includes(state);
+  const present = !['unknown', 'absent', 'installing','favoriting','favorite-failed','install-failed','setup-not-started'].includes(state);
   const installation = state === 'unknown' ? 'unknown' : present ? 'present' : 'absent';
-  const enabled = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'signing-in', 'updating', 'update'].includes(state);
+  const enabled = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'signing-in', 'updating', 'update','needs-setup','runtime-unavailable','setup-uncertain'].includes(state);
   const authenticated = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'updating', 'update'].includes(state);
   const operationKind = state === 'signing-in' ? 'auth' : state === 'updating' ? 'update' : ['installing','favoriting'].includes(state) ? 'install' : '';
   const agents: LibraryAgent[] = Object.entries(AGENT_LIBRARY_NAMES).map(([id, name]) => ({
@@ -24,6 +24,22 @@ function fixture(state: ViewState): ApiFixture {
     error: id === 'codex' && state === 'failure' ? 'The agent reported a chat runtime failure' : undefined,
     operation: id === 'codex' && operationKind ? { id: '', kind: operationKind, state: 'running', workspace: 'preview' } : undefined,
   }));
+  const selected=agents[0];
+  const recovery:Record<string,LibraryAgent['recovery']>={
+    unknown:{code:'unconfirmed',title:'Installation needs checking',message:'Chiso couldn’t confirm access to this agent’s files. Check access to the installation, then check again.',actions:[{kind:'refresh',label:'Check again'}]},
+    failure:{code:'runtime-failed',title:'The agent needs attention',message:'The agent reported a problem while working. Check its connection or finish its setup before trying again.',actions:[{kind:'refresh',label:'Check again'},{kind:'enable',label:'Finish setup'}]},
+    'favorite-failed':{code:'default-setup-failed',title:'Default setup didn’t finish',message:'Your previous default is still selected. Continue setup to make this agent ready.',actions:[{kind:'favorite',label:'Try setup again'}]},
+    'install-failed':{code:'setup-failed',title:'Installation didn’t finish',message:'Try again, or review the setup output to see what needs attention.',actions:[{kind:'install',label:'Retry install'},{kind:'output',label:'View setup output'}]},
+    'needs-setup':{code:'setup-required',title:'Finish setting up this agent',message:'Continue the provider’s setup to make this agent available.',actions:[{kind:'enable',label:'Finish setup'},{kind:'refresh',label:'Check again'}]},
+    'runtime-unavailable':{code:'runtime-unavailable',title:'Repair the agent connection',message:'A required runtime component couldn’t start. Repair reconnects the runtime only when its active work is finished.',actions:[{kind:'repair-runtime',label:'Repair runtime'},{kind:'refresh',label:'Check again'}]},
+    'setup-uncertain':{code:'setup-uncertain',title:'Reconnect to your setup',message:'Chiso is keeping the original setup. Check its status instead of starting another copy.',actions:[{kind:'refresh',label:'Check status'},{kind:'reconnect',label:'Reconnect terminal'}]},
+    'setup-not-started':{code:'setup-not-started',title:'Setup couldn’t start',message:'The command was not started. You can safely try this setup again.',actions:[{kind:'retry-setup',label:'Try setup again'},{kind:'refresh',label:'Check status'}]},
+    'access-denied':{code:'unconfirmed',title:'Installation needs checking',message:'Chiso couldn’t confirm access to this agent’s files. Check access to the installation, then check again.',actions:[{kind:'refresh',label:'Check again'}]},
+  };
+  selected.recovery=recovery[state];
+  if(state==='install-failed'){selected.error='Official command exited with status 1';selected.operation={id:'',kind:'install',state:'failed',workspace:'preview',pane:1};}
+  if(state==='setup-uncertain'||state==='setup-not-started')selected.operation={id:'',kind:'install',state:'uncertain',workspace:'preview',commandRequested:state==='setup-uncertain'};
+  if(state==='access-denied')selected.uncertainty='Configuration metadata could not be inspected';
   return ({url,method})=>{
     if(url.pathname.endsWith('/api/sdk-chat-catalog'))return fixtureJSON({provider:'openai',model:'gpt-6.2',defaultModel:'gpt-6.2',models:[{id:'gpt-6.2',label:'GPT 6.2',efforts:['low','medium','high','xhigh']} ]});
     if(url.pathname.endsWith('/api/ai/library/reconcile'))return fixtureJSON({},202);
@@ -57,3 +73,10 @@ export const OfficialSignIn: Story = { name: 'Official sign-in required', parame
 export const Updating: Story = { parameters: { apiFixture: fixture('updating') }, play: ({canvasElement}) => details(canvasElement) };
 export const SettingUpDefault: Story = { parameters: { apiFixture: fixture('favoriting') }, play: ({canvasElement}) => details(canvasElement) };
 export const DefaultSetupFailed: Story = { parameters: { apiFixture: fixture('favorite-failed') }, play: ({canvasElement}) => details(canvasElement) };
+export const InstallFailed:Story={parameters:{apiFixture:fixture('install-failed')},play:({canvasElement})=>details(canvasElement)};
+export const FinishSetup:Story={parameters:{apiFixture:fixture('needs-setup')},play:({canvasElement})=>details(canvasElement)};
+export const RuntimeUnavailable:Story={parameters:{apiFixture:fixture('runtime-unavailable')},play:({canvasElement})=>details(canvasElement)};
+export const RetainedSetup:Story={parameters:{apiFixture:fixture('setup-uncertain')},play:({canvasElement})=>details(canvasElement)};
+export const SetupNotStarted:Story={parameters:{apiFixture:fixture('setup-not-started')},play:({canvasElement})=>details(canvasElement)};
+export const AccessDenied:Story={parameters:{apiFixture:fixture('access-denied')},play:({canvasElement})=>details(canvasElement)};
+export const PhoneRecovery:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('runtime-unavailable')},play:({canvasElement})=>details(canvasElement)};

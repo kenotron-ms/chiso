@@ -109,6 +109,7 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 			return
 		}
 		entry.data, entry.err, entry.at = append(json.RawMessage(nil), data...), err, time.Now()
+		current.discoveryError = err
 		// A cold runtime can become observable during its own discovery. The result
 		// belongs to that caller, but is not reused across another runtime revision.
 		if current.RuntimeRevision != runtimeRevision {

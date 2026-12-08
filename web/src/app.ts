@@ -1728,6 +1728,7 @@ export class ChisoApp extends LitElement {
       @config-change=${this._onConfigChange}
       @terminal-open=${this._onSettingsTerminalOpen}
       @agent-command=${this._onSettingsAgentCommand}
+      @chat-open=${this._onChatOpen}
     ></chiso-settings-surface>`;
   }
 

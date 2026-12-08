@@ -8,6 +8,12 @@
   --ui-agent-sticker-paper: #fff9e8;
   --ui-agent-magic-start: #a18bfa;
   --ui-agent-magic-end: #6bdeeb;
+  --ui-agent-meter-width: 240px;
+  --ui-agent-meter-height: 16px;
+  --ui-agent-thinking-height: 60px;
+  --ui-agent-meter-mark: #11131a55;
+  --ui-agent-meter-texture: #ffffff14;
+  --ui-agent-meter-rim: #647077;
   --ui-agent-icon-size: 88px;
   --ui-agent-icon-radius: 21px;
   --ui-agent-mark-size: 66px;

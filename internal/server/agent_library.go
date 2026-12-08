@@ -59,8 +59,10 @@ type libraryAgent struct {
 	CheckedAt        time.Time         `json:"checkedAt,omitempty"`
 	Operation        *libraryOperation `json:"operation,omitempty"`
 	Checking         bool              `json:"checking"`
+	Recovery         *libraryRecovery  `json:"recovery,omitempty"`
 	fingerprint      string
 	authFingerprint  string
+	discoveryError   error
 	localBackoff     time.Duration
 	nextLocalAttempt time.Time
 	executable       string
@@ -176,7 +178,9 @@ func libraryLocalFacts(d libraryAgentDefinition) (path, installation, fingerprin
 		}
 		fmt.Fprintf(h, "%s:%s:%v:%d:%d:%d;", candidate, target, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info))
 		if info.Mode().IsRegular() && info.Mode()&0111 != 0 && path == "" {
-			path = target
+			// Wrappers may dispatch by argv[0] (for example dsh/pi aliases).
+			// Fingerprint the target, but launch the selected alias itself.
+			path, _ = filepath.Abs(candidate)
 			installation = "present"
 			uncertainty = ""
 		} else if path == "" {
@@ -289,6 +293,7 @@ func (s *Server) reconcileLibraryAgent(id string, force ...bool) {
 		}
 		a.CheckedAt = time.Time{}
 		a.Ready = false
+		a.discoveryError = nil
 		if installationUncertainty == "" {
 			a.Installation = installation
 		} // Keep last known presence on denied access.
@@ -496,8 +501,10 @@ func (s *Server) libraryStateSnapshot(id string) libraryState {
 		}
 		if a.Operation != nil {
 			op := *a.Operation
+			op.OutputAvailable = len(op.output) > 0 && op.outputPane == op.Pane
 			a.Operation = &op
 		}
+		a.Recovery = libraryRecoveryFor(&a, l.favorite)
 		result = append(result, a)
 	}
 	l.sequence++
@@ -663,9 +670,19 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id, action := r.PathValue("harness"), r.PathValue("action")
+	forceSetup := action == "setup"
+	if forceSetup {
+		action = "enable"
+	}
 	if _, ok := libraryDefinition(id); !ok {
 		http.NotFound(w, r)
 		return
+	}
+	if id == "amplifier-unified" && (forceSetup || action == "install" || action == "reinstall" || action == "update") {
+		if settings, err := readUnifiedSettings(); err == nil && settings.Mode == "existing" {
+			http.Error(w, "This agent uses an existing Amplifier host. Use its connection settings to finish setup.", http.StatusConflict)
+			return
+		}
 	}
 	if action == "favorite" {
 		if err := s.startLibraryFavorite(id); err != nil {
@@ -675,8 +692,16 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 		s.handleAgentLibrary(w, r)
 		return
 	}
-	if action == "update" && (s.libraryHasActiveChats(id) || s.libraryHasProtectedSetup(id)) {
-		http.Error(w, "Finish active chat turns before updating", http.StatusConflict)
+	if action == "retry-setup" {
+		if err := s.retryLibrarySetup(r.Context(), id, r.Header.Get("X-Chiso-Operation")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.handleAgentLibrary(w, r)
+		return
+	}
+	if (action == "update" || action == "reinstall") && (s.libraryHasActiveChats(id) || s.libraryHasProtectedSetup(id)) {
+		http.Error(w, "Finish active agent work before changing this installation", http.StatusConflict)
 		return
 	}
 	if action == "enable" || action == "disable" {
@@ -703,7 +728,11 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 		if a.Enabled == enabled {
 			l.mu.Unlock()
 			if enabled {
-				s.prepareLibraryAgent(r.Context(), id)
+				if forceSetup {
+					s.startLibraryOperation(r.Context(), id, "auth")
+				} else {
+					s.prepareLibraryAgent(r.Context(), id)
+				}
 			}
 			s.handleAgentLibrary(w, r)
 			return
@@ -725,7 +754,11 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 		l.mu.Unlock()
 		if enabled {
 			s.sdkChats.setRuntimeStopped(id == "amplifier", false)
-			s.prepareLibraryAgent(r.Context(), id)
+			if forceSetup {
+				s.startLibraryOperation(r.Context(), id, "auth")
+			} else {
+				s.prepareLibraryAgent(r.Context(), id)
+			}
 		}
 	} else if action == "refresh" {
 		l := s.agentLibrary
@@ -734,8 +767,13 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 		l.mu.Unlock()
 		if !pending {
 			s.refreshLibraryAgent(r.Context(), id)
+		} else {
+			// Reconcile the existing handle, never start another setup to
+			// resolve a missing acknowledgement.
+			s.reconcileLibraryAgent(id, true)
+			s.wakeLibraryOperationRecovery(id)
 		}
-	} else if action == "install" || action == "update" {
+	} else if action == "install" || action == "update" || action == "reinstall" {
 		s.startLibraryOperation(r.Context(), id, action)
 	} else {
 		http.NotFound(w, r)
@@ -815,8 +853,12 @@ func (s *Server) prepareLibraryAgent(ctx context.Context, id string) {
 	l := s.agentLibrary
 	l.mu.Lock()
 	uncertain := l.records[id].Uncertainty != ""
+	discovery := l.records[id].discoveryError
 	l.mu.Unlock()
 	if uncertain {
+		return
+	}
+	if libraryRuntimeDependencyFailure(discovery) {
 		return
 	}
 	if id == "amplifier-unified" {

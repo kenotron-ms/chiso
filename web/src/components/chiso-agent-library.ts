@@ -3,8 +3,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
-import { RefreshCw, Sparkles, Star, X } from 'lucide';
-import { agentLibrary, type AgentFavorite, type LibraryAgent } from '../lib/agent-library-store.js';
+import { RefreshCw, Sparkles, Star, Wrench, X } from 'lucide';
+import { agentLibrary, type AgentFavorite, type AgentRecovery, type LibraryAgent } from '../lib/agent-library-store.js';
 import { DEFAULT_RESOLVED_CONFIG, newChatDefaultHarness, parseResolvedConfig, type AIHarnessDefault, type ResolvedConfig } from '../lib/config.js';
 import { store } from '../state.js';
 import type { ChisoUISelect } from '../ui/select.js';
@@ -18,6 +18,9 @@ import xtermCSS from '@xterm/xterm/css/xterm.css?inline';
 import '../ui/dialog.js';
 import '../ui/button.js';
 import '../ui/switch.js';
+import '../ui/feedback.js';
+import '../ui/text-field.js';
+import type { ChisoUITextField } from '../ui/text-field.js';
 import codex from '../assets/agent-library/icons/codex.png?url';
 import claude from '../assets/agent-library/icons/claude.png?url';
 import antigravity from '../assets/agent-library/icons/antigravity.png?url';
@@ -37,7 +40,7 @@ const contexts: Record<string, string> = { codex: 'ChatGPT', claude: 'Claude', a
 function description(a: LibraryAgent): string {
   const parts = [a.name, a.installation === 'absent' ? 'Not installed' : a.installation === 'present' ? 'Installed' : 'Installation unknown'];
   if (a.installation === 'present') parts.push(a.enabled ? 'Enabled' : 'Disabled');
-  if (a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state)) parts.push(a.operation.kind === 'auth' ? 'Official sign-in' : a.operation.kind === 'update' ? 'Updating' : 'Installing');
+  if (a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state)) parts.push(a.operation.state==='uncertain'?'Setup needs checking':a.operation.kind === 'auth' ? 'Official sign-in' : a.operation.kind === 'update' ? 'Updating' : a.operation.kind==='reinstall'?'Reinstalling':'Installing');
   if (a.runtime === 'running' || a.runtime === 'starting') parts.push(a.runtime);
   if (a.error) parts.push(a.error);
   if (a.uncertainty) parts.push(a.uncertainty);
@@ -61,16 +64,31 @@ export class ChisoAgentLibrary extends LitElement {
   @state() private modelsLoading = false;
   @state() private modelsError = '';
   @state() private preferenceError = '';
-  @state() private preferenceSaved = false;
+  @state() private preferenceSaveUncertain=false;
   @state() private draft:AIHarnessDefault = {provider:'',model:'',effort:''};
   private unsubscribe?:()=>void;
   private modelRequest = 0;
   private modelKey = '';
   private preferenceSignature = '';
+  private pendingPreference?:{id:string;value:AIHarnessDefault};
+  @state() private connectionError='';
+  @state() private outputOperation='';
+  @state() private activeSetupOperation='';
+  @state() private showConnection=false;
+  @state() private connectionMode='existing';
+  @state() private connectionURL='';
+  @state() private connectionToken='';
+  @state() private connectionHasToken=false;
+  private connectionSavedURL='';
+  @state() private connectionBusy=false;
+  @state() private connectionSaveError='';
+  private actionStatuses=new Map<string,number>();
+  private actionKinds=new Map<string,string>();
   private readonly libraryChanged=():void=>{
     const terminalHadFocus=!!this.renderRoot.querySelector('chiso-agent-terminal')?.matches(':focus-within');
     if(agentLibrary.ready)this.agents=agentLibrary.agents;
     this.favorite=agentLibrary.favorite;
+    this.connectionError=agentLibrary.connectionError;
     if(this.favorite?.state==='complete'&&this.favoriteConfigID!==this.favorite.id){this.favoriteConfigID=this.favorite.id;void this.loadFavoriteConfig();}
     if(terminalHadFocus)void this.updateComplete.then(async()=>{
       if(this.renderRoot.querySelector('chiso-agent-terminal'))return;
@@ -78,7 +96,7 @@ export class ChisoAgentLibrary extends LitElement {
       if(control)await control.updateComplete;
       control?.shadowRoot?.querySelector<HTMLElement>('button:not(:disabled),input:not(:disabled)')?.focus({preventScroll:true});
     });
-    void this.ensureModels();
+    if(!this.connectionError)void this.ensureModels();
   };
   static override styles = css`
     :host { display:block; }
@@ -92,10 +110,22 @@ export class ChisoAgentLibrary extends LitElement {
     .agent-cell:hover .favorite,.agent-cell:focus-within .favorite,.favorite.selected,.favorite.pending { opacity:1; transform:rotate(-12deg) scale(1); }
     .favorite.selected::part(button) { background:var(--ui-agent-sticker-paper); border-style:solid; border-color:var(--ui-agent-sticker-paper); box-shadow:var(--ui-shadow-control); color:var(--ui-agent-star-outline); }
     .favorite.selected svg { fill:var(--ui-agent-star-fill); }
-    .preferences { display:grid; gap:var(--ui-space-6); margin-top:var(--ui-space-8); padding-top:var(--ui-space-7); border-top:var(--ui-divider-thickness) solid var(--ui-border); }
+    .preferences { position:relative; display:grid; gap:var(--ui-space-6); margin-top:var(--ui-space-8); padding-top:var(--ui-space-7); border-top:var(--ui-divider-thickness) solid var(--ui-border); }
+    .models-progress { position:absolute; top:var(--ui-space-7); right:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    .thinking-control { min-height:var(--ui-agent-thinking-height); }
     .preferences chiso-ui-range-field { padding:0; }
-    .thinking-heading { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-agent-magic-start); }
+    .thinking-heading { display:flex; align-items:center; gap:var(--ui-space-3); color:var(--ui-text); }
+    .thinking-heading svg { color:var(--ui-agent-magic-start); }
     .preference-status { margin:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    .recovery { margin-top:var(--ui-space-7); }
+    .recovery-title { display:flex; align-items:center; gap:var(--ui-space-3); margin:0; font-size:var(--ui-text-md); color:var(--ui-text); }
+    .recovery-title svg { flex:none; color:var(--ui-warning); }
+    .recovery p { margin:var(--ui-space-3) 0 0; }
+    .recovery .diagnostic { color:var(--ui-text-muted); font-size:var(--ui-text-sm); overflow-wrap:anywhere; }
+    .recovery-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); }
+    .connection-form { display:grid; gap:var(--ui-space-5); margin-top:var(--ui-space-7); padding:var(--ui-space-6); border:var(--ui-divider-thickness) solid var(--ui-border); border-radius:var(--ui-radius-lg); }
+    .connection-form h4 { margin:0; }
+    .output-heading { display:flex; justify-content:space-between; align-items:center; margin-top:var(--ui-space-7); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     @media(hover:none) { .favorite { opacity:1; } }
     @media(prefers-reduced-motion:reduce) { .favorite { transition:none; } }
     .agent { appearance:none; display:flex; flex-direction:column; align-items:center; gap:var(--ui-space-6); padding:var(--ui-space-5) var(--ui-space-2); background:transparent; border:0; color:var(--ui-text); font:inherit; cursor:pointer; border-radius:var(--ui-radius-xl); }
@@ -146,7 +176,7 @@ export class ChisoAgentLibrary extends LitElement {
     this.libraryChanged();
   }
   protected override updated(changed:PropertyValues<this>):void {
-    if(changed.has('config')&&this.selected&&!this.configSaving){
+    if(changed.has('config')&&this.selected&&!this.configSaving&&!this.preferenceError){
       const saved=this.config.ai.harnessDefaults[this.selected]||{provider:'',model:'',effort:''};
       if(JSON.stringify(saved)!==this.preferenceSignature){this.draft={...saved};this.preferenceSignature=JSON.stringify(saved);this.modelKey='';void this.ensureModels();}
     }
@@ -166,10 +196,11 @@ export class ChisoAgentLibrary extends LitElement {
     if(a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state))this.openAgent(a,false);
     try{
       const response=await fetch(apiPath(`/api/ai/library/${a.id}/favorite`),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}});
+      this.actionStatuses.set(a.id,response.status);this.actionKinds.set(a.id,'favorite');
       if(!response.ok)throw Error((await response.text()).trim());
       agentLibrary.adopt(await response.json());
       this.libraryChanged();
-    }catch(error){this.error=error instanceof Error?error.message:'Could not save default agent';}
+    }catch(error){this.actionErrors=new Map([...this.actionErrors,[a.id,error instanceof Error?error.message:'Could not request the default agent']]);this.openAgent(a,false);}
     finally{this.configSaving=false;this.pendingDefault='';}
   }
   private async loadFavoriteConfig():Promise<void> {
@@ -204,80 +235,201 @@ export class ChisoAgentLibrary extends LitElement {
     if(this.configSaving)return;
     const id=this.selected,draft={...this.draft};
     const provider=id==='amplifier-unified'&&draft.model?this.models?.provider||draft.provider:'';
-    this.configSaving=true;this.preferenceError='';this.preferenceSaved=false;
+    this.pendingPreference={id,value:{...draft,provider}};
+    this.configSaving=true;this.preferenceError='';this.preferenceSaveUncertain=false;
     const before=store.config;
     try{
       const response=await fetch(apiPath('/api/config'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{harness_defaults:{[id]:{...draft,provider}}}})});
       if(!response.ok)throw Error((await response.text()).trim());
       const persisted=parseResolvedConfig(await response.json());
       const saved=persisted.ai.harnessDefaults[id];
-      if(this.selected===id){this.preferenceSignature=JSON.stringify(saved||{provider:'',model:'',effort:''});this.preferenceSaved=true;}
+      if(this.selected===id){this.draft={...(saved||{provider:'',model:'',effort:''})};this.preferenceSignature=JSON.stringify(this.draft);this.pendingPreference=undefined;}
       this.acceptConfig({...this.config,ai:{...this.config.ai,harnessDefaults:{...this.config.ai.harnessDefaults,[id]:saved||{provider:'',model:'',effort:''}}}},before);
-    }catch(error){if(this.selected===id)this.preferenceError=error instanceof Error?error.message:'Could not save defaults';}
+    }catch(error){
+      const confirmed=await this.checkPreferenceSave(id,{...draft,provider});
+      if(this.selected===id&&confirmed!==true){this.preferenceError=error instanceof Error?error.message:'Could not confirm preferences';this.preferenceSaveUncertain=confirmed===undefined;}
+    }
     finally{this.configSaving=false;}
+  }
+  private async checkPreferenceSave(id=this.selected,target:AIHarnessDefault=this.pendingPreference?.id===id?this.pendingPreference.value:this.draft):Promise<boolean|undefined> {
+    const before=store.config;
+    try{
+      const response=await fetch(apiPath('/api/config'),{cache:'no-store'});
+      if(!response.ok)return undefined;
+      const persisted=parseResolvedConfig(await response.json());
+      const actual=persisted.ai.harnessDefaults[id]||{provider:'',model:'',effort:''};
+      const matches=actual.provider===target.provider&&actual.model===target.model&&actual.effort===target.effort;
+      if(matches&&this.selected===id){this.draft={...actual};this.preferenceSignature=JSON.stringify(actual);this.preferenceError='';this.preferenceSaveUncertain=false;this.pendingPreference=undefined;}
+      this.acceptConfig(persisted,before);
+      return matches;
+    }catch{return undefined;}
   }
   private renderPreferences(a:LibraryAgent) {
     const model=this.models?.models.find(m=>m.id===(this.draft.model||this.models?.defaultModel||this.models?.model));
     const efforts=model?.efforts||[];
     const unavailable=!!this.models&&!!this.draft.model&&!model;
-    const labels=['Model default',...efforts.map(e=>({low:'Low',medium:'Medium',high:'High',xhigh:'Very high',max:'Maximum',ultra:'Ultra'})[e]||e)];
-    return html`<section class="preferences" aria-label=${`${a.name} defaults`}>
+    const labels=['Auto',...efforts.map(e=>({low:'Low',medium:'Medium',high:'High',xhigh:'Very high',max:'Maximum',ultra:'Ultra'})[e]||e)];
+    return html`<section class="preferences" aria-label=${`${a.name} defaults`} aria-busy=${this.modelsLoading?'true':'false'}>
       ${a.id==='amplifier-unified'&&this.models?.providers?.length?html`<chiso-ui-select label="Provider" .value=${this.models.provider||this.draft.provider} ?disabled=${this.configSaving} .options=${this.models.providers.map(value=>({value,label:value}))} @change=${(e:Event)=>{this.draft={provider:(e.target as ChisoUISelect).value,model:'',effort:''};void this.ensureModels(true);}}></chiso-ui-select>`:nothing}
-      <chiso-ui-select label="Default model" .value=${this.draft.model} ?disabled=${this.configSaving||this.modelsLoading||!this.models}
+      <chiso-ui-select label="Default model" .value=${this.draft.model} ?disabled=${this.configSaving||this.modelsLoading||!this.models?.models.length}
         .options=${[{value:'',label:this.models?.defaultModel||this.models?.model?`Harness default (${this.models.defaultModel||this.models.model})`:'Harness default'},...(this.models?.models||[]).map(m=>({value:m.id,label:m.label||m.id})),...(this.draft.model&&!this.models?.models.some(m=>m.id===this.draft.model)?[{value:this.draft.model,label:`${this.draft.model} (unavailable)`}]:[])]}
-        @change=${async(e:Event)=>{this.draft={...this.draft,model:(e.target as ChisoUISelect).value,effort:''};this.preferenceSaved=false;if(['antigravity','opencode'].includes(a.id))await this.ensureModels(true);await this.savePreferences();}}></chiso-ui-select>
-      ${this.modelsLoading?html`<p class="preference-status" role="status">Loading models…</p>`:nothing}
-      ${efforts.length?html`<div class="thinking-heading">${icon(Sparkles,{size:16})}<span>Thinking</span></div><chiso-ui-range-field appearance="magic" label="Default thinking level" accessible-label="Default thinking level" .min=${0} .max=${efforts.length} .value=${this.draft.effort?efforts.indexOf(this.draft.effort)+1:0} .valueLabels=${labels} min-label="Model default" .maxLabel=${labels[labels.length-1]} ?disabled=${this.configSaving||this.modelsLoading}
-        @input=${(e:Event)=>{const level=(e.target as ChisoUIRangeField).value;this.draft={...this.draft,model:level?(this.draft.model||model?.id||''):this.draft.model,effort:level?efforts[level-1]:''};this.preferenceSaved=false;}}
-        @change=${()=>void this.savePreferences()}></chiso-ui-range-field>`:this.models&&!this.modelsLoading&&!unavailable?html`<p class="preference-status">This model manages thinking automatically.</p>`:nothing}
-      ${unavailable?html`<p class="error" role="alert">The saved model is unavailable. Choose a model to update this default.</p>`:nothing}
-      ${this.modelsError||this.preferenceError?html`<p class="error" role="alert">${this.preferenceError||this.modelsError}</p>`:html`<p class="preference-status" role="status">${this.configSaving?'Saving…':this.preferenceSaved?'Saved':nothing}</p>`}
+        @change=${async(e:Event)=>{this.draft={...this.draft,model:(e.target as ChisoUISelect).value,effort:''};if(['antigravity','opencode'].includes(a.id))await this.ensureModels(true);await this.savePreferences();}}></chiso-ui-select>
+      ${this.modelsLoading?html`<span class="models-progress" role="status">Loading models…</span>`:nothing}
+      <div class="thinking-control">${efforts.length?html`<chiso-ui-range-field appearance="magic" label="Thinking" accessible-label="Thinking" .min=${0} .max=${efforts.length} .value=${this.draft.effort?efforts.indexOf(this.draft.effort)+1:0} .valueLabels=${labels} ?disabled=${this.configSaving||this.modelsLoading}
+        @input=${(e:Event)=>{const level=(e.target as ChisoUIRangeField).value;this.draft={...this.draft,model:level?(this.draft.model||model?.id||''):this.draft.model,effort:level?efforts[level-1]:''};}}
+        @change=${()=>void this.savePreferences()}><span slot="label" class="thinking-heading">${icon(Sparkles,{size:16})}Thinking</span></chiso-ui-range-field>`:model&&!unavailable?html`<p class="preference-status">This model manages thinking automatically.</p>`:nothing}</div>
     </section>`;
   }
-  private async action(a: LibraryAgent, action: string): Promise<void> {
-    if (this.busy.has(a.id)) return;
+  private async action(a: LibraryAgent, action: string): Promise<boolean> {
+    if (this.busy.has(a.id)) return false;
     this.busy = new Set([...this.busy, a.id]);
+    this.outputOperation='';
+    this.actionStatuses.delete(a.id);this.actionKinds.set(a.id,action);
     try {
-      const response = await fetch(apiPath(`/api/ai/library/${a.id}/${action}`), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1' } });
+      const path=action==='repair-runtime'?`/api/ai/agents/${a.id}/runtime/restart`:`/api/ai/library/${a.id}/${action}`;
+      let response = await fetch(apiPath(path), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1','X-Chiso-Operation':a.operation?.id||'' } });
+      this.actionStatuses.set(a.id,response.status);
       if (!response.ok) throw new Error((await response.text()).trim() || 'Agent operation failed');
+      if(action==='repair-runtime')response=await fetch(apiPath(`/api/ai/library/${a.id}/refresh`),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}});
+      if(!response.ok)throw Error((await response.text()).trim()||'Agent status could not be refreshed');
       agentLibrary.adopt(await response.json());
       const errors = new Map(this.actionErrors); errors.delete(a.id); this.actionErrors = errors;
-      if(action==='refresh')this.modelKey='';
+      this.modelKey='';this.modelsError='';
       await this.load();
-    } catch (error) { this.actionErrors = new Map([...this.actionErrors, [a.id, error instanceof Error ? error.message : 'Agent operation failed']]); }
+      return true;
+    } catch (error) { this.actionErrors = new Map([...this.actionErrors, [a.id, error instanceof Error ? error.message : 'Agent operation failed']]); return false; }
     finally { this.busy = new Set([...this.busy].filter(id => id !== a.id)); }
   }
   private openAgent(a: LibraryAgent,refresh=true): void {
-    this.modelRequest++;this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaved=false;
+    this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.connectionSaveError='';this.pendingPreference=undefined;
+    this.modelRequest++;this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaveUncertain=false;
     this.selected = a.id;
     this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
     this.preferenceSignature=JSON.stringify(this.draft);
     if (refresh&&(!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed))) void this.action(a, 'refresh');
     void this.ensureModels();
   }
+  private async reconnectLibrary():Promise<void> {
+    await agentLibrary.refresh();this.libraryChanged();
+    if(agentLibrary.connectionAuthRequired)location.reload();
+  }
+  private async recoveryAction(a:LibraryAgent,kind:string):Promise<void> {
+    if(kind==='reconnect-app'){await this.reconnectLibrary();return;}
+    if(kind==='favorite'){await this.setDefault(a);return;}
+    if(kind==='output'){this.outputOperation=this.outputOperation?'':a.operation?.id||'';return;}
+    if(kind==='resume-setup'){this.activeSetupOperation=a.operation?.id||'';return;}
+    if(['setup','enable'].includes(kind)&&a.enabled&&a.operation?.authConfirmed&&['running','uncertain'].includes(a.operation.state)){
+      this.activeSetupOperation=a.operation.id;return;
+    }
+    if(kind==='view-active-work'){
+      const response=await fetch(apiPath('/api/sdk-chats'),{cache:'no-store'});
+      if(response.ok){
+        const chats=await response.json() as {id:string;harness:string;state:string}[];
+        const active=chats.filter(c=>['starting','working'].includes(c.state));
+        const chat=active.find(c=>c.harness===a.id)||active[0];
+        if(chat){this.closeAgent();this.dispatchEvent(new CustomEvent('close',{bubbles:true,composed:true}));this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:chat.id},bubbles:true,composed:true}));return;}
+      }
+      await this.action(a,'refresh');return;
+    }
+    if(kind==='reconnect'){
+      await this.action(a,'refresh');
+      (this.renderRoot.querySelector('chiso-agent-terminal') as ChisoAgentTerminal|null)?.reconnectNow();return;
+    }
+    if(kind==='choose-model'){this.renderRoot.querySelector<ChisoUISelect>('.preferences chiso-ui-select[label="Default model"]')?.focus();return;}
+    if(kind==='choose-provider'){this.renderRoot.querySelector<ChisoUISelect>('.preferences chiso-ui-select[label="Provider"]')?.focus();return;}
+    if(kind==='save-preferences'){await this.savePreferences();return;}
+    if(kind==='check-preferences'){
+      this.configSaving=true;
+      try{const confirmed=await this.checkPreferenceSave();if(confirmed===false)this.preferenceSaveUncertain=false;}finally{this.configSaving=false;}
+      return;
+    }
+    if(kind==='connection'){await this.openConnection(a);return;}
+    if(kind==='retry-models') {if(await this.action(a,'refresh'))await this.ensureModels(true);return;}
+    await this.action(a,kind);
+  }
+  private recoveryPanel(a:LibraryAgent,recovery:AgentRecovery,diagnostic='') {
+    const unavailable=this.busy.has(a.id)||this.configSaving||this.connectionBusy;
+    return html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" .notify=${false}>
+      <h4 class="recovery-title">${icon(Wrench,{size:17})}${recovery.title}</h4><p>${recovery.message}</p>
+      ${diagnostic&&diagnostic!==recovery.message?html`<p class="diagnostic">${diagnostic}</p>`:nothing}
+      <div slot="action" class="recovery-actions">${recovery.actions.map((item,index)=>html`<chiso-ui-button size="small" variant=${index===0?'primary':'quiet'} ?disabled=${unavailable} @click=${()=>void this.recoveryAction(a,item.kind)}>${item.label}</chiso-ui-button>`)}</div>
+    </chiso-ui-feedback>`;
+  }
+  private renderRecovery(a:LibraryAgent) {
+    if(this.connectionError)return this.recoveryPanel(a,{code:'offline',title:'Reconnect to your agents',message:this.connectionError,actions:[{kind:'reconnect-app',label:'Reconnect'}]});
+    const pending=a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state);
+    const failed=this.actionErrors.get(a.id);
+    if(failed&&!pending&&a.recovery?.code!=='unconfirmed'){
+      const protectedWork=this.actionStatuses.get(a.id)===409&&['reinstall','update','repair-runtime'].includes(this.actionKinds.get(a.id)||'');
+      const hasNative=a.operation?.authConfirmed&&['running','uncertain'].includes(a.operation.state);
+      const actions=protectedWork?[{kind:hasNative?'resume-setup':'view-active-work',label:hasNative?'Open active setup':'View active chats'},{kind:'refresh',label:'Check status'}]:[{kind:'refresh',label:'Check status'}];
+      return this.recoveryPanel(a,{code:'action-failed',title:protectedWork?'This agent is in use':'Check the action status',message:protectedWork?'Finish the active work before retrying this action. Your running agents are kept.':'Chiso couldn’t confirm the outcome. Check the latest status before trying again. Your existing work is kept.',actions},protectedWork?'':failed);
+    }
+    if(this.models?.models.length&&this.draft.model&&!this.models.models.some(m=>m.id===this.draft.model))return this.recoveryPanel(a,{code:'model-unavailable',title:'Choose an available model',message:'The saved model is no longer offered by this agent. Choose a supported model to continue.',actions:[{kind:'choose-model',label:'Choose model'},{kind:'retry-models',label:'Retry models'}]});
+    if(this.preferenceError)return this.recoveryPanel(a,this.preferenceSaveUncertain?{code:'save-unconfirmed',title:'Check whether preferences were saved',message:'Chiso couldn’t confirm this save. Check the latest settings before trying again.',actions:[{kind:'check-preferences',label:'Check status'}]}:{code:'save-failed',title:'Preferences weren’t saved',message:'Your previous settings are still in use. Try saving this selection again.',actions:[{kind:'save-preferences',label:'Try again'}]},this.preferenceError);
+    if(a.recovery)return this.recoveryPanel(a,a.recovery,a.error||a.operation?.error||this.favorite?.harness===a.id&&this.favorite.state==='failed'&&this.favorite.error||'');
+    if(this.modelsError&&!pending)return this.recoveryPanel(a,{code:'models-failed',title:'Models couldn’t be loaded',message:'Try the connection again, or continue this agent’s setup.',actions:[{kind:'retry-models',label:'Retry models'},{kind:a.id==='amplifier-unified'?'connection':'setup',label:a.id==='amplifier-unified'?'Connection settings':'Finish setup'}]},this.modelsError);
+    if(this.models&&!this.models.models.length&&!this.modelsLoading)return this.recoveryPanel(a,{code:'no-models',title:'No models are available yet',message:'Finish configuring the provider, then load its available models.',actions:[{kind:this.models.providers?.length?'choose-provider':a.id==='amplifier-unified'?'connection':'setup',label:this.models.providers?.length?'Choose provider':a.id==='amplifier-unified'?'Connection settings':'Finish setup'},{kind:'retry-models',label:'Retry models'}]});
+    return nothing;
+  }
+  private closeAgent():void {this.selected='';this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.modelRequest++;this.modelsLoading=false;}
+  private async openConnection(a:LibraryAgent):Promise<void> {
+    this.connectionBusy=true;this.connectionSaveError='';this.showConnection=true;
+    try{
+      const response=await fetch(apiPath('/api/ai/unified/connection'),{cache:'no-store'});
+      if(!response.ok)throw Error('The saved connection could not be read');
+      const value=await response.json() as {mode:string;url:string;tokenConfigured:boolean};
+      this.connectionMode=value.mode==='local'&&a.recovery?.code==='connect-host'?'existing':value.mode;this.connectionURL=value.url;this.connectionHasToken=value.mode==='existing'&&value.tokenConfigured;this.connectionSavedURL=value.mode==='existing'?value.url:'';this.connectionToken='';
+    }catch(error){this.connectionSaveError=String(error instanceof Error?error.message:error);}
+    finally{this.connectionBusy=false;}
+  }
+  private async saveConnection(a:LibraryAgent):Promise<void> {
+    if(this.connectionBusy)return;this.connectionBusy=true;this.connectionSaveError='';
+    try{
+      const response=await fetch(apiPath('/api/ai/unified/connection'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:this.connectionMode,url:this.connectionURL,token:this.connectionToken})});
+      if(!response.ok)throw Error((await response.text()).trim()||'The connection could not be saved');
+      this.connectionSavedURL=this.connectionMode==='existing'?this.connectionURL:'';
+      const checked=await fetch(apiPath('/api/ai/unified/check'),{method:'POST'});
+      if(!checked.ok)throw Error((await checked.text()).trim()||'The host could not be reached. Check its address and token.');
+      this.connectionToken='';this.showConnection=false;
+      await this.action(a,'refresh');
+    }catch(error){this.connectionSaveError=String(error instanceof Error?error.message:error);}
+    finally{this.connectionBusy=false;}
+  }
+  private renderConnection(a:LibraryAgent) {
+    if(!this.showConnection||a.id!=='amplifier-unified')return nothing;
+    return html`<section class="connection-form" aria-label="Amplifier connection settings"><h4>Connection settings</h4>
+      <chiso-ui-select label="Amplifier host" .value=${this.connectionMode} .options=${[{value:'local',label:'This computer'},{value:'existing',label:'Existing host'}]} ?disabled=${this.connectionBusy} @change=${(e:Event)=>{this.connectionMode=(e.target as ChisoUISelect).value;}}></chiso-ui-select>
+      ${this.connectionMode==='existing'?html`<chiso-ui-text-field label="Host URL" type="url" .value=${this.connectionURL} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionURL=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+      <chiso-ui-text-field label="Control token" type="password" .value=${this.connectionToken} .placeholder=${this.connectionHasToken&&this.connectionURL===this.connectionSavedURL?'Leave blank to keep the saved token':'Enter the host’s control token'} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionToken=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>`:nothing}
+      ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" .notify=${false}>${this.connectionSaveError}</chiso-ui-feedback>`:nothing}
+      <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.connectionBusy} @click=${()=>void this.saveConnection(a)}>Save and check</chiso-ui-button>${this.connectionMode==='existing'&&this.connectionURL===this.connectionSavedURL&&this.connectionSavedURL?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>window.open(this.connectionSavedURL,'_blank','noopener,noreferrer')}>Open host</chiso-ui-button>`:nothing}<chiso-ui-button size="small" variant="quiet" ?disabled=${this.connectionBusy} @click=${()=>{this.showConnection=false;this.connectionToken='';}}>Cancel</chiso-ui-button></div>
+    </section>`;
+  }
   private details(a: LibraryAgent) {
-    const operation = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) ? a.operation : undefined;
-    const busy = this.busy.has(a.id) || a.checking || !!operation;
+    const operation = a.operation && (!a.operation.authConfirmed||this.activeSetupOperation===a.operation.id) && ['running', 'uncertain'].includes(a.operation.state) ? a.operation : undefined;
+    const uncertain=operation?.state==='uncertain';
+    const busy = this.busy.has(a.id) || a.checking || !!operation&&!operation.authConfirmed&&!uncertain;
     const installed = a.installation === 'present';
-    const terminal = operation && ['install','update','auth'].includes(operation.kind);
-    return html`<chiso-ui-dialog open size="compact" label=${a.name} @dismiss=${(event: Event) => { event.stopPropagation(); this.selected = ''; }}>
+    const terminal = operation && ['install','reinstall','update','auth'].includes(operation.kind);
+    return html`<chiso-ui-dialog open size="compact" label=${a.name} @dismiss=${(event: Event) => { event.stopPropagation(); this.closeAgent(); }}>
       <div class="details">
-        <header><img class=${a.id === 'amplifier-unified' ? 'native-size' : ''} src=${marks[a.id]} alt=""><div><h3>${a.name}</h3>${contexts[a.id] ? html`<div class="context">${contexts[a.id]}</div>` : nothing}</div><chiso-ui-button class="icon-button" variant="quiet" icon-only accessible-label="Close" @click=${() => { this.selected = ''; }}>${icon(X, { size: 18 })}</chiso-ui-button></header>
+        <header><img class=${a.id === 'amplifier-unified' ? 'native-size' : ''} src=${marks[a.id]} alt=""><div><h3>${a.name}</h3>${contexts[a.id] ? html`<div class="context">${contexts[a.id]}</div>` : nothing}</div><chiso-ui-button class="icon-button" variant="quiet" icon-only accessible-label="Close" @click=${() => this.closeAgent()}>${icon(X, { size: 18 })}</chiso-ui-button></header>
         <div class="row" aria-busy=${busy ? 'true' : 'false'}>
-          ${operation?.kind === 'install' || operation?.kind === 'update'
-            ? html`<span>${operation.kind === 'install' ? 'Installing…' : 'Updating…'}</span>`
-            : installed ? a.updateAvailable ? html`<chiso-ui-button variant="primary" ?disabled=${busy} @click=${() => void this.action(a, 'update')}>Update</chiso-ui-button>` : html`<span class="installed">Installed</span>`
-            : a.installation === 'absent' ? html`<chiso-ui-button variant="primary" ?disabled=${busy} @click=${() => void this.action(a, 'install')}>Install</chiso-ui-button>` : html`<span>Installation unknown</span>`}
-          ${busy ? html`<span class="spinner" role="status" aria-label=${operation?.kind === 'auth' ? 'Awaiting official sign-in' : 'Loading'}></span>` : installed ? html`<chiso-ui-switch label=${a.enabled ? 'Enabled' : 'Disabled'} .checked=${a.enabled} @change=${(e: CustomEvent<{ checked: boolean }>) => void this.action(a, e.detail.checked ? 'enable' : 'disable')}></chiso-ui-switch>` : nothing}
+          ${!uncertain&&(operation?.kind === 'install' || operation?.kind === 'reinstall' || operation?.kind === 'update')
+            ? html`<span>${operation.kind === 'install' ? 'Installing…' : operation.kind==='reinstall'?'Reinstalling…':'Updating…'}</span>`
+            : installed ? a.updateAvailable ? html`<chiso-ui-button variant="primary" ?disabled=${busy||uncertain} @click=${() => void this.action(a, 'update')}>Update</chiso-ui-button>` : html`<span class="installed">Installed</span>`
+            : a.installation === 'absent' ? a.recovery?.code==='connect-host'?html`<span>Not connected</span>`:a.recovery?html`<span>Not installed</span>`:html`<chiso-ui-button variant="primary" ?disabled=${busy} @click=${() => void this.action(a, 'install')}>Install</chiso-ui-button>` : html`<span>Installation unknown</span>`}
+          ${busy ? html`<span class="spinner" role="status" aria-label=${operation?.kind === 'auth' ? 'Awaiting official sign-in' : 'Loading'}></span>` : uncertain?html`<span class="preference-status">Setup paused</span>`:installed ? html`<chiso-ui-switch label=${a.enabled ? 'Enabled' : 'Disabled'} .checked=${a.enabled} @change=${(e: CustomEvent<{ checked: boolean }>) => void this.action(a, e.detail.checked ? 'enable' : 'disable')}></chiso-ui-switch>` : nothing}
           <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name}`} ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
         </div>
         <p class="versions">${installed ? `Installed version ${a.version || 'unknown'} · ` : ''}Latest version ${a.latestVersion || 'not checked'}</p>
         ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
-        ${this.favorite?.harness===a.id&&this.favorite.state==='failed'&&this.favorite.error!==(a.error||this.actionErrors.get(a.id))?html`<p class="error" role="alert">${this.favorite.error}</p>`:nothing}
-        ${a.error || this.actionErrors.has(a.id) ? html`<p class="error" role="alert">${a.error || this.actionErrors.get(a.id)}</p>` : nothing}
-        ${a.uncertainty || operation?.error ? html`<p class="uncertain">${a.uncertainty || operation?.error}</p>` : nothing}
+        ${this.renderRecovery(a)}
+        ${this.renderConnection(a)}
         ${terminal && operation.workspace ? keyed(operation.id, html`<chiso-agent-terminal .agent=${a.id} .operation=${operation.id}></chiso-agent-terminal>`) : nothing}
-        ${installed&&a.enabled&&!terminal?this.renderPreferences(a):nothing}
+        ${!terminal&&this.outputOperation&&a.operation?.id===this.outputOperation?html`<div class="output-heading">Setup output<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.outputOperation='';}}>Hide output</chiso-ui-button></div>${a.operation.outputAvailable?keyed('output-'+this.outputOperation,html`<chiso-agent-terminal .agent=${a.id} .operation=${this.outputOperation} read-only></chiso-agent-terminal>`):html`<p class="preference-status">The output is no longer available. The setup outcome and your settings are kept.</p>`}`:nothing}
+        ${installed&&a.enabled&&!terminal&&(a.ready||this.models?.models.length||!a.recovery)?this.renderPreferences(a):nothing}
       </div>
     </chiso-ui-dialog>`;
   }
@@ -287,9 +439,9 @@ export class ChisoAgentLibrary extends LitElement {
     const defaultId=this.agents.some(a=>a.id===savedDefault&&a.installation==='present'&&a.enabled)?savedDefault:'';
     return html`<h2>Agents</h2><p class="intro">Choose an agent to set it up or manage it.</p>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-      ${this.favorite?.state==='failed'&&this.selected!==this.favorite.harness?html`<p class="error" role="alert">${this.favorite.error}</p>`:nothing}
+      ${this.connectionError&&!selected?html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" .notify=${false}><strong>Reconnect to your agents</strong><p>${this.connectionError}</p><chiso-ui-button slot="action" size="small" variant="primary" @click=${()=>void this.reconnectLibrary()}>Reconnect</chiso-ui-button></chiso-ui-feedback>`:nothing}
       <div class="grid" aria-label="Agent library">${this.agents.map(a => {
-        const installing = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) && a.operation.kind === 'install';
+        const installing = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) && ['install','reinstall'].includes(a.operation.kind);
         const state = description(a);
         const favoriting=this.pendingDefault===a.id||this.favorite?.harness===a.id&&this.favorite.state==='running';
         return html`<div class="agent-cell"><button class="agent" data-agent=${a.id} title=${state} aria-label=${state+(defaultId===a.id?'. Default agent':'')} @click=${() => this.openAgent(a)}>
@@ -309,14 +461,17 @@ xtermStyles.replaceSync(xtermCSS);
 export class ChisoAgentTerminal extends LitElement {
   @property() agent = '';
   @property() operation = '';
+  @property({type:Boolean,attribute:'read-only'}) readOnly=false;
   private terminal?: Terminal;
   private socket?: WebSocket;
   private observer?: ResizeObserver;
   private reconnect?: number;
+  private resizeTerminal?:()=>void;
   @state() private connected = false;
+  @state() private attempted = false;
   static override styles = [xtermStyles, css`
     :host { position:relative; display:block; padding:var(--ui-space-5); margin-top:var(--ui-space-7); border-radius:var(--ui-radius-lg); background:var(--ui-agent-terminal-background); }
-    .connection { position:absolute; top:var(--ui-space-7); right:var(--ui-space-7); padding:var(--ui-space-3) var(--ui-space-4); background:var(--ui-agent-terminal-background); color:var(--ui-agent-terminal-foreground); font:var(--ui-text-sm) var(--ui-font-mono,monospace); pointer-events:none; }
+    .connection { position:absolute; top:var(--ui-space-7); right:var(--ui-space-7); padding:var(--ui-space-3) var(--ui-space-4); background:var(--ui-agent-terminal-background); color:var(--ui-agent-terminal-foreground); font:var(--ui-text-sm) var(--ui-font-mono,monospace); }
     #terminal { height:var(--ui-agent-terminal-height); min-height:var(--ui-agent-terminal-min-height); }
     @media(max-width:500px) { :host { padding:var(--ui-space-4); } }
   `];
@@ -330,18 +485,25 @@ export class ChisoAgentTerminal extends LitElement {
     terminal.loadAddon(new WebLinksAddon());
     terminal.open(this.renderRoot.querySelector('#terminal') as HTMLElement);
     const resize = (): void => { fit.fit(); this.send({ cols: terminal.cols, rows: terminal.rows }); };
+    this.resizeTerminal=resize;
     terminal.onData(input => this.send({ input }));
     this.observer = new ResizeObserver(resize); this.observer.observe(this);
     if (this.agent && this.operation) this.connect(resize);
   }
   private send(value: unknown): void { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(value)); }
   private connect(resize: () => void): void {
-    const url = new URL(apiPath(`/api/ai/library/${this.agent}/terminal`), location.href); url.searchParams.set('operation',this.operation); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = new URL(apiPath(`/api/ai/library/${this.agent}/terminal`), location.href); url.searchParams.set('operation',this.operation); if(this.readOnly)url.searchParams.set('readonly','true'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(url); this.socket = socket; socket.binaryType = 'arraybuffer';
-    socket.onopen = () => { this.connected = true; if (this.terminal) this.terminal.options.disableStdin = false; this.terminal?.reset(); resize(); this.terminal?.focus(); };
+    socket.onopen = () => { this.connected = true;this.attempted=true; if (this.terminal) this.terminal.options.disableStdin = this.readOnly; this.terminal?.reset(); resize(); if(!this.readOnly)this.terminal?.focus(); };
     socket.onmessage = event => { if (event.data instanceof ArrayBuffer) this.terminal?.write(new Uint8Array(event.data)); };
-    socket.onclose = () => { this.connected = false; if (this.terminal) this.terminal.options.disableStdin = true; if (this.isConnected) this.reconnect = window.setTimeout(() => this.connect(resize), 2000); };
+    socket.onclose = () => { this.connected = false;this.attempted=true; if (this.terminal) this.terminal.options.disableStdin = true; if (this.isConnected&&!this.readOnly) this.reconnect = window.setTimeout(() => this.connect(resize), 2000); };
+  }
+  reconnectNow():void {
+    window.clearTimeout(this.reconnect);
+    if(this.socket){this.socket.onclose=null;this.socket.close();}
+    this.connected=false;this.attempted=false;
+    if(this.resizeTerminal)this.connect(this.resizeTerminal);
   }
   override disconnectedCallback(): void { window.clearTimeout(this.reconnect); this.observer?.disconnect(); if (this.socket) this.socket.onclose = null; this.socket?.close(); this.terminal?.dispose(); super.disconnectedCallback(); }
-  override render() { return html`<div id="terminal" role="region" aria-label="Official agent setup terminal" aria-busy=${this.connected ? 'false' : 'true'}></div>${!this.connected ? html`<span class="connection" role="status">Connecting…</span>` : nothing}`; }
+  override render() { return html`<div id="terminal" role="region" aria-label=${this.readOnly?'Setup output':'Official agent setup terminal'} aria-busy=${this.connected ? 'false' : 'true'}></div>${!this.connected ? html`<span class="connection" role="status">${this.readOnly&&this.attempted?'Output couldn’t be reached.':'Connecting…'}${this.attempted?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>this.reconnectNow()}>Reconnect</chiso-ui-button>`:nothing}</span>` : nothing}`; }
 }

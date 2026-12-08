@@ -37,10 +37,19 @@ type libraryOperation struct {
 	Executable       string    `json:"executable,omitempty"`
 	Fingerprint      string    `json:"fingerprint,omitempty"`
 	DaemonRevision   string    `json:"daemonRevision,omitempty"`
+	OutputAvailable  bool      `json:"outputAvailable,omitempty"`
+	output           []byte
+	outputPane       int
+	recovering       bool
+	recoveryWake     chan struct{}
+	admitting        bool
 }
 
 func shellLibraryQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 func libraryOperationCommand(id, kind, path string) (string, error) {
+	if kind == "reinstall" {
+		kind = "install"
+	}
 	if kind == "auth" {
 		q := shellLibraryQuote(path)
 		switch id {
@@ -174,11 +183,11 @@ func (s *Server) startLibraryOperation(_ context.Context, id, kind string) {
 		l.mu.Unlock()
 		return
 	}
-	if kind == "update" && s.libraryHasActiveChats(id) {
+	if (kind == "update" || kind == "reinstall") && s.libraryHasActiveChats(id) {
 		l.mu.Unlock()
 		return
 	}
-	op := &libraryOperation{ID: sdkID(), Kind: kind, State: "running", StartedAt: time.Now().UTC(), Executable: a.executable, Fingerprint: a.fingerprint}
+	op := &libraryOperation{ID: sdkID(), Kind: kind, State: "running", StartedAt: time.Now().UTC(), Executable: a.executable, Fingerprint: a.fingerprint, admitting: true}
 	if d, ok := libraryDefinition(id); ok {
 		op.AuthBaseline, _ = libraryConfigFacts(d)
 	}
@@ -189,7 +198,10 @@ func (s *Server) startLibraryOperation(_ context.Context, id, kind string) {
 	}
 	if err != nil {
 		op.State = "failed"
-		a.Error = "Could not prepare the selected operation"
+		op.Error = "Could not prepare the selected operation"
+		a.Error = op.Error
+		a.errorLayer = "operation"
+		a.Revision++
 		l.mu.Unlock()
 		return
 	}
@@ -200,6 +212,7 @@ func (s *Server) startLibraryOperation(_ context.Context, id, kind string) {
 	}
 	l.mu.Unlock()
 	go func() {
+		defer func() { l.mu.Lock(); op.admitting = false; l.mu.Unlock() }()
 		ctx, cancel := context.WithTimeout(operationContext, 15*time.Second)
 		defer cancel()
 		daemon, err := s.hub.Dial(ctx, transport.HostRef{})
@@ -428,6 +441,7 @@ func (s *Server) recoverLibraryOperations(ctx context.Context) {
 }
 
 func (s *Server) handleAgentLibraryTerminal(w http.ResponseWriter, r *http.Request) {
+	readOnly := r.URL.Query().Get("readonly") == "true"
 	id := r.PathValue("harness")
 	l := s.agentLibrary
 	l.mu.Lock()
@@ -439,6 +453,29 @@ func (s *Server) handleAgentLibraryTerminal(w http.ResponseWriter, r *http.Reque
 	}
 	op := *a.Operation
 	l.mu.Unlock()
+	if r.URL.Query().Get("operation") != op.ID {
+		http.Error(w, "Setup operation changed; reopen the selected agent", http.StatusConflict)
+		return
+	}
+	// sessiond removes exited panes. Keep a bounded private in-memory view of
+	// their final output; never write auth/installer output to another log or
+	// expose it through the metadata API. Read-only sockets ignore all input.
+	if readOnly && len(op.output) > 0 && op.outputPane == op.Pane {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		conn.SetReadLimit(64 << 10)
+		if err := conn.Write(r.Context(), websocket.MessageBinary, op.output); err != nil {
+			return
+		}
+		for {
+			if _, _, err := conn.Read(r.Context()); err != nil {
+				return
+			}
+		}
+	}
 	// Workspace creation is acknowledged before CreatePane. Never bind a
 	// socket to its temporary zero pane: it would silently discard all output
 	// from the eventual setup pane. The terminal reconnects with the same
@@ -479,7 +516,11 @@ func (s *Server) handleAgentLibraryTerminal(w http.ResponseWriter, r *http.Reque
 		if conn.Write(ctx, websocket.MessageBinary, data) != nil {
 			cancel()
 		}
-	}, OnPaneClosed: func(_ int, _ *int, _ int64) { cancel() }})
+	}, OnPaneClosed: func(_ int, _ *int, _ int64) {
+		if !readOnly {
+			cancel()
+		}
+	}})
 	go func() { _ = daemon.Run(); cancel() }()
 	if _, err = daemon.Attach(op.Workspace, "desktop", "interactive"); err != nil {
 		return
@@ -497,11 +538,17 @@ func (s *Server) handleAgentLibraryTerminal(w http.ResponseWriter, r *http.Reque
 		if json.Unmarshal(data, &input) != nil {
 			return
 		}
-		if input.Cols > 0 && input.Cols <= 1000 && input.Rows > 0 && input.Rows <= 500 {
+		if !readOnly && input.Cols > 0 && input.Cols <= 1000 && input.Rows > 0 && input.Rows <= 500 {
 			_ = daemon.PaneFocus(uint32(op.Pane), input.Cols, input.Rows)
 		}
 		if input.Input != "" {
-			_ = daemon.Input(uint32(op.Pane), []byte(input.Input))
+			l.mu.Lock()
+			current := l.records[id].Operation
+			writable := !readOnly && current != nil && current.ID == op.ID && libraryOperationPending(current) && current.PTYAlive && current.ExitCode == nil
+			l.mu.Unlock()
+			if writable {
+				_ = daemon.Input(uint32(op.Pane), []byte(input.Input))
+			}
 		}
 	}
 }
@@ -576,7 +623,23 @@ func (s *Server) confirmLibraryNativeAuth(ctx context.Context, id, opID string) 
 	}
 }
 func (s *Server) libraryOperationHandlers(id, opID string) sessiond.Handlers {
-	return sessiond.Handlers{OnPaneClosed: func(pane int, code *int, _ int64) {
+	return sessiond.Handlers{OnPaneOutput: func(pane uint32, data []byte) {
+		l := s.agentLibrary
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		op := l.records[id].Operation
+		if op == nil || op.ID != opID || op.Pane != 0 && op.Pane != int(pane) {
+			return
+		}
+		if op.outputPane != int(pane) {
+			op.output = nil
+			op.outputPane = int(pane)
+		}
+		op.output = append(op.output, data...)
+		if len(op.output) > 64<<10 {
+			op.output = append([]byte(nil), op.output[len(op.output)-(64<<10):]...)
+		}
+	}, OnPaneClosed: func(pane int, code *int, _ int64) {
 		go func() {
 			l := s.agentLibrary
 			l.mu.Lock()
@@ -619,6 +682,20 @@ func (s *Server) lostLibraryOperationPTY(id, opID string) {
 	go s.recoverLibraryOperationPTY(ctx, id, opID)
 }
 func (s *Server) recoverLibraryOperationPTY(ctx context.Context, id, opID string) {
+	l := s.agentLibrary
+	l.mu.Lock()
+	op := l.records[id].Operation
+	if op == nil || op.ID != opID || op.recovering {
+		l.mu.Unlock()
+		return
+	}
+	op.recovering = true
+	if op.recoveryWake == nil {
+		op.recoveryWake = make(chan struct{}, 1)
+	}
+	wake := op.recoveryWake
+	l.mu.Unlock()
+	defer func() { l.mu.Lock(); op.recovering = false; l.mu.Unlock() }()
 	delay := time.Second
 	for {
 		l := s.agentLibrary
@@ -630,7 +707,16 @@ func (s *Server) recoverLibraryOperationPTY(ctx context.Context, id, opID string
 		}
 		workspace, pane := op.Workspace, op.Pane
 		name := "Setup · " + l.records[id].Name + " · " + opID
+		admitting := op.admitting && !op.CommandRequested
 		l.mu.Unlock()
+		if admitting {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
 		{
 			dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			daemon, err := s.hub.Dial(dialCtx, transport.HostRef{})
@@ -668,6 +754,7 @@ func (s *Server) recoverLibraryOperationPTY(ctx context.Context, id, opID string
 					case <-ctx.Done():
 						return
 					case <-time.After(delay):
+					case <-wake:
 					}
 					delay = min(delay*2, time.Minute)
 					continue
@@ -792,7 +879,32 @@ func (s *Server) recoverLibraryOperationPTY(ctx context.Context, id, opID string
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
+		case <-wake:
 		}
 		delay = min(delay*2, time.Minute)
 	}
+}
+
+func (s *Server) wakeLibraryOperationRecovery(id string) {
+	l := s.agentLibrary
+	l.mu.Lock()
+	op := l.records[id].Operation
+	if op == nil || !libraryOperationPending(op) {
+		l.mu.Unlock()
+		return
+	}
+	if op.recoveryWake == nil {
+		op.recoveryWake = make(chan struct{}, 1)
+	}
+	select {
+	case op.recoveryWake <- struct{}{}:
+	default:
+	}
+	ctx := l.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	opID := op.ID
+	l.mu.Unlock()
+	go s.recoverLibraryOperationPTY(ctx, id, opID)
 }

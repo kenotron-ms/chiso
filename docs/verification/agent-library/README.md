@@ -17,3 +17,8 @@ meter. Cross-tab enable/disable and draft preservation were verified in Chromium
 Default setup captures use deterministic CLI fixtures through real sessiond PTYs.
 The previous default stays selected until install/enable succeeds; a failed setup
 keeps it unchanged. Closing or reconnecting retains the same pending request.
+
+Recovery captures show explicit next actions for installer, model/runtime, saved
+preferences, host connection, protected work and uncertain outcomes. These use
+controlled provider boundaries with the real server/sessiond and Chromium. The
+lifecycle diagram and recovery contract live in `docs/design-system/`.

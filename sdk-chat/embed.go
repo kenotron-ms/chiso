@@ -25,7 +25,7 @@ var files embed.FS
 var names = []string{"sidecar.mjs", "codex-stream.mjs", "acp-stream.mjs", "copilot-stream.mjs", "pi-stream.mjs", "deepseek-stream.mjs", "unified-stream.mjs", "unified-mcp.mjs", "native-common.mjs", "inbox-reminder.mjs", "antigravity-login.mjs", "agent-command.mjs", "instance-xdg.mjs", "goal-receipt.mjs", "claude-goal.mjs", "package.json", "package-lock.json"}
 var prepareMu sync.Mutex
 
-func ready(dir string) bool {
+func sidecarFilesReady(dir string) bool {
 	for _, name := range []string{
 		"sidecar.mjs",
 		"codex-stream.mjs",
@@ -57,6 +57,28 @@ func ready(dir string) bool {
 	return true
 }
 
+// DeepSeek's published runtime needs its current-platform optional native
+// package. Package manifests alone also match installs made with --omit=optional.
+// Probe the module at preparation, never during agent-list rendering.
+func nativeDependenciesReady(dir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "-e", "require('node-addon-require-builtin')")
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		if len(output) > 2000 {
+			output = output[:2000]
+		}
+		return fmt.Errorf("required native runtime component could not load: %w: %s", err, output)
+	}
+	return nil
+}
+
+func ready(dir string) bool {
+	return sidecarFilesReady(dir) && nativeDependenciesReady(dir) == nil
+}
+
 // Prepare returns a runnable sidecar path for both source and installed builds.
 // A completed cache tree is published atomically, so another process never
 // starts Node against an npm install that is still in progress.
@@ -75,6 +97,9 @@ func Prepare() (string, error) {
 		return "", fmt.Errorf("sdk-chat: create cache directory: %w", err)
 	}
 	hash := sha256.New()
+	// Installation semantics are part of cache identity. Leave older, possibly
+	// active cache trees intact while publishing the corrected dependency set.
+	hash.Write([]byte("sdk-chat-optional-native-v1\n"))
 	contents := make(map[string][]byte, len(names))
 	for _, name := range names {
 		data, err := files.ReadFile(name)
@@ -118,7 +143,7 @@ func Prepare() (string, error) {
 	installCtx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	// npm can mistake a symlinked --prefix for a package link during validation.
-	cmd := exec.CommandContext(installCtx, npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+	cmd := exec.CommandContext(installCtx, npm, "ci", "--include=optional", "--ignore-scripts", "--no-audit", "--no-fund")
 	agentproc.Isolate(cmd)
 	cmd.Dir = tmp
 	output, err := cmd.CombinedOutput()
@@ -129,8 +154,11 @@ func Prepare() (string, error) {
 		}
 		return "", fmt.Errorf("sdk-chat: failed to install chat sidecar dependencies: %w: %s", err, message)
 	}
-	if !ready(tmp) {
+	if !sidecarFilesReady(tmp) {
 		return "", fmt.Errorf("sdk-chat: npm install finished without required sidecar dependencies")
+	}
+	if err := nativeDependenciesReady(tmp); err != nil {
+		return "", fmt.Errorf("sdk-chat: %w", err)
 	}
 	if err := os.RemoveAll(dest); err != nil {
 		return "", fmt.Errorf("sdk-chat: remove incomplete cache: %w", err)
