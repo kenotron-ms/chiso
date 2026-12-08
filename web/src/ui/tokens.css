@@ -1,6 +1,43 @@
 /* Chiso UI contract. App themes override these semantic properties on :root.
    --chrome-* and --chiso-* remain the compatibility inputs during migration. */
 :root {
+  /* Agent library: reviewed icon-grid bounds and vendor-neutral mark surfaces. */
+  --ui-agent-library-width: 880px;
+  --ui-agent-star-fill: #ffd56b;
+  --ui-agent-star-outline: #8c6512;
+  --ui-agent-sticker-paper: #fff9e8;
+  --ui-agent-magic-start: #a18bfa;
+  --ui-agent-magic-end: #6bdeeb;
+  --ui-agent-meter-width: 240px;
+  --ui-agent-meter-height: 16px;
+  --ui-agent-thinking-height: 60px;
+  --ui-agent-meter-mark: #11131a55;
+  --ui-agent-meter-texture: #ffffff14;
+  --ui-agent-meter-rim: #647077;
+  --ui-agent-icon-size: 88px;
+  --ui-agent-icon-radius: 21px;
+  --ui-agent-mark-size: 66px;
+  --ui-agent-icon-size-phone: 68px;
+  --ui-agent-mark-size-phone: 50px;
+  --ui-agent-header-mark-size: 58px;
+  --ui-agent-dot-size: 10px;
+  --ui-agent-dialog-width: 860px;
+  --ui-agent-row-size: 42px;
+  --ui-agent-terminal-height: 340px;
+  --ui-agent-terminal-min-height: 320px;
+  --ui-agent-mark-surface: #eef0f4;
+  --ui-agent-running: #159a5a;
+  --ui-agent-terminal-background: #11131a;
+  --ui-agent-terminal-foreground: #cbd0dc;
+  --ui-agent-tile-codex: #e5efff;
+  --ui-agent-tile-claude: #edc1ac;
+  --ui-agent-tile-antigravity: #eef0ff;
+  --ui-agent-tile-copilot: #e5eaff;
+  --ui-agent-tile-opencode: #e7eee9;
+  --ui-agent-tile-pi: #f4eadf;
+  --ui-agent-tile-deepseek: #e9edf5;
+  --ui-agent-tile-amplifier-unified: #edf0f4;
+
   --ui-font-sans: var(--app-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
   --ui-font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --ui-content-font-family: var(--app-font-family, var(--chiso-font-family, var(--ui-font-sans)));

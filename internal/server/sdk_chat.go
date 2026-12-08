@@ -239,6 +239,7 @@ type sdkChatHost struct {
 	nameStreams       map[chan string]struct{}
 	naming            map[string]bool
 	onEvent           func(sdkEvent)
+	libraryEnabled    func(string) bool
 	originTokens      map[string]string
 	originTokenChats  map[string]string
 	unifiedEvents     map[string]*unifiedEventProjection
@@ -786,8 +787,12 @@ func sdkExecutablePath(command string) (string, error) {
 	}
 	home, err := os.UserHomeDir()
 	if err == nil && !filepath.IsAbs(command) {
-		for _, dir := range []string{".local/bin", ".npm-global/bin", ".opencode/bin"} {
-			if path, err := exec.LookPath(filepath.Join(home, dir, command)); err == nil {
+		for _, dir := range []string{".local/bin", ".npm-global/bin", ".opencode/bin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin"} {
+			candidate := filepath.Join(home, dir, command)
+			if filepath.IsAbs(dir) {
+				candidate = filepath.Join(dir, command)
+			}
+			if path, err := exec.LookPath(candidate); err == nil {
 				return path, nil
 			}
 		}
@@ -909,7 +914,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	}
 	// Resolve external commands without holding the host mutex. A slow or
 	// unresponsive OpenCode binary must not stall other SDK chat handlers.
-	openCodePath, _, _ := sdkOpenCodeV2Executable(context.Background())
+	openCodePath := sdkRuntimeExecutablePath("opencode")
 	uvPath, uvErr := sdkExecutablePath("uv")
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1188,6 +1193,28 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 			h.mu.Unlock()
 		}
 	}
+	// Disabling gates new agent work, while controls for accepted work use
+	// its existing runtime generation even after credentials/binaries change.
+	acceptedResume := false
+	if op == "resume" {
+		if id, ok := args["sessionId"].(string); ok {
+			h.mu.Lock()
+			c := h.chats[id]
+			acceptedResume = c != nil && c.State == "working"
+			h.mu.Unlock()
+		}
+	}
+	existingControl := acceptedResume || op == "interrupt" || op == "answerQuestion" || op == "close" || op == "inspect-turn" || op == "inspect-goal" || op == "goal-snapshot"
+	if op == "goal" && (args["action"] == "pause" || args["action"] == "clear") {
+		existingControl = true
+	}
+	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "goal"
+	if newWork && !existingControl && h.libraryEnabled != nil && harness != "" && !h.libraryEnabled(harness) {
+		return nil, errors.New("Agent is unavailable for new input; check AI Settings")
+	}
+	h.mu.Lock()
+	retainRuntime := existingControl && ((harness == "amplifier" && h.ampSup != nil && !h.ampStopped) || (harness != "amplifier" && h.running && !h.manualStopped))
+	h.mu.Unlock()
 	if archive {
 		// A cold Unified chat may still be executing remotely. Start the
 		// adapter if needed, but never refresh an existing shared runtime.
@@ -1207,7 +1234,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 				return nil, err
 			}
 		}
-	} else {
+	} else if !retainRuntime {
 		var err error
 		if _, read := ctx.Value(sdkReadTraceKey{}).(string); read {
 			err = h.ensureReadRuntime(harness)
@@ -1827,10 +1854,7 @@ func sdkOpenCodeV2Executable(ctx context.Context) (string, string, error) {
 		if path == "" {
 			continue
 		}
-		versionCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		output, err := exec.CommandContext(versionCtx, path, "--version").Output()
-		cancel()
-		version := agentSemver.FindString(string(output))
+		version, err := cachedAgentVersion(ctx, path)
 		if err == nil && strings.HasPrefix(version, "2.") {
 			return path, version, nil
 		}
@@ -2171,33 +2195,17 @@ func amplifierProviderModule(harness, provider string) string {
 // call can still fail later, but the composer must not offer choices that this
 // server already knows it cannot start.
 func (s *Server) handleSDKChatStartOptions(w http.ResponseWriter, r *http.Request) {
-	type option struct {
-		Harness  string `json:"harness"`
-		Provider string `json:"provider"`
-	}
-	candidates := []option{
-		{Harness: "codex", Provider: "openai"},
-		{Harness: "claude", Provider: "anthropic"},
-		{Harness: "copilot", Provider: "github"},
-		{Harness: "amplifier-unified", Provider: "configured"},
-		{Harness: "pi", Provider: "configured"},
-		{Harness: "opencode", Provider: "configured"},
-		{Harness: "deepseek", Provider: "configured"},
-		{Harness: "antigravity", Provider: "configured"},
-	}
-	options := make([]option, 0, len(candidates))
-	for _, candidate := range candidates {
-		if s.eligibleNewChatHarness(r.Context(), candidate.Harness) {
-			options = append(options, candidate)
-		}
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeSDKJSON(w, 200, options)
+	writeSDKJSON(w, 200, s.libraryStateSnapshot("").Choices)
 }
 
 // Admission is server-owned. Client lists and saved defaults are only hints.
 // Goal capability is checked when a goal is requested, not when starting a chat.
 func (s *Server) eligibleNewChatHarness(parent context.Context, harness string) bool {
+	return s.checkLibraryAgent(parent, harness, false)
+}
+
+func (s *Server) inspectNewChatHarness(parent context.Context, harness string) bool {
 	if harness != "codex" && harness != "claude" && harness != "copilot" && harness != "amplifier" && !isSDKConfiguredHarness(harness) {
 		return false
 	}
@@ -2208,9 +2216,6 @@ func (s *Server) eligibleNewChatHarness(parent context.Context, harness string) 
 		}
 		info, err := os.Stat(filepath.Join(home, ".amplifier", "settings.yaml"))
 		return err == nil && info.Size() > 0 && s.sdkChats.ensure("amplifier") == nil
-	}
-	if s.sdkChats.ensure("") != nil {
-		return false
 	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -2259,11 +2264,20 @@ func (s *Server) eligibleNewChatHarness(parent context.Context, harness string) 
 		_, _, err := sdkOpenCodeV2Executable(ctx)
 		return err == nil
 	case "antigravity":
-		return antigravityAvailable()
+		if _, err := sdkExecutablePath(antigravityCLIPath()); err != nil {
+			return false
+		}
+		home, _ := os.UserHomeDir()
+		_, err := s.sdkChatCatalog(ctx, harness, home, "", "configured", "")
+		return err == nil
 	case "amplifier-unified":
 		return unifiedConnectionAvailable(ctx)
 	case "pi", "deepseek":
-		return true // Their SDK adapters are bundled with the shared runtime.
+		home, _ := os.UserHomeDir()
+		// Native SDK boot includes profile preparation. Retain the selected
+		// check's bounded lifetime rather than the short CLI-status timeout.
+		_, err := s.sdkChatCatalog(parent, harness, home, "", "configured", "")
+		return err == nil
 	}
 	return false
 }
@@ -2275,7 +2289,30 @@ func newChatHarness(harness string) string {
 	return harness
 }
 
-func newChatHarnessError(harness string) string {
+func (s *Server) newChatHarnessError(harness string) string {
+	if s.agentLibrary != nil {
+		s.agentLibrary.mu.Lock()
+		a := s.agentLibrary.records[harness]
+		var discovery error
+		name := harness
+		if a != nil {
+			discovery = a.discoveryError
+			name = a.Name
+		}
+		s.agentLibrary.mu.Unlock()
+		if discovery != nil {
+			message := discovery.Error()
+			// Report the cause without exposing SDK stderr, environment values,
+			// provider payloads or local paths in a public error response.
+			if strings.Contains(message, "node-addon-require-builtin") || strings.Contains(message, "required native runtime component") {
+				return name + " could not start because a required runtime component is missing or could not load."
+			}
+			if errors.Is(discovery, context.DeadlineExceeded) {
+				return name + " did not finish starting in time. Try again."
+			}
+			return name + " could not start its runtime. Check its setup in AI Settings and try again."
+		}
+	}
 	if harness == "amplifier-unified" {
 		return "Amplifier is unavailable for new chats. Check its host connection in AI Settings."
 	}
@@ -2301,7 +2338,11 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	// shared runtime and collapses runtime/auth errors into a misleading422.
 	// Let the bounded read produce its typed application receipt instead.
 	if harness != "codex" && harness != "claude" && harness != "copilot" && harness != "amplifier" && !isSDKConfiguredHarness(harness) {
-		http.Error(w, newChatHarnessError(harness), http.StatusUnprocessableEntity)
+		http.Error(w, s.newChatHarnessError(harness), http.StatusUnprocessableEntity)
+		return
+	}
+	if harness != "amplifier" && !s.libraryAgentOffered(harness) {
+		http.Error(w, s.newChatHarnessError(harness), http.StatusUnprocessableEntity)
 		return
 	}
 	cwd := r.URL.Query().Get("projectPath")
@@ -2384,17 +2425,7 @@ func hasModelScopedEfforts(harness string) bool {
 
 // sdkChatCatalog uses the same runtime discovery for New chat and side chat.
 // Non-Codex discovery sessions are temporary and never enter the chat journal.
-func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
-	if _, traced := ctx.Value(sdkReadTraceKey{}).(string); !traced {
-		ctx = context.WithValue(ctx, sdkReadTraceKey{}, sdkID())
-	}
-	keyBytes, _ := json.Marshal([]string{"catalog", harness, cwd, bundle, provider, model})
-	return s.sdkChats.reads.get(ctx, string(keyBytes), harness+":catalog", 30*time.Second, func(loadCtx context.Context) (json.RawMessage, error) {
-		return s.loadSDKChatCatalog(loadCtx, harness, cwd, bundle, provider, model)
-	})
-}
-
-func (s *Server) loadSDKChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
+func (s *Server) inspectSDKChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
 	args := map[string]any{"harness": harness, "cwd": cwd}
 	if harness == "codex" {
 		return s.sdkChats.call(ctx, "catalog", args)
@@ -2546,7 +2577,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.eligibleNewChatHarness(r.Context(), req.Harness) {
-		http.Error(w, newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
+		http.Error(w, s.newChatHarnessError(req.Harness), http.StatusUnprocessableEntity)
 		return
 	}
 	if strings.TrimSpace(req.Prompt) == "" && strings.TrimSpace(req.Goal) == "" && len(req.Attachments) == 0 {
@@ -3463,6 +3494,31 @@ func (s *Server) handleSDKChatNameEvents(w http.ResponseWriter, r *http.Request)
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
+	// Agent metadata shares this existing channel instead of consuming another
+	// permanent HTTP/1.1 connection in each native chat window.
+	agentTick := time.NewTicker(500 * time.Millisecond)
+	defer agentTick.Stop()
+	previousAgents := ""
+	writeAgents := func() {
+		if s.agentLibrary == nil {
+			return
+		}
+		state := s.libraryStateSnapshot("")
+		facts, _ := json.Marshal(struct {
+			Agents   []libraryAgent
+			Favorite *libraryFavorite
+		}{state.Agents, state.Favorite})
+		if string(facts) == previousAgents {
+			return
+		}
+		previousAgents = string(facts)
+		payload, _ := json.Marshal(state)
+		fmt.Fprintf(w, "event: agent-library\ndata: %s\n\n", payload)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+	writeAgents()
 	for {
 		select {
 		case id, ok := <-ch:
@@ -3475,6 +3531,8 @@ func (s *Server) handleSDKChatNameEvents(w http.ResponseWriter, r *http.Request)
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
+		case <-agentTick.C:
+			writeAgents()
 		case <-r.Context().Done():
 			return
 		}

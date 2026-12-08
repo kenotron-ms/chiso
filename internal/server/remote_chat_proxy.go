@@ -27,7 +27,8 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	hostID := r.PathValue("id")
 	rest := strings.TrimPrefix(r.URL.Path, "/api/remote-chat/"+hostID)
-	if !strings.HasPrefix(rest, "/api/sdk-") && rest != "/api/chat-ui/navigate" && rest != "/api/notifications" {
+	libraryRead := r.Method == http.MethodGet && (rest == "/api/ai/library" || rest == "/api/ai/library/events") && humanBrowserRequest(r)
+	if !strings.HasPrefix(rest, "/api/sdk-") && rest != "/api/chat-ui/navigate" && rest != "/api/notifications" && !libraryRead {
 		http.NotFound(w, r)
 		return
 	}

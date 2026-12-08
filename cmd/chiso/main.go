@@ -75,6 +75,18 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+	case "agent-setup":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := server.RunAgentSetup(ctx, cfg.Args[0], cfg.Args[1], cfg.Args[2])
+		cancelled := ctx.Err() != nil
+		stop()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			if cancelled {
+				os.Exit(130)
+			}
+			os.Exit(1)
+		}
 	case "sessiond":
 		if err := runSessiond(cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)

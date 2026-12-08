@@ -10,7 +10,7 @@ import { readChatReference, type ChatReferenceTarget } from './lib/chat-referenc
 import { BASE_PATH } from './lib/base-path.js';
 import { subtleScrollbars } from './lib/subtle-scrollbars.js';
 import './ui/tokens.css';
-import './ui/dialog.js';
+import { ChisoUIDialog } from './ui/dialog.js';
 import './ui/button.js';
 import './ui/feedback.js';
 import './ui/pane-divider.js';
@@ -19,6 +19,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { ref } from 'lit/directives/ref.js';
 import { customElement, state } from 'lit/decorators.js';
 import { store } from './state.js';
+import { agentLibrary } from './lib/agent-library-store.js';
 import { icon } from './lib/icons.js';
 import { ChevronLeft, ChevronRight, Mic, MonitorX, PanelLeft, Plus, Square, X } from 'lucide';
 import { ChisoSocket, buildWsUrl, type ReconnectState } from './ws.js';
@@ -845,6 +846,7 @@ export class ChisoApp extends LitElement {
     this._runPendingTerminalAction();
   }
   private _unsubscribe: (() => void) | null = null;
+  private _unsubscribeAgents?:()=>void;
   private _unsubscribeChats: (() => void) | null = null;
   private _unsubscribeVoiceCall: (() => void) | null = null;
   @state() private _activeVoiceCall: ActiveVoiceCall | null = sdkVoiceCall.active;
@@ -1014,6 +1016,7 @@ export class ChisoApp extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this._unsubscribeAgents=agentLibrary.subscribe(()=>{});
     startAppNotifications();
     if (!document.querySelector('chiso-notification-host')) document.body.append(document.createElement('chiso-notification-host'));
     window.addEventListener('chiso-notification-open', this._onNotificationOpen);
@@ -1484,6 +1487,7 @@ export class ChisoApp extends LitElement {
   }
 
   disconnectedCallback(): void {
+    this._unsubscribeAgents?.();
     this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
     super.disconnectedCallback();
     window.removeEventListener('chiso-update-started', this._onUpdateStarted);
@@ -1724,6 +1728,7 @@ export class ChisoApp extends LitElement {
       @config-change=${this._onConfigChange}
       @terminal-open=${this._onSettingsTerminalOpen}
       @agent-command=${this._onSettingsAgentCommand}
+      @chat-open=${this._onChatOpen}
     ></chiso-settings-surface>`;
   }
 
@@ -3076,7 +3081,9 @@ export class ChisoApp extends LitElement {
     if (e.key !== 'Escape' || !this._overlayPanel || this._paletteOpen || this._paletteProjectPanel) return;
     e.preventDefault();
     e.stopPropagation();
-    this._closeOverlayPanel();
+    // Async terminal removal can leave focus on the document. Use modal
+    // ownership, not the event path, so Escape still dismisses only the top.
+    if (!ChisoUIDialog.dismissTopModal('Settings')) this._closeOverlayPanel();
   };
 
   /**

@@ -186,5 +186,12 @@
     "literalScale": 0,
     "literalDimensions": 0,
     "nativeControls": 3
+  },
+  "components/chiso-agent-library.ts": {
+    "legacyTokens": 0,
+    "literalColors": 0,
+    "literalScale": 0,
+    "literalDimensions": 0,
+    "nativeControls": 1
   }
 }
