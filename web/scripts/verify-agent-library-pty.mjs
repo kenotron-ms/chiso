@@ -57,6 +57,9 @@ const fixture = [
 ].join('\n') + '\n';
 let created = false;
 let browser;
+let page;
+let succeeded = false;
+let inputStarted = false;
 let receivedOutput = '';
 try {
   await mkdir(artifacts, { recursive: true });
@@ -64,6 +67,7 @@ try {
     '-e', 'PATH=/home/agentverify/.local/bin:/usr/local/bin:/usr/bin:/bin',
     '-e', 'GEMINI_API_KEY=verification-override',
     '-e', 'GOOGLE_API_KEY=verification-override',
+    '-e', 'MUXTERM_SDK_CHAT_SIDECAR=/opt/chiso/sdk-chat/sidecar.mjs',
     '-p', '127.0.0.1:18318:8313', 'chiso-agent-library-pty:ci', 'sleep', 'infinity']);
   created = true;
   assert.deepEqual(JSON.parse(docker(['inspect', container, '--format', '{{json .Mounts}}'])), []);
@@ -94,7 +98,7 @@ try {
   await context.route('https://example.invalid/**', route => route.fulfill({
     contentType: 'text/plain', body: 'Official browser handoff fixture',
   }));
-  const page = await context.newPage();
+  page = await context.newPage();
   page.setDefaultTimeout(60000);
   page.on('websocket', socket => {
     if (socket.url().includes('/api/ai/library/antigravity/terminal')) {
@@ -162,6 +166,7 @@ try {
   });
   const input = terminal.locator('textarea');
   await input.focus();
+  inputStarted = true;
   await input.pressSequentially(callback);
   await page.waitForTimeout(300);
   assert(!receivedOutput.includes(callback), 'Protected input appeared in PTY output');
@@ -194,8 +199,23 @@ try {
     installation: 'present', ttyRows: Number(size[1]), ttyCols: Number(size[2]),
     initialCols: position.cols, authenticationClaimed: false };
   await writeFile(join(artifacts, 'verification.json'), JSON.stringify(result, null, 2) + '\n');
+  succeeded = true;
   console.log(JSON.stringify(result));
 } finally {
+  if (!succeeded) {
+    try {
+      const current = await agent();
+      const observed = { installation: current.installation, enabled: current.enabled,
+        auth: current.auth, ready: current.ready, runtime: current.runtime,
+        checking: current.checking, errorPresent: Boolean(current.error),
+        uncertaintyPresent: Boolean(current.uncertainty), operation: current.operation ? {
+          id: current.operation.id, kind: current.operation.kind, state: current.operation.state,
+          pane: current.operation.pane, exitCode: current.operation.exitCode } : null };
+      await writeFile(join(artifacts, 'verification.json'), JSON.stringify({ passed: false, observed }, null, 2) + '\n');
+      console.log('Observed selected-agent state: ' + JSON.stringify(observed));
+      if (page && !inputStarted) await page.screenshot({ path: join(artifacts, 'failure-before-input.png') });
+    } catch (error) { console.log('Could not collect fixture diagnostics: ' + error.message); }
+  }
   await browser?.close();
   if (created) {
     for (const file of ['server.log', 'input-evidence', 'launches']) {
