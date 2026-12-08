@@ -28,7 +28,7 @@ func humanBrowserRequest(r *http.Request) bool {
 	if r.Header.Get("X-Chiso-Agent") != "" || r.Header.Get("Authorization") != "" {
 		return false
 	}
-	if r.URL.Path == "/ws" && r.Header.Get("Sec-WebSocket-Key") != "" {
+	if (r.URL.Path == "/ws" || (strings.HasPrefix(r.URL.Path, "/api/ai/library/") && strings.HasSuffix(r.URL.Path, "/terminal"))) && r.Header.Get("Sec-WebSocket-Key") != "" {
 		origin, err := url.Parse(r.Header.Get("Origin"))
 		return err == nil && origin.Host == r.Host && (origin.Scheme == "http" || origin.Scheme == "https")
 	}

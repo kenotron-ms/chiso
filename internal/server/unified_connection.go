@@ -318,71 +318,75 @@ func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Req
 	writeUnifiedJSON(w, http.StatusOK, status)
 }
 
+var errUnifiedInstallUnsupported = errors.New("Install Unified from a deployed Linux or macOS Chiso instance")
+
 func (s *Server) handleUnifiedInstall(w http.ResponseWriter, r *http.Request) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
-		http.Error(w, "Install Unified from a deployed Linux or macOS Chiso instance", http.StatusBadRequest)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	defer cancel()
+	if err := installUnifiedConnection(ctx, func(cmd *exec.Cmd) error { return cmd.Run() }); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, errUnifiedInstallUnsupported) {
+			status = http.StatusBadRequest
+		}
+		http.Error(w, err.Error(), status)
 		return
+	}
+	writeUnifiedJSON(w, http.StatusOK, unifiedStatus())
+}
+
+// Both the existing endpoint and the sessiond PTY adapter use this same
+// installation/service lifecycle, including its dev-instance safety guard.
+func installUnifiedConnection(ctx context.Context, run func(*exec.Cmd) error) error {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || identity.Getenv("MUXTERM_DEV_INSTANCE") == "1" {
+		return errUnifiedInstallUnsupported
 	}
 	unifiedInstallMu.Lock()
 	defer unifiedInstallMu.Unlock()
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-	defer cancel()
 	bin, err := unifiedExecutable()
 	freshInstall := err != nil
 	if err != nil {
 		curlPath, lookupErr := exec.LookPath("curl")
 		if lookupErr != nil {
-			http.Error(w, "The curl installer is unavailable on this computer", http.StatusBadRequest)
-			return
+			return errors.New("The curl installer is unavailable on this computer")
 		}
 		installer, createErr := os.CreateTemp("", "chiso-unified-install-*.sh")
 		if createErr != nil {
-			http.Error(w, "Could not prepare the Unified installer", http.StatusInternalServerError)
-			return
+			return errors.New("Could not prepare the Unified installer")
 		}
 		defer os.Remove(installer.Name())
 		installerPath := installer.Name()
 		if closeErr := installer.Close(); closeErr != nil {
-			http.Error(w, "Could not prepare the Unified installer", http.StatusInternalServerError)
-			return
+			return errors.New("Could not prepare the Unified installer")
 		}
 		cmd := exec.CommandContext(ctx, curlPath, "--proto", "=https", "--tlsv1.2", "-fsSL", "https://raw.githubusercontent.com/microsoft/amplifier-unified/main/scripts/install.sh", "-o", installerPath)
-		if output, runErr := cmd.CombinedOutput(); runErr != nil {
-			_ = output
-			http.Error(w, "Could not download the official Unified installer", http.StatusBadGateway)
-			return
+		if runErr := run(cmd); runErr != nil {
+			return errors.New("Could not download the official Unified installer")
 		}
 		cmd = exec.CommandContext(ctx, "bash", installerPath, "--no-open")
 		cmd.Env = append(os.Environ(), "UV_LINK_MODE=copy")
-		if output, runErr := cmd.CombinedOutput(); runErr != nil {
-			_ = output // Installer output is never sent to the browser.
-			http.Error(w, "Could not install Amplifier Unified", http.StatusBadGateway)
-			return
+		if runErr := run(cmd); runErr != nil {
+			return errors.New("Could not install Amplifier Unified")
 		}
 		bin, err = unifiedExecutable()
 		if err != nil {
-			http.Error(w, "Unified was installed but its command was not found", http.StatusBadGateway)
-			return
+			return errors.New("Unified was installed but its command was not found")
 		}
 	}
 	if !freshInstall {
 		check := exec.CommandContext(ctx, bin, "service", "status", "--wait", "1")
-		if check.Run() != nil {
+		if run(check) != nil {
 			start := exec.CommandContext(ctx, bin, "service", "start")
-			if start.Run() != nil {
+			if run(start) != nil {
 				install := exec.CommandContext(ctx, bin, "service", "install")
-				if install.Run() != nil {
-					http.Error(w, "Unified is installed, but its background service could not start", http.StatusBadGateway)
-					return
+				if run(install) != nil {
+					return errors.New("Unified is installed, but its background service could not start")
 				}
 			}
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, "service", "status", "--wait", "60")
-	if output, runErr := cmd.CombinedOutput(); runErr != nil {
-		_ = output
-		http.Error(w, "Unified service was installed but did not become ready; check its service status", http.StatusBadGateway)
-		return
+	if runErr := run(cmd); runErr != nil {
+		return errors.New("Unified service was installed but did not become ready; check its service status")
 	}
-	writeUnifiedJSON(w, http.StatusOK, unifiedStatus())
+	return nil
 }

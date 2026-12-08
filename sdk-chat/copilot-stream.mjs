@@ -6,6 +6,10 @@ import { chisoEnv, instanceStateDir } from './instance-xdg.mjs';
 
 const dataDir = join(instanceStateDir(), 'sdk-chat');
 let sharedClient;
+let observedGeneration=0;
+export function observeCopilotRuntime() {
+ return {harness:'copilot',state:sharedClient?(healthTimer?'running':'starting'):'stopped',generation:sharedClient?String(observedGeneration):''};
+}
 let sharedReady;
 let sharedStopping = Promise.resolve();
 const adapters = new Set();
@@ -38,7 +42,7 @@ function copilotClient() {
   if (!sharedReady) {
     sharedReady = sharedStopping.then(async () => {
       const client = new CopilotClient({ baseDirectory: join(dataDir, 'copilot') });
-      sharedClient = client;
+      sharedClient = client; observedGeneration++;
       try {
         await client.start();
         monitorCopilotClient(client);

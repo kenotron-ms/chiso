@@ -77,6 +77,16 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "write verification failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if s.agentLibrary != nil {
+		for _, d := range libraryAgents {
+			if s.cfg.AI.HarnessDefaults[d.ID] != persisted.AI.HarnessDefaults[d.ID] {
+				select {
+				case s.agentLibrary.wake <- d.ID:
+				default:
+				}
+			}
+		}
+	}
 	s.cfg = persisted
 	s.hub.BroadcastConfig(s.cfg)
 	w.Header().Set("Content-Type", "application/json")

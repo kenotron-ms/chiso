@@ -10,7 +10,7 @@ import { readChatReference, type ChatReferenceTarget } from './lib/chat-referenc
 import { BASE_PATH } from './lib/base-path.js';
 import { subtleScrollbars } from './lib/subtle-scrollbars.js';
 import './ui/tokens.css';
-import './ui/dialog.js';
+import { ChisoUIDialog } from './ui/dialog.js';
 import './ui/button.js';
 import './ui/feedback.js';
 import './ui/pane-divider.js';
@@ -3073,7 +3073,9 @@ export class ChisoApp extends LitElement {
     if (e.key !== 'Escape' || !this._overlayPanel || this._paletteOpen || this._paletteProjectPanel) return;
     e.preventDefault();
     e.stopPropagation();
-    this._closeOverlayPanel();
+    // Async terminal removal can leave focus on the document. Use modal
+    // ownership, not the event path, so Escape still dismisses only the top.
+    if (!ChisoUIDialog.dismissTopModal('Settings')) this._closeOverlayPanel();
   };
 
   /**

@@ -11,6 +11,13 @@ export type DialogPresentation = 'centered' | 'adaptive';
  * accessible label and closes itself when `dismiss` is emitted. */
 @customElement('chiso-ui-dialog')
 export class ChisoUIDialog extends LitElement {
+  private static readonly modalStack: ChisoUIDialog[] = [];
+  static dismissTopModal(exceptLabel = ''): boolean {
+    const top = [...this.modalStack].reverse().find(owner => owner._dialog?.open);
+    if (!top || top.label === exceptLabel) return false;
+    if (top.dismissable) top._dismiss();
+    return true;
+  }
   @property({ type: Boolean, reflect: true }) open = false;
   @property({ reflect: true }) size: DialogSize = 'standard';
   @property({ reflect: true }) presentation: DialogPresentation = 'centered';
@@ -102,7 +109,10 @@ export class ChisoUIDialog extends LitElement {
       resumeSheet(dialog);
       if (!dialog.open) {
         this.returnFocusTarget = popupFocusTarget();
-        revealSheet(dialog, () => dialog.showModal());
+        revealSheet(dialog, () => {
+          dialog.showModal();
+          ChisoUIDialog.modalStack.push(this);
+        });
       }
     } else if (dialog.open) {
       const generation = ++this.motionGeneration;
@@ -128,6 +138,8 @@ export class ChisoUIDialog extends LitElement {
   }
 
   private closeDialog(): void {
+    const index = ChisoUIDialog.modalStack.indexOf(this);
+    if (index >= 0) ChisoUIDialog.modalStack.splice(index, 1);
     if (!this._dialog?.open) return;
     this._dialog.close();
     if (this.returnFocusTarget?.isConnected) this.returnFocusTarget.focus({preventScroll:true});

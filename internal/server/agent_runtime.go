@@ -35,9 +35,13 @@ func managedChatHarness(harness string) bool {
 // catches a new user-level install and an in-place update without asking the
 // browser or a terminal command to report whether an installer succeeded.
 func sdkRuntimeFingerprint(harness string) string {
+	configKey := ""
+	if d, ok := libraryDefinition(harness); ok {
+		configKey, _ = libraryConfigFacts(d)
+	}
 	path := sdkRuntimeExecutablePath(harness)
 	if path == "" {
-		return ""
+		return configKey
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -49,7 +53,7 @@ func sdkRuntimeFingerprint(harness string) string {
 			fileID = inode.Uint()
 		}
 	}
-	return fmt.Sprintf("%s:%d:%d:%d", path, info.Size(), info.ModTime().UnixNano(), fileID)
+	return fmt.Sprintf("%s:%d:%d:%d:%s", path, info.Size(), info.ModTime().UnixNano(), fileID, configKey)
 }
 
 func sdkRuntimeExecutablePath(harness string) string {
@@ -74,6 +78,8 @@ func sdkRuntimeExecutablePath(harness string) string {
 		command = sdkACPExecutable(harness)
 	case "amplifier":
 		command = "amplifier"
+	case "amplifier-unified":
+		command = "amplifier-unified"
 	default:
 		return ""
 	}

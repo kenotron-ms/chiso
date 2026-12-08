@@ -8,6 +8,7 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import '../ui/dialog.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
 import './settings-surface.js';
+import { AGENT_LIBRARY_NAMES, type ChisoAgentLibrary } from './chiso-agent-library.js';
 import type { ChisoSettingsSurface, SettingsSection } from './settings-surface.js';
 
 const remotes = {
@@ -56,7 +57,12 @@ const azureKeyMissing: VoiceStatus = {
 
 function fixtureForVoice(initialVoice: VoiceStatus): ApiFixture {
   let voice = initialVoice;
+  const agents = Object.entries(AGENT_LIBRARY_NAMES).map(([id,name])=>({id,name,installation:id==='codex'?'present':'absent',enabled:id==='codex',auth:id==='codex'?'verified':'unknown',runtime:'stopped',revision:1,version:id==='codex'?'1.2.3':undefined,latestVersion:'1.2.4',updateAvailable:id==='codex'}));
   return ({ url, method, init }) => {
+    if (url.pathname.endsWith('/api/ai/library') && method === 'GET') return fixtureJSON({agents});
+    if (url.pathname.endsWith('/api/ai/library/reconcile')) return fixtureJSON({},202);
+    const selected=url.pathname.match(/\/api\/ai\/library\/([^/]+)(?:\/(refresh|enable|disable|install|update))?$/);
+    if(selected){const agent=agents.find(a=>a.id===selected[1]);if(!agent)return fixtureJSON({},404);if(selected[2]==='install'||selected[2]==='update')return new Response('Installer unavailable',{status:503});if(selected[2]==='enable')agent.enabled=true;if(selected[2]==='disable')agent.enabled=false;return fixtureJSON({agents:[agent]});}
     if (url.pathname.endsWith('/api/remotes') && method === 'GET') return fixtureJSON(remotes);
     if (url.pathname.endsWith('/api/sdk-chat-start-options') && method === 'GET') return fixtureJSON([
       {harness:'copilot',provider:'github'},
@@ -108,32 +114,17 @@ function fixtureForVoice(initialVoice: VoiceStatus): ApiFixture {
   };
 }
 
-function agentForceRestartFixture(actionFails = false): ApiFixture {
-  const base = fixtureForVoice(DEFAULT_VOICE_STATUS);
-  return request => {
-    if (request.url.pathname.endsWith('/api/ai/agents/runtimes') && request.method === 'GET') {
-      return fixtureJSON({agents:['codex','claude','copilot','opencode','pi','deepseek','amplifier','amplifier-unified','antigravity'].map(harness => ({
-        harness,
-        scope:harness === 'amplifier' ? 'amplifier' : 'shared',
-        state:'running',
-        activeChats:harness === 'copilot' ? 2 : harness === 'amplifier' ? 1 : 0,
-        activeChatsExact:true,
-      }))});
+function agentForceRestartFixture(_failed = false): ApiFixture {
+  const base=fixtureForVoice(DEFAULT_VOICE_STATUS);
+  let repaired=false;
+  return async request=>{
+    const response=await base(request);
+    if(request.url.pathname.endsWith('/api/ai/library/codex/refresh'))repaired=true;
+    if(request.url.pathname.includes('/api/ai/library')&&response){
+      const copy=response.clone();let body;try{body=await copy.json() as {agents?:Array<Record<string,unknown>>}}catch{return response}
+      if(body.agents){body.agents=body.agents.map(a=>a['id']==='codex'?{...a,error:repaired?'':'The agent reported a chat runtime failure'}:a);return fixtureJSON(body)}
     }
-    if (request.url.pathname.endsWith('/api/ai/agents/copilot/runtime/force-restart') && request.method === 'POST') {
-      return actionFails
-        ? fixtureJSON({error:'The shared chat runtime did not stop gracefully.'}, 502)
-        : fixtureJSON({
-          harness:'copilot',
-          scope:'shared',
-          state:'running',
-          activeChats:0,
-          activeChatsExact:true,
-          interruptedChats:2,
-          recoveryMessage:'Affected chat history and Work ownership are preserved. Accepted input is not replayed; inspect each affected chat before deciding whether to resend.',
-        });
-    }
-    return base(request);
+    return response;
   };
 }
 
@@ -158,10 +149,9 @@ function remotesAddFailureFixture(): ApiFixture {
 }
 
 function agentScanFailureFixture(): ApiFixture {
-  const base = fixtureForVoice(DEFAULT_VOICE_STATUS);
-  return request => request.url.pathname.endsWith('/api/ai/agents/versions/refresh') && request.method === 'POST'
-    ? fixtureJSON({ error:'Agent scan unavailable.' }, 503)
-    : base(request);
+  const base=fixtureForVoice(DEFAULT_VOICE_STATUS);
+  return request=>request.url.pathname.endsWith('/api/ai/library/codex/refresh')
+    ? new Response('Selected agent status unavailable',{status:503}) : base(request);
 }
 
 function updateCheckFailureFixture(): ApiFixture {
@@ -206,30 +196,17 @@ async function submitRejectedHost(canvasElement: HTMLElement): Promise<void> {
   add.click();
 }
 
-async function showAgentForceRestart(canvasElement: HTMLElement, confirm = false): Promise<void> {
-  const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
-  if (!settings) throw new Error('Settings surface is missing');
-  await settings.updateComplete;
-  await new Promise(resolve => window.setTimeout(resolve, 25));
-  await settings.updateComplete;
-  const card = [...(settings.shadowRoot?.querySelectorAll<HTMLDetailsElement>('details.agent-card') ?? [])]
-    .find(candidate => candidate.querySelector('.agent-title')?.textContent?.trim() === 'GitHub Copilot');
-  if (!card) throw new Error('GitHub Copilot runtime card is missing');
-  card.open = true;
-  await settings.updateComplete;
-  const forceRestart = [...card.querySelectorAll('chiso-ui-button')]
-    .find(button => button.textContent?.trim() === 'Force restart');
-  if (!forceRestart) throw new Error('Force restart action is missing');
-  forceRestart.click();
-  if (!confirm) return;
-  const confirmation = settings.shadowRoot?.querySelector('chiso-ui-confirmation');
-  if (!confirmation) throw new Error('Force restart confirmation is missing');
-  await confirmation.updateComplete;
-  const confirmButton = [...confirmation.shadowRoot!.querySelectorAll('chiso-ui-button')]
-    .find(button => button.textContent?.trim() === 'Force restart');
-  if (!confirmButton) throw new Error('Force restart confirmation action is missing');
-  confirmButton.click();
-  await settings.updateComplete;
+async function openAgentDetails(canvasElement:HTMLElement,harness:string):Promise<ChisoAgentLibrary> {
+  const settings=canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
+  if(!settings)throw Error('Settings surface is missing');await settings.updateComplete;
+  const library=settings.shadowRoot?.querySelector<ChisoAgentLibrary>('chiso-agent-library');
+  if(!library)throw Error('Agent library is missing');
+  for(let attempt=0;attempt<50;attempt++){await library.updateComplete;const button=library.shadowRoot?.querySelector<HTMLElement>(`[data-agent="${harness}"]`);if(button){button.click();await library.updateComplete;return library}await new Promise(r=>setTimeout(r,20))}
+  throw Error('Agent tile is missing');
+}
+async function showAgentForceRestart(canvasElement:HTMLElement,confirm=false):Promise<void> {
+  const library=await openAgentDetails(canvasElement,'codex');
+  if(confirm)library.shadowRoot?.querySelector<HTMLButtonElement>('.refresh')?.click();
 }
 
 function onConfigChange(event: Event): void {
@@ -320,14 +297,7 @@ export const NotificationsUnsupported: Story = {
 export const AIOff: Story = { args: { section:'ai' } };
 export const AIAgentInstall: Story = {
   args:{section:'ai'},
-  play:async ({canvasElement}) => {
-    const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
-    await settings?.updateComplete;
-    const claude = [...(settings?.shadowRoot?.querySelectorAll('details.agent-card summary') ?? [])]
-      .find(summary => summary.textContent?.includes('Claude Code'));
-    if (!claude) throw new Error('Claude Code row is missing');
-    (claude as HTMLElement).click();
-  },
+  play:async({canvasElement})=>{await openAgentDetails(canvasElement,'claude');},
 };
 export const PhoneAIAgentInventory: Story = {
   args:{section:'ai'},
@@ -335,11 +305,13 @@ export const PhoneAIAgentInventory: Story = {
   render:renderPhonePage,
 };
 export const AIAgentForceRestart: Story = {
+  name:'Agent error details',
   args:{section:'ai'},
   parameters:{apiFixture:agentForceRestartFixture()},
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement),
 };
 export const PhoneAIAgentForceRestart: Story = {
+  name:'Phone agent error details',
   args:{section:'ai'},
   globals:{viewport:{value:'phone390',isRotated:false}},
   parameters:{apiFixture:agentForceRestartFixture()},
@@ -347,25 +319,20 @@ export const PhoneAIAgentForceRestart: Story = {
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement),
 };
 export const AIAgentForceRestartRecovery: Story = {
+  name:'Selected agent recovery',
   args:{section:'ai'},
   parameters:{apiFixture:agentForceRestartFixture()},
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement, true),
 };
 export const AIAgentForceRestartError: Story = {
+  name:'Selected agent refresh error',
   args:{section:'ai'},
   parameters:{apiFixture:agentForceRestartFixture(true)},
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement, true),
 };
 export const AIAgentScanError: Story = {
-  args:{section:'ai'},
-  parameters:{apiFixture:agentScanFailureFixture()},
-  play:async ({canvasElement}) => {
-    const settings = canvasElement.querySelector<ChisoSettingsSurface>('chiso-settings-surface');
-    await settings?.updateComplete;
-    const refresh = [...(settings?.shadowRoot?.querySelectorAll('chiso-ui-button') ?? [])].find(button => button.textContent?.trim() === 'Refresh agent scan');
-    if (!refresh) throw new Error('Refresh agent scan action is missing');
-    refresh.click();
-  },
+  args:{section:'ai'},parameters:{apiFixture:agentScanFailureFixture()},
+  play:async({canvasElement})=>{await openAgentDetails(canvasElement,'codex');},
 };
 export const VoiceOpenAIKey: Story = {
   args: { section:'voice' },

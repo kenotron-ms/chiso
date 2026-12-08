@@ -1,10 +1,9 @@
+import './chiso-agent-library.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
-import { popupPresence } from '../lib/popup-presence.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { live } from 'lit/directives/live.js';
 import { PALETTES } from '../lib/theme.js';
 import { APP_THEMES, BACKDROPS, appThemeScheme, backdropImage, type AppThemeId, type AppThemeMode, type BackdropId } from '../lib/app-appearance.js';
 import '../ui/button.js';
@@ -16,7 +15,6 @@ import '../ui/range-field.js';
 import '../ui/select.js';
 import '../ui/status-badge.js';
 import type { ChisoUISelect } from '../ui/select.js';
-import type { ChisoUITextField } from '../ui/text-field.js';
 import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/theme-choice.js';
@@ -26,8 +24,7 @@ import { sdkChats, sdkHarnessLabel, SDK_HARNESSES, type SDKHarnessName } from '.
 import { apiPath } from '../lib/base-path.js';
 import { appIconImage } from '../lib/pwa-icon.js';
 import { icon } from '../lib/icons.js';
-import { ArrowLeft, ChevronDown } from 'lucide';
-import geminiMark from '../assets/harness/gemini.svg?url';
+import { ArrowLeft } from 'lucide';
 import { fetchUpdateStatus, checkUpdateNow, fetchAutomaticUpdateStatus, setAutomaticUpdates, installUpdate, type UpdateStatus, type AutomaticUpdateStatus } from '../lib/update.js';
 import { macAppVersion, checkMacUpdate, installMacUpdate, fetchMacAutomaticUpdateStatus, setMacAutomaticUpdates, type MacUpdateStatus } from '../lib/mac-app.js';
 import { remotesStore, type HostConnState } from '../lib/remotes-store.js';
@@ -51,13 +48,6 @@ import {
 } from '../lib/meeting-turn-settings.js';
 
 export type SettingsSection = 'appearance' | 'terminal' | 'notifications' | 'ai' | 'voice' | 'meetings' | 'remotes' | 'shortcuts' | 'about';
-type AntigravityAuth = { mode: 'google' | 'api-key'; apiKeyDetected: boolean; installed: boolean; installSupported: boolean; installUnsupportedReason?: string };
-type AntigravityLoginStatus = { state: 'idle' | 'starting' | 'awaiting_code' | 'verifying' | 'complete' | 'error'; url?: string; message?: string };
-type AgentVersion = { harness: string; installed: boolean; version?: string; latestVersion?: string; installMethod?: string; updateAvailable: boolean; checkedAt?: string };
-type AgentRuntime = { harness: string; scope: 'shared' | 'amplifier'; state: 'running' | 'stopped' | 'not-started'; activeChats: number; activeChatsExact?: boolean };
-type RuntimeConfirmation = { harness: string; name: string; scope: string; activeChats: number; activeChatsExact: boolean };
-type UnifiedConnection = { mode: 'local' | 'existing'; url: string; installed: boolean; installSupported: boolean; tokenConfigured: boolean; connected: boolean; sessionMcp?: boolean; sessionMcpLocal?: boolean; message?: string };
-
 const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'terminal', label: 'Terminal' },
@@ -99,15 +89,6 @@ const LIGHT_THEMES: ThemeCard[] = [
  * rather than sitting empty or, worse, editable and ignored.
  */
 const OPENAI_ENDPOINT = 'https://api.openai.com/v1';
-const SETUP_AGENTS = [
-  { harness:'codex', name:'Codex', description:'OpenAI coding agent', install:'curl -fsSL https://chatgpt.com/codex/install.sh | sh', update:'npm install -g @openai/codex@latest', start:'codex', docs:'https://developers.openai.com/codex/cli/' },
-  { harness:'claude', name:'Claude Code', description:'Anthropic coding agent', install:'curl -fsSL https://claude.ai/install.sh | bash', update:'claude update', start:'claude', docs:'https://code.claude.com/docs/en/setup' },
-  { harness:'copilot', name:'GitHub Copilot · SDK', description:'GitHub coding agent', install:'curl -fsSL https://gh.io/copilot-install | PREFIX="$HOME/.local" PATH="$HOME/.local/bin:$PATH" bash', update:'curl -fsSL https://gh.io/copilot-install | PREFIX="$HOME/.local" PATH="$HOME/.local/bin:$PATH" bash', start:'"$HOME/.local/bin/copilot"', docs:'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
-  { harness:'opencode', name:'OpenCode 2 · ACP', description:'Open source coding agent', install:'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path', update:'curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path', start:'"$HOME/.opencode/bin/opencode"', docs:'https://opencode.ai/docs/' },
-  { harness:'pi', name:'Pi · ACP', description:'Lightweight coding agent', install:'npm install -g @earendil-works/pi-coding-agent pi-acp', update:'npm install -g @earendil-works/pi-coding-agent@latest pi-acp@latest', start:'pi', docs:'https://github.com/svkozak/pi-acp' },
-  { harness:'deepseek', name:'DeepSeek Harness · ACP', description:'DeepSeek coding agent', install:'npm install -g @deepseek-ai/dsh', update:'npm install -g @deepseek-ai/dsh@latest', start:'dsh', docs:'https://github.com/deepseek-ai/deepseek-harness' },
-] as const;
-
 /**
  * The status markers. A glyph in a fixed gutter, not a coloured slab: colour
  * only ever reinforces what the glyph and the sentence beside it already say,
@@ -709,20 +690,6 @@ export class ChisoSettingsSurface extends LitElement {
   @state() private _updateError = '';
   @state() private _notifPermission: NotificationPermission | 'unsupported' = 'default';
   @state() private _notifRequesting = false;
-  @state() private _agentVersions: ReadonlyMap<string, AgentVersion> = new Map();
-  @state() private _refreshingAgentVersions = false;
-  @state() private _agentVersionError = '';
-  @state() private _agentRuntimes: ReadonlyMap<string, AgentRuntime> = new Map();
-  @state() private _runtimeBusy = '';
-  @state() private _runtimeAction: 'restart' | 'stop' | 'force-restart' | '' = '';
-  @state() private _runtimeError = '';
-  @state() private _runtimeErrorHarness = '';
-  @state() private _runtimeMessage = '';
-  @state() private _runtimeMessageHarness = '';
-  @state() private _runtimeConfirmation: RuntimeConfirmation | null = null;
-  private _runtimeTimer?: number;
-  private _agentVersionRequest = 0;
-  private _agentVersionRefreshQueued = false;
   @state() private _defaultsHarness = '';
   @state() private _defaultsDraft: AIHarnessDefault = { provider: '', model: '', effort: '' };
   @state() private _defaultsCatalog?: { provider?: string; providers?: string[]; models: { id: string; label: string; efforts?: string[] }[] };
@@ -732,28 +699,6 @@ export class ChisoSettingsSurface extends LitElement {
   @state() private _defaultsSaved = false;
   private _defaultsRequest = 0;
   @state() private _readyAgents: ReadonlySet<string> | null = null;
-  @state() private _agentStatusError = false;
-  private _agentStatusEpoch = 0;
-  private _agentVersionTimer?: number;
-  private _agentVersionRetry?: number;
-  @state() private _antigravityAuth: AntigravityAuth = { mode:'google', apiKeyDetected:false, installed:false, installSupported:false };
-  @state() private _antigravityLogin: AntigravityLoginStatus = { state:'idle' };
-  @state() private _antigravityStatus: 'checking' | 'missing' | 'sign-in' | 'connected' | 'error' = 'checking';
-  @state() private _antigravityCallback = '';
-  @state() private _antigravityError = '';
-  @state() private _antigravityBusy = false;
-  @state() private _antigravityInstalling = false;
-  @state() private _antigravityInstalledNow = false;
-  private _antigravityPollTimer?: number;
-  private _antigravityEpoch = 0;
-  @state() private _unified: UnifiedConnection | null = null;
-  @state() private _unifiedMode: 'local' | 'existing' = 'local';
-  @state() private _unifiedURL = '';
-  @state() private _unifiedToken = '';
-  @state() private _unifiedBusy = false;
-  @state() private _unifiedMessage = '';
-  @state() private _unifiedError = '';
-
   // ── Voice credentials ──────────────────────────────────────────────────
   // _voice is what the SERVER says. The _v* fields are the form's own edits,
   // seeded from it on load and after every save. They are kept separate so a
@@ -829,14 +774,6 @@ export class ChisoSettingsSurface extends LitElement {
     if (this._automaticUpdatePoll !== null) window.clearInterval(this._automaticUpdatePoll);
     this._automaticUpdatePoll = null;
     ++this._automaticUpdateRequest;
-    window.clearTimeout(this._antigravityPollTimer);
-    window.clearInterval(this._agentVersionTimer);
-    window.clearInterval(this._runtimeTimer);
-    window.clearTimeout(this._agentVersionRetry);
-    this._agentVersionRefreshQueued = false;
-    ++this._agentVersionRequest;
-    ++this._antigravityEpoch;
-    ++this._agentStatusEpoch;
     this._unsubRemotes?.();
     this._unsubRemotes = null;
   }
@@ -873,14 +810,6 @@ export class ChisoSettingsSurface extends LitElement {
 
   private _setSection(section: SettingsSection): boolean {
     if (this._section === section) return false;
-    if (this._section === 'ai') {
-      ++this._agentStatusEpoch;
-      ++this._agentVersionRequest;
-      this._agentVersionRefreshQueued = false;
-      window.clearInterval(this._agentVersionTimer);
-      window.clearInterval(this._runtimeTimer);
-      window.clearTimeout(this._agentVersionRetry);
-    }
     this._section = section;
     if (section === 'about') {
       void this._checkVersion();
@@ -892,8 +821,6 @@ export class ChisoSettingsSurface extends LitElement {
   private _selectSection(section: SettingsSection): void {
     if (!this._setSection(section)) return;
     if (section !== 'ai') {
-      window.clearTimeout(this._antigravityPollTimer);
-      ++this._antigravityEpoch;
     }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
@@ -1316,328 +1243,7 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _loadAIConnections(): void {
-    void this._loadAntigravity();
-    void this._loadUnified();
-    void this._loadAgentAvailability();
-    void this._refreshAgentVersions();
-    void this._loadAgentRuntimes();
-    window.clearInterval(this._agentVersionTimer);
-    this._agentVersionTimer = window.setInterval(() => void this._loadAgentVersions(), 60_000);
-    window.clearInterval(this._runtimeTimer);
-    this._runtimeTimer = window.setInterval(() => void this._loadAgentRuntimes(), 5_000);
-  }
-
-  private async _loadAgentRuntimes(): Promise<void> {
-    if (this._runtimeBusy) return;
-    try {
-      const response = await fetch(apiPath('/api/ai/agents/runtimes'));
-      if (!response.ok) throw new Error('Could not read chat runtime status');
-      const data = await response.json() as { agents?: AgentRuntime[] };
-      if (!Array.isArray(data.agents)) throw new Error('Invalid chat runtime status');
-      if (this.isConnected && this._section === 'ai') {
-        this._agentRuntimes = new Map(data.agents.map(agent => [agent.harness, agent]));
-        if (!this._runtimeErrorHarness) this._runtimeError = '';
-      }
-    } catch (error) {
-      if (this.isConnected && this._section === 'ai') this._runtimeError = error instanceof Error ? error.message : 'Could not read chat runtime status';
-    }
-  }
-
-  private async _runRuntimeAction(harness: string, action: 'restart' | 'stop' | 'force-restart'): Promise<void> {
-    this._runtimeBusy = harness;
-    this._runtimeAction = action;
-    this._runtimeError = '';
-    this._runtimeErrorHarness = '';
-    this._runtimeMessage = '';
-    this._runtimeMessageHarness = '';
-    try {
-      const response = await fetch(apiPath(`/api/ai/agents/${harness}/runtime/${action}`), {
-        method: 'POST',
-        ...(action === 'force-restart' ? {
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ confirmed: true }),
-        } : {}),
-      });
-      if (!response.ok) throw new Error((await response.text()).trim() || `Could not ${action} chat runtime`);
-      if (action === 'force-restart') {
-        const result = await response.json() as { interruptedChats?: number; recoveryMessage?: string };
-        if (!Number.isInteger(result.interruptedChats) || typeof result.recoveryMessage !== 'string')
-          throw new Error('Force restart returned an invalid recovery status');
-        const count = result.interruptedChats as number;
-        this._runtimeMessage = `${count} active ${count === 1 ? 'chat was' : 'chats were'} marked uncertain. ${result.recoveryMessage}`;
-        this._runtimeMessageHarness = harness;
-      }
-      void this._loadAgentAvailability();
-    } catch (error) {
-      this._runtimeError = error instanceof Error ? error.message : `Could not ${action} chat runtime`;
-      this._runtimeErrorHarness = harness;
-    } finally {
-      this._runtimeBusy = '';
-      this._runtimeAction = '';
-      await this._loadAgentRuntimes();
-    }
-  }
-
-  private _confirmRuntimeForceRestart(): void {
-    const confirmation = this._runtimeConfirmation;
-    if (!confirmation) return;
-    void this._runRuntimeAction(confirmation.harness, 'force-restart').finally(() => {
-      this._runtimeConfirmation = null;
-    });
-  }
-
-  private _renderRuntimeControls(harness: string, name: string, available: boolean) {
-    const runtime = this._agentRuntimes.get(harness);
-    const busy = this._runtimeBusy !== '';
-    const busyScope = this._agentRuntimes.get(this._runtimeBusy)?.scope;
-    const changing = this._runtimeBusy === harness || (busyScope === 'shared' && runtime?.scope === 'shared');
-    const state = changing ? this._runtimeAction === 'force-restart' ? 'Force restarting…' : this._runtimeAction === 'restart' ? 'Restarting…' : 'Stopping…' : runtime?.state === 'running' ? 'Running' : runtime?.state === 'stopped' ? 'Stopped' : runtime?.state === 'not-started' ? 'Not started' : 'Checking';
-    const shared = runtime?.scope !== 'amplifier';
-    const scope = shared ? 'shared SDK/ACP chat runtime' : 'Amplifier runtime';
-    const active = runtime?.activeChats ?? 0;
-    const canForceRestart = !!runtime && (runtime.state === 'running' || active > 0);
-    return html`<div class="agent-runtime">
-      <div class="agent-runtime-heading"><span>Chat runtime</span><chiso-ui-status-badge appearance="plain" tone=${!changing && runtime?.state === 'running' ? 'success' : 'neutral'} dot>${state}</chiso-ui-status-badge></div>
-      <p>${shared ? 'Restart and Stop affect all SDK and ACP chats in Chiso. The legacy Amplifier runtime stays separate.' : 'Restart and Stop affect legacy Amplifier chats only.'} ${harness === 'amplifier-unified' ? 'The Unified host keeps running.' : ''} Idle chats resume when the runtime starts again.</p>
-      ${active ? html`<p>${runtime?.activeChatsExact === false ? `At least ${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported; the exact count could not be confirmed.` : `${active} active ${shared ? 'shared' : 'Amplifier'} chat ${active === 1 ? 'turn is' : 'turns are'} reported.`} Ordinary Restart and Stop stay disabled while these turns are active. Force restart marks interrupted accepted input uncertain and never replays it.</p>` : nothing}
-      <div class="agent-runtime-actions">
-        <chiso-ui-button size="small" variant="secondary" accessible-label=${`Restart ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0} @click=${() => void this._runRuntimeAction(harness, 'restart')}>Restart</chiso-ui-button>
-        <chiso-ui-button size="small" variant="secondary" accessible-label=${`Stop ${name} chat runtime`} ?disabled=${!available || !runtime || busy || active > 0 || runtime.state === 'stopped'} @click=${() => void this._runRuntimeAction(harness, 'stop')}>Stop</chiso-ui-button>
-        <chiso-ui-button size="small" variant="danger" accessible-label=${`Force restart ${scope}`} ?disabled=${!available || !runtime || busy || !canForceRestart} @click=${() => { this._runtimeConfirmation = { harness, name, scope, activeChats: active, activeChatsExact: runtime?.activeChatsExact !== false }; }}>Force restart</chiso-ui-button>
-      </div>
-      ${this._runtimeError && this._runtimeErrorHarness === harness ? html`<chiso-ui-feedback kind="error" density="compact">${this._runtimeError}</chiso-ui-feedback>` : nothing}
-      ${this._runtimeMessage && this._runtimeMessageHarness === harness ? html`<chiso-ui-feedback kind="success" density="compact">${this._runtimeMessage}</chiso-ui-feedback>` : nothing}
-    </div>`;
-  }
-
-  private async _loadAgentVersions(): Promise<void> {
-    if (this._refreshingAgentVersions) return;
-    const request = ++this._agentVersionRequest;
-    try {
-      const response = await fetch(apiPath('/api/ai/agents/versions'));
-      if (!response.ok) throw new Error('Could not read agent status');
-      const data = await response.json() as { agents?: AgentVersion[] };
-      if (!Array.isArray(data.agents)) throw new Error('Invalid agent status');
-      if (request === this._agentVersionRequest && this.isConnected && this._section === 'ai') {
-        if (data.agents.length === 0) {
-          window.clearTimeout(this._agentVersionRetry);
-          this._agentVersionRetry = window.setTimeout(() => void this._loadAgentVersions(), 2_000);
-        } else {
-          this._agentVersions = new Map(data.agents.map(agent => [agent.harness, agent]));
-          this._agentVersionError = '';
-          window.clearTimeout(this._agentVersionRetry);
-        }
-      }
-    } catch {
-      if (request === this._agentVersionRequest && this.isConnected && this._section === 'ai') {
-        this._agentVersionError = 'Could not read agent status. Showing the last scan where available.';
-      }
-    }
-  }
-
-  private async _refreshAgentVersions(): Promise<void> {
-    if (this._refreshingAgentVersions) {
-      this._agentVersionRefreshQueued = true;
-      return;
-    }
-    const request = ++this._agentVersionRequest;
-    this._refreshingAgentVersions = true;
-    this._agentVersionError = '';
-    try {
-      const response = await fetch(apiPath('/api/ai/agents/versions/refresh'), { method: 'POST' });
-      if (!response.ok) throw new Error('Could not scan agents');
-      const data = await response.json() as { agents?: AgentVersion[] };
-      if (!Array.isArray(data.agents) || data.agents.length === 0) throw new Error('Invalid agent status');
-      if (request === this._agentVersionRequest && this.isConnected && this._section === 'ai') {
-        this._agentVersions = new Map(data.agents.map(agent => [agent.harness, agent]));
-        void this._loadAgentAvailability();
-      }
-    } catch {
-      if (request === this._agentVersionRequest && this.isConnected && this._section === 'ai') {
-        this._agentVersionError = 'Could not refresh agent status. Try again.';
-      }
-    } finally {
-      this._refreshingAgentVersions = false;
-      if (this._agentVersionRefreshQueued && this.isConnected && this._section === 'ai') {
-        this._agentVersionRefreshQueued = false;
-        void this._refreshAgentVersions();
-      }
-    }
-  }
-
-  private async _loadAgentAvailability(): Promise<void> {
-    const epoch = ++this._agentStatusEpoch;
-    this._agentStatusError = false;
-    try {
-      const response = await fetch(apiPath('/api/sdk-chat-start-options'));
-      if (!response.ok) throw new Error('Could not load agent status');
-      const options = await response.json() as Array<{harness:string}>;
-      if (epoch === this._agentStatusEpoch && this.isConnected) this._readyAgents = new Set(options.map(option => option.harness).filter(harness => SDK_HARNESSES.some(name => name === harness)));
-    } catch {
-      if (epoch === this._agentStatusEpoch && this.isConnected) { this._readyAgents = null; this._agentStatusError = true; }
-    }
-  }
-
-  private _agentStatus(harness: string) {
-    const ready = this._readyAgents?.has(harness) ?? false;
-    const updateAvailable = this._agentVersions.get(harness)?.updateAvailable ?? false;
-    const installed = this._agentVersions.get(harness)?.installed ?? false;
-    const stopped = this._agentRuntimes.get(harness)?.state === 'stopped';
-    const known = this._agentVersions.has(harness);
-    const label = stopped && (installed || ready) ? 'Runtime stopped' : ready ? 'Ready for new chats'
-      : updateAvailable ? 'Update available'
-      : !known ? this._agentVersionError ? 'Scan unavailable' : 'Checking'
-      : installed ? 'Installed' : 'Not installed';
-    return html`<chiso-ui-status-badge appearance="plain" tone=${ready && !stopped ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge>`;
-  }
-
-  private async _loadAntigravity(): Promise<void> {
-    const epoch = ++this._antigravityEpoch;
-    window.clearTimeout(this._antigravityPollTimer);
-    this._antigravityStatus = 'checking';
-    try {
-      const authResponse = await fetch(apiPath('/api/ai/antigravity/auth'));
-      if (!authResponse.ok) throw new Error('Could not read Antigravity installation status');
-      const auth = await authResponse.json() as AntigravityAuth;
-      if (epoch !== this._antigravityEpoch) return;
-      this._antigravityAuth = auth;
-      if (!auth.installed) { this._antigravityStatus = 'missing'; return; }
-      const loginResponse = await fetch(apiPath('/api/ai/antigravity/login'));
-      if (!loginResponse.ok) throw new Error('Could not read Antigravity connection status');
-      const login = await loginResponse.json() as AntigravityLoginStatus;
-      if (epoch !== this._antigravityEpoch) return;
-      this._antigravityLogin = login;
-      if (['starting', 'awaiting_code', 'verifying'].includes(login.state)) {
-        this._antigravityStatus = 'sign-in';
-        this._antigravityPollTimer = window.setTimeout(() => void this._pollAntigravity(), 2000);
-        return;
-      }
-      const catalog = await fetch(apiPath('/api/sdk-chat-catalog?harness=antigravity'));
-      if (epoch !== this._antigravityEpoch) return;
-      if (catalog.ok) {
-        this._antigravityStatus = 'connected';
-        this._antigravityError = '';
-      } else {
-        const reason = (await catalog.text()).trim();
-        if (epoch !== this._antigravityEpoch) return;
-        this._antigravityStatus = 'sign-in';
-        if (login.state === 'complete') this._antigravityError = reason || 'Google sign-in finished, but Antigravity is not ready for a new chat. Check the connection and try again.';
-      }
-    } catch (error) {
-      if (epoch === this._antigravityEpoch) {
-        this._antigravityStatus = 'error';
-        this._antigravityError = error instanceof Error ? error.message : String(error);
-      }
-    }
-  }
-
-  private async _pollAntigravity(): Promise<void> {
-    const epoch = this._antigravityEpoch;
-    try {
-      const response = await fetch(apiPath('/api/ai/antigravity/login'));
-      if (!response.ok) throw new Error((await response.text()).trim());
-      const login = await response.json() as AntigravityLoginStatus;
-      if (epoch !== this._antigravityEpoch || !this.isConnected || this._section !== 'ai') return;
-      this._antigravityLogin = login;
-      this._antigravityError = '';
-      if (login.state === 'complete') { void this._loadAntigravity(); return; }
-      if (login.state === 'error') { this._antigravityStatus = 'sign-in'; return; }
-    } catch (error) {
-      if (epoch === this._antigravityEpoch) this._antigravityError = error instanceof Error ? error.message : String(error);
-    } finally {
-      if (epoch === this._antigravityEpoch && this.isConnected && this._section === 'ai' &&
-          ['starting', 'awaiting_code', 'verifying'].includes(this._antigravityLogin.state))
-        this._antigravityPollTimer = window.setTimeout(() => void this._pollAntigravity(), 2000);
-    }
-  }
-
-  private async _setAntigravityAuth(mode: 'google' | 'api-key'): Promise<void> {
-    if (this._antigravityBusy || mode === this._antigravityAuth.mode) return;
-    this._antigravityBusy = true;
-    this._antigravityError = '';
-    try {
-      const response = await fetch(apiPath('/api/ai/antigravity/auth'), {
-        method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode}),
-      });
-      if (!response.ok) throw new Error((await response.text()).trim());
-      this._antigravityAuth = { ...this._antigravityAuth, mode };
-      this._antigravityLogin = { state:'idle' };
-      void this._loadAntigravity();
-    } catch (error) { this._antigravityError = error instanceof Error ? error.message : String(error); }
-    finally { this._antigravityBusy = false; }
-  }
-
-  private async _installAntigravity(): Promise<void> {
-    if (this._antigravityInstalling) return;
-    this._antigravityInstalling = true;
-    this._antigravityInstalledNow = false;
-    this._antigravityError = '';
-    try {
-      const response = await fetch(apiPath('/api/ai/antigravity/install'), { method:'POST' });
-      if (!response.ok) throw new Error((await response.text()).trim());
-      this._antigravityInstalledNow = true;
-      await this._loadAntigravity();
-    } catch (error) { this._antigravityError = error instanceof Error ? error.message : String(error); }
-    finally { this._antigravityInstalling = false; }
-  }
-
-  private async _antigravityLoginRequest(method: 'POST' | 'DELETE', code?: string): Promise<void> {
-    if (this._antigravityBusy) return;
-    this._antigravityBusy = true;
-    this._antigravityError = '';
-    const submittedCode = code?.trim();
-    if (submittedCode !== undefined) this._antigravityCallback = '';
-    try {
-      const response = await fetch(apiPath(`/api/ai/antigravity/login${submittedCode === undefined ? '' : '/code'}`), {
-        method, ...(submittedCode === undefined ? {} : {
-          headers:{'Content-Type':'application/json'}, body:JSON.stringify({code:submittedCode}),
-        }),
-      });
-      if (!response.ok) throw new Error((await response.text()).trim());
-      this._antigravityLogin = await response.json() as AntigravityLoginStatus;
-      void this._loadAntigravity();
-    } catch (error) { this._antigravityError = error instanceof Error ? error.message : String(error); }
-    finally { this._antigravityBusy = false; }
-  }
-
-  private _renderAntigravity() {
-    const { mode, apiKeyDetected, installed, installSupported } = this._antigravityAuth;
-    const login = this._antigravityLogin;
-    const signingIn = ['starting', 'awaiting_code', 'verifying'].includes(login.state);
-    const ready = this._readyAgents?.has('antigravity') ?? false;
-    const label = installed && this._agentRuntimes.get('antigravity')?.state === 'stopped' ? 'Runtime stopped'
-      : this._antigravityStatus === 'connected' ? ready ? 'Ready for new chats'
-        : this._agentStatusError ? 'Availability unknown'
-        : this._readyAgents === null ? 'Checking availability' : 'Unavailable for new chats'
-      : this._antigravityStatus === 'missing' ? 'Not installed'
-      : signingIn ? 'Signing in' : this._antigravityStatus === 'checking' ? 'Checking' : this._antigravityStatus === 'error' ? 'Status unavailable' : 'Sign in needed';
-    return html`<details class="agent-card ai-harness">
-      <summary><span class="ai-harness-mark" style=${`--gemini-mark:url("${geminiMark}")`} aria-hidden="true"></span><span class="agent-identity"><span class="agent-title">Google Antigravity</span><span class="agent-description">agy acp · live steering, goals, and native history</span></span><chiso-ui-status-badge appearance="plain" tone=${ready ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
-      <div class="agent-body">
-      <p>New Antigravity chats use agy CLI ACP with native session history. Existing Antigravity chats continue in agy with their saved conversation carried into the first message.</p>
-      <chiso-ui-switch class="ai-auth-switch" layout="row" label="Use API key"
-        description=${mode === 'api-key' ? 'API key selected' : 'Google sign-in selected'}
-        .checked=${mode === 'api-key'}
-        ?disabled=${this._antigravityBusy || signingIn || (!apiKeyDetected && mode !== 'api-key')}
-        @change=${(event: CustomEvent<{checked:boolean}>) => void this._setAntigravityAuth(event.detail.checked ? 'api-key' : 'google')}></chiso-ui-switch>
-      <p>${apiKeyDetected ? 'GEMINI_API_KEY detected; its value stays hidden.' : 'No GEMINI_API_KEY detected.'}</p>
-      ${!installed ? html`<p>Install the verified Antigravity CLI for this computer, or use <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noopener noreferrer">Google's CLI instructions ↗</a>.</p>${installSupported ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityInstalling} @click=${() => void this._installAntigravity()}>${this._antigravityInstalling ? 'Installing…' : 'Install'}</chiso-ui-button>` : html`<p>${this._antigravityAuth.installUnsupportedReason || 'Automatic installation is unavailable on this platform. Install agy 1.5.14 manually and check the connection.'}</p>`}` : nothing}
-      ${this._antigravityInstalling ? html`<chiso-ui-feedback kind="loading" density="compact">Downloading and verifying Antigravity for this computer…</chiso-ui-feedback>` : nothing}
-      ${this._antigravityInstalledNow && installed ? html`<chiso-ui-feedback kind="success" density="compact">Installed for this Chiso user. Sign in to start chatting.</chiso-ui-feedback>` : nothing}
-      ${login.state === 'starting' ? html`<p>Starting Antigravity sign-in…</p>` : nothing}
-      ${login.state === 'awaiting_code' && login.url ? html`<p>Chiso is running the supported \`agy acp --login\` flow without terminal echo. Open Google's sign-in page in a browser, then paste the authorization code here, or paste the complete localhost callback URL. The code is sent directly to Chiso and is not shown in chat or terminal history.</p><a class="ai-login-link" href=${login.url} target="_blank" rel="noopener noreferrer">Open Google sign-in ↗</a><chiso-ui-text-field class="ai-login-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Google authorization code or localhost callback URL" placeholder="Authorization code or localhost callback URL" .value=${this._antigravityCallback} @input=${(event: Event) => { this._antigravityCallback = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>` : nothing}
-      ${login.state === 'verifying' ? html`<p>Checking Google sign-in…</p>` : nothing}
-      ${login.state === 'error' && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${login.message || 'Antigravity sign-in failed.'}</chiso-ui-feedback>` : nothing}
-      ${this._antigravityError && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${this._antigravityError}</chiso-ui-feedback>` : nothing}
-      <div class="ai-harness-actions">
-        ${installed && this._antigravityStatus !== 'connected' && !signingIn ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('POST')}>${mode === 'google' ? 'Sign in with Google' : 'Connect API key'}</chiso-ui-button>` : nothing}
-        ${login.state === 'awaiting_code' ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy || !this._antigravityCallback.trim()} @click=${() => void this._antigravityLoginRequest('POST', this._antigravityCallback)}>Finish sign-in</chiso-ui-button>` : nothing}
-        ${signingIn ? html`<chiso-ui-button size="small" variant="secondary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('DELETE')}>Cancel</chiso-ui-button>` : nothing}
-        <chiso-ui-button size="small" variant="secondary" @click=${() => void this._loadAntigravity()}>Check connection</chiso-ui-button>
-      </div>
-      ${this._renderRuntimeControls('antigravity', 'Antigravity', installed)}
-      </div>
-    </details>`;
+    // The library reads background-owned local facts. Heavy checks are selected-only.
   }
 
   private async _loadHarnessDefaults(harness: string, provider?: string, model?: string) {
@@ -1743,182 +1349,20 @@ export class ChisoSettingsSurface extends LitElement {
     const saved = this.config && newChatDefaultHarness(this.config.ai.defaultHarness);
     const effective = eligible.find(harness => harness === saved) || eligible[0] || '';
     return html`
+      <chiso-agent-library @library-state=${(event: CustomEvent<Array<{id:string; enabled:boolean; installation:string}>>) => {
+        this._readyAgents = new Set(event.detail.filter(a => a.enabled && a.installation === 'present').map(a => a.id));
+      }}></chiso-agent-library>
       <p class="section-title">New chats</p>
       <chiso-ui-select class="default-harness-setting" label="Default agent" .value=${effective} ?disabled=${!effective}
         .options=${eligible.map(harness => ({value:harness,label:sdkHarnessLabel(harness)}))}
         @change=${(event: Event) => this._setDefaultHarness((event.target as ChisoUISelect).value as ResolvedConfig['ai']['defaultHarness'])}></chiso-ui-select>
-      ${!effective ? html`<p class="agent-intro">${this._agentStatusError ? 'New-chat availability is unavailable. Try refreshing the agent scan.' : this._readyAgents === null ? 'Checking new-chat availability…' : 'No agent is ready for new chats. Check the setup and connection status below.'}</p>` : saved && saved !== effective ? html`<p class="agent-intro">Saved default ${sdkHarnessLabel(saved)} is unavailable for new chats. New chats use ${sdkHarnessLabel(effective)}.</p>` : html`<p class="agent-intro">New chats start with this agent. You can choose another available agent in the composer.</p>`}
       ${this._renderHarnessDefaults(eligible)}
-      <p class="section-title">Supported agents</p>
-      <p class="agent-intro">All agents below support new chats. The default list shows which are ready on this host. Each card shows its installation or connection status.</p>
-      <div class="agent-scan-actions"><chiso-ui-button size="small" variant="secondary" ?disabled=${this._refreshingAgentVersions} @click=${() => void this._refreshAgentVersions()}>${this._refreshingAgentVersions ? 'Scanning…' : 'Refresh agent scan'}</chiso-ui-button></div>
-      ${this._agentVersionError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._agentVersionError}</chiso-ui-feedback>` : nothing}
-      <div class="agent-list">
-        ${this._renderAntigravity()}
-        ${SETUP_AGENTS.map(agent => this._renderSetupAgent(agent))}
-        ${this._renderUnified()}
-      </div>
-      ${this._runtimeError && !this._runtimeErrorHarness ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._runtimeError}</chiso-ui-feedback>` : nothing}
-      ${popupPresence(this._runtimeConfirmation ? html`<chiso-ui-confirmation open .heading=${'Force restart chat runtime?'}
-        .description=${this._runtimeConfirmation.activeChatsExact
-          ? `This restarts the ${this._runtimeConfirmation.scope} and may interrupt ${this._runtimeConfirmation.activeChats} active ${this._runtimeConfirmation.activeChats === 1 ? 'chat' : 'chats'}. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact; inspect affected chats before deciding whether to resend.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`
-          : `The ${this._runtimeConfirmation.scope} did not confirm an exact active-chat count. At least ${this._runtimeConfirmation.activeChats} locally known ${this._runtimeConfirmation.activeChats === 1 ? 'chat is' : 'chats are'} active; additional shared chats may also be interrupted. Accepted input without a terminal result will be marked uncertain and will not be replayed automatically. Chat history and Work ownership stay intact.${this._runtimeConfirmation.harness === 'amplifier-unified' ? ' The Unified host itself keeps running.' : ''}`}
-        confirmLabel="Force restart" cancelLabel="Cancel" .busy=${this._runtimeBusy !== ''}
-        @confirmation-cancel=${() => { if (!this._runtimeBusy) this._runtimeConfirmation = null; }}
-        @confirmation-confirm=${this._confirmRuntimeForceRestart}></chiso-ui-confirmation>` : nothing)}
     `;
-  }
-
-  private _renderUnified() {
-    const ready = !!this._unified && (this._unified.installed || this._unified.mode === 'existing' && !!this._unified.url);
-    const status = this._unified;
-    const savedChoiceShown = status?.mode === this._unifiedMode &&
-      (this._unifiedMode === 'local' || this._unifiedURL.trim() === status.url && !this._unifiedToken);
-    const available = this._readyAgents?.has('amplifier-unified') ?? false;
-    const label = this._agentRuntimes.get('amplifier-unified')?.state === 'stopped' && ready ? 'Runtime stopped' : available ? 'Ready for new chats' : status === null ? this._unifiedError ? 'Status unavailable' : 'Checking' : status.connected ? 'Connected' : status.tokenConfigured && this._readyAgents ? 'Check connection' : ready ? 'Configured' : 'Set up';
-    return html`<details class="agent-card ai-harness">
-      <summary><span class="agent-identity"><span class="agent-title">Amplifier</span><span class="agent-description">Powered by the Unified host</span></span><chiso-ui-status-badge appearance="plain" tone=${available ? 'success' : 'neutral'} dot>${label}</chiso-ui-status-badge><span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
-      <div class="agent-body">
-        <p>Unified runs its own service and keeps its own sessions. Install it here or connect an existing host to start new chats; it can update independently of Chiso.</p>
-        <chiso-ui-radio-group aria-label="Unified location" name="unified-location" .value=${this._unifiedMode}
-          .options=${[{value:'local',label:'This computer',description:'Install and connect automatically'}, {value:'existing',label:'Existing host',description:'Enter its address and control token'}]}
-          ?disabled=${this._unifiedBusy}
-          @change=${(event: CustomEvent<{value:string}>) => { this._unifiedMode = event.detail.value as 'local' | 'existing'; this._unifiedToken = ''; this._unifiedMessage = ''; this._unifiedError = ''; }}></chiso-ui-radio-group>
-        ${this._unifiedMode === 'local' ? html`
-          <p>${status?.installed ? 'Amplifier Unified is installed on this computer.' : 'Chiso will install Amplifier Unified and start its background service.'} ${status?.tokenConfigured && status.mode === 'local' ? 'Local credentials were found.' : ''}</p>
-          <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !status?.installSupported} @click=${() => void this._installUnified()}>${this._unifiedBusy ? 'Connecting…' : status?.installed ? 'Start and connect' : 'Install and connect'}</chiso-ui-button></div>
-          ${status && !status.installSupported ? html`<p>Automatic installation is available in a deployed Linux or macOS Chiso instance.</p>` : nothing}
-        ` : html`
-          <chiso-ui-text-field label="Unified host URL" type="url" placeholder="https://unified.example.com" .value=${this._unifiedURL} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedURL = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
-          <chiso-ui-text-field label="Control token" type="password" autocomplete="off" placeholder=${status?.mode === 'existing' && status.tokenConfigured ? 'Saved token (leave blank to keep)' : 'Paste the host control token'} .value=${this._unifiedToken} ?disabled=${this._unifiedBusy} @input=${(event: Event) => { this._unifiedToken = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
-          <p>Remote hosts require HTTPS. The project path must exist on the Unified host. Chiso stores the token privately and does not show it again.</p>
-          <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this._unifiedBusy || !this._unifiedURL.trim()} @click=${() => void this._saveUnified()}>${this._unifiedBusy ? 'Saving…' : 'Save connection'}</chiso-ui-button></div>
-        `}
-        ${savedChoiceShown && status?.sessionMcpLocal ? html`
-          <chiso-ui-switch layout="row" label="Chiso tools in Amplifier chats"
-            description="Requires the Unified worker to share Chiso’s network namespace and use a bundle with ephemeral HTTP MCP. Applies when a chat opens or resumes."
-            .checked=${live(status.sessionMcp ?? false)}
-            ?disabled=${this._unifiedBusy || !status.tokenConfigured}
-            @change=${(event: CustomEvent<{checked:boolean}>) => void this._setUnifiedSessionMcp(event.detail.checked)}></chiso-ui-switch>
-        ` : savedChoiceShown && status ? html`
-          <p>Chiso tools in Amplifier chats require a same-host loopback connection. Connect to Unified on the same network namespace as Chiso to enable them.</p>
-        ` : nothing}
-        ${this._unifiedError ? html`<chiso-ui-feedback kind="error" density="compact">${this._unifiedError}</chiso-ui-feedback>` : nothing}
-        ${this._unifiedMessage ? html`<chiso-ui-feedback kind="success" density="compact">${this._unifiedMessage}</chiso-ui-feedback>` : nothing}
-        <div class="agent-card-actions"><chiso-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy || !ready || !savedChoiceShown} @click=${() => void this._checkUnified()}>Test connection</chiso-ui-button><chiso-ui-button size="small" variant="secondary" ?disabled=${this._unifiedBusy} @click=${() => void this._loadUnified()}>Refresh status</chiso-ui-button></div>
-        <p>Amplifier Unified uses Chiso-owned goals for scheduled Work.</p>
-        ${this._renderRuntimeControls('amplifier-unified', 'Amplifier', ready)}
-      </div>
-    </details>`;
-  }
-
-  private async _unifiedRequest(path: string, method = 'GET', body?: unknown): Promise<UnifiedConnection> {
-    const response = await fetch(apiPath(path), { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    if (!response.ok) throw new Error((await response.text()).trim() || `Unified request failed (HTTP ${response.status})`);
-    return await response.json() as UnifiedConnection;
-  }
-
-  private _applyUnified(status: UnifiedConnection): void {
-    this._unified = status;
-    this._unifiedMode = status.mode;
-    this._unifiedURL = status.mode === 'existing' ? status.url : '';
-    this._unifiedToken = '';
-  }
-
-  private async _loadUnified(): Promise<void> {
-    this._unifiedError = '';
-    try { this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection')); }
-    catch (error) { this._unifiedError = error instanceof Error ? error.message : 'Could not read Unified settings'; }
-    void this._loadAgentAvailability();
-  }
-
-  private async _setUnifiedSessionMcp(enabled: boolean) {
-    const status = this._unified;
-    if (!status?.sessionMcpLocal || !status.tokenConfigured || this._unifiedBusy) return;
-    this._unifiedBusy = true;
-    this._unifiedError = '';
-    this._unifiedMessage = '';
-    try {
-      this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection', 'PUT', {
-        mode: status.mode, url: status.url, sessionMcp: enabled,
-      }));
-    } catch (error) {
-      this._unifiedError = error instanceof Error ? error.message : 'Could not save the Amplifier tool setting';
-    } finally { this._unifiedBusy = false; }
-  }
-
-  private async _saveUnified(): Promise<void> {
-    this._unifiedBusy = true;
-    this._unifiedError = '';
-    this._unifiedMessage = '';
-    const token = this._unifiedToken;
-    this._unifiedToken = '';
-    try {
-      this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection', 'PUT', { mode: 'existing', url: this._unifiedURL.trim(), token }));
-      this._unifiedMessage = 'Connection saved. Test it before starting a chat.';
-      void this._loadAgentAvailability();
-    } catch (error) { this._unifiedError = error instanceof Error ? error.message : 'Could not save Unified settings'; }
-    finally { this._unifiedBusy = false; }
-  }
-
-  private async _installUnified(): Promise<void> {
-    this._unifiedBusy = true;
-    this._unifiedError = '';
-    this._unifiedMessage = '';
-    try {
-      await this._unifiedRequest('/api/ai/unified/install', 'POST');
-      this._applyUnified(await this._unifiedRequest('/api/ai/unified/connection', 'PUT', { mode: 'local' }));
-      this._applyUnified(await this._unifiedRequest('/api/ai/unified/check', 'POST'));
-      this._unifiedMessage = 'Unified is installed and connected. Refresh the agent scan to check new-chat availability.';
-      void this._loadAgentAvailability();
-    } catch (error) { this._unifiedError = error instanceof Error ? error.message : 'Could not install Unified'; }
-    finally { this._unifiedBusy = false; }
-  }
-
-  private async _checkUnified(): Promise<void> {
-    this._unifiedBusy = true;
-    this._unifiedError = '';
-    this._unifiedMessage = '';
-    try { this._applyUnified(await this._unifiedRequest('/api/ai/unified/check', 'POST')); this._unifiedMessage = 'Connected to Unified.'; }
-    catch (error) { this._unifiedError = error instanceof Error ? error.message : 'Could not connect to Unified'; }
-    finally { this._unifiedBusy = false; }
   }
 
   private _setDefaultHarness(defaultHarness: ResolvedConfig['ai']['defaultHarness']): void {
     if (!this.config) return;
     this._emit({ ai: { ...this.config.ai, defaultHarness } });
-  }
-
-  private _renderSetupAgent(agent: typeof SETUP_AGENTS[number]) {
-    const version = this._agentVersions.get(agent.harness);
-    const known = version !== undefined;
-    const installed = version?.installed ?? false;
-    const ready = this._readyAgents?.has(agent.harness) ?? false;
-    return html`<details class="agent-card">
-      <summary><span class="agent-identity"><span class="agent-title">${agent.name}</span><span class="agent-description">${agent.description}</span></span>${this._agentStatus(agent.harness)}<span class="agent-chevron" aria-hidden="true">${icon(ChevronDown,{size:16})}</span></summary>
-      <div class="agent-body">
-        <p>${!known ? this._agentVersionError ? 'Installation status unavailable.' : 'Checking installation…' : installed ? `CLI installed ${version.version ? `v${version.version}` : '(version unavailable)'}.` : agent.harness === 'opencode' && version?.version?.startsWith('1.') ? `OpenCode v${version.version} found. Install OpenCode 2 to use chat.` : 'CLI not installed on this computer.'}${version?.latestVersion ? ` Latest v${version.latestVersion}.` : ''}</p>
-        <p>${ready ? `${agent.name} is ready for new chats.` : this._agentStatusError ? 'New-chat availability is unavailable.' : this._readyAgents === null ? 'Checking new-chat availability…' : `${agent.name} supports new chats when its runtime is set up and available.`}</p>
-        <p>${installed ? 'Update in a terminal pane when you choose.' : `Install ${agent.name} in a terminal pane.`} ${agent.harness === 'copilot' ? ready ? '' : 'Run copilot login to connect an authorized Copilot account.' : agent.harness === 'opencode' ? 'Run opencode auth login to connect provider models; built-in free models need no sign-in.' : 'The agent will guide you through sign-in.'} Refresh agent scan after installation or sign-in.</p>
-        <div class="agent-card-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${!known} @click=${() => this._runAgentCommand(agent, installed ? 'update' : 'install')}>${installed ? 'Update in terminal' : 'Install'}</chiso-ui-button><a href=${agent.docs} target="_blank" rel="noopener noreferrer">Setup guide ↗</a></div>
-        ${this._renderRuntimeControls(agent.harness, agent.name, installed || ready)}
-      </div>
-    </details>`;
-  }
-
-  private _runAgentCommand(agent: typeof SETUP_AGENTS[number], action: 'install' | 'update'): void {
-    const update = agent.harness === 'codex' && this._agentVersions.get('codex')?.installMethod === 'standalone'
-      ? 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
-      : agent.update;
-    const step = action === 'install' ? `${agent.install} && ${agent.start}` : update;
-    // Keep output and any sign-in prompt in one PTY. Preserve the user's PATH
-    // (including nvm/uv shims); a login shell replaces it on some machines.
-    const command = `set -o pipefail; ${step}; exec "${'${SHELL:-/bin/bash}'}" -l`;
-    this.dispatchEvent(new CustomEvent('agent-command', {
-      detail: { name: agent.name, action, cmd: ['bash', '-ic', command] },
-      bubbles: true,
-      composed: true,
-    }));
   }
 
   // ── Voice ───────────────────────────────────────────────────────────────────
