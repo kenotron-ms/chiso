@@ -1507,7 +1507,7 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 				// Resident options are read-only. Resume only when the adapter explicitly
 				// reports a missing resident, not on auth, timeout, or goal failures.
 				result, err := h.call(loadCtx, operation, args)
-				if err != nil && (err.Error() == "Session is not resident; resume it first" || c.Harness == "amplifier") {
+				if err != nil && (err.Error() == "Session is not resident; resume it first" || err.Error() == "Amplifier session is not resident; resume it first") {
 					if err = h.resume(loadCtx, c); err != nil {
 						return nil, err
 					}
