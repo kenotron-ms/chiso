@@ -44,3 +44,7 @@ There are eight supported catalog entries; Gemini CLI is absent. Verify no Add e
 ## Minimal v6 modal acceptance
 
 Follow STATE-CHART.md. Absent shows Install and no toggle/terminal. Installing shows progress + spinner + terminal; confirmed presence reveals Installed and OFF switch. Enable resolves selected prerequisites with a spinner replacing the switch; auth reveals only the real terminal. No second activation/start/check step. Update availability turns Installed into Update; updating shows terminal/spinner and returns to the existing enabled intent. Refresh is a right-aligned icon and checks only the selected harness, preserving cached facts. Close/reopen retains the same operation handle and late outcomes cannot overwrite another harness/config revision. No Account/runtime rows, Setup details, Check, Start, extra mode buttons, footer actions, or instructional/demo copy in the modal. Check width, long terminal height and smaller font in desktop/narrow Chromium; honor reduced motion with accessible progress.
+
+## Final version metadata check
+
+Verify a single quiet Installed version / Latest version line beneath the existing controls, only Latest version before installation, explicit unknown/not-checked metadata, cached values retained through loading/failure and installed version changed only after confirmed install/update. Confirm there is no new probe on render, registry dependency for enabling, control, status section or instructional copy. Example version values in mockups are illustrative fixtures.

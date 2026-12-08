@@ -1,6 +1,6 @@
 # Minimal agent-details state chart
 
-The row is the interface. Installation, enabled intent, authentication, runtime, update availability and current operation remain separate internal facts; they are not separate status sections in the modal.
+The row is the interface. A quiet cached Installed version / Latest version line sits underneath it; before installation, only Latest version is relevant. Unknown metadata is explicit, and this text causes no additional probes. Installation, enabled intent, authentication, runtime, update availability and current operation remain separate internal facts; they are not separate status sections in the modal.
 
 ```mermaid
 stateDiagram-v2

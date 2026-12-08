@@ -26,6 +26,12 @@ Remove Account and Chat runtime status rows, Setup details, Check this agent, St
 
 The enable action owns selected startup/prerequisite work, including official sign-in when required. No extra post-auth Activate or Start runtime step. A lazy harness can remain enabled/ready/stopped and start automatically on actual use. Disabling gates new use; protected running work follows authoritative session lifecycle policy. Never silently kill user work to make the toggle appear settled.
 
+## Version text
+
+Add one quiet metadata line under the existing action row: **Installed version … · Latest version …**. Use cached selected-agent values; this does not add controls, checks on render or a readiness dependency. Before installation, show only Latest version when available. If metadata is missing, use Installed version unknown / Latest version not checked rather than inventing values or declaring an installation absent. Keep known values visible during loading and on refresh failure. Update the installed version only after confirmed installation/update; derive Update availability from supported compatible version metadata, not a hardcoded comparison in the UI. Registry failure must not disable install/enable or erase known state.
+
+The public preview uses illustrative 1.2.3 / 1.2.4 fixture values, not claims of current vendor releases. Its line is 12px subdued text (subject to native scaling/accessibility). No other modal changes are part of this final revision.
+
 ## Icon state and dots
 
 | State | Icon | Top-right dot | Accessible/detail meaning |
@@ -39,7 +45,7 @@ The enable action owns selected startup/prerequisite work, including official si
 | Installing | Selected tile cycles grayscale ↔ color | None | Installing |
 | Starting/connecting | Preserve installation | Selected green dot fades | Starting/connecting |
 
-The dot reports runtime/operation state, not enabled intent. No dot for enabled-but-stopped. Keep names visible, state in accessible/hover/focus descriptions and selected details. There are no bottom bars or visible legend. Unknown/stale health is neutral, never red; unknown installation is not falsely absent. Reduced motion uses a steady icon/static spinner and accessible progress text without cycling. Unrelated and resolved icons do not animate. The original v3 prompts and v4/v5 designs are historical provenance; reviewed v6 supersedes their catalog controls, Gemini CLI, marker language and complicated modal.
+The dot reports runtime/operation state, not enabled intent. No dot for enabled-but-stopped. Keep names visible, state in accessible/hover/focus descriptions and selected details. There are no bottom bars or visible legend. Unknown/stale health is neutral, never red; unknown installation is not falsely absent. Reduced motion uses a steady icon/static spinner and accessible progress text without cycling. Unrelated and resolved icons do not animate. The original v3 prompts and v4/v5 designs are historical provenance; reviewed v7 supersedes their catalog controls, Gemini CLI, marker language and complicated modal.
 
 ## Official setup and operation ownership
 

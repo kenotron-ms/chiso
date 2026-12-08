@@ -1,12 +1,12 @@
-# Reviewed v6 design verification
+# Reviewed v7 design verification
 
-2026-12-08 UTC · Chromium through playwright-cli · 1280px desktop and 390px narrow. **61 PASS; 0 FAIL; no required design check blocked.** This is verification of the design prototype, not product implementation or private provider auth. Prior v4/v5 observations and screenshots are superseded by this current record.
+2026-12-08 UTC · Chromium through playwright-cli · 1280px desktop and 390px narrow. **67 PASS; 0 FAIL; no required design check blocked.** This verifies the design prototype, not product implementation or private provider authentication. Prior v4–v6 observations are superseded by this current pass.
 
-Visually inspected the simplified eight-agent grid, minimal Install modal, long small-font operation terminal, Installed/Update row and spinner variants, and current six-frame storyboard. Gemini CLI, Add existing, search, filters, legend and bars are absent. The modal has no Account/runtime rows, Setup details, Check/Start controls, terminal-mode tabs or instructional/demo text. Actual official source icons and explicit vendor fallbacks are retained.
+The only final UI addition is one quiet cached Installed version / Latest version line beneath the existing controls. Before installation it shows only Latest version. Fixture numbers 1.2.3 / 1.2.4 are illustrative, not live vendor release claims. Unknown metadata is explicit; refresh preserves cached values and successful update changes the installed value. No new controls, probes or explanatory UI copy.
 
-Evidence: [grid](images/agent-library.png), [Install modal](images/agent-details.png), [modal state sheet](images/modal-states.png), [installing terminal](images/agent-installing.png), [Installed row](images/agent-installed.png), [Update row](images/agent-update-available.png), [storyboard](images/storyboard.png), [rendered tile states](images/preview-state-sheet.png), [state chart](STATE-CHART.md). The self-contained prototype embeds its assets, simulates all operations, and performs no real installs/logins/updates.
+Visually inspected the selected grid, versioned Install/Installed/Update states, long smaller-font terminal and refreshed storyboard. The eight-agent grid and minimal modal remain unchanged in structure. Evidence: [modal states](images/modal-states.png), [installed](images/agent-installed.png), [update available](images/agent-update-available.png), [installing](images/agent-installing.png), [grid](images/agent-library.png), [storyboard](images/storyboard.png).
 
-Each row below records an actual browser observation. Motion samples use nine frames ~220ms apart. Installing has nine distinct grayscale values; starting has nine dot opacities. Stable icons stay still; starting/loading replaces the enable switch with a spinner.
+Each row is an actual browser observation. Motion uses nine sampled frames; stable icons do not animate. No interaction network requests or script errors.
 
 | Check | Result | Evidence |
 |---|---|---|
@@ -16,6 +16,12 @@ Each row below records an actual browser observation. Motion samples use nine fr
 | no-filters | PASS | No catalog filters |
 | no-add-existing | PASS | No Add existing action |
 | no-legend | PASS | No visible legend |
+| quiet-version-line | PASS | font: 12; text: Installed version 1.2.3 · Latest version 1.2.3 |
+| absent-latest-only | PASS | No fabricated installed version before installation |
+| update-versions-compare | PASS | Cached installed and latest versions shown together under the same row |
+| updated-version-confirmed | PASS | Successful update changes the installed version, retaining the minimal row |
+| unknown-versions-explicit | PASS | Unknown metadata does not assert absence or a new release |
+| refresh-keeps-cached-versions | PASS | Loading retains cached text; no extra check or status section |
 | state-absent | PASS | Codex, Not installed. Open details; icon grayscale(1); dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 0, spinners 0, terminal False |
 | state-installed | PASS | Codex, Disabled · Sign-in needed. Open details; icon none; dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
 | state-ready | PASS | Codex, Enabled · Ready. Open details; icon none; dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
@@ -24,14 +30,14 @@ Each row below records an actual browser observation. Motion samples use nine fr
 | dot-top-right-starting | PASS | Circular 15px dot overlapping upper-right icon corner |
 | state-running | PASS | Codex, Enabled · Running. Open details; icon none; dot visible / rgb(27, 157, 87); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
 | dot-top-right-running | PASS | Circular 15px dot overlapping upper-right icon corner |
-| state-error | PASS | Codex, Could not start agent. Open details; icon none; dot visible / rgb(215, 25, 41); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
+| state-error | PASS | Codex, Could not start agent.. Open details; icon none; dot visible / rgb(215, 25, 41); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
 | dot-top-right-error | PASS | Circular 15px dot overlapping upper-right icon corner |
 | state-installing | PASS | Codex, Installing. Open details; icon grayscale(1); dot hidden / rgb(27, 157, 87); gray values 9, opacity values 1; switches 0, spinners 1, terminal True |
 | state-update | PASS | Codex, Enabled · Ready. Open details; icon none; dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 1, spinners 0, terminal False |
 | state-updating | PASS | Codex, Updating. Open details; icon none; dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 0, spinners 1, terminal True |
 | state-refreshing | PASS | Codex, Refreshing. Open details; icon none; dot hidden / rgb(27, 157, 87); gray values 1, opacity values 1; switches 0, spinners 1, terminal False |
 | absent-install-only | PASS | Install and refresh; no enable switch or terminal |
-| install-settles-installed-off | PASS | Install -> terminal/spinner -> Installed + OFF switch |
+| install-settles-installed-off | PASS | Install -> terminal/spinner -> Installed + OFF switch; version appears only after confirmation |
 | enable-needs-auth | PASS | Enable owns first-run input; spinner replaces switch |
 | official-menu-arrow | PASS | Observed official second choice |
 | official-menu-return | PASS | Continues selected official flow without claiming auth success |
@@ -72,6 +78,6 @@ Each row below records an actual browser observation. Motion samples use nine fr
 | no-interaction-network | PASS | None observed |
 | no-script-errors | PASS | None observed |
 
-No script errors or interaction network requests occurred. Operations on different harnesses completed independently; closing/reopening retained the pending official setup rather than claiming success. Source, filesystem, provider/network budgets, real PTY integration and Mac packaging remain implementation acceptance checks in TEST-PLAN.md. The historical first-run excerpts establish actual menu/PTY requirements; no private auth completion or first live response is claimed. No new VM run or host Chiso/sessiond mutation occurred.
+Independent operations, close/reopen, known-error retention until repair, refresh, official menu navigation, focus/Escape, reduced motion and the narrow layout all passed. The preview is self-contained and simulates operations only. Real PTY integration, local synchronization/probe budgets, source/config races, Mac packaging and private sign-in/first response remain separate implementation checks in TEST-PLAN.md; no new VM or host Chiso/sessiond mutation occurred.
 
 Static source checks before artifact-only publication: `go build ./...` passed. `npm run check:fast` passed with zero errors (existing lint warnings) in a disposable source copy using a snapshot of the current dependencies plus the two missing exact pinned packages, verified against lockfile integrity. The working checkout’s source and dependencies were unchanged. A full clean `npm ci` attempt hit a feed-proxy Vite tarball 404; direct npm retry hit ENOTCONN. Recovery used the existing dependency snapshot, mirrored pinned popover package and content-addressed cached pinned sonner package. This is a completed type/lint check, not a claim that clean dependency installation was verified.
