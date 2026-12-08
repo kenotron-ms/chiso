@@ -1,3 +1,6 @@
+import { markMissingChat } from '../lib/missing-chats.js';
+import { apiPathForHost } from '../lib/base-path.js';
+import { renderChatReference } from '../lib/chat-reference.js';
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
@@ -933,3 +936,12 @@ const missingFixture=(id:string):ApiFixture => request => {
 };
 export const RemovedChat:Story={args:{sessionId:'storybook-removed-chat'},parameters:{apiFixture:missingFixture('storybook-removed-chat')}};
 export const PhoneRemovedChat:Story={args:{sessionId:'storybook-phone-removed-chat',compact:true},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:missingFixture('storybook-phone-removed-chat')}};
+
+export const RemovedReference:Story={
+  parameters:{apiFixture:chatFixture('storybook-removed-reference')},
+  render:()=>{
+    const id='storybook-removed-reference';
+    markMissingChat(apiPathForHost('',`/api/sdk-chats/${id}`));
+    return html`<p style="padding:var(--ui-space-7);color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)">A retained history link: ${renderChatReference({sessionId:id,host:''},'Archived investigation')}</p>`;
+  },
+};
