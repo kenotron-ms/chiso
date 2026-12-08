@@ -749,8 +749,15 @@ func (s *Server) chatPurgeBoundary(next http.Handler) http.Handler {
 		h.mu.Lock()
 		c := h.chats[id]
 		removing := c != nil && c.Purging != ""
+		missing := chatPath && c == nil
 		h.mu.Unlock()
+		if missing {
+			w.Header().Set("X-Chiso-Chat-Missing", "true")
+			http.NotFound(w, r)
+			return
+		}
 		if removing {
+			w.Header().Set("X-Chiso-Recovery", "checking")
 			http.Error(w, "Chat is being permanently purged", http.StatusGone)
 			return
 		}

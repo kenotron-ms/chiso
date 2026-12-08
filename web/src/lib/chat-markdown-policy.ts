@@ -1,8 +1,9 @@
+import { isMissingChat } from './missing-chats.js';
 import { renderChatReference } from './chat-reference.js';
 import { html, nothing, type TemplateResult } from 'lit';
 import { Circle, CircleAlert, CircleCheck, CirclePause, CirclePlay, Clock } from 'lucide';
 import { icon } from './icons.js';
-import { apiPath } from './base-path.js';
+import { apiPath, apiPathForHost } from './base-path.js';
 import type { MdLinkPolicy } from './markdown-view.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
 
@@ -16,7 +17,7 @@ const CHAT_MENTION = new RegExp(
 const CODEX_CITATION = /cite(turn\d+(?:search|view)\d+(?:turn\d+(?:search|view)\d+)*)/g;
 const WORK_MENTION = /Work #\d+|(?:Work\s+)?[0-9a-f]{32}/gi;
 
-export type ChatReferenceBindings = Map<string, { id: string; host: string }>;
+export type ChatReferenceBindings = Map<string, { id: string; host: string; title?:string }>;
 
 export type WorkReference = { id: string; reference: string; title: string; remoteHost: string; status: string; ownerSessionId?: string };
 
@@ -87,12 +88,13 @@ function linkedChatMentions(text: string, bindings?: ChatReferenceBindings, onBi
       ? uniqueChat(sdkChats.chats.filter(item => item.id === identity.id && (item.remoteHost || '') === identity.host))
       : chatReference(value);
     if (chat && !identity && bindings) {
-      bindings.set(value, { id: chat.id, host: chat.remoteHost || '' });
+      bindings.set(value, { id: chat.id, host: chat.remoteHost || '',title:chat.title });
       onBind?.();
     }
-    if (!chat) continue;
+    const removed=identity && isMissingChat(apiPathForHost(identity.host,`/api/sdk-chats/${encodeURIComponent(identity.id)}`));
+    if (!chat && !removed) continue;
     if (start > end) parts.push(text.slice(end, start));
-    parts.push(chatLink(chat));
+    parts.push(chat ? chatLink(chat) : renderChatReference({sessionId:identity!.id,host:identity!.host},identity!.title || `Removed chat ${identity!.id.slice(0,8)}`));
     end = stop;
   }
   if (!parts.length) return text;

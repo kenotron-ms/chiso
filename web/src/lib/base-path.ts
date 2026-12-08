@@ -1,4 +1,4 @@
-import { routeChatPath } from './remote-chat-routes.js';
+import { remoteChatPath, routeChatPath } from './remote-chat-routes.js';
 
 // base-path.ts — the single source of truth for the URL prefix this app is
 // mounted under.
@@ -64,4 +64,9 @@ export function apiPath(p: string): string {
 export function wsUrl(p: string): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}${apiPath(p)}`;
+}
+
+/** Explicit host routing must not consult the legacy ID-only routing table. */
+export function apiPathForHost(host:string,path:string):string {
+  return BASE_PATH+remoteChatPath(host,path).slice(1);
 }

@@ -255,6 +255,8 @@ func New(cfg Config) *Server {
 		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.chatPurgeBoundary(h))))
 	}
 
+	s.mux.Handle("GET /api/offline-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
+
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet
 	// serve an RFC 8414 .well-known/oauth-authorization-server document, an
 	// RFC 9728 .well-known/oauth-protected-resource document, or a POST

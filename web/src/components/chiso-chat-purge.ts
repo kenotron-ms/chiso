@@ -1,8 +1,10 @@
+import { offlineStorageKey } from '../lib/offline-scope.js';
+import { markMissingChat } from '../lib/missing-chats.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
-import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { notificationFetch as fetch, isConnectionRecoveryError, isManagedRequestError } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { apiPath } from '../lib/base-path.js';
+import { apiPath, apiPathForHost } from '../lib/base-path.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
 import { sdkChats, sdkHarnessLabel, type SDKHarnessName } from '../lib/sdk-chats.js';
 import '../ui/dialog.js';
@@ -14,7 +16,7 @@ import type {ChisoUITextField} from '../ui/text-field.js';
 
 export interface ChatPurgeItem { id:string; title?:string; harness:string; projectPath?:string; archivedAt:string; state:string; detail?:string; native:string; fileBytes:number }
 export interface ChatPurgeBatch { id:string; createdAt:string; cutoff:string; state:string; missingDates:number; excluded:number; more:boolean; items:ChatPurgeItem[]; sqlite:string }
-const receiptKey = (host:string) => `chiso-chat-purge:${host || 'local'}`;
+const receiptKey = (host:string) => offlineStorageKey(`chiso-chat-purge:${host || 'local'}`);
 const PAGE_SIZE=25;
 @customElement('chiso-chat-purge')
 export class ChisoChatPurge extends LitElement {
@@ -36,6 +38,7 @@ export class ChisoChatPurge extends LitElement {
   @state() private busy = false;
   @state() private processing = false;
   @state() private error = '';
+  @state() private errorManaged = false;
   private generation = 0;
   private confirmationTrigger?:HTMLElement;
   static override styles = css`
@@ -84,14 +87,14 @@ export class ChisoChatPurge extends LitElement {
     if (changed.has('open') && this.open && !this.batch) void this.load();
   }
   override disconnectedCallback() { this.generation++; this.processing=false; super.disconnectedCallback(); }
-  private async request(path:string,body?:unknown):Promise<ChatPurgeBatch> {
-    const response=await fetch(apiPath(remoteChatPath(this.host,path)),body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {});
+  private async request(path:string,body?:unknown,host=this.host):Promise<ChatPurgeBatch> {
+    const response=await fetch(apiPath(remoteChatPath(host,path)),{cache:'no-store',...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})});
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<ChatPurgeBatch>;
   }
   private remember() { if (this.batch) localStorage.setItem(receiptKey(this.host),this.batch.id); }
   private async load() {
-    this.busy=true; this.error=''; this.selected=new Set(); this.confirming=false; this.confirmationUncertain=false; this.page=0;
+    this.busy=true; this.error='';this.errorManaged=false; this.selected=new Set(); this.confirming=false; this.confirmationUncertain=false; this.page=0;
     try {
       const response=await fetch(apiPath(remoteChatPath(this.host,'/api/sdk-chat-purges')));
       if (!response.ok) throw new Error(await response.text());
@@ -106,43 +109,68 @@ export class ChisoChatPurge extends LitElement {
         this.scope=`This archived chat on ${this.machineName()}`; this.confirming=true;
         this.focusConfirmation();
       }
-    } catch (error) { this.error=`Could not load archived chats. ${String(error)}`; }
+    } catch (error) { this.fail('Could not load archived chats. ',error); }
     finally { this.busy=false; }
   }
   private async reloadReceipt() {
     if (!this.batch) return;
     this.busy=true;
-    try {this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`);this.confirmationUncertain=false;this.error='';}
-    catch(error) {this.error=`Could not reload the receipt. ${String(error)}`;}
+    try {this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`);this.confirmationUncertain=false;this.error='';this.errorManaged=false;}
+    catch(error) {this.fail('Could not reload the receipt. ',error);}
     finally {this.busy=false;}
   }
   private async confirm() {
     if (!this.batch || !this.selected.size || this.busy || this.confirmationUncertain) return;
-    this.busy=true; this.error=''; this.remember();
+    this.busy=true; this.error='';this.errorManaged=false; this.remember();
     try {
       this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`,{action:'confirm',ids:[...this.selected],confirmed:true});
       this.confirming=false; await this.process();
     } catch (error) {
       this.confirming=false;
       this.confirmationUncertain=true;
-      this.error=`Confirmation may have been accepted. Reload the receipt before retrying. ${String(error)}`;
+      this.fail('Confirmation may have been accepted. Reload the receipt before retrying. ',error);
       // Reconcile before exposing any further confirmation attempt.
       await this.reloadReceipt();
     } finally { this.busy=false; }
   }
+  private fail(prefix:string,error:unknown) {
+    this.errorManaged=isManagedRequestError(error);
+    this.error=prefix+String(error);
+  }
+  private async reconcileProgress(batch:ChatPurgeBatch,host:string) {
+    for(const item of batch.items) if(item.state==='purged') markMissingChat(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(item.id)}`));
+    await sdkChats.refresh();
+    this.dispatchEvent(new CustomEvent('purge-progress',{bubbles:true,composed:true}));
+  }
   private async process() {
     if (!this.batch || this.processing) return;
-    this.processing=true; this.error=''; const generation=++this.generation;
+    const id=this.batch.id,host=this.host,generation=++this.generation;
+    this.processing=true; this.error='';this.errorManaged=false;
     try {
-      this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`);
+      const receipt=await this.request(`/api/sdk-chat-purges/${id}`,undefined,host);
+      if(generation!==this.generation) return;
+      this.batch=receipt;
       while (this.processing && generation===this.generation && this.batch.state==='running') {
-        this.batch=await this.request(`/api/sdk-chat-purges/${this.batch.id}`,{action:'step'});
+        const next=await this.request(`/api/sdk-chat-purges/${id}`,{action:'step'},host);
+        if(generation!==this.generation) return;
+        this.batch=next;
         if (this.batch.items.some(item=>item.state==='failed')) {this.error='Cleanup paused. Fix the failed item, then retry remaining chats.'; break;}
       }
-      await sdkChats.refresh();
-      this.dispatchEvent(new CustomEvent('purge-progress',{bubbles:true,composed:true}));
-    } catch (error) { this.error=`Processing paused. Reload the saved receipt or retry remaining chats. ${String(error)}`; }
-    finally { this.processing=false; }
+      await this.reconcileProgress(this.batch,host);
+    } catch (error) {
+      if(isConnectionRecoveryError(error)) {
+        try {
+          // The step may have committed. Read its durable receipt before any
+          // retry; a completed batch needs no further action or announcement.
+          const receipt=await this.request(`/api/sdk-chat-purges/${id}`,undefined,host);
+          if(generation!==this.generation) return;
+          this.batch=receipt;
+          await this.reconcileProgress(receipt,host);
+          if(receipt.state==='complete') return;
+        } catch { /* Keep uncertainty local; never replay an unconfirmed step. */ }
+      }
+      if(generation===this.generation) this.fail('Processing paused. Reload the saved receipt or retry remaining chats. ',error);
+    } finally { if(generation===this.generation) this.processing=false; }
   }
   private dismiss() { this.processing=false; this.generation++; this.open=false; this.dispatchEvent(new CustomEvent('dismiss',{bubbles:true,composed:true})); }
   private cancelConfirmation() {
@@ -200,7 +228,7 @@ export class ChisoChatPurge extends LitElement {
           ${results.filter(item=>['failed','skipped'].includes(item.state)).map(item=>html`<p class=${item.state==='failed'?'error':'muted'}>${item.title || item.id}: ${item.detail}</p>`)}
           ${this.details(results)}
         ` : html`<p role="status">${this.busy ? 'Loading archived chats…' : this.chatId ? 'This chat is no longer available to delete. It may have been restored or be busy.' : 'Archived chats could not be loaded.'}</p>`}
-        ${this.error ? html`<p role="alert" class="error">${this.error}</p>` : nothing}
+        ${this.error ? html`<p role="alert" ?data-notification-managed=${this.errorManaged} class="error">${this.error}</p>` : nothing}
       </main>
       <footer>${preview && !this.chatId ? html`<chiso-ui-button variant="quiet" tone="danger" ?disabled=${this.busy || this.confirmationUncertain || !batch.items.length} @click=${()=>this.ask(true)}>Empty archived…</chiso-ui-button>` : nothing}<div class="actions">
         <chiso-ui-button variant="quiet" @click=${this.dismiss}>${this.processing ? 'Pause and close' : 'Close'}</chiso-ui-button>
