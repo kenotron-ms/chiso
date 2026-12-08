@@ -128,7 +128,7 @@ try {
       buffer.getLine(i)?.translateToString(true) || '').join('\n').includes('example.invalid');
   }));
   const operation = (await agent()).operation.id;
-  for (const toast of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) await toast.click();
+  console.log('Real PTY prompt ready for operation ' + operation);
   await page.evaluate(() => document.fonts.ready);
   const position = await terminal.evaluate(element => {
     const term = element.terminal;
@@ -147,13 +147,14 @@ try {
   const y = screen.y + position.height * (position.row + 0.5);
   await page.mouse.move(x, y);
   await page.waitForTimeout(150);
-  await page.screenshot({ path: join(artifacts, 'auth-link-fixture.png') });
+  await dialog.screenshot({ path: join(artifacts, 'auth-link-fixture.png') });
   const opened = context.waitForEvent('page');
   await page.mouse.click(x, y);
   const popup = await opened;
   await popup.waitForURL(handoffURL);
   await popup.waitForLoadState('domcontentloaded');
   assert.equal(await popup.locator('body').textContent(), 'Official browser handoff fixture');
+  console.log('Public URL handoff verified through the terminal link');
   await popup.close();
   await page.bringToFront();
 
@@ -166,6 +167,7 @@ try {
     const current = await terminal.evaluate(element => element.terminal.cols);
     return current < position.cols ? current : false;
   });
+  console.log('Retained PTY resized from ' + position.cols + ' to ' + cols + ' columns');
   const input = terminal.locator('textarea');
   await input.focus();
   inputStarted = true;
@@ -194,8 +196,7 @@ try {
   assert.equal(launches, 1);
   await terminal.waitFor({ state: 'hidden' });
   await dialog.getByRole('switch', { name: 'Enabled', exact: true }).waitFor();
-  for (const toast of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) await toast.click();
-  await page.screenshot({ path: join(artifacts, 'auth-return-fixture.png') });
+  await dialog.screenshot({ path: join(artifacts, 'auth-return-fixture.png') });
   const result = { passed: true, fixture: 'Antigravity protected-input CLI fixture',
     browserHandoff: true, inheritedAPIKeysCleared: true, protectedReturnReceived: true,
     protectedReturnEchoed: false, operation, launches, exitCode: 0, enabled: true,
