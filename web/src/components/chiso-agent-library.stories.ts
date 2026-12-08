@@ -3,14 +3,26 @@ import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { AGENT_LIBRARY_NAMES, type LibraryAgent, type ChisoAgentLibrary } from './chiso-agent-library.js';
 
-type ViewState = 'absent' | 'installed' | 'running' | 'failure' | 'loading' | 'installing' | 'update';
+type ViewState = 'unknown' | 'absent' | 'installed' | 'enabled-stopped' | 'running' |
+  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update';
 function fixture(state: ViewState): ApiFixture {
-  const agents: LibraryAgent[] = Object.entries(AGENT_LIBRARY_NAMES).map(([id,name])=>({
-    id,name,installation:id==='codex'&&state!=='absent'&&state!=='installing'?'present':'absent',
-    enabled:id==='codex'&&state==='running',auth:'unknown',runtime:id==='codex'&&state==='running'?'running':'stopped',revision:1,
-    version:id==='codex'&&state!=='absent'?'1.2.3':undefined,latestVersion:'1.2.4',updateAvailable:id==='codex'&&state==='update',
-    checking:id==='codex'&&state==='loading',error:id==='codex'&&state==='failure'?'The agent reported a chat runtime failure':undefined,
-    operation:id==='codex'&&state==='installing'?{id:'',kind:'install',state:'running',workspace:'preview'}:undefined,
+  const present = !['unknown', 'absent', 'installing'].includes(state);
+  const installation = state === 'unknown' ? 'unknown' : present ? 'present' : 'absent';
+  const enabled = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'signing-in', 'updating', 'update'].includes(state);
+  const authenticated = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'updating', 'update'].includes(state);
+  const operationKind = state === 'signing-in' ? 'auth' : state === 'updating' ? 'update' : state === 'installing' ? 'install' : '';
+  const agents: LibraryAgent[] = Object.entries(AGENT_LIBRARY_NAMES).map(([id, name]) => ({
+    id, name, installation: id === 'codex' ? installation : 'absent',
+    enabled: id === 'codex' && enabled,
+    auth: id === 'codex' && authenticated ? 'verified' : id === 'codex' && state === 'signing-in' ? 'pending' : 'unknown',
+    runtime: id === 'codex' && state === 'running' ? 'running' : id === 'codex' && state === 'starting' ? 'starting' : id === 'codex' && state === 'unknown' ? 'unknown' : 'stopped',
+    revision: 1,
+    version: id === 'codex' && present ? '1.2.3' : undefined,
+    latestVersion: id === 'codex' && present && !['update', 'updating'].includes(state) ? '1.2.3' : '1.2.4',
+    updateAvailable: id === 'codex' && ['update', 'updating'].includes(state),
+    checking: id === 'codex' && ['loading', 'starting'].includes(state),
+    error: id === 'codex' && state === 'failure' ? 'The agent reported a chat runtime failure' : undefined,
+    operation: id === 'codex' && operationKind ? { id: '', kind: operationKind, state: 'running', workspace: 'preview' } : undefined,
   }));
   return ({url,method})=>{
     if(url.pathname.endsWith('/api/ai/library/reconcile'))return fixtureJSON({},202);
@@ -36,3 +48,9 @@ export const Loading:Story={parameters:{apiFixture:fixture('loading')},play:({ca
 export const Installing:Story={parameters:{apiFixture:fixture('installing')},play:({canvasElement})=>details(canvasElement)};
 export const Update:Story={parameters:{apiFixture:fixture('update')},play:({canvasElement})=>details(canvasElement)};
 export const Phone:Story={globals:{viewport:{value:'phone390',isRotated:false}},play:({canvasElement})=>details(canvasElement)};
+
+export const Unknown: Story = { parameters: { apiFixture: fixture('unknown') }, play: ({canvasElement}) => details(canvasElement) };
+export const EnabledStopped: Story = { name: 'Enabled and stopped', parameters: { apiFixture: fixture('enabled-stopped') }, play: ({canvasElement}) => details(canvasElement) };
+export const Starting: Story = { parameters: { apiFixture: fixture('starting') }, play: ({canvasElement}) => details(canvasElement) };
+export const OfficialSignIn: Story = { name: 'Official sign-in required', parameters: { apiFixture: fixture('signing-in') }, play: ({canvasElement}) => details(canvasElement) };
+export const Updating: Story = { parameters: { apiFixture: fixture('updating') }, play: ({canvasElement}) => details(canvasElement) };
