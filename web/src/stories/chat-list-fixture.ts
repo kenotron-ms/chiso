@@ -22,9 +22,12 @@ let projects: SDKProject[] = [];
 let chats: SDKChat[] = [];
 let archived: SDKChat[] = [];
 let rejectProjectUpdate = false;
+let failFinishedWorkSweep = false;
+export function rejectNextFinishedWorkSweep() { failFinishedWorkSweep = true; }
 
 export function resetChatListFixture(empty = false, _linkedLane = false, failProjectUpdate = false): void {
   rejectProjectUpdate = failProjectUpdate;
+  failFinishedWorkSweep = false;
   projects = empty ? [] : initialProjects.map(project => ({...project, sourceFolders:[...(project.sourceFolders ?? [])]}));
   chats = empty ? [] : initialChats.map(chat => ({...chat}));
   archived = empty ? [] : initialArchived.map(chat => ({...chat}));
@@ -39,6 +42,14 @@ export function chatListStoryModel(projectId = 'atlas') {
 }
 
 export const chatListFixture: ApiFixture = ({url,method,init}) => {
+  if (method === 'POST' && url.pathname.endsWith('/api/sdk-chats/archive-finished-work')) {
+    if (failFinishedWorkSweep) { failFinishedWorkSweep = false; return fixtureJSON({archived:0,skipped:{active:1},failed:['chat-build']}); }
+    const request = JSON.parse(String(init?.body || '{}')) as {projectId?:string};
+    const eligible = chats.filter(chat => chat.id === 'chat-build' && (!request.projectId || chat.workspaceId === request.projectId));
+    archived.push(...eligible.map(chat => ({...chat,archived:true})));
+    chats = chats.filter(chat => !eligible.some(row => row.id === chat.id));
+    return fixtureJSON({archived:eligible.length,skipped:eligible.length ? {active:1,unfinished:1} : {},failed:[]});
+  }
   if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats') && url.searchParams.get('archived') === 'true') {
     const query = (url.searchParams.get('q') ?? '').toLowerCase();
     const found = archived.filter(chat => `${chat.title} ${chat.projectPath}`.toLowerCase().includes(query));

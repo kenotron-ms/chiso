@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
-import { chatListFixture, resetChatListFixture } from '../stories/chat-list-fixture.js';
+import { chatListFixture, resetChatListFixture, rejectNextFinishedWorkSweep } from '../stories/chat-list-fixture.js';
 import { sdkChats, type SDKChat, type SDKProject } from '../lib/sdk-chats.js';
 import type { ChisoChatList, ChisoChatWorkspace } from './chiso-chat-list.js';
 import type { ChisoUIDialog } from '../ui/dialog.js';
@@ -191,3 +191,24 @@ export const ArchivedChatActionsDark:Story={render:archivedActionsView,play:open
 export const PhoneArchivedChatActions:Story={render:archivedActionsView,play:openArchivedActions,globals:{viewport:{value:'phone390',isRotated:false}}};
 
 export const PhoneArchivedChatActionsLight:Story={render:archivedActionsView,play:openArchivedActions,globals:{appMode:'light',viewport:{value:'phone390',isRotated:false}}};
+
+const openFinishedWorkActions = async ({canvasElement}:{canvasElement:HTMLElement}) => {
+  const list = canvasElement.querySelector<ChisoChatList>('chiso-chat-list');
+  await list?.updateComplete;
+  list?.shadowRoot?.querySelector<ChisoUIButton>('[accessible-label="Finished Work session actions"]')?.click();
+};
+const sweepFinishedWork = async (context:{canvasElement:HTMLElement}) => {
+  await openFinishedWorkActions(context);
+  const list = context.canvasElement.querySelector<ChisoChatList>('chiso-chat-list');
+  await list?.updateComplete;
+  list?.shadowRoot?.querySelector<ChisoUIMenuItem>('.sweep-actions chiso-ui-menu-item')?.click();
+};
+export const FinishedWorkActions:Story = {play:openFinishedWorkActions};
+export const FinishedWorkActionsLight:Story = {play:openFinishedWorkActions,globals:{appMode:'light'}};
+export const PhoneFinishedWorkActions:Story = {play:openFinishedWorkActions,globals:{viewport:{value:'phone390',isRotated:false}},render:()=>view('chat-editor',true)};
+export const FinishedWorkArchived:Story = {play:sweepFinishedWork};
+export const FinishedWorkEmpty:Story = {render:()=>view('',false,true),play:sweepFinishedWork};
+
+export const FinishedWorkActionsDark:Story = {play:openFinishedWorkActions,globals:{appMode:'dark'}};
+export const PhoneFinishedWorkEmpty:Story = {render:()=>view('',true,true),play:sweepFinishedWork,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const FinishedWorkRetry:Story = {render:()=>{const result=view();rejectNextFinishedWorkSweep();return result;},play:sweepFinishedWork};
