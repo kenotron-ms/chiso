@@ -6,6 +6,7 @@ import { icon } from '../lib/icons.js';
 import { RefreshCw, X } from 'lucide';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import xtermCSS from '@xterm/xterm/css/xterm.css?inline';
 import '../ui/dialog.js';
 import '../ui/button.js';
@@ -206,6 +207,7 @@ export class ChisoAgentTerminal extends LitElement {
     terminal.parser.registerOscHandler(11, value => value === '?');
     this.terminal = terminal;
     const fit = new FitAddon(); terminal.loadAddon(fit);
+    terminal.loadAddon(new WebLinksAddon());
     terminal.open(this.renderRoot.querySelector('#terminal') as HTMLElement);
     const resize = (): void => { fit.fit(); this.send({ cols: terminal.cols, rows: terminal.rows }); };
     terminal.onData(input => this.send({ input }));

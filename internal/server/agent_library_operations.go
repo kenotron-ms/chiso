@@ -57,7 +57,9 @@ func libraryOperationCommand(id, kind, path string) (string, error) {
 		case "deepseek":
 			return libraryAuthCommand(q), nil
 		case "antigravity":
-			return libraryAuthCommand("stty -echo; " + q + " acp --login"), nil
+			// Match the supported Google login route: API-key overrides must not
+			// divert it, and a code/callback return must never echo into history.
+			return libraryAuthCommand("unset GEMINI_API_KEY GOOGLE_API_KEY; stty -echo && " + q + " acp --login"), nil
 		case "amplifier-unified":
 			return librarySetupAdapterCommand(id, "enable", path)
 		}
