@@ -72,6 +72,11 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 		if current.Revision != revision || !sameProject {
 			return nil, errors.New("Agent configuration changed during model discovery; refresh the selected agent")
 		}
+		// A consumer leaving a view cancels its read, not the agent.
+		// Keep previously confirmed health instead of publishing a false failure.
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		current.discoveryError = err
 		if err == nil && (harness == "deepseek" || harness == "pi" || harness == "antigravity") {
 			current.Ready = true
