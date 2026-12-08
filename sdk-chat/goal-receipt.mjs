@@ -10,7 +10,7 @@ function receiptPath(id) {
   return join(receiptDir(), `${id}.json`);
 }
 export function saveGoalReceipt(session, data) {
-  if (!['claude', 'antigravity'].includes(session?.harness) || !data.goal ||
+  if (!['claude', 'antigravity'].includes(session?.harness) || typeof data.goal !== 'string' ||
       !Number.isInteger(data.goalControlVersion) || !Number.isInteger(data.raw?.revision)) return;
   mkdirSync(receiptDir(), { recursive: true, mode: 0o700 });
   const path = receiptPath(session.id);
@@ -31,6 +31,6 @@ export function readGoalReceipt(cmd) {
   try { receipt = JSON.parse(readFileSync(receiptPath(cmd.sessionId), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   if (receipt.harness !== cmd.harness || receipt.nativeId !== cmd.nativeId ||
-      receipt.goalControlVersion !== cmd.goalControlVersion || receipt.raw?.revision !== cmd.revision) return null;
+      cmd.harness !== 'claude' && (receipt.goalControlVersion !== cmd.goalControlVersion || receipt.raw?.revision !== cmd.revision)) return null;
   return receipt;
 }

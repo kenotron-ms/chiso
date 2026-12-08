@@ -42,6 +42,8 @@ import '../ui/select.js';
 import '../ui/tab-strip.js';
 import type { TabStripItem } from '../ui/tab-strip.js';
 import '../ui/text-field.js';
+import '../ui/text-area.js';
+import type { ChisoUITextArea } from '../ui/text-area.js';
 import type { ChisoUISelect } from '../ui/select.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
 import type { ChisoUIRailRow } from '../ui/rail-row.js';
@@ -159,11 +161,15 @@ export class ChisoSDKUtility extends LitElement {
   @property() remoteHost = '';
   @property() projectPath = '';
   @property() goalText = '';
+  @state() private goalEditing = false;
+  @state() private goalDraft = '';
+  private goalSaveRequested = false;
+  private goalEditSessionId = '';
   @property() goalState = '';
   @property() goalLabel = 'No goal set';
   @property() goalSummary = '';
   @property({ attribute:false }) goalTransitions: {at:string;label:string}[] = [];
-  @property({ attribute:false }) goalHistory: {revision:number;condition:string;at:string}[] = [];
+  @property({ attribute:false }) goalHistory: {revision:number;condition:string;at:string;provenance?:string}[] = [];
   @property({ type:Boolean }) goalHumanPaused = false;
   @property({ type:Boolean }) goalControlPending = false;
   @property({ type:Boolean }) goalClearSupported = true;
@@ -627,12 +633,31 @@ export class ChisoSDKUtility extends LitElement {
       ${window.__muxtermDesktopBrowser ? html`<chiso-ui-action-tile label="Browser" description="Open a page in the Mac app" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
     </div></div></section>`;
   }
+  private editGoal() {
+    this.goalDraft = this.goalText;
+    this.goalEditSessionId = this.sessionId;
+    this.goalEditing = true;
+    this.goalSaveRequested = false;
+    void this.updateComplete.then(() => this.querySelector<ChisoUITextArea>('.goal-editor-field')?.focus());
+  }
+  private cancelGoalEdit() {
+    this.goalEditing = false;
+    this.goalSaveRequested = false;
+    void this.updateComplete.then(() => this.querySelector<ChisoUIButton>('.goal-edit-button')?.focus());
+  }
+  private saveGoal() {
+    const condition = this.goalDraft.trim();
+    if (!condition || this.goalControlPending) return;
+    this.goalSaveRequested = true;
+    this.dispatchEvent(new CustomEvent('goal-edit',{detail:{condition},bubbles:true,composed:true}));
+  }
   private goalView(): TemplateResult {
     const {action,label} = goalControl(this.goalState,this.goalHumanPaused);
     const glyph = label === 'Reset' ? RotateCcw : action === 'resume' ? Play : Pause;
     return html`<div class="viewer goal-viewer">
       <div class="goal-toolbar"><div class="goal-toolbar-title"><strong>${this.goalLabel}</strong></div>
         ${this.goalText ? html`<div class="goal-toolbar-actions" role="group" aria-label="Goal actions">
+          <chiso-ui-button class="goal-edit-button" size="small" variant="secondary" ?disabled=${this.goalControlPending} @click=${() => this.editGoal()}>Edit</chiso-ui-button>
           <chiso-ui-button size="small" variant="secondary" ?busy=${this.goalRefinePending} ?disabled=${this.goalRefineDisabled || this.goalRefinePending || this.goalControlPending} @click=${() => this.dispatchEvent(new CustomEvent('goal-refine',{bubbles:true,composed:true}))}>${icon(Sparkles,{size:14})} Refine with AI</chiso-ui-button>
           <chiso-ui-button size="small" variant="secondary" ?disabled=${this.goalControlPending} @click=${() => this.dispatchEvent(new CustomEvent('goal-control',{detail:{action},bubbles:true,composed:true}))}>${icon(glyph,{size:14})} ${label}</chiso-ui-button>
           ${this.goalClearSupported ? html`<chiso-ui-button size="small" variant="danger" ?disabled=${this.goalControlPending} @click=${() => this.dispatchEvent(new CustomEvent('goal-control',{detail:{action:'clear'},bubbles:true,composed:true}))}>${icon(Trash2,{size:14})} Clear</chiso-ui-button>` : nothing}
@@ -644,15 +669,26 @@ export class ChisoSDKUtility extends LitElement {
           ? `Your ${this.goalResumeReceipt.source === 'voice' ? 'voice' : 'chat'} instruction resumed this goal.`
           : this.goalResumeReceipt.status === 'dispatching' ? 'Your resume instruction was received. Waiting for the runtime to acknowledge it.'
           : this.goalResumeReceipt.status === 'blocked' ? 'The covered blocker was resolved. Other blockers still need attention.'
+          : this.goalResumeReceipt.status === 'observed' ? 'The current native state was observed after the resume acknowledgement was lost.'
           : 'Resume was not confirmed. Inspect its receipt before trying again.'}</p>
           ` : nothing}
+        ${this.goalHistory.at(-1)?.provenance?.startsWith('native-harness:') ? html`<p class="goal-summary">Current condition observed from the native harness.</p>` : nothing}
         ${this.goalSummary ? html`<p class="goal-summary">${this.goalSummary}</p>` : nothing}
-        ${this.goalText ? renderSegments(parseMarkdown(this.goalText)) : html`<p>Use <code>/goal</code> in chat to add a goal.</p>`}
+        ${this.goalEditing && this.goalEditSessionId === this.sessionId ? html`<section class="goal-editor" aria-label="Edit goal">
+          <chiso-ui-text-area class="goal-editor-field" label="Goal" .rows=${10} .maxLength=${16000} .value=${this.goalDraft}
+            description=${this.goalHumanPaused || this.goalState === 'paused' ? 'The goal will remain paused.' : 'The updated goal will keep running. Linked Work updates with it.'}
+            ?disabled=${this.goalControlPending} @input=${(event:Event) => { this.goalDraft = (event.target as ChisoUITextArea).value; }}
+            @keydown=${(event:KeyboardEvent) => { if (event.key === 'Escape' && !this.goalControlPending) { event.preventDefault(); event.stopPropagation(); this.cancelGoalEdit(); } }}></chiso-ui-text-area>
+          <div class="goal-toolbar-actions">
+            <chiso-ui-button size="small" ?disabled=${this.goalControlPending || !this.goalDraft.trim() || this.goalDraft.trim() === this.goalText.trim()} ?busy=${this.goalSaveRequested && this.goalControlPending} @click=${() => this.saveGoal()}>${this.goalHumanPaused || this.goalState === 'paused' ? 'Save goal' : 'Save and continue'}</chiso-ui-button>
+            <chiso-ui-button size="small" variant="secondary" ?disabled=${this.goalControlPending} @click=${() => this.cancelGoalEdit()}>Cancel</chiso-ui-button>
+          </div>
+        </section>` : this.goalText ? renderSegments(parseMarkdown(this.goalText)) : html`<p>Use <code>/goal</code> in chat to add a goal.</p>`}
         ${this.goalTransitions.length ? html`<details><summary>Goal history</summary><ul>
           ${this.goalTransitions.map(item => html`<li>${item.label} <time datetime=${item.at}>${new Date(item.at).toLocaleString()}</time></li>`)}
         </ul></details>` : nothing}
         ${this.goalHistory.length > 1 ? html`<details><summary>Previous revisions</summary>
-          ${this.goalHistory.slice(0,-1).reverse().map(item => html`<section><h4>Revision ${item.revision}</h4>${renderSegments(parseMarkdown(item.condition))}</section>`)}
+          ${this.goalHistory.slice(0,-1).reverse().map(item => html`<section><h4>Revision ${item.revision}</h4><p>${item.provenance?.startsWith('native-harness:') ? 'Observed from native harness' : 'Requested in Chiso'}</p>${renderSegments(parseMarkdown(item.condition))}</section>`)}
         </details>` : nothing}
       </article></div>
     </div>`;
@@ -1877,6 +1913,11 @@ export class ChisoSDKUtility extends LitElement {
     this.dispatchEvent(new CustomEvent('sdk-page-prompt', { detail:{pageId:page.id,title:page.title,kind}, bubbles:true, composed:true }));
   }
   override updated() {
+    if (this.goalEditing && this.goalEditSessionId !== this.sessionId) { this.goalEditing = false; this.goalSaveRequested = false; }
+    if (this.goalEditing && this.goalSaveRequested && !this.goalControlPending && !this.goalFeedbackError && this.goalText.trim() === this.goalDraft.trim()) {
+      this.goalEditing = false;
+      this.goalSaveRequested = false;
+    }
     if (this.migrateLegacyFile()) {
       if (this.currentTab.kind === 'files' && this.currentTab.filePath) void this.loadFile(this.currentTab.filePath);
       this.paintAll();
@@ -2009,6 +2050,7 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .goal-toolbar-title { display:flex; align-items:baseline; gap:var(--ui-space-3); min-width:0; }
     chiso-sdk-utility .goal-toolbar-title strong { font:650 var(--ui-text-sm) var(--ui-font-sans); }
     chiso-sdk-utility .goal-viewer time { color:var(--ui-text-muted); }
+    chiso-sdk-utility .goal-editor { display:grid; gap:var(--ui-space-5); }
     chiso-sdk-utility .goal-toolbar-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); }
     chiso-sdk-utility chiso-ui-feedback.goal-feedback { margin:var(--ui-space-3) var(--ui-space-6) 0; }
     chiso-sdk-utility .viewer-header { display:flex; align-items:center; gap:var(--ui-space-4); flex:none; min-height:var(--ui-utility-file-header-height); box-sizing:border-box; padding:var(--ui-space-1) var(--ui-space-4) var(--ui-space-1) var(--ui-space-6); background:transparent; }

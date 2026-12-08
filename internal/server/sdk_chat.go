@@ -63,6 +63,7 @@ type sdkChat struct {
 	Permission          string     `json:"permission,omitempty"`
 	Mode                string     `json:"mode,omitempty"`
 	NativeID            string     `json:"nativeId,omitempty"`
+	GoalSourceID        string     `json:"goalSourceId,omitempty"`
 	State               string     `json:"state"`
 	RecoveryChecking    bool       `json:"recoveryChecking,omitempty"`
 	UpdateRecoveryUnix  int64      `json:"updateRecoveryUnix,omitempty"`
@@ -140,6 +141,11 @@ type sdkEvent struct {
 	Goal                *string                `json:"goal,omitempty"`
 	GoalReason          string                 `json:"goalReason,omitempty"`
 	GoalSummary         string                 `json:"goalSummary,omitempty"`
+	GoalSourceID        string                 `json:"goalSourceId,omitempty"`
+	GoalNativeID        string                 `json:"goalNativeId,omitempty"`
+	GoalEpoch           string                 `json:"goalEpoch,omitempty"`
+	GoalCreatedAt       int64                  `json:"goalCreatedAt,omitempty"`
+	GoalSequence        uint64                 `json:"goalSequence,omitempty"`
 	GoalControlVersion  *int                   `json:"goalControlVersion,omitempty"`
 	Topic               string                 `json:"topic,omitempty"`
 	WorkID              string                 `json:"workId,omitempty"`
@@ -511,6 +517,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.mu.Unlock()
 		return
 	}
+	if event.Type == "session.started" {
+		c.GoalSourceID = event.GoalSourceID
+	}
 	if event.NativeID != "" {
 		if c.NativeID == "" && event.Type == "session.started" {
 			c.NativeOwned = true
@@ -523,9 +532,12 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	}
 	goalSnapshotObserved := false
 	goalSnapshotCurrent := true
-	if event.Type == "goal.snapshot" && event.GoalControlVersion != nil {
+	if event.Type == "goal.snapshot" || event.Type == "goal.progress" {
 		goalSnapshotCurrent = h.observeGoalLocked(c, event)
 		goalSnapshotObserved = true
+		if !goalSnapshotCurrent {
+			event.Type = "goal.observation-rejected"
+		}
 	}
 	switch event.Type {
 	case "turn.started":
@@ -578,7 +590,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 		c.LastActivity = "Turn completed"
 	case "goal.progress", "goal.snapshot":
-		if event.Type != "goal.snapshot" || goalSnapshotCurrent {
+		if goalSnapshotCurrent {
 			if event.Goal != nil {
 				c.Goal = *event.Goal
 			}
@@ -643,7 +655,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	if err == nil {
-		h.projectWorkGoalObservationLocked(c, event)
+		if goalSnapshotCurrent {
+			h.projectWorkGoalObservationLocked(c, event)
+		}
 	}
 	if err != nil {
 		log.Printf("append SDK chat event %s: %v", event.SessionID, err)
@@ -1345,38 +1359,11 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if err != nil {
 		return fmt.Errorf("goal ledger unavailable: %w", err)
 	}
-	approvedGoal := ""
-	if len(document.Revisions) > 0 {
-		approvedGoal = document.Revisions[len(document.Revisions)-1].Condition
-	}
-	if ctx.Value(nativeGoalRecoveryContextKey{}) == true && document.Mode != "muxterm-work" && (document.RequestedRevision > 0 || c.Harness == "codex" || c.Harness == "copilot") {
-		if document.HumanPaused || document.AgentPauseRevision != 0 || document.RequestedRevision > 0 && document.ExecutionAuthorizedRevision != document.RequestedRevision {
-			return errNativeGoalRecoveryHeld
-		}
-		raw, probeErr := h.call(ctx, "inspect-goal", map[string]any{"sessionId": c.ID, "harness": c.Harness, "nativeId": c.NativeID})
-		if probeErr != nil {
-			return fmt.Errorf("read-only native goal preflight: %w", probeErr)
-		}
-		var native struct {
-			Goal      string `json:"goal"`
-			GoalState string `json:"goalState"`
-		}
-		if json.Unmarshal(raw, &native) != nil || native.Goal != approvedGoal {
-			return errors.New("native goal does not match the approved condition; inspect its goal receipt before loading it")
-		}
-		if native.GoalState == "paused" || native.GoalState == "blocked" {
-			version := document.ControlVersion
-			h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.snapshot", Goal: &native.Goal, GoalState: native.GoalState, GoalControlVersion: &version})
-			return errNativeGoalRecoveryHeld
-		}
+	if ctx.Value(nativeGoalRecoveryContextKey{}) == true && document.Mode != "muxterm-work" && goalRecoveryHeld(document) {
+		return errNativeGoalRecoveryHeld
 	}
 	controlVersion := document.ControlVersion
-	needsReconciliation := document.Mode != "muxterm-work" && ctx.Value(goalControlContextKey{}) != true &&
-		((document.RequestedRevision > 0 && document.State == "uncertain") ||
-			(c.Goal != "" && (document.RequestedRevision == 0 || (c.Harness == "codex" && c.Goal != approvedGoal))))
-	if needsReconciliation && c.Harness != "codex" && c.Harness != "copilot" {
-		return errors.New("native goal requires reconciliation; use the human goal editor or an explicit scoped goal control before loading this session")
-	}
+	needsReconciliation := document.Mode != "muxterm-work" && supportsNativeGoalControl(c.Harness) && ctx.Value(goalControlContextKey{}) != true
 	resumeHarness, resumeNativeID := c.Harness, c.NativeID
 	legacyNativeID := c.NativeID
 	if legacyAntigravity {
@@ -1433,59 +1420,8 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if !needsReconciliation {
 		return nil
 	}
-	result, err := h.call(ctx, "goal-snapshot", map[string]any{"sessionId": c.ID, "goalControlVersion": controlVersion})
-	if err != nil {
-		return fmt.Errorf("native goal could not be reconciled after restart: %w", err)
-	}
-	var snapshot struct {
-		Goal        string `json:"goal"`
-		GoalState   string `json:"goalState"`
-		GoalReason  string `json:"goalReason"`
-		GoalSummary string `json:"goalSummary"`
-	}
-	if err := json.Unmarshal(result, &snapshot); err != nil || snapshot.GoalState == "" || (c.Harness != "copilot" && snapshot.Goal == "" && snapshot.GoalState != "cleared") {
-		return errors.New("native goal returned an invalid snapshot after restart")
-	}
-	mismatch := false
-	if c.Harness == "copilot" {
-		mismatch = document.RequestedRevision == 0 && snapshot.Goal != "" ||
-			document.RequestedRevision > 0 && ((document.HumanPaused && snapshot.Goal != "") || (!document.HumanPaused && snapshot.Goal != approvedGoal))
-	} else if snapshot.Goal != "" && (document.RequestedRevision == 0 || snapshot.Goal != approvedGoal) {
-		return errors.New("native goal differs from the human goal; use the goal editor to reconcile it before continuing")
-	}
-	if mismatch {
-		if c.Harness != "copilot" {
-			return errors.New("native goal differs from the human goal; use the goal editor to reconcile it before continuing")
-		}
-	}
-	goal := snapshot.Goal
-	reason := snapshot.GoalReason
-	if mismatch {
-		reason = "The native Copilot goal differs from the approved Chiso goal. The live chat was restored from the native snapshot without changing the approved condition or releasing a human pause."
-	}
-	h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.snapshot", Goal: &goal, GoalState: snapshot.GoalState, GoalReason: reason, GoalSummary: snapshot.GoalSummary, GoalControlVersion: &controlVersion})
-	if c.Harness == "copilot" {
-		if mismatch {
-			_, err = h.goals.update(*c, func(document *goalDocument) error {
-				if document.ControlVersion == controlVersion {
-					document.Gap = "The native Copilot goal differs from the approved Chiso goal. The chat is available; review the goal ledger before starting or resuming the objective."
-				}
-				return nil
-			})
-			if err != nil {
-				return fmt.Errorf("goal ledger unavailable after native snapshot: %w", err)
-			}
-		}
-		return nil
-	}
-	if document.RequestedRevision > 0 {
-		reconciled, err := h.goals.update(*c, nil)
-		if err != nil {
-			return fmt.Errorf("goal ledger unavailable after native reconciliation: %w", err)
-		}
-		if reconciled.State == "uncertain" || (goal != "" && reconciled.AppliedRevision != reconciled.RequestedRevision) || (goal == "" && reconciled.State != "cleared") {
-			return errors.New("native goal reconciliation was not recorded; retry after inspecting the goal ledger")
-		}
+	if err := h.refreshNativeGoal(ctx, *c); err != nil {
+		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.capability", Message: "Native goal snapshot unavailable after loading: " + err.Error()})
 	}
 	return nil
 }
@@ -2546,7 +2482,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Goal != "" {
-		http.Error(w, "create an ordinary chat, then use the human goal editor", 400)
+		http.Error(w, "create an ordinary chat, then set its goal using /goal", 400)
 		return
 	}
 	if req.Approval != "" && req.Approval != "never" {

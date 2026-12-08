@@ -2,7 +2,7 @@
 
 The composer has a single-line goal status and latest outcome summary. Selecting it opens the Goal utility
 tab, which renders the current stop condition as markdown with controls to
-refine, pause, resume or reset, and clear it. The `/goal` command sets, inspects,
+edit, refine, pause, resume or reset, and clear it. Edit preloads the current objective. Save and continue applies the change to the same running goal and linked Work; a paused goal stays paused. The original request and earlier revisions remain in history. The `/goal` command sets, inspects,
 pauses, resumes, and clears the goal. A human can keep the condition as-is or
 ask the goalify skill for a refined draft in the Goal tab, then choose whether
 to apply that draft in chat. The activity popup offers a compact joined icon group for Pause/Resume, Reset
@@ -13,13 +13,13 @@ revision, receipt history and Work binding. Native counter behavior belongs to t
 adapter. Pending or uncertain delivery disables the popup actions until it can be
 confirmed or inspected in Goal.
 Ordinary messages do not revise the stop condition. Standalone chats need no
-operator. The shared ledger stays behind the UI as the authority and history store.
+operator. The shared ledger mirrors the authenticated native goal and retains its history. Native objective edits, including agent edits, are adopted automatically; no editor or approval step is needed to repair a difference.
 
 ## Native capability boundaries
 
 | Adapter | Goal controls | Boundary |
 | --- | --- | --- |
-| Codex app-server | Experimental native get/set, pause/resume, clear and notifications | Initial set may start native execution. A human `/goal <condition>` retries a blocked goal with active status; other edits do not request active status. Edits after complete/clear/uncertainty are paused for explicit resume. Native execution, evaluation, and continuation remain Codex-owned. |
+| Codex app-server | Experimental native get/set, pause/resume, clear and notifications | Initial set may start native execution. A human `/goal <condition>` retries a blocked goal with active status; other edits do not request active status. Explicit edits continue execution unless the goal is paused; native limits and capability errors remain visible. Native execution, evaluation, and continuation remain Codex-owned. |
 | Amplifier Unified | Chiso-owned goals for scheduled Work | The released Unified adapter exposes turn interruption and session reconnect. Chiso controls the Work goal and continuation through its durable ledger. A loopback host with session tools enabled is required to read and update Work. |
 | Amplifier loop-live | Coordinator goal mutation and native progress observations | Conditions and revisions are installed in the native loop. Its continuation guard prevents further automatic turns while suspended. A human-directed initial start/resume submits one input; native evaluation/continuation owns subsequent work. |
 | Claude Agent SDK | Built-in `/goal` command dispatch and `active_goal` observations | Discover the native command first. A structured `local_command_run` acknowledges dispatch, not achievement or applied condition; native observations establish application. Suspend clears the native goal while retaining the chiso condition. Reactivation is a new native goal with reset counters, not an exact native pause/resume. A null observation cannot distinguish achieved from cleared. |
@@ -48,7 +48,7 @@ Chiso owns `sdk-chat/goals.sqlite` beneath its data directory.
 The SQLite driver is pure Go, including the CGO-disabled Darwin release builds;
 the ledger file format is unchanged.
 SQLite stores one versioned JSON document per chat; relational fields are identity and a transactional
-compare-and-swap version only. Documents contain human condition revisions,
+compare-and-swap version only. Documents contain requested and native-observed condition revisions,
 ownership, requested/applied revisions, human pause holds,
 idempotent control receipts, native execution references and observations, and
 agent evidence/proposals. Native chat metadata remains a display projection,
@@ -57,8 +57,7 @@ Ordinary chat lifecycle events do not create empty goal records: no-op updates
 compare the document before and after the change, including when no row exists.
 
 `controlVersion` guards competing admissions; the storage `version` also changes
-with observations. Native progress therefore cannot invalidate an otherwise
-current human edit. Reusing a `clientRef` with the same request does not redispatch;
+with observations. Native status progress does not invalidate a control version. Adopting a different native objective creates a revision with harness/thread provenance and advances the control fence when no command is pending. Reusing a `clientRef` with the same request does not redispatch;
 reusing it for different content is rejected. Requests are committed before native
 dispatch. An acknowledged receipt and an observed applied revision are distinct.
 Applied means the native goal configuration was observed, not that every already
@@ -72,13 +71,21 @@ being reported as human authorization decisions.
 On restart, pending receipts become uncertain and active state becomes uncertain.
 Nothing is replayed. Human pause holds survive restart, including failed or
 uncertain native acknowledgements. Reconcile before making another request.
-For Codex, opening an uncertain chat reads the native goal and reconciles the
-ledger when its condition matches the approved revision, or when the native
-goal has been cleared. A missing snapshot or a different native condition keeps
-ordinary chat input blocked until an explicit goal control resolves it.
-Passive settings/title loads cannot restart an
-uncertain goal. Legacy native conditions without a human ledger revision require
-explicit adoption through the `/goal` command, not inferred provenance.
+Goal reads and session loads query the native snapshot and adopt its current
+objective and state, including legacy mismatched records. A missing snapshot is
+reported as unavailable; it is never interpreted as a clear or completion. A
+fresh observation is fenced by native thread, adapter attachment, sequence and
+the control version captured before a read. Old observations remain history but
+cannot update the goal projection or linked Work. Pending native controls retain
+their receipts until acknowledgement or failure; observing an agent edit does
+not acknowledge a browser request.
+
+An adopted condition creates a new linked Work goal revision for the current
+owner and dispatch. The original filed condition remains in creation history,
+and an attributed Work update records the previous condition and native thread.
+Old outcome/evidence bindings cannot complete the adopted revision. Native clear
+updates state without completing Work. Completion still requires the current
+native receipt and current Work delivery evidence.
 
 ## Authority
 
@@ -183,10 +190,10 @@ Human approval with “Approve and start” releases a human pause. Agents may
 resume their own pause of an already authorized revision, but restarting a
 finished goal requires a human start.
 
-Claude's native ProposeGoal tool is intercepted at its native PreToolUse hook and
-recorded as an inert proposal instead of allowing its direct-setting option to
-bypass chiso consent. The agent chooses what to propose; a human chooses what
-may execute. The native goal evaluator, not chiso, judges its condition.
+Claude's native goal tools run under the harness's own controls. Chiso observes
+the resulting native condition instead of intercepting it to demand an additional
+approval. Chiso proposals remain inert until explicitly applied; authenticated
+native observations already describe the active goal.
 
 Agent sends require a server-issued sender capability. Explicit side and voice
 handoffs to the main chat remain available. Goal controls require the owner

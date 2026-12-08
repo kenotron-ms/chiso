@@ -192,12 +192,15 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 		result, err = h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID, "goalControlVersion": nativeWorkGoalControlVersion(goal), "revision": goal.RequestedRevision, "harness": chatCopy.Harness, "nativeId": chatCopy.NativeID, "cwd": chatCopy.ProjectPath})
 	}
 	var snapshot struct {
-		Goal               string `json:"goal"`
-		GoalState          string `json:"goalState"`
-		GoalSummary        string `json:"goalSummary"`
-		GoalReason         string `json:"goalReason"`
-		NativeID           string `json:"nativeId"`
-		GoalControlVersion *int   `json:"goalControlVersion"`
+		At                 time.Time `json:"at"`
+		GoalEpoch          string    `json:"goalEpoch"`
+		GoalNativeID       string    `json:"goalNativeId"`
+		Goal               string    `json:"goal"`
+		GoalState          string    `json:"goalState"`
+		GoalSummary        string    `json:"goalSummary"`
+		GoalReason         string    `json:"goalReason"`
+		NativeID           string    `json:"nativeId"`
+		GoalControlVersion *int      `json:"goalControlVersion"`
 		Raw                struct {
 			Revision int    `json:"revision"`
 			Source   string `json:"source"`
@@ -220,7 +223,15 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	// Event-only adapters return a durable receipt rather than a live native
 	// query. Require its original revision and control fence, never a fresh
 	// attribution of an old event to a same-text replacement goal.
-	if chatCopy.Harness != "codex" && chatCopy.Harness != "copilot" {
+	if chatCopy.Harness == "claude" {
+		// This is a fresh SDK import of the native transcript, not a cached
+		// activation receipt. Require the current native goal identity and
+		// an evaluator timestamp at least as fresh as the adopted goal.
+		if goal.NativeGoal == nil || snapshot.GoalNativeID != chatCopy.NativeID || snapshot.At.Before(goal.NativeGoal.At) ||
+			goal.NativeGoal.Epoch != "" && snapshot.GoalEpoch != goal.NativeGoal.Epoch || snapshot.Raw.Source != "claude-goal-transcript" {
+			return
+		}
+	} else if chatCopy.Harness != "codex" && chatCopy.Harness != "copilot" {
 		sources := map[string]string{"claude": "claude-goal-transcript", "antigravity": "agy-acp-marker", "amplifier": "loop-live-goal"}
 		if snapshot.NativeID != chatCopy.NativeID || snapshot.GoalControlVersion == nil ||
 			*snapshot.GoalControlVersion != nativeWorkGoalControlVersion(goal) || snapshot.Raw.Revision != goal.RequestedRevision ||
