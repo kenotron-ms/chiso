@@ -112,7 +112,8 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'AI', exact: true }).click();
   await page.getByRole('button', { name: /^Antigravity\./ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Antigravity', exact: true });
+  // Shared dialogs project their controls through a slot; scope to the light-DOM details.
+  const dialog = page.locator('chiso-agent-library .details');
   const toggle = dialog.getByRole('switch');
   if (await toggle.getAttribute('aria-checked') === 'true') {
     await toggle.click();
@@ -127,6 +128,7 @@ try {
       buffer.getLine(i)?.translateToString(true) || '').join('\n').includes('example.invalid');
   }));
   const operation = (await agent()).operation.id;
+  for (const toast of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) await toast.click();
   await page.evaluate(() => document.fonts.ready);
   const position = await terminal.evaluate(element => {
     const term = element.terminal;
@@ -192,6 +194,7 @@ try {
   assert.equal(launches, 1);
   await terminal.waitFor({ state: 'hidden' });
   await dialog.getByRole('switch', { name: 'Enabled', exact: true }).waitFor();
+  for (const toast of await page.getByRole('button', { name: 'Close toast', exact: true }).all()) await toast.click();
   await page.screenshot({ path: join(artifacts, 'auth-return-fixture.png') });
   const result = { passed: true, fixture: 'Antigravity protected-input CLI fixture',
     browserHandoff: true, inheritedAPIKeysCleared: true, protectedReturnReceived: true,
