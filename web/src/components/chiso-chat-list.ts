@@ -1,5 +1,6 @@
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { visuallyHidden } from '../ui/visually-hidden.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { chatMenuItems } from '../lib/chat-menu-items.js';
 import { openChatPopout } from '../lib/chat-popout.js';
@@ -472,8 +473,8 @@ export class ChisoChatList extends LitElement {
   @state() private pinError = '';
   @state() private sweepMenu = false;
   @state() private sweepBusy = false;
-  @state() private sweepFeedback = '';
-  @state() private sweepWarning = false;
+  @state() private sweepResult = '';
+  @state() private sweepFailed = false;
   private readonly dismissSweep = (event?:CustomEvent<{restoreFocus:boolean}>) => {
     this.sweepMenu = false;
     if (event?.detail.restoreFocus) void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('[accessible-label="Finished Work session actions"]')?.focus());
@@ -488,19 +489,17 @@ export class ChisoChatList extends LitElement {
     if (this.sweepBusy) return;
     this.sweepBusy = true;
     this.sweepMenu = false;
-    const label = scope ? `${scope.name} · ${sdkChats.remoteHosts.find(host => host.id === scope.host)?.name || 'This machine'}` : this.sweepScope();
-    this.sweepFeedback = `${label}: Checking finished Work sessions…`;
-    this.sweepWarning = false;
+    this.sweepResult = '';
+    this.sweepFailed = false;
     try {
       const result = await sdkChats.archiveFinishedWork(scope, this.selectedSession);
-      const reasons:Record<string,string> = {current:'current',unfinished:'unfinished Work',active:'active or uncertain',changed:'changed'};
-      const skipped = Object.entries(result.skipped).map(([reason,count]) => `${count} ${reasons[reason] || reason}`).join(', ');
-      this.sweepWarning = result.failed > 0 || result.unavailable.length > 0;
-      this.sweepFeedback = `${label}: ${result.archived ? `Archived ${result.archived} session${result.archived === 1 ? '' : 's'}.` : this.sweepWarning ? 'Archived 0 sessions.' : 'No finished Work sessions to archive.'}${skipped ? ` Skipped ${skipped}.` : ''}${result.failed ? ` ${result.failed} failed; retry to finish.` : ''}${result.unavailable.length ? ` Could not check ${result.unavailable.join(', ')}; retry when available.` : ''} Restore from Archived.`;
+      this.sweepFailed = result.failed > 0 || result.unavailable.length > 0;
+      this.sweepResult = `${result.archived} archived${result.failed ? `; ${result.failed} failed` : ''}${result.unavailable.length ? `; ${result.unavailable.length} machine unavailable` : ''}`;
       if (this.archiveExpanded) this.refreshArchive();
     } catch (error) {
-      this.sweepWarning = true;
-      this.sweepFeedback = `${label}: Could not complete cleanup. ${errorMessage(error)} Retry is safe.`;
+      this.sweepFailed = true;
+      this.sweepResult = 'Archive failed';
+      console.error('Archive finished Work sessions failed', error);
     } finally { this.sweepBusy = false; }
   }
 
@@ -556,7 +555,7 @@ export class ChisoChatList extends LitElement {
     .heading-actions { display:flex; align-items:center; }
     .sweep-actions { position:relative; }
     .sweep-scope { margin:0; padding:var(--ui-space-3); font-size:var(--ui-text-xs); color:var(--ui-text-muted); overflow-wrap:anywhere; }
-    .sweep-feedback { margin:var(--ui-space-2); overflow-wrap:anywhere; }
+    .sweep-announcement { ${visuallyHidden} }
 
     .pinned { margin-bottom:var(--ui-space-4); }
     .pin-row { box-sizing:border-box; width:100%; display:flex; align-items:center; min-height:var(--ui-list-row-height,var(--ui-control-md)); padding-block:var(--ui-list-row-vertical-padding,var(--ui-space-1)); border-radius:var(--ui-radius-md); color:var(--ui-text); position:relative; -webkit-user-select:none; user-select:none; }
@@ -801,8 +800,8 @@ export class ChisoChatList extends LitElement {
           </div>`)}
       </div>` : nothing}
       ${this.pinError ? html`<chiso-ui-feedback class="pin-feedback" kind="error" appearance="panel" density="compact">${this.pinError}</chiso-ui-feedback>` : nothing}
-      <div class="heading-row"><div class="heading">Sessions</div><div class="heading-actions"><div class="sweep-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Finished Work session actions" tooltip="Archive finished Work sessions" haspopup="menu" .expanded=${this.sweepMenu} ?disabled=${this.sweepBusy} @click=${() => { this.sweepMenu = !this.sweepMenu; }}>${icon(Archive,{size:16})}</chiso-ui-button>${popupPresence(this.sweepMenu ? html`<chiso-ui-menu label="Finished Work sessions" @menu-dismiss=${this.dismissSweep}><p class="sweep-scope">${this.sweepScope()}</p><chiso-ui-menu-item @click=${() => void this.sweepFinishedWork()}>${icon(Archive,{size:14})} Archive finished Work sessions</chiso-ui-menu-item></chiso-ui-menu>` : nothing)}</div><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Add folder" tooltip="Add folder" @click=${(event: Event) => this.renderRoot.querySelector('chiso-project-folder-dialog')?.show('', '', event.currentTarget as HTMLElement)}>${icon(FolderPlus,{size:16})}</chiso-ui-button></div></div>
-      <div role="status" aria-live="polite" aria-atomic="true">${this.sweepFeedback ? html`<chiso-ui-feedback class="sweep-feedback" kind=${this.sweepBusy ? 'loading' : this.sweepWarning ? 'warning' : 'info'} density="compact">${this.sweepFeedback}</chiso-ui-feedback>` : nothing}</div>
+      <div class="heading-row"><div class="heading">Sessions</div><div class="heading-actions"><div class="sweep-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone=${this.sweepFailed ? 'danger' : 'muted'} accessible-label="Finished Work session actions" tooltip=${this.sweepResult || 'Archive finished Work sessions'} ?busy=${this.sweepBusy} haspopup="menu" .expanded=${this.sweepMenu} ?disabled=${this.sweepBusy} @click=${() => { this.sweepMenu = !this.sweepMenu; }}>${icon(Archive,{size:16})}</chiso-ui-button>${popupPresence(this.sweepMenu ? html`<chiso-ui-menu label="Finished Work sessions" @menu-dismiss=${this.dismissSweep}><p class="sweep-scope">${this.sweepScope()}</p><chiso-ui-menu-item @click=${() => void this.sweepFinishedWork()}>${icon(Archive,{size:14})} Archive finished Work sessions</chiso-ui-menu-item></chiso-ui-menu>` : nothing)}</div><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Add folder" tooltip="Add folder" @click=${(event: Event) => this.renderRoot.querySelector('chiso-project-folder-dialog')?.show('', '', event.currentTarget as HTMLElement)}>${icon(FolderPlus,{size:16})}</chiso-ui-button></div></div>
+      <span class="sweep-announcement" role="status" aria-live="polite" aria-atomic="true">${this.sweepResult}</span>
       ${repeat(groups, groupKey, group => html`<chiso-chat-workspace .model=${group} .selectedSession=${this.selectedSession} .drawer=${this.drawer} .filtered=${false} @archive-finished-work=${(event:CustomEvent<{projectId:string;host:string;name:string}>) => void this.sweepFinishedWork(event.detail)} @archive-open=${() => this.openArchive()} @archive-visible=${(event:CustomEvent<{index:number}>) => this.onArchiveVisible(event.detail.index)} @archive-close=${() => this.closeArchive()}></chiso-chat-workspace>`)}
       <chiso-project-folder-dialog></chiso-project-folder-dialog>
     `;
