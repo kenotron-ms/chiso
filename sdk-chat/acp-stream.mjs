@@ -643,7 +643,7 @@ export class ACPStream {
     const objective = cmd.objective || '';
     const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
     if (!clearing) {
-      if (this.busy) throw new Error('Finish the current Antigravity turn before starting a goal');
+      if (this.busy) { await this.interrupt(); await this.turnPromise; }
       this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'starting', output: '' };
       this.goalMarkerTail = '';
       try {
@@ -658,23 +658,25 @@ export class ACPStream {
       return { goal: objective, goalState: this.nativeGoal.state };
     }
     if (this.nativeGoal?.state === 'active' || this.nativeGoal?.state === 'starting') {
-      const instruction = 'Stop and cancel the current goal now. This is an explicit human pause. Do not continue the goal.';
-      const input = { kind: 'steer', id: randomUUID(), source: 'goal-control', content: instruction };
-      if (this.busy) await this.send(input);
-      else {
-        await this.startPrompt(input, [{ type: 'text', text: instruction }]);
-        // Acceptance may precede the cancellation marker in a later chunk.
+      // /goal executes as a native ACP prompt. Stop that prompt through the
+      // authenticated cancellation protocol, rather than asking model prose
+      // to emit a cancellation marker. Only the settled native receipt can
+      // acknowledge this control.
+      if (this.busy) {
+        await this.interrupt();
         await this.turnPromise;
+        if (this.lastPromptStopReason !== 'cancelled')
+          throw new Error('Antigravity did not confirm native goal cancellation');
       }
-      if (this.nativeGoal.state !== 'cancelled')
-        throw new Error('Antigravity did not confirm native goal cancellation');
     }
     const state = cmd.action === 'clear' ? 'cleared' : 'paused';
     this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state, output: '' };
     this.goalMarkerTail = '';
-    this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: state, goalControlVersion: cmd.goalControlVersion,
-      raw: { revision: cmd.revision, source: 'agy-acp-command' } });
-    return { goal: objective, goalState: state };
+    const goal = state === 'cleared' ? '' : objective;
+    const snapshot = {goal,goalState:state,goalControlVersion:cmd.goalControlVersion,
+      raw:{revision:cmd.revision,source:'agy-acp-control',stopReason:this.lastPromptStopReason}};
+    this.emit(this.session.id,'goal.snapshot',snapshot);
+    return snapshot;
   }
 
   async promptBlocks(input) {
@@ -853,6 +855,7 @@ export class ACPStream {
       resolveEvidence();
     };
     this.turnPromise = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt })).then(async result => {
+      this.lastPromptStopReason = result.stopReason;
       this.confirmAccepted();
       // The native prompt can finish while _session/steering is resolving.
       // Wait for its injected/promptRequired answer before committing the

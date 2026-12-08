@@ -48,6 +48,8 @@ type goalObservation struct {
 }
 
 type goalDocument struct {
+	PendingWorkIDs              []string             `json:"pendingWorkIds,omitempty"`
+	LinkedWorkIDs               []string             `json:"linkedWorkIds,omitempty"`
 	Blockers                    []operationalBlocker `json:"blockers,omitempty"`
 	Schema                      int                  `json:"schema"`
 	ChatID                      string               `json:"chatId"`
@@ -66,6 +68,7 @@ type goalDocument struct {
 	Observations                []goalObservation    `json:"observations"`
 	ExecutionAuthorizedRevision int                  `json:"executionAuthorizedRevision,omitempty"`
 	AgentPauseRevision          int                  `json:"agentPauseRevision,omitempty"`
+	NativeGoal                  *nativeGoalAuthority `json:"nativeGoal,omitempty"`
 }
 
 type goalLedger struct {
@@ -282,6 +285,7 @@ func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) er
 	if err != nil {
 		return document, err
 	}
+	notificationBefore := goalNotificationSignature(document)
 	previousVersion := document.Version
 	previousObservationCount := len(document.Observations)
 	if err = change(&document); err != nil {
@@ -342,7 +346,7 @@ func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) er
 	if err = transaction.Commit(); err != nil {
 		return document, err
 	}
-	if ledger.onChange != nil {
+	if ledger.onChange != nil && notificationBefore != goalNotificationSignature(document) {
 		go ledger.onChange(chat.ID)
 	}
 	return document, nil
@@ -361,7 +365,7 @@ func goalCapabilityGap(harness string) string {
 	case "copilot":
 		return "Native Copilot /goal objective and autopilot mode. Pause uses /goal off; resume refocuses the objective and resets native counters. This runtime does not support /goal clear."
 	case "antigravity":
-		return "Native agy acp /goal. Completion and cancellation are observed from CLI goal markers; resuming starts a new native goal turn."
+		return "Native agy ACP /goal. Pause and Clear wait for native ACP cancellation. Completion uses CLI lifecycle markers; independent native goal reads are unavailable."
 	default:
 		return "Native goal controls are unavailable for this harness."
 	}
@@ -376,13 +380,35 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 		return true
 	}
 	staleSnapshot := false
+	var accepted goalDocument
 	_, err := h.goals.update(*chat, func(document *goalDocument) error {
-		if event.Type == "goal.snapshot" && event.GoalControlVersion != nil && document.ControlVersion != *event.GoalControlVersion {
+		if event.Type == "goal.progress" || event.Type == "goal.snapshot" {
 			document.Observations = append(document.Observations, goalObservation{At: time.Now().UTC(), NativeID: chat.NativeID, Event: event})
-			staleSnapshot = true
+			previous := *document
+			if document.Mode == "muxterm-work" {
+				if event.GoalControlVersion == nil || *event.GoalControlVersion != document.ControlVersion {
+					staleSnapshot = true
+					return nil
+				}
+				document.State = event.GoalState
+				if event.Goal != nil {
+					document.AppliedRevision = 0
+					if *event.Goal == currentGoalCondition(*document) {
+						document.AppliedRevision = document.RequestedRevision
+					}
+				}
+			} else if !adoptNativeGoal(chat, document, event) {
+				staleSnapshot = true
+				return nil
+			}
+			h.linkGoalWorkLocked(chat.ID, document, previous)
+			if document.RequestedRevision != previous.RequestedRevision {
+				document.PendingWorkIDs = append([]string(nil), document.LinkedWorkIDs...)
+			}
+			accepted = *document
 			return nil
 		}
-		if document.RequestedRevision == 0 && event.Type != "goal.progress" && event.Type != "goal.proposal" {
+		if document.RequestedRevision == 0 && event.Type != "goal.proposal" && event.Type != "goal.capability" {
 			return nil
 		}
 		if event.Type == "goal.proposal" {
@@ -398,21 +424,10 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 			document.ControlVersion++
 		}
 		document.Observations = append(document.Observations, goalObservation{At: time.Now().UTC(), NativeID: chat.NativeID, Event: event})
-		if event.Type == "goal.progress" || event.Type == "goal.snapshot" {
-			document.State = event.GoalState
-			if event.Goal != nil {
-				document.AppliedRevision = 0
-				if *event.Goal != "" {
-					for index := len(document.Revisions) - 1; index >= 0; index-- {
-						if document.Revisions[index].Condition == *event.Goal {
-							document.AppliedRevision = document.Revisions[index].Revision
-							break
-						}
-					}
-				}
+		if event.Type == "goal.command" {
+			if document.NativeGoal == nil {
+				document.State = "awaiting-native-observation"
 			}
-		} else if event.Type == "goal.command" {
-			document.State = "awaiting-native-observation"
 		} else if event.Type == "session.uncertain" {
 			document.State = "uncertain"
 		} else if event.Type == "goal.capability" {
@@ -424,7 +439,27 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 	})
 	if err != nil {
 		chat.GoalReason = "Goal ledger unavailable: " + err.Error()
-		return event.Type != "goal.snapshot" || event.GoalControlVersion == nil
+		return false
+	}
+	if !staleSnapshot && (accepted.NativeGoal != nil || accepted.Mode == "muxterm-work") {
+		if err := h.syncGoalWorkScopeLocked(chat, accepted, event); err != nil {
+			chat.GoalReason = "Native Work synchronization pending: " + err.Error()
+			return false
+		}
 	}
 	return !staleSnapshot
+}
+
+// Repeated authenticated reads can advance the freshness watermark without
+// changing anything a browser needs to reload. Do not turn those reads into a
+// ledger-change -> read -> ledger-change feedback loop.
+func goalNotificationSignature(document goalDocument) string {
+	document.Version, document.Observations = 0, nil
+	if document.NativeGoal != nil {
+		native := *document.NativeGoal
+		native.At, native.Sequence, native.SourceID = time.Time{}, 0, ""
+		document.NativeGoal = &native
+	}
+	data, _ := json.Marshal(document)
+	return string(data)
 }

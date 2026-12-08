@@ -92,6 +92,9 @@ func workGoalMatches(item *sdkWorkItem, chatID string, document goalDocument) bo
 		if revision.Revision != document.RequestedRevision || revision.Condition != item.GoalCondition {
 			continue
 		}
+		if item.NativeGoal != nil {
+			return item.NativeGoal.ChatID == chatID && item.NativeGoal.Mode == document.Mode && (document.Mode == "muxterm-work" || document.NativeGoal != nil && item.NativeGoal.NativeID == document.NativeGoal.NativeID) && item.NativeGoal.ChatRevision == revision.Revision && item.NativeGoal.ConditionHash == workGoalHash(item.GoalCondition) && (item.Dispatch == nil || item.Dispatch.SessionID == chatID)
+		}
 		if item.Dispatch == nil {
 			return true
 		}
@@ -119,12 +122,15 @@ func (h *sdkChatHost) projectWorkGoalObservationLocked(chat *sdkChat, event sdkE
 	}
 	document, err := h.goals.update(*chat, nil)
 	if err != nil || document.RequestedRevision == 0 ||
-		(event.GoalControlVersion != nil && *event.GoalControlVersion != document.ControlVersion) {
+		(event.GoalControlVersion != nil && *event.GoalControlVersion != document.ControlVersion && document.NativeGoal == nil) {
 		return
 	}
 	// A confirmed clear has an empty native objective. Its versioned receipt
 	// identifies the approved goal whose observation should become cleared.
 	confirmedClear := false
+	if event.GoalState == "cleared" && *event.Goal == "" && document.NativeGoal != nil {
+		confirmedClear = true
+	}
 	if event.GoalState == "cleared" && *event.Goal == "" && event.GoalControlVersion != nil {
 		for i := len(document.Receipts) - 1; i >= 0; i-- {
 			receipt := document.Receipts[i]
