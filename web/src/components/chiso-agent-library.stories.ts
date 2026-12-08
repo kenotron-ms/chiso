@@ -4,13 +4,13 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { AGENT_LIBRARY_NAMES, type LibraryAgent, type ChisoAgentLibrary } from './chiso-agent-library.js';
 
 type ViewState = 'unknown' | 'absent' | 'installed' | 'enabled-stopped' | 'running' |
-  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update';
+  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed';
 function fixture(state: ViewState): ApiFixture {
-  const present = !['unknown', 'absent', 'installing'].includes(state);
+  const present = !['unknown', 'absent', 'installing','favoriting','favorite-failed'].includes(state);
   const installation = state === 'unknown' ? 'unknown' : present ? 'present' : 'absent';
   const enabled = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'signing-in', 'updating', 'update'].includes(state);
   const authenticated = ['enabled-stopped', 'running', 'failure', 'loading', 'starting', 'updating', 'update'].includes(state);
-  const operationKind = state === 'signing-in' ? 'auth' : state === 'updating' ? 'update' : state === 'installing' ? 'install' : '';
+  const operationKind = state === 'signing-in' ? 'auth' : state === 'updating' ? 'update' : ['installing','favoriting'].includes(state) ? 'install' : '';
   const agents: LibraryAgent[] = Object.entries(AGENT_LIBRARY_NAMES).map(([id, name]) => ({
     id, name, installation: id === 'codex' ? installation : 'absent',
     enabled: id === 'codex' && enabled,
@@ -27,7 +27,7 @@ function fixture(state: ViewState): ApiFixture {
   return ({url,method})=>{
     if(url.pathname.endsWith('/api/sdk-chat-catalog'))return fixtureJSON({provider:'openai',model:'gpt-6.2',defaultModel:'gpt-6.2',models:[{id:'gpt-6.2',label:'GPT 6.2',efforts:['low','medium','high','xhigh']} ]});
     if(url.pathname.endsWith('/api/ai/library/reconcile'))return fixtureJSON({},202);
-    if(url.pathname.endsWith('/api/ai/library'))return fixtureJSON({agents,full:true,choices:enabled?[{harness:'codex',provider:'openai'}]:[]});
+    if(url.pathname.endsWith('/api/ai/library'))return fixtureJSON({agents,full:true,choices:enabled?[{harness:'codex',provider:'openai'}]:[],favorite:['favoriting','favorite-failed'].includes(state)?{id:'favorite-preview',harness:'codex',state:state==='favoriting'?'running':'failed',stage:'install',error:state==='favorite-failed'?'Official command exited with status 130':undefined}:null});
     const selected=url.pathname.match(/\/api\/ai\/library\/([^/]+)/)?.[1];
     if(selected){if(method==='POST'&&!url.pathname.endsWith('/refresh'))return new Response('Installer unavailable',{status:503});return fixtureJSON({agents:agents.filter(a=>a.id===selected)})}
     return fixtureJSON({});
@@ -55,3 +55,5 @@ export const EnabledStopped: Story = { name: 'Enabled and stopped', parameters: 
 export const Starting: Story = { parameters: { apiFixture: fixture('starting') }, play: ({canvasElement}) => details(canvasElement) };
 export const OfficialSignIn: Story = { name: 'Official sign-in required', parameters: { apiFixture: fixture('signing-in') }, play: ({canvasElement}) => details(canvasElement) };
 export const Updating: Story = { parameters: { apiFixture: fixture('updating') }, play: ({canvasElement}) => details(canvasElement) };
+export const SettingUpDefault: Story = { parameters: { apiFixture: fixture('favoriting') }, play: ({canvasElement}) => details(canvasElement) };
+export const DefaultSetupFailed: Story = { parameters: { apiFixture: fixture('favorite-failed') }, play: ({canvasElement}) => details(canvasElement) };

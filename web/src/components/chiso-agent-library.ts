@@ -4,7 +4,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import { RefreshCw, Sparkles, Star, X } from 'lucide';
-import { agentLibrary, type LibraryAgent } from '../lib/agent-library-store.js';
+import { agentLibrary, type AgentFavorite, type LibraryAgent } from '../lib/agent-library-store.js';
 import { DEFAULT_RESOLVED_CONFIG, newChatDefaultHarness, parseResolvedConfig, type AIHarnessDefault, type ResolvedConfig } from '../lib/config.js';
 import { store } from '../state.js';
 import type { ChisoUISelect } from '../ui/select.js';
@@ -54,6 +54,8 @@ export class ChisoAgentLibrary extends LitElement {
   @state() private error = '';
   @state() private actionErrors: ReadonlyMap<string,string> = new Map();
   @state() private pendingDefault = '';
+  @state() private favorite?:AgentFavorite|null;
+  private favoriteConfigID='';
   @state() private configSaving = false;
   @state() private models?:AgentCatalog;
   @state() private modelsLoading = false;
@@ -68,6 +70,8 @@ export class ChisoAgentLibrary extends LitElement {
   private readonly libraryChanged=():void=>{
     const terminalHadFocus=!!this.renderRoot.querySelector('chiso-agent-terminal')?.matches(':focus-within');
     if(agentLibrary.ready)this.agents=agentLibrary.agents;
+    this.favorite=agentLibrary.favorite;
+    if(this.favorite?.state==='complete'&&this.favoriteConfigID!==this.favorite.id){this.favoriteConfigID=this.favorite.id;void this.loadFavoriteConfig();}
     if(terminalHadFocus)void this.updateComplete.then(async()=>{
       if(this.renderRoot.querySelector('chiso-agent-terminal'))return;
       const control=this.renderRoot.querySelector<LitElement>('.row chiso-ui-switch, .row chiso-ui-button:not([disabled])');
@@ -85,7 +89,7 @@ export class ChisoAgentLibrary extends LitElement {
     .agent-cell .agent { width:100%; }
     .favorite { position:absolute; z-index:var(--ui-z-local); top:var(--ui-space-3); left:calc(50% - var(--ui-agent-icon-size)/2 - var(--ui-space-4)); opacity:0; transform:rotate(-12deg) scale(.9); transition:opacity var(--ui-motion-fast),transform var(--ui-motion-fast); }
     .favorite::part(button) { border:var(--ui-divider-thickness) dashed var(--ui-text-muted); background:var(--ui-surface-overlay); border-radius:var(--ui-radius-lg); color:var(--ui-text-muted); }
-    .agent-cell:hover .favorite,.agent-cell:focus-within .favorite,.favorite.selected { opacity:1; transform:rotate(-12deg) scale(1); }
+    .agent-cell:hover .favorite,.agent-cell:focus-within .favorite,.favorite.selected,.favorite.pending { opacity:1; transform:rotate(-12deg) scale(1); }
     .favorite.selected::part(button) { background:var(--ui-agent-sticker-paper); border-style:solid; border-color:var(--ui-agent-sticker-paper); box-shadow:var(--ui-shadow-control); color:var(--ui-agent-star-outline); }
     .favorite.selected svg { fill:var(--ui-agent-star-fill); }
     .preferences { display:grid; gap:var(--ui-space-6); margin-top:var(--ui-space-8); padding-top:var(--ui-space-7); border-top:var(--ui-divider-thickness) solid var(--ui-border); }
@@ -156,16 +160,24 @@ export class ChisoAgentLibrary extends LitElement {
     this.dispatchEvent(new CustomEvent('config-saved',{detail:current,bubbles:true,composed:true}));
   }
   private async setDefault(a:LibraryAgent):Promise<void> {
-    if(this.configSaving||newChatDefaultHarness(this.config.ai.defaultHarness)===a.id)return;
+    if(this.configSaving||this.favorite?.state==='running'&&this.favorite.harness===a.id)return;
+    if(a.installation==='present'&&a.enabled&&newChatDefaultHarness(this.config.ai.defaultHarness)===a.id)return;
     this.configSaving=true;this.pendingDefault=a.id;this.error='';
-    const before=store.config;
+    if(a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state))this.openAgent(a,false);
     try{
-      const response=await fetch(apiPath('/api/config'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{default_harness:a.id}})});
+      const response=await fetch(apiPath(`/api/ai/library/${a.id}/favorite`),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}});
       if(!response.ok)throw Error((await response.text()).trim());
-      const persisted=parseResolvedConfig(await response.json());
-      this.acceptConfig({...this.config,ai:{...this.config.ai,defaultHarness:persisted.ai.defaultHarness}},before);
+      agentLibrary.adopt(await response.json());
+      this.libraryChanged();
     }catch(error){this.error=error instanceof Error?error.message:'Could not save default agent';}
     finally{this.configSaving=false;this.pendingDefault='';}
+  }
+  private async loadFavoriteConfig():Promise<void> {
+    const before=store.config;
+    try{
+      const response=await fetch(apiPath('/api/config'),{cache:'no-store'});
+      if(response.ok)this.acceptConfig(parseResolvedConfig(await response.json()),before);
+    }catch{/* The ordered config broadcast and next connection also catch up. */}
   }
   private async ensureModels(force=false):Promise<void> {
     const a=this.agents.find(a=>a.id===this.selected);
@@ -235,12 +247,12 @@ export class ChisoAgentLibrary extends LitElement {
     } catch (error) { this.actionErrors = new Map([...this.actionErrors, [a.id, error instanceof Error ? error.message : 'Agent operation failed']]); }
     finally { this.busy = new Set([...this.busy].filter(id => id !== a.id)); }
   }
-  private openAgent(a: LibraryAgent): void {
+  private openAgent(a: LibraryAgent,refresh=true): void {
     this.modelRequest++;this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaved=false;
     this.selected = a.id;
     this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
     this.preferenceSignature=JSON.stringify(this.draft);
-    if (!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed)) void this.action(a, 'refresh');
+    if (refresh&&(!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed))) void this.action(a, 'refresh');
     void this.ensureModels();
   }
   private details(a: LibraryAgent) {
@@ -260,6 +272,8 @@ export class ChisoAgentLibrary extends LitElement {
           <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name}`} ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
         </div>
         <p class="versions">${installed ? `Installed version ${a.version || 'unknown'} · ` : ''}Latest version ${a.latestVersion || 'not checked'}</p>
+        ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
+        ${this.favorite?.harness===a.id&&this.favorite.state==='failed'&&this.favorite.error!==(a.error||this.actionErrors.get(a.id))?html`<p class="error" role="alert">${this.favorite.error}</p>`:nothing}
         ${a.error || this.actionErrors.has(a.id) ? html`<p class="error" role="alert">${a.error || this.actionErrors.get(a.id)}</p>` : nothing}
         ${a.uncertainty || operation?.error ? html`<p class="uncertain">${a.uncertainty || operation?.error}</p>` : nothing}
         ${terminal && operation.workspace ? keyed(operation.id, html`<chiso-agent-terminal .agent=${a.id} .operation=${operation.id}></chiso-agent-terminal>`) : nothing}
@@ -269,18 +283,21 @@ export class ChisoAgentLibrary extends LitElement {
   }
   override render() {
     const selected = this.agents.find(a => a.id === this.selected);
-    const defaultId=this.pendingDefault||newChatDefaultHarness(this.config.ai.defaultHarness);
+    const savedDefault=newChatDefaultHarness(this.config.ai.defaultHarness);
+    const defaultId=this.agents.some(a=>a.id===savedDefault&&a.installation==='present'&&a.enabled)?savedDefault:'';
     return html`<h2>Agents</h2><p class="intro">Choose an agent to set it up or manage it.</p>
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
+      ${this.favorite?.state==='failed'&&this.selected!==this.favorite.harness?html`<p class="error" role="alert">${this.favorite.error}</p>`:nothing}
       <div class="grid" aria-label="Agent library">${this.agents.map(a => {
         const installing = a.operation && !a.operation.authConfirmed && ['running', 'uncertain'].includes(a.operation.state) && a.operation.kind === 'install';
         const state = description(a);
+        const favoriting=this.pendingDefault===a.id||this.favorite?.harness===a.id&&this.favorite.state==='running';
         return html`<div class="agent-cell"><button class="agent" data-agent=${a.id} title=${state} aria-label=${state+(defaultId===a.id?'. Default agent':'')} @click=${() => this.openAgent(a)}>
           <span style=${`--tile-color:${tileColors[a.id] || 'var(--ui-agent-mark-surface)'}`} class=${`tile ${installing ? 'installing' : a.installation === 'absent' ? 'absent' : ''}`}>
             <img class=${a.id === 'amplifier-unified' ? 'native-size' : ''} src=${marks[a.id]} alt="">
             ${a.error || !this.error && (a.runtime === 'running' || a.runtime === 'starting') ? html`<span class=${`dot ${a.error ? 'failure' : a.runtime === 'starting' ? 'starting' : ''}`} aria-hidden="true"></span>` : nothing}
           </span><span class="name">${a.name}</span>
-        </button><chiso-ui-button class=${`favorite ${defaultId===a.id?'selected':''}`} variant="quiet" size="small" icon-only toggle ?pressed=${defaultId===a.id} ?disabled=${this.configSaving} accessible-label=${defaultId===a.id?`${a.name} is the default agent`:`Make ${a.name} the default agent`} .tooltip=${defaultId===a.id?'Default for new chats':'Make default for new chats'} @click=${()=>void this.setDefault(a)}>${icon(Star,{size:22})}</chiso-ui-button></div>`;
+        </button><chiso-ui-button class=${`favorite ${defaultId===a.id?'selected':''} ${favoriting?'pending':''}`} variant="quiet" size="small" icon-only toggle ?pressed=${defaultId===a.id} ?disabled=${this.configSaving||favoriting} accessible-label=${favoriting?`Setting up ${a.name} as default`:defaultId===a.id?`${a.name} is the default agent`:`Make ${a.name} the default agent`} .tooltip=${favoriting?'Setting up as default…':defaultId===a.id?'Default for new chats':a.installation!=='present'?'Install, enable and make default':!a.enabled?'Enable and make default':'Make default for new chats'} @click=${()=>void this.setDefault(a)}>${favoriting?html`<span class="spinner" aria-hidden="true"></span>`:icon(Star,{size:22})}</chiso-ui-button></div>`;
       })}</div>${selected ? this.details(selected) : nothing}`;
   }
 }

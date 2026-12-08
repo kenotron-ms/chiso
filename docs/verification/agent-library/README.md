@@ -13,3 +13,7 @@ Mac Gatekeeper, native account handoff or VoiceOver acceptance.
 The current grid includes the default-agent star sticker. Desktop and phone model
 default captures show the installed/enabled detail controls and horizontal thinking
 meter. Cross-tab enable/disable and draft preservation were verified in Chromium.
+
+Default setup captures use deterministic CLI fixtures through real sessiond PTYs.
+The previous default stays selected until install/enable succeeds; a failed setup
+keeps it unchanged. Closing or reconnecting retains the same pending request.

@@ -10,7 +10,8 @@ export interface LibraryAgent {
   operation?:AgentOperation;
 }
 export interface AgentChoice { harness:SDKHarnessName; provider:'openai'|'anthropic'|'github'|'configured' }
-interface Snapshot { agents:LibraryAgent[]; choices?:AgentChoice[]; epoch?:string; sequence?:number; full?:boolean }
+export interface AgentFavorite { id:string; harness:string; state:string; stage:string; error?:string }
+interface Snapshot { agents:LibraryAgent[]; choices?:AgentChoice[]; epoch?:string; sequence?:number; full?:boolean; favorite?:AgentFavorite|null }
 
 // One authoritative metadata subscription per host, shared by every surface.
 // Catalog/model requests remain selected-only in the consuming controls.
@@ -18,6 +19,7 @@ class AgentLibraryStore {
   agents:LibraryAgent[] = [];
   ready = false;
   choices?:AgentChoice[];
+  favorite?:AgentFavorite|null;
   private listeners = new Set<() => void>();
   private source?:EventSource;
   private pending?:Promise<void>;
@@ -73,9 +75,10 @@ class AgentLibraryStore {
     if(snapshot.full)rows.clear();
     for(const a of snapshot.agents)rows.set(a.id,a);
     const next=[...rows.values()];
-    const changed=JSON.stringify(next)!==JSON.stringify(this.agents)||JSON.stringify(snapshot.choices)!==JSON.stringify(this.choices)||!this.ready;
+    const changed=JSON.stringify(next)!==JSON.stringify(this.agents)||JSON.stringify(snapshot.choices)!==JSON.stringify(this.choices)||JSON.stringify(snapshot.favorite)!==JSON.stringify(this.favorite)||!this.ready;
     this.agents=next;this.ready=true;
     if(snapshot.choices)this.choices=snapshot.choices;
+    if('favorite' in snapshot)this.favorite=snapshot.favorite;
     if(changed)for(const listener of this.listeners)listener();
   }
   startOptions():Promise<AgentChoice[]> {

@@ -42,40 +42,48 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if s.configPath == "" {
-		http.Error(w, fmt.Sprintf("%s: persistence unavailable; no config path configured", patch), http.StatusInternalServerError)
+	persisted, err := s.persistConfigPatchLocked(patch, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(persisted) //nolint:errcheck
+}
+
+// Caller holds cfgMu through persistence and publication. Favorite setup uses
+// the same verified partial-write path as ordinary settings changes.
+func (s *Server) persistConfigPatchLocked(patch chisocfg.Patch, expectedDefault *string) (chisocfg.Config, error) {
+	if s.configPath == "" {
+		return chisocfg.Config{}, fmt.Errorf("%s: persistence unavailable; no config path configured", patch)
 	}
 	// Read the latest disk config to preserve owner edits, including lane policy
 	// when it is omitted. Explicit lane changes are applied AFTER this read.
 	base, malformed, err := chisocfg.LoadStrictServer(s.configPath)
 	if err != nil || malformed {
-		http.Error(w, fmt.Sprintf("%s: cannot update unreadable config file", patch), http.StatusInternalServerError)
-		return
+		return chisocfg.Config{}, fmt.Errorf("%s: cannot update unreadable config file", patch)
+	}
+	if expectedDefault != nil && (s.cfg.AI.DefaultHarness != *expectedDefault || base.AI.DefaultHarness != *expectedDefault) {
+		return chisocfg.Config{}, fmt.Errorf("Default agent changed while setup was running")
 	}
 	newCfg, err := patch.Apply(base)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return chisocfg.Config{}, err
 	}
 	if err := chisocfg.Write(s.configPath, newCfg); err != nil {
-		http.Error(w, fmt.Sprintf("%s: persistence failed: %v", patch, err), http.StatusInternalServerError)
-		return
+		return chisocfg.Config{}, fmt.Errorf("%s: persistence failed: %v", patch, err)
 	}
 	// LoadStrictServer treats a missing file as defaults. Check existence too:
 	// disappearance must not pass verification merely by matching a default.
 	if _, err := os.Stat(s.configPath); err != nil {
-		http.Error(w, fmt.Sprintf("%s: write verification failed: %v", patch, err), http.StatusInternalServerError)
-		return
+		return chisocfg.Config{}, fmt.Errorf("%s: write verification failed: %v", patch, err)
 	}
 	persisted, malformed, err := chisocfg.LoadStrictServer(s.configPath)
 	if err != nil || malformed {
-		http.Error(w, fmt.Sprintf("%s: write verification failed: unreadable config file", patch), http.StatusInternalServerError)
-		return
+		return chisocfg.Config{}, fmt.Errorf("%s: write verification failed: unreadable config file", patch)
 	}
 	if err := patch.Verify(persisted); err != nil {
-		http.Error(w, "write verification failed: "+err.Error(), http.StatusInternalServerError)
-		return
+		return chisocfg.Config{}, fmt.Errorf("write verification failed: %w", err)
 	}
 	if s.agentLibrary != nil {
 		for _, d := range libraryAgents {
@@ -89,6 +97,5 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg = persisted
 	s.hub.BroadcastConfig(s.cfg)
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(s.cfg) //nolint:errcheck
+	return persisted, nil
 }

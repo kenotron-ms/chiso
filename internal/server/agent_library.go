@@ -75,17 +75,19 @@ type libraryCheck struct {
 	ready           bool
 }
 type agentLibrary struct {
-	mu       sync.Mutex
-	records  map[string]*libraryAgent
-	intents  map[string]bool
-	path     string
-	slots    chan struct{}
-	wake     chan string
-	runtime  map[string]libraryRuntimeObservation
-	catalogs map[string]*libraryCatalogCheck
-	ctx      context.Context
-	epoch    string
-	sequence uint64
+	mu         sync.Mutex
+	records    map[string]*libraryAgent
+	intents    map[string]bool
+	path       string
+	slots      chan struct{}
+	wake       chan string
+	runtime    map[string]libraryRuntimeObservation
+	catalogs   map[string]*libraryCatalogCheck
+	ctx        context.Context
+	epoch      string
+	sequence   uint64
+	favoriteMu sync.Mutex
+	favorite   *libraryFavorite
 }
 
 func newAgentLibrary() *agentLibrary {
@@ -380,6 +382,7 @@ func (s *Server) runAgentLibrary(ctx context.Context) {
 	for _, d := range libraryAgents {
 		reconcile(d.ID)
 	}
+	s.recoverLibraryFavorite(ctx)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	var events <-chan fsnotify.Event
@@ -455,11 +458,12 @@ func (s *Server) runAgentLibrary(ctx context.Context) {
 }
 
 type libraryState struct {
-	Agents   []libraryAgent  `json:"agents"`
-	Choices  []libraryChoice `json:"choices"`
-	Epoch    string          `json:"epoch"`
-	Sequence uint64          `json:"sequence"`
-	Full     bool            `json:"full"`
+	Agents   []libraryAgent   `json:"agents"`
+	Choices  []libraryChoice  `json:"choices"`
+	Epoch    string           `json:"epoch"`
+	Sequence uint64           `json:"sequence"`
+	Full     bool             `json:"full"`
+	Favorite *libraryFavorite `json:"favorite"`
 }
 type libraryChoice struct {
 	Harness  string `json:"harness"`
@@ -509,7 +513,12 @@ func (s *Server) libraryStateSnapshot(id string) libraryState {
 		}
 		choices = append(choices, libraryChoice{Harness: d.ID, Provider: provider})
 	}
-	return libraryState{Agents: result, Choices: choices, Epoch: l.epoch, Sequence: l.sequence, Full: id == ""}
+	var favorite *libraryFavorite
+	if l.favorite != nil {
+		copy := *l.favorite
+		favorite = &copy
+	}
+	return libraryState{Agents: result, Choices: choices, Epoch: l.epoch, Sequence: l.sequence, Full: id == "", Favorite: favorite}
 }
 func (s *Server) handleAgentLibrary(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -534,7 +543,10 @@ func (s *Server) handleAgentLibraryEvents(w http.ResponseWriter, r *http.Request
 	lastSent := time.Now()
 	for {
 		state := s.libraryStateSnapshot("")
-		facts, _ := json.Marshal(state.Agents)
+		facts, _ := json.Marshal(struct {
+			Agents   []libraryAgent
+			Favorite *libraryFavorite
+		}{state.Agents, state.Favorite})
 		if !bytes.Equal(previous, facts) {
 			data, _ := json.Marshal(state)
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
@@ -653,6 +665,14 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 	id, action := r.PathValue("harness"), r.PathValue("action")
 	if _, ok := libraryDefinition(id); !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if action == "favorite" {
+		if err := s.startLibraryFavorite(id); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.handleAgentLibrary(w, r)
 		return
 	}
 	if action == "update" && (s.libraryHasActiveChats(id) || s.libraryHasProtectedSetup(id)) {
