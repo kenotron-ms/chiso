@@ -162,6 +162,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if token == "" {
+		w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -178,6 +179,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
+	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 	w.WriteHeader(http.StatusNoContent)
 }
 
