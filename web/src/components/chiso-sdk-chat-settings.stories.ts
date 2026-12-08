@@ -127,3 +127,13 @@ export const UnifiedWithoutModes: Story = {
   }) },
   play:openExecutionPicker,
 };
+
+// Application-native failure stays local and keeps its diagnostic reference.
+export const AgentSignInRequired: Story = {
+ parameters:{ apiFixture:(({url}) => url.pathname.endsWith('/settings')
+  ? new Response('Sign in to this agent in AI Settings, then retry. Reference: read-example (authentication).', {status:502, headers:{'X-Chiso-Error-Origin':'application','X-Chiso-Error-Code':'authentication'}})
+  : fixtureJSON({})) satisfies ApiFixture },
+};
+export const DeferredControls: Story = {
+ render:() => html`<div style="padding:24px"><chiso-sdk-chat-settings sessionId="storybook-chat" harness="codex" .deferLoad=${true}></chiso-sdk-chat-settings></div>`,
+};

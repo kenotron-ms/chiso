@@ -1,3 +1,4 @@
+import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
@@ -1512,7 +1513,7 @@ export class ChisoSettingsSurface extends LitElement {
         this._antigravityPollTimer = window.setTimeout(() => void this._pollAntigravity(), 2000);
         return;
       }
-      const catalog = await fetch(apiPath('/api/sdk-chat-catalog?harness=antigravity'));
+      const catalog = await readChatChoices(apiPath('/api/sdk-chat-catalog?harness=antigravity'));
       if (epoch !== this._antigravityEpoch) return;
       if (catalog.ok) {
         this._antigravityStatus = 'connected';
@@ -1520,8 +1521,8 @@ export class ChisoSettingsSurface extends LitElement {
       } else {
         const reason = (await catalog.text()).trim();
         if (epoch !== this._antigravityEpoch) return;
-        this._antigravityStatus = 'sign-in';
-        if (login.state === 'complete') this._antigravityError = reason || 'Google sign-in finished, but Antigravity is not ready for a new chat. Check the connection and try again.';
+        this._antigravityStatus = catalog.headers.get('X-Chiso-Error-Code') === 'authentication' || [401,403].includes(catalog.status) ? 'sign-in' : 'error';
+        this._antigravityError = reason || 'Google sign-in finished, but Antigravity is not ready for a new chat. Check the connection and try again.';
       }
     } catch (error) {
       if (epoch === this._antigravityEpoch) {
@@ -1628,7 +1629,7 @@ export class ChisoSettingsSurface extends LitElement {
       ${login.state === 'awaiting_code' && login.url ? html`<p>Chiso is running the supported \`agy acp --login\` flow without terminal echo. Open Google's sign-in page in a browser, then paste the authorization code here, or paste the complete localhost callback URL. The code is sent directly to Chiso and is not shown in chat or terminal history.</p><a class="ai-login-link" href=${login.url} target="_blank" rel="noopener noreferrer">Open Google sign-in ↗</a><chiso-ui-text-field class="ai-login-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Google authorization code or localhost callback URL" placeholder="Authorization code or localhost callback URL" .value=${this._antigravityCallback} @input=${(event: Event) => { this._antigravityCallback = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>` : nothing}
       ${login.state === 'verifying' ? html`<p>Checking Google sign-in…</p>` : nothing}
       ${login.state === 'error' && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${login.message || 'Antigravity sign-in failed.'}</chiso-ui-feedback>` : nothing}
-      ${this._antigravityError && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback kind="error" density="compact">${this._antigravityError}</chiso-ui-feedback>` : nothing}
+      ${this._antigravityError && this._antigravityStatus !== 'connected' ? html`<chiso-ui-feedback local kind="error" density="compact">${this._antigravityError}</chiso-ui-feedback>` : nothing}
       <div class="ai-harness-actions">
         ${installed && this._antigravityStatus !== 'connected' && !signingIn ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy} @click=${() => void this._antigravityLoginRequest('POST')}>${mode === 'google' ? 'Sign in with Google' : 'Connect API key'}</chiso-ui-button>` : nothing}
         ${login.state === 'awaiting_code' ? html`<chiso-ui-button size="small" variant="primary" ?disabled=${this._antigravityBusy || !this._antigravityCallback.trim()} @click=${() => void this._antigravityLoginRequest('POST', this._antigravityCallback)}>Finish sign-in</chiso-ui-button>` : nothing}
@@ -1654,7 +1655,7 @@ export class ChisoSettingsSurface extends LitElement {
     if (!harness) return;
     const params = new URLSearchParams({ harness, provider: this._defaultsDraft.provider, model: this._defaultsDraft.model });
     try {
-      const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`));
+      const response = await readChatChoices(apiPath(`/api/sdk-chat-catalog?${params}`));
       if (!response.ok) throw new Error((await response.text()).trim());
       const catalog = await response.json() as { provider?: string; providers?: string[]; models: { id: string; label: string; efforts?: string[]; unlisted?: boolean }[] };
       catalog.models = catalog.models.filter(model => !model.unlisted);
@@ -1707,7 +1708,7 @@ export class ChisoSettingsSurface extends LitElement {
         .options=${[{value:'', label:'Choose a harness'}, ...options.map(value => ({value, label:sdkHarnessLabel(value as SDKHarnessName) || value}))]}
         @change=${(event: Event) => void this._loadHarnessDefaults((event.target as ChisoUISelect).value)}></chiso-ui-select>
       ${this._defaultsHarness ? html`
-        ${this._defaultsError ? html`<chiso-ui-feedback kind="error" density="compact">${this._defaultsError}</chiso-ui-feedback>` :
+        ${this._defaultsError ? html`<chiso-ui-feedback local kind="error" density="compact">${this._defaultsError}</chiso-ui-feedback>` :
           !catalog ? html`<chiso-ui-feedback kind="loading" density="compact">Loading models…</chiso-ui-feedback>` : nothing}
         ${catalog?.providers?.length && this._defaultsHarness === 'amplifier-unified' ? html`
           <chiso-ui-select class="default-harness-setting" label="Provider" .value=${provider} ?disabled=${this._defaultsSaving}

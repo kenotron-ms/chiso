@@ -1,3 +1,4 @@
+import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -31,6 +32,7 @@ export class ChisoSideChatStartSettings extends LitElement {
   @state() private loading = true;
   @state() private error = '';
   private requestVersion = 0;
+  private catalogController?: AbortController;
   private loadedKey = '';
   private parent?: SDKChat;
 
@@ -49,7 +51,7 @@ export class ChisoSideChatStartSettings extends LitElement {
   override updated(changed: Map<string, unknown>) {
     if ((changed.has('parentId') || changed.has('remoteHost') || changed.has('tabId')) && this.loadedKey !== `${this.remoteHost}:${this.parentId}:${this.tabId}`) void this.load();
   }
-  override disconnectedCallback() { this.requestVersion++; this.loadedKey = ''; super.disconnectedCallback(); }
+  override disconnectedCallback() { this.catalogController?.abort(); this.requestVersion++; this.loadedKey = ''; super.disconnectedCallback(); }
   private announce(selection: SideChatSelection | null) {
     this.dispatchEvent(new CustomEvent<SideChatSelection | null>('side-start-selection', { detail:selection, bubbles:true, composed:true }));
   }
@@ -67,6 +69,7 @@ export class ChisoSideChatStartSettings extends LitElement {
     const key = `${this.remoteHost}:${this.parentId}:${this.tabId}`;
     if (this.loadedKey === key) return;
     this.loadedKey = key;
+    this.catalogController?.abort();
     const version = ++this.requestVersion;
     this.loading = true; this.error = ''; this.announce(null);
     try {
@@ -98,10 +101,12 @@ export class ChisoSideChatStartSettings extends LitElement {
     }
   }
   private async loadCatalog(requested: SideChatSelection, version = ++this.requestVersion) {
+    this.catalogController?.abort();
+    const controller = this.catalogController = new AbortController();
     this.loading = true; this.error = ''; this.announce(null);
     try {
       const params = new URLSearchParams({ harness:requested.harness, projectPath:this.parent?.projectPath || '', provider:requested.harness === 'amplifier-unified' && requested.provider !== 'configured' ? requested.provider : '' });
-      const response = await fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)));
+      const response = await readChatChoices(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)), controller.signal);
       if (!response.ok) throw new Error((await response.text()).trim() || 'Model catalog unavailable');
       const catalog = await response.json() as Catalog;
       if (!this.isConnected || version !== this.requestVersion) return;
@@ -135,7 +140,7 @@ export class ChisoSideChatStartSettings extends LitElement {
   override render() {
     const selection = this.selection;
     const catalog = this.catalog;
-    if (!selection || !catalog) return html`<chiso-ui-feedback class="error" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading agents and models…'}${this.error ? html`<chiso-ui-button slot="action" size="small" @click=${() => { this.loadedKey = ''; void this.load(); }}>Retry</chiso-ui-button>` : nothing}</chiso-ui-feedback>`;
+    if (!selection || !catalog) return html`<chiso-ui-feedback local class="error" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading agents and models…'}${this.error ? html`<chiso-ui-button slot="action" size="small" @click=${() => { this.loadedKey = ''; void this.load(); }}>Retry</chiso-ui-button>` : nothing}</chiso-ui-feedback>`;
     const selectedModel = catalog.models.find(item => item.id === selection.model);
     const efforts = selectedModel?.efforts || [];
     const effortIndex = Math.max(0, efforts.indexOf(selection.effort));
@@ -156,7 +161,7 @@ export class ChisoSideChatStartSettings extends LitElement {
         ${selection.harness === 'amplifier-unified' && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>
           ${['', ...efforts].map(effort => html`<chiso-ui-choice-item .label=${effort || 'Default'} ?selected=${selection.effort === effort} ?disabled=${this.loading} @click=${() => this.chooseEffort(effort)}></chiso-ui-choice-item>`)}
         </chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section heading="Thinking" separated><chiso-ui-range-field label="Thinking" accessible-label="Side chat thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading} @change=${(event:Event) => this.chooseEffort(efforts[(event.target as ChisoUIRangeField).value])}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
-        ${this.error ? html`<chiso-ui-feedback kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>
     `;
   }
