@@ -84,7 +84,7 @@ export class ChisoSidebar extends LitElement {
     }
     .about { min-width: 0; }
     .about::part(button) { min-width: 0; gap: var(--ui-space-4); font-weight: 500; }
-    .brand-mark { position: relative; flex: none; width: 28px; height: 28px; }
+    .brand-mark { position: relative; flex: none; width: calc(var(--ui-icon-lg) + var(--ui-space-2)); height: calc(var(--ui-icon-lg) + var(--ui-space-2)); }
     .brand-layer { position: absolute; inset: 0; mask: var(--brand-mask) center/contain no-repeat; }
     .brand-ink { background: var(--ui-accent); }
     .brand-paper { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
