@@ -212,6 +212,11 @@ func parseCommand(args []string) (Config, error) {
 		return Config{Mode: "migrate-state"}, nil
 	case "uninstall":
 		return Config{Mode: "uninstall"}, nil
+	case "agent-setup":
+		if len(args) != 4 {
+			return Config{}, fmt.Errorf("usage: chiso agent-setup <harness> <install|update|enable> <executable>")
+		}
+		return Config{Mode: "agent-setup", Args: args[1:]}, nil
 	case "goal-observations-backfill", "goal-objectives-backfill":
 		return Config{Mode: args[0], Args: args[1:]}, nil
 	case "doctor":

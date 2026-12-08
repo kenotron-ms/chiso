@@ -3,6 +3,7 @@ import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
+import { agentLibraryFor } from '../lib/agent-library-store.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
 import { sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
 import type { ChisoUIRangeField } from '../ui/range-field.js';
@@ -35,6 +36,33 @@ export class ChisoSideChatStartSettings extends LitElement {
   private catalogController?: AbortController;
   private loadedKey = '';
   private parent?: SDKChat;
+  private stopAgents?:()=>void;
+  private agentHost?:string;
+  private agentKey='';
+  private optionsVersion=0;
+  private catalogHarness='';
+  private observeAgents():void {
+    if(this.stopAgents&&this.agentHost===this.remoteHost)return;
+    this.stopAgents?.();this.agentHost=this.remoteHost;this.agentKey='';
+    const library=agentLibraryFor(this.remoteHost);
+    this.stopAgents=library.subscribe(()=>{
+      if(!library.ready||this.agentKey===library.availabilityKey)return;
+      this.agentKey=library.availabilityKey;void this.refreshOptions();
+    });
+  }
+  private async refreshOptions():Promise<void> {
+    const version=++this.optionsVersion,host=this.remoteHost;
+    try{
+      const options=(await agentLibraryFor(host).startOptions()).filter(a=>a.harness!=='amplifier');
+      if(!this.isConnected||host!==this.remoteHost||version!==this.optionsVersion)return;
+      this.options=options;
+      if(options.some(a=>a.harness===(this.loading?this.catalogHarness:this.selection?.harness)))return;
+      if(!this.parent)return;
+      this.requestVersion++;
+      if(options[0])await this.loadCatalog({harness:options[0].harness,provider:options[0].provider,bundle:'',model:'',effort:''});
+      else{this.catalogHarness='';this.selection=undefined;this.catalog=undefined;this.loading=false;this.error='Enable an agent in AI Settings. Available agents update automatically.';this.announce(null);}
+    }catch{/* Preserve known choices while the host reconnects. */}
+  }
 
   static styles = css`
     :host { display:flex; flex:1 1 auto; min-width:0; align-items:center; flex-wrap:wrap; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
@@ -47,11 +75,12 @@ export class ChisoSideChatStartSettings extends LitElement {
     @media(max-width:390px) { .model-picker { flex-basis:100%; } }
   `;
 
-  override connectedCallback() { super.connectedCallback(); void this.load(); }
+  override connectedCallback() { super.connectedCallback(); this.observeAgents(); void this.load(); }
   override updated(changed: Map<string, unknown>) {
+    this.observeAgents();
     if ((changed.has('parentId') || changed.has('remoteHost') || changed.has('tabId')) && this.loadedKey !== `${this.remoteHost}:${this.parentId}:${this.tabId}`) void this.load();
   }
-  override disconnectedCallback() { this.catalogController?.abort(); this.requestVersion++; this.loadedKey = ''; super.disconnectedCallback(); }
+  override disconnectedCallback() { this.catalogController?.abort();this.requestVersion++;this.optionsVersion++;this.stopAgents?.();this.stopAgents=undefined;this.loadedKey="";super.disconnectedCallback(); }
   private announce(selection: SideChatSelection | null) {
     this.dispatchEvent(new CustomEvent<SideChatSelection | null>('side-start-selection', { detail:selection, bubbles:true, composed:true }));
   }
@@ -75,16 +104,15 @@ export class ChisoSideChatStartSettings extends LitElement {
     try {
       const [parentResponse, optionsResponse] = await Promise.all([
         fetch(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.parentId)}`))),
-        fetch(apiPath(remoteChatPath(this.remoteHost, '/api/sdk-chat-start-options'))),
+        agentLibraryFor(this.remoteHost).startOptions(),
       ]);
       if (!parentResponse.ok) throw new Error((await parentResponse.text()).trim() || 'Main chat unavailable');
-      if (!optionsResponse.ok) throw new Error((await optionsResponse.text()).trim() || 'Available agents could not be loaded');
       const parent = await parentResponse.json() as SDKChat;
-      const options = (await optionsResponse.json() as StartOption[]).filter(option => option.harness !== 'amplifier');
+      const options = (agentLibraryFor(this.remoteHost).choices||optionsResponse).filter(option => option.harness !== 'amplifier');
       if (!this.isConnected || version !== this.requestVersion) return;
-      if (!options.length) throw new Error('No supported agents are available on this host');
       this.parent = parent;
       this.options = options;
+      if (!options.length) throw new Error('Enable an agent in AI Settings. Available agents update automatically.');
       const saved = this.savedSelection();
       const preferred = saved || parent;
       const harness = preferred.harness === 'amplifier' ? 'amplifier-unified' : preferred.harness;
@@ -101,6 +129,7 @@ export class ChisoSideChatStartSettings extends LitElement {
     }
   }
   private async loadCatalog(requested: SideChatSelection, version = ++this.requestVersion) {
+    this.catalogHarness=requested.harness;
     this.catalogController?.abort();
     const controller = this.catalogController = new AbortController();
     this.loading = true; this.error = ''; this.announce(null);

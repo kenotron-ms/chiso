@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -16,9 +15,7 @@ import (
 	"time"
 )
 
-// The installer is interactive, but these checks only inspect installed CLIs
-// and package metadata through the configured package manager. They run even
-// when no settings page is open.
+// Selected-only version metadata, independent of readiness and list rendering.
 var codingAgentVersions = []struct {
 	harness, executable, npmPackage string
 }{
@@ -44,16 +41,20 @@ type codingAgentVersion struct {
 }
 
 type codingAgentVersionCache struct {
-	mu        sync.RWMutex
-	refreshMu sync.Mutex
-	agents    []codingAgentVersion
-	disabled  bool
-	registry  map[string]*agentRegistryCheck
+	mu           sync.RWMutex
+	refreshMu    sync.Mutex
+	agents       []codingAgentVersion
+	disabled     bool
+	registry     map[string]*agentRegistryCheck
+	flights      map[string]*agentVersionFlight
+	fingerprints map[string]string
+	slots        chan struct{}
 }
 
 // registry is accessed only during refresh, under refreshMu. Each worker owns
 // one package's state; separate packages can fail and recover independently.
 type agentRegistryCheck struct {
+	mu          sync.Mutex
 	nextAttempt time.Time
 	backoff     time.Duration
 }
@@ -64,51 +65,17 @@ func (c *codingAgentVersionCache) snapshot() []codingAgentVersion {
 	return append([]codingAgentVersion(nil), c.agents...)
 }
 
-func (c *codingAgentVersionCache) run(ctx context.Context) {
-	c.refresh(ctx)
-	ticker := time.NewTicker(15 * time.Minute)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			c.refresh(ctx)
-		}
-	}
-}
+// Retained for older callers; version discovery is selected-only.
+func (c *codingAgentVersionCache) run(ctx context.Context) { <-ctx.Done() }
 
-func (c *codingAgentVersionCache) refresh(ctx context.Context) {
-	c.refreshMu.Lock()
-	defer c.refreshMu.Unlock()
-	agents := make([]codingAgentVersion, len(codingAgentVersions))
-	if c.registry == nil {
-		c.registry = make(map[string]*agentRegistryCheck)
-	}
-	for _, info := range codingAgentVersions {
-		if c.registry[info.npmPackage] == nil {
-			c.registry[info.npmPackage] = &agentRegistryCheck{}
-		}
-	}
-	var workers sync.WaitGroup
-	for i, info := range codingAgentVersions {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			agents[i] = c.inspectCodingAgent(ctx, info.harness, info.executable, info.npmPackage)
-		}()
-	}
-	workers.Wait()
-	if ctx.Err() != nil {
-		return
-	}
-	c.mu.Lock()
-	c.agents = agents
-	c.mu.Unlock()
-}
+// Deprecated catalog refresh deliberately performs no process/network work.
+func (c *codingAgentVersionCache) refresh(ctx context.Context) {}
 
 func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harness, executable, npmPackage string) codingAgentVersion {
 	status := codingAgentVersion{Harness: harness, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
+	if d, ok := libraryDefinition(harness); ok {
+		executable = libraryCommand(d)
+	}
 	path, err := sdkExecutablePath(executable)
 	if harness == "opencode" {
 		if v2Path, v2Version, v2Err := sdkOpenCodeV2Executable(ctx); v2Err == nil {
@@ -125,13 +92,8 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 			}
 		}
 		if status.Version == "" {
-			commandCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-			cmd := exec.CommandContext(commandCtx, path, "--version")
-			cmd.Dir = os.TempDir()
-			output, err := cmd.CombinedOutput()
-			cancel()
-			if err == nil {
-				status.Version = agentSemver.FindString(string(output))
+			if version, err := cachedAgentVersion(ctx, path); err == nil {
+				status.Version = version
 			}
 		}
 		if harness == "opencode" && !strings.HasPrefix(status.Version, "2.") {
@@ -146,7 +108,11 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 }
 
 func (c *codingAgentVersionCache) latestNPMPackageVersion(ctx context.Context, packageName string) string {
+	c.refreshMu.Lock()
 	check := c.registry[packageName]
+	c.refreshMu.Unlock()
+	check.mu.Lock()
+	defer check.mu.Unlock()
 	if time.Now().Before(check.nextAttempt) {
 		return ""
 	}
@@ -155,7 +121,8 @@ func (c *codingAgentVersionCache) latestNPMPackageVersion(ctx context.Context, p
 		return ""
 	}
 	if err == nil {
-		*check = agentRegistryCheck{}
+		check.nextAttempt = time.Time{}
+		check.backoff = 0
 		return version
 	}
 	if check.backoff == 0 {
@@ -216,10 +183,129 @@ func (s *Server) handleCodingAgentVersions(w http.ResponseWriter, _ *http.Reques
 }
 
 func (s *Server) handleCodingAgentVersionRefresh(w http.ResponseWriter, r *http.Request) {
-	s.agentVersions.refresh(r.Context())
-	if r.Context().Err() != nil {
-		http.Error(w, "scan cancelled", http.StatusServiceUnavailable)
+	harness := r.URL.Query().Get("harness")
+	if _, ok := libraryDefinition(harness); !ok {
+		http.Error(w, "Select an agent to refresh", http.StatusBadRequest)
 		return
 	}
-	s.handleCodingAgentVersions(w, r)
+	writeSDKJSON(w, http.StatusOK, map[string]any{"agents": []codingAgentVersion{s.agentVersions.refreshOne(r.Context(), harness)}})
+}
+
+// refreshOne coalesces metadata independently of readiness. No list endpoint or
+// startup timer calls this path. Failures retain previously verified versions.
+type agentVersionFlight struct {
+	done  chan struct{}
+	value codingAgentVersion
+}
+
+func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string) codingAgentVersion {
+	d, ok := libraryDefinition(harness)
+	if !ok {
+		return codingAgentVersion{}
+	}
+	_, _, key, _ := libraryLocalFacts(d)
+	c.refreshMu.Lock()
+	if c.flights == nil {
+		c.flights = map[string]*agentVersionFlight{}
+		c.fingerprints = map[string]string{}
+		if c.slots == nil {
+			c.slots = make(chan struct{}, 2)
+		}
+	}
+	if c.registry == nil {
+		c.registry = map[string]*agentRegistryCheck{}
+	}
+	flightKey := harness + ":" + key
+	if f := c.flights[flightKey]; f != nil {
+		c.refreshMu.Unlock()
+		select {
+		case <-f.done:
+			return f.value
+		case <-ctx.Done():
+			return codingAgentVersion{}
+		}
+	}
+	var previous codingAgentVersion
+	c.mu.RLock()
+	for _, v := range c.agents {
+		if v.Harness == harness {
+			previous = v
+			break
+		}
+	}
+	c.mu.RUnlock()
+	if at, err := time.Parse(time.RFC3339, previous.CheckedAt); err == nil && time.Since(at) < 30*time.Second && c.fingerprints[harness] == key {
+		c.refreshMu.Unlock()
+		return previous
+	}
+	var command, pkg string
+	for _, info := range codingAgentVersions {
+		if info.harness == harness {
+			command, pkg = info.executable, info.npmPackage
+			break
+		}
+	}
+	if command == "" {
+		command = d.Command
+	}
+	if c.registry[pkg] == nil {
+		c.registry[pkg] = &agentRegistryCheck{}
+	}
+	f := &agentVersionFlight{done: make(chan struct{})}
+	c.flights[flightKey] = f
+	c.refreshMu.Unlock()
+	go func() {
+		defer func() {
+			c.refreshMu.Lock()
+			if c.flights[flightKey] == f {
+				delete(c.flights, flightKey)
+			}
+			c.refreshMu.Unlock()
+			close(f.done)
+		}()
+		checkCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		select {
+		case c.slots <- struct{}{}:
+			defer func() { <-c.slots }()
+		case <-checkCtx.Done():
+			return
+		}
+		// One flight per harness; registry keys are not shared between supported entries.
+		current := c.inspectCodingAgent(checkCtx, harness, command, pkg)
+		if current.Version == "" {
+			current.Version = previous.Version
+		}
+		if current.LatestVersion == "" {
+			current.LatestVersion = previous.LatestVersion
+		}
+		current.UpdateAvailable = olderAgentVersion(current.Version, current.LatestVersion)
+		_, _, latestKey, _ := libraryLocalFacts(d)
+		c.refreshMu.Lock()
+		defer c.refreshMu.Unlock()
+		if latestKey != key {
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		found := false
+		for i, v := range c.agents {
+			if v.Harness == harness {
+				c.agents[i] = current
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.agents = append(c.agents, current)
+		}
+		c.fingerprints[harness] = key
+		f.value = current
+	}()
+	select {
+	case <-f.done:
+		return f.value
+	case <-ctx.Done():
+		return previous
+	}
 }

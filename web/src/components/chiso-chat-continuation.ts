@@ -2,6 +2,7 @@ import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
+import { agentLibrary } from '../lib/agent-library-store.js';
 import { sdkHarnessLabel, type SDKChat } from '../lib/sdk-chats.js';
 import type { ChisoUISelect } from '../ui/select.js';
 import '../ui/button.js';
@@ -27,6 +28,30 @@ export class ChisoChatContinuation extends LitElement {
   @state() private model = '';
   @state() private effort = '';
   private source?: SDKChat;
+  private stopAgents?:()=>void;
+  private agentKey='';
+  private optionsVersion=0;
+  private loadVersion=0;
+  override connectedCallback():void {
+    super.connectedCallback();
+    this.stopAgents=agentLibrary.subscribe(()=>{
+      if(!agentLibrary.ready||this.agentKey===agentLibrary.availabilityKey)return;
+      this.agentKey=agentLibrary.availabilityKey;void this.refreshDestinations();
+    });
+  }
+  override disconnectedCallback():void {this.optionsVersion++;this.loadVersion++;this.stopAgents?.();super.disconnectedCallback();}
+  private async refreshDestinations():Promise<void> {
+    const version=++this.optionsVersion;
+    try{
+      const choices=await agentLibrary.startOptions();
+      if(!this.isConnected||version!==this.optionsVersion)return;
+      this.destinations=CONTINUATION_HARNESSES.filter(h=>h!==this.chat.harness&&choices.some(c=>c.harness===h));
+      if(this.selectedDestination&&this.destinations.includes(this.selectedDestination))return;
+      this.loadVersion++;this.loading=false;
+      this.selectedDestination=this.destinations[0];this.catalog=undefined;
+      if(!this.blocked&&!this.switching)void this.load();
+    }catch{/* Keep existing choices during a transport outage. */}
+  }
 
   static override styles = css`
     .content { box-sizing:border-box; display:grid; gap:var(--ui-space-5); min-width:0; padding:var(--ui-space-7); max-height:72dvh; overflow:auto; }
@@ -49,12 +74,12 @@ export class ChisoChatContinuation extends LitElement {
   }
 
   private async load() {
+    const version=++this.loadVersion;
     this.loading = true;
     this.error = '';
     try {
-      const options = await fetch(apiPath('/api/sdk-chat-start-options'), {cache:'no-store'});
-      if (!options.ok) throw new Error('Could not check available harnesses.');
-      const choices = await options.json() as { harness: string }[];
+      const choices = await agentLibrary.startOptions();
+      if(!this.isConnected||version!==this.loadVersion)return;
       this.destinations = CONTINUATION_HARNESSES.filter(harness => harness !== this.chat.harness &&
         choices.some(choice => choice.harness === harness));
       this.selectedDestination = this.destinations[0];
@@ -62,24 +87,27 @@ export class ChisoChatContinuation extends LitElement {
       const source = await fetch(this.endpoint, {cache:'no-store'});
       if (!source.ok) throw new Error('Could not read the current chat.');
       this.source = await source.json() as SDKChat;
+      if(!this.isConnected||version!==this.loadVersion)return;
       if (this.source.harness !== this.chat.harness) throw new Error('The active harness changed. Reopen this dialog to refresh.');
-      await this.loadCatalog();
-    } catch (error) { this.error = (error as Error).message; }
-    finally { this.loading = false; }
+      await this.loadCatalog('',this.provider,version);
+    } catch (error) { if(version===this.loadVersion)this.error = (error as Error).message; }
+    finally { if(version===this.loadVersion)this.loading = false; }
   }
 
-  private async loadCatalog(model = '', provider = this.provider) {
+  private async loadCatalog(model = '', provider = this.provider, version=this.loadVersion) {
     const source = this.source;
+    const destination=this.destination;
     if (!source) return;
     const read = async (provider: string) => {
-      const params = new URLSearchParams({harness:this.destination, projectPath:source.projectPath, model, provider});
+      const params = new URLSearchParams({harness:destination, projectPath:source.projectPath, model, provider});
       const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`), {cache:'no-store'});
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not load destination models.');
       return await response.json() as ContinuationCatalog;
     };
     let catalog = await read(provider);
-    if (this.destination === 'amplifier-unified' && !provider && catalog.providers?.length)
+    if (destination === 'amplifier-unified' && !provider && catalog.providers?.length)
       catalog = await read(catalog.providers[0]);
+    if(!this.isConnected||version!==this.loadVersion||destination!==this.destination)return;
     if (!catalog.models.length) throw new Error('The destination returned no available models.');
     this.provider = catalog.provider || provider;
     this.catalog = catalog;
@@ -95,13 +123,15 @@ export class ChisoChatContinuation extends LitElement {
   }
 
   private async changeCatalog(model = '', provider = this.provider) {
+    const version=++this.loadVersion;
     this.loading = true;
     this.error = '';
-    try { await this.loadCatalog(model, provider); }
+    try { await this.loadCatalog(model, provider,version); }
     catch (error) {
+      if(version!==this.loadVersion)return;
       this.catalog = undefined;
       this.error = (error as Error).message;
-    } finally { this.loading = false; }
+    } finally { if(version===this.loadVersion)this.loading = false; }
   }
 
   private async chooseModel(model: string) {

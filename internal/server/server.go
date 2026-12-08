@@ -154,6 +154,7 @@ type Server struct {
 	updating      atomic.Bool
 	autoUpdate    *automaticUpdateState
 	agentVersions *codingAgentVersionCache
+	agentLibrary  *agentLibrary
 
 	sdkChats              *sdkChatHost
 	workWake              chan struct{}
@@ -226,7 +227,19 @@ func New(cfg Config) *Server {
 	if s.cfg.Theme.Palette == "" {
 		s.cfg = chisocfg.Defaults()
 	}
-	s.agentVersions = &codingAgentVersionCache{disabled: s.cfg.AgentUpdates.Disabled}
+	s.agentLibrary = newAgentLibrary()
+	s.agentVersions = &codingAgentVersionCache{disabled: s.cfg.AgentUpdates.Disabled, slots: s.agentLibrary.slots}
+	s.sdkChats.libraryEnabled = func(id string) bool {
+		l := s.agentLibrary
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		a := l.records[id]
+		if a == nil {
+			return true
+		}
+		mutating := libraryOperationPending(a.Operation) && (a.Operation.Kind == "install" || a.Operation.Kind == "update")
+		return a.Enabled && a.Installation == "present" && a.Uncertainty == "" && !mutating
+	}
 	s.hub.SetResolvedConfig(s.cfg)
 	s.autoUpdate = newAutomaticUpdateState(cfg.ConfigPath)
 	s.reconcileAutomaticUpdate()
@@ -330,6 +343,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PUT /api/ai/unified/connection", protect(http.HandlerFunc(s.handleUnifiedConnectionPut)))
 	s.mux.Handle("POST /api/ai/unified/check", protect(http.HandlerFunc(s.handleUnifiedConnectionCheck)))
 	s.mux.Handle("POST /api/ai/unified/install", protect(http.HandlerFunc(s.handleUnifiedInstall)))
+	s.registerAgentLibrary(protect)
 	s.mux.Handle("GET /api/ai/agents/versions", protect(http.HandlerFunc(s.handleCodingAgentVersions)))
 	s.mux.Handle("POST /api/ai/agents/versions/refresh", protect(http.HandlerFunc(s.handleCodingAgentVersionRefresh)))
 	s.mux.Handle("GET /api/ai/agents/runtimes", protect(http.HandlerFunc(s.handleAgentRuntimes)))
@@ -352,7 +366,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-chats/{id}/voice/gemini/tool", protect(http.HandlerFunc(s.handleGeminiVoiceTool)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/voice/gemini/end", protect(http.HandlerFunc(s.handleGeminiVoiceEnd)))
 	if s.sdkChats.onEvent == nil {
-		s.sdkChats.onEvent = s.sdkJobs.onChatEvent
+		s.sdkChats.onEvent = func(event sdkEvent) { s.sdkJobs.onChatEvent(event); s.recordLibraryEvent(event) }
 	}
 
 	// Voice CREDENTIALS, registered unconditionally -- unlike the routes
@@ -643,8 +657,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go s.runAutomaticUpdates(jobContext)
 	go s.recoverUpdateChats(jobContext)
 	s.meetingJobContext = jobContext
-	go s.agentVersions.run(jobContext)
-	go s.sdkChats.watchAgentInstalls(jobContext)
+	go s.runAgentLibrary(jobContext)
+	go s.observeLibraryRuntimes(jobContext)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -662,27 +676,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	s.sdkJobs.mu.Unlock()
 	jobsDone := make(chan struct{})
 	go func() { defer close(jobsDone); s.sdkJobs.loop(jobContext) }()
-	// Harness services have no browser owner. Bring them up with the server so
-	// opening a chat only reads its Go-owned history and never starts a provider.
-	prewarmDone := make(chan struct{})
-	defer func() { <-prewarmDone }()
-	go func() {
-		defer close(prewarmDone)
-		var workers sync.WaitGroup
-		for _, harness := range []string{"codex", "amplifier"} {
-			workers.Add(1)
-			go func(harness string) {
-				defer workers.Done()
-				if ctx.Err() != nil {
-					return
-				}
-				if err := s.sdkChats.ensure(harness); err != nil {
-					log.Printf("sdk chat %s prewarm: %v", harness, err)
-				}
-			}(harness)
-		}
-		workers.Wait()
-	}()
+	// Runtimes start lazily on selected preparation/use.
 
 	// Expired publications linger briefly as tombstones so a reader who is
 	// seconds late is told "this expired" rather than "this is not valid".

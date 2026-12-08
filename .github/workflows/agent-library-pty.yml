@@ -1,0 +1,61 @@
+name: Agent library PTY
+
+on:
+  pull_request:
+    paths:
+      - 'internal/server/agent_library*'
+      - 'web/src/components/chiso-agent-library*'
+      - 'web/scripts/verify-agent-library-pty.mjs'
+      - 'web/scripts/agent-library-pty.Dockerfile'
+      - '.github/workflows/agent-library-pty.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-sessiond:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            sdk-chat/package-lock.json
+      - name: Prepare public dependencies and artifact directory
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpam0g-dev
+          sudo install -d -o "$USER" -g "$(id -gn)" /home/ken/artifacts/agent-library-ci
+          npm --prefix web ci --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
+      - name: Build the actual application
+        run: |
+          npm --prefix web run build
+          go build -o /home/ken/artifacts/agent-library-ci/chiso ./cmd/chiso
+          docker build -t chiso-agent-library-pty:ci - < web/scripts/agent-library-pty.Dockerfile
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Verify URL handoff and protected Return in real sessiond PTYs
+        run: node web/scripts/verify-agent-library-pty.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-library-pty-evidence
+          path: |
+            /home/ken/artifacts/agent-library-ci/*.png
+            /home/ken/artifacts/agent-library-ci/verification.json
+            /home/ken/artifacts/agent-library-ci/server.log
+            /home/ken/artifacts/agent-library-ci/input-evidence
+            /home/ken/artifacts/agent-library-ci/launches
+          if-no-files-found: warn

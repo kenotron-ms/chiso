@@ -84,6 +84,12 @@ function codexInput(input) {
 }
 
 let sharedRuntime;
+// Observation never calls runtime(), which would start an app-server.
+export function observeCodexRuntime() {
+ const r=sharedRuntime;
+ const alive=r&&!r.closed&&r.process?.pid&&r.process.exitCode===null;
+ return {harness:'codex',state:alive?(r.observedReady?'running':'starting'):'stopped',generation:alive?String(r.process.pid):''};
+}
 function runtime() {
   if (!sharedRuntime || sharedRuntime.closed) sharedRuntime = new CodexRuntime();
   return sharedRuntime;
@@ -136,7 +142,7 @@ class CodexRuntime {
     this.process.on('error', error => this.fail(error));
     this.process.on('exit', (code, signal) => this.fail(new Error(
       `Codex app-server exited (${signal || code}): ${this.stderr}`)));
-    this.ready=this.initialize().catch(error=>{this.fail(error);this.process.stdin?.end();if(this.process.pid&&this.process.exitCode===null) this.process.kill('SIGTERM');throw error;});
+    this.ready=this.initialize().then(value=>{this.observedReady=true;return value;}).catch(error=>{this.fail(error);this.process.stdin?.end();if(this.process.pid&&this.process.exitCode===null) this.process.kill('SIGTERM');throw error;});
   }
 
   request(method, params) {

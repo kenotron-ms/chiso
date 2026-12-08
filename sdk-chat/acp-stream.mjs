@@ -18,6 +18,12 @@ const profiles = {
 export const isACPHarness = harness => Object.hasOwn(profiles, harness);
 
 const runtimes = new Map();
+export function observeACPRuntimes() {
+ return Object.keys(profiles).map(harness=>{
+  const running=[...runtimes.values()].filter(r=>r.harness===harness&&r.process?.pid&&r.process.exitCode===null&&!r.exitError);
+  return {harness,state:running.length?(running.some(r=>r.observedReady)?'running':'starting'):'stopped',generation:running.map(r=>r.process.pid).sort().join(':')};
+ });
+}
 function opencodeEnvironment(mcpServers) {
   let config = {};
   if (process.env.OPENCODE_CONFIG_CONTENT) {
@@ -147,6 +153,7 @@ class ACPRuntime {
             throw new Error('Antigravity CLI does not advertise Gemini API key authentication');
           await this.connection.authenticate({ methodId: 'gemini-api-key' });
         }
+        this.observedReady=true;
         return result;
       });
   }

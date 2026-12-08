@@ -76,7 +76,10 @@ sdk-chat-deps:
 		-a -d sdk-chat/node_modules/@earendil-works/pi-coding-agent \
 		-a -d sdk-chat/node_modules/@deepseek-ai/dsh-sdk-client \
 		-a -d sdk-chat/node_modules/@modelcontextprotocol/sdk \
-		-a -d sdk-chat/node_modules/ws || npm ci --omit=optional --ignore-scripts --prefix sdk-chat
+		-a -d sdk-chat/node_modules/ws \
+		&& node -e 'require("./sdk-chat/node_modules/node-addon-require-builtin")' >/dev/null 2>&1 \
+		|| npm ci --include=optional --ignore-scripts --prefix sdk-chat
+	@node -e 'require("./sdk-chat/node_modules/node-addon-require-builtin")'
 
 build: web sdk-chat-deps
 	go build -ldflags "-X main.version=$(DEV_VERSION)" -o bin/chiso ./cmd/chiso

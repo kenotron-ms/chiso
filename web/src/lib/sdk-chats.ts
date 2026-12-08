@@ -1,5 +1,6 @@
 import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath } from './base-path.js';
+import { agentLibrary } from './agent-library-store.js';
 import { remotesStore } from './remotes-store.js';
 import { chatHost, projectHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './remote-chat-routes.js';
 export const SDK_HARNESSES = ['codex', 'claude', 'copilot', 'amplifier-unified', 'pi', 'opencode', 'deepseek', 'antigravity'] as const;
@@ -32,6 +33,11 @@ class SDKChatStore {
     this.nameEvents?.close();
     const source = new EventSource(apiPath('/api/sdk-chat-names/events'));
     this.nameEvents = source;
+    source.addEventListener('agent-library',event=>{
+      if(this.nameEvents!==source)return;
+      try{agentLibrary.adopt(JSON.parse((event as MessageEvent).data));}catch{/* Reconnect/HTTP catch-up retains known state. */}
+    });
+    source.onerror=()=>{if(this.nameEvents===source&&!document.hidden)agentLibrary.connectionInterrupted();};
     source.onopen = () => {
       if (this.nameEvents === source && Date.now()-this.lastResumeAt >= 250) void this.refresh();
     };

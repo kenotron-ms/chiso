@@ -16,6 +16,7 @@ import (
 
 type sdkReadTraceKey struct{}
 type sdkReadEntry struct {
+	operation   string
 	done        chan struct{}
 	result      json.RawMessage
 	err         error
@@ -84,7 +85,7 @@ func (c *sdkReadCache) get(ctx context.Context, key, operation string, ttl time.
 			}
 		}
 		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 40*time.Second)
-		entry = &sdkReadEntry{done: make(chan struct{}), cancel: cancel, loadContext: loadCtx}
+		entry = &sdkReadEntry{operation: operation, done: make(chan struct{}), cancel: cancel, loadContext: loadCtx}
 		c.entries[key] = entry
 		go func() {
 			defer cancel()
@@ -179,6 +180,32 @@ func (c *sdkReadCache) invalidate() {
 	c.entries = nil
 	c.failures = nil
 	c.mu.Unlock()
+}
+
+// Explicit selected-agent refresh does not discard unrelated chat settings.
+func (c *sdkReadCache) invalidateOperation(operation string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, entry := range c.entries {
+		if entry.operation == operation {
+			delete(c.entries, key)
+		}
+	}
+	delete(c.failures, operation)
+}
+func (c *sdkReadCache) pendingOperation(operation string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, entry := range c.entries {
+		if entry.operation == operation && entry.clients > 0 && entry.loadContext.Err() == nil {
+			select {
+			case <-entry.done:
+			default:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func sdkReadKey(operation string, chat *sdkChat, provider string) string {
