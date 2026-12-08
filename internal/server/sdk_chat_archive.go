@@ -15,6 +15,11 @@ const archivedByUser = "Chat archived by user"
 func (h *sdkChatHost) archiveChat(id string, pinned *bool) (sdkChat, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.archiveChatLocked(id, pinned)
+}
+
+// Caller holds h.mu and the Work admission lock.
+func (h *sdkChatHost) archiveChatLocked(id string, pinned *bool) (sdkChat, error) {
 	c := h.chats[id]
 	if !c.Archived {
 		previous := *c

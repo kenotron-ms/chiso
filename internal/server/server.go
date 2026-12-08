@@ -526,6 +526,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/chat-ui/navigate", protect(http.HandlerFunc(s.handleChatUINavigation)))
 	s.mux.Handle("PATCH /api/sdk-chats/{id}", protect(http.HandlerFunc(s.handleSDKChat)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/archive", protect(http.HandlerFunc(s.handleSDKChatArchive)))
+	s.mux.Handle("POST /api/sdk-chats/archive-finished-work", protect(http.HandlerFunc(s.handleSDKChatArchiveFinishedWork)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/settings", protect(http.HandlerFunc(s.handleSDKChatSettings)))
 	s.mux.Handle("PATCH /api/sdk-chats/{id}/settings", protect(http.HandlerFunc(s.handleSDKChatSettings)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/memory-settings", protect(http.HandlerFunc(s.handleSDKChatMemorySettings)))

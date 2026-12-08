@@ -220,6 +220,31 @@ class SDKChatStore {
     this.archiveSearchDirty = true;
     await this.refresh();
   }
+  async archiveFinishedWork(scope: {projectId?:string; host?:string} | undefined, currentSession: string) {
+    const hosts = scope ? [scope.host || ''] : ['', ...this.remoteHosts.filter(host => host.state === 'connected').map(host => host.id)];
+    const results = await Promise.allSettled(hosts.map(async host => {
+      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chats/archive-finished-work')), {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({projectId:scope?.projectId, excludeSessionIds:currentSession && chatHost(currentSession) === host ? [currentSession] : []}),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return await response.json() as {archived:number; skipped:Record<string,number>; failed:string[]};
+    }));
+    let archived = 0, failed = 0;
+    const skipped:Record<string,number> = {};
+    const unavailable = scope ? [] : this.remoteHosts.filter(host => host.state !== 'connected').map(host => host.name);
+    results.forEach((result,index) => {
+      if (result.status === 'rejected') unavailable.push(this.remoteHosts.find(host => host.id === hosts[index])?.name || 'This machine');
+      else {
+        archived += result.value.archived;
+        failed += result.value.failed.length;
+        for (const [reason,count] of Object.entries(result.value.skipped)) skipped[reason] = (skipped[reason] || 0) + count;
+      }
+    });
+    this.archiveSearchDirty = true;
+    await this.refresh();
+    return {archived, failed, skipped, unavailable};
+  }
   async setArchived(id: string, archived: boolean) {
     const response = await fetch(apiPath(`/api/sdk-chats/${encodeURIComponent(id)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived }) });
     if (!response.ok) throw new Error(await response.text());
