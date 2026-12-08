@@ -1778,6 +1778,8 @@ export class ChisoApp extends LitElement {
       <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel}>
           <chiso-sidebar
             class="navigation-motion"
+            .appTheme=${store.config.theme.app}
+            .backdrop=${store.config.theme.backdrop}
             ?hidden=${!isWide}
             ?data-open=${!this._sidebarCollapsed}
             ?inert=${!isWide || this._sidebarCollapsed}

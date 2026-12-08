@@ -7,6 +7,7 @@ import { icon } from '../lib/icons.js';
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/sidebar-width.js';
 import { fetchUpdateStatus, type UpdateStatus } from '../lib/update.js';
 import { macAppVersion } from '../lib/mac-app.js';
+import { appIconImage } from '../lib/pwa-icon.js';
 import type { ChisoChatList } from './chiso-chat-list.js';
 import '../ui/button.js';
 import '../ui/nav-item.js';
@@ -74,9 +75,21 @@ export class ChisoSidebar extends LitElement {
       padding: 0 var(--ui-space-3) var(--ui-space-6);
     }
     .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--ui-space-2);
       flex: none;
       padding: var(--ui-space-4) var(--ui-space-3) var(--ui-space-5);
     }
+    .about { min-width: 0; }
+    .about::part(button) { min-width: 0; gap: var(--ui-space-4); font-weight: 500; }
+    .brand-mark { position: relative; flex: none; width: calc(var(--ui-icon-lg) + var(--ui-space-2)); height: calc(var(--ui-icon-lg) + var(--ui-space-2)); }
+    .brand-layer { position: absolute; inset: 0; mask: var(--brand-mask) center/contain no-repeat; }
+    .brand-ink { background: var(--ui-accent); }
+    .brand-paper { background: color-mix(in srgb, var(--ui-accent) 35%, transparent); }
+    .version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (forced-colors: active) { .brand-ink { background: CanvasText; } .brand-paper { background: GrayText; } }
     .drawer-footer-actions { display: none; }
     :host([drawer]) .fixed-actions { display: none; }
     :host([drawer]) .nav-actions {
@@ -172,6 +185,9 @@ export class ChisoSidebar extends LitElement {
   @property({ type: String }) selectedSDKChat = '';
   /** The phone drawer has a title bar of its own above this component. */
   @property({ type: Boolean, reflect: true }) drawer = false;
+  @property() appTheme = 'neutral';
+  @property() backdrop = 'none';
+  @state() private versionLoading = true;
   @state() private updateStatus: UpdateStatus | null = null;
   private readonly scrollFadeObserver = new ResizeObserver(() => this.updateScrollFade());
 
@@ -203,11 +219,13 @@ export class ChisoSidebar extends LitElement {
   override firstUpdated(): void {
     void fetchUpdateStatus()
       .then((status) => { if (this.isConnected) this.updateStatus = status; })
-      .catch(() => { /* The footer omits the version when status is unavailable. */ });
+      .catch(() => { /* About remains available when the status endpoint is offline. */ })
+      .finally(() => { if (this.isConnected) this.versionLoading = false; });
   }
 
   private onUpdateChecked = (event: Event): void => {
     this.updateStatus = (event as CustomEvent<UpdateStatus>).detail;
+    this.versionLoading = false;
   };
 
   private onContentScroll = (event: Event): void => {
@@ -229,12 +247,24 @@ export class ChisoSidebar extends LitElement {
         </chiso-ui-button>
       </div>`;
     }
-    const version = macAppVersion() || this.updateStatus?.currentVersion;
-    const description = version ? version.startsWith('v') ? version : `v${version}` : '';
-    return html`<div class="footer"><chiso-ui-nav-item label="Settings" description=${description}
-      @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}>
-      <span slot="icon">${icon(Settings, { size: 16 })}</span>
-    </chiso-ui-nav-item></div>`;
+    const version = (macAppVersion() || this.updateStatus?.currentVersion || '').trim();
+    const description = version ? version.startsWith('v') ? version : `v${version}`
+      : this.versionLoading ? 'Loading…' : 'Version unavailable';
+    const aboutLabel = `About Chiso · ${description}`;
+    return html`<div class="footer">
+      <chiso-ui-button class="about" variant="quiet" align="start" accessible-label=${aboutLabel} tooltip=${aboutLabel}
+        @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'about' }, bubbles: true, composed: true }))}>
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-layer brand-ink" style=${`--brand-mask:url("${appIconImage(this.backdrop, 'stamp-ink.png', this.appTheme)}")`}></span>
+          <span class="brand-layer brand-paper" style=${`--brand-mask:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
+        </span>
+        <span class="version">${description}</span>
+      </chiso-ui-button>
+      <chiso-ui-button icon-only variant="quiet" tone="muted" accessible-label="Settings" tooltip="Settings"
+        @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}>
+        ${icon(Settings, { size: 18 })}
+      </chiso-ui-button>
+    </div>`;
   }
 
   override render() {

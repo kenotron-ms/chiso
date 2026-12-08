@@ -17,7 +17,7 @@ const chats = [
   { id:'sidebar-deepseek', title:'Verify footer actions', harness:'deepseek', state:'idle', projectPath:'/home/demo/chiso', createdAt:'2026-11-02T00:00:00Z', workspaceId:'sidebar-project' },
 ];
 
-function view(destination: Destination = 'newChatActive', drawer = false) {
+function view(destination: Destination = 'newChatActive', drawer = false, appTheme = 'neutral', backdrop = 'contours', width = '348px') {
   const sidebar = html`<chiso-sidebar
     style="width:100%;height:100%"
     .newChatActive=${destination === 'newChatActive'}
@@ -27,23 +27,32 @@ function view(destination: Destination = 'newChatActive', drawer = false) {
     .skillsActive=${destination === 'skillsActive'}
     .selectedSDKChat=${'sidebar-claude'}
     .drawer=${drawer}
+    .appTheme=${appTheme}
+    .backdrop=${backdrop}
   ></chiso-sidebar>`;
-  return html`<div style="box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;height:100dvh;width:${drawer ? '100vw' : '348px'};max-width:100vw;overflow:hidden;background:var(--ui-surface-nav);border-right:1px solid var(--ui-border);border-radius:0">
+  return html`<div style="box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;height:100dvh;width:${drawer ? '100vw' : width};max-width:100vw;overflow:hidden;background:var(--ui-surface-nav);border-right:1px solid var(--ui-border);border-radius:0">
     ${drawer ? html`<header style="box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;flex:none;min-height:60px;padding:env(safe-area-inset-top,0px) 24px 0;background:var(--ui-surface-nav);border-bottom:1px solid var(--ui-border);font-size:32px;font-weight:600"><span>chiso</span><button aria-label="Close navigation" style="border:0;background:transparent;color:inherit;font-size:20px">×</button></header>` : ''}
     <div style="flex:1;min-height:0">${sidebar}</div>
   </div>`;
 }
 
-const meta = {
-  title:'Composites/Sidebar', tags:['autodocs'],
-  parameters:{ fullBleed:true, layout:'fullscreen', apiFixture:({url}:{url:URL}) => {
+function apiFixture(version = '0.60.21') {
+  return ({url}:{url:URL}) => {
     if (url.pathname.endsWith('/api/sdk-chats')) return fixtureJSON(chats);
     if (url.pathname.endsWith('/api/sdk-projects')) return fixtureJSON([{id:'sidebar-project',name:'Chiso',path:'/home/demo/chiso',pinned:true,sourceFolders:[]}]);
     if (url.pathname.endsWith('/api/remotes')) return fixtureJSON({connected:[],discovered:[]});
-    if (url.pathname.endsWith('/api/update/status')) return fixtureJSON({devBuild:true,currentVersion:'dev'});
+    if (url.pathname.endsWith('/api/update/status')) {
+      if (version === 'loading') return new Promise<Response>(() => {});
+      if (version === 'unavailable') return fixtureJSON({error:'Unavailable'},503);
+      return fixtureJSON({devBuild:false,currentVersion:version});
+    }
     return fixtureJSON({});
-  } },
-  render:() => view(),
+  };
+}
+const meta = {
+  title:'Composites/Sidebar', tags:['autodocs'],
+  parameters:{ fullBleed:true, layout:'fullscreen', apiFixture:apiFixture() },
+  render:(_args, context) => view('newChatActive',false,String(context.globals['appTheme'] || 'neutral'),String(context.globals['chatBackdrop'] || 'contours')),
 } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -55,7 +64,19 @@ export const SkillsSelected: Story = { render:() => view('skillsActive') };
 export const PhoneDrawer: Story = {
   globals:{ viewport:{value:'phone390',isRotated:false} }, render:() => view('newChatActive',true),
 };
-export const LightPalette: Story = { globals:{palette:'github-light'} };
+export const LightPalette: Story = { globals:{palette:'github-light',appMode:'light'} };
+export const DarkPalette: Story = { globals:{appMode:'dark'} };
+export const VersionLoading: Story = { parameters:{apiFixture:apiFixture('loading')} };
+export const VersionUnavailable: Story = { parameters:{apiFixture:apiFixture('unavailable')} };
+export const LongVersionNarrow: Story = { parameters:{apiFixture:apiFixture('v0.60.21-preview.123456789+abcdef')}, render:() => view('newChatActive',false,'neutral','none','160px') };
+export const NativeVersion: Story = {
+  beforeEach:() => {
+    window.muxtermDesktopVersion = '0.60.20';
+    return () => { delete window.muxtermDesktopVersion; };
+  },
+};
+export const PhoneDrawerLight: Story = { ...PhoneDrawer, globals:{viewport:{value:'phone390',isRotated:false},appMode:'light'} };
+
 
 /** Interactive shell fixture shares the production motion styles and keeps the
  * same sidebar and editor nodes through reversal. Use OS reduced motion too. */
