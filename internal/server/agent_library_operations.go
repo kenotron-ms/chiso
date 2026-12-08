@@ -437,6 +437,14 @@ func (s *Server) handleAgentLibraryTerminal(w http.ResponseWriter, r *http.Reque
 	}
 	op := *a.Operation
 	l.mu.Unlock()
+	// Workspace creation is acknowledged before CreatePane. Never bind a
+	// socket to its temporary zero pane: it would silently discard all output
+	// from the eventual setup pane. The terminal reconnects with the same
+	// operation handle once sessiond has acknowledged the actual PTY.
+	if !op.PTYKnown || op.Pane <= 0 {
+		http.Error(w, "Setup PTY is still being prepared", http.StatusConflict)
+		return
+	}
 	if op.DaemonRevision == "" || op.DaemonRevision != libraryDaemonRevision() {
 		http.Error(w, "Setup daemon changed; the retained command outcome is unconfirmed", http.StatusConflict)
 		return
