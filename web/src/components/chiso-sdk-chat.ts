@@ -1,3 +1,4 @@
+import { offlineStorageKey } from '../lib/offline-scope.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
@@ -19,7 +20,7 @@ import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-imag
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { CONTINUATION_HARNESSES } from './chiso-chat-continuation.js';
-import { apiPath, apiPathForHost, BASE_PATH } from '../lib/base-path.js';
+import { apiPath, apiPathForHost } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import { fetchVoiceStatus } from '../lib/voice-settings.js';
 import { sdkVoiceCall, type SDKVoiceState } from '../lib/sdk-voice-session.js';
@@ -94,8 +95,8 @@ type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor
 type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
 const transcriptCache = new Map<string, CachedTranscript>();
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
-const transcriptIdentity = (id:string,host='') => JSON.stringify([BASE_PATH,host,id]);
-const transcriptCacheKey = (id: string,host='') => `muxterm-chat-transcript:v4:${transcriptIdentity(id,host)}`;
+const transcriptIdentity = (id:string,host='') => offlineStorageKey(JSON.stringify([host,id]));
+const transcriptCacheKey = (id: string,host='') => offlineStorageKey(`muxterm-chat-transcript:v4:${JSON.stringify([host,id])}`);
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);

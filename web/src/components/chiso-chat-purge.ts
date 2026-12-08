@@ -1,3 +1,4 @@
+import { offlineStorageKey } from '../lib/offline-scope.js';
 import { markMissingChat } from '../lib/missing-chats.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
@@ -15,7 +16,7 @@ import type {ChisoUITextField} from '../ui/text-field.js';
 
 export interface ChatPurgeItem { id:string; title?:string; harness:string; projectPath?:string; archivedAt:string; state:string; detail?:string; native:string; fileBytes:number }
 export interface ChatPurgeBatch { id:string; createdAt:string; cutoff:string; state:string; missingDates:number; excluded:number; more:boolean; items:ChatPurgeItem[]; sqlite:string }
-const receiptKey = (host:string) => `chiso-chat-purge:${host || 'local'}`;
+const receiptKey = (host:string) => offlineStorageKey(`chiso-chat-purge:${host || 'local'}`);
 const PAGE_SIZE=25;
 @customElement('chiso-chat-purge')
 export class ChisoChatPurge extends LitElement {

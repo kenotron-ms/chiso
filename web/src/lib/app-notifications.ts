@@ -1,3 +1,4 @@
+import { offlineStorageKey } from './offline-scope.js';
 import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 import { remotesStore } from './remotes-store.js';
 import { remoteChatPath } from './remote-chat-routes.js';
@@ -33,7 +34,7 @@ export function notificationDescription(n:AppNotification):string | undefined {
   return [notificationOriginLabel(n),n.detail].filter(Boolean).join('\n') || undefined;
 }
 export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
-const key = `muxterm:notifications:v1:${BASE_PATH}`;
+const key = offlineStorageKey('muxterm:notifications:v2');
 const windowIdKey = key + ':window';
 let windowId = crypto.randomUUID() as string;
 try { windowId=sessionStorage.getItem(windowIdKey) || windowId; sessionStorage.setItem(windowIdKey,windowId); } catch { /* Private browser modes may deny storage. */ }
