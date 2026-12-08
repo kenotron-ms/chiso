@@ -58,3 +58,10 @@ export const NewAfterDismissAll:Story={play:async({canvasElement})=>{
 export const PhoneDismissAll:Story={...DismissAll,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const LightDismissAll:Story={...DismissAll,globals:{appMode:'light'}};
 export const DarkDismissAll:Story={...DismissAll,globals:{appMode:'dark'}};
+
+export const PhoneSwipeAndScroll:Story={globals:{viewport:{value:'phone390',isRotated:false}},play:async({canvasElement})=>{
+ await clear();
+ for(let i=1;i<=12;i++) await appNotifications.publish({id:crypto.randomUUID(),type:'storybook',severity:i%3===0 ? 'error' : 'info',title:`Project update ${i}`,detail:'Swipe this row left or right to dismiss. Vertical gestures scroll through older notifications.',actionLabel:'Open update'});
+ await open(canvasElement);
+}};
+export const PhoneLandscapeHistory:Story={...PhoneSwipeAndScroll,globals:{viewport:{value:'phone390',isRotated:true}}};

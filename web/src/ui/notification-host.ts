@@ -1,6 +1,7 @@
 import { LitElement, css, html } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
+import { phoneNotificationMedia } from '../lib/notification-layout.js';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
@@ -54,11 +55,16 @@ export class ChisoNotificationHost extends LitElement {
     const v = window.visualViewport;
     const keyboard=v ? Math.max(0, window.innerHeight-v.height-v.offsetTop) : 0;
     this.style.setProperty('--notification-keyboard',`${keyboard}px`);
-    if (window.innerWidth>=768) return;
-    const composer=document.querySelector('chiso-app')?.shadowRoot?.querySelector('chiso-sdk-chat')?.shadowRoot?.querySelector('.composer-wrap');
-    const rect=composer?.getBoundingClientRect();
-    const bottom=Math.max(100+keyboard,rect && rect.width>0 && rect.top>0 ? window.innerHeight-rect.top+12 : 0);
-    this.style.setProperty('--notification-bottom',`${bottom}px`);
+    this.style.setProperty('--notification-viewport-top',`${v?.offsetTop || 0}px`);
+    this.style.setProperty('--notification-viewport-height',`${v?.height || window.innerHeight}px`);
+    const phone=matchMedia(phoneNotificationMedia).matches;
+    const stack=this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
+    stack?.configure({swipeDirections:phone ? ['left','right'] : null});
+    // Keep the same Sonner group and receipts when rotating/resizing. Its
+    // position selectors own stack lift/entry/exit as well as the anchor.
+    stack?.shadowRoot?.querySelectorAll<HTMLElement>('[data-sonner-toaster]').forEach(list=>{
+      list.dataset.yPosition=phone ? 'top' : 'bottom';
+    });
 
   };
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
@@ -79,10 +85,13 @@ export class ChisoNotificationHost extends LitElement {
           const next=(event as FocusEvent).relatedTarget;
           if (!(next instanceof Node) || !stack.shadowRoot?.contains(next)) stack.configure({expand:false});
         });
+        stack.shadowRoot.addEventListener('pointerdown', event => {
+          if(event.composedPath().some(node=>node instanceof HTMLButtonElement)) event.stopPropagation();
+        },true);
         stack.shadowRoot.querySelector('section')?.setAttribute('aria-live','off');
         const sheet=new CSSStyleSheet();
         sheet.replaceSync(`
-          [data-sonner-toaster][data-sonner-theme] { font-family:var(--ui-font-sans); --normal-bg:var(--ui-surface-raised); --normal-text:var(--ui-text); --normal-border:var(--ui-notification-border); --border-radius:var(--ui-radius-sm); --width:min(var(--ui-notification-width),calc(100vw - var(--ui-space-9))) !important; bottom:calc(var(--ui-space-11) + env(safe-area-inset-bottom) + var(--notification-keyboard,0px)) !important; right:var(--ui-space-6) !important; }
+          [data-sonner-toaster][data-sonner-theme] { top:auto !important; font-family:var(--ui-font-sans); --normal-bg:var(--ui-surface-raised); --normal-text:var(--ui-text); --normal-border:var(--ui-notification-border); --border-radius:var(--ui-radius-sm); --width:min(var(--ui-notification-width),calc(100vw - var(--ui-space-9))) !important; bottom:calc(var(--ui-space-11) + env(safe-area-inset-bottom) + var(--notification-keyboard,0px)) !important; right:var(--ui-space-6) !important; }
           [data-sonner-toaster] [data-sonner-toast] { background:var(--ui-surface-raised); color:var(--ui-text); border:var(--ui-space-px) solid var(--ui-notification-border); border-radius:var(--ui-radius-sm); box-shadow:var(--ui-notification-shadow); padding:var(--ui-space-5); font-size:var(--ui-text-md); }
           [data-sonner-toast] [data-slot='description'] { color:var(--ui-text-muted); max-height:8em; overflow:auto; overflow-wrap:anywhere; }
           [data-sonner-toast] [data-button] { background:transparent; color:var(--ui-accent); border:0; padding:var(--ui-space-2); font:inherit; }
@@ -92,12 +101,16 @@ export class ChisoNotificationHost extends LitElement {
           [data-sonner-toast][data-type='info'] [data-slot='icon'] { color:var(--ui-accent); }
           [data-sonner-toast][data-type='warning'] [data-slot='icon'] { color:var(--ui-warning); }
           [data-sonner-toast]:focus-visible, [data-sonner-toast] button:focus-visible { outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:var(--ui-space-3); }
-          @media(max-width:767.98px) { [data-sonner-toaster][data-sonner-theme] { --width:calc(100vw - var(--ui-space-8)) !important; width:calc(100vw - var(--ui-space-8)) !important; right:var(--ui-space-5) !important; left:auto !important; bottom:calc(var(--notification-bottom,var(--ui-notification-mobile-bottom)) + env(safe-area-inset-bottom)) !important; } [data-sonner-toaster][data-sonner-theme] [data-sonner-toast] { width:100% !important; left:0 !important; right:0 !important; margin:0 !important; } }
+          @media ${phoneNotificationMedia} {
+            [data-sonner-toaster][data-sonner-theme] { --phone-left:max(var(--ui-space-5),env(safe-area-inset-left,0px)); --phone-right:max(var(--ui-space-5),env(safe-area-inset-right,0px)); --width:calc(100vw - var(--phone-left) - var(--phone-right)) !important; width:var(--width) !important; left:var(--phone-left) !important; right:var(--phone-right) !important; top:calc(var(--notification-viewport-top,0px) + env(safe-area-inset-top,0px) + var(--ui-nav-height) + var(--ui-space-4)) !important; bottom:auto !important; }
+            [data-sonner-toaster][data-sonner-theme] [data-sonner-toast] { width:100% !important; left:0 !important; right:0 !important; margin:0 !important; touch-action:pan-y pinch-zoom; }
+            [data-sonner-toast] [data-slot='description'] { max-height:min(8em,calc(var(--notification-viewport-height,100dvh) - var(--ui-nav-height) - env(safe-area-inset-top,0px) - 140px)); }
+          }
           @media(prefers-reduced-motion:reduce) { [data-sonner-toast] { transition:none !important; animation:none !important; } }
         `);
         stack.shadowRoot.adoptedStyleSheets=[...stack.shadowRoot.adoptedStyleSheets,sheet];
       }
-      const limit = matchMedia('(max-width:767.98px)').matches ? 1 : 3;
+      const limit = matchMedia(phoneNotificationMedia).matches ? 1 : 3;
       stack.configure({visibleToasts:limit});
       const restore = !this.restored;
       this.restored = true;
@@ -143,6 +156,7 @@ export class ChisoNotificationHost extends LitElement {
         if (stack.shadowRoot.activeElement) stack.getToasts().forEach(t=>t.pauseTimer());
         announced.push(n);
       }
+      this.viewport();
       const queued=appNotifications.history.filter(n=>!n.presented && !n.dismissed).length;
       const queueChanged=queued!==this.lastQueuedCount;
       this.lastQueuedCount=queued;
