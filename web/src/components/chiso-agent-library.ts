@@ -58,11 +58,12 @@ export class ChisoAgentLibrary extends LitElement {
     .grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--ui-space-10) var(--ui-space-8); max-width:var(--ui-agent-library-width); padding:var(--ui-space-11) 0 var(--ui-space-8); }
     .agent { appearance:none; display:flex; flex-direction:column; align-items:center; gap:var(--ui-space-6); padding:var(--ui-space-5) var(--ui-space-2); background:transparent; border:0; color:var(--ui-text); font:inherit; cursor:pointer; border-radius:var(--ui-radius-xl); }
     .agent:focus-visible { outline:var(--ui-space-1) solid var(--ui-focus); outline-offset:var(--ui-space-3); }
-    .tile { position:relative; display:grid; place-items:center; width:var(--ui-agent-icon-size); height:var(--ui-agent-icon-size); border-radius:var(--ui-agent-icon-radius); background:var(--tile-color,var(--ui-agent-mark-surface)); box-shadow:var(--ui-shadow-control); }
-    .tile img { color-scheme:light; width:var(--ui-agent-mark-size); height:var(--ui-agent-mark-size); object-fit:contain; border-radius:var(--ui-radius-lg); }
+    .tile { position:relative; display:grid; place-items:center; width:var(--ui-agent-icon-size); height:var(--ui-agent-icon-size); border-radius:var(--ui-agent-icon-radius); box-shadow:var(--ui-shadow-control); }
+    .tile::before { content:''; position:absolute; inset:0; border-radius:inherit; background:var(--tile-color,var(--ui-agent-mark-surface)); }
+    .tile img { position:relative; color-scheme:light; width:var(--ui-agent-mark-size); height:var(--ui-agent-mark-size); object-fit:contain; border-radius:var(--ui-radius-lg); }
     img.native-size { object-fit:scale-down; }
-    .absent { filter:grayscale(1); }
-    .installing { animation:installation 1.6s ease-in-out infinite alternate; }
+    .absent::before,.absent img { filter:grayscale(1); }
+    .installing::before,.installing img { animation:installation 1.6s ease-in-out infinite alternate; }
     .name { font-size:var(--ui-text-lg); font-weight:550; text-align:center; overflow-wrap:anywhere; }
     .dot { position:absolute; top:calc(-1 * var(--ui-space-2)); right:calc(-1 * var(--ui-space-2)); width:var(--ui-agent-dot-size); height:var(--ui-agent-dot-size); border-radius:var(--ui-radius-pill); background:var(--ui-agent-running); border:var(--ui-space-1) solid var(--ui-surface-overlay); }
     .dot.failure { background:var(--ui-danger); }
@@ -85,7 +86,7 @@ export class ChisoAgentLibrary extends LitElement {
     @keyframes spin { to { transform:rotate(360deg); } }
     @keyframes installation { from { filter:grayscale(1); } to { filter:grayscale(0); } }
     @keyframes connecting { from { opacity:.3; } to { opacity:1; } }
-    @media (prefers-reduced-motion:reduce) { .spinner,.installing,.dot.starting { animation:none; } }
+    @media (prefers-reduced-motion:reduce) { .spinner,.installing::before,.installing img,.dot.starting { animation:none; } }
     @media (max-width:500px) { .grid { gap:var(--ui-space-8) var(--ui-space-5); padding-top:var(--ui-space-8); } .tile { width:var(--ui-agent-icon-size-phone); height:var(--ui-agent-icon-size-phone); border-radius:var(--ui-radius-2xl); } .tile img { width:var(--ui-agent-mark-size-phone); height:var(--ui-agent-mark-size-phone); } .name { font-size:var(--ui-text-sm); } .details { padding:var(--ui-space-7); } }
   `;
   override connectedCallback(): void {
