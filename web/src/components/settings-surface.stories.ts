@@ -114,12 +114,15 @@ function fixtureForVoice(initialVoice: VoiceStatus): ApiFixture {
   };
 }
 
-function agentForceRestartFixture(_failed = false): ApiFixture {
+function agentForceRestartFixture(failed = false): ApiFixture {
   const base=fixtureForVoice(DEFAULT_VOICE_STATUS);
   let repaired=false;
   return async request=>{
+    if(request.url.pathname.endsWith('/api/ai/library/codex/refresh')){
+      if(failed)return new Response('Selected agent status unavailable',{status:503});
+      repaired=true;
+    }
     const response=await base(request);
-    if(request.url.pathname.endsWith('/api/ai/library/codex/refresh'))repaired=true;
     if(request.url.pathname.includes('/api/ai/library')&&response){
       const copy=response.clone();let body;try{body=await copy.json() as {agents?:Array<Record<string,unknown>>}}catch{return response}
       if(body.agents){body.agents=body.agents.map(a=>a['id']==='codex'?{...a,error:repaired?'':'The agent reported a chat runtime failure'}:a);return fixtureJSON(body)}
