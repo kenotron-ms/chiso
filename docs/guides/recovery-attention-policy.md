@@ -6,7 +6,7 @@ Elapsed time and retry counts are scheduling inputs. They do not establish that 
 
 Notify when a concrete human action is necessary: correct credentials, obtain access, approve a required decision, or inspect an interrupted operation whose outcome cannot safely be established automatically. Identify the affected source, explain the gate and name the action. Deduplicate the active incident across retries and windows. Dismissal remains effective for the same incident. A confirming observation quietly resolves it; never send a “reconnected” or “recovered” success notification.
 
-Meaningful Work outcomes, actual blockers, Inbox arrivals and deliberate agent notices retain their normal delivery. The shared MCP `send_notification` contract prohibits wiring transport diagnostics into this delivery path. Its stable `client_ref` and persistence receipt remain authoritative after a lost acknowledgement.
+Meaningful Work outcomes, actual blockers, external Inbox arrivals and deliberate agent notices retain their normal delivery. Cross-chat topic subscriptions are agent coordination: their durable inbox delivery does not create user-facing alerts. Outcomes and blockers use their source-owned notification paths, without extra alerts for each subscriber. The shared MCP `send_notification` contract prohibits wiring transport diagnostics into this delivery path. Its stable `client_ref` and persistence receipt remain authoritative after a lost acknowledgement.
 
 ## Producer inventory
 

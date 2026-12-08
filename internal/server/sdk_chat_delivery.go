@@ -87,9 +87,10 @@ func (h *sdkChatHost) deliverPending(plan sdkPendingDelivery) error {
 			continue
 		}
 		h.mu.Lock()
-		if recipient.Item.Event.Recovery == "" {
-			h.notifyApplicationLocked(appNotification{ID: "inbox:" + recipient.OwnerSessionID + ":" + recipient.Item.SourceEventID, Type: "inbox.arrival", Severity: "info", Title: "New Inbox notification", Detail: recipient.Item.Event.Text, SessionID: recipient.OwnerSessionID})
-		}
+		// Subscriptions are durable agent coordination, not user attention.
+		// Work transitions, actionable errors/recovery incidents, and explicit
+		// send_notification calls own app alerts at their source. Alerting here
+		// turns routine progress into noise and duplicates outcomes per subscriber.
 		for ch := range h.inboxStreams[recipient.OwnerSessionID] {
 			select {
 			case ch <- struct{}{}:
