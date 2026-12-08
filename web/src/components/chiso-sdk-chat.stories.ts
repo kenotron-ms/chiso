@@ -146,6 +146,16 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
+  if (id.includes('native-adopted')) {
+    goal.requestedRevision = goal.appliedRevision = 2;
+    goal.revisions.push({revision:2,condition:'Verify the revised native objective and record the result.',provenance:'native-harness:codex:native-thread',at:at(3)});
+    goal.observations = [{at:at(4),event:{type:'goal.snapshot',goalState:'active',goalSummary:'The native objective changed. Chiso synchronized the goal and linked Work.'}}];
+  }
+  if (id.includes('native-replacement-after-clear')) {
+    goal.requestedRevision = goal.appliedRevision = 2;
+    goal.revisions.push({revision:2,condition:'Verify the native replacement after Clear.',provenance:'native-harness:codex:native-thread',at:at(5)});
+    goal.receipts.push({id:'old-clear',action:'clear',revision:1,actor:'human',status:'acknowledged',at:at(4)});
+  }
   let events = scenario === 'source-citations' ? sourceCitationTranscript : scenario === 'inline-references' ? referenceTranscript : scenario === 'delegated' ? delegated : scenario === 'goalify' ? goalify : scenario === 'mermaid' ? mermaidTranscript : scenario === 'citation' ? citationTranscript : scenario === 'user-stop' ? userStopped : scenario === 'question-dismissed' ? questionDismissed : scenario === 'agent-cancelled' ? agentCancelled : state === 'working' ? running : state === 'uncertain' ? interrupted : transcript;
   if (unified) events = [
     {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'review-input',text:'Review the report and ask before saving it.'},
@@ -911,3 +921,8 @@ export const PhonePwaUtility: Story = {
 
 export const RecoveryChecking:Story={args:{sessionId:'storybook-recovery-checking'},parameters:{apiFixture:chatFixture('storybook-recovery-checking','uncertain')}};
 export const RecoveryReconciled:Story={args:{sessionId:'storybook-recovery-reconciled'},parameters:{apiFixture:chatFixture('storybook-recovery-reconciled')}};
+
+export const GoalNativeAdopted:Story={args:{sessionId:'storybook-native-adopted'},parameters:{apiFixture:chatFixture('storybook-native-adopted','ready','active')}};
+export const GoalNativeEditWhilePausePending:Story={args:{sessionId:'storybook-native-adopted-control-pending'},parameters:{apiFixture:chatFixture('storybook-native-adopted-control-pending','working','active')}};
+
+export const GoalNativeReplacementAfterClear:Story={args:{sessionId:'storybook-native-replacement-after-clear'},parameters:{apiFixture:chatFixture('storybook-native-replacement-after-clear','ready','active')}};

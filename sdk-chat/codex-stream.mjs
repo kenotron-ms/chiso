@@ -230,7 +230,10 @@ export async function codexAuthenticated() {
 export class CodexStream {
   constructor(session, emit, onFailure = null, catalogOnly = false) {
     this.session = session;
-    this.emit = emit;
+    this.goalSourceId = randomUUID();
+    this.goalObservationSequence = 0;
+    this.emit = (id, type, data = {}) => emit(id, type,
+      type === 'session.started' ? { ...data, goalSourceId:this.goalSourceId } : data);
     this.onFailure = onFailure;
     this.catalogOnly = catalogOnly;
     this.runtime = runtime();
@@ -333,8 +336,9 @@ export class CodexStream {
         live_input: false, attributed_service_input: false, native_steering: true } });
     try {
       const sequence = this.goalSequence;
+      const observation = {goalSequence:++this.goalObservationSequence,at:new Date().toISOString()};
       const current = await this.request('thread/goal/get', { threadId: result.thread.id });
-      if (sequence === this.goalSequence) this.emit(this.session.id, 'goal.snapshot', { ...this.goalSnapshot(current.goal), raw: current });
+      if (sequence === this.goalSequence) this.emit(this.session.id, 'goal.snapshot', { ...this.goalSnapshot(current.goal,observation), raw: current });
     } catch (error) {
       this.emit(this.session.id, 'goal.capability', { message: `Native goal snapshot unavailable: ${error.message}` });
     }
@@ -366,14 +370,21 @@ export class CodexStream {
     return { model: this.session.model || '', effort: this.session.effort || '', defaultModel: configuredModel, models };
   }
 
-  goalSnapshot(goal) {
-    return { goal: goal?.objective || '', goalState: goal?.status || 'cleared' };
+  goalSnapshot(goal, observation = {goalSequence:++this.goalObservationSequence,at:new Date().toISOString()}) {
+    return { goal: goal?.objective || '', goalState: goal?.status || 'cleared',
+      goalNativeId:this.session.nativeId, goalSourceId:this.goalSourceId, goalCreatedAt:goal?.createdAt || 0,
+      ...observation };
   }
 
   async readGoal() {
     await this.ready;
-    const current = await this.request('thread/goal/get', { threadId: this.session.nativeId });
-    return this.goalSnapshot(current.goal);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sequence = this.goalSequence;
+      const observation = {goalSequence:++this.goalObservationSequence,at:new Date().toISOString()};
+      const current = await this.request('thread/goal/get', { threadId: this.session.nativeId });
+      if (sequence === this.goalSequence) return { ...this.goalSnapshot(current.goal,observation), raw:current };
+    }
+    throw new Error('Native goal changed during snapshot; read again');
   }
 
   async goal(action, objective, paused = false) {
@@ -383,13 +394,16 @@ export class CodexStream {
       const cleared = await this.request('thread/goal/clear', { threadId: this.session.nativeId });
       result = { ...cleared, goal: null };
     } else {
+      // Resume changes status on the current native objective. Sending the
+      // ledger's saved text here would undo an agent edit racing this control.
+      const current = action === 'resume' ? await this.readGoal() : null;
       result = await this.request('thread/goal/set', { threadId: this.session.nativeId,
-        ...(action === 'set' || action === 'resume' ? { objective } : {}),
+        ...(action === 'set' || action === 'resume' && !current.goal ? { objective } : {}),
         ...(action === 'pause' || (action === 'set' && paused) ? { status: 'paused' }
-          : action === 'resume' ? { status: 'active' } : {}) });
+          : action === 'resume' || action === 'set' ? { status: 'active' } : {}) });
       if (!result.goal?.objective || !result.goal?.status) throw new Error('Native goal acknowledgement has no goal snapshot; inspect before retrying');
     }
-    return { ...this.goalSnapshot(result.goal), native: result };
+    return { ...await this.readGoal(), native: result };
   }
 
   sandboxName() {
@@ -623,15 +637,20 @@ export class CodexStream {
       this.emit(this.session.id, 'tool.completed', { toolId, name: 'update_plan', raw: { plan, explanation: p.explanation } });
       return;
     }
-    if (method === 'thread/goal/updated') {
+    if (method === 'thread/goal/updated' || method === 'thread/goal/cleared') {
+      if (p.threadId !== this.session.nativeId) return;
       this.goalSequence++;
-      const snapshot = this.goalSnapshot(p.goal);
-      this.emit(this.session.id, 'goal.progress', { ...snapshot, raw: p });
-      return;
-    }
-    if (method === 'thread/goal/cleared') {
-      this.goalSequence++;
-      this.emit(this.session.id, 'goal.progress', { goal: '', goalState: 'cleared', raw: p });
+      // A delayed notification is a reason to read, not a winning snapshot.
+      // Native updatedAt has second precision and cannot order same-second
+      // edits/clear/replacement safely. The actual API read supplies current
+      // state even when this notification was reordered in transport.
+      if (!this.goalRefreshPromise) {
+        this.goalRefreshPromise = this.readGoal().then(snapshot => {
+          this.emit(this.session.id,'goal.progress',{...snapshot,raw:{notification:p,snapshot:snapshot.raw}});
+        }).catch(error => {
+          this.emit(this.session.id,'goal.capability',{message:`Native goal observation unavailable: ${error.message}`});
+        }).finally(()=>{this.goalRefreshPromise=null;});
+      }
       return;
     }
     if (method === 'turn/started') {

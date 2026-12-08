@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { CopilotClient } from '@github/copilot-sdk';
 import { connectorServers } from './acp-stream.mjs';
@@ -78,7 +79,9 @@ export async function stopCopilotClient() {
 export class CopilotStream {
   constructor(session, emit, onDead) {
     this.session = session;
-    this.emit = emit;
+    this.goalSourceId = randomUUID();
+    this.goalObservationSequence = 0;
+    this.emit = (id,type,data = {}) => emit(id,type,type === 'session.started' ? {...data,goalSourceId:this.goalSourceId} : data);
     this.onDead = onDead;
     this.seenText = new Map();
     this.usageCalls = new Map();
@@ -106,10 +109,10 @@ export class CopilotStream {
       : await this.client.createSession({ sessionId: this.session.id, ...config });
     this.session.nativeId = this.native.sessionId;
     this.unsubscribe = this.native.on(event => void this.onEvent(event));
-    await this.publishGoal('goal.snapshot');
     this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId,
       capabilities: { approvals: false, transcript_read: false, interrupt: true, live_input: false,
         attributed_service_input: false, native_steering: true, native_history: true } });
+    await this.publishGoal('goal.snapshot');
   }
 
   async options() {
@@ -142,13 +145,24 @@ export class CopilotStream {
     return state;
   }
 
-  async publishGoal(type = 'goal.progress', controlVersion = this.session.goalControlVersion) {
+  goalSnapshot(state) {
+    return { goal:state?.objective || '', goalState:state?.status || 'cleared',
+      goalReason:state?.pauseReason || '', goalSummary:state?.completionSummary || '', raw:state,
+      goalNativeId:this.session.nativeId, goalSourceId:this.goalSourceId,goalEpoch:state?.id === undefined ? '' : String(state.id),
+      goalSequence:++this.goalObservationSequence, at:new Date().toISOString() };
+  }
+
+  async readGoalSnapshot() {
+    const started = new Date().toISOString(),sequence=++this.goalObservationSequence;
     const state = await this.readGoal();
-    const version = Number.isInteger(controlVersion) ? { goalControlVersion: controlVersion } : {};
-    this.emit(this.session.id, type, state
-      ? { goal: state.objective, goalState: state.status,
-          goalReason: state.pauseReason || '', goalSummary: state.completionSummary || '', raw: state, ...version }
-      : { goal: '', goalState: 'cleared', ...version });
+    return {...this.goalSnapshot(state),goalSequence:sequence,at:started};
+  }
+
+  async publishGoal(type = 'goal.progress', controlVersion) {
+    const started = new Date().toISOString(),sequence=++this.goalObservationSequence;
+    const state = await this.readGoal();
+    this.emit(this.session.id,type,{...this.goalSnapshot(state),goalSequence:sequence,at:started,
+      ...(Number.isInteger(controlVersion) ? {goalControlVersion:controlVersion} : {})});
     return state;
   }
 
@@ -158,18 +172,18 @@ export class CopilotStream {
       message: 'This Copilot runtime removed /goal clear. Pause the objective with /goal off instead.' };
     if (this.goalControlPending || this.admitting)
       throw new Error('Wait for the current chat input or native goal control to finish before changing the goal');
-    if (cmd.action !== 'pause' && this.session.busy)
-      throw new Error('Finish the current Copilot turn before starting a goal');
+
     this.goalControlPending = true;
     try {
       const commands = await this.native.rpc.commands.list();
       if (!commands.commands?.some(item => item.kind === 'builtin' &&
         (item.name === 'goal' || item.aliases?.includes('goal'))))
         return { unsupported: true, message: 'This Copilot runtime does not advertise the native /goal command.' };
-      if (cmd.action !== 'pause' && this.session.busy)
-        throw new Error('Finish the current Copilot turn before starting a goal');
+
+      const wasRunning = this.session.busy;
       const pausing = cmd.action === 'pause' || cmd.paused;
-      const args = pausing ? 'off' : cmd.objective;
+      const current = pausing ? null : await this.readGoal();
+      const args = pausing ? 'off' : cmd.action === 'resume' ? current?.objective || cmd.objective : cmd.objective;
       if (!args || (!pausing && ['on', 'off', 'clear'].includes(args)))
         throw new Error('Choose a goal condition other than a reserved /goal command');
       const result = await this.native.rpc.commands.invoke({ name: 'goal', input: args });
@@ -178,21 +192,21 @@ export class CopilotStream {
       const state = await this.publishGoal('goal.snapshot', cmd.goalControlVersion);
       if (pausing) {
         if (state?.status !== 'paused') throw new Error('Native Copilot goal did not pause');
-      } else if (state?.objective !== cmd.objective || state.status !== 'active') {
+      } else if (state?.objective !== args || state.status !== 'active') {
         throw new Error('Native Copilot goal was not activated');
       }
-      if (!pausing) {
+      if (!pausing && !wasRunning) {
         // /goal produces a prompt on first start; refocusing an existing goal
         // only updates native state, so explicitly resume its next turn.
         const prompt = result.kind === 'agent-prompt' ? result.prompt
-          : `Continue the active autopilot objective: ${cmd.objective}`;
+          : `Continue the active autopilot objective: ${args}`;
         this.session.busy = true;
         this.session.cancelRequested = false;
         this.admitting = true;
         this.pendingIdle = null;
         try {
           await this.native.send({ prompt,
-            displayPrompt: result.kind === 'agent-prompt' ? result.displayPrompt : `Autopilot objective: ${cmd.objective}`,
+            displayPrompt: result.kind === 'agent-prompt' ? result.displayPrompt : `Autopilot objective: ${args}`,
             agentMode: 'autopilot' });
           this.admitting = false;
           if (this.pendingIdle) void this.finishTurn(this.pendingIdle);
@@ -375,7 +389,20 @@ export async function purgeCopilotSession(nativeId) {
 
 // Observe persisted native goal authority without resuming its session.
 export async function inspectCopilotGoal(nativeId) {
- const client=await copilotClient();
- const {state}=await client.connection.sendRequest('session.autopilotObjective.getState',{sessionId:nativeId});
- return state ? {goal:state.objective,goalState:state.status,goalReason:state.pauseReason || ''} : {goal:'',goalState:'cleared'};
+  const client=await copilotClient();
+  let state, reader;
+  try {
+    try { ({state}=await client.connection.sendRequest('session.autopilotObjective.getState',{sessionId:nativeId})); }
+    catch(error) {
+      if (!/session not found/i.test(String(error))) throw error;
+      // getState requires a loaded native session. Suppress resume hooks and
+      // never continue pending tool work just to inspect the canonical goal.
+      reader=await client.resumeSession(nativeId,{suppressResumeEvent:true,continuePendingWork:false,mcpServers:{},
+        onPermissionRequest:()=>({kind:'user-not-available'})});
+      ({state}=await reader.rpc.autopilotObjective.getState());
+    }
+    return state ? {goal:state.objective,goalState:state.status,goalReason:state.pauseReason || '',
+      goalSummary:state.completionSummary || '',goalEpoch:String(state.id),raw:state}
+      : {goal:'',goalState:'cleared'};
+  } finally { await reader?.disconnect(); }
 }

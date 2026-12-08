@@ -67,6 +67,7 @@ const emit = (sessionId, type, data = {}) => {
   if (type === 'goal.progress' || type === 'goal.snapshot') saveGoalReceipt(sessions.get(sessionId), data);
   broadcast({ v: 1, event: { sessionId, type, ...data } });
 };
+const globalEmit = emit;
 const codexStream = s => new CodexStream(s, emit, () => {
   if (sessions.get(s.id) === s) { sessions.delete(s.id); forgetOriginFile(s.originFile); }
 });
@@ -168,6 +169,17 @@ function portableConversation(history) {
 }
 
 async function runClaude(s) {
+  const sourceId = randomUUID();
+  s.goalSourceId = sourceId;
+  s.goalSequence = 0;
+  const emit = (id,type,data = {}) => {
+    if (sessions.get(id) !== s || s.goalSourceId !== sourceId) return;
+    const goal = type === 'goal.progress' || type === 'goal.snapshot';
+    const now = new Date().toISOString();
+    if (goal && typeof data.goal === 'string') s.goalNativeHint = {condition:data.goal,state:data.goalState,at:Date.parse(now)};
+    globalEmit(id,type,{...data,...(type === 'session.started' || goal ? {goalSourceId:sourceId} : {}),
+      ...(goal ? {goalNativeId:s.nativeId,goalSequence:++s.goalSequence,at:now} : {})});
+  };
   const toolNames = new Map();
   const agentTools = new Set();
   const delegateUsage = new Map();
@@ -200,13 +212,6 @@ async function runClaude(s) {
       ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
       ...(existsSync(remoteConnectionFile) ? { remote: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'remote'], env: chisoMcpEnv } } : {}) },
     includePartialMessages: true, permissionMode: s.permission === 'read-only' ? 'plan' : 'bypassPermissions', allowDangerouslySkipPermissions: true,
-    hooks: { PreToolUse: [{ matcher: 'ProposeGoal', hooks: [async input => {
-      if (input.tool_name !== 'ProposeGoal') return {};
-      if (typeof input.tool_input?.condition === 'string') emit(s.id, 'goal.proposal', {
-        inputId: input.tool_use_id || randomUUID(), message: input.tool_input.condition });
-      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny',
-        permissionDecisionReason: 'Proposal recorded in chiso. A human must approve and start it. Do not start or replace the goal yourself.' } };
-    }] }] },
     thinking: { type: 'adaptive', display: 'summarized' }, effort: s.effort || 'high', maxTurns: 20 } });
     s.query = q;
     for await (const msg of q) {
@@ -230,6 +235,8 @@ async function runClaude(s) {
           });
         }
       } else if (msg.type === 'active_goal') {
+        if (s.goalSourceId !== sourceId) continue;
+        s.goalNativeHint = {condition:msg.value?.condition ?? null,state:msg.value ? 'active' : 'ended',at:Date.now()};
         // This event is display state only. A null value is also emitted on
         // native error/clear, so only the transcript evaluator can prove success.
         const snapshot = msg.value
@@ -263,13 +270,9 @@ async function runClaude(s) {
         const control = s.goalControl;
         if (control && msg.local_command_run?.command === 'goal' && msg.local_command_run.args === control.args) {
           emit(s.id, 'goal.command', { raw: msg.local_command_run });
-          if (control.args === 'clear') emit(s.id, 'goal.snapshot', {
-            goalState: control.action === 'clear' ? 'cleared' : 'paused', goalControlVersion: control.binding.controlVersion, raw: msg.local_command_run });
-          else {
-            const snapshot = await bindClaudeGoal(s, control.binding);
-            emit(s.id, 'goal.snapshot', snapshot);
-          }
-          control.resolve({ command: msg.local_command_run, awaitingNativeObservation: control.args !== 'clear' });
+          const snapshot = await bindClaudeGoal(s,control.binding);
+          emit(s.id,'goal.snapshot',snapshot);
+          control.resolve({...snapshot,command:msg.local_command_run});
         }
         for (const block of msg.message?.content || []) if (block.type === 'tool_use') {
           if ((block.name === 'Agent' || block.name === 'Task') && !agentTools.has(block.id)) {
@@ -455,8 +458,24 @@ async function command(cmd) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
   if (op === 'goal-snapshot' && ['claude', 'antigravity'].includes(harness)) {
     const receipt = readGoalReceipt(cmd);
-    if (receipt) return harness === 'claude'
-      ? await readClaudeGoal({ nativeId: cmd.nativeId, cwd: cmd.cwd }, receipt) : receipt;
+    if (harness === 'claude') {
+      const resident = sessions.get(sessionId);
+      const sourceId = resident?.goalSourceId;
+      const sequence = sourceId ? ++resident.goalSequence : undefined;
+      const started = new Date().toISOString();
+      // Re-read the control binding after importing: a Pause can have become
+      // acknowledged while this asynchronous transcript read was in flight.
+      const snapshot = await readClaudeGoal({nativeId:cmd.nativeId,cwd:cmd.cwd},()=>readGoalReceipt(cmd));
+      if (sourceId && resident.goalSourceId !== sourceId) throw new Error('Native Claude attachment changed during snapshot; read again');
+      const nativeAt = Date.parse(snapshot.at);
+      const hint = resident?.goalNativeHint;
+      const agrees = hint && (hint.condition === snapshot.goal && hint.state === snapshot.goalState ||
+        hint.state === 'ended' && ['complete','failed','cleared','paused'].includes(snapshot.goalState));
+      if (hint && nativeAt < hint.at && !agrees) throw new Error('Native Claude transcript has not caught up with its live goal observation');
+      if (resident && (!hint || nativeAt > hint.at)) resident.goalNativeHint = {condition:snapshot.goal,state:snapshot.goalState,at:nativeAt};
+      return sourceId ? {...snapshot,goalSourceId:sourceId,goalSequence:sequence,at:started} : snapshot;
+    }
+    if (receipt) return receipt;
     throw new Error('No native goal receipt matches the current session and control revision');
   }
   if (op === 'antigravity-login-status') return antigravityLoginStatus();
@@ -604,10 +623,7 @@ async function command(cmd) {
   if (!s) throw new Error('Session is not resident; resume it first');
   if (op === 'goal-snapshot') {
     if (s.harness === 'copilot' && s.copilot) {
-      const state = await s.copilot.readGoal();
-      return state ? { goal: state.objective, goalState: state.status,
-        goalReason: state.pauseReason || '', goalSummary: state.completionSummary || '' }
-        : { goal: '', goalState: 'cleared' };
+      return await s.copilot.readGoalSnapshot();
     }
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
@@ -624,16 +640,27 @@ async function command(cmd) {
       return snapshot;
     }
     if (s.harness === 'claude') {
+      const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
+      // Native /goal owns its continuation loop. Interrupt that query before
+      // queuing /goal clear; an idle-looking SDK stream may still be waiting
+      // inside its native goal loop and cannot consume another command.
+      if ((clearing || cmd.action === 'set' || cmd.action === 'resume') && s.runPromise && !s.closeInput) {
+        s.cancelRequested = true;
+        s.stopRequested = true;
+        await s.query?.interrupt({cancelQueued:true});
+        s.closeInput = true;
+        s.wake?.();
+        await s.runPromise;
+      }
       // A completed finite-input query may still be exiting. Its input
       // iterator is closed, so a goal queued there would never be consumed.
-      if (s.runPromise && !s.busy) await s.runPromise;
+      if (s.runPromise && s.closeInput) await s.runPromise;
       startClaude(s);
       if (s.goalControl) throw new Error('A native goal command is already pending; inspect its receipt');
-      const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
       const args = clearing ? 'clear' : cmd.objective;
       if (!clearing && (!args || args === 'clear')) throw new Error('The native command reserves clear; choose another goal condition');
       let control;
-      const acknowledgement = new Promise((resolve, reject) => { control = { args, action: cmd.action, binding: { objective: cmd.objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, issuedAt: Date.now() }, resolve, reject }; });
+      const acknowledgement = new Promise((resolve, reject) => { control = { args, action: cmd.action, binding: { objective: cmd.objective, action:cmd.action,args,revision: cmd.revision, controlVersion: cmd.goalControlVersion, issuedAt: Date.now() }, resolve, reject }; });
       s.goalControl = control;
       const timer = setTimeout(() => control.reject(new Error('Native goal command acknowledgement unavailable; do not blindly retry')), 35000);
       try {

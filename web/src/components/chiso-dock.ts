@@ -1029,6 +1029,9 @@ export class ChisoDock extends LitElement {
         chiso-dock .dv-tabs-container:not(.dv-tabs-container-vertical) .dv-tab {
           box-sizing: border-box;
           flex: 0 0 var(--ui-dock-tab-width) !important;
+          /* WebKit needs a width as well as flex-basis when sizing the
+             scroll wrapper, or even one tab clips and scrolls its title away. */
+          width: var(--ui-dock-tab-width);
           min-width: var(--ui-dock-tab-min-width);
           height: var(--ui-tab-height);
           max-width: var(--ui-dock-tab-width);

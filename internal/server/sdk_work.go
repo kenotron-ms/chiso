@@ -30,6 +30,9 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	NativeConditionHash string                 `json:"nativeConditionHash,omitempty"`
+	NativeGoal          *nativeWorkGoalBinding `json:"nativeGoal,omitempty"`
+
 	ArchiveState       *sdkWorkArchiveState     `json:"archiveState,omitempty"`
 	Recovery           *sdkWorkRecovery         `json:"recovery,omitempty"`
 	PurgedSessionIDs   []string                 `json:"purgedSessionIds,omitempty"`
@@ -1494,6 +1497,13 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	previousOwner := copy.OwnerSessionID
 	if req.OwnerSessionID != nil {
 		copy.OwnerSessionID = *req.OwnerSessionID
+		if previousOwner != copy.OwnerSessionID {
+			if copy.NativeGoal != nil && copy.NativeGoal.ConditionHash == workGoalHash(copy.GoalCondition) {
+				copy.NativeConditionHash = copy.NativeGoal.ConditionHash
+			}
+			copy.NativeGoal, copy.GoalObservation = nil, nil
+			copy.Outcome, copy.CompletionError = "", ""
+		}
 		if copy.Dispatch != nil && copy.OwnerSessionID == copy.Dispatch.SessionID {
 			dispatch := *copy.Dispatch
 			dispatch.State = "claimed"

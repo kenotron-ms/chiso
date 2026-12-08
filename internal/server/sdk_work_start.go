@@ -45,6 +45,13 @@ func (h *sdkChatHost) eligibleWorkChatLocked(chat *sdkChat, item *sdkWorkItem, p
 func assignWorkWorker(item *sdkWorkItem, dispatch *sdkWorkDispatch) {
 	dispatch.AssignmentRevision = item.Revision + 1
 	dispatch.WorkGoalRevision = item.GoalRevision
+	if item.OwnerSessionID != dispatch.SessionID {
+		if item.NativeGoal != nil && item.NativeGoal.ConditionHash == workGoalHash(item.GoalCondition) {
+			item.NativeConditionHash = item.NativeGoal.ConditionHash
+		}
+		item.NativeGoal, item.GoalObservation = nil, nil
+		item.Outcome, item.CompletionError = "", ""
+	}
 	item.OwnerSessionID = dispatch.SessionID
 	item.Status = "active"
 	owner := dispatch.SessionID

@@ -75,6 +75,13 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	chat := *current
 	h.mu.Unlock()
 	if r.Method == http.MethodGet {
+		if supportsNativeGoalControl(chat.Harness) {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			if err := h.refreshNativeGoal(ctx, chat); err != nil {
+				h.appendEvent(sdkEvent{SessionID: id, Type: "goal.capability", Message: "Native goal snapshot unavailable: " + err.Error()})
+			}
+			cancel()
+		}
 		h.mu.Lock()
 		document, err := h.goals.update(chat, nil)
 		matched := workID == "" || (err == nil && h.workGoalControlMatchesLocked(workID, id, document))
@@ -183,10 +190,6 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if workOwned && slices.Contains([]string{"set", "approve"}, req.Action) {
-		http.Error(w, "Chiso-owned Work goal conditions are filed on the Work record", http.StatusConflict)
-		return
-	}
 	if !supportsNativeGoalControl(chat.Harness) && !workOwned && slices.Contains([]string{"set", "approve", "start", "pause", "resume", "clear"}, req.Action) {
 		http.Error(w, goalCapabilityGap(chat.Harness), http.StatusUnprocessableEntity)
 		return
@@ -231,11 +234,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		for _, item := range h.workItems {
-			if item.OwnerSessionID == id && item.GoalReplacement != nil {
-				return &goalRequestError{http.StatusLocked, "a Work goal replacement is awaiting reconciliation"}
-			}
-		}
+
 		if workID != "" {
 			if !h.workGoalControlMatchesLocked(workID, id, *document) {
 				return &goalRequestError{http.StatusConflict, "Work has no matching current goal in this chat"}
@@ -267,7 +266,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			return &goalRequestError{http.StatusForbidden, "only a human can release a human pause"}
 		}
 		if (req.Action == "pause" || req.Action == "resume" || req.Action == "clear" || req.Action == "start") && document.RequestedRevision == 0 {
-			return &goalRequestError{http.StatusBadRequest, "no human goal is set"}
+			return &goalRequestError{http.StatusBadRequest, "no native goal is set"}
 		}
 		for _, receipt := range document.Receipts {
 			if receipt.Status == "dispatching" {
@@ -290,6 +289,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if req.Action == "set" || req.Action == "approve" {
+			h.linkGoalWorkLocked(id, document, *document)
+			document.PendingWorkIDs = slices.Clone(document.LinkedWorkIDs)
 			document.RequestedRevision++
 			document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: objective, Provenance: actor, At: time.Now().UTC()})
 			document.AgentPauseRevision = 0
@@ -420,13 +421,12 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	if admitted {
 		condition := document.Revisions[len(document.Revisions)-1].Condition
-		// A new human /goal command retries a blocked native goal. Setting only
-		// the condition leaves Codex's blocked status intact.
-		if req.Action == "set" && document.State == "blocked" && !document.HumanPaused {
-			nativeAction = "resume"
+		paused := document.HumanPaused || document.State == "paused" && nativeAction != "resume"
+		if req.Action == "approve" {
+			nativeAction = "set"
+			paused = req.StartBy != "human"
 		}
-		preserveStop := req.Action == "set" && document.RequestedRevision > 1 && slices.Contains([]string{"complete", "achieved", "stalled", "cap_hit", "cancelled", "error", "ended", "cleared", "uncertain"}, document.State)
-		go h.dispatchGoal(chat, req.ClientRef, nativeAction, condition, document.HumanPaused || (document.State == "paused" && nativeAction != "resume") || preserveStop, document.RequestedRevision, document.ControlVersion, "")
+		go h.dispatchGoal(chat, req.ClientRef, nativeAction, condition, paused, document.RequestedRevision, document.ControlVersion, "")
 	}
 	if intent != nil {
 		status := "pending"
@@ -515,7 +515,11 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	}
 	if supportsManagedWorkGoal(chat.Harness) {
 		if document, err := h.goals.update(chat, nil); err == nil && document.Mode == "muxterm-work" {
-			h.dispatchChisoWorkGoal(chat, receiptID, action, objective, revision, controlVersion)
+			managedAction := action
+			if action == "set" && paused {
+				managedAction = "pause"
+			}
+			h.dispatchChisoWorkGoal(chat, receiptID, managedAction, objective, revision, controlVersion)
 			return
 		}
 	}
@@ -523,7 +527,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	defer cancel()
 	ctx = context.WithValue(ctx, goalControlContextKey{}, true)
 	var err error
-	if chat.Harness == "copilot" && action != "pause" {
+	if chat.Harness == "copilot" && action != "pause" && chat.Goal == "" {
 		err = h.waitForCopilotIdle(ctx, chat.ID)
 	}
 	if err == nil {
@@ -589,7 +593,9 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 				receipt.Detail = err.Error()
 				if document.ControlVersion == controlVersion {
 					document.Gap = "Native control unconfirmed: " + err.Error()
-					document.State = "uncertain"
+					if document.NativeGoal == nil || document.NativeGoal.At.Before(receipt.At) {
+						document.State = "uncertain"
+					}
 				}
 			}
 		}
@@ -602,12 +608,13 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		h.reconcileGoalResumeFailure(chat, receiptID)
 	}
 	if err == nil && saveErr == nil && !native.Unsupported {
-		var snapshot struct {
-			Goal      string `json:"goal"`
-			GoalState string `json:"goalState"`
-		}
-		if json.Unmarshal(result, &snapshot) == nil && snapshot.GoalState != "" {
-			h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "goal.snapshot", Goal: &snapshot.Goal, GoalState: snapshot.GoalState, GoalControlVersion: &controlVersion, Raw: result})
+		var snapshot sdkEvent
+		if json.Unmarshal(result, &snapshot) == nil && snapshot.Goal != nil && snapshot.GoalState != "" {
+			snapshot.SessionID, snapshot.Type, snapshot.GoalControlVersion, snapshot.Raw = chat.ID, "goal.snapshot", &controlVersion, result
+			if snapshot.GoalNativeID == "" {
+				snapshot.GoalNativeID = chat.NativeID
+			}
+			h.appendEvent(snapshot)
 		}
 	}
 }

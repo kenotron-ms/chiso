@@ -144,7 +144,7 @@ function readTranscriptCache(id: string): CachedTranscript | undefined {
 import { icon } from '../lib/icons.js';
 import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pause, Pencil, Pin, PinOff, Play, RotateCcw, Search, Square, Target, Terminal, Trash2, Wrench, type IconNode } from 'lucide';
 
-type GoalDocument = { schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
+type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
 type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
 @customElement('chiso-sdk-chat')
@@ -3239,7 +3239,7 @@ export class ChisoSDKChat extends LitElement {
       : uncertain ? 'Goal delivery uncertain'
       : failed ? control?.status === 'unsupported' ? 'Goal change unsupported' : 'Goal change failed'
       : goalState === 'cleared' ? 'Goal cleared'
-      : record?.humanPaused ? 'Goal paused'
+      : goalState === 'paused' ? 'Goal paused'
       : record && record.requestedRevision > record.appliedRevision ? 'Goal change requested'
       : goalStateLabels[goalState] || 'Goal set';
     const revisionAt = record?.revisions.at(-1)?.at;
@@ -3385,11 +3385,6 @@ export class ChisoSDKChat extends LitElement {
         if (this.currentGoalText(current)) this.openGoalTab();
         else this.commandNotice = 'No goal is set for this chat. Type /goal followed by a condition.';
       } else {
-        const previousCondition = this.currentGoalText(current);
-        if (command.action === 'set' && previousCondition && previousCondition !== command.condition) {
-          const confirmed = window.confirm(`Replace the current chat goal?\n\nCurrent condition\n${previousCondition}\n\nNew condition\n${command.condition}`);
-          if (!confirmed) return;
-        }
         const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/goal`), {
           method:'PATCH', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({ action:command.action, objective:command.condition || '', clientRef:crypto.randomUUID(), expectedVersion:current.controlVersion }),
@@ -3692,11 +3687,8 @@ export class ChisoSDKChat extends LitElement {
     } catch (error) { if (id === this.activeSession && !isConnectionRecoveryError(error)) this.goalNotice = String(error); }
   }
   private currentGoalText(record = this.goalDocument): string {
-    const latestControl = record?.receipts.findLast(receipt => ['set','approve','start','resume','clear'].includes(receipt.action));
-    // The ledger accepts a clear before the harness reports its new state.
-    // Keep the old condition available if native delivery later becomes uncertain.
-    if (latestControl?.action === 'clear' && latestControl.status === 'acknowledged') return '';
-    if (record?.state === 'cleared' && (!latestControl || latestControl.action === 'clear')) return '';
+    if (record?.state === 'cleared') return '';
+    if (record?.nativeGoal) return record.nativeGoal.condition;
     return record?.revisions.at(-1)?.condition || this.chat?.goal || '';
   }
   private openGoalTab() {
@@ -3794,7 +3786,7 @@ export class ChisoSDKChat extends LitElement {
     return html`<chiso-sdk-utility .sessionId=${this.sessionId} .projectId=${this.chat?.workspaceId || ''} .voiceEntries=${this.voiceEntries} .voiceState=${this.voiceState} .voiceStartedAt=${this.voiceStartedAt} .voiceAvailable=${this.voiceAvailable} .voiceCanStart=${!this.voiceStartPending && !this.settingsPending && !this.dictationActive && !this.chat?.branchPending && (!sdkVoiceCall.active || sdkVoiceCall.active.chatId === this.sessionId)} .voiceError=${this.voiceError} @voice-toggle=${() => void this.toggleVoice()} .remoteHost=${this.chat?.remoteHost || ''} .projectPath=${this.chat?.projectPath || ''} @work-reference-open=${(event: CustomEvent<{id:string; host:string; trigger:HTMLElement; ownerOnly?:boolean}>) => {
       event.preventDefault();
       this.openWorkItem(event.detail.id, event.detail.trigger, undefined, event.detail.host, event.detail.ownerOnly);
-    }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
+    }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
     const agents = this.agents();

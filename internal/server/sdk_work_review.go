@@ -94,7 +94,7 @@ func workPreviewReady(item *sdkWorkItem) bool {
 }
 
 func workGoalCheckCurrent(item *sdkWorkItem) bool {
-	return item.ReviewVersion == 0 ||
+	return item.NativeConditionHash != "" && item.NativeConditionHash == workGoalHash(item.GoalCondition) || item.NativeGoal != nil && item.NativeGoal.ConditionHash == workGoalHash(item.GoalCondition) || item.ReviewVersion == 0 ||
 		(item.GoalCheck != nil &&
 			item.GoalCheck.Passed &&
 			item.GoalCheck.GoalRevision == item.GoalRevision &&

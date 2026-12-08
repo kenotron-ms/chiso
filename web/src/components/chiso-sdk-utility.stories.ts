@@ -514,3 +514,12 @@ export const PhoneMeetingReview:Story=meetingStory('phone-review','review',true)
 export const PhoneMeetingCall:Story=meetingStory('phone-call','call',true);
 export const PhoneMeetingConnectionFailed:Story=meetingStory('phone-connection-failed','failed',true);
 export const PhoneMeetingScreenShare:Story=meetingStory('phone-share','share',true);
+
+export const GoalEditing: Story = {
+  ...Goal,
+  play:async ({canvasElement}) => { const view=target(canvasElement); view?.showPanel('goal'); await view?.updateComplete; view?.querySelector<ChisoUIButton>('.goal-edit-button')?.click(); },
+};
+export const GoalPausedEditing: Story = {
+  ...GoalPaused,
+  play:async ({canvasElement}) => { const view=target(canvasElement); view?.showPanel('goal'); await view?.updateComplete; view?.querySelector<ChisoUIButton>('.goal-edit-button')?.click(); },
+};

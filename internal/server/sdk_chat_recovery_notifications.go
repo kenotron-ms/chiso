@@ -464,18 +464,9 @@ func (h *sdkChatHost) reconcileInterruptedTurn(incidentID, id, eventID string) {
 			// Goal state must be reconciled from its own native receipt, too.
 			document, goalErr := h.goals.currentState(snapshot)
 			if goalErr == nil && document.RequestedRevision > 0 {
-				condition := ""
-				for _, rev := range document.Revisions {
-					if rev.Revision == document.RequestedRevision {
-						condition = rev.Condition
-					}
-				}
-				if result.Goal == nil || result.Goal.Objective != condition || document.HumanPaused && result.Goal.Status != "paused" {
-					goalErr = fmt.Errorf("native goal receipt did not match the approved goal and hold")
-				} else {
-					version := document.ControlVersion
-					h.appendEvent(sdkEvent{SessionID: id, Type: "goal.snapshot", Goal: &condition, GoalState: result.Goal.Status, GoalControlVersion: &version, Recovery: "reconciled"})
-				}
+				goalCtx, cancel := context.WithTimeout(h.goalDispatch.ctx, 10*time.Second)
+				goalErr = h.refreshNativeGoal(goalCtx, snapshot)
+				cancel()
 			}
 			if goalErr != nil {
 				h.requireInterruptedTurn(incidentID, id, eventID, "Turn receipt recovered; goal reconciliation: "+goalErr.Error())
