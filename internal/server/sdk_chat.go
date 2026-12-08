@@ -197,6 +197,7 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 }
 
 type sdkChatHost struct {
+	reads             sdkReadCache
 	memoryJobChats    sync.Map // job chat ID to registered Job provenance
 	purgeAdmission    sync.RWMutex
 	mu                sync.Mutex
@@ -1157,10 +1158,21 @@ func (h *sdkChatHost) observe(cmd *exec.Cmd, socket string, ready chan error) {
 	}
 }
 func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) (json.RawMessage, error) {
-	return h.callSDK(ctx, op, args, false)
+	started := time.Now()
+	result, err := h.callSDK(ctx, op, args, false)
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if receipt, ok := ctx.Value(sdkReadTraceKey{}).(string); ok {
+		log.Printf("sdk_read_native receipt=%s operation=%s elapsed_ms=%d outcome=%s", receipt, op, time.Since(started).Milliseconds(), sdkReadFailureKind(err))
+	}
+	return result, err
 }
 
 func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]any, archive bool) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	h.updateAdmission.RLock()
 	defer h.updateAdmission.RUnlock()
 	if h.updateUntil.Load() > time.Now().UnixNano() {
@@ -1195,8 +1207,16 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 				return nil, err
 			}
 		}
-	} else if err := h.ensure(harness); err != nil {
-		return nil, err
+	} else {
+		var err error
+		if _, read := ctx.Value(sdkReadTraceKey{}).(string); read {
+			err = h.ensureReadRuntime(harness)
+		} else {
+			err = h.ensure(harness)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	h.runtimeGate.RLock()
 	defer h.runtimeGate.RUnlock()
@@ -1242,10 +1262,15 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		return nil, err
 	}
 	defer conn.Close()
+	stopCancellation := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancellation()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
 	id := sdkID()
+	if receipt, ok := ctx.Value(sdkReadTraceKey{}).(string); ok {
+		log.Printf("sdk_read_rpc receipt=%s rpc_id=%s operation=%s", receipt, id, op)
+	}
 	args["v"] = 1
 	args["requestId"] = id
 	args["op"] = op
@@ -1430,7 +1455,12 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	h := s.sdkChats
 	id := r.PathValue("id")
 	h.mu.Lock()
-	c := h.chats[id]
+	stored := h.chats[id]
+	var c *sdkChat
+	if stored != nil {
+		copy := *stored
+		c = &copy
+	}
 	h.mu.Unlock()
 	if c == nil {
 		http.NotFound(w, r)
@@ -1440,34 +1470,59 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		lock := h.adapterLock(id)
 		lock.Lock()
 		defer lock.Unlock()
+		// Mutations use the authoritative record after earlier selections finish.
+		h.mu.Lock()
+		c = h.chats[id]
+		h.mu.Unlock()
+		if c == nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer h.reads.invalidate()
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	catalogOnly := r.Method == http.MethodGet && c.Harness == "codex"
-	if !catalogOnly {
-		if err := h.resume(ctx, c); err != nil {
-			http.Error(w, err.Error(), 502)
-			return
-		}
-	}
-	if r.Method == "GET" {
-		operation := "options"
-		args := map[string]any{"sessionId": id, "provider": r.URL.Query().Get("provider")}
+	if r.Method == http.MethodGet {
+		receipt := sdkID()
+		w.Header().Set("X-Chiso-Read-ID", receipt)
+		ctx = context.WithValue(ctx, sdkReadTraceKey{}, receipt)
+		started := time.Now()
+		key := sdkReadKey("settings", c, r.URL.Query().Get("provider"))
+		ttl := 10 * time.Second
+		if c.Harness == "amplifier-unified" {
+			ttl = 0
+		} // live configuration revisions
+		var result json.RawMessage
+		var err error
 		if catalogOnly {
-			operation = "catalog"
-			args = map[string]any{"harness": "codex", "cwd": c.ProjectPath}
+			result, err = s.sdkChatCatalog(ctx, "codex", c.ProjectPath, "", "", "")
+		} else {
+			result, err = h.reads.get(ctx, key, c.Harness+":settings", ttl, func(loadCtx context.Context) (json.RawMessage, error) {
+				operation := "options"
+				if c.Harness == "amplifier" {
+					operation = "settings"
+				}
+				args := map[string]any{"sessionId": id, "provider": r.URL.Query().Get("provider")}
+				// Resident options are read-only. Resume only when the adapter explicitly
+				// reports a missing resident, not on auth, timeout, or goal failures.
+				result, err := h.call(loadCtx, operation, args)
+				if err != nil && (err.Error() == "Session is not resident; resume it first" || c.Harness == "amplifier") {
+					if err = h.resume(loadCtx, c); err != nil {
+						return nil, err
+					}
+					return h.call(loadCtx, operation, args)
+				}
+				return result, err
+			})
 		}
-		if c.Harness == "amplifier" {
-			operation = "settings"
-		}
-		result, err := h.call(ctx, operation, args)
 		if err != nil {
-			http.Error(w, err.Error(), 502)
+			sdkReadError(w, r, receipt, c.Harness, "settings", started, err)
 			return
 		}
 		var settings map[string]any
 		if err := json.Unmarshal(result, &settings); err != nil {
-			http.Error(w, err.Error(), 500)
+			sdkReadError(w, r, receipt, c.Harness, "settings", started, err)
 			return
 		}
 		if catalogOnly {
@@ -1503,6 +1558,11 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
+	if err := h.resume(ctx, c); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+
 	var fields map[string]string
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&fields) != nil {
 		http.Error(w, "invalid chat settings", 400)
@@ -2237,7 +2297,10 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 		}
 		harness = newChatHarness(harness)
 	}
-	if !s.eligibleNewChatHarness(r.Context(), harness) {
+	// Discovery must not use New Chat admission: it eagerly ensures the
+	// shared runtime and collapses runtime/auth errors into a misleading422.
+	// Let the bounded read produce its typed application receipt instead.
+	if harness != "codex" && harness != "claude" && harness != "copilot" && harness != "amplifier" && !isSDKConfiguredHarness(harness) {
 		http.Error(w, newChatHarnessError(harness), http.StatusUnprocessableEntity)
 		return
 	}
@@ -2262,6 +2325,10 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
+	receipt := sdkID()
+	w.Header().Set("X-Chiso-Read-ID", receipt)
+	ctx = context.WithValue(ctx, sdkReadTraceKey{}, receipt)
+	started := time.Now()
 	saved := s.aiHarnessDefault(harness)
 	useSaved := r.URL.Query().Get("savedDefaults") == "true" && saved.Model != "" && provider == ""
 	if useSaved {
@@ -2269,7 +2336,7 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 	}
 	result, err := s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, "")
 	if err != nil {
-		http.Error(w, err.Error(), 502)
+		sdkReadError(w, r, receipt, harness, "catalog", started, err)
 		return
 	}
 	if hasModelScopedEfforts(harness) {
@@ -2280,13 +2347,13 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 		if model != "" {
 			var catalog workCatalog
 			if err := json.Unmarshal(result, &catalog); err != nil {
-				http.Error(w, "invalid harness catalog", 502)
+				sdkReadError(w, r, receipt, harness, "catalog", started, errors.New("invalid harness catalog"))
 				return
 			}
 			if catalog.validateSavedDefault(config.AIHarnessDefault{Model: model}) == nil && catalog.Model != model {
 				result, err = s.sdkChatCatalog(ctx, harness, cwd, bundle, provider, model)
 				if err != nil {
-					http.Error(w, err.Error(), 502)
+					sdkReadError(w, r, receipt, harness, "catalog", started, err)
 					return
 				}
 			}
@@ -2296,7 +2363,7 @@ func (s *Server) serveSDKChatCatalog(w http.ResponseWriter, r *http.Request, leg
 		var catalog workCatalog
 		var payload map[string]json.RawMessage
 		if json.Unmarshal(result, &catalog) != nil || json.Unmarshal(result, &payload) != nil {
-			http.Error(w, "invalid harness catalog", 502)
+			sdkReadError(w, r, receipt, harness, "catalog", started, errors.New("invalid harness catalog"))
 			return
 		}
 		payload["model"], _ = json.Marshal(saved.Model)
@@ -2318,6 +2385,16 @@ func hasModelScopedEfforts(harness string) bool {
 // sdkChatCatalog uses the same runtime discovery for New chat and side chat.
 // Non-Codex discovery sessions are temporary and never enter the chat journal.
 func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
+	if _, traced := ctx.Value(sdkReadTraceKey{}).(string); !traced {
+		ctx = context.WithValue(ctx, sdkReadTraceKey{}, sdkID())
+	}
+	keyBytes, _ := json.Marshal([]string{"catalog", harness, cwd, bundle, provider, model})
+	return s.sdkChats.reads.get(ctx, string(keyBytes), harness+":catalog", 30*time.Second, func(loadCtx context.Context) (json.RawMessage, error) {
+		return s.loadSDKChatCatalog(loadCtx, harness, cwd, bundle, provider, model)
+	})
+}
+
+func (s *Server) loadSDKChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
 	args := map[string]any{"harness": harness, "cwd": cwd}
 	if harness == "codex" {
 		return s.sdkChats.call(ctx, "catalog", args)
@@ -2329,14 +2406,14 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 	args["model"] = model
 	args["bundle"] = bundle
 	args["provider"] = amplifierProviderModule(harness, provider)
-	if _, err := s.sdkChats.call(ctx, "start", args); err != nil {
-		return nil, err
-	}
 	defer func() {
-		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer closeCancel()
 		_, _ = s.sdkChats.call(closeCtx, "close", map[string]any{"harness": harness, "sessionId": id})
 	}()
+	if _, err := s.sdkChats.call(ctx, "start", args); err != nil {
+		return nil, err
+	}
 	if harness == "amplifier" {
 		return s.sdkChats.call(ctx, "settings", map[string]any{"harness": harness, "sessionId": id})
 	}

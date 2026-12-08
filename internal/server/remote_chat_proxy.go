@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -49,6 +50,12 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	headerTimeout := 30 * time.Second
+	discovery := r.Method == http.MethodGet && (rest == "/api/sdk-chat-catalog" || strings.HasPrefix(rest, "/api/sdk-chats/") && strings.HasSuffix(rest, "/settings"))
+	// Let the backend's bounded read return its application receipt before the
+	// SSH proxy times out. These GETs never inherit mutation-length budgets.
+	if discovery {
+		headerTimeout = 50 * time.Second
+	}
 	if strings.HasPrefix(rest, "/api/sdk-chat-purges/") {
 		headerTimeout = 60 * time.Second
 	}
@@ -87,12 +94,31 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		out.Header.Del("X-Chiso-Origin")
 	}
 	identity.ExpandHeaders(out.Header)
+	started := time.Now()
 	response, err := transport.RoundTrip(out)
 	if err != nil {
+		if discovery {
+			receipt := sdkID()
+			operation := "settings"
+			if rest == "/api/sdk-chat-catalog" {
+				operation = "catalog"
+			}
+			kind := sdkReadFailureKind(err)
+			log.Printf("sdk_read_proxy_failure receipt=%s machine=%q operation=%s elapsed_ms=%d timeout_ms=%d kind=%s", receipt, hostID, operation, time.Since(started).Milliseconds(), headerTimeout.Milliseconds(), kind)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Chiso-Error-Origin", "proxy")
+			w.Header().Set("X-Chiso-Error-Code", kind)
+			w.Header().Set("X-Chiso-Read-ID", receipt)
+			http.Error(w, "Could not reach this machine's chat runtime. Retry after checking its connection. Reference: "+receipt+" (proxy).", http.StatusBadGateway)
+			return
+		}
 		http.Error(w, "remote chat backend: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	defer response.Body.Close()
+	if discovery && response.StatusCode >= 500 && response.Header.Get("X-Chiso-Error-Origin") == "proxy" {
+		log.Printf("sdk_read_forwarded_proxy_failure receipt=%q machine=%q elapsed_ms=%d code=%q", response.Header.Get("X-Chiso-Read-ID"), hostID, time.Since(started).Milliseconds(), response.Header.Get("X-Chiso-Error-Code"))
+	}
 	identity.ExpandHeaders(response.Header)
 	for key, values := range response.Header {
 		if strings.EqualFold(key, "Set-Cookie") || strings.EqualFold(key, "Connection") || strings.EqualFold(key, "Transfer-Encoding") {

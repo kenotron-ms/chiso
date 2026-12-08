@@ -163,6 +163,7 @@ func (h *sdkChatHost) setRuntimeStopped(amplifier, stopped bool) {
 		h.manualStopped = stopped
 	}
 	h.mu.Unlock()
+	h.reads.invalidate()
 }
 
 func (h *sdkChatHost) stopNode() error {

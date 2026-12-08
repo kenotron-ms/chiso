@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -34,7 +37,28 @@ func runChatConnect() error {
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Transport = &http.Transport{Proxy: nil}
-	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		discovery := r.Method == http.MethodGet && (r.URL.Path == "/api/sdk-chat-catalog" || strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && strings.HasSuffix(r.URL.Path, "/settings"))
+		if discovery {
+			receipt := rand.Text()
+			kind := "unavailable"
+			var native net.Error
+			if errors.As(err, &native) && native.Timeout() {
+				kind = "timeout"
+			}
+			started, _ := r.Context().Value(chatBridgeReadStartKey{}).(time.Time)
+			operation := "settings"
+			if r.URL.Path == "/api/sdk-chat-catalog" {
+				operation = "catalog"
+			}
+			log.Printf("sdk_read_bridge_failure receipt=%s machine=local operation=%s elapsed_ms=%d kind=%s native_type=%T", receipt, operation, time.Since(started).Milliseconds(), kind, err)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Chiso-Error-Origin", "proxy")
+			w.Header().Set("X-Chiso-Error-Code", kind)
+			w.Header().Set("X-Chiso-Read-ID", receipt)
+			http.Error(w, "Could not reach this machine's chat runtime. Check its connection and retry. Reference: "+receipt+" (proxy).", http.StatusBadGateway)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 	}
 	originalDirector := proxy.Director
@@ -63,7 +87,7 @@ func runChatConnect() error {
 			http.NotFound(w, r)
 			return
 		}
-		proxy.ServeHTTP(w, r)
+		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chatBridgeReadStartKey{}, time.Now())))
 	})}
 	err = server.Serve(listener)
 	if errors.Is(err, net.ErrClosed) {
@@ -71,6 +95,8 @@ func runChatConnect() error {
 	}
 	return err
 }
+
+type chatBridgeReadStartKey struct{}
 
 type stdioChatConn struct {
 	reader *os.File
