@@ -124,6 +124,9 @@ time.sleep(180)
         units = ['chiso.service', 'chiso-sessiond.service']
         before = [service('show', name, '-p', 'MainPID', '--value')[1].strip() for name in units]
         api('clean', '/api/sdk-chat-start-options')
+        # Start-options now comes from the agent library and does not launch
+        # the shared SDK broker. Explicitly start that real fixture runtime.
+        api('clean', '/api/ai/agents/copilot/runtime/restart', {}, 'POST')
         api('clean', '/api/ai/agents/amplifier/runtime/restart', {}, 'POST')
         def agent_group(pid):
             group = (Path('/proc') / pid / 'cgroup').read_text().strip().split('::')[-1]
