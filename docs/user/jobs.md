@@ -8,3 +8,5 @@ Use **Jobs** when you want an existing chat to receive the same instruction on a
 4. Turn on **Enable job** and save. Open the job’s run history later to check if it ran and whether it needs attention.
 
 Choose a conversation with the access it needs. Keep the first job simple and check its result before relying on repeat runs.
+
+Use **More job actions → Archive job** to remove a job from Jobs permanently. Its chat and run history remain available; a run already dispatched may finish.
