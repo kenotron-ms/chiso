@@ -1,5 +1,9 @@
 # Background project learning and shared recall
 
+> These notes describe the current implementation draft. The product revision in
+> [Project memory lenses](project-memory-lenses.md) replaces the Claude-specific
+> processor/raw-editor assumptions with default AI and guided preset/custom lenses.
+
 Project capture remains opt-in. The existing Project memory settings select a
 Markdown lens and a Claude Code learning model. An empty model pauses extraction;
 it does not enable another processor or change Library selections. Dreaming is a
