@@ -207,28 +207,33 @@ default, including saved connection files that omit `sessionMcp`. Explicit
 `false` remains an opt-out, visible under Settings → AI → Amplifier → Connection
 settings. Remote hosts default to disabled and cannot opt into loopback tools.
 
-Chiso configures its shipped MCP-support behavior through Unified's normal
-bundle API, then attaches the `chiso` server through authenticated ACP. The
-behavior contains no static server or credential. The ephemeral bridge uses a
-private per-chat credential and the existing scoped Chiso connector; it never
-passes the Unified owner token to the model. A supported `tool-mcp` module must
-actually discover these tools before a worker can use them.
+Chiso uses stock Unified's per-conversation configuration API to mount the
+`chiso` stdio MCP server. Unified owns that process across connected-client
+reconnects. Its environment contains only instance routing and an owner-only
+per-chat capability file path; the Unified owner token never reaches the model.
+Chiso rotates that file atomically on reopen, and the connector reads it for
+each request. Other harnesses keep their existing connector lifecycles.
+
+Setup preserves the resolved conversation plan, other MCP servers and redacted
+provider fields. Unified validates and saves the per-conversation override,
+restarts only at its own idle boundary, and verifies readback. Runtime-disabled
+modules, a disabled `tool-mcp`, an empty/restricted tools plan and custom `chiso`
+servers are preserved with an explicit diagnostic. Future conversation bundle
+changes require checking setup again on reopen. This uses supported upstream
+APIs and requires no Unified source changes.
 
 Setup removes only the known legacy `muxterm` Smart Tools CLI registration
 (installed `muxterm mcp`, environment auth, with no custom environment mapping
-beyond the runtime-directory locator) and exact published legacy managed
-behavior includes. Customized servers and standalone bundle aliases are kept.
-Migration waits for active Unified work; it does not Stop workers or replay
-accepted inputs. A compatible Unified host retires a settled worker through its native
-acknowledgement before applying a changed attachment. Busy workers keep running;
-retry the chat after their current work finishes. Update Unified if an idle
-worker still requires a fresh native worker. A refused attachment remains visible as an execution
-configuration diagnostic while the saved conversation stays readable.
+beyond the runtime-directory locator). Published bundle aliases and customized
+servers remain available. Released legacy ephemeral attachments retire only
+through the exact native owner's advertised acknowledgement. Migration waits
+for active work and never replays accepted input. Saved history and steering
+remain available if setup is refused. A lost configuration acknowledgement is
+reconciled against its original request receipt before any further mutation.
 
-Native Unified self-delegation may not inherit an ephemeral attachment. A
-Chiso-owned child chat receives its own scoped origin and attachment. Verify
-actual tool receipts for the supported child path rather than assuming the
-parent's mounted tools imply child access.
+A Chiso-owned child receives its own capability file and conversation plan.
+Verify actual child tool receipts rather than assuming the parent's tools
+imply the child's origin or permissions.
 
 Chiso maintains the embedded adapter against Unified's published client
 contract. It rejects unsupported protocol versions explicitly.

@@ -30,15 +30,17 @@ function acpRequest(socket, id, method, params) {
         const reason = message.error.message;
         const action = new Map([
           ['MCP attachment requires a fresh native worker; existing work was not stopped',
-            'Let active Unified work finish, then retry this chat. Update Unified if an idle worker still refuses the scoped attachment.'],
+            'Let active Unified work finish, then reopen this chat.'],
           ['The existing worker still owns another MCP attachment; wait for its retirement before reattaching',
             'Wait for the previous worker to retire, then reopen this chat.'],
           ['This native session already has an MCP attachment',
             'Close the other attachment for this chat, then reopen it.'],
         ]).get(reason);
-        return finish(new Error(action
+        const error = new Error(action
           ? 'Unified could not attach Chiso tools. ' + action
-          : 'Unified rejected the MCP attachment. Check that the chat workspace exists on the Unified host and reopen the chat.'));
+          : 'Unified rejected the MCP attachment. Check that the chat workspace exists on the Unified host and reopen the chat.');
+        error.attachmentReason = reason;
+        return finish(error);
       }
       finish(null, message.result);
     }
@@ -160,7 +162,14 @@ export async function attachChisoMcp(connection, session, nativeId) {
         .finally(() => { retirement = undefined; });
     });
     socket.once('close', () => { void close(); });
-    return { close, get attached() { return socket.readyState === WebSocket.OPEN; },
+    return { close, async retire() {
+      if (initialized?._meta?.['com.microsoft.amplifier.retirement']?.version !== 1)
+        throw new Error('Unified does not advertise safe attachment retirement. Finish work and reopen this chat.');
+      const result = await acpRequest(socket, nextRequest++, '_amplifier/retire', { sessionId: nativeId });
+      if (result?.sessionId !== nativeId || result.disposition !== 'retired')
+        throw new Error('Unified has not retired the previous attachment. Active work was preserved; retry after it finishes.');
+      await close();
+    }, get attached() { return socket.readyState === WebSocket.OPEN; },
       get listening() { return listener.listening; },
       get discovered() { return discovered; } };
   } catch (error) {
