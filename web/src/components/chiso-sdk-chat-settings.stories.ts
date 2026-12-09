@@ -137,3 +137,12 @@ export const AgentSignInRequired: Story = {
 export const DeferredControls: Story = {
  render:() => html`<div style="padding:24px"><chiso-sdk-chat-settings sessionId="storybook-chat" harness="codex" .deferLoad=${true}></chiso-sdk-chat-settings></div>`,
 };
+
+export const SavedControls: Story = {
+  play:async ({canvasElement}) => {
+    const element=canvasElement.querySelector('chiso-sdk-chat-settings') as unknown as {settings?:unknown;savedSettings:boolean;loading:boolean;updateComplete:Promise<unknown>};
+    for(let attempt=0;attempt<50 && !element?.settings;attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+    element.savedSettings=true;element.loading=false;await element.updateComplete;
+  },
+};
+export const SavedControlsPhone: Story = {...SavedControls,globals:{viewport:{value:'phone390',isRotated:false}}};

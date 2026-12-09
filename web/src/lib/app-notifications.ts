@@ -65,7 +65,7 @@ function read(): NotificationReceipt[] {
 function emit() { for (const listener of listeners) listener(); }
 function write(rows: NotificationReceipt[]) {
   memory = rows;
-  try { localStorage.setItem(key, JSON.stringify({rows, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]})); } catch { storageAvailable=false; }
+  try { localStorage.setItem(offlineStorageKey('notifications:v1'), JSON.stringify({rows, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]})); } catch { storageAvailable=false; }
   emit();
 }
 async function transaction<T>(fn: () => T): Promise<T> {
@@ -169,12 +169,16 @@ window.addEventListener('storage', e => { if (e.key === key) emit(); });
 // including an uncertain mutation acknowledgement while receipts are checked.
 const missingChatProbes=new Map<string,Promise<Response>>();
 const quietTransportDetails=new Set<string>(['This chat is no longer available.']);
-class ConnectionRecoveryError extends TypeError {
+export class ConnectionRecoveryError extends TypeError {
   constructor(message:string,options:ErrorOptions) {super(message,options);quietTransportDetails.add(message);}
 }
 export function isConnectionRecoveryError(error:unknown):boolean {return error instanceof ConnectionRecoveryError;}
 export function isManagedRequestError(error:unknown):boolean {
-  return isConnectionRecoveryError(error) || quietTransportDetails.has(String(error instanceof Error ? error.message : error).replace(/^(?:(?:Error|TypeError): )+/, '').trim());
+  if(isConnectionRecoveryError(error))return true;
+  const detail=String(error instanceof Error ? error.message : error).replace(/^(?:(?:Error|TypeError): )+/, '').trim();
+  // Inline surfaces may prepend action context to a classified transport error.
+  // Preserve that classification without guessing from arbitrary error words.
+  return [...quietTransportDetails].some(message=>detail===message || detail.endsWith(': '+message));
 }
 // Transport failures never create attention receipts: polling, reconnect and
 // renewed activity remain credible recovery paths, regardless of elapsed time.
@@ -229,70 +233,96 @@ async function observeAccess(url:string,status:number,requestStarted:number,meth
   if(notice) await appNotifications.publish(notice);
 }
 
+const readCooldown = new Map<string,{attempts:number;until:number}>();
+const readFlights = new Map<string,Promise<Response>>();
+function failRead(url:string) {
+  const attempts = Math.min(6,(readCooldown.get(url)?.attempts || 0)+1);
+  readCooldown.delete(url);
+  readCooldown.set(url,{attempts,until:Date.now()+Math.min(30_000,1000 * 2 ** attempts)*(0.8+Math.random()*0.4)});
+  while (readCooldown.size > 256) readCooldown.delete(readCooldown.keys().next().value!);
+}
+async function transportFetch(input:RequestInfo|URL,init:RequestInit|undefined,readOnly:boolean):Promise<Response> {
+  // Independently canceled requests retain their own signal and transport.
+  if (!readOnly || input instanceof Request || init?.signal || init?.headers || init?.credentials || init?.mode) return globalThis.fetch(input,init);
+  const key = `${init?.method || 'GET'}:${String(input)}`;
+  let flight = readFlights.get(key);
+  if (!flight) {
+    flight = globalThis.fetch(input,init).finally(()=>readFlights.delete(key));
+    readFlights.set(key,flight);
+  }
+  return (await flight).clone();
+}
+let lastReadWake=0;
+const resetReadCooldown=()=>{if (!document.hidden && Date.now()-lastReadWake > 250) {lastReadWake=Date.now();readCooldown.clear();}};
+window.addEventListener('online',resetReadCooldown);
+window.addEventListener('focus',resetReadCooldown);
+document.addEventListener('visibilitychange',resetReadCooldown);
+
 /** Read-only retries are safe; accepted mutations are never replayed. */
 export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, notification: {reportErrors?:boolean} = {}): Promise<Response> {
   const url=input instanceof Request ? input.url : String(input);
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const readOnly=['GET','HEAD'].includes(method);
   if(isMissingChat(url)) {quietTransportDetails.add('This chat is no longer available.');return missingChatResponse();}
-  for(let attempt=0;;attempt++) {
-    if(isMissingChat(url)) return missingChatResponse();
-    const requestStarted=Date.now();
-    let response:Response;
-    try {response=await globalThis.fetch(input,init);} catch(error) {
-      if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
-      if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
-    }
-    const target=chatTarget(url);
-    const rootChat=target && /\/sdk-chats\/[^/]+\/?$/.test(new URL(url,location.href).pathname);
-    if(target && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking' && (response.headers.get('X-Chiso-Chat-Missing')==='true' || rootChat)) {
-      quietTransportDetails.add('This chat is no longer available.');
-      markMissingChat(url);
-      return missingChatResponse();
-    }
-    // Older remotes do not distinguish a missing chat from a missing leaf.
-    // Confirm the whole entity once for concurrent consumers before invalidating.
-    if(target && !rootChat && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking') {
-      let probe=missingChatProbes.get(target.key);
-      if(!probe) {
-        const root=new URL(url,location.href);
-        const path=/^(?:\/api\/remote-chat\/[^/]+)?\/api\/sdk-chats\/[^/]+/.exec(root.pathname.slice(BASE_PATH.length-1))![0];
-        root.pathname=BASE_PATH.slice(0,-1)+path;root.search='';
-        probe=notificationFetch(root.href,{cache:'no-store',headers:init?.headers ?? (input instanceof Request ? input.headers : undefined),credentials:init?.credentials ?? (input instanceof Request ? input.credentials : 'same-origin')},{reportErrors:false}).finally(()=>missingChatProbes.delete(target.key));
-        missingChatProbes.set(target.key,probe);
-      }
-      const entity=await probe;
-      if(isMissingChat(url)) return missingChatResponse();
-      if([401,403].includes(entity.status)) return entity.clone();
-      if(!entity.ok) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`Chat existence is unconfirmed (${entity.status})`)});
-    }
-    // A response started before confirmed deletion cannot repopulate a cache.
-    if(isMissingChat(url)) return missingChatResponse();
-    if([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After')) {
-      if(readOnly && attempt<2) {await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));continue;}
-      if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});
-      const detail=(await response.clone().text()).trim();
-      if(detail) quietTransportDetails.add(detail);
-    } else {
-      if([401,403].includes(response.status)) {
-        // Inline callers may stringify this response. The source incident has
-        // already taken responsibility for the one global announcement.
-        const detail=(await response.clone().text()).trim().replace(/^(?:(?:Error|TypeError): )+/, '');
-        if(detail) quietTransportDetails.add(detail);
-      }
-      await observeAccess(url,response.status,requestStarted,method);
-      if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && ![401,403].includes(response.status) && !init?.signal?.aborted) {
-        const message=(await response.clone().text()).trim().slice(0,800);
-        await reportAppError(`Request failed (${response.status})`,message || response.statusText,`http:${url}:${response.status}`);
-      }
-    }
-    return response;
+  if (readOnly && (!navigator.onLine || (readCooldown.get(url)?.until || 0) > Date.now())) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error('Read is waiting for connectivity or its bounded retry window')});
+  const requestStarted=Date.now();
+  let response:Response;
+  try {response=await transportFetch(input,init,readOnly);} catch(error) {
+    if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
+    if(readOnly) failRead(url);
+    throw new ConnectionRecoveryError(readOnly ? 'Chiso is reconnecting. The last confirmed state is retained.' : 'The acknowledgement was lost. Inspect the current state before retrying; the action may already have been accepted.',{cause:error});
   }
+  const target=chatTarget(url);
+  const rootChat=target && /\/sdk-chats\/[^/]+\/?$/.test(new URL(url,location.href).pathname);
+  if(target && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking' && (response.headers.get('X-Chiso-Chat-Missing')==='true' || rootChat)) {
+    quietTransportDetails.add('This chat is no longer available.');
+    markMissingChat(url);
+    return missingChatResponse();
+  }
+  // Older remotes do not distinguish a missing chat from a missing leaf.
+  // Confirm the whole entity once for concurrent consumers before invalidating.
+  if(target && !rootChat && [404,410].includes(response.status) && response.headers.get('X-Chiso-Recovery')!=='checking') {
+    let probe=missingChatProbes.get(target.key);
+    if(!probe) {
+      const root=new URL(url,location.href);
+      const path=/^(?:\/api\/remote-chat\/[^/]+)?\/api\/sdk-chats\/[^/]+/.exec(root.pathname.slice(BASE_PATH.length-1))![0];
+      root.pathname=BASE_PATH.slice(0,-1)+path;root.search='';
+      probe=notificationFetch(root.href,{cache:'no-store',headers:init?.headers ?? (input instanceof Request ? input.headers : undefined),credentials:init?.credentials ?? (input instanceof Request ? input.credentials : 'same-origin')},{reportErrors:false}).finally(()=>missingChatProbes.delete(target.key));
+      missingChatProbes.set(target.key,probe);
+    }
+    const entity=await probe;
+    if(isMissingChat(url)) return missingChatResponse();
+    if([401,403].includes(entity.status)) return entity.clone();
+    if(!entity.ok) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`Chat existence is unconfirmed (${entity.status})`)});
+  }
+  // A response started before confirmed deletion cannot repopulate a cache.
+  if(isMissingChat(url)) return missingChatResponse();
+  const actionable=['authentication','permission'].includes(response.headers.get('X-Chiso-Error-Code') || '');
+  if(!actionable && ([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After'))) {
+    if(readOnly) failRead(url);
+    if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});
+    const detail=(await response.clone().text()).trim();
+    if(detail) quietTransportDetails.add(detail);
+  } else {
+    if(readOnly) readCooldown.delete(url);
+    if([401,403].includes(response.status)) {
+      // Inline callers may stringify this response. The source incident has
+      // already taken responsibility for the one global announcement.
+      const detail=(await response.clone().text()).trim().replace(/^(?:(?:Error|TypeError): )+/, '');
+      if(detail) quietTransportDetails.add(detail);
+    }
+    await observeAccess(url,response.status,requestStarted,method);
+    if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && ![401,403].includes(response.status) && !init?.signal?.aborted) {
+      const message=(await response.clone().text()).trim().slice(0,800);
+      await reportAppError(`Request failed (${response.status})`,message || response.statusText,`http:${url}:${response.status}`);
+    }
+  }
+  return response;
 }
+
 export async function reportAppError(title: string, detail: string, source = title) {
   detail=detail.replace(/^(?:(?:Error|TypeError): )+/, '').trim();
-  if(quietTransportDetails.has(detail)) return;
+  if(isManagedRequestError(detail)) return;
   // One active receipt per error identity. A dismissed error can occur again.
   const active = read().find(n => n.severity === 'error' && (n.detail === detail || n.title === detail) && !n.dismissed);
   if (active) return;
