@@ -164,13 +164,29 @@ func localServerEnv(root, macOSDir string) []string {
 	env := make([]string, 0, len(os.Environ())+3)
 	home, _ := os.UserHomeDir()
 	path := os.Getenv("PATH")
+	// Resolve gh's config before overriding the host's XDG_CONFIG_HOME. Finder
+	// launches must see a login the user made in their terminal. Preserve an
+	// existing app-local gh account instead of silently switching its identity.
+	ghConfig := os.Getenv("GH_CONFIG_DIR")
+	if ghConfig == "" {
+		legacy := filepath.Join(root, "config", "gh")
+		if _, err := os.Stat(filepath.Join(legacy, "hosts.yml")); err == nil || !os.IsNotExist(err) {
+			ghConfig = legacy
+		} else {
+			base := os.Getenv("XDG_CONFIG_HOME")
+			if base == "" {
+				base = filepath.Join(home, ".config")
+			}
+			ghConfig = filepath.Join(base, "gh")
+		}
+	}
 	// Finder provides a sparse PATH. Include the standard per-user and Homebrew
 	// locations so agents already installed on this Mac are discovered.
 	search := []string{macOSDir, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".local", "share", "mise", "shims"), filepath.Join(home, ".asdf", "shims"), filepath.Join(home, ".volta", "bin"), filepath.Join(home, ".opencode", "bin"), filepath.Join(home, "Library", "pnpm"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", path}
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHISO_DEV_INSTANCE", "CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID":
+		case "GH_CONFIG_DIR", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHISO_DEV_INSTANCE", "CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID":
 			continue
 		}
 		env = append(env, entry)
@@ -192,6 +208,7 @@ func localServerEnv(root, macOSDir string) []string {
 	}
 	return append(env,
 		"PATH="+strings.Join(search, string(os.PathListSeparator)),
+		"GH_CONFIG_DIR="+ghConfig,
 		"NPM_CONFIG_PREFIX="+filepath.Join(home, ".local"),
 		"XDG_CONFIG_HOME="+filepath.Join(root, "config"),
 		"XDG_DATA_HOME="+filepath.Join(root, "data"),
