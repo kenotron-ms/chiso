@@ -1,5 +1,6 @@
+import { isMissingChat, markMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
-import { apiPath } from './base-path.js';
+import { apiPath, apiPathForHost } from './base-path.js';
 import { agentLibrary } from './agent-library-store.js';
 import { remotesStore } from './remotes-store.js';
 import { chatHost, projectHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './remote-chat-routes.js';
@@ -14,6 +15,17 @@ export interface SDKProject { id: string; remoteHost?: string; name: string; pat
 export interface SDKRemoteHost { id: string; name: string; state: string }
 export interface FolderListing { path: string; base: string; parent: string; folders: string[] }
 class SDKChatStore {
+  constructor() {
+    onMissingChat(({id,host}) => {
+      this.refreshGeneration++;
+      this.chats=this.chats.filter(chat=>chat.id!==id || (chat.remoteHost || '')!==host);
+      for(const [key,chat] of this.archivedCache) if(chat.id===id && (chat.remoteHost || '')===host) this.archivedCache.delete(key);
+      this.archiveSearchDirty=true;
+      this.archiveSearchRevision++;
+      for(const fn of this.listeners) fn();
+    });
+  }
+  private available(chat:SDKChat) {return !isMissingChat(apiPathForHost(chat.remoteHost || '',`/api/sdk-chats/${encodeURIComponent(chat.id)}`));}
   chats: SDKChat[] = [];
   inventoryReady = false;
   remoteInventoryReady = false;
@@ -29,6 +41,7 @@ class SDKChatStore {
   private remoteUnsub?: () => void;
   private refreshGeneration = 0;
   private lastResumeAt = 0;
+  private reconcileArchived = false;
   private connectNameEvents() {
     this.nameEvents?.close();
     const source = new EventSource(apiPath('/api/sdk-chat-names/events'));
@@ -44,9 +57,10 @@ class SDKChatStore {
     source.onmessage = event => {
       if (this.nameEvents !== source) return;
       try {
-        const {id} = JSON.parse(event.data) as {id?: string};
+        const {id,purged} = JSON.parse(event.data) as {id?: string;purged?:boolean};
+        if(id && purged) markMissingChat(apiPathForHost('',`/api/sdk-chats/${encodeURIComponent(id)}`));
         const chat = this.chats.find(row => row.id === id);
-        if (!chat || chat.archived) this.archiveSearchDirty = true;
+        if (!chat || chat.archived) {this.archiveSearchDirty = true;this.reconcileArchived=true;}
       } catch { this.archiveSearchDirty = true; }
       void this.refresh();
     };
@@ -54,6 +68,7 @@ class SDKChatStore {
   resume() {
     if (!this.listeners.size || document.hidden || Date.now()-this.lastResumeAt < 250) return;
     this.lastResumeAt = Date.now();
+    this.reconcileArchived = true;
     this.connectNameEvents();
     void this.refresh();
   }
@@ -110,7 +125,7 @@ class SDKChatStore {
     this.remoteInventoryReady = false;
     this.remoteHosts = hosts;
     this.archivedCount = Number(response.headers.get('X-Archived-Count') || 0);
-    for (const chat of localChats) this.archivedCache.delete(chat.id);
+    for (const chat of localChats) this.archivedCache.delete(JSON.stringify([chat.remoteHost || '',chat.id]));
     const oldChats = this.chats;
     const oldProjects = this.projects;
     const previousChats = oldChats.filter(chat => chat.remoteHost && hosts.some(host => host.id === chat.remoteHost));
@@ -118,7 +133,7 @@ class SDKChatStore {
     for (const [id, chat] of this.archivedCache) {
       if (chat.remoteHost && !hosts.some(host => host.id === chat.remoteHost)) this.archivedCache.delete(id);
     }
-    this.chats = [...localChats, ...this.archivedCache.values(), ...previousChats];
+    this.chats = [...localChats, ...this.archivedCache.values(), ...previousChats].filter(chat=>this.available(chat));
     this.projects = [...localProjects, ...previousProjects];
     for (const fn of this.listeners) fn();
     const remoteResults = await Promise.all(hosts.map(async host => {
@@ -134,6 +149,16 @@ class SDKChatStore {
       }
     }));
     if (generation !== this.refreshGeneration) return;
+    // Archived entries are not in the active catalog. Reconcile their cached
+    // records on wake/reconnect too, including a purge missed while hidden.
+    const reconcileArchived=this.reconcileArchived;
+    this.reconcileArchived=false;
+    if(reconcileArchived) await Promise.all([...this.archivedCache.values()].map(async chat=>{
+      const host=chat.remoteHost || '';
+      if(host && !remoteResults.some(result=>result.host.id===host && result.host.state==='connected')) return;
+      await fetch(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),undefined,{reportErrors:false}).catch(()=>undefined);
+    }));
+    if(generation!==this.refreshGeneration) {this.scheduleRefresh();return;}
     this.remoteHosts = remoteResults.map(result => result.host);
     this.archivedCount += remoteResults.reduce((sum, result) => sum + result.archived, 0);
     const archiveSnapshot = JSON.stringify({local:Number(response.headers.get('X-Archived-Count') || 0),hosts:remoteResults.map(result => [result.host.id,result.host.name,result.host.state,result.archived])});
@@ -143,8 +168,8 @@ class SDKChatStore {
       this.archiveSearchSnapshot = archiveSnapshot;
     }
     const activeChats = [...localChats, ...remoteResults.flatMap(result => result.chats.map(chat => ({...chat, remoteHost: result.host.id})))];
-    for (const chat of activeChats) this.archivedCache.delete(chat.id);
-    this.chats = [...activeChats, ...this.archivedCache.values()];
+    for (const chat of activeChats) this.archivedCache.delete(JSON.stringify([chat.remoteHost || '',chat.id]));
+    this.chats = [...activeChats, ...this.archivedCache.values()].filter(chat=>this.available(chat));
     this.inventoryReady = true;
     this.remoteInventoryReady = remotes.ok;
     this.projects = [...localProjects, ...remoteResults.flatMap(result => result.projects.map(project => ({...project, remoteHost: result.host.id})))];
@@ -179,10 +204,10 @@ class SDKChatStore {
     const remote = await Promise.allSettled(sources.slice(1).map(load));
     const available = [local, ...remote.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])];
     const all = available.flatMap(result => result.rows).sort((a,b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
-    const chats = all.slice(page * size, (page + 1) * size);
+    const chats = all.filter(chat=>this.available(chat)).slice(page * size, (page + 1) * size);
     for (const chat of chats) {
-      this.archivedCache.delete(chat.id);
-      this.archivedCache.set(chat.id,chat);
+      this.archivedCache.delete(JSON.stringify([chat.remoteHost || '',chat.id]));
+      this.archivedCache.set(JSON.stringify([chat.remoteHost || '',chat.id]),chat);
       rememberChatHost(chat.id,chat.remoteHost || '');
     }
     while (this.archivedCache.size > 75) this.archivedCache.delete(this.archivedCache.keys().next().value!);

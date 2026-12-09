@@ -1,3 +1,5 @@
+import { Puzzle } from 'lucide';
+import { icon } from '../lib/icons.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
@@ -138,8 +140,8 @@ export class ChisoSkills extends LitElement {
     const installedSlugs = new Set(this.installed.map(skill => skill.name));
     const installedIDs = new Set(this.installed.filter(skill => skill.source).map(skill => `${skill.source}/${skill.name}`));
     return html`
-      <chiso-ui-screen-header section="Tools" heading="Skills"></chiso-ui-screen-header>
-      <chiso-ui-page-intro heading="Skills" description="Find and install shared skills for your chats."></chiso-ui-page-intro>
+      <chiso-ui-screen-header heading="Skills" with-title-icon><span slot="title-icon">${icon(Puzzle, {size:18})}</span></chiso-ui-screen-header>
+      <chiso-ui-page-intro description="Find and install shared skills for your chats."></chiso-ui-page-intro>
       <div class="content">
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
         ${!this.error && this.notice ? html`<chiso-ui-feedback kind="success" appearance="panel">${this.notice}</chiso-ui-feedback>` : nothing}

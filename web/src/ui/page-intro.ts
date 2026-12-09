@@ -25,7 +25,8 @@ export class ChisoUIPageIntro extends LitElement {
     .copy { min-width: 0; }
     .eyebrow { margin-bottom: var(--ui-space-2); color: var(--ui-accent); font-size: var(--ui-text-xs); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     h1 { margin: 0; font-size: var(--ui-text-3xl); font-weight: 650; line-height: 1.2; letter-spacing: -.02em; }
-    p { margin: var(--ui-space-3) 0 0; color: var(--ui-text-muted); font-size: var(--ui-text-md); line-height: 1.45; }
+    p { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-md); line-height: 1.45; }
+    h1 + p { margin-top:var(--ui-space-3); }
     .action { flex: none; }
     .action:empty { display: none; }
     @media (max-width: 600px) {
@@ -34,7 +35,7 @@ export class ChisoUIPageIntro extends LitElement {
   `;
 
   override render() {
-    return html`<div class="copy">${this.eyebrow ? html`<div class="eyebrow">${this.eyebrow}</div>` : nothing}<h1>${this.heading}</h1>${this.description ? html`<p>${this.description}</p>` : nothing}</div><div class="action"><slot name="action"></slot></div>`;
+    return html`<div class="copy">${this.eyebrow ? html`<div class="eyebrow">${this.eyebrow}</div>` : nothing}${this.heading ? html`<h1>${this.heading}</h1>` : nothing}${this.description ? html`<p>${this.description}</p>` : nothing}</div><div class="action"><slot name="action"></slot></div>`;
   }
 }
 

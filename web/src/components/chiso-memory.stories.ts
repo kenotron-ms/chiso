@@ -4,6 +4,7 @@ import { waitFor } from 'storybook/test';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import type { ChisoMemory } from './chiso-memory.js';
 import './chiso-memory.js';
+import './title-bar.js';
 
 const installed = [
   {id:'release-handbook', title:'Release Handbook', formatVersion:'0.3', revision:2},
@@ -129,3 +130,6 @@ export const GitHubRepositoryError: Story = {
     view.shadowRoot!.querySelector<HTMLFormElement>('#memory-github-form')!.requestSubmit();
   },
 };
+
+export const TitleBarLight: Story = { ...InstalledSources, globals:{palette:'github-light'} };
+export const TitleBarPhone: Story = { ...InstalledSources, globals:{viewport:{value:'phone390',isRotated:false}}, render:() => html`<chiso-title-bar chatTitle="Memory" section="memory"></chiso-title-bar><chiso-memory></chiso-memory>` };

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import './chiso-scheduled-jobs.js';
+import './title-bar.js';
 
 const now = Date.now();
 const iso = (offsetHours: number) => new Date(now + offsetHours * 3600_000).toISOString();
@@ -66,7 +67,7 @@ export const EditJobEditor: Story = { play:async ({canvasElement}) => {
   const host = canvasElement.querySelector('chiso-scheduled-jobs');
   for (let attempt=0;attempt<100;attempt++) {
     const row = [...(host?.shadowRoot?.querySelectorAll('tbody tr') ?? [])].find(item=>item.textContent?.includes('Release notes'));
-    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button:last-child');
+    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button[accessible-label="Edit job"]');
     if (action?.shadowRoot?.querySelector('button')) { action.click(); return; }
     await new Promise(resolve=>setTimeout(resolve,50));
   }
@@ -76,7 +77,7 @@ export const PausedJobEditor: Story = { play:async ({canvasElement}) => {
   const host = canvasElement.querySelector('chiso-scheduled-jobs');
   for (let attempt=0;attempt<100;attempt++) {
     const row = [...(host?.shadowRoot?.querySelectorAll('tbody tr') ?? [])].find(item=>item.textContent?.includes('Weekly report'));
-    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button:last-child');
+    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button[accessible-label="Edit job"]');
     if (action?.shadowRoot?.querySelector('button')) { action.click(); return; }
     await new Promise(resolve=>setTimeout(resolve,50));
   }
@@ -86,9 +87,47 @@ export const FailedRunHistory: Story = { play:async ({canvasElement}) => {
   const host = canvasElement.querySelector('chiso-scheduled-jobs');
   for (let attempt=0;attempt<100;attempt++) {
     const row = [...(host?.shadowRoot?.querySelectorAll('tbody tr') ?? [])].find(item=>item.textContent?.includes('Pull request review'));
-    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button:nth-child(2)');
+    const action = row?.querySelector<HTMLElement>('.row-actions chiso-ui-button[accessible-label="History"]');
     if (action?.shadowRoot?.querySelector('button')) { action.click(); return; }
     await new Promise(resolve=>setTimeout(resolve,50));
   }
   throw new Error('Pull request review History action did not appear');
 } };
+
+export const TitleBarLight: Story = { ...Statuses, globals:{palette:'github-light'} };
+export const TitleBarPhone: Story = { ...Statuses, globals:{viewport:{value:'phone390',isRotated:false}}, render:() => html`<chiso-title-bar chatTitle="Jobs" section="jobs"></chiso-title-bar><chiso-scheduled-jobs></chiso-scheduled-jobs>` };
+export const Enabled: Story = { parameters:{apiFixture:jobsFixture([jobs[0]])} };
+export const Paused: Story = { parameters:{apiFixture:jobsFixture([jobs[2]])} };
+export const Running: Story = { parameters:{apiFixture:jobsFixture([jobs[1]])} };
+export const RunError: Story = { parameters:{apiFixture:jobsFixture([jobs[3]])} };
+const openArchiveMenu = async ({canvasElement}:{canvasElement:HTMLElement}) => {
+  const host=canvasElement.querySelector('chiso-scheduled-jobs');
+  for(let attempt=0;attempt<100;attempt++) {
+    const trigger=host?.shadowRoot?.querySelector<HTMLElement>('.job-menu-trigger');
+    if(trigger?.shadowRoot?.querySelector('button')) { trigger.click(); return; }
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  throw new Error('Job actions did not appear');
+};
+export const ArchiveMenu: Story = { play:openArchiveMenu };
+export const PhoneArchiveMenu: Story = { ...ArchiveMenu,globals:{viewport:{value:'phone390',isRotated:false}} };
+export const Archiving: Story = {
+  parameters:{apiFixture:async (request:Parameters<ApiFixture>[0]) => {
+    if(request.method==='POST' && request.url.pathname.endsWith('/archive')) return new Promise<Response>(()=>{});
+    return jobsFixture([jobs[0]])(request);
+  }},
+  play:async context => {
+    await openArchiveMenu(context);
+    const host=context.canvasElement.querySelector('chiso-scheduled-jobs');
+    await host?.updateComplete;
+    host?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-menu-item')?.click();
+  },
+};
+export const ArchiveError: Story = {
+  parameters:{apiFixture:(request:Parameters<ApiFixture>[0]) => {
+    if(request.method==='POST') return fixtureJSON({error:'Archive could not be saved. Try again.'},409);
+    if(request.url.pathname.endsWith('/job-release')) return fixtureJSON(jobs[0]);
+    return jobsFixture([jobs[0]])(request);
+  }},
+  play:Archiving.play,
+};

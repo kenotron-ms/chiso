@@ -3,7 +3,7 @@ import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { ChevronDown, FileText, Folder, GitFork, Package, Plus, X } from 'lucide';
+import { BookOpen, ChevronDown, FileText, Folder, GitFork, Package, Plus, X } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import '../ui/button.js';
@@ -456,7 +456,7 @@ export class ChisoMemory extends LitElement {
     const selected = this.sources.find(source => source.id === this.selected);
     const pages = this.sources.flatMap(source => (source.pages ?? []).map(page => ({source,page})));
     return html`
-      ${this.project ? nothing : html`<chiso-ui-screen-header heading="Memory" show-on-phone></chiso-ui-screen-header>`}
+      ${this.project ? nothing : html`<chiso-ui-screen-header heading="Memory" with-title-icon><span slot="title-icon">${icon(BookOpen, {size:18})}</span></chiso-ui-screen-header>`}
       <section aria-busy=${String(this.pending)}>
         <div class="heading">
           <h2>${this.project ? 'Project memory' : 'Installed sources'}</h2>

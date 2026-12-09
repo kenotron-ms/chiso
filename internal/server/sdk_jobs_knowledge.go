@@ -26,7 +26,7 @@ func (m *sdkJobs) scanKnowledgeChanges() {
 	m.mu.Lock()
 	jobs := make([]sdkJob, 0, len(m.jobs))
 	for _, job := range m.jobs {
-		if job.Enabled && job.KnowledgeTrigger != nil {
+		if job.ArchivedAt == nil && job.Enabled && job.KnowledgeTrigger != nil {
 			jobs = append(jobs, *job)
 		}
 	}
@@ -66,7 +66,7 @@ func (m *sdkJobs) admitKnowledgeChange(jobID string, change projectmemory.Knowle
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	job := m.jobs[jobID]
-	if job == nil || !job.Enabled || !knowledgeTriggerMatches(job.KnowledgeTrigger, &change) {
+	if job == nil || job.ArchivedAt != nil || !job.Enabled || !knowledgeTriggerMatches(job.KnowledgeTrigger, &change) {
 		return false
 	}
 	if m.runs[runID] != nil {

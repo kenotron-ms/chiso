@@ -3535,7 +3535,9 @@ func (s *Server) handleSDKChatNameEvents(w http.ResponseWriter, r *http.Request)
 			if !ok {
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", jsonString(map[string]string{"id": id}))
+			// A durable receipt distinguishes purge from archive and project events.
+			_, purgeErr := os.Stat(filepath.Join(h.dir, "purged-chats", id+".json"))
+			fmt.Fprintf(w, "data: %s\n\n", jsonString(map[string]any{"id": id, "purged": purgeErr == nil}))
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}

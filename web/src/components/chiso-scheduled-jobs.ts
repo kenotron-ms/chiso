@@ -1,3 +1,5 @@
+import { Archive, CalendarClock, Ellipsis, History, Pause, Pencil, Play, Zap } from 'lucide';
+import { icon } from '../lib/icons.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -5,6 +7,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { sdkChats, type SDKChat } from '../lib/sdk-chats.js';
 import '../ui/button.js';
+import '../ui/menu.js';
+import { buttonGroupStyles } from '../ui/button-group.js';
 import '../ui/dialog.js';
 import '../ui/feedback.js';
 import '../ui/nav-item.js';
@@ -22,7 +26,7 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 type WorkTrigger = { events:string[]; projectIds?:string[]; labels?:string[] };
 type WorkEvent = { workId:string; type:string; revision:number; title:string; summary?:string; blockedReason?:string; outcome?:string; projectIds:string[]; labels:string[] };
-type Job = { id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
+type Job = { id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
 type Run = { id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
 function runLabel(run:Run):string { return run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
@@ -51,6 +55,11 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private statusFilter = 'all';
   @state() private error = '';
   @state() private busy = '';
+  @state() private archiving = '';
+  @state() private menuJob = '';
+  private menuTrigger?: HTMLElement;
+  private runRefs = new Map<string,string>();
+  private archivedJobs = new Set<string>();
   @state() private editorOpen = false;
   @state() private editorJob = '';
   @state() private editorChat?: SDKChat;
@@ -74,6 +83,7 @@ export class ChisoScheduledJobs extends LitElement {
   }
 
   static override styles = css`
+    ${buttonGroupStyles}
     :host {
       position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; overflow:hidden;
       background:var(--ui-surface-base); color:var(--ui-text);
@@ -100,7 +110,8 @@ export class ChisoScheduledJobs extends LitElement {
     td small { display:block; color:var(--ui-text-muted); max-width:var(--ui-jobs-description-width); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .schedule { font:var(--ui-text-xs) var(--ui-font-mono); }
     .schedule small { margin-top:var(--ui-space-1); }
-    .row-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); }
+    .row-actions { display:flex; align-items:center; flex-wrap:nowrap; gap:var(--ui-space-2); width:max-content; }
+    .row-actions .button-group { margin:0 var(--ui-space-2) 0 0; }
     .history {
       display:grid; grid-template-columns:minmax(230px,34%) minmax(0,1fr);
       margin-top:var(--ui-space-7); border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg);
@@ -153,8 +164,8 @@ export class ChisoScheduledJobs extends LitElement {
     }
   `;
 
-  override connectedCallback() { super.connectedCallback(); void this.refresh(); this.timer = window.setInterval(() => void this.refresh(), 5000); }
-  override disconnectedCallback() { if (this.timer) clearInterval(this.timer); super.disconnectedCallback(); }
+  override connectedCallback() { super.connectedCallback(); document.addEventListener('pointerdown',this.menuOutside,true); void this.refresh(); this.timer = window.setInterval(() => void this.refresh(), 5000); }
+  override disconnectedCallback() { document.removeEventListener('pointerdown',this.menuOutside,true); if (this.timer) clearInterval(this.timer); super.disconnectedCallback(); }
   override updated() {
     if (this.createFromChat && this.createFromChat !== this.lastCreateFromChat) {
       this.lastCreateFromChat = this.createFromChat;
@@ -162,7 +173,7 @@ export class ChisoScheduledJobs extends LitElement {
     }
   }
   private async request<T>(path:string, init?:RequestInit):Promise<T> {
-    const response = await fetch(apiPath(path), { ...init, headers: { 'Content-Type':'application/json', ...init?.headers } });
+    const response = await fetch(apiPath(path), { ...init, headers: { 'Content-Type':'application/json', ...init?.headers } }, {reportErrors:false});
     if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
     return response.json() as Promise<T>;
   }
@@ -170,7 +181,7 @@ export class ChisoScheduledJobs extends LitElement {
     try {
       const jobs = await this.request<Job[]>('/api/sdk-jobs');
       await sdkChats.refresh();
-      this.jobs = jobs;
+      this.jobs = jobs.filter(job => !job.archivedAt && !this.archivedJobs.has(job.id));
       if (this.selectedJob && jobs.some(job => job.id === this.selectedJob)) {
         this.runs = {...this.runs, [this.selectedJob]: await this.request<Run[]>(`/api/sdk-jobs/${this.selectedJob}/runs`)};
       }
@@ -187,7 +198,44 @@ export class ChisoScheduledJobs extends LitElement {
     this.renderRoot.querySelector('.history')?.scrollIntoView({block:'start'});
   }
   private async loadRun(run?:Run) { if (!run) { this.detail=undefined; return; } try { this.detail=await this.request<Run>(`/api/sdk-jobs/${run.jobId}/runs/${run.id}`); } catch(error) { this.error=String(error); } }
-  private async runNow(job:Job) { this.busy=job.id; this.error=''; try { await this.request<Run>(`/api/sdk-jobs/${job.id}/run`,{method:'POST'}); await this.refresh(); await this.openHistory(job); } catch(error) { this.error=String(error); } finally { this.busy=''; } }
+  private async runNow(job:Job) {
+    this.busy=job.id; this.error='';
+    const clientRef=this.runRefs.get(job.id) || crypto.randomUUID();
+    this.runRefs.set(job.id,clientRef);
+    try {
+      await this.request<Run>(`/api/sdk-jobs/${job.id}/run`,{method:'POST',body:JSON.stringify({clientRef})});
+      this.runRefs.delete(job.id);
+      await this.refresh(); await this.openHistory(job);
+    } catch(error) { this.error=error instanceof Error ? error.message : String(error); }
+    finally { this.busy=''; }
+  }
+  private readonly menuOutside = (event:PointerEvent) => {
+    if (!this.menuJob) return;
+    const menu=this.renderRoot.querySelector('chiso-ui-menu');
+    if (!event.composedPath().includes(menu as EventTarget) && !event.composedPath().includes(this.menuTrigger as EventTarget)) this.closeMenu();
+  };
+  private closeMenu(restoreFocus=false) {
+    this.menuJob='';
+    if (restoreFocus) this.menuTrigger?.focus();
+  }
+  private async archive(job:Job) {
+    this.closeMenu(); this.busy=job.id; this.archiving=job.id; this.error='';
+    try {
+      try { await this.request<Job>(`/api/sdk-jobs/${job.id}/archive`,{method:'POST',body:'{}'}); }
+      catch(error) {
+        // A lost response is resolved from the durable tombstone before retry.
+        const current=await this.request<Job>(`/api/sdk-jobs/${job.id}`,{cache:'no-store'});
+        if (!current.archivedAt) throw error;
+      }
+      this.archivedJobs.add(job.id);
+      this.jobs=this.jobs.filter(item=>item.id!==job.id);
+      if (this.selectedJob===job.id) { this.selectedJob=''; this.detail=undefined; }
+      await this.refresh();
+      await this.updateComplete;
+      this.renderRoot.querySelector<HTMLElement>('.row-actions chiso-ui-button, chiso-ui-page-intro chiso-ui-button')?.focus();
+    } catch(error) { this.error=error instanceof Error ? error.message : String(error); }
+    finally { this.busy=''; this.archiving=''; }
+  }
   private async toggle(job:Job) { this.busy=job.id; this.error=''; try { await this.request<Job>(`/api/sdk-jobs/${job.id}`,{method:'PATCH',body:JSON.stringify({enabled:!job.enabled})}); await this.refresh(); } catch(error) { this.error=String(error); } finally { this.busy=''; } }
   private async openEditorForChat(chatID = '') {
     await this.refresh();
@@ -273,14 +321,21 @@ export class ChisoScheduledJobs extends LitElement {
         <td data-label="Next run">${job.enabled ? job.schedule ? timeLabel(job.nextRun) : 'On matching event' : '—'}</td>
         <td data-label="Last run">${last ? html`${timeLabel(last.startedAt)}<small>${runLabel(last)} · ${last.status}</small>` : 'Never'}</td>
         <td data-label="Actions"><div class="row-actions">
-          <chiso-ui-button size="small" variant="secondary"
-            tooltip=${chatState === 'working' ? 'Wait for the job chat to finish its current turn' : 'Start a manual run'}
-            ?disabled=${runDisabled} @click=${() => void this.runNow(job)}>Run now</chiso-ui-button>
-          <chiso-ui-button size="small" variant="secondary" @click=${() => void this.openHistory(job)}>History</chiso-ui-button>
-          <chiso-ui-button size="small" variant="secondary" ?disabled=${!!this.busy}
-            @click=${() => void this.toggle(job)}>${job.enabled ? 'Pause' : 'Resume'}</chiso-ui-button>
-          <chiso-ui-button size="small" variant="secondary" ?disabled=${!!this.busy}
-            @click=${() => void this.openEditorForChat(job.chatId)}>Edit</chiso-ui-button>
+          <div class="button-group" role="group" aria-label="Run controls for ${job.name}">
+            <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.enabled ? 'Pause job' : 'Resume job'}
+              tooltip=${job.enabled ? 'Pause job' : 'Resume job'} ?disabled=${!!this.busy}
+              @click=${() => void this.toggle(job)}>${icon(job.enabled ? Pause : Play,{size:14})}</chiso-ui-button>
+            <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="Run now"
+              tooltip=${chatState === 'working' ? 'Wait for the job chat to finish its current turn' : 'Run now'}
+              ?disabled=${runDisabled} @click=${() => void this.runNow(job)}>${icon(Zap,{size:14})}</chiso-ui-button>
+          </div>
+          <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="History" tooltip="History"
+            @click=${() => void this.openHistory(job)}>${icon(History,{size:16})}</chiso-ui-button>
+          <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="Edit job" tooltip="Edit job" ?disabled=${!!this.busy}
+            @click=${() => void this.openEditorForChat(job.chatId)}>${icon(Pencil,{size:16})}</chiso-ui-button>
+          <chiso-ui-button class="job-menu-trigger" size="small" variant="quiet" icon-only accessible-label="More job actions" tooltip="More job actions"
+            haspopup="menu" .expanded=${this.menuJob===job.id} ?busy=${this.archiving===job.id} ?disabled=${!!this.busy}
+            @click=${(event:Event) => { this.menuTrigger=event.currentTarget as HTMLElement; this.menuJob=this.menuJob===job.id ? '' : job.id; }}>${icon(Ellipsis,{size:16})}</chiso-ui-button>
         </div></td>
       </tr>
     `;
@@ -333,7 +388,7 @@ export class ChisoScheduledJobs extends LitElement {
       <div class="editor">
         <h2>${title}</h2>
         <p>The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.</p>
-        ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
           ${editing
             ? html`<chiso-ui-text-field label="Conversation" .value=${conversation} readonly></chiso-ui-text-field>`
@@ -410,12 +465,16 @@ export class ChisoScheduledJobs extends LitElement {
       { value:'needs-attention', label:'Needs attention' },
     ];
     return html`
-      <chiso-ui-screen-header section="Automation" heading="Jobs"></chiso-ui-screen-header>
-      <chiso-ui-page-intro heading="Jobs" description="Run on a schedule or when Work changes">
+      <chiso-ui-screen-header heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock, {size:18})}</span></chiso-ui-screen-header>
+      <chiso-ui-page-intro description="Run on a schedule or when Work changes">
         <chiso-ui-button slot="action" variant="primary" @click=${() => void this.openEditorForChat()}>＋ New job</chiso-ui-button>
       </chiso-ui-page-intro>
+      ${this.menuJob ? html`<chiso-ui-menu label="Job actions" .reference=${this.menuTrigger || null}
+        @menu-dismiss=${(event:CustomEvent<{restoreFocus:boolean}>) => this.closeMenu(event.detail.restoreFocus)}>
+        <chiso-ui-menu-item ?disabled=${!!this.busy} @click=${() => { const job=this.jobs.find(item=>item.id===this.menuJob); if(job) void this.archive(job); }}>${icon(Archive,{size:16})} Archive job</chiso-ui-menu-item>
+      </chiso-ui-menu>` : nothing}
       <main class="content">
-        ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="summary"><span><strong>${this.jobs.length}</strong><small>Total jobs</small></span>
           <span><strong>${active}</strong><small>Enabled jobs</small></span>
           <span><strong>${attention}</strong><small>Need attention</small></span></div>

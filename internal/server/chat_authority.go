@@ -73,7 +73,7 @@ func agentChatPathAllowed(method, path string) bool {
 			return method == http.MethodGet || method == http.MethodPatch
 		}
 		if len(parts) == 2 && parts[0] != "" {
-			return (parts[1] == "runs" && method == http.MethodGet) || (parts[1] == "run" && method == http.MethodPost)
+			return (parts[1] == "runs" && method == http.MethodGet) || ((parts[1] == "run" || parts[1] == "archive") && method == http.MethodPost)
 		}
 		return len(parts) == 3 && parts[0] != "" && parts[1] == "runs" && parts[2] != "" && method == http.MethodGet
 	}

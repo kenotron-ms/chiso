@@ -1758,6 +1758,7 @@ export class ChisoApp extends LitElement {
         <chiso-title-bar window-chrome .desktop=${isWide}
           .drawerOpen=${this._drawerOpen}
           .chatTitle=${chatTitle}
+          .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
           .showLauncher=${this._sdkChatId !== 'new'}
           @drawer-toggle=${this._onDrawerToggle}
           @chat-new=${this._onChatNew}
@@ -1770,6 +1771,7 @@ export class ChisoApp extends LitElement {
         class="mobile-title-bar"
         .drawerOpen="${this._drawerOpen}"
         .chatTitle="${chatTitle}"
+        .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
         .showLauncher="${this._sdkChatId !== 'new'}"
         .terminalActive="${this._sdkChatId === null}"
         .filesOpen="${this._terminalUtilityOpen}"
@@ -2574,7 +2576,10 @@ export class ChisoApp extends LitElement {
     }
     // Keep an unavailable remote chat selected until that host reconnects.
     if (this._bootChatHost && (!sdkChats.remoteInventoryReady || !sdkChats.remoteHosts.some(host => host.id === this._bootChatHost && host.state === 'connected'))) return;
-    this._selectMainSurface('new', 'replace');
+    // An explicit/history target gets its own local unavailable state after
+    // authenticated reconciliation, rather than silently losing navigation.
+    this._bootChatId = null;
+    this._bootChatHost = '';
   }
 
   private _rememberHistorySurface(view: string | null): void {

@@ -18,7 +18,7 @@ func (m *sdkJobs) scanWorkEvents() {
 	jobs := make([]sdkJob, 0, len(m.jobs))
 	var earliest time.Time
 	for _, job := range m.jobs {
-		if job.Enabled && job.WorkTrigger != nil {
+		if job.ArchivedAt == nil && job.Enabled && job.WorkTrigger != nil {
 			jobs = append(jobs, *job)
 			if earliest.IsZero() || job.WorkTrigger.Since.Before(earliest) {
 				earliest = job.WorkTrigger.Since
@@ -66,7 +66,7 @@ func (m *sdkJobs) admitWorkEvent(jobID string, event sdkJobWorkEvent) {
 	}
 	m.mu.Lock()
 	job := m.jobs[jobID]
-	if job == nil || !job.Enabled || !jobWorkTriggerMatches(job.WorkTrigger, &event) || job.ChatID == event.SourceSessionID {
+	if job == nil || job.ArchivedAt != nil || !job.Enabled || !jobWorkTriggerMatches(job.WorkTrigger, &event) || job.ChatID == event.SourceSessionID {
 		m.mu.Unlock()
 		return
 	}
@@ -145,9 +145,12 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		if change := pending.KnowledgeChange; change != nil {
 			matches = knowledgeTriggerMatches(job.KnowledgeTrigger, change) && change.ProjectID == workspace
 		}
-		if !job.Enabled || !matches || archived || chat == nil || state == "uncertain" {
+		if job.ArchivedAt != nil || !job.Enabled || !matches || archived || chat == nil || state == "uncertain" {
 			reason := "Job was disabled before dispatch"
-			if job.Enabled && !matches {
+			if job.ArchivedAt != nil {
+				reason = "Job archived before dispatch"
+			}
+			if job.ArchivedAt == nil && job.Enabled && !matches {
 				reason = "Event trigger no longer matches before dispatch"
 			}
 			if archived {
