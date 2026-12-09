@@ -14,10 +14,10 @@ const draft='ANDROID_CHROME_PWA_DRAFT_KEPT';
 const result={scenario:'installed Android Chrome PWA, full browser process close and network/backend loss',status:'checking',actions:[]};
 let browser,debugPort,uiSequence=0,phase='setup',hostStopped=false,chromePromosDismissed=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const adb=(...args)=>execFileSync(adbPath,['-s',serial,...args],{encoding:'utf8',timeout:30000}).trim();
+const adb=(...args)=>execFileSync(adbPath,['-s',serial,...args],{encoding:'utf8',timeout:30000,maxBuffer:16*1024*1024}).trim();
 const command=(...args)=>execFileSync(args[0],args.slice(1),{encoding:'utf8',timeout:45000}).trim();
 async function save(){await writeFile(join(work,'pwa-result.json'),JSON.stringify(result,null,2)+'\n');}
-async function screenshot(name){await writeFile(join(work,name+'.png'),execFileSync(adbPath,['-s',serial,'exec-out','screencap','-p'],{timeout:20000}));}
+async function screenshot(name){await writeFile(join(work,name+'.png'),execFileSync(adbPath,['-s',serial,'exec-out','screencap','-p'],{timeout:20000,maxBuffer:16*1024*1024}));}
 async function tree(){
   const path='/sdcard/chiso-pwa-ui-'+(++uiSequence)+'.xml';
   adb('shell','uiautomator','dump',path);
