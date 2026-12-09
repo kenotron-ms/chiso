@@ -304,6 +304,8 @@ export class ACPStream {
     this.configOptions = [];
     this.modes = null;
     this.goalAdvertised = false;
+    this.compactAdvertised = false;
+    this.completedCompactions = new Set();
     this.steeringExtension = false;
     this.steerPending = false;
     this.interruptForSteer = false;
@@ -530,9 +532,19 @@ export class ACPStream {
     const update = params.update;
     if (update.sessionUpdate === 'available_commands_update') {
       this.goalAdvertised = (update.availableCommands || []).some(command => command.name === 'goal');
+      this.compactAdvertised = (update.availableCommands || []).some(command => command.name === 'compact');
       this.goalCommandReady?.();
     }
     if (this.loading) return;
+    // OpenCode publishes the stable marker when the client does not opt into
+    // ACP's preview compaction updates. Neither form is assistant text.
+    const compaction = update.sessionUpdate === 'compaction_update' ? update
+      : this.session.harness === 'opencode' && update.sessionUpdate === 'session_info_update'
+        ? update._meta?.['opencode/compaction'] : null;
+    if (compaction?.status === 'completed') this.recordCompaction(
+      compaction.compactionId || compaction.messageId,
+      update.sessionUpdate === 'compaction_update' ? 'acp-compaction-update' : 'opencode-compaction-marker',
+      compaction.reason);
     if (update.sessionUpdate === 'usage_update') {
       const { used, size, cost } = update;
       if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(size) || size < 0) return;
@@ -850,12 +862,31 @@ export class ACPStream {
       cancelReason: this.userStopRequested ? 'user' : 'agent' });
   }
 
+  recordCompaction(id, source, reason) {
+    if (typeof id !== 'string' || !id || id.length > 512 || this.completedCompactions.has(id)) return;
+    this.completedCompactions.add(id);
+    if (this.completedCompactions.size > 128)
+      this.completedCompactions.delete(this.completedCompactions.values().next().value);
+    if (this.busy) {
+      // Record any pending input before invalidating its cached orientation;
+      // a later acceptance callback must not restore the pre-compaction hash.
+      this.confirmAccepted?.();
+      this.turnCompacted = true;
+    }
+    this.emit(this.session.id, 'memory.compacted', { raw: {
+      source, nativeCompactionId: id, ...(reason === 'manual' || reason === 'auto' ? { reason } : {}),
+    } });
+  }
+
   async startPrompt(input, prompt) {
     this.busy = true;
     this.session.busy = true;
     this.session.cancelRequested = false;
     this.userStopRequested = false;
     this.turnActivity = false;
+    this.turnCompacted = false;
+    const compactCommand = this.session.harness === 'opencode' && this.compactAdvertised
+      && /^\/compact(?:\s|$)/.test((input.content || '').trimStart());
     this.turnInputIds = [...this.continuedInputIds, input.id];
     this.continuedInputIds = [];
     let accepted = false;
@@ -870,6 +901,11 @@ export class ACPStream {
     this.turnPromise = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt })).then(async result => {
       this.lastPromptStopReason = result.stopReason;
       this.confirmAccepted();
+      // An advertised native command can succeed without answer/tool chunks.
+      // The RPC rejects failed commands. Older OpenCode releases may not send
+      // the marker, so retain the successful command acknowledgement as well.
+      if (compactCommand && result.stopReason === 'end_turn' && !this.turnCompacted)
+        this.recordCompaction(`command:${input.id}`, 'opencode-compact-command', 'manual');
       // The native prompt can finish while _session/steering is resolving.
       // Wait for its injected/promptRequired answer before committing the
       // completion event and its input IDs.
@@ -886,7 +922,7 @@ export class ACPStream {
         this.emit(this.session.id, 'turn.cancelled', { inputIds: this.turnInputIds,
           message: result.stopReason, cancelReason: this.userStopRequested ? 'user' : 'agent' });
       }
-      else if (result.stopReason === 'end_turn' && !this.turnActivity) {
+      else if (result.stopReason === 'end_turn' && !this.turnActivity && !compactCommand) {
         this.reminderCursor = 0;
         this.emit(this.session.id, 'error', { inputIds: this.turnInputIds, message: `${this.session.harness} ended the ACP turn without an answer or tool activity. Check its provider credentials and agent logs.` });
       }
