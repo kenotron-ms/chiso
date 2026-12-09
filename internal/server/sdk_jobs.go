@@ -37,6 +37,7 @@ type sdkJob struct {
 	Timezone         string                  `json:"timezone"`
 	KnowledgeTrigger *sdkJobKnowledgeTrigger `json:"knowledgeTrigger,omitempty"`
 	WorkTrigger      *sdkJobWorkTrigger      `json:"workTrigger,omitempty"`
+	ArchivedAt       *time.Time              `json:"archivedAt,omitempty"`
 	Enabled          bool                    `json:"enabled"`
 	NextRun          time.Time               `json:"nextRun,omitempty"`
 	PendingAt        *time.Time              `json:"pendingAt,omitempty"`
@@ -75,21 +76,22 @@ type sdkJobLog struct {
 }
 
 type sdkJobRun struct {
-	ID              string                         `json:"id"`
-	ClientRef       string                         `json:"clientRef,omitempty"`
-	JobID           string                         `json:"jobId"`
-	ChatID          string                         `json:"chatId"`
-	Trigger         string                         `json:"trigger"`
-	ScheduledAt     *time.Time                     `json:"scheduledAt,omitempty"`
-	KnowledgeChange *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
-	WorkEvent       *sdkJobWorkEvent               `json:"workEvent,omitempty"`
-	Revision        int                            `json:"revision"`
-	Brief           string                         `json:"brief"`
-	Status          string                         `json:"status"`
-	StartedAt       time.Time                      `json:"startedAt"`
-	FinishedAt      *time.Time                     `json:"finishedAt,omitempty"`
-	Summary         string                         `json:"summary,omitempty"`
-	Logs            []sdkJobLog                    `json:"logs"`
+	ID                string                         `json:"id"`
+	ClientRef         string                         `json:"clientRef,omitempty"`
+	JobID             string                         `json:"jobId"`
+	ChatID            string                         `json:"chatId"`
+	Trigger           string                         `json:"trigger"`
+	ScheduledAt       *time.Time                     `json:"scheduledAt,omitempty"`
+	KnowledgeChange   *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
+	WorkEvent         *sdkJobWorkEvent               `json:"workEvent,omitempty"`
+	Revision          int                            `json:"revision"`
+	Brief             string                         `json:"brief"`
+	Status            string                         `json:"status"`
+	DispatchStartedAt *time.Time                     `json:"dispatchStartedAt,omitempty"`
+	StartedAt         time.Time                      `json:"startedAt"`
+	FinishedAt        *time.Time                     `json:"finishedAt,omitempty"`
+	Summary           string                         `json:"summary,omitempty"`
+	Logs              []sdkJobLog                    `json:"logs"`
 }
 
 type sdkJobSummary struct {
@@ -99,6 +101,7 @@ type sdkJobSummary struct {
 
 type sdkJobs struct {
 	mu              sync.Mutex
+	admissionGates  sync.Map // job ID -> *sync.Mutex; serializes archive with final agent send
 	ctx             context.Context
 	dir             string
 	chats           *sdkChatHost
@@ -248,6 +251,14 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 	// the record and require an explicit new run rather than retrying a side effect.
 	now := time.Now().UTC()
 	for _, run := range manager.runs {
+		if job := manager.jobs[run.JobID]; job.ArchivedAt != nil && run.DispatchStartedAt == nil && (run.Status == "pending" || run.Status == "queued") {
+			run.Status = "skipped"
+			run.FinishedAt = &now
+			run.Summary = "Job archived before dispatch"
+			run.Logs = append(run.Logs, sdkJobLog{At: now, Kind: "recovery", Message: run.Summary})
+			_ = manager.saveRunLocked(run)
+			continue
+		}
 		if run.Status != "queued" && run.Status != "running" {
 			continue
 		}
@@ -279,7 +290,7 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 		if job.ActiveRunID != "" {
 			job.ActiveRunID = ""
 		}
-		if job.Enabled && (job.NextRun.IsZero() || !job.NextRun.After(now)) {
+		if job.ArchivedAt == nil && job.Enabled && (job.NextRun.IsZero() || !job.NextRun.After(now)) {
 			if !job.NextRun.IsZero() {
 				occurrence := job.NextRun
 				missed := manager.newRunLocked(job, "schedule", &occurrence, "skipped")
@@ -485,6 +496,14 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 			}
 		}
 	}
+	if job.ArchivedAt != nil {
+		m.mu.Unlock()
+		return nil, errors.New("job is archived")
+	}
+	if trigger != "manual" && !job.Enabled {
+		m.mu.Unlock()
+		return nil, errors.New("job is paused")
+	}
 	if job.ActiveRunID != "" {
 		m.mu.Unlock()
 		return nil, errors.New("a run is already active")
@@ -530,6 +549,13 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	return run, nil
 }
 func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
+	m.mu.Lock()
+	current, queued := m.jobs[job.ID], m.runs[runID]
+	allowed := current != nil && current.ArchivedAt == nil && queued != nil && queued.FinishedAt == nil
+	m.mu.Unlock()
+	if !allowed {
+		return
+	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
 	m.chats.mu.Lock()
@@ -579,6 +605,26 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 	func() {
 		m.chats.workSendMu.RLock()
 		defer m.chats.workSendMu.RUnlock()
+		// Do not hold m.mu across a sidecar call: input.accepted uses it too.
+		// Archive takes the same per-job gate, so no send can cross its commit.
+		gate := m.admissionGate(job.ID)
+		gate.Lock()
+		defer gate.Unlock()
+		m.mu.Lock()
+		current, run := m.jobs[job.ID], m.runs[runID]
+		if current == nil || run == nil || current.ArchivedAt != nil || run.FinishedAt != nil {
+			m.mu.Unlock()
+			return
+		}
+		now := time.Now().UTC()
+		run.DispatchStartedAt = &now
+		if err := m.saveRunLocked(run); err != nil {
+			run.DispatchStartedAt = nil
+			m.finishLocked(current, run, "failed", "Could not persist dispatch: "+err.Error())
+			m.mu.Unlock()
+			return
+		}
+		m.mu.Unlock()
 		notice, boundaryTokens := m.chats.pendingWorkBoundaryNotice(job.ChatID)
 		content += notice
 		result, err := m.chats.call(ctx, "send", map[string]any{"sessionId": job.ChatID, "input": map[string]any{"kind": "user", "source": "scheduled-job", "id": runID, "content": content, "displayContent": "Run job: " + job.Name, "model": chat.Model, "effort": chat.Effort}})
@@ -639,7 +685,7 @@ func (m *sdkJobs) tick(now time.Time) {
 	for _, id := range ids {
 		m.mu.Lock()
 		job := m.jobs[id]
-		if !job.Enabled || job.NextRun.IsZero() || job.NextRun.After(now) {
+		if job.ArchivedAt != nil || !job.Enabled || job.NextRun.IsZero() || job.NextRun.After(now) {
 			m.mu.Unlock()
 			continue
 		}
@@ -687,6 +733,9 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
 		rows := make([]sdkJobSummary, 0, len(m.jobs))
 		for _, job := range m.jobs {
+			if job.ArchivedAt != nil && r.URL.Query().Get("include_archived") != "true" {
+				continue
+			}
 			summary := sdkJobSummary{sdkJob: *job}
 			if run := m.runs[job.LastRunID]; run != nil {
 				copy := *run
@@ -845,6 +894,10 @@ func (s *Server) handleSDKJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		writeSDKJSON(w, 200, job)
+		return
+	}
+	if job.ArchivedAt != nil {
+		http.Error(w, "job is archived", http.StatusConflict)
 		return
 	}
 	var request struct {
@@ -1036,4 +1089,47 @@ func (s *Server) handleSDKJobRunDetail(w http.ResponseWriter, r *http.Request) {
 	copy.Logs = append([]sdkJobLog(nil), run.Logs...)
 	m.mu.Unlock()
 	writeSDKJSON(w, 200, copy)
+}
+
+// admissionGate must be acquired before m.mu. It is never needed by chat events.
+func (m *sdkJobs) admissionGate(jobID string) *sync.Mutex {
+	gate, _ := m.admissionGates.LoadOrStore(jobID, &sync.Mutex{})
+	return gate.(*sync.Mutex)
+}
+
+// Archival is permanent and idempotent. It retains the chat, history and manual
+// idempotency receipts. Sends that won the gate may finish; all other work stops.
+func (s *Server) handleSDKJobArchive(w http.ResponseWriter, r *http.Request) {
+	m := s.sdkJobs
+	id := r.PathValue("id")
+	gate := m.admissionGate(id)
+	gate.Lock()
+	defer gate.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job := m.jobs[id]
+	if job == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if job.ArchivedAt == nil {
+		previous := *job
+		now := time.Now().UTC()
+		job.ArchivedAt, job.UpdatedAt = &now, now
+		job.Enabled = false
+		job.NextRun, job.PendingAt = time.Time{}, nil
+		if err := m.saveJobLocked(job); err != nil {
+			*job = previous
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	// Also repair unfinished cancellation bookkeeping on a retry. The durable
+	// tombstone is the authority even if a run file could not be saved earlier.
+	for _, run := range m.runs {
+		if run.JobID == id && run.FinishedAt == nil && run.DispatchStartedAt == nil && (run.Status == "pending" || run.Status == "queued") {
+			m.finishLocked(job, run, "skipped", "Job archived before dispatch")
+		}
+	}
+	writeSDKJSON(w, http.StatusOK, job)
 }

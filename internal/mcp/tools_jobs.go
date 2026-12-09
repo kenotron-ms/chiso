@@ -43,10 +43,18 @@ func registerJobTools(srv *Server) {
 		return "/api/sdk-jobs/" + url.PathEscape(id), nil
 	}
 
-	srv.Register("list_jobs", "List Scheduled jobs on the selected machine, including enabled state, next run, active run, latest result, schedule, Work-event trigger and owning chat.",
-		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
+	srv.Register("list_jobs", "List unarchived Scheduled jobs on the selected machine, including enabled state, next run, active run, latest result, schedule, Work-event trigger and owning chat.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"include_archived": map[string]any{"type": "boolean", "description": "Include archived jobs for explicit history lookup"}})},
 		func(args map[string]any) (string, error) {
-			return jobToolRequest(pt, args, http.MethodGet, "/api/sdk-jobs", nil, "jobs")
+			include, _, err := argBool(args, "include_archived")
+			if err != nil {
+				return "", err
+			}
+			path := "/api/sdk-jobs"
+			if include {
+				path += "?include_archived=true"
+			}
+			return jobToolRequest(pt, args, http.MethodGet, path, nil, "jobs")
 		})
 
 	srv.Register("get_job", "Read one Scheduled job by ID. Use list_jobs to discover IDs; this read does not start or change a job.",
@@ -118,6 +126,16 @@ func registerJobTools(srv *Server) {
 				return "", fmt.Errorf("at least one job field must be updated")
 			}
 			return jobToolRequest(pt, args, http.MethodPatch, path, body, "job")
+		})
+
+	srv.Register("archive_job", "Permanently archive a Scheduled job. Repeating this call returns the same archived job. Stops all future triggers and skips work not yet dispatched; a run already sent to the agent may finish. Preserves its chat, run history and accepted-run receipts. Archived jobs disappear from default lists and cannot be edited or resumed.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"job_id": jobProp}), "required": []string{"job_id"}},
+		func(args map[string]any) (string, error) {
+			path, err := jobPath(args)
+			if err != nil {
+				return "", err
+			}
+			return jobToolRequest(pt, args, http.MethodPost, path+"/archive", map[string]any{}, "job")
 		})
 
 	srv.Register("run_job", "Queue one manual run of a Scheduled job in its existing Chat. An active run or busy Chat is refused. Reuse client_ref when retrying an uncertain call; a matching retained run is returned instead of starting another.",
