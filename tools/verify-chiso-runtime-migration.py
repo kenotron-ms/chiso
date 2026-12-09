@@ -356,7 +356,7 @@ def observe(session, draft, attachment, extra_work=()):
 
 
 def verify_authenticated_logout(session):
-    pw(session, 'run-code', '''async (page) => {
+    output=pw(session, 'run-code', '''async (page) => {
       const origin=new URL(page.url()).origin;
       const cookie=(await page.context().cookies()).find(row=>row.name==='muxterm_session');
       if(!cookie)throw Error('PAM session cookie missing before logout');
@@ -374,19 +374,28 @@ def verify_authenticated_logout(session):
       ]);
       const after=await page.context().request.get(origin+'/api/sdk-chats',options);
       if(![401,403].includes(after.status()))throw Error('Revoked PAM token was still accepted: '+after.status());
-      await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
-      await page.getByLabel('Device password').waitFor();
-      const cleared=await page.evaluate(async()=>({
-        privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
-        caches:(await caches.keys()).length,
-        workers:(await navigator.serviceWorker.getRegistrations()).length
-      }));
       page.off('request',count);
-      if(posts!==1||cleared.privateKeys||cleared.caches||cleared.workers)throw Error('Logout did not clear private offline state: '+JSON.stringify({posts,cleared}));
-      await page.evaluate(receipt=>{window.__chisoLogoutReceipt=receipt;},
-        {before:before.status(),after:after.status(),posts,...cleared});
+      if(posts!==1)throw Error('Logout was not issued exactly once');
+      return {before:before.status(),after:after.status(),posts};
     }''')
-    return evaluate(session, '()=>window.__chisoLogoutReceipt')
+    match=re.search(r'### Result\n(.*?)\n### Ran Playwright code',output,re.S)
+    if not match:
+        raise RuntimeError('PAM revocation checked, but structured receipt observation was unavailable')
+    receipt=json.loads(match.group(1))
+    # Reopening the same persistent profile releases any document held by
+    # Chromium's Clear-Site-Data processing. It does not repeat the mutation.
+    browser_close(session)
+    browser_open(session,origin+'/auth/login')
+    pw(session,'run-code',"async(page)=>{await page.getByLabel('Device password').waitFor();}")
+    cleared=evaluate(session,'''async()=>({
+      origin:location.origin,
+      privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
+      caches:(await caches.keys()).length,
+      workers:(await navigator.serviceWorker.getRegistrations()).length
+    })''')
+    if cleared['origin']!=origin or any(cleared[key] for key in ('privateKeys','caches','workers')):
+        raise RuntimeError('Logout did not clear private offline state: '+json.dumps(cleared))
+    return {**receipt,**cleared,'sameProfileReopen':True}
 
 
 def new_work(session, ref):
