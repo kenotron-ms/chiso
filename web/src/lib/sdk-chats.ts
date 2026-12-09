@@ -236,7 +236,7 @@ class SDKChatStore {
     for (const chat of chats) rememberChatHost(chat.id,chat.remoteHost || '');
     return {chats,warnings};
   }
-  async create(request: { remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
+  async create(request: { memoryExcluded?: boolean; remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
     const host = request.remoteHost || (request.workspaceId ? projectHost(request.workspaceId) : '');
     const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chats')), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
     if (!response.ok) throw new Error(await response.text());

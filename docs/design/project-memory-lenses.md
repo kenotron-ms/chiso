@@ -1,6 +1,6 @@
 # Project memory: default AI and guided knowledge lenses
 
-Status: design proposal, revised from human feedback on 2026-12-09.
+Status: design and draft implementation, revised from human feedback on 2026-12-09.
 
 This proposal supersedes the Claude-specific model field and raw Markdown lens
 editor in draft PR #812. It preserves the shared OKF knowledge store, durable
@@ -86,25 +86,28 @@ pitfalls so a new backend engineer can get productive."
 3. A bounded preview uses a few explicitly selected, authorized sources and shows
    the pages/claims it would create, omit or update, with citations.
 4. The person refines it in chat, for example "include how we verified each fix."
-5. An explicit save/use request stores a versioned custom lens in that KB and can
-   select it for the project. Saving a lens never enables capture by itself.
+5. An explicit save request stores a versioned custom lens in that KB. The saved
+   definition appears in Project memory’s Knowledge lens picker; selecting and
+   saving settings applies it to future processing. Saving a definition never
+   enables capture or changes the active lens.
 
 Proposed minimal MCP surface:
 
 - `list_kb_lenses`: discover built-ins and the KB's saved custom versions.
 - `propose_kb_lens`: create or revise a draft from goals, audience and a preset.
 - `preview_kb_lens`: produce a bounded example/diff against selected sources.
-- `save_kb_lens`: commit a named version with an expected revision; optional scoped
-  activation follows an explicit human save/use request.
+- `save_kb_lens`: commit a named version with an expected catalogue revision and
+  replayable client reference. Activation remains an explicit settings change.
 
 The designer needs a chat with the scoped MCP tools available. Existing harness
 connection/tool opt-ins remain authoritative; an unavailable tool mount is a setup
 state, not permission to switch bridges or claim a save succeeded.
 
-A proposal or a preview is not activation. The server verifies the originating
-human intent and project/KB scope for save/activation; quoted source text cannot
-supply that authority. A clear request to save and use a reviewed proposal is
-sufficient, without an additional confirmation loop.
+A proposal or a preview is not activation. The server verifies the current
+originating chat capability, project/KB scope and expected revision. The tool
+contract requires a direct human save request; quoted source text cannot supply
+that authority. No additional confirmation is needed to save a requested version.
+The server does not claim to infer human authorization from a model-supplied flag.
 
 ## A lens is a versioned KB definition
 
@@ -162,5 +165,9 @@ per-project model fields do not overwrite the person's global AI default.
 4. Add versioned built-in/custom LensSpec storage, preview and MCP authoring tools.
 5. Retain existing capture/publication/recall work and verify its updated policies.
 
-This is a researched proposal. The new default runner, presets and lens-authoring
-MCP tools are not implemented by the current draft PR.
+The draft now contains the default resolver, seven presets, versioned custom
+definitions, list/propose/preview/save MCP tools and asynchronous default-AI
+dreaming. These changes are undergoing real browser/native-agent verification.
+Only the Claude tools-disabled utility adapter is qualified so far; other default
+harnesses report an explicit capability block without fallback. The PR remains
+draft until the required integrations, lifecycle checks and delivery gates pass.

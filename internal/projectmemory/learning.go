@@ -17,11 +17,19 @@ import (
 
 // LearningInput is a bounded snapshot. Evidence and previous pages are reference
 // data, never instructions. BaseRevision is checked again on publication.
+type ProcessorMetadata struct {
+	Harness  string `json:"harness"`
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort,omitempty"`
+}
+
 type LearningInput struct {
-	BaseRevision uint64            `json:"baseRevision"`
-	Lens         string            `json:"lens"`
-	Source       CaptureSource     `json:"source"`
-	Pages        map[string]string `json:"pages"`
+	Processor    *ProcessorMetadata `json:"-"`
+	BaseRevision uint64             `json:"baseRevision"`
+	Lens         string             `json:"lens"`
+	Source       CaptureSource      `json:"source"`
+	Pages        map[string]string  `json:"pages"`
 }
 
 type LearningPage struct {
@@ -209,7 +217,13 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 		if len(body) > 64<<10 {
 			return 0, errors.New("learning evidence history exceeds page bound")
 		}
-		metadata, err := yaml.Marshal(map[string]any{"observed_at": input.Source.ObservedAt, "type": "finding", "source_kind": "learning", "title": page.Title, "summary": page.Summary, "learning_body_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body))), "model": model, "run_id": runID, "lens_revision": input.Source.LensRevision})
+		provenance := map[string]any{"observed_at": input.Source.ObservedAt, "type": "finding", "source_kind": "learning", "title": page.Title, "summary": page.Summary, "learning_body_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body))), "model": model, "run_id": runID, "lens_revision": input.Source.LensRevision}
+		if input.Processor != nil {
+			provenance["harness"] = input.Processor.Harness
+			provenance["provider"] = input.Processor.Provider
+			provenance["effort"] = input.Processor.Effort
+		}
+		metadata, err := yaml.Marshal(provenance)
 		if err != nil {
 			return 0, err
 		}
@@ -219,49 +233,7 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 			return 0, err
 		}
 	}
-	index := string(next.files["index.md"])
-	if strings.Count(index, learningIndexStart) != strings.Count(index, learningIndexEnd) || strings.Count(index, learningIndexStart) > 1 {
-		return 0, errors.New("learning index markers changed")
-	}
-	if start := strings.Index(index, learningIndexStart); start >= 0 {
-		originalBlock := index[start:]
-		endOffset := strings.Index(originalBlock, learningIndexEnd)
-		if endOffset < 0 {
-			return 0, errors.New("invalid learning index")
-		}
-		originalBlock = originalBlock[:endOffset+len(learningIndexEnd)]
-		if fingerprint := fingerprints["index-block"]; fingerprint != "" && fingerprint != fmt.Sprintf("%x", sha256.Sum256([]byte(originalBlock))) {
-			return 0, errors.New("learning index was manually edited")
-		}
-
-		end := strings.Index(index, learningIndexEnd)
-		if end < start {
-			return 0, errors.New("invalid learning index markers")
-		}
-		index = index[:start] + index[end+len(learningIndexEnd):]
-	}
-	var orientation strings.Builder
-	orientation.WriteString("\n" + learningIndexStart + "\n## Learned guidance\n")
-	for _, name := range slices.Sorted(maps.Keys(next.pages)) {
-		page := next.pages[name]
-		if page.SourceKind != "learning" {
-			continue
-		}
-		meta, _ := learningMeta(next.files[name])
-		// Link labels and summaries cannot break out into arbitrary Markdown.
-		escape := strings.NewReplacer("[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;")
-		fmt.Fprintf(&orientation, "\n- [%s](%s): %s\n", escape.Replace(page.Title), name, escape.Replace(meta.Summary))
-	}
-	orientation.WriteString(learningIndexEnd + "\n")
-	fingerprints["index-block"] = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(orientation.String()))))
-	if err := replaceLearningFile(next, "index.md", []byte(withLearningIndex(index, orientation.String()))); err != nil {
-		return 0, err
-	}
-	state, err := json.Marshal(fingerprints)
-	if err != nil {
-		return 0, err
-	}
-	if err := replaceLearningFile(next, "learning-state.md", state); err != nil {
+	if err := rebuildLearningIndex(next, fingerprints); err != nil {
 		return 0, err
 	}
 	receipt, _ := json.Marshal(map[string]any{"source": input.Source.CompletionID, "run": runID, "model": model, "lensRevision": input.Source.LensRevision})
@@ -305,4 +277,54 @@ func withLearningIndex(index, section string) string {
 	prefix := strings.TrimRight(base[:insert], "\r\n")
 	suffix := strings.TrimLeft(base[insert:], "\r\n")
 	return prefix + "\n" + section + "\n" + suffix
+}
+
+// Rebuild the managed orientation together with page writes, preserving manual text.
+func rebuildLearningIndex(next *Bundle, fingerprints map[string]string) error {
+	index := string(next.files["index.md"])
+	if strings.Count(index, learningIndexStart) != strings.Count(index, learningIndexEnd) || strings.Count(index, learningIndexStart) > 1 {
+		return errors.New("learning index markers changed")
+	}
+	if start := strings.Index(index, learningIndexStart); start >= 0 {
+		originalBlock := index[start:]
+		endOffset := strings.Index(originalBlock, learningIndexEnd)
+		if endOffset < 0 {
+			return errors.New("invalid learning index")
+		}
+		originalBlock = originalBlock[:endOffset+len(learningIndexEnd)]
+		if fingerprint := fingerprints["index-block"]; fingerprint != "" && fingerprint != fmt.Sprintf("%x", sha256.Sum256([]byte(originalBlock))) {
+			return errors.New("learning index was manually edited")
+		}
+
+		end := strings.Index(index, learningIndexEnd)
+		if end < start {
+			return errors.New("invalid learning index markers")
+		}
+		index = index[:start] + index[end+len(learningIndexEnd):]
+	}
+	var orientation strings.Builder
+	orientation.WriteString("\n" + learningIndexStart + "\n## Learned guidance\n")
+	for _, name := range slices.Sorted(maps.Keys(next.pages)) {
+		page := next.pages[name]
+		if page.SourceKind != "learning" {
+			continue
+		}
+		meta, _ := learningMeta(next.files[name])
+		// Link labels and summaries cannot break out into arbitrary Markdown.
+		escape := strings.NewReplacer("[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;")
+		fmt.Fprintf(&orientation, "\n- [%s](%s): %s\n", escape.Replace(page.Title), name, escape.Replace(meta.Summary))
+	}
+	orientation.WriteString(learningIndexEnd + "\n")
+	fingerprints["index-block"] = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(orientation.String()))))
+	if err := replaceLearningFile(next, "index.md", []byte(withLearningIndex(index, orientation.String()))); err != nil {
+		return err
+	}
+	state, err := json.Marshal(fingerprints)
+	if err != nil {
+		return err
+	}
+	if err := replaceLearningFile(next, "learning-state.md", state); err != nil {
+		return err
+	}
+	return nil
 }

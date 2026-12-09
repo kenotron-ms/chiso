@@ -56,6 +56,7 @@ export class ChisoNewChat extends LitElement {
   @property() initialProject = '';
   @property() initialRemoteHost = '';
   @property() initialPrompt = '';
+  @property({type:Boolean}) initialMemoryExcluded = false;
   @state() private projectId = 'ungrouped';
   @state() private remoteHost = '';
   @state() private nodePickerOpen = false;
@@ -638,7 +639,7 @@ export class ChisoNewChat extends LitElement {
     try {
       await this.updateComplete;
       const workspaceId = this.projectId === 'ungrouped' ? undefined : this.projectId;
-      const chat = await sdkChats.create({ remoteHost:this.remoteHost, workspaceId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:this.attachments.map(a => a.id!) });
+      const chat = await sdkChats.create({ memoryExcluded:this.initialMemoryExcluded, remoteHost:this.remoteHost, workspaceId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:this.attachments.map(a => a.id!) });
       this.dispatchEvent(new CustomEvent('chat-created', { detail:{sessionId:chat.id}, bubbles:true, composed:true }));
     } catch (error) { this.error = error instanceof Error ? error.message.trim() : String(error); }
     finally { this.busy = false; }

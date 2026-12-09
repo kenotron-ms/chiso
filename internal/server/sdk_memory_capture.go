@@ -230,9 +230,10 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	}
 	source.LensRevision = settings.Revision
 	source.ObservedAt = stamp.AdmittedAt
-	if settings.LearningModel == "" {
+	if settings.Processor != "default" || h.memoryDefault == nil {
 		return false
 	}
+	selection := h.memoryDefault()
 	input, processed, err := store.LearningSnapshot(stamp.ProjectID, source, settings)
 	if err != nil {
 		return false
@@ -240,11 +241,14 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	if processed {
 		return true
 	}
-	run, admitted := h.beginMemoryLearning(stamp.ProjectID, source, settings)
+	run, admitted := h.beginMemoryLearning(stamp.ProjectID, source, settings, selection)
 	if !admitted {
 		return false
 	}
 	runStatus := "model-failed"
+	if memoryProcessorCapability(selection) != nil {
+		runStatus = "blocked-default-capability"
+	}
 	var committed uint64
 	defer func() { h.finishMemoryLearning(stamp.ProjectID, source, run, runStatus, committed) }()
 	ctx, cancel := context.WithTimeout(h.goalDispatch.ctx, 90*time.Second)
@@ -266,16 +270,18 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	if os.MkdirAll(filepath.Join(h.dir, "memory-processor"), 0700) != nil {
 		return false
 	}
-	raw, err := h.call(ctx, "learn-memory", map[string]any{"harness": "claude", "model": settings.LearningModel, "content": string(payload), "cwd": filepath.Join(h.dir, "memory-processor")})
+	if memoryProcessorCapability(selection) != nil {
+		return false
+	}
+	processedResult, err := h.processMemory(ctx, selection, "learn", filepath.Join(h.dir, "memory-processor"), payload)
 	if err != nil {
-		log.Printf("memory learning %s failed: %v", source.CompletionID, err)
+		log.Printf("memory processing %s failed: %v", source.CompletionID, err)
 		return false
 	}
-	var result projectmemory.LearningResult
-	runStatus = "invalid-output"
-	if json.Unmarshal(raw, &result) != nil {
-		return false
-	}
+	result := processedResult.Output
+	run.Model = processedResult.Model
+	input.Processor = &projectmemory.ProcessorMetadata{Harness: selection.Harness, Provider: selection.Provider, Model: run.Model, Effort: selection.Effort}
+
 	runID := run.ID
 
 	h.mu.Lock()
@@ -289,7 +295,7 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	input.Source.JobOutput = source.JobOutput
 
 	runStatus = "publication-rejected"
-	committed, err = store.SaveLearning(stamp.ProjectID, runID, settings.LearningModel, input, result)
+	committed, err = store.SaveLearning(stamp.ProjectID, runID, run.Model, input, result)
 	if err != nil {
 		log.Printf("publish %s memory %s: %v", source.Kind, source.ID, err)
 		return false

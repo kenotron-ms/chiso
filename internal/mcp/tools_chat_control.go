@@ -115,6 +115,7 @@ func (pt *publishTools) chatDiscovery(args map[string]any) ([]discoverChat, []di
 func registerChatControlTools(srv *Server) {
 	registerGoalControlTools(srv)
 	pt := newPublishTools()
+	registerKBLensTools(srv, pt)
 	srv.Register("list_chats", "List active Chats on this chiso serve process. IDs can be passed unchanged to send_chat_message. Use list_archived_chats for archived Chats. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
 		func(args map[string]any) (string, error) {

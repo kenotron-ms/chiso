@@ -205,8 +205,6 @@ func New(cfg Config) *Server {
 	s.sdkChats.onHumanGoalResume = s.resumeVoiceGoalIntent
 	s.sdkChats.goals.onChange = s.hub.BroadcastGoalChanged
 	s.sdkJobs = newSDKJobs(s.sdkChats)
-	s.sdkChats.goalDispatch.wg.Add(1)
-	go s.sdkChats.runMemoryCapture()
 	s.connections = newServiceConnections()
 	s.localToken = cfg.LocalToken
 	s.connectionSetups = newConnectionSetupRegistry()
@@ -249,6 +247,9 @@ func New(cfg Config) *Server {
 		aiKeyPath = ai.DefaultKeyPath()
 	}
 	s.ai = ai.NewManager(aiKeyPath)
+	s.sdkChats.memoryDefault = s.memoryDefaultSelection
+	s.sdkChats.goalDispatch.wg.Add(1)
+	go s.sdkChats.runMemoryCapture()
 
 	authMW := NewAuthMiddleware(cfg.AuthServer, cfg.NoAuth, cfg.BehindReverseProxy, cfg.LocalToken)
 	protect := func(h http.Handler) http.Handler {
@@ -470,6 +471,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PUT /api/sdk-chats/{id}/library", protect(http.HandlerFunc(s.handleSDKChatLibrary)))
 	s.mux.Handle("GET /api/sdk-memory/read", protect(http.HandlerFunc(s.handleSDKLibraryRead)))
 	s.mux.Handle("GET /api/sdk-memory/search", protect(http.HandlerFunc(s.handleSDKLibrarySearch)))
+	s.mux.Handle("GET /api/sdk-memory/lenses", protect(http.HandlerFunc(s.handleSDKKBLenses)))
+	s.mux.Handle("POST /api/sdk-memory/lenses/{action}", protect(http.HandlerFunc(s.handleSDKKBLenses)))
 	s.mux.Handle("POST /api/sdk-memory/catalog", protect(http.HandlerFunc(s.handleSDKMemoryCatalog)))
 	s.mux.Handle("POST /api/sdk-memory/reference", protect(http.HandlerFunc(s.handleSDKMemoryReference)))
 	s.mux.Handle("POST /api/sdk-memory/preview", protect(http.HandlerFunc(s.handleSDKMemoryPreview)))
@@ -485,6 +488,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PUT /api/sdk-projects/{id}/memory/{bundle}", protect(http.HandlerFunc(s.handleSDKProjectMemory)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/memory-dream", protect(http.HandlerFunc(s.handleSDKMemoryDream)))
 	s.mux.Handle("POST /api/sdk-projects/{id}/memory-dream", protect(http.HandlerFunc(s.handleSDKMemoryDream)))
+	s.mux.Handle("GET /api/sdk-projects/{id}/memory-processor", protect(http.HandlerFunc(s.handleSDKMemoryProcessor)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/memory-settings", protect(http.HandlerFunc(s.handleSDKProjectCaptureSettings)))
 	s.mux.Handle("PUT /api/sdk-projects/{id}/memory-settings", protect(http.HandlerFunc(s.handleSDKProjectCaptureSettings)))
 	s.mux.Handle("GET /api/sdk-projects/{id}/utility/{kind}", protect(http.HandlerFunc(s.handleSDKProjectUtilityRead)))

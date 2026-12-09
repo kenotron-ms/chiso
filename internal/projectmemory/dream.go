@@ -2,12 +2,16 @@ package projectmemory
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
+
+	"go.yaml.in/yaml/v4"
 )
 
 const MaxDreamPages = 128
@@ -38,9 +42,16 @@ func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rol
 		return 0, ErrConflict
 	}
 	next := &Bundle{files: maps.Clone(snapshot.files), pages: maps.Clone(snapshot.pages), index: snapshot.index, size: snapshot.size}
+	fingerprints := map[string]string{}
+	if data := snapshot.files["learning-state.md"]; data != nil {
+		if json.Unmarshal(data, &fingerprints) != nil {
+			return 0, errors.New("invalid learning write receipts")
+		}
+	}
+	learningChanged := false
 	documents := make([]string, 0, len(proposal.Edits))
 	for _, edit := range proposal.Edits {
-		if !validPath(edit.Path) || edit.Path != "index.md" && !capturedPage.MatchString(edit.Path) {
+		if !validPath(edit.Path) || edit.Path != "index.md" && !capturedPage.MatchString(edit.Path) && !learningPath.MatchString(edit.Path) {
 			return 0, fmt.Errorf("cannot edit %q through dreaming", edit.Path)
 		}
 		existing, exists := next.files[edit.Path]
@@ -53,6 +64,18 @@ func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rol
 				return 0, fmt.Errorf("protected page %q", edit.Path)
 			}
 		}
+		if learningPath.MatchString(edit.Path) {
+			meta, body := learningMeta(existing)
+			if fingerprints[edit.Path] != fmt.Sprintf("%x", sha256.Sum256(existing)) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
+				return 0, errors.New("dream cannot overwrite a manually edited page")
+			}
+			learningChanged = true
+			if edit.After == "" {
+				delete(fingerprints, edit.Path)
+			} else {
+				fingerprints[edit.Path] = fmt.Sprintf("%x", sha256.Sum256([]byte(edit.After)))
+			}
+		}
 		documents = append(documents, edit.Path)
 		next.size -= len(existing)
 		delete(next.files, edit.Path)
@@ -61,6 +84,11 @@ func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rol
 			if err := putCaptureFile(next, edit.Path, []byte(edit.After)); err != nil {
 				return 0, err
 			}
+		}
+	}
+	if learningChanged {
+		if err := rebuildLearningIndex(next, fingerprints); err != nil {
+			return 0, err
 		}
 	}
 	if _, err := next.finish(); err != nil {
@@ -86,13 +114,25 @@ func (store Store) DreamSnapshot(project string) (uint64, map[string]string, err
 		return 0, nil, err
 	}
 	pages := make(map[string]string)
+	fingerprints := map[string]string{}
+	if data := snapshot.files["learning-state.md"]; data != nil {
+		if json.Unmarshal(data, &fingerprints) != nil {
+			return 0, nil, errors.New("invalid learning write receipts")
+		}
+	}
 	remaining := 128 << 10
 	for _, name := range slices.Sorted(maps.Keys(snapshot.pages)) {
 		page := snapshot.pages[name]
-		if page.Pinned || page.SourceKind == "" || !capturedPage.MatchString(name) {
+		if page.Pinned || page.SourceKind == "" || !capturedPage.MatchString(name) && !learningPath.MatchString(name) {
 			continue
 		}
 		text := string(snapshot.files[name])
+		if learningPath.MatchString(name) {
+			meta, body := learningMeta([]byte(text))
+			if page.SourceKind != "learning" || fingerprints[name] != fmt.Sprintf("%x", sha256.Sum256([]byte(text))) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
+				continue
+			}
+		}
 		if len(text) > remaining || !SafeEvidence(text) {
 			continue
 		}
@@ -103,6 +143,63 @@ func (store Store) DreamSnapshot(project string) (uint64, map[string]string, err
 		}
 	}
 	return revision, pages, nil
+}
+
+// ModelDreamProposal keeps original evidence and provenance outside the model's
+// editable prose. A proposal is reviewed before checked promotion; no model
+// response can edit manual pages, source receipts or its own lens definition.
+func ModelDreamProposal(project, runID string, revision uint64, lens CaptureSettings, processor ProcessorMetadata, pages map[string]string, result LearningResult) (DreamProposal, error) {
+	proposal := DreamProposal{BaseRevision: revision, LensRevision: lens.Revision, Edits: []DreamEdit{}}
+	if len(result.Pages) > 12 {
+		return proposal, errors.New("too many dream edits")
+	}
+	seen := map[string]bool{}
+	for _, page := range result.Pages {
+		before, ok := pages[page.Path]
+		if !ok || seen[page.Path] || page.Remove || strings.TrimSpace(page.Body) == "" || len(page.Body) > 12000 || len(page.Summary) > 500 || strings.TrimSpace(page.Summary) == "" || strings.ContainsAny(page.Summary, "\r\n") || !SafeEvidence(page.Body+page.Summary) || len(page.Sources) == 0 || len(page.Sources) > 12 {
+			return proposal, errors.New("invalid dream page")
+		}
+		seen[page.Path] = true
+		var citations strings.Builder
+		for _, source := range page.Sources {
+			original, exists := pages[source.EventID]
+			if !exists || strings.TrimSpace(source.Quote) == "" || len(source.Quote) > 4000 || !strings.Contains(original, source.Quote) || !SafeEvidence(source.Quote) {
+				return proposal, errors.New("dream quote does not match its bounded knowledge snapshot")
+			}
+			fmt.Fprintf(&citations, "\n- Consolidation source [%s](/api/sdk-projects/%s/memory/learned?revision=%d&page=%s):\n", source.EventID, project, revision, source.EventID)
+			for _, line := range strings.Split(source.Quote, "\n") {
+				fmt.Fprintf(&citations, "  > %s\n", line)
+			}
+		}
+		_, rest, _ := strings.Cut(before, "\n")
+		header, oldBody, ok := strings.Cut(rest, "\n---\n")
+		if !ok {
+			return proposal, errors.New("invalid source metadata")
+		}
+		metadata := map[string]any{}
+		if yaml.Unmarshal([]byte(header), &metadata) != nil {
+			return proposal, errors.New("invalid source metadata")
+		}
+		evidence := oldBody
+		if _, oldEvidence, found := strings.Cut(oldBody, "## Evidence\n"); found {
+			evidence = oldEvidence
+		}
+		body := "\n" + page.Body + "\n\n## Evidence\n" + evidence + citations.String()
+		if len(body) > 64<<10 {
+			return proposal, errors.New("dream evidence history exceeds page bound")
+		}
+		metadata["summary"], metadata["dream_run_id"], metadata["dream_model"], metadata["dream_harness"], metadata["dream_provider"], metadata["dream_effort"], metadata["dream_lens_revision"] = page.Summary, runID, processor.Model, processor.Harness, processor.Provider, processor.Effort, lens.Revision
+		if learningPath.MatchString(page.Path) {
+			metadata["learning_body_hash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		}
+		encoded, err := yaml.Marshal(metadata)
+		if err != nil {
+			return proposal, err
+		}
+		after := "---\n" + string(encoded) + "---\n" + body
+		proposal.Edits = append(proposal.Edits, DreamEdit{Path: page.Path, Before: before, After: after})
+	}
+	return proposal, nil
 }
 
 // ProposeDream uses a local processor. Duplicate claims point to a canonical

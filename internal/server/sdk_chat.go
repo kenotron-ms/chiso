@@ -240,6 +240,8 @@ type sdkChatHost struct {
 	naming            map[string]bool
 	onEvent           func(sdkEvent)
 	libraryEnabled    func(string) bool
+	memoryDefault     func() memoryProcessorSelection
+	memoryDreamActive map[string]bool
 	originTokens      map[string]string
 	originTokenChats  map[string]string
 	unifiedEvents     map[string]*unifiedEventProjection
@@ -1214,7 +1216,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 	if op == "goal" && (args["action"] == "pause" || args["action"] == "clear") {
 		existingControl = true
 	}
-	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "goal"
+	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "process-memory" || op == "goal"
 	if newWork && !existingControl && h.libraryEnabled != nil && harness != "" && !h.libraryEnabled(harness) {
 		return nil, errors.New("Agent is unavailable for new input; check AI Settings")
 	}
@@ -2515,6 +2517,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		MemoryExcluded                                                                                                     bool `json:"memoryExcluded"`
 		WorkspaceID, ProjectPath, Harness, Provider, Bundle, Model, Effort, Prompt, Goal, Approval, WorkMode, SideParentID string
 		UseHarnessDefault                                                                                                  bool     `json:"useHarnessDefault"`
 		SideConfig                                                                                                         bool     `json:"sideConfig"`
@@ -2836,7 +2839,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if len(title) > 70 {
 		title = title[:70] + "…"
 	}
-	c := &sdkChat{ID: chatID, SideParentID: req.SideParentID, WorkspaceID: req.WorkspaceID, ProjectPath: req.ProjectPath, SourceFolders: sourceFolders, WorkMode: req.WorkMode, Title: title, TitleSource: "opening", Harness: req.Harness, Provider: req.Provider, Bundle: req.Bundle, Model: req.Model, Effort: req.Effort, Approval: req.Approval, Goal: req.Goal, State: "starting", CreatedAt: time.Now().UTC()}
+	c := &sdkChat{MemoryExcluded: req.MemoryExcluded, ID: chatID, SideParentID: req.SideParentID, WorkspaceID: req.WorkspaceID, ProjectPath: req.ProjectPath, SourceFolders: sourceFolders, WorkMode: req.WorkMode, Title: title, TitleSource: "opening", Harness: req.Harness, Provider: req.Provider, Bundle: req.Bundle, Model: req.Model, Effort: req.Effort, Approval: req.Approval, Goal: req.Goal, State: "starting", CreatedAt: time.Now().UTC()}
 	if req.Harness == "antigravity" {
 		c.RuntimeFlavor = "agy-cli-acp"
 	}
