@@ -37,6 +37,7 @@ import { injectTerminalFonts } from './lib/fonts.js';
 import { voiceInputController } from './lib/voice-input-controller.js';
 import { sdkVoiceCall, type ActiveVoiceCall } from './lib/sdk-voice-session.js';
 import { fetchAIStatus, parseAIStatus } from './lib/ai.js';
+import { offlineStorageKey } from './lib/offline-scope.js';
 import { registerServiceWorker } from './lib/sw.js';
 
 // Inject @font-face for the server-bundled Nerd Font as early as possible so
@@ -119,7 +120,7 @@ const UTILITY_TITLES = new Map([
   ['skills', 'Skills'],
   ['memory', 'Memory'],
 ]);
-const LAST_MAIN_SURFACE_KEY = 'muxterm.lastMainSurface';
+const LAST_MAIN_SURFACE_KEY = offlineStorageKey('last-main-surface', 'muxterm.lastMainSurface');
 const HISTORY_MAIN_SURFACE_KEY = 'muxtermMainSurface';
 function chatFromHash(): string | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
@@ -843,7 +844,7 @@ export class ChisoApp extends LitElement {
   @state() private _terminalAttached = false;
 
   private _terminalActionReady(host=''): boolean {
-    return this._terminalRelayReady && this._connectionStatus === 'connected' && (!host || !!this._socket?.isHostConnected(host));
+    return navigator.onLine !== false && this._terminalRelayReady && this._connectionStatus === 'connected' && (!host || !!this._socket?.isHostConnected(host));
   }
   private _runPendingTerminalAction(): boolean {
     const pending = this._pendingTerminalOpen;
@@ -854,6 +855,7 @@ export class ChisoApp extends LitElement {
     return true;
   }
   private _withTerminalConnection(action:()=>void, host=''): void {
+    if (navigator.onLine === false) return;
     const returnView = this._pendingTerminalOpen?.returnView ?? this._sdkChatId;
     this._terminalAttachTarget = null;
     this._pendingTerminalOpen = {run:action,host,returnView};
@@ -1418,6 +1420,7 @@ export class ChisoApp extends LitElement {
         window.dispatchEvent(new Event('chiso-goal-reconnected'));
         return;
       }
+      if (state.phase === 'offline') {this._pendingTerminalOpen=null;this._terminalActionWaiting=false;}
       this._reconnectPhase = state.phase;
       this._reconnectNextAttemptAt = state.phase === 'waiting' ? state.nextAttemptAt : 0;
     };
@@ -2578,7 +2581,14 @@ export class ChisoApp extends LitElement {
     if (this._bootSurfaceApplied) return;
     this._bootSurfaceApplied = true;
     // An authorization return or explicit chat link has already chosen a view.
-    if (this._sdkChatId !== null) return;
+    if (this._sdkChatId !== null) {
+      if (!this._chatPopout) {
+        const id=this._sdkChatId, host=chatHost(id);
+        const selected=/^[0-9a-f]{32}$/i.test(id) ? `chat:${id}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${id}`;
+        try {localStorage.setItem(LAST_MAIN_SURFACE_KEY,selected);} catch { /* Storage unavailable. */ }
+      }
+      return;
+    }
     let saved: string | null = null;
     try { saved = localStorage.getItem(LAST_MAIN_SURFACE_KEY); } catch { /* storage unavailable */ }
     if (saved === 'terminal') {

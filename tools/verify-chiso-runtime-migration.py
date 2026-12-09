@@ -124,6 +124,9 @@ time.sleep(180)
         units = ['chiso.service', 'chiso-sessiond.service']
         before = [service('show', name, '-p', 'MainPID', '--value')[1].strip() for name in units]
         api('clean', '/api/sdk-chat-start-options')
+        # Start-options now comes from the agent library and does not launch
+        # the shared SDK broker. Explicitly start that real fixture runtime.
+        api('clean', '/api/ai/agents/copilot/runtime/restart', {}, 'POST')
         api('clean', '/api/ai/agents/amplifier/runtime/restart', {}, 'POST')
         def agent_group(pid):
             group = (Path('/proc') / pid / 'cgroup').read_text().strip().split('::')[-1]
@@ -341,14 +344,61 @@ def observe(session, draft, attachment, extra_work=()):
     data=api(session,'/api/sdk-chat-attachments/'+attachment)
     if data!='LEGACY_ATTACHMENT_MARKER':
         raise RuntimeError('legacy attachment bytes changed')
-    selected=evaluate(session,'() => localStorage.getItem('+json.dumps('muxterm-chat-draft:message:'+chat_id)+')')
-    if selected!=draft:
-        raise RuntimeError('legacy draft missing: '+repr(selected))
     select_chat(session)
+    selected=evaluate(session,'''() => {
+      const app=document.querySelector('chiso-app,muxterm-app,mux-app');
+      const chat=app?.shadowRoot?.querySelector('chiso-sdk-chat,muxterm-sdk-chat,mux-sdk-chat');
+      return chat?.shadowRoot?.querySelector('textarea[aria-label="Message"]')?.value ?? null;
+    }''')
+    if selected!=draft:
+        raise RuntimeError('legacy draft missing from the composer: '+repr(selected))
     return {'chatId':chat['id'],'goalMode':goal['mode'],'humanPaused':goal['humanPaused'],
             'goalControlVersion':goal['controlVersion'],'workId':work_item['id'],
             'palette':config['theme']['palette'],'credentialSource':credential['source'],
             'attachment':attachment,'draft':selected}
+
+
+def verify_authenticated_logout(session):
+    output=pw(session, 'run-code', '''async (page) => {
+      const origin=new URL(page.url()).origin;
+      const cookie=(await page.context().cookies()).find(row=>row.name==='muxterm_session');
+      if(!cookie)throw Error('PAM session cookie missing before logout');
+      const options={headers:{Authorization:'Bearer '+cookie.value},maxRedirects:0};
+      const before=await page.context().request.get(origin+'/api/sdk-chats',options);
+      if(before.status()!==200)throw Error('PAM token was not accepted before logout');
+      let posts=0;
+      const count=request=>{if(request.method()==='POST'&&request.url()===origin+'/auth/logout')posts++;};
+      page.on('request',count);
+      // Clear-Site-Data may destroy the evaluating document before its fetch
+      // acknowledgement arrives. Reconcile revocation; never retry logout.
+      await Promise.race([
+        page.evaluate(()=>fetch('/auth/logout',{method:'POST'}).then(response=>response.status)).catch(()=>null),
+        new Promise(resolve=>setTimeout(resolve,5000))
+      ]);
+      const after=await page.context().request.get(origin+'/api/sdk-chats',options);
+      if(![401,403].includes(after.status()))throw Error('Revoked PAM token was still accepted: '+after.status());
+      page.off('request',count);
+      if(posts!==1)throw Error('Logout was not issued exactly once');
+      return {before:before.status(),after:after.status(),posts};
+    }''')
+    match=re.search(r'### Result\n(.*?)\n### Ran Playwright code',output,re.S)
+    if not match:
+        raise RuntimeError('PAM revocation checked, but structured receipt observation was unavailable')
+    receipt=json.loads(match.group(1))
+    # Reopening the same persistent profile releases any document held by
+    # Chromium's Clear-Site-Data processing. It does not repeat the mutation.
+    browser_close(session)
+    browser_open(session,origin+'/auth/login')
+    pw(session,'run-code',"async(page)=>{await page.getByLabel('Device password').waitFor();}")
+    cleared=evaluate(session,'''async()=>({
+      origin:location.origin,
+      privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
+      caches:(await caches.keys()).length,
+      workers:(await navigator.serviceWorker.getRegistrations()).length
+    })''')
+    if cleared['origin']!=origin or any(cleared[key] for key in ('privateKeys','caches','workers')):
+        raise RuntimeError('Logout did not clear private offline state: '+json.dumps(cleared))
+    return {**receipt,**cleared,'sameProfileReopen':True}
 
 
 def new_work(session, ref):
@@ -597,9 +647,13 @@ os.execv('/usr/bin/curl',['curl',*args])
     verify_actual_legacy_ssh()
     phase='legacy-installed-pwa'
     before_pwa=evaluate('migration',"""async () => {
-      const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const href=document.querySelector('link[rel=manifest]').href;
+      const manifest=await(await fetch(href)).json();
       const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;
-      return {id:manifest.id,start:manifest.start_url,scope:manifest.scope,worker:registration.scope};
+      const start=new URL(manifest.start_url||'.',href).href;
+      return {id:manifest.id?new URL(manifest.id,new URL(start).origin+'/').href:start,
+              start,scope:new URL(manifest.scope||'.',href).href,worker:registration.scope,
+              raw:{id:manifest.id,start:manifest.start_url,scope:manifest.scope}};
     }""")
     pw('migration','run-code', """async (page) => {
       const cdp=await page.context().browser().newBrowserCDPSession();
@@ -627,11 +681,15 @@ os.execv('/usr/bin/curl',['curl',*args])
     passed('PASS-old-new-daemon-fence',{'legacyDaemonPidUnchanged':True,'refusal':duplicate[1].strip()})
     after_pwa=evaluate('migration',"""async () => {
       const registration=await navigator.serviceWorker.getRegistration('/');await registration.update();
-      const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
-      return {id:manifest.id,start:manifest.start_url,scope:manifest.scope,worker:registration.scope,
-              registrations:(await navigator.serviceWorker.getRegistrations()).length};
+      const href=document.querySelector('link[rel=manifest]').href;
+      const manifest=await(await fetch(href)).json();
+      const start=new URL(manifest.start_url||'.',href).href;
+      return {id:manifest.id?new URL(manifest.id,new URL(start).origin+'/').href:start,
+              start,scope:new URL(manifest.scope||'.',href).href,worker:registration.scope,
+              registrations:(await navigator.serviceWorker.getRegistrations()).length,
+              raw:{id:manifest.id,start:manifest.start_url,scope:manifest.scope}};
     }""")
-    if any(after_pwa[key]!=value for key,value in before_pwa.items()) or after_pwa['registrations']!=1:
+    if any(after_pwa[key]!=before_pwa[key] for key in ('id','start','scope','worker')) or after_pwa['registrations']!=1:
         raise RuntimeError('PWA identity or registration changed')
     pw('migration','run-code', """async (page) => {
       const cdp=await page.context().browser().newBrowserCDPSession();
@@ -641,6 +699,20 @@ os.execv('/usr/bin/curl',['curl',*args])
       return {state,launched};
     }""".replace('ORIGIN',json.dumps(origin+'/')))
     passed('PASS-installed-PWA-update',after_pwa)
+    # A completed new visit includes its versioned worker. Let it activate by
+    # closing every browser client, never by forcing skipWaiting over a draft.
+    pw('migration','run-code',"""async(page)=>{
+      await page.evaluate(()=>navigator.serviceWorker.register('/service-worker.js',{scope:'/'}));
+      await page.waitForFunction(async()=>{
+        const registration=await navigator.serviceWorker.getRegistration('/');
+        return [registration?.waiting,registration?.active].some(worker=>
+          worker?.scriptURL.endsWith('/service-worker.js')&&['installed','activated'].includes(worker.state));
+      },undefined,{timeout:60000});
+    }""")
+    browser_close('migration')
+    browser_open('migration',origin)
+    select_chat('migration')
+    passed('PASS-versioned-shell-cold-upgrade',observe('migration','DRAFT_BEFORE_UPGRADE',upload['id']))
     later=new_work('migration','WRITTEN_AFTER_UPGRADE')
     digest=hashlib.sha256(installed.read_bytes()).hexdigest()
     failure=install_version('0.99.190',corrupt=True,success=False)
@@ -655,6 +727,8 @@ os.execv('/usr/bin/curl',['curl',*args])
     install_version('0.99.190')
     wait_http(8351);pw('migration','reload')
     passed('PASS-retry-keeps-rollback-writes',observe('migration','DRAFT_AFTER_ROLLBACK',upload['id'],[later,rollback_write]))
+    phase='authenticated-logout'
+    passed('PASS-PAM-logout-offline-invalidation',verify_authenticated_logout('migration'))
     browser_close('migration')
     phase='clean-install'
     service('disable','--now','muxterm.service','muxterm-sessiond.service')

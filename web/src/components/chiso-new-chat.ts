@@ -1,5 +1,7 @@
-import { readChatChoices } from '../lib/chat-choice-reads.js';
-import { notificationFetch as fetch } from '../lib/app-notifications.js';
+import { readOfflineSnapshot, writeOfflineSnapshot } from '../lib/offline-snapshots.js';
+import { readChatChoices, savedChatChoices } from '../lib/chat-choice-reads.js';
+import { hasOfflineIdentity, offlineStorageKey } from '../lib/offline-scope.js';
+import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
@@ -38,6 +40,9 @@ import './chiso-folder-picker.js';
 
 type ProviderName = 'openai' | 'anthropic' | 'github' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
+const promptMemory=new Map<string,string>();
+const promptStorageFailures=new Set<string>();
+window.addEventListener('storage',event=>{if(event.key){promptMemory.delete(event.key);promptStorageFailures.delete(event.key);}else{promptMemory.clear();promptStorageFailures.clear();}});
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
 type ChatCatalog = { model: string; effort: string; defaultModel?: string; savedDefaultError?: string; models: ModelOption[]; provider?: string; providers?: string[] };
 const providerLabel = (value: string) => {
@@ -81,6 +86,7 @@ export class ChisoNewChat extends LitElement {
   @state() private catalogLoading = false;
   @state() private waitingForAgent = false;
   @state() private catalogError = '';
+  @state() private savedCatalog = false;
   private catalogVersion = 0;
   private catalogController?: AbortController;
   private startOptionsVersion = 0;
@@ -244,13 +250,18 @@ export class ChisoNewChat extends LitElement {
     }
   `;
 
+  private readonly markOffline = () => {if(this.catalog)this.savedCatalog=true;this.requestUpdate();};
+  private readonly resumeSavedChoices = () => {if(this.isConnected && (this.savedCatalog || this.catalogError || this.error)) {if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}};
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('offline',this.markOffline); window.addEventListener('online',this.resumeSavedChoices);
     window.addEventListener('dragover', this.preventFileNavigation);
     window.addEventListener('drop', this.preventFileNavigation);
     window.addEventListener('drop', this.resetDrop);
     window.addEventListener('dragend', this.resetDrop);
     this.harness = this.initialHarness;
+    if (!this.initialPrompt) {try {this.prompt=promptMemory.get(this.promptKey()) ?? localStorage.getItem(this.promptKey()) ?? '';this.promptHasContent=!!this.prompt.trim();} catch { /* Storage unavailable. */ }}
+    window.addEventListener('pagehide',this.flushPromptOnHide);
     if (this.initialPrompt) {
       this.prompt = this.initialPrompt;
       this.promptHasContent = !!this.initialPrompt.trim();
@@ -268,11 +279,23 @@ export class ChisoNewChat extends LitElement {
     document.addEventListener('pointerdown', this.closeDropdowns);
     this.unsub = sdkChats.subscribe(() => this.requestUpdate());
     void sdkChats.refresh().then(() => { const project = sdkChats.projects.find(p => p.id === this.projectId && (p.remoteHost || '') === this.remoteHost); if (project && this.folder !== project.path) { this.folder = project.path; void this.loadCatalog(); } });
-    void sdkChats.folders('', this.remoteHost).then(listing => { this.listing = listing; if (!this.folder) { this.folder = listing.base; void this.loadCatalog(); } }).catch(error => { this.error = String(error); });
+    const bootHost = this.remoteHost;
+    void sdkChats.folders('', bootHost).then(listing => {
+      if(this.remoteHost !== bootHost) return;
+      writeOfflineSnapshot(`new-chat-location:${bootHost}`,listing);
+      this.listing = listing; if (!this.folder) { this.folder = listing.base; void this.loadCatalog(); }
+    }).catch(error => {
+      if(this.remoteHost !== bootHost) return;
+      const saved=isConnectionRecoveryError(error) ? readOfflineSnapshot<FolderListing>(`new-chat-location:${bootHost}`)?.value : undefined;
+      if(saved) {this.listing=saved;if(!this.folder)this.folder=saved.base;void this.loadCatalog();}
+      else this.error=String(error);
+    });
   }
   override disconnectedCallback() {
+    window.removeEventListener('offline',this.markOffline); window.removeEventListener('online',this.resumeSavedChoices);
     this.catalogVersion++;
     this.catalogController?.abort();
+    window.removeEventListener('pagehide',this.flushPromptOnHide);
     this.stopLocationFloating?.();
     this.stopLocationFloating = undefined;
     this.flushPrompt();
@@ -314,6 +337,8 @@ export class ChisoNewChat extends LitElement {
     this.promptTimer = window.setTimeout(() => this.flushPrompt(), 700);
     syncTextareaSizing(textarea);
   }
+  private promptKey() {return offlineStorageKey(`new-chat-draft${this.initialMemoryExcluded ? ":memory-design" : ""}:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
+  private readonly flushPromptOnHide = () => {this.flushPrompt();};
   private flushPrompt(): string {
     if (this.pendingPrompt === undefined) return this.prompt;
     const value = this.pendingPrompt;
@@ -321,6 +346,9 @@ export class ChisoNewChat extends LitElement {
     this.promptTimer = undefined;
     this.pendingPrompt = undefined;
     this.prompt = value;
+    const key=this.promptKey();promptMemory.set(key,value);
+    if (!hasOfflineIdentity()) {promptStorageFailures.add(key); return value;}
+    try {if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);if(hasOfflineIdentity())promptStorageFailures.delete(key);else promptStorageFailures.add(key);} catch {promptStorageFailures.add(key);}
     return value;
   }
   private selectChat() {
@@ -483,13 +511,20 @@ export class ChisoNewChat extends LitElement {
     this.catalogError = '';
     this.catalog = previous;
     const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
+    const url=apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`));
+    let status=0;
+    let permanent=false;
     try {
-      const response = await readChatChoices(apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`)), controller.signal);
+      if(!navigator.onLine) throw new Error('Offline');
+      const response = await readChatChoices(url, controller.signal);
+      status=response.status;
+      permanent=['authentication','permission'].includes(response.headers.get('X-Chiso-Error-Code') || '');
       if (!response.ok) throw new Error((await response.text()).trim());
       const catalog = await response.json() as ChatCatalog;
       if (!this.isConnected || version !== this.catalogVersion) return;
       this.catalog = catalog;
       this.waitingForAgent = false;
+      this.savedCatalog = false;
       this.catalogHarness = `${this.remoteHost}:${this.harness}`;
       this.catalogPath = path;
       this.provider = this.harness === 'amplifier-unified' ? catalog.provider || 'configured' : this.provider;
@@ -501,13 +536,17 @@ export class ChisoNewChat extends LitElement {
       }
     } catch (error) {
       if (this.isConnected && version === this.catalogVersion) {
-        if (previous) {
+        const candidate = !permanent && (!status || status >= 500) ? savedChatChoices<ChatCatalog>(url) : undefined;
+        const saved=candidate && typeof candidate.model==='string' && Array.isArray(candidate.models) ? candidate : undefined;
+        if(saved) {this.catalog=saved;this.model=saved.model;this.effort=saved.effort;this.savedCatalog=true;}
+        else if (previous) {
+          this.savedCatalog=true;
           this.catalog = previous;
           this.provider = previous.provider || this.provider;
           this.model = previousModel;
           this.effort = previousEffort;
         }
-        this.catalogError = error instanceof Error ? error.message : String(error);
+        this.catalogError = this.savedCatalog && !permanent ? '' : error instanceof Error ? error.message : String(error);
       }
     } finally { if (version === this.catalogVersion) this.catalogLoading = false; }
   }
@@ -524,7 +563,7 @@ export class ChisoNewChat extends LitElement {
     if (this.model && ['antigravity', 'opencode'].includes(this.harness)) void this.loadCatalog();
   }
   private pickerChoice(name: string, hint: string, selected: boolean, action: () => void) {
-    return html`<chiso-ui-choice-item .label=${name} .description=${hint} ?selected=${selected} ?disabled=${this.catalogLoading} @click=${action}></chiso-ui-choice-item>`;
+    return html`<chiso-ui-choice-item .label=${name} .description=${hint} ?selected=${selected} ?disabled=${this.savedCatalog || this.catalogLoading} @click=${action}></chiso-ui-choice-item>`;
   }
   private renderModelPicker(models: ModelOption[], selectedModel: ModelOption | undefined, efforts: string[]) {
     const unified = this.harness === 'amplifier-unified';
@@ -544,16 +583,19 @@ export class ChisoNewChat extends LitElement {
         </chiso-ui-choice-list>
         ${this.customModel ? html`<chiso-ui-text-field class="custom-model" aria-label="Model ID" placeholder="Model ID" .value=${this.model} @input=${(event:Event) => { this.model = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>` : nothing}
       </chiso-ui-choice-section>
-      ${unified && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.effort = value; this.explicitChoice = true; }))}</chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.effort = efforts[(event.target as ChisoUIRangeField).value]; this.explicitChoice = true; }}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
+      ${unified && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.effort = value; this.explicitChoice = true; }))}</chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.savedCatalog} @input=${(event:Event) => { this.effort = efforts[(event.target as ChisoUIRangeField).value]; this.explicitChoice = true; }}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
       ${this.catalogLoading ? html`<chiso-ui-feedback kind="loading" density="compact">Loading models…</chiso-ui-feedback>` : nothing}
     </chiso-ui-choice-picker>`;
   }
   private async loadStartOptions() {
     const version = ++this.startOptionsVersion;
     const host = this.remoteHost;
+    const key=`start-options:${host}`;
     try {
+      if (!navigator.onLine) throw new TypeError('Offline');
       const options = (await agentLibraryFor(host).startOptions()).filter(option => option.harness !== 'amplifier');
       if (!this.isConnected || version !== this.startOptionsVersion || host !== this.remoteHost) return;
+      writeOfflineSnapshot(key,options);
       this.startOptions = options;
       const selected = options.find(item => item.harness === (this.userSelectedHarness || this.explicitChoice ? this.harness : this.initialHarness)) || options[0];
       if (selected) {
@@ -569,7 +611,13 @@ export class ChisoNewChat extends LitElement {
         this.catalogVersion++;this.catalog=undefined;this.catalogLoading=false;this.waitingForAgent=false;this.error='';
       }
     } catch (error) {
-      if (this.isConnected && version === this.startOptionsVersion && host === this.remoteHost) this.error = error instanceof Error ? error.message : String(error);
+      if (this.isConnected && version === this.startOptionsVersion && host === this.remoteHost) {
+        const status=(error as {status?:number})?.status;
+        const candidate=(status ? status>=500 : error instanceof TypeError || isConnectionRecoveryError(error)) ? readOfflineSnapshot<StartOption[]>(key)?.value : undefined;
+        const saved=Array.isArray(candidate) && candidate.every(option=>option && typeof option.harness==='string' && typeof option.provider==='string') ? candidate : undefined;
+        if(saved) {this.startOptions=saved;this.savedCatalog=true;const selected=saved.find(item=>item.harness===this.initialHarness)||saved[0];if(selected)this.onHarnessChange(selected.harness);}
+        else this.error = error instanceof Error ? error.message : String(error);
+      }
     }
   }
   private openAgentSettings() {
@@ -634,12 +682,15 @@ export class ChisoNewChat extends LitElement {
   private async send() {
     const draft = this.flushPrompt();
     const prompt = this.harness === 'amplifier-unified' ? draft : draft.trim();
+    if (this.savedCatalog || !navigator.onLine) return;
     if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || a.error)) return;
     this.busy = true; this.error = '';
     try {
       await this.updateComplete;
       const workspaceId = this.projectId === 'ungrouped' ? undefined : this.projectId;
       const chat = await sdkChats.create({ memoryExcluded:this.initialMemoryExcluded, remoteHost:this.remoteHost, workspaceId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:this.attachments.map(a => a.id!) });
+      promptMemory.delete(this.promptKey());promptStorageFailures.delete(this.promptKey());
+      try {localStorage.removeItem(this.promptKey());} catch { /* Storage unavailable. */ }
       this.dispatchEvent(new CustomEvent('chat-created', { detail:{sessionId:chat.id}, bubbles:true, composed:true }));
     } catch (error) { this.error = error instanceof Error ? error.message.trim() : String(error); }
     finally { this.busy = false; }
@@ -670,6 +721,8 @@ export class ChisoNewChat extends LitElement {
         <span class="stamp-layer stamp-paper" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
       </div>
       ${chatActivity()}
+      ${promptStorageFailures.has(this.promptKey()) ? html`<chiso-ui-feedback local kind="empty" density="compact">Keep this window open: this draft couldn’t be saved.</chiso-ui-feedback>` : nothing}
+      ${this.savedCatalog ? html`<p role="status">Saved models · Reconnect before starting a chat.</p>` : nothing}
       <div class="composer" @paste=${this.onPaste} @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
         ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
         ${this.clipboardError ? html`<chiso-ui-feedback kind="error" density="compact">${this.clipboardError}</chiso-ui-feedback>` : nothing}
@@ -683,7 +736,7 @@ export class ChisoNewChat extends LitElement {
           </chiso-ui-choice-picker>` : nothing}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}
           ${this.catalogLoading ? html`<span class="loading-models" role="status">${this.waitingForAgent?'Waiting for agent setup…':'Loading models…'}</span>` : nothing}
-          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
+          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${this.savedCatalog || !navigator.onLine || (!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || this.catalogLoading || !this.catalog || this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()) || !this.startOptions?.some(item => item.harness === this.harness) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
         </div>
 
         ${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}

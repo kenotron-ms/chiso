@@ -1,3 +1,5 @@
+import { readOfflineSnapshot, writeOfflineSnapshot } from '../lib/offline-snapshots.js';
+import { ConnectionRecoveryError, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch, isManagedRequestError } from '../lib/app-notifications.js';
 import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
@@ -85,6 +87,7 @@ export class ChisoChatCoordination extends LitElement {
   @state() private labelProjectId = '';
   private get workProjectId() { return this.projectId || this.labelProjectId; }
   @state() private work: WorkItem[] = [];
+  @state() private savedWorkAt = 0;
   @state() private detail?: WorkItem;
   @state() private chatGoal?: { path:string; document:WorkChatGoal };
   @state() private unmatchedGoalPath = '';
@@ -114,6 +117,9 @@ export class ChisoChatCoordination extends LitElement {
   private poll?: number;
   private loading = false;
   private refreshKey = 0;
+  private refreshFailures = 0;
+  private nextRefreshAt = 0;
+  private readonly resumeWorkReads = () => {this.nextRefreshAt = 0; void this.refresh();};
 
   static styles = css`
     :host { display:block; container-type:inline-size; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
@@ -326,12 +332,14 @@ export class ChisoChatCoordination extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('online', this.resumeWorkReads);
     document.addEventListener('click', this.onWorkActionsOutsideClick, true);
     document.addEventListener('click', this.onInboxActionsOutsideClick, true);
     void this.refresh();
-    this.poll = window.setInterval(() => { if (!document.hidden) void this.refresh(); }, 3000);
+    this.poll = window.setInterval(() => { if (!document.hidden && navigator.onLine) void this.refresh(); }, 3000);
   }
   override disconnectedCallback() {
+    window.removeEventListener('online', this.resumeWorkReads);
     if (this.poll) window.clearInterval(this.poll);
     this.refreshKey++;
     this.loading = false;
@@ -345,8 +353,11 @@ export class ChisoChatCoordination extends LitElement {
   protected override updated(changed: PropertyValues<this>) {
     if (changed.has('sessionId') || changed.has('projectId') || changed.has('remoteHost')) {
       this.refreshKey++;
+      this.nextRefreshAt = 0;
+      this.refreshFailures = 0;
       this.loading = false;
       this.work = [];
+      this.savedWorkAt = 0;
       this.closeWorkActions();
       this.detail = undefined;
       this.control = undefined;
@@ -364,15 +375,29 @@ export class ChisoChatCoordination extends LitElement {
   }
   private path(path: string) { return apiPath(remoteChatPath(this.remoteHost, path)); }
   private async request<T>(path: string, init?: RequestInit, reportErrors = true): Promise<T> {
-    const response = await fetch(this.path(path), { cache: 'no-store', ...init }, {reportErrors});
-    if (!response.ok) throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
-    return await response.json() as T;
+    const mutation = !['GET','HEAD'].includes((init?.method || 'GET').toUpperCase());
+    if (mutation && (this.savedWorkAt || !navigator.onLine)) throw new ConnectionRecoveryError('Reconnect and refresh Work before changing it.',{cause:new Error('Saved Work cannot authorize a mutation')});
+    const cacheable = !mutation && /^\/api\/sdk-work(?:\?[^#]*|\/[a-f0-9]{32})?$/.test(path);
+    const cacheKey = JSON.stringify({kind:'work', host:this.remoteHost, project:this.workProjectId, path});
+    const saved = cacheable ? readOfflineSnapshot<T>(cacheKey) : undefined;
+    if (saved && !navigator.onLine) {this.savedWorkAt = saved.at; return saved.value;}
+    try {
+      const response = await fetch(this.path(path), { cache:'no-store', ...init }, {reportErrors});
+      if (!response.ok) throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
+      const value = await response.json() as T;
+      if (cacheable) {writeOfflineSnapshot(cacheKey, value); this.savedWorkAt = 0;}
+      return value;
+    } catch (error) {
+      if (saved && isConnectionRecoveryError(error)) {this.savedWorkAt = saved.at; return saved.value;}
+      throw error;
+    }
   }
   private workChatGoalPath(item?: WorkItem) {
     if (!item?.ownerSessionId || !['active', 'blocked'].includes(item.status)) return '';
     return `/api/sdk-chats/${encodeURIComponent(item.ownerSessionId)}/goal?workId=${encodeURIComponent(item.id)}`;
   }
   private async refreshWorkChatGoal() {
+    if (this.savedWorkAt) {this.chatGoal = undefined; return;}
     const path = this.workChatGoalPath(this.detail);
     if (!path) {
       this.chatGoal = undefined;
@@ -473,7 +498,7 @@ export class ChisoChatCoordination extends LitElement {
   }
 
   private async refresh() {
-    if (this.loading || (!this.workProjectId && !this.detail)) return;
+    if (this.loading || Date.now() < this.nextRefreshAt || (!this.workProjectId && !this.detail)) return;
     const key = this.refreshKey;
     this.loading = true;
     try {
@@ -486,11 +511,11 @@ export class ChisoChatCoordination extends LitElement {
       } else {
         const [items, control] = await Promise.all([
           this.request<{work: WorkItem[]}>(`/api/sdk-work?project_id=${encodeURIComponent(this.workProjectId)}`),
-          this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(this.workProjectId)}/work-control`),
+          navigator.onLine ? this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(this.workProjectId)}/work-control`).catch(error => {if (isConnectionRecoveryError(error)) return undefined; throw error;}) : Promise.resolve(undefined),
         ]);
         if (key !== this.refreshKey) return;
         this.work = items.work;
-        if (!this.control || control.version >= this.control.version) this.control = control;
+        if (!control || !this.control || control.version >= this.control.version) this.control = control;
         if (this.detail) {
           const detail = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(this.detail.id)}`);
           if (key !== this.refreshKey) return;
@@ -501,7 +526,15 @@ export class ChisoChatCoordination extends LitElement {
       await this.refreshWorkChatGoal();
       this.error = '';
     } catch (error) { if (key === this.refreshKey) this.error = String(error); }
-    finally { if (key === this.refreshKey) this.loading = false; }
+    finally {
+      if (key === this.refreshKey) {
+        this.loading = false;
+        if (this.error || this.savedWorkAt) {
+          this.refreshFailures++;
+          this.nextRefreshAt = Date.now() + Math.min(30_000, 1500 * 2 ** Math.min(this.refreshFailures,5)) * (0.8 + Math.random()*0.4);
+        } else {this.refreshFailures = 0; this.nextRefreshAt = 0;}
+      }
+    }
   }
   private async changeControl(changes: {paused?: boolean; parallelism?: number}) {
     if (!this.workProjectId || !this.control) return;
@@ -971,7 +1004,7 @@ export class ChisoChatCoordination extends LitElement {
       || (goal?.humanPaused && goal.appliedRevision !== goal.requestedRevision);
 
     return html`
-      <button type="button" class="work-actions-trigger" aria-haspopup="menu" aria-expanded=${!!this.workActionsTrigger} @click=${(event: MouseEvent) => {
+      <button type="button" class="work-actions-trigger" ?disabled=${!!this.savedWorkAt} aria-haspopup="menu" aria-expanded=${!!this.workActionsTrigger} @click=${(event: MouseEvent) => {
         if (this.workActionsTrigger) this.closeWorkActions(true);
         else this.workActionsTrigger = event.currentTarget as HTMLButtonElement;
       }}>Actions ${icon('chevron')}</button>
@@ -1041,7 +1074,7 @@ export class ChisoChatCoordination extends LitElement {
           </section>` : nothing}
           ${item.outcome ? html`<section class="section"><h3>Outcome</h3><p>${item.outcome}</p></section>` : nothing}
           ${this.githubPublication(item)}
-          <chiso-work-goal-review compact .item=${item} .remoteHost=${this.remoteHost} @work-goal-updated=${(event:CustomEvent<WorkItem>) => { this.detail=event.detail; void this.refresh(); }}></chiso-work-goal-review>
+          <chiso-work-goal-review compact .readOnly=${!!this.savedWorkAt} .item=${item} .remoteHost=${this.remoteHost} @work-goal-updated=${(event:CustomEvent<WorkItem>) => { this.detail=event.detail; void this.refresh(); }}></chiso-work-goal-review>
           ${observedGoal && (goalDiffers || observedGoal.summary) ? html`<p>
             ${goalDiffers ? `Last observed chat goal: ${observedGoal.state}` : nothing}${goalDiffers && observedGoal.summary ? ' · ' : nothing}${observedGoal.summary}
           </p>` : nothing}
@@ -1058,7 +1091,7 @@ export class ChisoChatCoordination extends LitElement {
           </dl>
         </section>
         ${this.dependencies(item)}
-        <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<chiso-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness})), ...(item.harness && !workHarnesses.includes(item.harness) ? [{value:item.harness,label:item.harness === 'amplifier' ? 'Amplifier (legacy)' : item.harness}] : [])]} ?disabled=${this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as ChisoUISelect).value)}></chiso-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
+        <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<chiso-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness})), ...(item.harness && !workHarnesses.includes(item.harness) ? [{value:item.harness,label:item.harness === 'amplifier' ? 'Amplifier (legacy)' : item.harness}] : [])]} ?disabled=${!!this.savedWorkAt || this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as ChisoUISelect).value)}></chiso-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
         ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Chiso-owned Work goal' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
       ` : tab === 'plan' ? html`
         ${move && item.status !== 'done' ? html`<section class=${`next ${item.status === 'blocked' ? 'blocked' : ''}`}><h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p></section>` : nothing}
@@ -1066,7 +1099,7 @@ export class ChisoChatCoordination extends LitElement {
         ${item.progress ? html`<section class="section"><h3>Where things stand</h3><p>${item.progress}</p></section>` : nothing}
         ${item.planProtocol ? html`<section class="section"><h3>Update protocol</h3><p>${item.planProtocol}</p></section>` : nothing}
       ` : html`
-        <section class="section"><h3>Recent activity</h3>${unreadCount ? html`<div class="comment-attention"><strong>${unreadCount} unread ${unreadCount === 1 ? 'comment' : 'comments'} for the owner</strong><chiso-ui-button variant="secondary" ?disabled=${this.ackSending} @click=${() => void this.acknowledgeComments(item)}>${this.ackSending ? 'Marking…' : 'Mark comments read'}</chiso-ui-button></div>` : nothing}<ol class="timeline">${updates.length ? updates.map(update => this.timelineEntry(update, item)) : html`<li><span class="timeline-icon">${icon('work')}</span><div><time>${this.date(item.createdAt)}</time><strong>Added to work</strong><p>${item.source || 'Created for this project.'}</p></div></li>`}</ol><div class="comment-form"><chiso-ui-text-area label="Add a comment" .value=${this.commentDraft} .rows=${4} placeholder="Coordinate on this Work item" @input=${(event: Event) => { this.commentDraft = (event.target as ChisoUITextArea).value; }}></chiso-ui-text-area><div class="comment-priority-field"><span>Delivery</span><chiso-ui-select aria-label="Comment delivery priority" .value=${this.commentPriority} .options=${[{value:'normal',label:'Normal · next owner update'}, {value:'high',label:'High · check-comments steer'}]} @change=${(event: Event) => { this.commentPriority = (event.target as ChisoUISelect).value as 'normal' | 'high'; }}></chiso-ui-select></div><chiso-ui-button variant="primary" ?disabled=${!this.commentDraft.trim() || this.commentSending} @click=${() => void this.postComment()}>${this.commentSending ? 'Posting…' : 'Post comment'}</chiso-ui-button></div></section>
+        <section class="section"><h3>Recent activity</h3>${unreadCount ? html`<div class="comment-attention"><strong>${unreadCount} unread ${unreadCount === 1 ? 'comment' : 'comments'} for the owner</strong><chiso-ui-button variant="secondary" ?disabled=${!!this.savedWorkAt || this.ackSending} @click=${() => void this.acknowledgeComments(item)}>${this.ackSending ? 'Marking…' : 'Mark comments read'}</chiso-ui-button></div>` : nothing}<ol class="timeline">${updates.length ? updates.map(update => this.timelineEntry(update, item)) : html`<li><span class="timeline-icon">${icon('work')}</span><div><time>${this.date(item.createdAt)}</time><strong>Added to work</strong><p>${item.source || 'Created for this project.'}</p></div></li>`}</ol><div class="comment-form"><chiso-ui-text-area label="Add a comment" .value=${this.commentDraft} .rows=${4} placeholder="Coordinate on this Work item" @input=${(event: Event) => { this.commentDraft = (event.target as ChisoUITextArea).value; }}></chiso-ui-text-area><div class="comment-priority-field"><span>Delivery</span><chiso-ui-select aria-label="Comment delivery priority" .value=${this.commentPriority} .options=${[{value:'normal',label:'Normal · next owner update'}, {value:'high',label:'High · check-comments steer'}]} @change=${(event: Event) => { this.commentPriority = (event.target as ChisoUISelect).value as 'normal' | 'high'; }}></chiso-ui-select></div><chiso-ui-button variant="primary" ?disabled=${!!this.savedWorkAt || !this.commentDraft.trim() || this.commentSending} @click=${() => void this.postComment()}>${this.commentSending ? 'Posting…' : 'Post comment'}</chiso-ui-button></div></section>
         <div class="facts"><span>Created ${this.date(item.createdAt)}</span><span>Updated ${this.date(item.updatedAt)}</span></div>
       `}
       </div>
@@ -1124,11 +1157,11 @@ export class ChisoChatCoordination extends LitElement {
       <div class="github-row">
         <h3>${icon('github')} GitHub issue</h3>
         ${source ? html`<a class="github-issue-link" target="_blank" rel="noopener noreferrer" href=${`https://github.com/${source.owner}/${source.repo}/issues/${source.number}`}>${source.owner}/${source.repo}#${source.number}</a>`
-          : html`<chiso-ui-button id="work-github-publish" variant="quiet" expandable ?expanded=${this.githubPublishOpen} controls="work-github-form" ?disabled=${this.githubPublishing} @click=${() => this.toggleGitHubPublication(!this.githubPublishOpen)}>Publish… ${icon('chevron')}</chiso-ui-button>`}
+          : html`<chiso-ui-button id="work-github-publish" variant="quiet" expandable ?expanded=${this.githubPublishOpen} controls="work-github-form" ?disabled=${!!this.savedWorkAt || this.githubPublishing} @click=${() => this.toggleGitHubPublication(!this.githubPublishOpen)}>Publish… ${icon('chevron')}</chiso-ui-button>`}
       </div>
       ${source ? html`
         ${item.githubResultUrl ? html`<p><a target="_blank" rel="noopener noreferrer" href=${item.githubResultUrl}>View published result</a></p>`
-          : item.status === 'done' ? html`<chiso-ui-button variant="secondary" ?disabled=${this.githubPublishing}
+          : item.status === 'done' ? html`<chiso-ui-button variant="secondary" ?disabled=${!!this.savedWorkAt || this.githubPublishing}
               @click=${() => void this.publishGitHub(item, true)}>Publish result</chiso-ui-button>` : nothing}
       ` : this.githubPublishOpen ? html`
         <form id="work-github-form" class="github-panel" aria-label="Publish to GitHub"
@@ -1143,12 +1176,12 @@ export class ChisoChatCoordination extends LitElement {
             }
           }}>
           <h3>Publish to GitHub</h3>
-          <chiso-ui-text-field class="github-publish-repo" label="Repository" placeholder="owner/repo" .value=${this.githubRepo} ?disabled=${this.githubPublishing}></chiso-ui-text-field>
-          <chiso-ui-text-field class="github-publish-assignee" label="Assignee (optional)" placeholder="GitHub username" ?disabled=${this.githubPublishing}></chiso-ui-text-field>
+          <chiso-ui-text-field class="github-publish-repo" label="Repository" placeholder="owner/repo" .value=${this.githubRepo} ?disabled=${!!this.savedWorkAt || this.githubPublishing}></chiso-ui-text-field>
+          <chiso-ui-text-field class="github-publish-assignee" label="Assignee (optional)" placeholder="GitHub username" ?disabled=${!!this.savedWorkAt || this.githubPublishing}></chiso-ui-text-field>
           ${this.githubPublishFor === item.id && this.githubPublishError ? html`<p role="alert">${this.githubPublishError}</p>` : nothing}
           <div class="github-actions">
-            <chiso-ui-button variant="secondary" ?disabled=${this.githubPublishing} @click=${() => this.toggleGitHubPublication(false)}>Cancel</chiso-ui-button>
-            <chiso-ui-button variant="primary" type="submit" ?disabled=${this.githubPublishing}
+            <chiso-ui-button variant="secondary" ?disabled=${!!this.savedWorkAt || this.githubPublishing} @click=${() => this.toggleGitHubPublication(false)}>Cancel</chiso-ui-button>
+            <chiso-ui-button variant="primary" type="submit" ?disabled=${!!this.savedWorkAt || this.githubPublishing}
               @click=${(event:Event) => { event.preventDefault(); void this.publishGitHub(item, false); }}>${this.githubPublishing ? 'Publishing…' : 'Publish issue'}</chiso-ui-button>
           </div>
         </form>
@@ -1348,6 +1381,6 @@ export class ChisoChatCoordination extends LitElement {
 
   override render() {
     const project = this.projectName();
-    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}><div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}<span class="project-name" title=${project}>${project}</span></div>`}</div>${this.detail ? nothing : this.controls()}</div>${!this.workProjectId && !this.detail && this.workTab !== 'github' ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.workProjectId ? this.workNavigation() : nothing}</div>`;
+    return html`<div class=${this.detail ? 'wrap detail-wrap' : 'wrap'}>${this.savedWorkAt ? html`<p role="status">Saved Work · Reconnect to make changes.</p>` : nothing}<div class="top"><div>${this.detail ? nothing : html`<h2>Work</h2><div class="project">${icon('folder')}<span class="project-name" title=${project}>${project}</span></div>`}</div>${this.detail ? nothing : this.controls()}</div>${!this.workProjectId && !this.detail && this.workTab !== 'github' ? html`<div class="empty"><strong>Choose a project to see its work.</strong></div>` : this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}${this.detail ? this.detailView() : this.workProjectId ? this.workNavigation() : nothing}</div>`;
   }
 }

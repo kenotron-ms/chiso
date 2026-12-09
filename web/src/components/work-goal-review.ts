@@ -21,6 +21,7 @@ export class ChisoWorkGoalReview extends LitElement {
   @property({attribute:false}) item?: WorkGoalReviewItem;
   @property({type:Boolean, reflect:true}) compact = false;
   @property() workId = '';
+  @property({type:Boolean}) readOnly = false;
   @property() remoteHost = '';
   @state() private current?: WorkGoalReviewItem;
   @state() private pending = false;
@@ -114,6 +115,7 @@ export class ChisoWorkGoalReview extends LitElement {
     } catch (error) { this.error=String(error); }
   }
   private async post(path:string, body:object) {
+    if(this.readOnly || navigator.onLine === false) return;
     this.pending=true;
     try {
       const response=await fetch(this.path(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -167,10 +169,10 @@ export class ChisoWorkGoalReview extends LitElement {
         <section class="goal-check" aria-labelledby="check-heading"><div class="head"><h3 id="check-heading">Goal check</h3></div>
         ${!item.goalCondition ? html`<div class="verdict pending">Waiting for a goal draft</div>` : !item.reviewVersion ? html`<div class="verdict pending">Legacy Work · review the goal manually</div>` : !checked ? html`<div class="verdict pending" role="status">Check pending for revision ${item.goalRevision}</div>` : item.goalCheck?.passed ? html`<div class="verdict pass" role="status">${filed ? 'Checked and filed' : 'Ready to file'} · revision ${item.goalRevision}</div>` : html`<div class="verdict fail" role="status">Changes needed · revision ${item.goalRevision}</div>`}
         ${checked && item.goalCheck?.findings?.length ? html`<ul class="findings">${item.goalCheck.findings.map(finding => html`<li><strong>${finding.rule}: ${finding.message}</strong>${finding.quote ? html`<q>${finding.quote}</q>` : nothing}<span>${finding.suggestion}</span></li>`)}</ul>` : nothing}
-        ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><chiso-ui-button variant="secondary" ?disabled=${this.pending} @click=${() => void this.check()}>Check this revision</chiso-ui-button></div>` : nothing}
+        ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><chiso-ui-button variant="secondary" ?disabled=${this.readOnly || this.pending} @click=${() => void this.check()}>Check this revision</chiso-ui-button></div>` : nothing}
         </section>
       </section>` : nothing}
-      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Chiso schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<chiso-ui-button variant="primary" ?disabled=${this.pending || !passed} @click=${() => void this.file()}>File and schedule</chiso-ui-button></div>` : nothing}</section>` : nothing}
+      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Chiso schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<chiso-ui-button variant="primary" ?disabled=${this.readOnly || this.pending || !passed} @click=${() => void this.file()}>File and schedule</chiso-ui-button></div>` : nothing}</section>` : nothing}
     `;
     return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
       <section class="panel brief-panel" aria-labelledby="brief-heading">

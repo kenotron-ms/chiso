@@ -101,7 +101,7 @@ class AgentLibraryStore {
     this.optionsPending=(async()=>{
       try{
         const response=await fetch(apiPath(remoteChatPath(this.host,'/api/sdk-chat-start-options')),{cache:'no-store'});
-        if(!response.ok)throw Error((await response.text()).trim()||'Available agents could not be loaded');
+        if(!response.ok)throw Object.assign(Error((await response.text()).trim()||'Available agents could not be loaded'),{status:response.status});
         const options=await response.json() as AgentChoice[];
         return this.choices||options;
       }finally{this.optionsPending=undefined;}

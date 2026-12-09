@@ -19,6 +19,10 @@ on:
         description: Run only the isolated Android migration rehearsal
         type: boolean
         default: false
+      android_pwa_only:
+        description: Run only the installed Android Chrome PWA offline rehearsal
+        type: boolean
+        default: false
       runtime_only:
         description: Run only the isolated runtime migration rehearsal
         type: boolean
@@ -40,7 +44,7 @@ permissions:
 
 jobs:
   validate-scope:
-    if: github.event_name == 'workflow_dispatch' && ((inputs.android_only && inputs.runtime_only) || (inputs.native_only && (inputs.android_only || inputs.runtime_only || inputs.signed_preview)))
+    if: github.event_name == 'workflow_dispatch' && ((inputs.android_only && inputs.runtime_only) || (inputs.native_only && (inputs.android_only || inputs.runtime_only || inputs.signed_preview)) || (inputs.android_pwa_only && (inputs.android_only || inputs.runtime_only || inputs.native_only || inputs.signed_preview)))
     runs-on: ubuntu-24.04
     steps:
       - run: |
@@ -48,7 +52,7 @@ jobs:
           exit 1
 
   build:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.runtime_only)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && !inputs.android_pwa_only && !inputs.runtime_only)
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.native_only && inputs.verification_runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
@@ -85,6 +89,7 @@ jobs:
         run: bash desktop/verify-quit-mac.sh
 
       - name: Verify native browser control
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: |
           defaults write com.apple.universalaccess reduceMotion -bool false
           MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py
@@ -109,7 +114,7 @@ jobs:
           if-no-files-found: error
 
   signed-preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_preview && !inputs.android_only && !inputs.android_pwa_only && !inputs.runtime_only && !inputs.native_only
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +175,7 @@ jobs:
           if-no-files-found: error
 
   automatic-update-dtu:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.android_pwa_only && !inputs.runtime_only && !inputs.native_only
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -194,18 +199,22 @@ jobs:
         run: bash tools/verify-automatic-updates-dtu.sh
 
   android-migration-preview:
-    if: github.event_name == 'workflow_dispatch' && !inputs.runtime_only && !inputs.native_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_pwa_only && !inputs.runtime_only && !inputs.native_only
     uses: ./.github/workflows/chiso-android-migration.yml
     with:
       baseline_tag: v0.52.289
     secrets: inherit
 
   runtime-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.native_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.android_pwa_only && !inputs.native_only
     uses: ./.github/workflows/chiso-runtime-migration.yml
 
+  android-chrome-pwa:
+    if: github.event_name == 'workflow_dispatch' && inputs.android_pwa_only && !inputs.android_only && !inputs.runtime_only && !inputs.native_only && !inputs.signed_preview
+    uses: ./.github/workflows/android-pwa.yml
+
   launchd-migration-rehearsal:
-    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.runtime_only && !inputs.native_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.android_only && !inputs.android_pwa_only && !inputs.runtime_only && !inputs.native_only
     needs: build
     runs-on: macos-26
     timeout-minutes: 30

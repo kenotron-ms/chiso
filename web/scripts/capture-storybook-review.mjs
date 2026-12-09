@@ -190,8 +190,10 @@ try {
       await page.waitForTimeout(400);
       if (capture.noNotifications) {
         const active = await page.evaluate(() => {
-          const saved = JSON.parse(localStorage.getItem('muxterm:notifications:v1:/') || '{}');
-          return (Array.isArray(saved) ? saved : saved.rows || []).filter(row => !row.resolved);
+          return Object.keys(localStorage).filter(key => key.endsWith(':muxterm:notifications:v2')).flatMap(key => {
+            const saved = JSON.parse(localStorage.getItem(key) || '{}');
+            return Array.isArray(saved) ? saved : saved.rows || [];
+          }).filter(row => !row.resolved);
         });
         if (active.length || await page.locator('chiso-notification-host [data-sonner-toast]').count()) {
           throw new Error(`${capture.id} promoted a recovered interruption to a notification`);

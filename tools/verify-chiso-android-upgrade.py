@@ -39,6 +39,20 @@ def capture(name):
     (work / (name + '.png')).write_bytes(device('exec-out', 'screencap', '-p', binary=True))
 
 
+def observe_webview(name):
+    observation = work / 'failed-webview-dom.json'
+    observation.unlink(missing_ok=True)
+    observer = Path(os.environ['RUNNER_TEMP']) / 'chiso-frida-python/bin/python'
+    check = subprocess.run([str(observer), 'tools/observe-chiso-android-webview.py'],
+                           text=True, capture_output=True, timeout=70)
+    (work / (name + '-observer.log')).write_text(check.stdout + check.stderr)
+    if check.returncode or not observation.exists():
+        raise RuntimeError('FAIL-Android-offline-observer: ' + name)
+    state = json.loads(observation.read_text())
+    (work / (name + '-webview.json')).write_text(json.dumps(state, indent=2) + '\n')
+    return state.get('offline', {})
+
+
 def tree():
     global ui_observation
     ui_observation += 1
@@ -93,6 +107,21 @@ def tap_label(labels, timeout=30):
             return
         time.sleep(1)
     raise RuntimeError('FAIL-Android-native-control: missing ' + repr(labels))
+
+
+def tap_message_input():
+    # The pinned old WebView exposes this textarea as an unnamed EditText.
+    # Select the unique live editor from a fresh hierarchy, not stale bounds.
+    xml = wait_visible_text('Android recovery content stays readable offline.')
+    fields = [node for node in ET.fromstring(xml).iter('node')
+              if node.get('package') == package and node.get('class') == 'android.widget.EditText'
+              and node.get('enabled') == 'true']
+    if len(fields) != 1:
+        raise RuntimeError('FAIL-Android-message-editor: expected one live editor')
+    left, top, right, bottom = map(int, re.findall(r'\d+', fields[0].get('bounds', '')))
+    if right <= left or bottom <= top:
+        raise RuntimeError('FAIL-Android-message-editor: empty bounds')
+    device('shell', 'input', 'tap', str((left+right)//2), str((top+bottom)//2))
 
 
 def tap_terminal_input(timeout=30):
@@ -277,11 +306,53 @@ try:
     if not control_bounds(tree(), {'Close navigation'}):
         tap_label({'Open navigation', 'Show sidebar', 'Open sidebar'})
     capture('chiso-web-navigation')
-    tap_label({'New Chat'})
+    if not control_bounds(tree(), {'Android offline recovery'}):
+        tap_label({'Chat'})
+    tap_label({'Android offline recovery'})
+    wait_visible_text('Android recovery content stays readable offline.')
     tap_label({'Activity'})
-    activity_xml = wait_visible_text('No turn yet.')
+    activity_xml = wait_visible_text('Completed')
     (work/'chiso-web-popover.xml').write_text(activity_xml)
     capture('chiso-web-popover')
+    tap_label({'Android recovery content stays readable offline.'})
+    tap_message_input()
+    device('shell', 'input', 'text', 'ANDROID_OFFLINE_DRAFT')
+    time.sleep(1)
+    warm = observe_webview('offline-warm')
+    if not warm.get('controlled') or warm.get('draft') != 'ANDROID_OFFLINE_DRAFT' or not warm.get('cachedNote'):
+        raise RuntimeError('FAIL-Android-offline-warm: ' + json.dumps(warm))
+    closed_pid = device('shell', 'pidof', package)
+    device('shell', 'am', 'force-stop', package)
+    remaining = subprocess.run([adb, '-s', serial, 'shell', 'pidof', package], capture_output=True, text=True)
+    if remaining.stdout.strip():
+        raise RuntimeError('FAIL-Android-offline-process-still-running')
+    # Only this disposable runner's installed host is stopped. Its separate
+    # sessiond keeps the real terminal alive while the native WebView reopens.
+    try:
+        run('systemctl', '--user', 'stop', 'chiso.service')
+        health = subprocess.run(['curl', '--max-time', '3', '--fail', '--silent', url + 'api/health'], capture_output=True)
+        if health.returncode == 0:
+            raise RuntimeError('FAIL-Android-offline-host-still-reachable')
+        run('systemctl', '--user', 'is-active', '--quiet', 'chiso-sessiond.service')
+        started = time.monotonic()
+        device('shell', 'am', 'start', '-n', activity)
+        wait_visible_text('ANDROID_OFFLINE_DRAFT', timeout=45)
+        cold = observe_webview('offline-cold')
+        if not cold.get('controlled') or cold.get('chatId') != '22000000000000000000000000000013' or cold.get('draft') != 'ANDROID_OFFLINE_DRAFT' or not cold.get('cachedNote'):
+            raise RuntimeError('FAIL-Android-offline-cold: ' + json.dumps(cold))
+        capture('chiso-offline-cold')
+        result['offlineColdRestore'] = {'fullProcessClose': True, 'closedPid': closed_pid,
+            'backendUnavailable': True, 'sessiondAlive': True, 'controlled': True,
+            'cachedChat': cold['chatId'], 'draftRestored': True, 'cachedNote': True,
+            'restoreSeconds': round(time.monotonic() - started, 3)}
+    finally:
+        run('systemctl', '--user', 'start', 'chiso.service')
+    for _ in range(30):
+        if subprocess.run(['curl', '--max-time', '2', '--fail', '--silent', url + 'api/health'], capture_output=True).returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError('FAIL-Android-offline-host-recovery')
     for _ in range(5):
         device('shell', 'input', 'keyevent', '4')
         time.sleep(1)
