@@ -476,6 +476,9 @@ try:
         raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:
     subprocess.run(["screencapture", "-x", str(captures / "failure-app.png")], check=False)
+    backend_log = app_support / 'local/server.log'
+    if backend_log.exists():
+        shutil.copy2(backend_log, captures / 'failure-bundled-server.log')
     try:
         print("Native browser state on failure:", json.dumps(action(str(socket_path), {"action": "tabs"}), sort_keys=True), flush=True)
     except Exception as diagnostics_error:

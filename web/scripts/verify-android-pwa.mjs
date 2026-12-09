@@ -1,0 +1,197 @@
+import {execFileSync, spawnSync} from 'node:child_process';
+import {writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+
+const work=process.env.CHISO_ANDROID_PWA_WORK;
+const serial=process.env.CHISO_ANDROID_PWA_SERIAL;
+if(process.env.GITHUB_ACTIONS!=='true'||serial!=='emulator-5582'||!work?.startsWith(process.env.RUNNER_TEMP+'/'))throw Error('BLOCKED-Android-PWA-boundary');
+const adbPath=join(process.env.ANDROID_HOME,'platform-tools/adb');
+const origin='http://127.0.0.1:8340',chat='22000000000000000000000000000021';
+const note='Android Chrome PWA recovery notes stay readable offline.';
+const draft='ANDROID_CHROME_PWA_DRAFT_KEPT';
+const result={scenario:'installed Android Chrome PWA, full browser process close and network/backend loss',status:'checking'};
+let browser,debugPort,uiSequence=0,phase='setup',hostStopped=false;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const adb=(...args)=>execFileSync(adbPath,['-s',serial,...args],{encoding:'utf8',timeout:30000}).trim();
+const command=(...args)=>execFileSync(args[0],args.slice(1),{encoding:'utf8',timeout:45000}).trim();
+async function save(){await writeFile(join(work,'pwa-result.json'),JSON.stringify(result,null,2)+'\n');}
+async function screenshot(name){await writeFile(join(work,name+'.png'),execFileSync(adbPath,['-s',serial,'exec-out','screencap','-p'],{timeout:20000}));}
+async function tree(){
+  const path='/sdcard/chiso-pwa-ui-'+(++uiSequence)+'.xml';
+  adb('shell','uiautomator','dump',path);
+  const xml=adb('shell','cat',path);
+  await writeFile(join(work,'last-ui.xml'),xml);
+  return [...xml.matchAll(/<node\b([^>]+)>/g)].map(match=>Object.fromEntries(
+    [...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([,key,value])=>[key,value.replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&apos;',"'")])));
+}
+async function tap(labels,timeout=30000){
+  const until=Date.now()+timeout;
+  do{
+    let nodes=[];
+    try{nodes=await tree();}catch(error){await writeFile(join(work,'last-ui-error.txt'),String(error));}
+    const matches=labels.flatMap(label=>nodes.filter(node=>node.enabled==='true'&&[node.text,node['content-desc']].includes(label))
+      .sort((a,b)=>Number(b.clickable==='true')-Number(a.clickable==='true')));
+    for(const node of matches){
+      const bounds=node.bounds?.match(/\d+/g)?.map(Number);
+      if(bounds?.length!==4||bounds[2]<=bounds[0]||bounds[3]<=bounds[1])continue;
+      adb('shell','input','tap',String(Math.round((bounds[0]+bounds[2])/2)),String(Math.round((bounds[1]+bounds[3])/2)));
+      return true;
+    }
+    await sleep(700);
+  }while(Date.now()<until);
+  return false;
+}
+async function waitFor(fn,label,timeout=45000){
+  const until=Date.now()+timeout;
+  do{try{const value=await fn();if(value)return value;}catch{/* Inspect the actual current state again. */}await sleep(500);}while(Date.now()<until);
+  throw Error('FAIL-Android-PWA-'+label);
+}
+async function connect(){
+  await waitFor(async()=>{const r=await fetch(`http://127.0.0.1:${debugPort}/json/version`,{signal:AbortSignal.timeout(2000)});return r.ok;},'Chrome-debugger',60000);
+  return chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
+}
+function packages(){return adb('shell','pm','list','packages').split(/\s+/).map(x=>x.replace(/^package:/,'')).filter(x=>/^org\.chromium\.webapk\.[\w.]+$/.test(x));}
+async function findPage(standalone=false){
+  return waitFor(async()=>{
+    for(const context of browser.contexts())for(const page of context.pages()){
+      if(!page.url().startsWith(origin))continue;
+      if(!standalone||await page.evaluate(()=>matchMedia('(display-mode: standalone)').matches))return page;
+    }
+  },standalone?'standalone-target':'site-target',60000);
+}
+async function goChat(page){
+  await page.evaluate(id=>document.querySelector('chiso-app')._selectMainSurface(id,'replace'),chat);
+  await page.getByText(note,{exact:true}).waitFor({timeout:60000});
+}
+async function launchPwa(installed){
+  if(installed.length){
+    adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',installed[0]);
+  }else{
+    adb('shell','input','keyevent','3');
+    assert(await tap(['Chiso'],45000),'FAIL-Android-PWA-launcher-entry');
+  }
+}
+try{
+  assert([adb('shell','getprop','ro.kernel.qemu'),adb('shell','getprop','ro.boot.qemu')].includes('1'));
+  adb('shell','settings','put','system','screen_off_timeout','1800000');
+  adb('shell','am','set-debug-app','--persistent','com.android.chrome');
+  adb('shell','echo "chrome --disable-fre --no-first-run" > /data/local/tmp/chrome-command-line');
+  adb('shell','am','start','-a','android.intent.action.VIEW','-d',origin+'/','-p','com.android.chrome');
+  debugPort=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
+  // On images that ignore test first-run flags, use Chrome's ordinary setup UI.
+  for(let attempt=0;attempt<8;attempt++){
+    try{if((await fetch(`http://127.0.0.1:${debugPort}/json/list`,{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}
+    await tap(['Use without an account','Continue without an account','Accept & continue','No thanks','Not now','Got it'],1500);
+  }
+  browser=await connect();
+  const version=await(await fetch(`http://127.0.0.1:${debugPort}/json/version`,{signal:AbortSignal.timeout(2000)})).json();
+  result.chrome={browser:version.Browser,userAgent:version['User-Agent'],package:version['Android-Package']};
+  let page=await findPage();page.setDefaultTimeout(60000);
+  phase='real-sessiond';console.log('PHASE',phase);
+  const terminal=page.getByRole('button',{name:'Terminal',exact:true});
+  if(!await terminal.isVisible())await page.getByRole('button',{name:/Open navigation|Show sidebar|Open sidebar/}).first().click();
+  await terminal.click();
+  await page.waitForFunction(()=>document.querySelector('chiso-app')._terminalAttached);
+  const newPane=page.getByRole('button',{name:'New pane',exact:true});
+  if(await newPane.isVisible())await newPane.click();
+  const input=page.getByRole('textbox',{name:'Terminal input',exact:true}).filter({visible:true}).last();
+  await input.pressSequentially("printf 'PWA220_OK\\n'");await input.press('Enter');
+  const pane=await page.evaluate(()=>document.querySelector('chiso-app').shadowRoot.querySelector('chiso-dock').panes.at(-1).paneId);
+  await page.waitForFunction(id=>window.__chiso.snapshot(id).rowText.some(line=>line.trim()==='PWA220_OK'),pane);
+  result.realSessiond={pane,marker:'PWA220_OK'};
+  await goChat(page);
+  await page.getByRole('textbox',{name:'Message',exact:true}).fill(draft);
+  await page.waitForTimeout(1000);
+  await page.getByRole('textbox',{name:'Message',exact:true}).evaluate(element=>element.blur());
+  await page.evaluate(()=>navigator.serviceWorker.ready);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  result.warm={identity:await page.evaluate(()=>!!localStorage.getItem('chiso.offline.identity:/')),draft:await page.getByRole('textbox',{name:'Message',exact:true}).inputValue()};
+  assert(result.warm.identity&&result.warm.draft===draft);
+  phase='install-from-Chrome';console.log('PHASE',phase);await screenshot('chrome-before-install');
+  const before=packages();
+  assert(await tap(['More options','Customize and control Google Chrome']), 'FAIL-Android-PWA-Chrome-menu');
+  assert(await tap(['Install app','Add to Home screen','Add to home screen']), 'FAIL-Android-PWA-install-menu');
+  await screenshot('chrome-install-dialog');
+  assert(await tap(['Install','Add','Create shortcut']), 'FAIL-Android-PWA-install-confirmation');
+  await tap(['Add automatically','Add to Home screen'],3000);
+  // Wait for the durable package or actual launcher entry; never repeat Install.
+  let installed=[];
+  for(let attempt=0;attempt<60;attempt++){
+    installed=packages().filter(name=>!before.includes(name));
+    if(installed.length)break;
+    await sleep(2000);
+  }
+  result.install={packages:installed,shortcuts:adb('shell','dumpsys','shortcut')};
+  await launchPwa(installed);
+  const warmStarted=Date.now();page=await findPage(true);page.setDefaultTimeout(60000);
+  await page.getByText(note,{exact:true}).waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  result.warm.standalone=true;result.warm.observedRestoreMs=Date.now()-warmStarted;
+  await screenshot('installed-pwa-online');await save();
+  phase='full-close-offline';console.log('PHASE',phase);
+  const closedPid=adb('shell','pidof','com.android.chrome');
+  await browser.close();browser=undefined;
+  for(const name of installed)adb('shell','am','force-stop',name);
+  adb('shell','am','force-stop','com.android.chrome');
+  const remaining=spawnSync(adbPath,['-s',serial,'shell','pidof','com.android.chrome'],{encoding:'utf8',timeout:10000});
+  assert(!remaining.error&&[0,1].includes(remaining.status),'Unable to observe Chrome process closure');
+  assert.equal(remaining.status,1,'Chrome still running after full close');
+  assert.equal(remaining.stdout.trim(),'','Chrome still running after full close');
+  command('systemctl','--user','stop','chiso.service');hostStopped=true;
+  await assert.rejects(fetch(origin+'/api/health',{signal:AbortSignal.timeout(3000)}));
+  command('systemctl','--user','is-active','--quiet','chiso-sessiond.service');
+  const airplane=execFileSync(adbPath,['-s',serial,'shell','cmd','connectivity','airplane-mode','enable'],{encoding:'utf8',timeout:10000});
+  await writeFile(join(work,'airplane-mode.txt'),airplane+'\n'+adb('shell','settings','get','global','airplane_mode_on'));
+  const coldStarted=Date.now();await launchPwa(installed);browser=await connect();page=await findPage(true);page.setDefaultTimeout(60000);
+  await page.getByText(note,{exact:true}).waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  result.cold={fullProcessClose:true,closedPid,backendUnavailable:true,realSessiondAlive:true,standalone:true,
+    navigatorOnline:await page.evaluate(()=>navigator.onLine),observedRestoreMs:Date.now()-coldStarted};
+  await screenshot('installed-pwa-cold-offline');
+  const mutations=[];page.on('request',request=>{if(request.url().startsWith(origin)&&!['GET','HEAD'].includes(request.method()))mutations.push(request.method()+' '+request.url());});
+  await page.getByRole('textbox',{name:'Message',exact:true}).press('Enter');
+  await page.waitForTimeout(1000);
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  const offlineMutations=mutations.length;
+  if(!result.cold.navigatorOnline)assert.equal(offlineMutations,0);
+  command('systemctl','--user','start','chiso.service');hostStopped=false;
+  adb('shell','cmd','connectivity','airplane-mode','disable');
+  await waitFor(async()=>{const response=await fetch(origin+'/api/health',{signal:AbortSignal.timeout(2000)});return response.ok;},'backend-recovery');
+  await page.evaluate(()=>{window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('focus'));});
+  await page.waitForTimeout(6000);
+  assert.equal(mutations.length,offlineMutations,'Offline sends were replayed after reconnect');
+  const history=await page.evaluate(async id=>(await(await fetch('/api/sdk-chats/'+id+'/history?view=messages')).json()).events,chat);
+  assert.equal(history.filter(event=>event.type==='input.accepted').length,1);
+  result.actions={offlineMutations,recoveryMutations:mutations.length-offlineMutations,acceptedInputs:1};
+  result.status='PASS';await screenshot('installed-pwa-reconnected');await save();
+  console.log('ANDROID_CHROME_PWA_PASS',JSON.stringify(result));
+}catch(error){
+  result.status='FAIL';result.phase=phase;result.error=String(error);
+  await screenshot('FAIL-Android-PWA').catch(()=>{});
+  await tree().catch(()=>{});
+  if(browser){
+    const pages=[];
+    for(const context of browser.contexts())for(const page of context.pages()){
+      if(!page.url().startsWith(origin))continue;
+      try{
+        const session=await context.newCDPSession(page);
+        const manifest=await session.send('Page.getAppManifest');
+        const installability=await session.send('Page.getInstallabilityErrors').catch(cause=>({error:String(cause)}));
+        pages.push({url:page.url(),manifest,installability,state:await page.evaluate(()=>({
+          secureContext:isSecureContext,online:navigator.onLine,controlled:!!navigator.serviceWorker?.controller,
+          standalone:matchMedia('(display-mode: standalone)').matches
+        }))});
+        await session.detach();
+      }catch(cause){pages.push({url:page.url(),error:String(cause)});}
+    }
+    await writeFile(join(work,'failure-browser-state.json'),JSON.stringify(pages,null,2));
+  }
+  try{await writeFile(join(work,'chrome-logcat.txt'),adb('logcat','-d','-t','1000'));}catch{}
+  await save();console.error(JSON.stringify(result));process.exitCode=1;
+}finally{
+  await browser?.close().catch(()=>{});
+  if(hostStopped)try{command('systemctl','--user','start','chiso.service');}catch{}
+  if(debugPort)try{adb('forward','--remove','tcp:'+debugPort);}catch{}
+}

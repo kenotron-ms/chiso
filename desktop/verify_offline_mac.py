@@ -88,7 +88,10 @@ def verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
         native('press', 'Open remote Chiso')
 
     def terminal_ready():
+        wait_for('painted native navigation', lambda:
+                 native_ready('has-control', 'Terminal') or native_ready('has-control', 'Show sidebar'), timeout=45)
         if native_ready('has-control', 'Show sidebar'): native('press', 'Show sidebar')
+        wait_for('native Terminal control', lambda: native_ready('has-control', 'Terminal'))
         native('press', 'Terminal')
         def attached():
             if not native_ready('has-control', 'New pane'): return False
