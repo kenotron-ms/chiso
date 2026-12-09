@@ -11,7 +11,7 @@ const adbPath=join(process.env.ANDROID_HOME,'platform-tools/adb');
 const origin='http://127.0.0.1:8340',chat='22000000000000000000000000000021';
 const note='Android Chrome PWA recovery notes stay readable offline.';
 const draft='ANDROID_CHROME_PWA_DRAFT_KEPT';
-const result={scenario:'installed Android Chrome PWA, full browser process close and network/backend loss',status:'checking'};
+const result={scenario:'installed Android Chrome PWA, full browser process close and network/backend loss',status:'checking',actions:[]};
 let browser,debugPort,uiSequence=0,phase='setup',hostStopped=false;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const adb=(...args)=>execFileSync(adbPath,['-s',serial,...args],{encoding:'utf8',timeout:30000}).trim();
@@ -23,6 +23,7 @@ async function tree(){
   adb('shell','uiautomator','dump',path);
   const xml=adb('shell','cat',path);
   await writeFile(join(work,'last-ui.xml'),xml);
+  await writeFile(join(work,'ui-'+uiSequence+'.xml'),xml);
   return [...xml.matchAll(/<node\b([^>]+)>/g)].map(match=>Object.fromEntries(
     [...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([,key,value])=>[key,value.replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&apos;',"'")])));
 }
@@ -31,11 +32,12 @@ async function tap(labels,timeout=30000){
   do{
     let nodes=[];
     try{nodes=await tree();}catch(error){await writeFile(join(work,'last-ui-error.txt'),String(error));}
-    const matches=labels.flatMap(label=>nodes.filter(node=>node.enabled==='true'&&[node.text,node['content-desc']].includes(label))
-      .sort((a,b)=>Number(b.clickable==='true')-Number(a.clickable==='true')));
+    const matches=labels.flatMap(label=>nodes.filter(node=>node.enabled==='true'&&[node.text,node['content-desc']].includes(label)))
+      .sort((a,b)=>Number(b.clickable==='true')-Number(a.clickable==='true')||Number(b.class?.includes('Button'))-Number(a.class?.includes('Button')));
     for(const node of matches){
       const bounds=node.bounds?.match(/\d+/g)?.map(Number);
       if(bounds?.length!==4||bounds[2]<=bounds[0]||bounds[3]<=bounds[1])continue;
+      result.actions.push({phase,labels,selected:node,uiSequence});await save();
       adb('shell','input','tap',String(Math.round((bounds[0]+bounds[2])/2)),String(Math.round((bounds[1]+bounds[3])/2)));
       return true;
     }
@@ -112,9 +114,14 @@ try{
   phase='install-from-Chrome';console.log('PHASE',phase);await screenshot('chrome-before-install');
   const before=packages();
   assert(await tap(['More options','Customize and control Google Chrome']), 'FAIL-Android-PWA-Chrome-menu');
+  await screenshot('chrome-open-menu');
   assert(await tap(['Install app','Add to Home screen','Add to home screen']), 'FAIL-Android-PWA-install-menu');
+  await sleep(1200);
   await screenshot('chrome-install-dialog');
+  await tree();
   assert(await tap(['Install','Add','Create shortcut']), 'FAIL-Android-PWA-install-confirmation');
+  await sleep(1200);await screenshot('chrome-after-install-confirmation');
+  await writeFile(join(work,'install-logcat.txt'),adb('logcat','-d'));
   await tap(['Add automatically','Add to Home screen'],3000);
   // Wait for the durable package or actual launcher entry; never repeat Install.
   let installed=[];
@@ -123,7 +130,9 @@ try{
     if(installed.length)break;
     await sleep(2000);
   }
-  result.install={packages:installed,shortcuts:adb('shell','dumpsys','shortcut')};
+  result.install={packages:installed};
+  await writeFile(join(work,'install-shortcuts.txt'),adb('shell','dumpsys','shortcut'));
+  await writeFile(join(work,'post-install-logcat.txt'),adb('logcat','-d'));
   await launchPwa(installed);
   const warmStarted=Date.now();page=await findPage(true);page.setDefaultTimeout(60000);
   await page.getByText(note,{exact:true}).waitFor();
@@ -164,7 +173,7 @@ try{
   assert.equal(mutations.length,offlineMutations,'Offline sends were replayed after reconnect');
   const history=await page.evaluate(async id=>(await(await fetch('/api/sdk-chats/'+id+'/history?view=messages')).json()).events,chat);
   assert.equal(history.filter(event=>event.type==='input.accepted').length,1);
-  result.actions={offlineMutations,recoveryMutations:mutations.length-offlineMutations,acceptedInputs:1};
+  result.actionRecovery={offlineMutations,recoveryMutations:mutations.length-offlineMutations,acceptedInputs:1};
   result.status='PASS';await screenshot('installed-pwa-reconnected');await save();
   console.log('ANDROID_CHROME_PWA_PASS',JSON.stringify(result));
 }catch(error){

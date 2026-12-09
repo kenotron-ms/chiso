@@ -635,9 +635,13 @@ os.execv('/usr/bin/curl',['curl',*args])
     verify_actual_legacy_ssh()
     phase='legacy-installed-pwa'
     before_pwa=evaluate('migration',"""async () => {
-      const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const href=document.querySelector('link[rel=manifest]').href;
+      const manifest=await(await fetch(href)).json();
       const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;
-      return {id:manifest.id,start:manifest.start_url,scope:manifest.scope,worker:registration.scope};
+      const start=new URL(manifest.start_url||'.',href).href;
+      return {id:manifest.id?new URL(manifest.id,new URL(start).origin+'/').href:start,
+              start,scope:new URL(manifest.scope||'.',href).href,worker:registration.scope,
+              raw:{id:manifest.id,start:manifest.start_url,scope:manifest.scope}};
     }""")
     pw('migration','run-code', """async (page) => {
       const cdp=await page.context().browser().newBrowserCDPSession();
@@ -665,11 +669,15 @@ os.execv('/usr/bin/curl',['curl',*args])
     passed('PASS-old-new-daemon-fence',{'legacyDaemonPidUnchanged':True,'refusal':duplicate[1].strip()})
     after_pwa=evaluate('migration',"""async () => {
       const registration=await navigator.serviceWorker.getRegistration('/');await registration.update();
-      const manifest=await(await fetch(document.querySelector('link[rel=manifest]').href)).json();
-      return {id:manifest.id,start:manifest.start_url,scope:manifest.scope,worker:registration.scope,
-              registrations:(await navigator.serviceWorker.getRegistrations()).length};
+      const href=document.querySelector('link[rel=manifest]').href;
+      const manifest=await(await fetch(href)).json();
+      const start=new URL(manifest.start_url||'.',href).href;
+      return {id:manifest.id?new URL(manifest.id,new URL(start).origin+'/').href:start,
+              start,scope:new URL(manifest.scope||'.',href).href,worker:registration.scope,
+              registrations:(await navigator.serviceWorker.getRegistrations()).length,
+              raw:{id:manifest.id,start:manifest.start_url,scope:manifest.scope}};
     }""")
-    if any(after_pwa[key]!=value for key,value in before_pwa.items()) or after_pwa['registrations']!=1:
+    if any(after_pwa[key]!=before_pwa[key] for key in ('id','start','scope','worker')) or after_pwa['registrations']!=1:
         raise RuntimeError('PWA identity or registration changed')
     pw('migration','run-code', """async (page) => {
       const cdp=await page.context().browser().newBrowserCDPSession();
