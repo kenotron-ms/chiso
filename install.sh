@@ -210,12 +210,12 @@ if [ -z "$VERSION" ]; then
     GH_DEBUG= GH_PROMPT_DISABLED=1 gh auth token --hostname github.com >/dev/null 2>&1; then
     # gh owns credential resolution; no token ever enters this shell or argv.
     if GH_DEBUG= GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh api \
-      --hostname github.com --include "repos/${REPO}/releases/latest" \
+      --hostname github.com --include "https://api.github.com/repos/${REPO}/releases/latest" \
       > "$CHISO_TMP/gh-response" 2>/dev/null; then
       VERSION="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$CHISO_TMP/gh-response" | head -1)"
       authenticated=1
     elif head -1 "$CHISO_TMP/gh-response" | grep -Eq ' (401|403) '; then
-      if grep -Eiq '^x-ratelimit-remaining: *0|^retry-after:' "$CHISO_TMP/gh-response"; then
+      if grep -Eiq '^x-ratelimit-remaining: *0|^retry-after:|rate limit' "$CHISO_TMP/gh-response"; then
         printf '\nGitHub is rate limited; retry after its reset or use --version <tag>.\n' >&2
         exit 1
       fi
