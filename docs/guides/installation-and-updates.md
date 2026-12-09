@@ -50,18 +50,33 @@ curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh |
 chiso install  # restarts the service with the new binary
 ```
 
-The in-app release check shares a cache across chiso processes under the
-same user (`~/.cache/chiso/github-release.json` on Linux). Automatic checks
-use a 24-hour cache when anonymous and a 15-minute cache when the enabled
-GitHub connection supplies a token. An explicit check is available in About.
-Expired entries are revalidated with GitHub's ETag, and requests pause until
-the reported reset when the API rate limit is exhausted. `GITHUB_TOKEN` (or
-`GH_TOKEN`) in the server environment also uses an authenticated GitHub budget;
-tokens are never written to the cache. GitHub only guarantees that an unchanged
-`304` response is free of primary-rate-limit cost when authenticated; an
-unauthenticated `304` can still spend the shared IP budget. Development builds,
-`--no-auth` servers, `make dev` and `make dev-local` instances, and CI jobs skip
-release checks. Set `CHISO_DISABLE_UPDATE_CHECK=1` for other short-lived instances.
+Inbox and latest-version discovery prefer your signed-in GitHub CLI:
+run `gh auth login --hostname github.com` (or connect GitHub in Connections).
+Checks use `gh api` when available. If gh is missing, signed out or its credentials
+are rejected, public discovery falls back anonymously at most once per hour.
+Manual refreshes, concurrent windows and restarts cannot shorten that interval.
+Private repository access and label changes still require sign-in. An enabled
+Connections account takes precedence over inherited environment credentials;
+without it version checks also accept `GH_TOKEN` or `GITHUB_TOKEN`.
+
+Public downloads need no login. Choose a tag on
+[Releases](https://github.com/kenotron-ms/chiso/releases), then run:
+
+```bash
+bash install.sh --version v0.60.32
+# With the piped installer: bash -s -- --version v0.60.32
+```
+
+The in-app release check shares a per-user cache, conditional ETags and a rate
+budget with Inbox and native Mac discovery. Automatic reads are fresh for 15
+minutes; manual checks coalesce for one minute and cannot bypass failure or rate
+backoff. Anonymous reads and failed anonymous attempts are cached for one hour,
+including installer lookup. Failed lookups retain explicitly last-known data. Tokens stay
+in memory and never enter the browser, cache, logs or public asset requests.
+Development/`--no-auth` status checks and CI skip release checks. Set
+`CHISO_DISABLE_UPDATE_CHECK=1` for other short-lived host instances. See the
+[call-site audit and future public static-feed design](../design/github-discovery.md)
+for the proposed no-login discovery path; no feed hosting is deployed yet.
 
 ### Published platforms
 

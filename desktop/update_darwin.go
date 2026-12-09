@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,7 @@ func (c *Companion) initMacUpdater() error {
 	providerConfig := github.Config{
 		Repository:    "kenotron-ms/chiso",
 		ChecksumAsset: "macos-checksums.txt",
+		HTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: macDiscoveryTransport{companion: c}},
 		AssetMatcher: func(_ updater.CheckRequest, assets []github.ReleaseAsset) int {
 			for i, asset := range assets {
 				if strings.HasPrefix(asset.Name, "Muxterm-") && strings.HasSuffix(asset.Name, "-macos-arm64.zip") {
@@ -36,10 +38,9 @@ func (c *Companion) initMacUpdater() error {
 	}
 	if fixture := desktopEnv("MUXTERM_MAC_UPDATE_FIXTURE_BASE_URL"); fixture != "" {
 		parsed, err := url.Parse(fixture)
-		if os.Getenv("GITHUB_ACTIONS") != "true" || err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" {
+		if os.Getenv("GITHUB_ACTIONS") != "true" || err != nil || parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" || parsed.Port() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return errors.New("Mac update fixture URL is restricted to a loopback GitHub Actions runner")
 		}
-		providerConfig.BaseURL = fixture
 	}
 	provider, err := github.New(providerConfig)
 	if err != nil {
@@ -50,6 +51,49 @@ func (c *Companion) initMacUpdater() error {
 		Providers:      []updater.Provider{provider},
 		Window:         updater.WindowNone,
 	})
+}
+
+// macDiscoveryTransport delegates release API discovery to the local Chiso
+// host, which owns account selection, ETags, single-flight and rate backoff.
+// Wails receives no token, including for checksum and archive downloads.
+type macDiscoveryTransport struct{ companion *Companion }
+
+func (t macDiscoveryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "api.github.com" {
+		return http.DefaultTransport.RoundTrip(req)
+	}
+	if req.URL.Scheme != "https" || req.URL.Path != "/repos/kenotron-ms/chiso/releases/latest" || req.Method != http.MethodGet {
+		return nil, errors.New("unsupported Mac release discovery request")
+	}
+	t.companion.mu.Lock()
+	local := t.companion.local
+	t.companion.mu.Unlock()
+	if local == nil {
+		return nil, errors.New("The local Chiso host is unavailable; update deferred.")
+	}
+	target, err := url.Parse(local.url + "api/update/metadata")
+	if err != nil {
+		return nil, err
+	}
+	request := req.Clone(req.Context())
+	request.URL = target
+	request.Host = ""
+	request.Header.Del("Authorization")
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err != nil {
+		return nil, errors.New("Could not reach the local Chiso host for release discovery")
+	}
+	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&failure) == nil && failure.Error != "" {
+			return nil, errors.New(failure.Error)
+		}
+		return nil, fmt.Errorf("Local release discovery returned HTTP %d", response.StatusCode)
+	}
+	return response, nil
 }
 
 func (c *Companion) emitMacUpdate(event macUpdateEvent) {

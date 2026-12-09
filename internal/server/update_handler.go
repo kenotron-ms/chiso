@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/githubapi"
 	"github.com/kenotron-ms/chiso/internal/update"
 )
 
@@ -44,13 +45,40 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) checkUpdate(ctx context.Context, force bool) (update.Status, *update.Release) {
-	var token string
-	if _, err := os.Stat(s.connections.markerPath); err == nil {
-		// A stale sign-in falls back to the anonymous budget. The token stays
-		// in memory and is never returned to the browser or written to cache.
-		token, _ = githubCLIToken(ctx)
+	return update.CheckForServerWithLookup(ctx, s.version, s.noAuth, func(ctx context.Context) (*update.Release, error) { return s.updateRelease(ctx, force) })
+}
+
+func (s *Server) updateRelease(ctx context.Context, force bool) (*update.Release, error) {
+	if binary, err := githubDiscoveryBinary(); err == nil {
+		ctx = githubapi.WithCLI(ctx, binary, githubEnvironment())
 	}
-	return update.CheckForServerWithToken(ctx, s.version, s.noAuth, token, force)
+	// An explicitly enabled Connections account wins over inherited tokens.
+	if _, err := os.Stat(s.connections.markerPath); os.IsNotExist(err) && update.EnvironmentToken() != "" {
+		return update.LatestReleaseWithToken(ctx, "", force)
+	}
+	token, account, err := inboxCredentials(ctx, "")
+	if err != nil {
+		// gh is signed out, unavailable or its selected credential is invalid.
+		// The user's public fallback policy is enforced by the shared hourly gate.
+		token = ""
+		account = "anonymous"
+	}
+	return update.LatestReleaseWithCredentials(ctx, token, account, force)
+}
+
+// Native updater discovery goes through the same credential/cache/rate boundary
+// as browser checks. Only public metadata leaves the host; never credentials.
+func (s *Server) handleUpdateMetadata(w http.ResponseWriter, r *http.Request) {
+	release, err := s.updateRelease(r.Context(), true)
+	if err != nil {
+		writeUpdateError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	assets := make([]map[string]string, 0, len(release.Assets))
+	for name, url := range release.Assets {
+		assets = append(assets, map[string]string{"name": name, "browser_download_url": url})
+	}
+	writeUpdateJSON(w, http.StatusOK, map[string]any{"tag_name": release.Tag, "assets": assets})
 }
 
 // handleUpdateApply downloads, verifies, and installs the latest release, then

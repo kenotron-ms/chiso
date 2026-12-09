@@ -71,6 +71,15 @@ func githubBinary(name string) (string, error) {
 	return "", fmt.Errorf("%s is not installed in Connections", name)
 }
 
+// Discovery can use a gh installation the user already authenticated, even
+// before enabling the optional Connections MCP integration.
+func githubDiscoveryBinary() (string, error) {
+	if managed, err := githubBinary("gh"); err == nil {
+		return managed, nil
+	}
+	return exec.LookPath("gh")
+}
+
 func ensureGitHubManaged(ctx context.Context) error {
 	assets, err := githubReleaseAssets()
 	if err != nil {

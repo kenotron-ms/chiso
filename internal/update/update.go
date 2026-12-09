@@ -3,9 +3,11 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/githubapi"
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
@@ -47,12 +50,18 @@ const (
 // apiClient talks to the release-metadata endpoint only. The payload is a few
 // kilobytes of JSON, so a short timeout is right; asset downloads use their
 // own, much longer, client (see apply.go).
-var apiClient = &http.Client{Timeout: 15 * time.Second}
+var apiClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 || req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+		return fmt.Errorf("release discovery redirected outside its origin")
+	}
+	return nil
+}}
 
 // Release is a published chiso release and its downloadable assets.
 type Release struct {
-	Tag    string            // e.g. "v0.12.0"
-	Assets map[string]string // asset name -> download URL
+	Anonymous bool              `json:"anonymous,omitempty"`
+	Tag       string            // e.g. "v0.12.0"
+	Assets    map[string]string // asset name -> download URL
 }
 
 // AssetName returns the release tarball name for the running platform, e.g.
@@ -75,67 +84,116 @@ func LatestRelease(ctx context.Context) (*Release, error) {
 	return LatestReleaseWithToken(ctx, "", false)
 }
 
-// LatestReleaseWithToken uses a connected GitHub account when available. A
-// manual check skips the freshness window but still honors rate-limit resets.
+// LatestReleaseWithToken uses the explicitly supplied credential, or the user's
+// environment for standalone callers. A selected credential is never retried
+// with another credential or anonymously after rejection.
 func LatestReleaseWithToken(ctx context.Context, token string, force bool) (*Release, error) {
 	if token == "" {
-		token = os.Getenv("GITHUB_TOKEN")
-		if token == "" {
-			token = os.Getenv("GH_TOKEN")
-		}
+		token = EnvironmentToken()
 	}
-	return latestRelease(ctx, token, force)
+	return LatestReleaseWithCredentials(ctx, token, "", force)
+}
+
+func EnvironmentToken() string {
+	if token, set := os.LookupEnv("GH_TOKEN"); set {
+		return strings.TrimSpace(token)
+	}
+	return strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+}
+
+// LatestReleaseWithCredentials uses gh authentication when available, then a
+// public anonymous check no more than hourly. It never switches user accounts.
+// account is the stable github.com login, shared with Inbox's rate budget.
+func LatestReleaseWithCredentials(ctx context.Context, token, account string, force bool) (*Release, error) {
+	return latestReleaseForAccount(ctx, token, account, force)
 }
 
 func latestRelease(ctx context.Context, token string, force bool) (*Release, error) {
-	url := apiURL()
-	if url != defaultAPIURL {
-		token = ""
-	}
+	return latestReleaseForAccount(ctx, token, "", force)
+}
+
+func latestReleaseForAccount(ctx context.Context, token, account string, force bool) (*Release, error) {
+	endpoint := apiURL()
 	return lockedReleaseCache(func(cache *releaseCache) (*Release, error) {
-		if cache.URL != url || cache.Auth != (token != "") {
-			*cache = releaseCache{URL: url, Auth: token != ""}
+		// Last-known release data is public; retain it when credentials disappear.
+		// Its ETag and freshness belong to a particular endpoint and credential.
+		if !githubapi.ValidToken(token) {
+			token = ""
+		}
+		key := githubapi.CredentialKey(token)
+		if cache.URL != endpoint || cache.Credential != key {
+			*cache = releaseCache{URL: endpoint, Auth: token != "", Credential: key, Release: cache.Release}
 		}
 		now := time.Now()
-		if cache.Error != "" && now.Before(cache.RetryAt) {
-			return nil, fmt.Errorf("GitHub API rate limit reached; retry after %s", cache.RetryAt.UTC().Format(time.RFC3339))
+		if now.Before(cache.RetryAt) {
+			return cache.Release, fmt.Errorf("GitHub rate budget paused; retry after %s", cache.RetryAt.UTC().Format(time.RFC3339))
 		}
-		if !force && cache.Error != "" && now.Sub(cache.AttemptedAt) < failedCheckAge {
-			return nil, fmt.Errorf("%s", cache.Error)
+		// Coalesce concurrent/manual callers as well as automatic callers. Manual
+		// checks may revalidate after one minute, never bypass a failure or rate gate.
+		failureAge := failedCheckAge
+		if !cache.Auth {
+			failureAge = time.Hour
 		}
-		cacheAge := anonymousReleaseCacheAge
-		if token != "" {
-			cacheAge = authenticatedReleaseCacheAge
+		if cache.Error != "" && now.Sub(cache.AttemptedAt) < failureAge {
+			return cache.Release, fmt.Errorf("%s", cache.Error)
 		}
-		if !force && cache.Release != nil && now.Sub(cache.CheckedAt) < cacheAge {
+		age := authenticatedReleaseCacheAge
+		if force {
+			age = time.Minute
+		}
+		if !cache.Auth {
+			age = time.Hour
+		}
+		if cache.Release != nil && !cache.CheckedAt.IsZero() && now.Sub(cache.CheckedAt) < age {
 			return cache.Release, nil
 		}
-		if now.Before(cache.RetryAt) {
-			return nil, fmt.Errorf("GitHub API rate limit reached; retry after %s", cache.RetryAt.UTC().Format(time.RFC3339))
+		requestToken := token
+		parsed, err := url.Parse(endpoint)
+		if err != nil || parsed.User != nil {
+			return cache.Release, fmt.Errorf("invalid release discovery URL")
 		}
-		rel, etag, remaining, reset, err := fetchLatestRelease(ctx, url, token, cache.ETag, cache.Release)
+		if strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), "api.github.com") && (parsed.Scheme != "https" || parsed.Host != "api.github.com") {
+			return cache.Release, fmt.Errorf("invalid GitHub API override origin")
+		}
+		if parsed.Scheme != "https" || parsed.Host != "api.github.com" {
+			// Custom feeds/fixtures are public. Never send the user's GitHub credential
+			// to an override origin, including an API lookalike or a plaintext endpoint.
+			requestToken = ""
+		}
+		rel, etag, remaining, reset, err := fetchLatestReleaseForAccount(ctx, endpoint, requestToken, account, cache.ETag, cache.Release)
+		if errors.Is(err, errAuthentication) && requestToken != "" {
+			// Rejected gh authentication may use the user's explicitly allowed slow
+			// public fallback. Drop the credential and validator for that request.
+			rel, etag, remaining, reset, err = fetchLatestReleaseForAccount(ctx, endpoint, "", "anonymous", "", nil)
+			cache.Auth = false
+		} else if requestToken == "" {
+			cache.Auth = false
+		}
 		cache.AttemptedAt = time.Now()
 		if err != nil {
 			cache.Error = err.Error()
 			if remaining == 0 {
 				cache.RetryAt = reset
 			}
-			return nil, err
+			return cache.Release, err
 		}
-		cache.Release = rel
-		cache.ETag = etag
-		cache.CheckedAt = cache.AttemptedAt
-		cache.Error = ""
+		rel.Anonymous = !cache.Auth
+		cache.Release, cache.ETag, cache.CheckedAt, cache.Error = rel, etag, cache.AttemptedAt, ""
+		cache.RetryAt = time.Time{}
 		if remaining == 0 {
 			cache.RetryAt = reset
-		} else {
-			cache.RetryAt = time.Time{}
 		}
 		return rel, nil
 	})
 }
 
+var errAuthentication = errors.New("GitHub authentication rejected")
+
 func fetchLatestRelease(ctx context.Context, url, token, etag string, cached *Release) (*Release, string, int, time.Time, error) {
+	return fetchLatestReleaseForAccount(ctx, url, token, "", etag, cached)
+}
+
+func fetchLatestReleaseForAccount(ctx context.Context, url, token, account, etag string, cached *Release) (*Release, string, int, time.Time, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, etag, -1, time.Time{}, fmt.Errorf("build release request: %w", err)
@@ -148,7 +206,12 @@ func fetchLatestRelease(ctx context.Context, url, token, etag string, cached *Re
 		req.Header.Set("If-None-Match", etag)
 	}
 
-	resp, err := apiClient.Do(req)
+	var resp *http.Response
+	if req.URL.Scheme == "https" && req.URL.Host == "api.github.com" {
+		resp, err = githubapi.Do(ctx, apiClient, req, account)
+	} else {
+		resp, err = apiClient.Do(req)
+	}
 	if err != nil {
 		return nil, etag, -1, time.Time{}, fmt.Errorf("fetch latest release: %w", err)
 	}
@@ -160,6 +223,29 @@ func fetchLatestRelease(ctx context.Context, url, token, etag string, cached *Re
 	reset := time.Time{}
 	if unix, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
 		reset = time.Unix(unix, 0).Add(time.Second)
+	}
+	// A secondary-limit 403 may omit both rate headers. Do not spend a
+	// different budget merely because authentication was not the actual cause.
+	if resp.StatusCode == http.StatusForbidden && remaining != 0 && resp.Header.Get("Retry-After") == "" {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		if strings.Contains(strings.ToLower(string(body)), "rate limit") {
+			remaining = 0
+			if !reset.After(time.Now()) {
+				reset = time.Now().Add(time.Minute)
+			}
+		}
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" || (resp.StatusCode == http.StatusForbidden && remaining == 0) {
+		remaining = 0
+		retry := time.Now().Add(time.Minute)
+		if seconds, e := strconv.Atoi(resp.Header.Get("Retry-After")); e == nil && seconds > 0 {
+			retry = time.Now().Add(time.Duration(seconds) * time.Second)
+		} else if date, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil && date.After(retry) {
+			retry = date
+		}
+		if retry.After(reset) {
+			reset = retry
+		}
 	}
 	if remaining == 0 && !reset.After(time.Now()) {
 		reset = time.Now().Add(time.Hour)
@@ -174,6 +260,9 @@ func fetchLatestRelease(ctx context.Context, url, token, etag string, cached *Re
 		return cached, etag, remaining, reset, nil
 	}
 
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden && remaining != 0 {
+		return nil, etag, remaining, reset, fmt.Errorf("%w (HTTP %d); sign in with gh auth login", errAuthentication, resp.StatusCode)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, etag, remaining, reset, fmt.Errorf("fetch latest release: unexpected status %s", resp.Status)
 	}
@@ -214,6 +303,8 @@ func fetchLatestRelease(ctx context.Context, url, token, etag string, cached *Re
 // GET /api/update/status.
 type Status struct {
 	CurrentVersion  string `json:"currentVersion"`
+	LastKnown       bool   `json:"lastKnown,omitempty"`
+	Anonymous       bool   `json:"anonymous,omitempty"`
 	LatestVersion   string `json:"latestVersion"` // leading "v" stripped; "" when unknown
 	UpdateAvailable bool   `json:"updateAvailable"`
 	CanUpdate       bool   `json:"canUpdate"`
@@ -248,6 +339,12 @@ func CheckForServer(ctx context.Context, current string, noAuth bool) (Status, *
 // CheckForServerWithToken allows the owner server to supply its connected
 // GitHub account without storing a credential in the release cache.
 func CheckForServerWithToken(ctx context.Context, current string, noAuth bool, token string, force bool) (Status, *Release) {
+	return CheckForServerWithLookup(ctx, current, noAuth, func(ctx context.Context) (*Release, error) { return LatestReleaseWithToken(ctx, token, force) })
+}
+
+// CheckForServerWithLookup lets the local host resolve its selected account
+// with the caller's gh account and hourly anonymous fallback policy.
+func CheckForServerWithLookup(ctx context.Context, current string, noAuth bool, lookup func(context.Context) (*Release, error)) (Status, *Release) {
 	method, reason := Platform()
 	st := Status{CurrentVersion: current, Method: method}
 
@@ -261,12 +358,25 @@ func CheckForServerWithToken(ctx context.Context, current string, noAuth bool, t
 		return st, nil
 	}
 
-	rel, err := LatestReleaseWithToken(ctx, token, force)
+	rel, err := lookup(ctx)
 	if err != nil {
 		st.Error = err.Error()
+		if rel != nil {
+			st.Anonymous = rel.Anonymous
+			if rel.Anonymous {
+				st.Reason = "GitHub is not signed in; anonymous checks run at most hourly. Sign in with gh auth login for more frequent checks."
+			}
+			st.LatestVersion = strings.TrimPrefix(rel.Tag, "v")
+			st.LastKnown = true
+			st.Error += ". Last known release: " + rel.Tag + "."
+		}
 		return st, nil
 	}
 
+	st.Anonymous = rel.Anonymous
+	if rel.Anonymous {
+		st.Reason = "GitHub is not signed in; anonymous checks run at most hourly. Sign in with gh auth login for more frequent checks."
+	}
 	st.LatestVersion = strings.TrimPrefix(rel.Tag, "v")
 	st.UpdateAvailable = Newer(current, rel.Tag)
 	st.CanUpdate = st.UpdateAvailable && method == MethodBinary
