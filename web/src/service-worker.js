@@ -18,6 +18,12 @@ function matchesBuild(text) {
   return text.includes(marker) && entries.some(asset =>
     /\/assets\/index-[^/]+\.js$/.test(asset.url) && text.includes(new URL(asset.url).pathname.slice(scope.pathname.length)));
 }
+function olderAppShell(text, response) {
+  // Older published shells predate our marker. Recognize their actual app
+  // element and module entry, while preserving redirected/login documents.
+  return !response.redirected && /<(?:mux-app|chiso-app)(?:\s|>)/.test(text) &&
+    /<script\b[^>]*\btype=["']module["']/.test(text);
+}
 
 async function network(request, timeout = 15000) {
   const controller = new AbortController();
@@ -128,8 +134,9 @@ self.addEventListener('fetch', event => {
         // installs: offline fallback must read the same drafts that page wrote.
         if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
           const text = await response.clone().text();
-          if (!text.includes(marker)) return response;
-          if (matchesBuild(text)) return await repairShell(response);
+          if (!text.includes(marker)) {
+            if (!olderAppShell(text,response)) return response;
+          } else if (matchesBuild(text)) return await repairShell(response);
         } else if (response.status < 500 || response.headers.get('content-type')?.includes('text/html')) {
           // Auth denials, redirects and authentication-backend HTML are authoritative.
           return response;

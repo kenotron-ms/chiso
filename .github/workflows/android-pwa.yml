@@ -31,7 +31,7 @@ jobs:
       - name: Provision a fresh Google Play emulator with Chrome
         run: |
           sudo chmod a+rw /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis_playstore;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-36;google_apis_playstore;x86_64'
           mkdir -p "$RUNNER_TEMP/chiso-pwa-avd" "$RUNNER_TEMP/chiso-pwa-user"
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/chiso-pwa-avd" >> "$GITHUB_ENV"
           echo "ANDROID_USER_HOME=$RUNNER_TEMP/chiso-pwa-user" >> "$GITHUB_ENV"
@@ -39,7 +39,7 @@ jobs:
             ANDROID_USER_HOME="$RUNNER_TEMP/chiso-pwa-user" \
             "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name chiso-pwa --path "$RUNNER_TEMP/chiso-pwa-avd/chiso-pwa.avd" \
-            --package 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
+            --package 'system-images;android-36;google_apis_playstore;x86_64' --device pixel_7
       - name: Install from Chrome and reopen the PWA with the network unavailable
         env:
           CHISO_ANDROID_PWA_HOST: ${{ runner.temp }}/chiso-android-pwa-host

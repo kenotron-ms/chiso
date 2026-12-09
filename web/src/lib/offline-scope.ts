@@ -48,12 +48,24 @@ async function probeOfflineScope():Promise<boolean> {
   attempted=true;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 1500);
+  const denied = () => {
+    clearOfflineState();
+    if (recovering) window.location.replace(BASE_PATH);
+    return false;
+  };
   try {
     const response = await fetch(BASE_PATH + 'api/offline-scope', {cache:'no-store', redirect:'error', signal:controller.signal});
-    if (response.status === 401 || response.status === 403) {
-      clearOfflineState();
-      if (recovering) window.location.replace(BASE_PATH);
-      return false;
+    if (response.status === 401 || response.status === 403) return denied();
+    if (response.status === 404 || response.status === 410) {
+      // A pre-feature backend cannot confirm the namespace. Its existing
+      // protected config route must still authorize this browser before any
+      // saved private view can hydrate. Never turn a login response into data.
+      const access=await fetch(BASE_PATH+'api/config',{cache:'no-store',redirect:'manual',signal:controller.signal});
+      const permanent=['authentication','permission'].includes(access.headers.get('X-Chiso-Error-Code') || '');
+      if([401,403].includes(access.status)||access.type==='opaqueredirect'||permanent||
+          access.ok&&!access.headers.get('content-type')?.includes('application/json')) return denied();
+      await access.body?.cancel();
+      return true;
     }
     if (!response.ok) return true;
     const result:unknown = await response.json();

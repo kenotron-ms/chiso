@@ -144,7 +144,11 @@ try{
   }
   result.install={packages:installed};
   await writeFile(join(work,'install-shortcuts.txt'),adb('shell','dumpsys','shortcut'));
-  await writeFile(join(work,'post-install-logcat.txt'),adb('logcat','-d'));
+  const installLog=adb('logcat','-d');
+  await writeFile(join(work,'post-install-logcat.txt'),installLog);
+  if(!installed.length&&installLog.includes('WebAPK service unknown_account')){
+    throw Error('BLOCKED-Android-PWA-GooglePlay-account: Chrome requested WebAPK installation but Play rejected the fresh emulator account; no installation was replayed');
+  }
   await launchPwa(installed);
   const warmStarted=Date.now();page=await findPage(true);page.setDefaultTimeout(60000);
   await page.getByText(note,{exact:true}).waitFor();
@@ -189,7 +193,7 @@ try{
   result.status='PASS';await screenshot('installed-pwa-reconnected');await save();
   console.log('ANDROID_CHROME_PWA_PASS',JSON.stringify(result));
 }catch(error){
-  result.status='FAIL';result.phase=phase;result.error=String(error);
+  result.status=String(error).includes('BLOCKED-')?'BLOCKED':'FAIL';result.phase=phase;result.error=String(error);
   await screenshot('FAIL-Android-PWA').catch(()=>{});
   await tree().catch(()=>{});
   if(browser){

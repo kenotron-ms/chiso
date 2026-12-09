@@ -15,3 +15,5 @@ Saved Work and choices are labelled and cannot authorize changes. Purge invalida
 Detailed scenario commands, measured results, screenshots and platform limitations belong in the PR. Transient evidence stays outside the repository.
 
 Clients predating scoped storage cannot render a draft after its unscoped alias has been migrated. The scoped bytes remain available to the current client; private drafts are not mirrored into account-agnostic legacy keys. Backend rollback continuity is verified after a complete versioned worker installation and browser close/reopen, so that coherent shell remains available while the older backend runs. An intentionally restored pre-feature frontend needs the current client to read its scoped drafts.
+
+The worker recognizes the older app element/module shell without caching that older document, and retains its coherent current shell over such a rollback. A backend without the scope endpoint must still authorize a fresh protected config read before private cache hydration; redirects, login HTML and explicit access denials prevent hydration.
