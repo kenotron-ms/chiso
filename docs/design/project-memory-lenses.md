@@ -171,3 +171,23 @@ dreaming. These changes are undergoing real browser/native-agent verification.
 Only the Claude tools-disabled utility adapter is qualified so far; other default
 harnesses report an explicit capability block without fallback. The PR remains
 draft until the required integrations, lifecycle checks and delivery gates pass.
+
+## Reviewed settings hierarchy
+
+Design Intelligence layout and art-direction consultation, supported by imagegen
+concept exploration, informed the existing utility pane rather than a new app shell.
+Settings separate project Learning, the Knowledge lens, informational Default AI,
+immediate This chat privacy and separately saved Dreaming. Example pages, detailed
+model attribution and historical runs use disclosures. Unsaved project or Dreaming
+changes must be saved or discarded before starting a customization chat. Background
+Dreaming updates preserve schedule drafts; outdated proposals cannot be promoted.
+
+Dreaming's separate opt-in applies to already published knowledge even with new
+capture disabled. Its policy checks read the saved revision independently of the
+capture-only worker cache. The reviewed browser flow exercises that combination,
+independent saves, project-scope changes and exact proposal rollback.
+
+The generated knowledge-first browse/read concept remains proposed presentation:
+current project pages keep their existing direct links. A future inline reader
+would preserve published indexes, citations, Library recall scope and existing
+source controls. Concept images are separate from real-browser verification.

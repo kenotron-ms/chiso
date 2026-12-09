@@ -114,7 +114,10 @@ func (h *sdkChatHost) executeMemoryDream(project string, run memoryDreamRun, sel
 		}
 		h.mu.Lock()
 		current, readErr := h.readDream(project)
-		allowed := readErr == nil && h.projects[project] != nil && current.Enabled && current.Provider == "default" && h.memoryPolicies[project].Revision == lens.Revision
+		currentLens, policyErr := store.ReadCaptureSettings(project, 0)
+		// Dreaming has its own consent. The capture cache intentionally omits
+		// capture-disabled projects, whose existing knowledge can still be reviewed.
+		allowed := readErr == nil && policyErr == nil && h.projects[project] != nil && current.Enabled && current.Provider == "default" && currentLens.Revision == lens.Revision
 		h.mu.Unlock()
 		if !allowed {
 			err = errors.New("dream policy changed before processing")
@@ -151,7 +154,8 @@ func (h *sdkChatHost) executeMemoryDream(project string, run memoryDreamRun, sel
 	if readErr != nil || h.projects[project] == nil {
 		return
 	}
-	if !state.Enabled || state.Provider != "default" || h.memoryPolicies[project].Revision != lens.Revision {
+	currentLens, policyErr := store.ReadCaptureSettings(project, 0)
+	if policyErr != nil || !state.Enabled || state.Provider != "default" || currentLens.Revision != lens.Revision {
 		run.Status, run.Error = "cancelled-policy-change", "Dream settings or lens changed; the result was discarded."
 		run.Diff = projectmemory.DreamProposal{}
 	}
