@@ -626,6 +626,7 @@ export class CodexStream {
       }
       return;
     }
+    if (method === 'thread/compacted' || method === 'item/completed' && p.item?.type === 'contextCompaction') this.emit(this.session.id, 'memory.compacted');
     if (method === 'thread/tokenUsage/updated') {
       this.observeUsage(p);
       return;

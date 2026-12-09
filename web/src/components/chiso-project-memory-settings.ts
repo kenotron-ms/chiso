@@ -8,7 +8,7 @@ import '../ui/button.js';
 import '../ui/text-field.js';
 import { apiPath } from '../lib/base-path.js';
 
-type CaptureSettings = { enabled: boolean; lens: string; revision: number };
+type CaptureSettings = { enabled: boolean; lens: string; revision: number; learningModel?: string };
 type DreamRun = {
   id: string; at: string; status: string; error?: string; revision?: number;
   diff: { baseRevision: number; lensRevision: number; edits: {path: string; before: string; after: string}[] };
@@ -171,8 +171,13 @@ export class ChisoProjectMemorySettings extends LitElement {
           @change=${(event: CustomEvent<{ checked: boolean }>) => {
             this.settings = {...settings, enabled: event.detail.checked};
           }}></chiso-ui-switch>
+        <chiso-ui-text-field label="Learning model (Claude Code)" .value=${settings.learningModel || ''}
+          description="Background extraction uses your Claude Code connection. Leave empty to pause learning."
+          ?disabled=${this.pending} @input=${(event: Event) => {
+            this.settings = {...settings, learningModel: (event.currentTarget as HTMLElement & {value: string}).value};
+          }}></chiso-ui-text-field>
         <chiso-ui-text-area label="Lens (Markdown)" .rows=${10} .value=${settings.lens} ?disabled=${this.pending}
-          description="List one phrase per bullet under Keep and Skip. Choose a type under Page type."
+          description="Describe what to learn, what to skip, and how evidence should guide future agents."
           @input=${(event: Event) => {
             this.settings = {...settings, lens: (event.currentTarget as HTMLElement & {value: string}).value};
           }}></chiso-ui-text-area>

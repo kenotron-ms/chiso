@@ -5,19 +5,23 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing/fstest"
+	"time"
 	"unicode/utf8"
 )
 
 // CaptureSettings is an immutable project policy snapshot once saved.
 type CaptureSettings struct {
-	Enabled      bool   `json:"enabled"`
-	Lens         string `json:"lens"`
-	Revision     uint64 `json:"revision"`
-	EnabledSince uint64 `json:"-"`
+	Enabled       bool      `json:"enabled"`
+	LearningModel string    `json:"learningModel,omitempty"`
+	EnabledAt     time.Time `json:"-"`
+	Lens          string    `json:"lens"`
+	Revision      uint64    `json:"revision"`
+	EnabledSince  uint64    `json:"-"`
 }
 
 const capturePolicyBundle = "capture-policy"
@@ -64,8 +68,12 @@ func (store Store) ReadCaptureSettings(project string, requested uint64) (Captur
 	settings.Revision = revision
 	err = snapshot.WriteFiles(func(name string, data []byte) error {
 		switch name {
+		case "enabled-at.md":
+			_ = settings.EnabledAt.UnmarshalText(bytes.TrimSpace(data))
 		case "lens.md":
 			settings.Lens = string(data)
+		case "learning-model.md":
+			settings.LearningModel = strings.TrimSpace(string(data))
 		case "capture.md":
 			settings.Enabled = bytes.Equal(data, []byte("enabled\n"))
 		case "enabled-since.md":
@@ -75,10 +83,22 @@ func (store Store) ReadCaptureSettings(project string, requested uint64) (Captur
 		}
 		return nil
 	})
+	// Older capture policies recorded the enable revision before they recorded
+	// its timestamp. Retain that original opt-in boundary when adding a model.
+	if err == nil && settings.Enabled && settings.EnabledAt.IsZero() && settings.EnabledSince != 0 {
+		if directory, pathErr := store.directory(project, capturePolicyBundle); pathErr == nil {
+			if info, statErr := os.Stat(revisionPath(directory, settings.EnabledSince)); statErr == nil {
+				settings.EnabledAt = info.ModTime().UTC()
+			}
+		}
+	}
 	return settings, err
 }
 
 func (settings CaptureSettings) Validate() error {
+	if len(settings.LearningModel) > 120 || strings.ContainsAny(settings.LearningModel, "\r\n\x00") {
+		return errors.New("invalid learning model")
+	}
 	if !utf8.ValidString(settings.Lens) || strings.ContainsRune(settings.Lens, 0) ||
 		len(settings.Lens) > 32<<10 || strings.TrimSpace(settings.Lens) == "" {
 		return errors.New("lens must be nonempty UTF-8 text up to 32 KiB")
@@ -99,9 +119,13 @@ func (store Store) SaveCaptureSettings(project string, settings CaptureSettings)
 		return CaptureSettings{}, ErrConflict
 	}
 	settings.EnabledSince = 0
+	settings.EnabledAt = previous.EnabledAt
 	mode := "disabled\n"
 	if settings.Enabled {
 		mode = "enabled\n"
+		if !previous.Enabled || settings.EnabledAt.IsZero() {
+			settings.EnabledAt = time.Now().UTC()
+		}
 		if previous.Enabled {
 			settings.EnabledSince = previous.EnabledSince
 		} else {
@@ -109,10 +133,12 @@ func (store Store) SaveCaptureSettings(project string, settings CaptureSettings)
 		}
 	}
 	snapshot, err := ReadFolder(fstest.MapFS{
-		"index.md":         {Data: []byte("---\nokf_version: '0.3'\n---\n# Capture policy\n")},
-		"lens.md":          {Data: []byte(settings.Lens)},
-		"capture.md":       {Data: []byte(mode)},
-		"enabled-since.md": {Data: []byte(strconv.FormatUint(settings.EnabledSince, 10))},
+		"enabled-at.md":     {Data: []byte(settings.EnabledAt.Format(time.RFC3339Nano))},
+		"index.md":          {Data: []byte("---\nokf_version: '0.3'\n---\n# Capture policy\n")},
+		"lens.md":           {Data: []byte(settings.Lens)},
+		"learning-model.md": {Data: []byte(settings.LearningModel)},
+		"capture.md":        {Data: []byte(mode)},
+		"enabled-since.md":  {Data: []byte(strconv.FormatUint(settings.EnabledSince, 10))},
 	})
 	if err != nil {
 		return CaptureSettings{}, err

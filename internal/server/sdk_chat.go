@@ -1164,6 +1164,12 @@ func (h *sdkChatHost) observe(cmd *exec.Cmd, socket string, ready chan error) {
 }
 func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) (json.RawMessage, error) {
 	started := time.Now()
+	if op == "send" {
+		if input, ok := args["input"].(map[string]any); ok {
+			id, _ := args["sessionId"].(string)
+			input["memoryOrientation"] = h.memoryOrientation(id)
+		}
+	}
 	result, err := h.callSDK(ctx, op, args, false)
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
@@ -3402,7 +3408,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A move changes sidebar parentage only. The native session retains its cwd,
+// A move changes the project parent and capture boundary. The native session retains its cwd,
 // transcript, worktree, and source folders.
 func (s *Server) handleSDKChatProject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -3427,8 +3433,12 @@ func (s *Server) handleSDKChatProject(w http.ResponseWriter, r *http.Request) {
 	}
 	oldID := c.WorkspaceID
 	if oldID != req.ProjectID {
+		previousMemoryBoundary := c.MemoryChangedAt
+		boundary := time.Now().UTC()
+		c.MemoryChangedAt = &boundary
 		c.WorkspaceID = req.ProjectID
 		if err := h.saveLocked(c); err != nil {
+			c.MemoryChangedAt = previousMemoryBoundary
 			c.WorkspaceID = oldID
 			h.mu.Unlock()
 			http.Error(w, err.Error(), http.StatusInternalServerError)

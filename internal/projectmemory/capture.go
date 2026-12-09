@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -19,6 +20,11 @@ const LearnedBundle = "learned"
 
 // CaptureSource binds candidate excerpts to an immutable completion and lens.
 type CaptureSource struct {
+	ContextAfter   time.Time `json:"contextAfter,omitempty"`
+	InputAt        time.Time `json:"inputAt,omitempty"`
+	NewEvidenceIDs []string  `json:"newEvidenceIds,omitempty"`
+	Truncated      bool      `json:"truncated,omitempty"`
+	ObservedAt     time.Time `json:"observedAt"`
 	Kind           string
 	ID             string
 	CompletionID   string

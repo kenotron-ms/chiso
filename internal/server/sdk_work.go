@@ -110,6 +110,7 @@ type sdkWorkItem struct {
 }
 
 type sdkWorkUpdate struct {
+	MemoryCapture      *sdkMemoryCapture     `json:"memoryCapture,omitempty"`
 	ArchiveRestore     *workRestoreRequest   `json:"archiveRestore,omitempty"`
 	Completion         *sdkWorkCompletion    `json:"completion,omitempty"`
 	ID                 string                `json:"id"`
