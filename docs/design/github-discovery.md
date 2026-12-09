@@ -30,7 +30,9 @@ A separate shared anonymous gate records per-endpoint attempts before HTTP and
 limits total anonymous requests to 30/hour per local user, leaving headroom in
 GitHub’s shared IP quota. Low anonymous budget uses a 10-request reserve.
 Neither cache stores tokens. Inbox retains its existing source/account backoff and
-quiet transient recovery. Release errors are returned locally to the caller.
+quiet transient recovery. gh requests honor the caller’s HTTP timeout; stalled
+commands cannot hold the discovery lock indefinitely. Release errors are
+returned locally to the caller.
 
 Direct HTTP API redirects must remain on the exact origin (Inbox further pins
 HTTPS api.github.com). Authenticated gh requests use gh’s host-scoped credential

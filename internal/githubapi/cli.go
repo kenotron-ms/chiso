@@ -60,6 +60,9 @@ func cliRequest(ctx context.Context, req *http.Request, token string) (*http.Res
 	var out limitedOutput
 	cmd.Stdout, cmd.Stderr = &out, io.Discard
 	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if out.overflow {
 		return nil, fmt.Errorf("GitHub response exceeded size limit")
 	}

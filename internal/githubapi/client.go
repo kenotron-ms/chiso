@@ -128,7 +128,16 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, account str
 			cfg.binary, _ = exec.LookPath("gh")
 		}
 		if cfg.binary != "" {
-			response, err = cliRequest(ctx, req, token)
+			// gh owns its network transport, so carry over the caller's HTTP
+			// timeout explicitly. Its response body is fully buffered before
+			// cancellation, unlike a streaming net/http response.
+			cliCtx := ctx
+			cancel := func() {}
+			if client.Timeout > 0 {
+				cliCtx, cancel = context.WithTimeout(ctx, client.Timeout)
+			}
+			response, err = cliRequest(cliCtx, req, token)
+			cancel()
 		} else {
 			response, err = client.Do(req)
 		}
