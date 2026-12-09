@@ -991,6 +991,7 @@ export class ChisoDock extends LitElement {
 
         chiso-dock .dv-tabs-and-actions-container:not(.dv-groupview-header-vertical) {
           padding-inline-start: var(--ui-space-4);
+          padding-inline-end:calc(var(--ui-global-actions-width,0px) + max(0px,calc(var(--wco-right-inset,0px) - var(--ui-space-5))));
         }
         chiso-dock .dv-tabs-container:not(.dv-tabs-container-vertical) {
           box-sizing: border-box;

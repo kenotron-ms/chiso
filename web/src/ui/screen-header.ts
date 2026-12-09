@@ -18,7 +18,7 @@ export class ChisoUIScreenHeader extends LitElement {
 
   static override styles = css`
     :host { box-sizing:border-box; display:block; flex:none; min-width:0; width:var(--ui-screen-header-width,100%); color:var(--ui-text); font:var(--ui-text-md)/1.5 var(--ui-font-sans); }
-    header { box-sizing:border-box; height:var(--ui-nav-height); display:flex; align-items:center; gap:var(--ui-space-4); min-width:0; padding:0 var(--ui-screen-header-padding-right,max(var(--ui-space-5),var(--wco-right-inset,0px))) 0 var(--ui-screen-header-padding-left,var(--ui-space-6)); background:var(--ui-screen-header-background,var(--ui-surface-nav)); -webkit-user-select:none; user-select:none; cursor:default; }
+    header { box-sizing:border-box; height:var(--ui-nav-height); display:flex; align-items:center; gap:var(--ui-space-4); min-width:0; padding:0 max(var(--ui-global-actions-width,0px),var(--ui-screen-header-padding-right,max(var(--ui-space-5),var(--wco-right-inset,0px)))) 0 var(--ui-screen-header-padding-left,var(--ui-space-6)); background:var(--ui-screen-header-background,var(--ui-surface-nav)); -webkit-user-select:none; user-select:none; cursor:default; }
     .section { display:inline-flex; align-items:center; gap:var(--ui-space-3); min-width:0; max-width:38%; overflow:hidden; white-space:nowrap; color:var(--ui-text-muted); }
     :host([with-section-icon]) .section { font-size:var(--ui-text-sm); font-weight:500; }
     .section-icon { display:flex; align-items:center; justify-content:center; flex:none; width:var(--ui-icon-xs); height:var(--ui-icon-xs); }
@@ -35,7 +35,7 @@ export class ChisoUIScreenHeader extends LitElement {
     @media (max-width:767.98px) {
       :host(:not([show-on-phone])) { display:none; }
       :host([show-on-phone]) .section,:host([show-on-phone]) .divider { display:none; }
-      :host([show-on-phone]) header { gap:var(--ui-space-3); padding-left:var(--ui-space-5); padding-right:var(--ui-space-5); }
+      :host([show-on-phone]) header { gap:var(--ui-space-3); padding-left:var(--ui-space-5); padding-right:max(var(--ui-space-5),var(--ui-global-actions-width,0px)); }
       :host([show-on-phone]) header { height:calc(var(--ui-nav-height) + env(safe-area-inset-top, 0px)); padding-top:env(safe-area-inset-top, 0px); }
     }
     @media (display-mode:window-controls-overlay) { header,.section,.divider,.heading { -webkit-app-region:drag; } }
@@ -49,7 +49,7 @@ export class ChisoUIScreenHeader extends LitElement {
         width:calc(min(var(--ui-screen-header-width,100%),var(--ui-screen-header-safe-width)) - var(--ui-screen-header-clearance,0px));
         max-width:calc(var(--ui-screen-header-safe-width) - var(--ui-screen-header-clearance,0px));
       }
-      header { padding-left:var(--ui-screen-header-wco-padding-left,var(--ui-screen-header-padding-left,var(--ui-space-6))); padding-right:var(--ui-screen-header-padding-right,var(--ui-space-5)); }
+      header { padding-left:var(--ui-screen-header-wco-padding-left,var(--ui-screen-header-padding-left,var(--ui-space-6))); padding-right:max(var(--ui-global-actions-width,0px),var(--ui-screen-header-padding-right,var(--ui-space-5))); }
     }
     @media (display-mode:window-controls-overlay) { slot[name='actions']::slotted(*),slot[name='leading']::slotted(*) { -webkit-app-region:no-drag; } }
   `;
