@@ -64,7 +64,7 @@ func agentChatPathAllowed(method, path string) bool {
 	if path == "/api/notifications" {
 		return method == http.MethodPost
 	}
-	if path == "/api/sdk-job-watches" {
+	if path == "/api/sdk-job-watches" || path == "/api/sdk-command-watches" {
 		return method == http.MethodPost
 	}
 	if path == "/api/sdk-jobs" {
