@@ -38,7 +38,8 @@ JSON.stringify((()=>{
       opacity:style.opacity,position:style.position,zIndex:style.zIndex,
       rect:node.getBoundingClientRect().toJSON()};
   }
-  const app=document.querySelector('chiso-app,mux-app');
+  const app=document.querySelector('chiso-app,muxterm-app,mux-app');
+  const chat=app?.shadowRoot?.querySelector('chiso-sdk-chat,muxterm-sdk-chat');
   const roots=[];
   function collect(root,depth){
     if(depth>4)return;
@@ -54,7 +55,10 @@ JSON.stringify((()=>{
   return {url:location.href,readyState:document.readyState,title:document.title,
     body:describe(document.body),bodyHtml:document.body.innerHTML.slice(0,12000),
     appDefined:!!customElements.get(app?.localName||'chiso-app'),
-    terminalHook:typeof(window.__chiso||window.__muxterm),roots};
+    terminalHook:typeof(window.__chiso||window.__muxterm),
+    offline:{controlled:!!navigator.serviceWorker?.controller,chatId:chat?.sessionId,
+      draft:chat?.shadowRoot?.querySelector('textarea[aria-label="Message"]')?.value,
+      cachedNote:!!chat?.shadowRoot?.textContent.includes('Android recovery content stays readable offline.')},roots};
 })())
 """
 

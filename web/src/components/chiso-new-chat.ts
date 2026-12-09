@@ -346,6 +346,7 @@ export class ChisoNewChat extends LitElement {
     this.pendingPrompt = undefined;
     this.prompt = value;
     const key=this.promptKey();promptMemory.set(key,value);
+    if (!hasOfflineIdentity()) {promptStorageFailures.add(key); return value;}
     try {if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);if(hasOfflineIdentity())promptStorageFailures.delete(key);else promptStorageFailures.add(key);} catch {promptStorageFailures.add(key);}
     return value;
   }

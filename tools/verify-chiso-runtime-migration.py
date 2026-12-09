@@ -341,14 +341,52 @@ def observe(session, draft, attachment, extra_work=()):
     data=api(session,'/api/sdk-chat-attachments/'+attachment)
     if data!='LEGACY_ATTACHMENT_MARKER':
         raise RuntimeError('legacy attachment bytes changed')
-    selected=evaluate(session,'() => localStorage.getItem('+json.dumps('muxterm-chat-draft:message:'+chat_id)+')')
-    if selected!=draft:
-        raise RuntimeError('legacy draft missing: '+repr(selected))
     select_chat(session)
+    selected=evaluate(session,'''() => {
+      const app=document.querySelector('chiso-app,muxterm-app');
+      const chat=app?.shadowRoot?.querySelector('chiso-sdk-chat,muxterm-sdk-chat');
+      return chat?.shadowRoot?.querySelector('textarea[aria-label="Message"]')?.value ?? null;
+    }''')
+    if selected!=draft:
+        raise RuntimeError('legacy draft missing from the composer: '+repr(selected))
     return {'chatId':chat['id'],'goalMode':goal['mode'],'humanPaused':goal['humanPaused'],
             'goalControlVersion':goal['controlVersion'],'workId':work_item['id'],
             'palette':config['theme']['palette'],'credentialSource':credential['source'],
             'attachment':attachment,'draft':selected}
+
+
+def verify_authenticated_logout(session):
+    pw(session, 'run-code', '''async (page) => {
+      const origin=new URL(page.url()).origin;
+      const cookie=(await page.context().cookies()).find(row=>row.name==='muxterm_session');
+      if(!cookie)throw Error('PAM session cookie missing before logout');
+      const options={headers:{Authorization:'Bearer '+cookie.value},maxRedirects:0};
+      const before=await page.context().request.get(origin+'/api/sdk-chats',options);
+      if(before.status()!==200)throw Error('PAM token was not accepted before logout');
+      let posts=0;
+      const count=request=>{if(request.method()==='POST'&&request.url()===origin+'/auth/logout')posts++;};
+      page.on('request',count);
+      // Clear-Site-Data may destroy the evaluating document before its fetch
+      // acknowledgement arrives. Reconcile revocation; never retry logout.
+      await Promise.race([
+        page.evaluate(()=>fetch('/auth/logout',{method:'POST'}).then(response=>response.status)).catch(()=>null),
+        new Promise(resolve=>setTimeout(resolve,5000))
+      ]);
+      const after=await page.context().request.get(origin+'/api/sdk-chats',options);
+      if(![401,403].includes(after.status()))throw Error('Revoked PAM token was still accepted: '+after.status());
+      await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+      await page.getByLabel('Device password').waitFor();
+      const cleared=await page.evaluate(async()=>({
+        privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
+        caches:(await caches.keys()).length,
+        workers:(await navigator.serviceWorker.getRegistrations()).length
+      }));
+      page.off('request',count);
+      if(posts!==1||cleared.privateKeys||cleared.caches||cleared.workers)throw Error('Logout did not clear private offline state: '+JSON.stringify({posts,cleared}));
+      await page.evaluate(receipt=>{window.__chisoLogoutReceipt=receipt;},
+        {before:before.status(),after:after.status(),posts,...cleared});
+    }''')
+    return evaluate(session, '()=>window.__chisoLogoutReceipt')
 
 
 def new_work(session, ref):
@@ -655,6 +693,8 @@ os.execv('/usr/bin/curl',['curl',*args])
     install_version('0.99.190')
     wait_http(8351);pw('migration','reload')
     passed('PASS-retry-keeps-rollback-writes',observe('migration','DRAFT_AFTER_ROLLBACK',upload['id'],[later,rollback_write]))
+    phase='authenticated-logout'
+    passed('PASS-PAM-logout-offline-invalidation',verify_authenticated_logout('migration'))
     browser_close('migration')
     phase='clean-install'
     service('disable','--now','muxterm.service','muxterm-sessiond.service')

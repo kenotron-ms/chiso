@@ -124,6 +124,7 @@ function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   const key = draftKey(id, kind);
   draftCache.set(key, value);
+  if (!hasOfflineIdentity()) {draftStorageFailures.add(key); return;}
   try {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
@@ -144,6 +145,7 @@ function pendingDrafts(id:string): PendingDraftReceipt[] {
 function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   pendingDraftMemory.set(pendingDraftKey(id), rows.slice(-16));
+  if (!hasOfflineIdentity()) return;
   try {
     if (rows.length) localStorage.setItem(pendingDraftKey(id), JSON.stringify(rows.slice(-16)));
     else localStorage.removeItem(pendingDraftKey(id));

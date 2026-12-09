@@ -59,6 +59,9 @@ async function probeOfflineScope():Promise<boolean> {
     const result:unknown = await response.json();
     const next = (result as {scope?:unknown})?.scope;
     if (typeof next !== 'string' || !/^[a-f0-9]{64}$/.test(next)) return true;
+    // A document opened without confirmed identity keeps its memory-only
+    // namespace. Adopting a later identity would strand its current drafts.
+    if (recovering && !identity) return true;
     migrateLegacy ||= !identity && BASE_PATH === '/';
     if (identity && identity !== next) {
       clearOfflineState();
@@ -81,6 +84,9 @@ async function probeOfflineScope():Promise<boolean> {
 
 // Other tabs must discard in-memory private views after logout or identity change.
 window.addEventListener('storage', event => {
+  // Another tab confirming its first identity cannot discard this tab's
+  // unconfirmed in-memory draft; logout/clear still invalidates the document.
+  if (!identity && event.key === identityKey && event.newValue) return;
   if ((event.key === identityKey && event.newValue !== identity) || event.key === null) {
     identity='';confirmedThisVisit=false;
     window.location.replace(BASE_PATH);

@@ -65,7 +65,7 @@ function read(): NotificationReceipt[] {
 function emit() { for (const listener of listeners) listener(); }
 function write(rows: NotificationReceipt[]) {
   memory = rows;
-  try { localStorage.setItem(offlineStorageKey('notifications:v1'), JSON.stringify({rows, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]})); } catch { storageAvailable=false; }
+  try { localStorage.setItem(key, JSON.stringify({rows, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]})); } catch { storageAvailable=false; }
   emit();
 }
 async function transaction<T>(fn: () => T): Promise<T> {
@@ -241,13 +241,36 @@ function failRead(url:string) {
   readCooldown.set(url,{attempts,until:Date.now()+Math.min(30_000,1000 * 2 ** attempts)*(0.8+Math.random()*0.4)});
   while (readCooldown.size > 256) readCooldown.delete(readCooldown.keys().next().value!);
 }
+async function fetchRead(input:RequestInfo|URL,init?:RequestInit):Promise<Response> {
+  for(let attempt=0;;attempt++) {
+    let response:Response | undefined;
+    try {response=await globalThis.fetch(input,init);} catch(error) {
+      if(attempt || navigator.onLine===false || init?.signal?.aborted || (error as Error).name==='AbortError') throw error;
+    }
+    if(response) {
+      const permanent=['authentication','permission'].includes(response.headers.get('X-Chiso-Error-Code') || '');
+      const transient=[408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After');
+      if(attempt || permanent || !transient || navigator.onLine===false) return response;
+      await response.body?.cancel();
+    }
+    // One shared, bounded retry keeps a non-polling view useful after a brief
+    // gateway failure; a continued failure enters the per-URL cooldown below.
+    await new Promise<void>((resolve,reject)=>{
+      const signal=init?.signal ?? (input instanceof Request ? input.signal : undefined);
+      const abort=()=>{clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));};
+      const timer=window.setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve();},750*(0.8+Math.random()*0.4));
+      if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
+    });
+  }
+}
 async function transportFetch(input:RequestInfo|URL,init:RequestInit|undefined,readOnly:boolean):Promise<Response> {
   // Independently canceled requests retain their own signal and transport.
-  if (!readOnly || input instanceof Request || init?.signal || init?.headers || init?.credentials || init?.mode) return globalThis.fetch(input,init);
+  if(!readOnly)return globalThis.fetch(input,init);
+  if(input instanceof Request || init?.signal || init?.headers || init?.credentials || init?.mode)return fetchRead(input,init);
   const key = `${init?.method || 'GET'}:${String(input)}`;
   let flight = readFlights.get(key);
   if (!flight) {
-    flight = globalThis.fetch(input,init).finally(()=>readFlights.delete(key));
+    flight = fetchRead(input,init).finally(()=>readFlights.delete(key));
     readFlights.set(key,flight);
   }
   return (await flight).clone();
