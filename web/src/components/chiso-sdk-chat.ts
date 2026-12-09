@@ -168,6 +168,8 @@ export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
   @property() sessionId = '';
   @property({ type:Boolean }) standalone = false;
+  @property({ type:Boolean, reflect:true, attribute:'shell-actions' }) shellActions = false;
+  toggleUtilityPane() { this.setPaneMode(this.drawerOpen ? 'chat' : 'split'); }
 
   private popOutChat() {
     if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
@@ -392,6 +394,7 @@ export class ChisoSDKChat extends LitElement {
     .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
     @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
     .chat-screen-header.with-utility { --ui-screen-header-width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
+    :host([shell-actions]) .chat-screen-header.with-utility { --ui-screen-header-width:100%; width:var(--ui-screen-header-width); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
     .chat-action-error { padding:var(--ui-space-3) var(--ui-space-5); }
@@ -711,6 +714,14 @@ export class ChisoSDKChat extends LitElement {
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
+    :host([shell-actions]) .drawer { height:100%; margin-top:0; }
+    @media(max-width:767.98px) {
+      :host([shell-actions]) .drawer, :host([shell-actions]) .layout.preview-focused .drawer {
+        top:calc(var(--ui-window-chrome-height,0px) + var(--ui-nav-height) + env(safe-area-inset-top,0px));
+        height:calc(100dvh - var(--ui-window-chrome-height,0px) - var(--ui-nav-height) - env(safe-area-inset-top,0px));
+        padding-top:0;
+      }
+    }
     @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--ui-window-chrome-height,0px); height:calc(100dvh - var(--ui-window-chrome-height,0px)); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
@@ -941,6 +952,9 @@ export class ChisoSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    if (this.shellActions && (changed.has('drawerOpen') || changed.has('sessionId'))) {
+      this.dispatchEvent(new CustomEvent('utility-state',{detail:{open:this.drawerOpen},bubbles:true,composed:true}));
+    }
     if (this.standalone && changed.has('chat') && this.chat) {
       document.title = `${this.chat.title || 'Chat'} · Chiso`;
     }
@@ -3849,9 +3863,9 @@ export class ChisoSDKChat extends LitElement {
       ${this.compact && !this.standalone ? html`<chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</chiso-ui-button>` : nothing}
       ${this.standalone ? html`<chiso-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>` : nothing}
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
-      ${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
+      ${!this.shellActions ? html`${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
       <chiso-notification-bell .compact=${this.compact}></chiso-notification-bell>
-      <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div></div>
+      <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div>` : nothing}</div>
     </chiso-ui-screen-header>
     ${this.chatActionError ? html`<chiso-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</chiso-ui-feedback>` : nothing}
     ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}

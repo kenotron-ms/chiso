@@ -254,6 +254,8 @@ export class ChisoSettingsSurface extends LitElement {
       flex-shrink: 0;
     }
 
+    slot[name="global-actions"] { display:flex; align-self:flex-start; margin-left:auto; }
+
     .header h2 {
       margin: 0;
       font-size: var(--ui-text-xl);
@@ -264,7 +266,9 @@ export class ChisoSettingsSurface extends LitElement {
     :host([page-mode]) .header {
       justify-content: flex-start;
       gap: var(--ui-space-4);
-      padding: calc(var(--ui-space-4) + env(safe-area-inset-top, 0)) var(--ui-space-6) var(--ui-space-4);
+      height:calc(var(--ui-nav-height) + env(safe-area-inset-top,0px));
+      min-height:calc(var(--ui-nav-height) + env(safe-area-inset-top,0px));
+      padding:env(safe-area-inset-top,0px) max(var(--ui-space-5),env(safe-area-inset-right,0px)) 0 var(--ui-space-6);
     }
     :host([page-mode]) .content { padding-bottom: calc(var(--ui-space-10) + env(safe-area-inset-bottom, 0)); }
 
@@ -1947,6 +1951,7 @@ export class ChisoSettingsSurface extends LitElement {
       <div class="header">
         ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
         <h2>Settings</h2>
+        <slot name="global-actions"></slot>
         ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
       </div>
       <div class="body">

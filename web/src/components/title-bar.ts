@@ -73,6 +73,8 @@ export class ChisoTitleBar extends LitElement {
       }
     }
 
+    :host([shell-actions][terminal-active]) .brand { display:none; }
+
     .brand {
       display: flex;
       align-items: center;
@@ -183,7 +185,8 @@ export class ChisoTitleBar extends LitElement {
   /** The dock supplies the wide workspace menu when panes exist. */
   @property({ type: Boolean }) dockActionsVisible = false;
   @property({ type: Boolean }) showLauncher = true;
-  @property({ type: Boolean }) terminalActive = false;
+  @property({ type: Boolean, reflect:true, attribute:'terminal-active' }) terminalActive = false;
+  @property({ type:Boolean, reflect:true, attribute:'shell-actions' }) shellActions = false;
   @property({ type: Boolean }) filesOpen = false;
 
   /** Bumped when the session list changes, so the badge re-derives. */
@@ -262,7 +265,7 @@ export class ChisoTitleBar extends LitElement {
           @click=${() => this.dispatchEvent(new CustomEvent('file-explorer-toggle', { bubbles:true, composed:true }))}
         >${icon(this.filesOpen ? FolderOpen : Folder, { size:17 })}</chiso-ui-button>` : ''}
         ${this.desktop || this.chatTitle ? '' : html`<chiso-mic-button .paneStore=${this.paneStore} .voiceController=${this.voiceController}></chiso-mic-button>`}
-        ${!this.showLauncher || (this.desktop && this.dockActionsVisible)
+        ${!this.showLauncher || (this.desktop && this.dockActionsVisible) || (this.shellActions && this.terminalActive)
           ? ''
           : html`<chiso-ui-button
                 icon-only size="large" variant="quiet"
