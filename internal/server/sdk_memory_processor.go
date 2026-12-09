@@ -58,6 +58,11 @@ type memoryProcessorResult struct {
 // adapters can implement this contract without changing project configuration.
 func memoryProcessorCapability(selection memoryProcessorSelection) error {
 	switch selection.Harness {
+	case "codex":
+		if selection.Provider != "openai" {
+			return errors.New("the default provider does not match the qualified Codex connection")
+		}
+		return nil
 	case "claude":
 		if selection.Provider != "anthropic" {
 			return errors.New("the default provider does not match the qualified Claude connection")

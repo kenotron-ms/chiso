@@ -145,12 +145,20 @@ class CodexRuntime {
     this.ready=this.initialize().then(value=>{this.observedReady=true;return value;}).catch(error=>{this.fail(error);this.process.stdin?.end();if(this.process.pid&&this.process.exitCode===null) this.process.kill('SIGTERM');throw error;});
   }
 
-  request(method, params) {
+  request(method, params, timeoutMs = 0) {
     if (this.closed || this.process.exitCode !== null || this.process.stdin.destroyed)
       return Promise.reject(new Error('Codex app-server is closed'));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      let timer;
+      this.pending.set(id, {
+        resolve: value => { clearTimeout(timer); resolve(value); },
+        reject: error => { clearTimeout(timer); reject(error); },
+      });
+      if (timeoutMs > 0) timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('Codex metadata request timed out'));
+      }, timeoutMs);
       this.process.stdin.write(JSON.stringify({ id, method, params }) + '\n');
     });
   }
@@ -218,6 +226,23 @@ class CodexRuntime {
 
 export async function stopCodexRuntime() {
   await sharedRuntime?.stop();
+}
+
+// Selection metadata only: no thread or project evidence is admitted here.
+export async function codexMemoryDefaults(cwd) {
+  let config, timer;
+  try {
+    const server = runtime();
+    await Promise.race([server.ready, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Codex metadata initialization timed out')), 15000);
+    })]);
+    ({ config } = await server.request('config/read', { cwd, includeLayers: false }, 15000));
+  } catch { throw new Error('Could not inspect the default Codex connection'); }
+  finally { clearTimeout(timer); }
+  if (!config || (config.model_provider || 'openai') !== 'openai' ||
+      config.openai_base_url || config.model_providers?.openai || process.env.OPENAI_BASE_URL)
+    throw new Error('Background memory cannot preserve this custom Codex provider route yet');
+  return { model: config.model || '', effort: config.model_reasoning_effort || '' };
 }
 
 export async function codexAuthenticated() {
