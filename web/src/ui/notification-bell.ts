@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Bell, X } from 'lucide';
 import { icon } from '../lib/icons.js';
-import { appNotifications, notificationOriginLabel, type NotificationReceipt } from '../lib/app-notifications.js';
+import { appNotifications, notificationOriginLabel, reportAppError, type NotificationReceipt } from '../lib/app-notifications.js';
 import { phoneNotificationMedia } from '../lib/notification-layout.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { popupPresence } from '../lib/popup-presence.js';
@@ -96,9 +96,14 @@ export class ChisoNotificationBell extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
   }
   private async dismissAll(snapshot:NotificationReceipt[]) {
-    await appNotifications.dismissAll(snapshot);
-    await this.updateComplete;
-    this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
+    if(!this.open) return;
+    this.close();
+    try { await appNotifications.dismissAll(snapshot); }
+    catch(error) {
+      // Keep failed receipts available on reopen; never turn a failed write
+      // into an unhandled rejection or move focus after acknowledgement.
+      await reportAppError('Notifications could not be dismissed',String(error instanceof Error ? error.message : error),'notification-dismiss-all').catch(()=>{ /* Original receipts remain available if storage still rejects writes. */ });
+    }
   }
   override render() {
     void this.revision;
