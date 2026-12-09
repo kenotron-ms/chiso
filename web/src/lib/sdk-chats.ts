@@ -1,3 +1,4 @@
+import { readOfflineSnapshot, writeOfflineSnapshot } from './offline-snapshots.js';
 import { isMissingChat, markMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath, apiPathForHost } from './base-path.js';
@@ -16,14 +17,35 @@ export interface SDKRemoteHost { id: string; name: string; state: string }
 export interface FolderListing { path: string; base: string; parent: string; folders: string[] }
 class SDKChatStore {
   constructor() {
+    const saved = readOfflineSnapshot<{chats:SDKChat[];projects:SDKProject[];hosts:SDKRemoteHost[]}>('chat-inventory')?.value;
+    if (saved && Array.isArray(saved.chats) && Array.isArray(saved.projects) && Array.isArray(saved.hosts)) {
+      this.chats = saved.chats;
+      this.projects = saved.projects;
+      this.remoteHosts = saved.hosts.map(host => ({...host,state:'unreachable'}));
+      for (const chat of this.chats) rememberChatHost(chat.id,chat.remoteHost || '');
+      for (const project of this.projects) rememberProjectHost(project.id,project.remoteHost || '');
+    }
+    window.addEventListener('offline', () => this.suspend());
     onMissingChat(({id,host}) => {
       this.refreshGeneration++;
       this.chats=this.chats.filter(chat=>chat.id!==id || (chat.remoteHost || '')!==host);
       for(const [key,chat] of this.archivedCache) if(chat.id===id && (chat.remoteHost || '')===host) this.archivedCache.delete(key);
       this.archiveSearchDirty=true;
       this.archiveSearchRevision++;
+      this.persistInventory();
       for(const fn of this.listeners) fn();
     });
+  }
+  private persistInventory() {
+    const saved={chats:this.chats.slice(0,200),projects:this.projects.slice(0,100),hosts:[...this.remoteHosts]};
+    // Keep the navigation index small enough to coexist with a maximum-size
+    // selected transcript; other read snapshots may be evicted before it.
+    while(JSON.stringify(saved).length>100_000) {
+      const groups=[saved.chats,saved.projects,saved.hosts].filter(rows=>rows.length);
+      if(!groups.length)break;
+      groups.sort((a,b)=>JSON.stringify(b).length-JSON.stringify(a).length)[0].pop();
+    }
+    writeOfflineSnapshot('chat-inventory',saved);
   }
   private available(chat:SDKChat) {return !isMissingChat(apiPathForHost(chat.remoteHost || '',`/api/sdk-chats/${encodeURIComponent(chat.id)}`));}
   chats: SDKChat[] = [];
@@ -66,7 +88,7 @@ class SDKChatStore {
     };
   }
   resume() {
-    if (!this.listeners.size || document.hidden || Date.now()-this.lastResumeAt < 250) return;
+    if (!this.listeners.size || document.hidden || !navigator.onLine || Date.now()-this.lastResumeAt < 250) return;
     this.lastResumeAt = Date.now();
     this.reconcileArchived = true;
     this.connectNameEvents();
@@ -81,7 +103,7 @@ class SDKChatStore {
   }
   subscribe(fn: () => void) {
     this.listeners.add(fn);
-    if (!this.nameEvents && !document.hidden) this.connectNameEvents();
+    if (!this.nameEvents && !document.hidden && navigator.onLine) this.connectNameEvents();
     this.remoteUnsub ??= remotesStore.subscribe(() => { void this.refresh(); });
     return () => {
       this.listeners.delete(fn);
@@ -89,21 +111,30 @@ class SDKChatStore {
     };
   }
   private refreshRetry?: number;
+  private refreshFlight?:Promise<void>;
+  private refreshFailures = 0;
   private scheduleRefresh() {
-    if (!this.listeners.size || document.hidden || this.refreshRetry) return;
-    this.refreshRetry = window.setTimeout(() => { this.refreshRetry=undefined; void this.refresh(); },1500);
+    if (!this.listeners.size || document.hidden || !navigator.onLine || this.refreshRetry) return;
+    this.refreshRetry = window.setTimeout(() => { this.refreshRetry=undefined; void this.refresh(); },Math.min(30_000,1500 * 2 ** Math.min(this.refreshFailures,5)) * (0.8 + Math.random()*0.4));
   }
   async refresh() {
+    if (!navigator.onLine) return;
+    if (this.refreshFlight) return this.refreshFlight;
+    this.refreshFlight = this.runRefresh();
+    try { await this.refreshFlight; } finally { this.refreshFlight = undefined; }
+  }
+  private async runRefresh() {
     const generation = this.refreshGeneration+1;
     try {
       await this.refreshCatalog();
       if (generation !== this.refreshGeneration) return;
       window.clearTimeout(this.refreshRetry);
       this.refreshRetry=undefined;
-      if (this.remoteHosts.some(host => host.state === 'unreachable')) this.scheduleRefresh();
+      if (this.remoteHosts.some(host => host.state === 'unreachable')) { this.refreshFailures++; this.scheduleRefresh(); }
+      else this.refreshFailures = 0;
     } catch {
       // Retain the last catalog while automatic refresh and wake catch-up recover.
-      if (generation === this.refreshGeneration) this.scheduleRefresh();
+      if (generation === this.refreshGeneration) { this.refreshFailures++; this.scheduleRefresh(); }
     }
   }
   private async refreshCatalog() {
@@ -181,6 +212,7 @@ class SDKChatStore {
     }
     for (const chat of this.chats) rememberChatHost(chat.id, chat.remoteHost || '');
     for (const project of this.projects) rememberProjectHost(project.id, project.remoteHost || '');
+    this.persistInventory();
     for (const fn of this.listeners) fn();
   }
   async archived(page = 0, query = ''): Promise<{ chats: SDKChat[]; total: number }> {

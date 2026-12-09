@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'path';
 import { execSync } from 'child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { VitePWA } from 'vite-plugin-pwa';
 
 /**
@@ -49,35 +50,51 @@ export default defineConfig({
   plugins: [
     rebuildSignal(),
     VitePWA({
-      // Auto-update: a new SW activates and reloads clients on next visit.
-      registerType: 'autoUpdate',
-      // Registration is NOT injected into index.html. With `base: './'` the
-      // injected snippet would register './sw.js' at scope './', i.e. a
-      // brand-new service worker for every path prefix the app is served
-      // under — one per ephemeral /t/<id>/ tunnel id, each precaching the
-      // icon set into a scope that dies with the tunnel and is never cleaned
-      // up. registerServiceWorker() in src/lib/sw.ts registers exactly the
-      // same '/sw.js' at scope '/' as this snippet did, but only when the app
-      // is mounted at the origin root. See web/src/lib/sw.ts.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'service-worker.js',
+      // Waiting workers activate after all old pages close, preserving drafts.
+      registerType: 'prompt',
       injectRegister: null,
-      // Workbox requires one precache entry to emit the installability SW.
-      // This legacy source icon is never selected by the manifest or HTML.
-      includeAssets: ['icons/icon.svg'],
-      // The Go server renders the manifest from the server's saved icon choice.
-      // Keep the service worker build, but do not emit a second static manifest.
       manifest: false,
-      workbox: {
-        // No precaching — every request goes to the network.
-        // The SW exists for PWA installability (launch icon, standalone mode)
-        // and will be used for browser-tab notification features.
-        globPatterns: [],
-        // navigateFallback: null — do NOT let the SW intercept navigation
-        // requests and serve a cached index.html. Without this, the SW caches
-        // the first index.html it sees and serves it forever, causing users to
-        // see stale app versions after a deploy.
-        navigateFallback: null,
-        // Wipe caches left by any previous SW version on activate.
-        cleanupOutdatedCaches: true,
+      includeAssets: [],
+      injectManifest: {
+        buildPlugins: {vite:[{
+          name:'shell-worker-revision',
+          transform(code, id) {
+            if (!id.endsWith('/service-worker.js')) return;
+            const graph = JSON.parse(readFileSync('dist/.vite/manifest.json','utf8')) as Record<string,{file:string;imports?:string[];dynamicImports?:string[];css?:string[]}>;
+            const core = new Set<string>(['index.html']);
+            const visited = new Set<string>();
+            const visit = (key:string) => {
+              if (visited.has(key)) return;
+              visited.add(key);
+              const entry = graph[key];
+              if (!entry) throw new Error(`Missing shell dependency ${key}`);
+              core.add(entry.file);
+              for (const css of entry.css || []) core.add(css);
+              for (const dependency of entry.imports || []) visit(dependency);
+            };
+            visit('index.html');
+            // Bootstrap loads app dynamically after identity is checked; that
+            // application is required, editor/diagram grammars are optional.
+            for (const entry of graph['index.html'].dynamicImports || []) visit(entry);
+            const coreBytes = [...core].reduce((sum,file) => sum + readFileSync(`dist/${file}`).byteLength,0);
+            if (coreBytes > 8 * 1024 * 1024 || core.size > 32) throw new Error('Critical offline shell exceeds 8 MiB / 32 files');
+            console.info(`Critical offline shell: ${core.size} files, ${coreBytes} bytes`);
+            return code.replace('__SHELL_WORKER_REVISION__', JSON.stringify(createHash('sha256').update(code).digest('hex').slice(0,16)))
+              .replace('__SHELL_CORE_ASSETS__', JSON.stringify([...core]));
+          },
+        }]},
+        globPatterns: ['index.html', 'assets/*.{js,css}'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        manifestTransforms: [async entries => {
+          const bytes = entries.reduce((sum, entry) => sum + (entry.size || 0), 0);
+          if (entries.length > 512 || bytes > 32 * 1024 * 1024) {
+            throw new Error('Offline shell exceeds 512 files / 32 MiB budget');
+          }
+          return {manifest:entries, warnings:[]};
+        }],
       },
       // Keep the SW out of `vite dev` and the vitest build so local dev and
       // tests are unaffected; it is only emitted by `vite build`.
@@ -89,6 +106,7 @@ export default defineConfig({
     __GIT_SHA__: JSON.stringify(gitSha),
   },
   build: {
+    manifest: true,
     outDir: 'dist',
     target: 'es2021',
   },

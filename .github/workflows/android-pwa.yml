@@ -1,0 +1,52 @@
+name: Android Chrome PWA offline recovery
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed-pwa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build production assets and the real sessiond host
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpam0g-dev dbus-user-session
+          npm ci --prefix web
+          npm run build --prefix web
+          go build -ldflags '-X main.version=0.99.220' -o "$RUNNER_TEMP/chiso-android-pwa-host" ./cmd/chiso
+      - name: Provision a fresh Google Play emulator with Chrome
+        run: |
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-36;google_apis_playstore;x86_64'
+          mkdir -p "$RUNNER_TEMP/chiso-pwa-avd" "$RUNNER_TEMP/chiso-pwa-user"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/chiso-pwa-avd" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/chiso-pwa-user" >> "$GITHUB_ENV"
+          printf 'no\n' | ANDROID_AVD_HOME="$RUNNER_TEMP/chiso-pwa-avd" \
+            ANDROID_USER_HOME="$RUNNER_TEMP/chiso-pwa-user" \
+            "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name chiso-pwa --path "$RUNNER_TEMP/chiso-pwa-avd/chiso-pwa.avd" \
+            --package 'system-images;android-36;google_apis_playstore;x86_64' --device pixel_7
+      - name: Install from Chrome and reopen the PWA with the network unavailable
+        env:
+          CHISO_ANDROID_PWA_HOST: ${{ runner.temp }}/chiso-android-pwa-host
+        run: bash tools/verify-android-pwa-dtu.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-chrome-pwa-evidence
+          path: ${{ runner.temp }}/chiso-android-pwa
+          if-no-files-found: warn

@@ -249,7 +249,7 @@ export class ChisoSidebar extends LitElement {
     }
     const version = (macAppVersion() || this.updateStatus?.currentVersion || '').trim();
     const description = version ? version.startsWith('v') ? version : `v${version}`
-      : this.versionLoading ? 'Loading…' : 'Version unavailable';
+      : !navigator.onLine ? 'Offline · Saved views' : this.versionLoading ? 'Loading…' : 'Version unavailable';
     const aboutLabel = `About Chiso · ${description}`;
     return html`<div class="footer">
       <chiso-ui-button class="about" variant="quiet" align="start" accessible-label=${aboutLabel} tooltip=${aboutLabel}

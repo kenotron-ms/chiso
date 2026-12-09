@@ -131,11 +131,19 @@ for index, (chat_id, title) in enumerate([
     "itemId": "popout-reference",
     "text": "See chat:" + "b" * 32,
 }) + "\n")
+(chat_dir / f"{'a' * 32}.ndjson").write_text(json.dumps({
+    "type":"assistant.delta", "sessionId":"a" * 32,
+    "at":"2026-01-01T00:00:00Z", "itemId":"offline-native-note",
+    "text":"Offline Mac recovery note stays readable.",
+}) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
-settings.write_text('{"keepSessionsOnQuit":false}\n')
+from verify_offline_mac import offline_proxy, verify_native_offline
+proxy = offline_proxy(server_url)
+settings.write_text(json.dumps({"keepSessionsOnQuit":False,
+                               "serverURL":f"http://127.0.0.1:{proxy.server_port}/"})+'\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
 captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
 captures.mkdir(exist_ok=True)
@@ -457,10 +465,20 @@ try:
     if not expect_reduced:
         from verify_recovery_mac import verify_native_recovery
         verify_native_recovery(native, native_ready, select_chat, chat_dir, captures)
+        try:
+            verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
+                                  home, data_home, server_url, log, captures, proxy)
+        except Exception as error:
+            (captures / 'native-offline-failure.json').write_text(json.dumps(
+                {'status':'FAIL','error':str(error),'proxy':proxy.state},indent=2)+'\n')
+            raise
     if reduced:
         raise AssertionError(f"Expected {preference} in WKWebView but this runner enabled Reduce Motion")
 except Exception:
     subprocess.run(["screencapture", "-x", str(captures / "failure-app.png")], check=False)
+    backend_log = app_support / 'local/server.log'
+    if backend_log.exists():
+        shutil.copy2(backend_log, captures / 'failure-bundled-server.log')
     try:
         print("Native browser state on failure:", json.dumps(action(str(socket_path), {"action": "tabs"}), sort_keys=True), flush=True)
     except Exception as diagnostics_error:
@@ -477,4 +495,6 @@ finally:
     )
     fixture.shutdown()
     fixture.server_close()
+    proxy.shutdown()
+    proxy.server_close()
     shutil.rmtree(home)

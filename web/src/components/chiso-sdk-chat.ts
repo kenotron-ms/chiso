@@ -1,5 +1,6 @@
 import './chiso-watch-alert.js';
-import { isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
+import { hasOfflineIdentity, isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
+import { readOfflineSnapshot, writeOfflineSnapshot, removeOfflineSnapshots } from '../lib/offline-snapshots.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
@@ -21,7 +22,7 @@ import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-imag
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { CONTINUATION_HARNESSES } from './chiso-chat-continuation.js';
-import { apiPath, apiPathForHost } from '../lib/base-path.js';
+import { apiPath, apiPathForHost, BASE_PATH } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import { fetchVoiceStatus } from '../lib/voice-settings.js';
 import { sdkVoiceCall, type SDKVoiceState } from '../lib/sdk-voice-session.js';
@@ -96,39 +97,45 @@ type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor
 type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
 const transcriptCache = new Map<string, CachedTranscript>();
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
-const transcriptIdentity = (id:string,host='') => offlineStorageKey(JSON.stringify([host,id]));
-const transcriptCacheKey = (id: string,host='') => offlineStorageKey(`muxterm-chat-transcript:v4:${JSON.stringify([host,id])}`);
+const transcriptIdentity = (id:string,host='') => offlineStorageKey(JSON.stringify([BASE_PATH,host,id]));
+const transcriptCacheKey = (id:string,host='') => offlineStorageKey(`muxterm-chat-transcript:v4:${JSON.stringify([host,id])}`);
+const transcriptAliases = (id:string,host='') => [transcriptCacheKey(id,host),offlineStorageKey(`chat-transcript:v4:${JSON.stringify([BASE_PATH,host,id])}`,!host ? `muxterm-chat-transcript:v3:${id}` : undefined),offlineStorageKey(`chat-transcript:v3:${JSON.stringify([host,id])}`)];
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);
-  if(isOfflineScopeConfirmed()) {
-    for(const key of [transcriptCacheKey(id,host),draftKey(id,'message',host),draftKey(id,'agent',host),pendingDraftKey(id,host)]) {
+  removeOfflineSnapshots(key => transcriptAliases(id,host).includes(key));
+  if (isOfflineScopeConfirmed()) {
+    for (const key of [...transcriptAliases(id,host),draftKey(id,'message',host),draftKey(id,'agent',host),pendingDraftKey(id,host)]) {
       draftCache.delete(key);pendingDraftMemory.delete(key);
-      try {localStorage.removeItem(key);} catch { /* storage unavailable */ }
+      try {localStorage.removeItem(key);} catch { /* Storage unavailable. */ }
     }
   }
 });
 const draftCache = new Map<string, string>();
-const draftKey = (id: string, kind: 'message' | 'agent',host=chatHost(id)) => offlineStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`,!host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
+const draftStorageFailures = new Set<string>();
+const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => offlineStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`, !host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
 function readDraft(id: string, kind: 'message' | 'agent'): string {
   const key = draftKey(id, kind);
-  try { return localStorage.getItem(key) ?? draftCache.get(key) ?? ''; }
+  if(draftCache.has(key))return draftCache.get(key)!;
+  try { return localStorage.getItem(key) ?? ''; }
   catch { return draftCache.get(key) ?? ''; }
 }
 function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   const key = draftKey(id, kind);
-  if (value) draftCache.set(key, value);
-  else draftCache.delete(key);
+  draftCache.set(key, value);
+  if (!hasOfflineIdentity()) {draftStorageFailures.add(key); return;}
   try {
     if (value) localStorage.setItem(key, value);
     else localStorage.removeItem(key);
-  } catch { /* Keep drafts for this tab when storage is unavailable. */ }
+    if(hasOfflineIdentity())draftStorageFailures.delete(key);else draftStorageFailures.add(key);
+  } catch {draftStorageFailures.add(key); /* Keep the newest text in this tab. */ }
 }
 type PendingDraftReceipt = { inputId:string; draft:string };
 const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
-const pendingDraftKey = (id:string,host=chatHost(id)) => offlineStorageKey(`pending-inputs:${JSON.stringify([host,id])}`,!host ? `chiso.chat.pending-inputs:${id}` : undefined);
+const pendingDraftKey = (id:string,host=chatHost(id)) => offlineStorageKey(`pending-inputs:${JSON.stringify([host,id])}`, !host ? `chiso.chat.pending-inputs:${id}` : undefined);
 function pendingDrafts(id:string): PendingDraftReceipt[] {
+  if(pendingDraftMemory.has(pendingDraftKey(id)))return pendingDraftMemory.get(pendingDraftKey(id))!;
   try {
     const rows:unknown = JSON.parse(localStorage.getItem(pendingDraftKey(id)) || 'null');
     if (Array.isArray(rows)) return rows.filter((row):row is PendingDraftReceipt => !!row && typeof row.inputId === 'string' && typeof row.draft === 'string');
@@ -138,26 +145,34 @@ function pendingDrafts(id:string): PendingDraftReceipt[] {
 function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   pendingDraftMemory.set(pendingDraftKey(id), rows.slice(-16));
+  if (!hasOfflineIdentity()) return;
   try {
     if (rows.length) localStorage.setItem(pendingDraftKey(id), JSON.stringify(rows.slice(-16)));
     else localStorage.removeItem(pendingDraftKey(id));
   } catch { /* memory fallback */ }
 }
-function readTranscriptCache(id: string,host=''): CachedTranscript | undefined {
+window.addEventListener('storage',event=>{
+  if(event.key){draftCache.delete(event.key);draftStorageFailures.delete(event.key);pendingDraftMemory.delete(event.key);}
+  else {draftCache.clear();draftStorageFailures.clear();pendingDraftMemory.clear();}
+});
+function readTranscriptCache(id:string,host=''):CachedTranscript | undefined {
   const identity=transcriptIdentity(id,host);
-  const memory = transcriptCache.get(identity);
-  if (memory) return memory;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(transcriptCacheKey(id,host)) || 'null') as CachedTranscript | null;
-    if (parsed && (!parsed.chat || parsed.chat.id === id && (parsed.chat.remoteHost || '')===host) && Array.isArray(parsed.blocks) && parsed.blocks.every(block =>
-      (block.kind === 'user' || block.kind === 'assistant') && typeof block.text === 'string' &&
-      Number.isSafeInteger(block.turn) && Number.isSafeInteger(block.key))) {
-      transcriptCache.set(identity, parsed);
-      return parsed;
-    }
-  } catch { /* storage can be unavailable */ }
+  const memory=transcriptCache.get(identity);
+  if(memory)return memory;
+  for(const key of transcriptAliases(id,host)) {
+    try {
+      const parsed=readOfflineSnapshot<CachedTranscript>(key)?.value ?? JSON.parse(localStorage.getItem(key)||'null') as CachedTranscript|null;
+      if(parsed && (!parsed.chat || parsed.chat.id===id && (parsed.chat.remoteHost||'')===host) && Array.isArray(parsed.blocks) && parsed.blocks.every(block=>
+        (block.kind==='user'||block.kind==='assistant') && typeof block.text==='string' && Number.isSafeInteger(block.turn) && Number.isSafeInteger(block.key))) {
+        transcriptCache.set(identity,parsed);
+        while(transcriptCache.size>8)transcriptCache.delete(transcriptCache.keys().next().value!);
+        return parsed;
+      }
+    } catch { /* A malformed legacy entry must not hide another valid version. */ }
+  }
   return undefined;
 }
+
 import { icon } from '../lib/icons.js';
 import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pause, Pencil, Pin, PinOff, Play, RotateCcw, Search, Square, Target, Terminal, Trash2, Wrench, type IconNode } from 'lucide';
 
@@ -732,11 +747,12 @@ export class ChisoSDKChat extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     void this.updateComplete.then(() => { if (this.isConnected) this.observeScrollFade(); });
+    window.addEventListener('pagehide',this.flushPageDrafts);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerdown', this.onChatMenuOutsidePointer);
     document.addEventListener('keydown', this.onChatMenuEscape);
     window.addEventListener('focus', this.resumeConnection);
-    window.addEventListener('online', this.onOnline);
+    window.addEventListener('online', this.onOnline); window.addEventListener('offline', this.onOffline);
     window.addEventListener('pageshow', this.resumeConnection);
     window.addEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.observe(this);
@@ -810,11 +826,12 @@ export class ChisoSDKChat extends LitElement {
     this.stopDictation();
     this.unsubscribeDictation?.();
     this.retainChatView();
+    window.removeEventListener('pagehide',this.flushPageDrafts);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerdown', this.onChatMenuOutsidePointer);
     document.removeEventListener('keydown', this.onChatMenuEscape);
     window.removeEventListener('focus', this.resumeConnection);
-    window.removeEventListener('online', this.onOnline);
+    window.removeEventListener('online', this.onOnline); window.removeEventListener('offline', this.onOffline);
     window.removeEventListener('pageshow', this.resumeConnection);
     window.removeEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.disconnect();
@@ -849,6 +866,7 @@ export class ChisoSDKChat extends LitElement {
     this.unsubscribeMissing?.();
     super.disconnectedCallback();
   }
+  private readonly flushPageDrafts = () => {this.flushDraft();this.flushAgentDraft();this.persistTranscriptCache();};
   private readonly onVisibilityChange = () => {
     this.syncWorkTimer();
     if (!document.hidden) {
@@ -914,7 +932,9 @@ export class ChisoSDKChat extends LitElement {
       this.openStream(this.activeSession, this.historyEpoch);
     }
   };
+  private readonly onOffline = () => {this.requestUpdate();};
   private readonly onOnline = () => {
+    this.requestUpdate();
     if (!this.isConnected || !this.activeSession || document.hidden) return;
     this.idleSuspended = false;
     this.retryConnection();
@@ -1210,7 +1230,7 @@ export class ChisoSDKChat extends LitElement {
     this.loadedEvents=[];this.liveEvents=[];this.resetTranscript();
     const id=this.sessionId, host=this.currentChatHost();
     transcriptCache.delete(transcriptIdentity(id,host));retainedChatViews.delete(transcriptIdentity(id,host));
-    try {if(isOfflineScopeConfirmed()) localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }
+    if(isOfflineScopeConfirmed()) {try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }}
     this.chat=undefined;
   }
   private connect() {
@@ -1587,7 +1607,12 @@ export class ChisoSDKChat extends LitElement {
     }
     const snapshot = { blocks, chat, scroll } as CachedTranscript;
     transcriptCache.set(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)), snapshot);
-    try { if(isOfflineScopeConfirmed()) localStorage.setItem(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)), encoded); } catch { /* storage can be unavailable */ }
+    while (transcriptCache.size > 8) transcriptCache.delete(transcriptCache.keys().next().value!);
+    if(writeOfflineSnapshot(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)),snapshot)) {
+      for(const key of transcriptAliases(this.activeSession,this.currentChatHost(this.activeSession))) {
+        try {localStorage.removeItem(key);} catch { /* The successful bounded copy owns restoration. */ }
+      }
+    }
   };
   private queueTranscriptCache() {
     if (this.cacheTimer) return;
@@ -1698,13 +1723,13 @@ export class ChisoSDKChat extends LitElement {
   }
   private scheduleReconnect(epoch: number, retry: () => void) {
     if (epoch !== this.historyEpoch) return;
-    if (document.hidden) { this.idleSuspended = true; return; }
+    if (document.hidden || !navigator.onLine) { this.idleSuspended = true; return; }
     this.reconnectFailures = Math.min(this.reconnectFailures + 1, 8);
     if (this.reconnectFailures >= 7) {
       this.reconnectFailed = true;
       this.error = 'Chat connection interrupted. Reconnecting automatically…';
     }
-    const delay = Math.min(8_000, 500 * 2 ** (this.reconnectFailures - 1));
+    const delay = Math.min(30_000, 500 * 2 ** (this.reconnectFailures - 1)) * (0.8 + Math.random()*0.4);
     this.reconnectTimer = window.setTimeout(() => { this.reconnectTimer = undefined; retry(); }, delay);
   }
   private lastConnectionRetryAt = 0;
@@ -2733,6 +2758,7 @@ export class ChisoSDKChat extends LitElement {
     </div>`;
   }
   private async steerAgent() {
+    if (navigator.onLine === false) {this.flushAgentDraft(); return;}
     this.stopDictation();
     const agent = this.agents().find(item => item.id === this.selectedAgent);
     const originalDraft = this.flushAgentDraft();
@@ -3391,7 +3417,7 @@ export class ChisoSDKChat extends LitElement {
     const {action,label} = goalControl(record.state,record.humanPaused);
     const finished = label === 'Reset';
     const primaryLabel = action === 'pause' ? 'Pause goal' : 'Resume goal';
-    const disabled = pending || uncertain || !supported;
+    const disabled = navigator.onLine === false || pending || uncertain || !supported;
     const target = {version:record.controlVersion, revision:record.requestedRevision};
     const run = (action:'pause'|'resume'|'clear') => void this.executeChatCommand({name:'goal',action}, undefined, target);
     const feedback = this.goalNotice || (this.commandFailed ? this.commandNotice : '') ||
@@ -3480,6 +3506,7 @@ export class ChisoSDKChat extends LitElement {
   }
 
   private async send() {
+    if (navigator.onLine === false) {this.flushDraft(); return;}
     if (this.continuationOpen || this.stopPending()) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
@@ -3714,7 +3741,7 @@ export class ChisoSDKChat extends LitElement {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
     const mode = this.stopPending() ? 'task-stop' : this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
-    const disabled = sideStart ? !this.draftHasContent || this.startingSideChat || !this.sideSelection
+    const disabled = navigator.onLine === false ? true : sideStart ? !this.draftHasContent || this.startingSideChat || !this.sideSelection
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending()
       : this.chat?.recoveryChecking ? true
@@ -3729,7 +3756,7 @@ export class ChisoSDKChat extends LitElement {
   private sendAgentButton() {
     const mode = this.stopPending() ? 'task-stop' : this.agentDraftHasContent ? 'steer' : this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop root turn and delegated agent' : this.voiceOpenLabel();
-    const disabled = mode === 'steer' ? this.stopPending() || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
+    const disabled = navigator.onLine === false ? true : mode === 'steer' ? this.stopPending() || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'steer' ? void this.steerAgent() : mode === 'task-stop' ? void this.stop() : this.showVoice()}>${mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'steer' ? ArrowUp : Square,{size:16})}</chiso-ui-button>`;
   }
   private readonly onGoalChanged = (event: Event) => {
@@ -3893,6 +3920,7 @@ export class ChisoSDKChat extends LitElement {
       ${this.goalNotice ? html`<chiso-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</chiso-ui-feedback>` : nothing}
       ${slashSuggestions.length ? html`<chiso-ui-listbox class="slash-menu" id="chat-slash-menu" label="Chat commands" presentation="suggestions" .reference=${this.composerEl}>${slashSuggestions.map((suggestion,index) => html`<chiso-ui-listbox-option id=${`chat-slash-option-${index}`} .label=${suggestion.label} .description=${suggestion.description} layout="inline" ?selected=${index === this.slashSelection} ?active=${index === this.slashSelection} @mousedown=${(event:MouseEvent) => event.preventDefault()} @click=${() => this.selectSlashSuggestion(suggestion.insert)}></chiso-ui-listbox-option>`)}</chiso-ui-listbox>` : nothing}
       <div class="composer" @paste=${this.onPaste}>
+      ${draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message')) ? html`<chiso-ui-feedback local kind="empty" density="compact">Keep this window open: this draft couldn’t be saved.</chiso-ui-feedback>` : nothing}
       ${this.clipboardError ? html`<chiso-ui-feedback kind="error" density="compact">${this.clipboardError}</chiso-ui-feedback>` : nothing}
       ${this.dictationError ? html`<chiso-ui-feedback kind="error" density="compact">${this.dictationError}</chiso-ui-feedback>` : nothing}
       ${this.selectedAgent ? html`<div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls"><span class="agent-notice">${this.agentNotice}</span>${this.dictationButton()}${this.sendAgentButton()}</div>` : html`

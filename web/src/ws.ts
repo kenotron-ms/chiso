@@ -496,6 +496,7 @@ export class ChisoSocket {
     if (this._intentionalClose) return;
     const state = this._ws?.readyState;
     if (state === WebSocket.OPEN) {
+      this._emitState();
       this._probe?.();
       return;
     }
@@ -530,6 +531,7 @@ export class ChisoSocket {
    * choke point all three input paths already pass through.
    */
   sendPaneInput(paneId: number, data: Uint8Array): void {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     // A cached terminal cannot authorize input on a new daemon connection.
     if (!this._attachmentReady) return;
     const attached = this._store.attached;
@@ -556,6 +558,7 @@ export class ChisoSocket {
    * a question that was never asked.
    */
   private sendSessiond(msg: SessiondMessage): boolean {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     if (this._ws && this._ws.readyState === WebSocket.OPEN) {
       this._ws.send(JSON.stringify(msg));
       return true;
@@ -889,16 +892,14 @@ export class ChisoSocket {
   }
 
   get connected(): boolean {
-    return this._ws?.readyState === WebSocket.OPEN;
+    return (typeof navigator === 'undefined' || navigator.onLine !== false) && this._ws?.readyState === WebSocket.OPEN;
   }
 
   /** What the connection is doing right now. See ReconnectState. */
   get connectionState(): ReconnectState {
     const state = this._ws?.readyState;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return {phase:'offline'};
     if (state === WebSocket.OPEN) return { phase: 'connected' };
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return { phase: 'offline' };
-    }
     if (state === WebSocket.CONNECTING) return { phase: 'retrying' };
     if (this._nextAttemptAt > 0) {
       return {

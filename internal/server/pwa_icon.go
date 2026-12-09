@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -74,7 +76,16 @@ func pwaIconAssetPath(backdrop, theme, filename string) string {
 
 // The link's v= parameter prompts browser manifest reinspection. Historical
 // versioned icon URLs remain available after a backdrop change.
-func (s *Server) handlePWAManifest(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handlePWAManifest(w http.ResponseWriter, r *http.Request) {
+	mount := "/"
+	if raw := r.URL.Query().Get("mount"); raw != "" {
+		target, err := url.Parse(raw)
+		if err != nil || target.IsAbs() || target.Host != "" || target.RawQuery != "" || target.Fragment != "" || !strings.HasPrefix(target.Path, "/") || strings.HasPrefix(target.Path, "//") || !strings.HasSuffix(target.Path, "/") || strings.Contains(target.Path, "\\") || len(raw) > 1024 || (target.Path != "/" && path.Clean(target.Path)+"/" != target.Path) {
+			http.Error(w, "Invalid app mount", http.StatusBadRequest)
+			return
+		}
+		mount = target.EscapedPath()
+	}
 	backdrop, theme := s.selectedPwaAppearance()
 	version := backdrop + "." + theme + "." + pwaIconArtworkRevision
 	icons := []map[string]string{
@@ -85,7 +96,7 @@ func (s *Server) handlePWAManifest(w http.ResponseWriter, _ *http.Request) {
 	manifest := map[string]any{
 		"name": "Chiso", "short_name": "Chiso",
 		"description": "Your workspace for AI conversations, tasks, files and terminals.",
-		"id":          "/", "start_url": "/", "scope": "/",
+		"id":          mount, "start_url": ".", "scope": ".",
 		"display": "standalone", "display_override": []string{"window-controls-overlay"},
 		"orientation": "any", "background_color": "#1a1b26", "theme_color": "#1a1b26",
 		"icons": icons,
