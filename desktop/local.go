@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,6 +174,21 @@ func localServerEnv(root, macOSDir string) []string {
 			continue
 		}
 		env = append(env, entry)
+	}
+	// The signed-app verification fixture is confined to disposable Actions
+	// runners. It never receives a real GitHub credential.
+	if fixture := desktopEnv("MUXTERM_MAC_UPDATE_FIXTURE_BASE_URL"); fixture != "" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		parsed, err := url.Parse(fixture)
+		if err == nil && parsed.Scheme == "http" && parsed.Hostname() == "127.0.0.1" && parsed.Port() != "" && parsed.User == nil {
+			filtered := env[:0]
+			for _, entry := range env {
+				key, _, _ := strings.Cut(entry, "=")
+				if key != "GH_TOKEN" && key != "GITHUB_TOKEN" && key != "CHISO_UPDATE_API_URL" && key != "MUXTERM_UPDATE_API_URL" {
+					filtered = append(filtered, entry)
+				}
+			}
+			env = append(filtered, "GH_TOKEN=chiso-actions-fixture-only", "CHISO_UPDATE_API_URL="+strings.TrimRight(fixture, "/")+"/repos/kenotron-ms/chiso/releases/latest")
+		}
 	}
 	return append(env,
 		"PATH="+strings.Join(search, string(os.PathListSeparator)),
