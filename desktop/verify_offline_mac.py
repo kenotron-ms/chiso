@@ -148,7 +148,15 @@ def verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
     if has_draft(): raise AssertionError('Proxy draft was restored from the wrong local origin')
     requested = time.monotonic()
     open_remote()
-    wait_for('cold offline native draft', has_draft, timeout=45)
+    def cold_draft_ready():
+        # Navigation can remove the composer between the visibility and state
+        # probes. Keep polling within the same deadline; the draft must still
+        # restore exactly, and the strict origin-isolation checks stay above.
+        try:
+            return has_draft()
+        except subprocess.CalledProcessError:
+            return False
+    wait_for('cold offline native draft', cold_draft_ready, timeout=45)
     if not proxy.state['dropped']: raise AssertionError('Offline proxy received no refused requests')
     subprocess.run(['screencapture', '-x', str(captures / 'native-offline-cold.png')], check=True)
     result.update(status='PASS', realSessiond=True, draft=marker, refusedRequests=proxy.state['dropped'],
