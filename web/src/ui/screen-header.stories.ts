@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
-import { Folder, PanelRight, Target } from 'lucide';
+import { CalendarClock, Folder, PanelLeft, PanelRight, Target } from 'lucide';
 import { icon } from '../lib/icons.js';
 import './screen-header.js';
 import './button.js';
@@ -25,3 +25,8 @@ export const ActionToolbar: Story = { render:() => html`<div style="margin:-32px
 export const PhoneActionToolbar: Story = { globals:{viewport:{value:'phone390',isRotated:false}},render:ActionToolbar.render };
 export const LightActionToolbar: Story = { globals:{palette:'github-light'},render:ActionToolbar.render };
 export const LongActionToolbar: Story = { render:() => html`<div style="width:min(520px,100%);margin:-32px 0"><chiso-ui-screen-header section="A workspace with a long descriptive name" heading="A conversation with a long descriptive title" with-actions><div slot="actions" style="display:flex;align-items:center;gap:var(--ui-space-4)"><chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Open goal">${icon(Target,{size:16})}</chiso-ui-button><chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Open utility pane">${icon(PanelRight,{size:17})}</chiso-ui-button></div></chiso-ui-screen-header></div>` };
+
+/** The shell owns the trigger; the shared header starts immediately after it. */
+export const TitleOnly: Story = { render:() => html`<div style="position:relative;margin:-32px;--ui-screen-header-padding-left:64px"><chiso-ui-button style="position:absolute;left:12px;top:6px" icon-only variant="quiet" accessible-label="Hide sidebar">${icon(PanelLeft,{size:17})}</chiso-ui-button><chiso-ui-screen-header heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock,{size:18})}</span></chiso-ui-screen-header></div>` };
+export const LightTitleOnly: Story = { ...TitleOnly, globals:{palette:'github-light'} };
+export const TitleWithoutBreadcrumb: Story = { args:{section:'',heading:'Memory'} };

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import './chiso-skills.js';
+import './title-bar.js';
 
 const catalog = [
   { id:'acme/skills/project-notes', name:'project-notes', source:'acme/skills', installs:21200 },
@@ -88,3 +89,6 @@ export const PhoneSearch: Story = {
   render:() => html`<chiso-skills .query=${'project'}></chiso-skills>`,
 };
 export const LightPalette: Story = { globals:{palette:'github-light'} };
+
+export const TitleBarLight: Story = { ...Installed, globals:{palette:'github-light'} };
+export const TitleBarPhone: Story = { ...Installed, globals:{viewport:{value:'phone390',isRotated:false}}, render:() => html`<chiso-title-bar chatTitle="Skills" section="skills"></chiso-title-bar><chiso-skills></chiso-skills>` };

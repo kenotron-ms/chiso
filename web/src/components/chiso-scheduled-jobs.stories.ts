@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import './chiso-scheduled-jobs.js';
+import './title-bar.js';
 
 const now = Date.now();
 const iso = (offsetHours: number) => new Date(now + offsetHours * 3600_000).toISOString();
@@ -92,3 +93,6 @@ export const FailedRunHistory: Story = { play:async ({canvasElement}) => {
   }
   throw new Error('Pull request review History action did not appear');
 } };
+
+export const TitleBarLight: Story = { ...Statuses, globals:{palette:'github-light'} };
+export const TitleBarPhone: Story = { ...Statuses, globals:{viewport:{value:'phone390',isRotated:false}}, render:() => html`<chiso-title-bar chatTitle="Jobs" section="jobs"></chiso-title-bar><chiso-scheduled-jobs></chiso-scheduled-jobs>` };
