@@ -343,8 +343,8 @@ def observe(session, draft, attachment, extra_work=()):
         raise RuntimeError('legacy attachment bytes changed')
     select_chat(session)
     selected=evaluate(session,'''() => {
-      const app=document.querySelector('chiso-app,muxterm-app');
-      const chat=app?.shadowRoot?.querySelector('chiso-sdk-chat,muxterm-sdk-chat');
+      const app=document.querySelector('chiso-app,muxterm-app,mux-app');
+      const chat=app?.shadowRoot?.querySelector('chiso-sdk-chat,muxterm-sdk-chat,mux-sdk-chat');
       return chat?.shadowRoot?.querySelector('textarea[aria-label="Message"]')?.value ?? null;
     }''')
     if selected!=draft:

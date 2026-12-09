@@ -85,6 +85,7 @@ jobs:
         run: bash desktop/verify-quit-mac.sh
 
       - name: Verify native browser control
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: |
           defaults write com.apple.universalaccess reduceMotion -bool false
           MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py

@@ -109,6 +109,21 @@ def tap_label(labels, timeout=30):
     raise RuntimeError('FAIL-Android-native-control: missing ' + repr(labels))
 
 
+def tap_message_input():
+    # The pinned old WebView exposes this textarea as an unnamed EditText.
+    # Select the unique live editor from a fresh hierarchy, not stale bounds.
+    xml = wait_visible_text('Android recovery content stays readable offline.')
+    fields = [node for node in ET.fromstring(xml).iter('node')
+              if node.get('package') == package and node.get('class') == 'android.widget.EditText'
+              and node.get('enabled') == 'true']
+    if len(fields) != 1:
+        raise RuntimeError('FAIL-Android-message-editor: expected one live editor')
+    left, top, right, bottom = map(int, re.findall(r'\d+', fields[0].get('bounds', '')))
+    if right <= left or bottom <= top:
+        raise RuntimeError('FAIL-Android-message-editor: empty bounds')
+    device('shell', 'input', 'tap', str((left+right)//2), str((top+bottom)//2))
+
+
 def tap_terminal_input(timeout=30):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
@@ -299,8 +314,8 @@ try:
     activity_xml = wait_visible_text('Completed')
     (work/'chiso-web-popover.xml').write_text(activity_xml)
     capture('chiso-web-popover')
-    tap_label({'Activity'})
-    tap_label({'Message'})
+    tap_label({'Android recovery content stays readable offline.'})
+    tap_message_input()
     device('shell', 'input', 'text', 'ANDROID_OFFLINE_DRAFT')
     time.sleep(1)
     warm = observe_webview('offline-warm')
