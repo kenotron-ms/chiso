@@ -25,6 +25,7 @@ import (
 // Run metadata lives separately so a long-running job never rewrites an endless
 // chat or run-history document when its schedule changes.
 type sdkJob struct {
+	Watch            *sdkPRWatch             `json:"watch,omitempty"`
 	ID               string                  `json:"id"`
 	CreateClientRef  string                  `json:"createClientRef,omitempty"`
 	CreateHash       string                  `json:"createHash,omitempty"`
@@ -110,6 +111,8 @@ type sdkJobs struct {
 	byChat          map[string]string
 	dispatchWG      sync.WaitGroup
 	knowledgeCursor map[string]uint64
+	watchInFlight   map[string]bool
+	providerBudget  sdkWatchProviderBudget
 }
 
 var errJobOccurrenceRecorded = errors.New("scheduled occurrence already recorded")
@@ -229,8 +232,10 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 			continue
 		}
 		manager.jobs[job.ID] = &job
-		manager.byChat[job.ChatID] = job.ID
-		chats.memoryJobChats.Store(job.ChatID, true)
+		if job.Watch == nil {
+			manager.byChat[job.ChatID] = job.ID
+			chats.memoryJobChats.Store(job.ChatID, true)
+		}
 	}
 	runDir := filepath.Join(manager.dir, "runs")
 	runEntries, _ := os.ReadDir(runDir)
@@ -268,6 +273,9 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 		_ = manager.saveRunLocked(run)
 	}
 	for _, job := range manager.jobs {
+		if job.Watch != nil {
+			continue
+		}
 		if job.PendingAt != nil {
 			recorded := false
 			for _, run := range manager.runs {
@@ -304,6 +312,7 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 		}
 		_ = manager.saveJobLocked(job)
 	}
+	manager.loadWatchBudget()
 	manager.pruneRunsLocked()
 	return manager
 }
@@ -327,6 +336,9 @@ func (m *sdkJobs) pruneRunsLocked() {
 }
 
 func (m *sdkJobs) saveJobLocked(job *sdkJob) error {
+	if job.Watch != nil {
+		return durableWatchJSON(filepath.Join(m.dir, job.ID+".json"), job)
+	}
 	return writeJobFile(filepath.Join(m.dir, job.ID+".json"), job)
 }
 func (m *sdkJobs) saveRunLocked(run *sdkJobRun) error {
@@ -454,6 +466,10 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	// to acquire the chat lock while holding the jobs lock.
 	m.mu.Lock()
 	job := m.jobs[jobID]
+	if job != nil && job.Watch != nil {
+		m.mu.Unlock()
+		return m.checkWatchNow(jobID, clientRef)
+	}
 	if job == nil {
 		m.mu.Unlock()
 		return nil, errors.New("job not found")
@@ -685,6 +701,11 @@ func (m *sdkJobs) tick(now time.Time) {
 	for _, id := range ids {
 		m.mu.Lock()
 		job := m.jobs[id]
+		if job.Watch != nil {
+			m.mu.Unlock()
+			m.scheduleWatch(id, now)
+			continue
+		}
 		if job.ArchivedAt != nil || !job.Enabled || job.NextRun.IsZero() || job.NextRun.After(now) {
 			m.mu.Unlock()
 			continue
@@ -736,7 +757,9 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 			if job.ArchivedAt != nil && r.URL.Query().Get("include_archived") != "true" {
 				continue
 			}
-			summary := sdkJobSummary{sdkJob: *job}
+			snapshot := *job
+			snapshot.Watch = clonePRWatch(job.Watch)
+			summary := sdkJobSummary{sdkJob: snapshot}
 			if run := m.runs[job.LastRunID]; run != nil {
 				copy := *run
 				copy.Logs = nil
@@ -898,6 +921,10 @@ func (s *Server) handleSDKJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if job.ArchivedAt != nil {
 		http.Error(w, "job is archived", http.StatusConflict)
+		return
+	}
+	if job.Watch != nil {
+		m.updateWatchLocked(w, r, job)
 		return
 	}
 	var request struct {

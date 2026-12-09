@@ -451,6 +451,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("DELETE /api/connections/workiq", protect(http.HandlerFunc(s.handleWorkIQRemote)))
 	s.mux.Handle("GET /api/sdk-jobs", protect(http.HandlerFunc(s.handleSDKJobs)))
 	s.mux.Handle("POST /api/sdk-jobs", protect(http.HandlerFunc(s.handleSDKJobs)))
+	s.mux.Handle("POST /api/sdk-job-watches", protect(http.HandlerFunc(s.handleSDKPRWatchCreate)))
 	s.mux.Handle("GET /api/sdk-jobs/{id}", protect(http.HandlerFunc(s.handleSDKJob)))
 	s.mux.Handle("PATCH /api/sdk-jobs/{id}", protect(http.HandlerFunc(s.handleSDKJob)))
 	s.mux.Handle("POST /api/sdk-jobs/{id}/run", protect(http.HandlerFunc(s.handleSDKJobRun)))

@@ -1,3 +1,4 @@
+import './chiso-watch-alert.js';
 import { isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
@@ -69,13 +70,13 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { recovery?: string; model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { id?:string; recovery?: string; model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
 type TurnUsage = UsageObservation & { unavailable?: boolean };
 type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: string };
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { key: number; turn: number; kind: 'user' | 'interjection' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'interjection' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -168,6 +169,8 @@ export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
   @property() sessionId = '';
   @property({ type:Boolean }) standalone = false;
+  @property({ type:Boolean, reflect:true, attribute:'shell-actions' }) shellActions = false;
+  toggleUtilityPane() { this.setPaneMode(this.drawerOpen ? 'chat' : 'split'); }
 
   private popOutChat() {
     if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
@@ -392,6 +395,7 @@ export class ChisoSDKChat extends LitElement {
     .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
     @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
     .chat-screen-header.with-utility { --ui-screen-header-width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
+    :host([shell-actions]) .chat-screen-header.with-utility { --ui-screen-header-width:100%; width:var(--ui-screen-header-width); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
     .chat-action-error { padding:var(--ui-space-3) var(--ui-space-5); }
@@ -711,6 +715,14 @@ export class ChisoSDKChat extends LitElement {
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
+    :host([shell-actions]) .drawer { height:100%; margin-top:0; }
+    @media(max-width:767.98px) {
+      :host([shell-actions]) .drawer, :host([shell-actions]) .layout.preview-focused .drawer {
+        top:calc(var(--ui-window-chrome-height,0px) + var(--ui-nav-height) + env(safe-area-inset-top,0px));
+        height:calc(100dvh - var(--ui-window-chrome-height,0px) - var(--ui-nav-height) - env(safe-area-inset-top,0px));
+        padding-top:0;
+      }
+    }
     @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--ui-window-chrome-height,0px); height:calc(100dvh - var(--ui-window-chrome-height,0px)); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
@@ -936,11 +948,14 @@ export class ChisoSDKChat extends LitElement {
     try {
       const response = await fetch(apiPath('/api/sdk-jobs'));
       if (!response.ok) return;
-      const jobs = await response.json() as { chatId:string; name:string }[];
-      if (this.sessionId === id) this.scheduledJob = jobs.find(job => job.chatId === id);
+      const jobs = await response.json() as { chatId:string; name:string; watch?:unknown }[];
+      if (this.sessionId === id) this.scheduledJob = jobs.find(job => job.chatId === id && !job.watch);
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    if (this.shellActions && (changed.has('drawerOpen') || changed.has('sessionId'))) {
+      this.dispatchEvent(new CustomEvent('utility-state',{detail:{open:this.drawerOpen},bubbles:true,composed:true}));
+    }
     if (this.standalone && changed.has('chat') && this.chat) {
       document.title = `${this.chat.title || 'Chat'} · Chiso`;
     }
@@ -2050,6 +2065,9 @@ export class ChisoSDKChat extends LitElement {
       if (last?.role === role) entries[entries.length - 1] = { ...last, done:true };
       this.voiceEntries = entries;
     }
+    else if (event.type === 'watch.alert') {
+      if(!blocks.some(block=>block.kind==='watch-alert' && block.id===event.id)) blocks.push({key:++this.nextBlockKey,turn:this.currentTurn,kind:'watch-alert',id:event.id,text:event.text || '',at:event.at,output:event.raw,done:true});
+    }
     else if (event.type === 'question.requested' || event.type === 'question.suggested') {
       const request = event.raw as {questions?:QuestionPrompt[]; unavailable?:string} | undefined;
       const questions = request?.questions;
@@ -2854,6 +2872,7 @@ export class ChisoSDKChat extends LitElement {
         else if (item.kind === 'question') steps.push(this.questionCard(item));
         else if (item.kind === 'delegate') steps.push(this.agentCard(item, agents));
         else if (item.kind === 'lane-report') steps.push(this.laneCard(item));
+        else if (item.kind === 'watch-alert') steps.push(html`<chiso-watch-alert .alert=${item.output}></chiso-watch-alert>`);
         else if (item.kind === 'chat-message') steps.push(this.chatMessageCard(item));
         else if (item.kind === 'status' || item.kind === 'error') steps.push(html`<div class="${item.kind}">${item.workId ? this.workNotice(item.text, item.workId) : item.text}</div>`);
         else if (item.kind === 'voice-input' || item.kind === 'voice-output') steps.push(html`<div class="voice-work"><span class="work-icon">${icon(Mic,{size:14})}</span><span><strong>${item.kind === 'voice-input' ? item.source === 'steer' ? 'Voice steer' : 'You said' : 'Voice replied'}</strong>${item.text ? html` · ${item.text}` : nothing}</span></div>`);
@@ -3240,7 +3259,7 @@ export class ChisoSDKChat extends LitElement {
         const timeline = open && row.work.some(item => item.kind !== 'progress') ? this.workTimeline(block.turn, row.work, agents) : nothing;
         return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${timeline}</div>` : nothing}</details></div>`;
       }
-      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
+      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'watch-alert' ? html`<chiso-watch-alert .alert=${block.output}></chiso-watch-alert>` : block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
   }
   private toggleWorkDisclosure(turn: number, event: MouseEvent) {
@@ -3849,9 +3868,9 @@ export class ChisoSDKChat extends LitElement {
       ${this.compact && !this.standalone ? html`<chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</chiso-ui-button>` : nothing}
       ${this.standalone ? html`<chiso-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>` : nothing}
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
-      ${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
+      ${!this.shellActions ? html`${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
       <chiso-notification-bell .compact=${this.compact}></chiso-notification-bell>
-      <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div></div>
+      <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div>` : nothing}</div>
     </chiso-ui-screen-header>
     ${this.chatActionError ? html`<chiso-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</chiso-ui-feedback>` : nothing}
     ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}

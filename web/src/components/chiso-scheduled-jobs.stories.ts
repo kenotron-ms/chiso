@@ -131,3 +131,12 @@ export const ArchiveError: Story = {
   }},
   play:Archiving.play,
 };
+
+const watchRows=['pending','failure','superseded','retrying','delivered','target-archived','refused','budget-exhausted'].map((state,index)=>({
+  id:`watch-${state}`,chatId:'chat-review',name:`PR watch · ${state}`,brief:'Tell me when required checks succeed',revision:1,schedule:'',timezone:'UTC',enabled:!['delivered','refused','budget-exhausted'].includes(state),nextRun:iso(0.05),createdAt:iso(-index),
+  watch:{sourceUrl:'https://github.com/example/project/pull/42',condition:'required_checks_success',state,checks:4,requests:8,agentInvocations:0,last:{head:'abc123def4567890',state,summary:state==='retrying'?'GitHub: rate limited':`3 required checks: ${state}`,at:iso(-0.01)}},
+}));
+export const PRWatches: Story = {parameters:{apiFixture:jobsFixture(watchRows)}};
+export const PhonePRWatches: Story = {...PRWatches,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const ExhaustedPRWatch: Story = {parameters:{apiFixture:jobsFixture(watchRows.filter(row=>row.watch.state==='budget-exhausted'))}};

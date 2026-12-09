@@ -7,6 +7,7 @@ catalog, while the live app is the behavior source of truth.
 
 | Pattern | Current location | Shared destination | State |
 | --- | --- | --- | --- |
+| Global screen actions | App shell, phone navigation and Settings | `chiso-shell-actions`, existing Notification Bell, Library and Button | One shared action rail puts Notifications last across routes and splits; only a present utility trigger follows it. Absent actions consume no reserved slots. Screen Header and Dock reserve its token-based width. Phone Terminal puts Settings before Notifications in the rail to preserve pane selection and existing controls. `Shell/Global notification actions` catalogs empty, unread, loading/error, utility and phone navigation states. Notification history and policy remain owned by the existing store and popup. |
 | Agent question and approval instructions | `chiso-sdk-chat`, `chiso-ui-question-form` | Shared Question Form, safe Markdown renderer and existing contextual chat/file references | Active and answered prompts and option descriptions render supported Markdown. Fieldset legends and described fields keep instructions accessible; linked descriptions sit outside option labels. Radio, checkbox, custom answer and password submission semantics stay with the existing form. `Components/Question form` catalogs Markdown, answered, permission and unsafe-input states. Live dev-local covers Codex, OpenCode ACP and Amplifier Unified request paths. |
 | Persistent Activity chip | `chat-activity`, `chiso-sdk-chat`, `chiso-new-chat` | Existing compact chip template and semantic tokens | The native button retains `popovertarget` ownership, browser light dismissal, and Escape focus restoration in the same shadow root. Its one native control moved from `chiso-sdk-chat` into the shared template; the total is unchanged. Turn metrics and independently sourced Goal remain in the anchored popup. |
 | Activity goal icon group | `chiso-sdk-chat`, `goal-controls`, `button-group` | shared icon-only Button focus/disabled/touch behavior and semantic joined-group tokens | The compact group has fixed Pause/Resume, Reset and Clear icon positions, a shared outline and dividers, accessible names and tooltips. Reset enables only after a finished goal; Pause/Resume keeps the existing state mapping. The popup fences the displayed goal revision, disables pending/uncertain/unsupported mutations, and retains Open Goal after Clear. `Screens/Chat` catalogs lifecycle, pending, failed, unsupported and phone states. No new native controls or palette exceptions. |
@@ -99,6 +100,19 @@ their screen stories and the live app.
 | Settings Voice | Aligned text and status glyph gutter | Configuration facts and check results form one scannable column; marker shape and wording carry meaning, with shared semantic status colors. It is not an alert panel. | Voice mode, failure and phone Settings stories. |
 | Dockview, xterm, Monaco, BlockNote, PDF | Library-owned tab, terminal, editor, and canvas DOM | These integrations control rendering, selection, and document or terminal state. App chrome around them uses shared tokens and controls. | Dock, Utility, Page visualization and PDF stories; live terminal and Utility. |
 | Chat, Utility and PDF | Dynamic virtual-spacer, split-rail, progress and canvas dimensions | Their values come from measured content, user resizing, progress data, or PDF pixel ratio. Named tokens define the surrounding bounds. | Chat/Utility/PDF stories and live resize or preview flows. |
+
+
+## PR watch messages
+
+`chiso-watch-alert` is a specialized informational transcript card for the
+structured GitHub PR condition result. It uses shared semantic typography,
+surface, border, spacing and success tokens; it owns no interactive control
+beyond the validated source link. It is separate from user input and never
+steers a turn. `Chat/PR watch alert` catalogs desktop and phone delivery;
+`Screens/Scheduled jobs` PR Watches stories catalog pending, failure,
+superseded, retrying, delivered, archived-target and refused rows. Watch
+lifecycle actions reuse the shared Jobs icon pill, History/Edit and Archive
+menu, with Check now replacing Run now.
 
 ## Shelved surfaces
 

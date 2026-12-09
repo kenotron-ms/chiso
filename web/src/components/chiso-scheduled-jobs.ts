@@ -26,7 +26,8 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 type WorkTrigger = { events:string[]; projectIds?:string[]; labels?:string[] };
 type WorkEvent = { workId:string; type:string; revision:number; title:string; summary?:string; blockedReason?:string; outcome?:string; projectIds:string[]; labels:string[] };
-type Job = { id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
+type Watch = {sourceUrl:string;condition:string;state:string;checks:number;requests:number;agentInvocations:number;last?:{head:string;state:string;summary:string;at:string}};
+type Job = { watch?:Watch; id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
 type Run = { id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
 function runLabel(run:Run):string { return run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
@@ -74,12 +75,15 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private formLabels = '';
   @state() private formZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   @state() private formEnabled = true;
+  @state() private formWatch = false;
+  @state() private formPRURL = '';
+  private formCreateRef = '';
   private timer?: number;
   private lastCreateFromChat = '';
   private availableChats(): SDKChat[] {
     const chats=[...sdkChats.chats];
     if (this.editorChat && !chats.some(chat=>chat.id===this.editorChat?.id)) chats.unshift(this.editorChat);
-    return chats.filter(chat => !chat.archived && !this.jobs.some(job => job.chatId === chat.id));
+    return chats.filter(chat => !chat.archived && (this.formWatch || !this.jobs.some(job => job.chatId === chat.id && !job.watch)));
   }
 
   static override styles = css`
@@ -190,7 +194,7 @@ export class ChisoScheduledJobs extends LitElement {
   }
   private chatFor(job:Job):SDKChat|undefined { return sdkChats.chats.find(chat => chat.id === job.chatId); }
   private latest(job:Job):Run|undefined { return job.latestRun; }
-  private status(job:Job):string { const latest=this.latest(job); return job.activeRunId ? 'Running' : latest && ['failed','outcome-unknown'].includes(latest.status) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Active'; }
+  private status(job:Job):string { if(job.watch) return job.watch.state === 'delivered' ? 'Delivered' : ['refused','undeliverable','budget-exhausted','closed','merged'].includes(job.watch.state) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Watching'; const latest=this.latest(job); return job.activeRunId ? 'Running' : latest && ['failed','outcome-unknown'].includes(latest.status) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Active'; }
   private async openHistory(job:Job) {
     this.selectedJob=job.id; this.detail=undefined;
     await this.refresh(); await this.loadRun(this.runs[job.id]?.[0]);
@@ -237,9 +241,10 @@ export class ChisoScheduledJobs extends LitElement {
     finally { this.busy=''; this.archiving=''; }
   }
   private async toggle(job:Job) { this.busy=job.id; this.error=''; try { await this.request<Job>(`/api/sdk-jobs/${job.id}`,{method:'PATCH',body:JSON.stringify({enabled:!job.enabled})}); await this.refresh(); } catch(error) { this.error=String(error); } finally { this.busy=''; } }
-  private async openEditorForChat(chatID = '') {
+  private async openEditorForChat(chatID = '', jobID = '') {
     await this.refresh();
-    const existing=this.jobs.find(job=>job.chatId===chatID);
+    const existing=jobID ? this.jobs.find(job=>job.id===jobID) : this.jobs.find(job=>job.chatId===chatID && !job.watch);
+    this.formWatch=!!existing?.watch; this.formPRURL=existing?.watch?.sourceUrl || ''; this.formCreateRef=crypto.randomUUID();
     let chat=sdkChats.chats.find(item=>item.id===chatID);
     if (chatID && !chat) {
       try { chat=await this.request<SDKChat>(`/api/sdk-chats/${encodeURIComponent(chatID)}`); }
@@ -286,6 +291,11 @@ export class ChisoScheduledJobs extends LitElement {
   private async saveEditor() {
     this.busy='editor'; this.error='';
     try {
+      if(this.formWatch) {
+        const payload=this.editorJob ? {name:this.formName.trim(),enabled:this.formEnabled} : {clientRef:this.formCreateRef,chatId:this.formChat,name:this.formName.trim(),prUrl:this.formPRURL.trim(),condition:'required_checks_success',enabled:this.formEnabled};
+        await this.request<Job>(this.editorJob ? `/api/sdk-jobs/${this.editorJob}` : '/api/sdk-job-watches',{method:this.editorJob?'PATCH':'POST',body:JSON.stringify(payload)});
+        this.editorOpen=false; await this.refresh(); return;
+      }
       if (!this.formScheduleEnabled && !this.formEvents.length && !this.formKnowledge) throw new Error('Choose a trigger for this job.');
       const labels=this.formLabels.split(',').map(label=>label.trim()).filter(Boolean);
       const payload={knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
@@ -301,38 +311,39 @@ export class ChisoScheduledJobs extends LitElement {
     const last = this.latest(job);
     const status = this.status(job);
     const chatState = this.chatFor(job)?.state;
-    const runDisabled = !!job.activeRunId || chatState === 'working' || chatState === 'starting'
+    const runDisabled = job.watch ? !job.enabled || !!this.busy : !!job.activeRunId || chatState === 'working' || chatState === 'starting'
       || chatState === 'uncertain' || !!this.busy;
     return html`
       <tr>
         <td data-label="Job">
           <span class="job-name">${job.name}</span>
           ${renderChatReference({sessionId:job.chatId, host:''}, job.name)}
-          <small title=${job.brief}>${job.brief}</small>
+          <small title=${job.brief}>${job.watch ? job.watch.last?.summary || 'Waiting for the first check' : job.brief}</small>
         </td>
         <td data-label="Status"><chiso-ui-status-badge dot
           tone=${status === 'Needs attention' ? 'warning' : status === 'Running' ? 'info' : status === 'Active' ? 'success' : 'neutral'}
           >${status}</chiso-ui-status-badge></td>
         <td class="schedule" data-label="Triggers" title=${job.schedule}>
+          ${job.watch ? html`<a href=${job.watch.sourceUrl} target="_blank" rel="noopener noreferrer">GitHub PR</a><small>Required checks succeed · once</small><small>${job.watch.state} · ${job.watch.requests} requests</small>` : nothing}
           ${job.knowledgeTrigger ? html`<small>Project knowledge changes</small>` : nothing}
           ${job.workTrigger ? html`Work: ${job.workTrigger.events.join(', ')}<small>${job.workTrigger.projectIds?.length ? `Project: ${job.workTrigger.projectIds.map(id=>sdkChats.projects.find(project=>project.id===id)?.name || id).join(', ')} · ` : ''}${job.workTrigger.labels?.length ? `Labels: ${job.workTrigger.labels.join(', ')}` : 'All labels'}</small>` : nothing}
           ${job.schedule ? html`${job.scheduleLabel || job.schedule}<small>${job.timezone} · ${job.schedule}</small>` : nothing}
         </td>
-        <td data-label="Next run">${job.enabled ? job.schedule ? timeLabel(job.nextRun) : 'On matching event' : '—'}</td>
-        <td data-label="Last run">${last ? html`${timeLabel(last.startedAt)}<small>${runLabel(last)} · ${last.status}</small>` : 'Never'}</td>
+        <td data-label="Next run">${job.enabled ? job.watch || job.schedule ? timeLabel(job.nextRun) : 'On matching event' : '—'}</td>
+        <td data-label="Last run">${job.watch ? html`${timeLabel(job.watch.last?.at)}<small>${job.watch.last?.head ? `Head ${job.watch.last.head.slice(0,8)}` : 'No observation yet'}</small>` : last ? html`${timeLabel(last.startedAt)}<small>${runLabel(last)} · ${last.status}</small>` : 'Never'}</td>
         <td data-label="Actions"><div class="row-actions">
           <div class="button-group" role="group" aria-label="Run controls for ${job.name}">
             <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.enabled ? 'Pause job' : 'Resume job'}
-              tooltip=${job.enabled ? 'Pause job' : 'Resume job'} ?disabled=${!!this.busy}
+              tooltip=${job.enabled ? 'Pause job' : 'Resume job'} ?disabled=${!!this.busy || !!job.watch && ['delivered','undeliverable','closed','merged','budget-exhausted'].includes(job.watch.state)}
               @click=${() => void this.toggle(job)}>${icon(job.enabled ? Pause : Play,{size:14})}</chiso-ui-button>
-            <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="Run now"
-              tooltip=${chatState === 'working' ? 'Wait for the job chat to finish its current turn' : 'Run now'}
+            <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.watch ? 'Check now' : 'Run now'}
+              tooltip=${job.watch ? 'Check now' : chatState === 'working' ? 'Wait for the job chat to finish its current turn' : 'Run now'}
               ?disabled=${runDisabled} @click=${() => void this.runNow(job)}>${icon(Zap,{size:14})}</chiso-ui-button>
           </div>
           <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="History" tooltip="History"
             @click=${() => void this.openHistory(job)}>${icon(History,{size:16})}</chiso-ui-button>
           <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="Edit job" tooltip="Edit job" ?disabled=${!!this.busy}
-            @click=${() => void this.openEditorForChat(job.chatId)}>${icon(Pencil,{size:16})}</chiso-ui-button>
+            @click=${() => void this.openEditorForChat(job.chatId,job.id)}>${icon(Pencil,{size:16})}</chiso-ui-button>
           <chiso-ui-button class="job-menu-trigger" size="small" variant="quiet" icon-only accessible-label="More job actions" tooltip="More job actions"
             haspopup="menu" .expanded=${this.menuJob===job.id} ?busy=${this.archiving===job.id} ?disabled=${!!this.busy}
             @click=${(event:Event) => { this.menuTrigger=event.currentTarget as HTMLElement; this.menuJob=this.menuJob===job.id ? '' : job.id; }}>${icon(Ellipsis,{size:16})}</chiso-ui-button>
@@ -377,7 +388,7 @@ export class ChisoScheduledJobs extends LitElement {
 
   private renderEditor() {
     const editing = !!this.editorJob;
-    const title = editing ? 'Edit job' : 'Create job';
+    const title = editing ? this.formWatch ? 'Edit watch' : 'Edit job' : this.formWatch ? 'Create PR watch' : 'Create job';
     const conversation = sdkChats.chats.find(chat => chat.id === this.formChat)?.title || this.formChat;
     const chatOptions = [
       { value:'', label:'Choose a chat' },
@@ -387,7 +398,8 @@ export class ChisoScheduledJobs extends LitElement {
       @dismiss=${() => { this.editorOpen = false; this.error = ''; }}>
       <div class="editor">
         <h2>${title}</h2>
-        <p>The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.</p>
+        <p>${this.formWatch ? 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.'}</p>
+        ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'}]} @change=${(event:Event) => {this.formWatch=(event.target as ChisoUISelect).value==='watch';}}></chiso-ui-select>` : nothing}
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
           ${editing
@@ -399,7 +411,7 @@ export class ChisoScheduledJobs extends LitElement {
           @click=${() => this.emit('job-new')}>Start a new chat for this job</chiso-ui-button>` : nothing}
         <chiso-ui-text-field class="field" label="Job name" .value=${this.formName}
           @input=${(event:InputEvent) => { this.formName = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
-        <chiso-ui-text-area class="field" label="Standing instructions" .value=${this.formBrief}
+        ${!this.formWatch ? html`<chiso-ui-text-area class="field" label="Standing instructions" .value=${this.formBrief}
           @input=${(event:InputEvent) => { this.formBrief = (event.target as ChisoUITextArea).value; }}></chiso-ui-text-area>
         <chiso-ui-button class="field" size="small" variant="quiet" ?disabled=${!this.formChat || !!this.busy}
           @click=${() => void this.useLatestChatAnswer()}>Use the latest chat answer as a draft</chiso-ui-button>
@@ -438,14 +450,15 @@ export class ChisoScheduledJobs extends LitElement {
               .value=${this.formLabels} @input=${(event:InputEvent) => { this.formLabels=(event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
           ` : nothing}
         </section>
-        <chiso-ui-switch layout="row" label="Enable job" description="Allow automatic schedule and Work event runs"
+        ` : html`<chiso-ui-text-field class="field" label="GitHub PR URL" description="Alert once every required check reports success on the current head." .value=${this.formPRURL} ?readonly=${editing} @input=${(event:InputEvent) => {this.formPRURL=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>`}
+        <chiso-ui-switch layout="row" label=${this.formWatch ? 'Enable watch' : 'Enable job'} description=${this.formWatch ? 'Check quietly and send one alert when the condition matches' : 'Allow automatic schedule and Work event runs'}
           .checked=${this.formEnabled} ?disabled=${!!this.busy}
           @change=${(event:Event) => { this.formEnabled = (event.target as ChisoUISwitch).checked; }}></chiso-ui-switch>
         <div class="actions">
           <chiso-ui-button variant="secondary" @click=${() => { this.editorOpen = false; this.error = ''; }}>Cancel</chiso-ui-button>
           <chiso-ui-button variant="primary" ?busy=${this.busy === 'editor'}
-            ?disabled=${!!this.busy || !this.formChat || !this.formName.trim() || !this.formBrief.trim()}
-            @click=${() => void this.saveEditor()}>${editing ? 'Save changes' : 'Create job'}</chiso-ui-button>
+            ?disabled=${!!this.busy || !this.formChat || !this.formName.trim() || (this.formWatch ? !this.formPRURL.trim() : !this.formBrief.trim())}
+            @click=${() => void this.saveEditor()}>${editing ? 'Save changes' : this.formWatch ? 'Create watch' : 'Create job'}</chiso-ui-button>
         </div>
       </div>
     </chiso-ui-dialog>`;
@@ -461,7 +474,7 @@ export class ChisoScheduledJobs extends LitElement {
     const current = this.jobs.find(job => job.id === this.selectedJob);
     const statusOptions = [
       { value:'all', label:'All statuses' }, { value:'active', label:'Active' },
-      { value:'paused', label:'Paused' }, { value:'running', label:'Running' },
+      { value:'watching', label:'Watching' }, { value:'delivered', label:'Delivered' }, { value:'paused', label:'Paused' }, { value:'running', label:'Running' },
       { value:'needs-attention', label:'Needs attention' },
     ];
     return html`
