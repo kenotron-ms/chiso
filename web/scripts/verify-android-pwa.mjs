@@ -12,7 +12,7 @@ const origin='http://127.0.0.1:8340',chat='22000000000000000000000000000021';
 const note='Android Chrome PWA recovery notes stay readable offline.';
 const draft='ANDROID_CHROME_PWA_DRAFT_KEPT';
 const result={scenario:'installed Android Chrome PWA, full browser process close and network/backend loss',status:'checking',actions:[]};
-let browser,debugPort,uiSequence=0,phase='setup',hostStopped=false;
+let browser,debugPort,uiSequence=0,phase='setup',hostStopped=false,chromePromosDismissed=0;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const adb=(...args)=>execFileSync(adbPath,['-s',serial,...args],{encoding:'utf8',timeout:30000}).trim();
 const command=(...args)=>execFileSync(args[0],args.slice(1),{encoding:'utf8',timeout:45000}).trim();
@@ -34,6 +34,18 @@ async function tap(labels,timeout=30000){
     try{nodes=await tree();}catch(error){await writeFile(join(work,'last-ui-error.txt'),String(error));}
     const matches=labels.flatMap(label=>nodes.filter(node=>node.enabled==='true'&&[node.text,node['content-desc']].includes(label)))
       .sort((a,b)=>Number(b.clickable==='true')-Number(a.clickable==='true')||Number(b.class?.includes('Button'))-Number(a.class?.includes('Button')));
+    const promo=nodes.some(node=>node.package==='com.android.chrome'&&[
+      'Chrome notifications make things easier','Make Chrome your default browser'
+    ].includes(node.text));
+    if(!matches.length&&promo&&chromePromosDismissed<4){
+      const decline=nodes.find(node=>node.package==='com.android.chrome'&&node.enabled==='true'&&node.clickable==='true'&&['No thanks','Not now'].includes(node.text));
+      const bounds=decline?.bounds?.match(/\d+/g)?.map(Number);
+      if(bounds?.length===4){
+        result.actions.push({phase,kind:'dismiss Chrome setup promo',selected:decline,uiSequence});await save();
+        adb('shell','input','tap',String(Math.round((bounds[0]+bounds[2])/2)),String(Math.round((bounds[1]+bounds[3])/2)));
+        chromePromosDismissed++;await sleep(1000);continue;
+      }
+    }
     for(const node of matches){
       const bounds=node.bounds?.match(/\d+/g)?.map(Number);
       if(bounds?.length!==4||bounds[2]<=bounds[0]||bounds[3]<=bounds[1])continue;
