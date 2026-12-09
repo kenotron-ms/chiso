@@ -9,6 +9,8 @@ export class ChisoUIScreenHeader extends LitElement {
   @property() section = '';
   @property() heading = '';
   @property() label = '';
+  /** A page icon belongs to the title, independently of optional breadcrumbs. */
+  @property({ type:Boolean, reflect:true, attribute:'with-title-icon' }) withTitleIcon = false;
   @property({ type:Boolean, reflect:true, attribute:'with-section-icon' }) withSectionIcon = false;
   @property({ type:Boolean, reflect:true, attribute:'with-actions' }) withActions = false;
   @property({ type:Boolean, reflect:true, attribute:'with-leading' }) withLeading = false;
@@ -23,9 +25,11 @@ export class ChisoUIScreenHeader extends LitElement {
     slot[name='section-icon']::slotted(*) { display:flex; align-items:center; justify-content:center; width:100%; height:100%; line-height:0; }
     .section-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .divider { flex:none; color:var(--ui-text-muted); }
+    .title-icon { display:flex; align-items:center; justify-content:center; flex:none; width:var(--ui-icon-md); height:var(--ui-icon-md); color:var(--ui-text-muted); }
+    slot[name='title-icon']::slotted(*) { display:flex; align-items:center; justify-content:center; width:100%; height:100%; line-height:0; }
     .heading { display:flex; align-items:center; flex:1; min-width:0; overflow:hidden; }
     slot[name='heading'] { display:flex; align-items:center; min-width:0; overflow:hidden; }
-    strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+    strong,h1 { margin:0; font:inherit; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
     slot[name='actions'] { display:flex; align-items:center; flex:none; margin-left:auto; }
     slot[name='leading'] { display:flex; align-items:center; flex:none; }
     @media (max-width:767.98px) {
@@ -51,7 +55,7 @@ export class ChisoUIScreenHeader extends LitElement {
   `;
 
   override render() {
-    return html`<header aria-label=${this.label || nothing}>${this.withLeading ? html`<slot name="leading"></slot>` : nothing}<span class="section">${this.withSectionIcon ? html`<span class="section-icon" aria-hidden="true"><slot name="section-icon"></slot></span>` : nothing}<span class="section-label">${this.section}</span></span><span class="divider" aria-hidden="true">›</span><span class="heading"><slot name="heading"><strong>${this.heading}</strong></slot></span>${this.withActions ? html`<slot name="actions"></slot>` : nothing}</header>`;
+    return html`<header aria-label=${this.label || nothing}>${this.withLeading ? html`<slot name="leading"></slot>` : nothing}${this.section ? html`<span class="section">${this.withSectionIcon ? html`<span class="section-icon" aria-hidden="true"><slot name="section-icon"></slot></span>` : nothing}<span class="section-label">${this.section}</span></span><span class="divider" aria-hidden="true">›</span>` : nothing}${this.withTitleIcon ? html`<span class="title-icon" aria-hidden="true"><slot name="title-icon"></slot></span>` : nothing}<span class="heading"><slot name="heading">${this.withTitleIcon ? html`<h1>${this.heading}</h1>` : html`<strong>${this.heading}</strong>`}</slot></span>${this.withActions ? html`<slot name="actions"></slot>` : nothing}</header>`;
   }
 }
 

@@ -1,3 +1,5 @@
+import { CalendarClock } from 'lucide';
+import { icon } from '../lib/icons.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { renderChatReference } from '../lib/chat-reference.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -410,8 +412,8 @@ export class ChisoScheduledJobs extends LitElement {
       { value:'needs-attention', label:'Needs attention' },
     ];
     return html`
-      <chiso-ui-screen-header section="Automation" heading="Jobs"></chiso-ui-screen-header>
-      <chiso-ui-page-intro heading="Jobs" description="Run on a schedule or when Work changes">
+      <chiso-ui-screen-header heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock, {size:18})}</span></chiso-ui-screen-header>
+      <chiso-ui-page-intro description="Run on a schedule or when Work changes">
         <chiso-ui-button slot="action" variant="primary" @click=${() => void this.openEditorForChat()}>＋ New job</chiso-ui-button>
       </chiso-ui-page-intro>
       <main class="content">

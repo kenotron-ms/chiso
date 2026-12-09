@@ -6,7 +6,7 @@ import './chiso-pane-picker.js';
 import './mic-button.js';
 import '../ui/button.js';
 import { icon } from '../lib/icons.js';
-import { Folder, FolderOpen, Menu, Search, Settings } from 'lucide';
+import { BookOpen, CalendarClock, Folder, FolderOpen, Menu, Puzzle, Search, Settings } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { homeSessions } from '../lib/home-sessions.js';
 import { needsInputCount } from '../lib/session-state.js';
@@ -109,6 +109,7 @@ export class ChisoTitleBar extends LitElement {
       letter-spacing: 0;
     }
 
+    .section-icon { display:flex; align-items:center; flex:none; margin-inline:var(--ui-space-2); color:var(--ui-text-muted); }
     .chat-title {
       flex: 1;
       min-width: 0;
@@ -174,6 +175,7 @@ export class ChisoTitleBar extends LitElement {
   @property({ type: Boolean }) drawerOpen = false;
 
   @property({ type: String }) chatTitle = '';
+  @property() section: '' | 'jobs' | 'memory' | 'skills' = '';
 
   /** Wide workspace chrome reuses this title bar without a drawer control. */
   @property({ type: Boolean, reflect: true }) desktop = false;
@@ -243,6 +245,7 @@ export class ChisoTitleBar extends LitElement {
             ${icon(Menu, { size: 20 })}
             ${needs ? html`<span class="needs-dot" aria-hidden="true"></span>` : ''}
           </chiso-ui-button>`}
+      ${this.section ? html`<span class="section-icon" aria-hidden="true">${icon({jobs:CalendarClock,memory:BookOpen,skills:Puzzle}[this.section],{size:18})}</span>` : ''}
       ${this.chatTitle
         ? html`<span class="chat-title">${this.chatTitle}</span>`
         : html`<div class="brand">
