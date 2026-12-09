@@ -28,8 +28,11 @@ attempt/request counts and next-check time. Start at 30 seconds, back off
 unchanged pending/failure to at most 5 minutes, and retry network/5xx failures
 with jitter to at most 15 minutes. Honor Retry-After and rate-limit reset even
 when they exceed that backoff cap. Share a persisted provider request gate across
-all watches (at most 30 requests/minute); Check now obeys that gate too. Limit a
-watch to 7 days/2,000 checks; budget exhaustion pauses for a human decision.
+all watches (30 requests per persisted 60-second window); Check now obeys that gate too. Limit a
+watch’s provider polling to 7 days/2,000 checks; exhaustion stops an unmatched watch.
+An already journaled alert finishes delivery without more provider reads, including
+after a lost acknowledgement at the limit. Pause/archive still stop delivery.
+A human can create a new watch to continue polling.
 Use conditional GET for effective branch rules; GraphQL has no conditional-read
 contract, so each current-head check is fresh. Cache validators and bodies
 together. HTTP requests time out; neither retries nor pending results emit chat,

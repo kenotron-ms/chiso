@@ -218,6 +218,10 @@ func (m *sdkJobs) updateWatchLocked(w http.ResponseWriter, r *http.Request, job 
 		job.Name = name
 	}
 	if req.Enabled != nil {
+		if *req.Enabled && job.Watch.Alert == nil && (job.Watch.Checks >= 2000 || !time.Now().UTC().Before(job.Watch.ExpiresAt)) {
+			http.Error(w, "watch budget exhausted; create a new watch to continue", http.StatusConflict)
+			return
+		}
 		if *req.Enabled && (job.Watch.State == "delivered" || job.Watch.State == "undeliverable" || job.Watch.State == "closed" || job.Watch.State == "merged") {
 			http.Error(w, "one-shot watch has ended; create a new watch", 409)
 			return
@@ -287,7 +291,7 @@ func (m *sdkJobs) admitWatchLocked(job *sdkJob, now time.Time) bool {
 	if job.ArchivedAt != nil || !job.Enabled || job.Watch == nil || m.watchInFlight[job.ID] {
 		return false
 	}
-	if job.Watch.Checks >= 2000 || !now.Before(job.Watch.ExpiresAt) {
+	if job.Watch.Alert == nil && (job.Watch.Checks >= 2000 || !now.Before(job.Watch.ExpiresAt)) {
 		job.Enabled = false
 		job.NextRun = time.Time{}
 		job.Watch.State = "budget-exhausted"
@@ -403,6 +407,9 @@ func (m *sdkJobs) pollWatch(parent context.Context, id, runID string) {
 	job.NextRun = time.Time{}
 	if job.Enabled {
 		job.NextRun = now.Add(next + time.Duration(rand.IntN(5000))*time.Millisecond)
+		if job.Watch.Alert == nil && job.NextRun.After(job.Watch.ExpiresAt) {
+			job.NextRun = job.Watch.ExpiresAt
+		}
 	}
 	job.UpdatedAt = now
 	if err := m.saveJobLocked(job); err != nil {

@@ -50,9 +50,17 @@ and target are immutable; create a new watch to change them. Name remains editab
 
 Checks use HTTP directly and never start agent turns. Shared request budgets,
 conditional branch-rule reads and bounded backoff apply to Check now too. After
-7 days or 2,000 checks the watch pauses. Successful delivery appends one
+7 days or 2,000 checks an unmatched watch stops; create a new watch to continue
+polling. Already accepted alerts can finish delivery without more provider reads. Successful delivery appends one
 `watch.alert` event attributed to GitHub, with the observed head, source URL,
 condition and durable receipt. It does not send human input, steer a busy chat
 or change a goal. Archived target chats hold the alert; purged targets become
 undeliverable without recreating a chat. Pending results and recoverable errors
 stay in Jobs without bell, toast or chat-history noise.
+
+
+The server reads `GH_TOKEN`, then `GITHUB_TOKEN`, then the local GitHub CLI
+credential (`gh auth token --hostname github.com`). Use `gh auth login` on the
+server if it has no GitHub credential. Credentials stay outside watch records.
+A watch needs access to the PR, check results and effective branch rules;
+ambiguous or refused reads never become green.

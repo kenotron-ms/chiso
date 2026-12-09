@@ -334,7 +334,7 @@ export class ChisoScheduledJobs extends LitElement {
         <td data-label="Actions"><div class="row-actions">
           <div class="button-group" role="group" aria-label="Run controls for ${job.name}">
             <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.enabled ? 'Pause job' : 'Resume job'}
-              tooltip=${job.enabled ? 'Pause job' : 'Resume job'} ?disabled=${!!this.busy || !!job.watch && ['delivered','undeliverable','closed','merged'].includes(job.watch.state)}
+              tooltip=${job.enabled ? 'Pause job' : 'Resume job'} ?disabled=${!!this.busy || !!job.watch && ['delivered','undeliverable','closed','merged','budget-exhausted'].includes(job.watch.state)}
               @click=${() => void this.toggle(job)}>${icon(job.enabled ? Pause : Play,{size:14})}</chiso-ui-button>
             <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.watch ? 'Check now' : 'Run now'}
               tooltip=${job.watch ? 'Check now' : chatState === 'working' ? 'Wait for the job chat to finish its current turn' : 'Run now'}

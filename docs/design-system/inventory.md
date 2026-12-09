@@ -100,6 +100,19 @@ their screen stories and the live app.
 | Dockview, xterm, Monaco, BlockNote, PDF | Library-owned tab, terminal, editor, and canvas DOM | These integrations control rendering, selection, and document or terminal state. App chrome around them uses shared tokens and controls. | Dock, Utility, Page visualization and PDF stories; live terminal and Utility. |
 | Chat, Utility and PDF | Dynamic virtual-spacer, split-rail, progress and canvas dimensions | Their values come from measured content, user resizing, progress data, or PDF pixel ratio. Named tokens define the surrounding bounds. | Chat/Utility/PDF stories and live resize or preview flows. |
 
+
+## PR watch messages
+
+`chiso-watch-alert` is a specialized informational transcript card for the
+structured GitHub PR condition result. It uses shared semantic typography,
+surface, border, spacing and success tokens; it owns no interactive control
+beyond the validated source link. It is separate from user input and never
+steers a turn. `Chat/PR watch alert` catalogs desktop and phone delivery;
+`Screens/Scheduled jobs` PR Watches stories catalog pending, failure,
+superseded, retrying, delivered, archived-target and refused rows. Watch
+lifecycle actions reuse the shared Jobs icon pill, History/Edit and Archive
+menu, with Check now replacing Run now.
+
 ## Shelved surfaces
 
 - The old Connect machine overlay and its launcher entry were removed after the active UI stopped emitting `connect-machine`. Settings → Remotes remains the reachable remote-host setup path.
