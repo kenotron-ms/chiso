@@ -335,6 +335,7 @@ func registerWithLazy(srv *Server, pool *clientPool) {
 	registerFeedbackTools(srv)
 	registerNotificationTools(srv)
 	registerJobTools(srv)
+	registerJobWatchTools(srv)
 	registerChatRemoteTools(srv)
 	registerChatUITools(srv)
 	registerChatPageTools(srv)
