@@ -258,6 +258,7 @@ export class ChisoSettingsSurface extends LitElement {
 
     .header h2 {
       margin: 0;
+      flex: 1;
       font-size: var(--ui-text-xl);
       font-weight: 600;
       color: var(--ui-text);
@@ -1951,8 +1952,8 @@ export class ChisoSettingsSurface extends LitElement {
       <div class="header">
         ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
         <h2>Settings</h2>
-        <slot name="global-actions"></slot>
         ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
+        <slot name="global-actions"></slot>
       </div>
       <div class="body">
         <nav class="sidebar" aria-label="Settings sections">

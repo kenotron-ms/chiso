@@ -339,14 +339,13 @@ export class ChisoApp extends LitElement {
 
     .empty-workspace chiso-ui-button { margin-top:var(--ui-space-4); }
 
-    :host { --ui-global-actions-width:calc(3 * var(--ui-control-sm) + 2 * var(--ui-space-4) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
+    :host { --ui-global-actions-width:calc(var(--ui-global-action-count,1) * var(--ui-control-sm) + (var(--ui-global-action-count,1) - 1) * var(--ui-space-4) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
     .shell-actions.settings-actions { position:static; }
     .shell-actions { position:fixed; top:0; right:max(var(--ui-space-5),var(--wco-right-inset,0px),env(safe-area-inset-right,0px)); z-index:calc(var(--ui-z-drag-overlay) + 1); }
     @media(max-width:767.98px) {
-      :host { --ui-global-actions-width:calc(3 * var(--ui-control-lg) + 2 * var(--ui-space-1) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
+      :host { --ui-global-actions-width:calc(var(--ui-global-action-count,1) * var(--ui-control-lg) + (var(--ui-global-action-count,1) - 1) * var(--ui-space-1) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
       .shell-actions { top:env(safe-area-inset-top,0px); }
       .mobile-title-bar { padding-right:var(--ui-global-actions-width); }
-      .mobile-title-bar[terminal-active] { padding-right:calc(2 * var(--ui-control-lg) + var(--ui-space-1) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
     }
     @media(display-mode:window-controls-overlay) {
       .shell-actions.popout { top:var(--ui-window-chrome-height); }
@@ -1573,6 +1572,10 @@ export class ChisoApp extends LitElement {
    */
   override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
     super.willUpdate(changedProperties);
+    const settings = !!this._overlayPanel;
+    const actions = this._shellActionState(settings,!settings && this._layoutMode === 'narrow' && this._drawerOpen);
+    const actionCount = 1 + Number(actions.library) + Number(actions.utility) + Number(actions.terminal) + Number(actions.navigation);
+    this.style.setProperty('--ui-global-action-count',String(actionCount));
     if (changedProperties.has('_sdkChatId')) {
       this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.prepareForDetach();
     }
@@ -1736,12 +1739,23 @@ export class ChisoApp extends LitElement {
 
   @state() private _chatUtilityOpen = false;
 
-  private _renderShellActions(settings = false, navigation = false) {
+  private _shellActionState(settings = false, navigation = false) {
     const chatId = this._sdkChatId && !UTILITY_TITLES.has(this._sdkChatId) ? this._sdkChatId : '';
     const chat = sdkChats.chats.find(item => item.id === chatId);
+    return {
+      chatId,
+      library:!!chat && !chat.remoteHost && !this._overlayPanel && !settings && !navigation,
+      utility:!!chat && !this._overlayPanel && !settings && !navigation,
+      terminal:this._sdkChatId === null && this._layoutMode === 'narrow' && !settings && !navigation,
+      navigation,
+    };
+  }
+
+  private _renderShellActions(settings = false, navigation = false) {
+    const actions = this._shellActionState(settings,navigation);
     return html`<chiso-shell-actions slot=${settings ? 'global-actions' : nothing} class=${`shell-actions ${this._chatPopout ? 'popout' : ''} ${settings ? 'settings-actions' : ''} ${navigation ? 'navigation-actions' : ''}`} .compact=${this._layoutMode === 'narrow'}
-      .sessionId=${chatId} .library=${!!chat && !chat.remoteHost && !this._overlayPanel && !navigation}
-      .navigation=${navigation} .terminal=${this._sdkChatId === null && this._layoutMode === 'narrow' && !settings && !navigation} @launcher-action=${this._onLauncherAction} @navigation-close=${this._closeDrawer} .utility=${!!chat && !this._overlayPanel && !navigation} .utilityOpen=${this._chatUtilityOpen}
+      .sessionId=${actions.chatId} .library=${actions.library} .navigation=${actions.navigation} .terminal=${actions.terminal}
+      @launcher-action=${this._onLauncherAction} @navigation-close=${this._closeDrawer} .utility=${actions.utility} .utilityOpen=${this._chatUtilityOpen}
       @utility-toggle=${() => this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.toggleUtilityPane()}></chiso-shell-actions>`;
   }
 
