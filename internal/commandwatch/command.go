@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -245,25 +246,61 @@ func pointer(v any, p string) (any, bool) {
 	return v, true
 }
 func canonical(v any, sortArrays bool) []byte {
-	if sortArrays {
-		v = normalize(v)
-	}
+	v = normalize(v, sortArrays)
 	b, _ := json.Marshal(v)
 	return b
 }
-func normalize(v any) any {
+
+// Keep exact decimal values without float rounding or expanding large exponents.
+// For example 1, 1.0 and 100e-2 all become 1e0; negative zero becomes zero.
+func canonicalNumber(number json.Number) json.Number {
+	text := string(number)
+	sign := ""
+	if strings.HasPrefix(text, "-") {
+		sign, text = "-", text[1:]
+	}
+	exponentText := "0"
+	if index := strings.IndexAny(text, "eE"); index >= 0 {
+		exponentText, text = text[index+1:], text[:index]
+	}
+	fraction := 0
+	if index := strings.IndexByte(text, '.'); index >= 0 {
+		fraction = len(text) - index - 1
+		text = text[:index] + text[index+1:]
+	}
+	text = strings.TrimLeft(text, "0")
+	if text == "" {
+		return json.Number("0")
+	}
+	digits := strings.TrimRight(text, "0")
+	var exponent big.Int
+	if _, valid := exponent.SetString(exponentText, 10); !valid {
+		return number // Inputs come from the validating JSON decoder.
+	}
+	exponent.Add(&exponent, big.NewInt(int64(len(text)-len(digits)-fraction)))
+	return json.Number(sign + digits + "e" + exponent.String())
+}
+func normalize(v any, sortArrays bool) any {
 	switch x := v.(type) {
+	case json.Number:
+		return canonicalNumber(x)
 	case []any:
 		a := make([]any, len(x))
 		for i, e := range x {
-			a[i] = normalize(e)
+			a[i] = normalize(e, sortArrays)
 		}
-		sort.SliceStable(a, func(i, j int) bool { return bytes.Compare(canonical(a[i], false), canonical(a[j], false)) < 0 })
+		if sortArrays {
+			sort.SliceStable(a, func(i, j int) bool {
+				left, _ := json.Marshal(a[i])
+				right, _ := json.Marshal(a[j])
+				return bytes.Compare(left, right) < 0
+			})
+		}
 		return a
 	case map[string]any:
 		a := map[string]any{}
 		for k, e := range x {
-			a[k] = normalize(e)
+			a[k] = normalize(e, sortArrays)
 		}
 		return a
 	}

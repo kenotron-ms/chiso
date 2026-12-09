@@ -16,7 +16,9 @@ changes. Existing saved PR watches and `create_pr_watch` retain their contract.
   not an expression evaluator. Windows command observers are currently unsupported.
 - **Projection:** JSON or text, selected RFC 6901 pointers, optional recursive array
   sorting and execution identity pointer. Object key order and JSON whitespace do
-  not matter. Array order matters unless sorting is enabled. Required missing
+  not matter. Decimal forms compare exactly (`1`, `1.0`, and `1e0` are equal),
+  without float rounding or expanding exponents. Array order matters unless
+  sorting is enabled. Required missing
   projection/identity/predicate fields, JSON null, malformed/trailing JSON,
   overflowing output, timeout and nonzero exit are unknown, preserving the last
   good baseline. `exists` deliberately treats absent/null as false.
