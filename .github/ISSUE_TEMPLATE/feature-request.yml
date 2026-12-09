@@ -1,0 +1,70 @@
+name: Feature request
+description: Describe a Chiso improvement and the outcome you need.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share what you know; unknown details and root causes are fine.
+        Remove credentials, private conversations and sensitive environment details
+        from text, logs and screenshots. Link related issues or designs with enough
+        context to understand this report; identify the repository in cross-repo links.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and user goal
+      description: What are you trying to accomplish, who is affected, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe the resulting capability or behavior. A specific implementation is optional.
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Example workflow (optional)
+      description: Show a realistic before/after workflow, including an important edge case if relevant.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Observable acceptance criteria
+      description: How would you know this works? List concrete outcomes someone could observe.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area (optional)
+      multiple: true
+      options:
+        - Terminal, panes and workspaces
+        - AI chats and harnesses
+        - Work, goals and Inbox
+        - Meetings and voice
+        - Connections, authentication and permissions
+        - Web UI and mobile layouts
+        - Desktop app
+        - Installation and updates
+        - API, MCP and integrations
+        - Documentation and development tooling
+        - Not sure
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Existing work and alternatives (optional)
+      description: Link related issues or designs, and describe any workaround or alternative you considered.
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Scope and constraints (optional)
+      description: Describe compatibility requirements, boundaries, non-goals or unresolved decisions without inventing requirements.
+    validations:
+      required: false
