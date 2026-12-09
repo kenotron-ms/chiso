@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise a Linux ARM64 chiso binary against a published release in a container."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ FIXTURE = Path("/fixture")
 HOST = "http://127.0.0.1:8765"
 APP = "http://127.0.0.1:8766"
 mode = "missing"
+release_cache = None
 mode_lock = threading.Lock()
 
 
@@ -31,6 +33,11 @@ def set_mode(value):
     global mode
     with mode_lock:
         mode = value
+    # Fixture modes are separate scenarios; do not bypass production freshness.
+    if release_cache is not None and release_cache.parent.exists():
+        with open(str(release_cache) + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            release_cache.unlink(missing_ok=True)
 
 
 class ReleaseHandler(BaseHTTPRequestHandler):
@@ -88,6 +95,7 @@ with tempfile.TemporaryDirectory(prefix="chiso-arm64-update-") as root:
         source = FIXTURE / "older-muxterm"
     shutil.copy2(source, binary)
     binary.chmod(0o755)
+    release_cache = root / "cache" / "chiso" / "github-release.json"
     original_hash = hashlib.sha256(binary.read_bytes()).hexdigest()
     source_is_legacy = subprocess.check_output([str(binary), "version"], text=True).startswith("muxterm ")
     requested_asset = "muxterm_linux_arm64.tar.gz" if source_is_legacy else "chiso_linux_arm64.tar.gz"

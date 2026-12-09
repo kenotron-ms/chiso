@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/githubapi"
 )
 
 var inboxHTTPClient = &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -41,6 +42,7 @@ type workInboxWork struct {
 type workInboxSource struct {
 	ID          string            `json:"id"`
 	Provider    string            `json:"provider"`
+	Anonymous   bool              `json:"anonymous,omitempty"`
 	ProjectID   string            `json:"projectId"`
 	Repository  string            `json:"repository"`
 	Account     string            `json:"account"`
@@ -437,7 +439,9 @@ func (s *Server) handleWorkInboxSource(w http.ResponseWriter, r *http.Request) {
 // Resolve the account locally; credential rotation must not bypass that user's
 // shared rate gate. Cache identities additionally include the credential hash.
 func inboxCredentials(ctx context.Context, account string) (string, string, error) {
-	gh, err := githubBinary("gh")
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	gh, err := githubDiscoveryBinary()
 	if err != nil {
 		return "", "github.com:" + strings.ToLower(account), fmt.Errorf("connect GitHub in Connections first")
 	}
@@ -457,11 +461,17 @@ func inboxCredentials(ctx context.Context, account string) (string, string, erro
 	}
 	cmd := exec.CommandContext(ctx, gh, "auth", "token", "--hostname", "github.com", "--user", account)
 	cmd.Env = env
-	data, err := cmd.Output()
-	if err != nil {
+	var output boundedTokenOutput
+	cmd.Stdout, cmd.Stderr = &output, io.Discard
+	err = cmd.Run()
+	if err != nil || output.overflow {
 		return "", accountKey, fmt.Errorf("GitHub account unavailable; reconnect in Connections")
 	}
-	return strings.TrimSpace(string(data)), accountKey, nil
+	token := strings.TrimSpace(string(output.data))
+	if !githubapi.ValidToken(token) {
+		return "", accountKey, fmt.Errorf("GitHub account unavailable; reconnect in Connections")
+	}
+	return token, accountKey, nil
 }
 func inboxDelay(header http.Header, now time.Time) time.Time {
 	next := now.Add(time.Minute)
@@ -515,9 +525,22 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	token, accountKey, err := inboxCredentials(ctx, source.Account)
+	if binary, e := githubDiscoveryBinary(); e == nil {
+		ctx = githubapi.WithCLI(ctx, binary, githubEnvironment())
+	}
+	anonymous := err != nil
+	if anonymous {
+		token = ""
+		accountKey = "anonymous"
+		err = nil
+	}
 	credentialKey := fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
 	incoming := []workGitHubIssue{}
-	next := time.Now().Add(2 * time.Minute)
+	interval := 2 * time.Minute
+	if anonymous {
+		interval = time.Hour
+	}
+	next := time.Now().Add(interval)
 	var cachedAt time.Time
 	if err == nil {
 		cacheKey := credentialKey + ":" + inboxGitHubEndpoint(source, 1)
@@ -531,10 +554,10 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		// Reuse only a complete successful source snapshot, never partially fetched
 		// pages. This works even while another query has exhausted the account gate.
 		for _, other := range b.Sources {
-			if other.CacheKey == cacheKey && other.Error == "" && !other.LastSync.IsZero() && time.Since(other.LastSync) < 2*time.Minute {
+			if other.CacheKey == cacheKey && other.Error == "" && !other.LastSync.IsZero() && time.Since(other.LastSync) < interval {
 				incoming = other.Issues
 				cachedAt = other.LastSync
-				next = cachedAt.Add(2 * time.Minute)
+				next = cachedAt.Add(interval)
 				source.CacheHits++
 				break
 			}
@@ -563,18 +586,57 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 			if cached.ETag != "" {
 				req.Header.Set("If-None-Match", cached.ETag)
 			}
-			response, e := inboxHTTPClient.Do(req)
+			response, e := githubapi.Do(ctx, inboxHTTPClient, req, accountKey)
 			source.Requests++
 			if e != nil {
 				err = fmt.Errorf("GitHub unreachable; cached items retained")
 				break
 			}
+			secondaryLimited := false
+			if response.StatusCode == 403 && response.Header.Get("Retry-After") == "" && response.Header.Get("X-RateLimit-Remaining") != "0" {
+				body, readErr := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+				response.Body.Close()
+				if readErr != nil {
+					err = fmt.Errorf("GitHub response interrupted; cached items retained")
+					break
+				}
+				secondaryLimited = strings.Contains(strings.ToLower(string(body)), "rate limit")
+				response.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			if !anonymous && !secondaryLimited && (response.StatusCode == 401 || response.StatusCode == 403 && response.Header.Get("Retry-After") == "" && response.Header.Get("X-RateLimit-Remaining") != "0") {
+				response.Body.Close()
+				anonymous = true
+				token = ""
+				accountKey = "anonymous"
+				credentialKey = githubapi.CredentialKey("")
+				key = credentialKey + ":" + endpoint
+				source.CacheKey = credentialKey + ":" + inboxGitHubEndpoint(source, 1)
+				b.mu.Lock()
+				cached, exists = b.Pages[key]
+				b.mu.Unlock()
+				req.Header.Del("Authorization")
+				req.Header.Del("If-None-Match")
+				response, e = githubapi.Do(ctx, inboxHTTPClient, req, accountKey)
+				source.Requests++
+				if e != nil {
+					err = fmt.Errorf("Anonymous GitHub check paused; cached items retained; sign in with gh for more frequent checks")
+					break
+				}
+			}
 			data, e := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 			response.Body.Close()
-			delay := inboxDelay(response.Header, time.Now())
+			budgetHeaders := response.Header
+			if anonymous {
+				if n, e := strconv.Atoi(response.Header.Get("X-RateLimit-Remaining")); e == nil && n >= 10 {
+					budgetHeaders = response.Header.Clone()
+					budgetHeaders.Del("X-RateLimit-Remaining")
+					budgetHeaders.Del("X-RateLimit-Reset")
+				}
+			}
+			delay := inboxDelay(budgetHeaders, time.Now())
 			b.mu.Lock()
 			b.AccountNext[accountKey] = delay
-			b.RateUntil[accountKey] = inboxRatePause(response.Header, time.Now())
+			b.RateUntil[accountKey] = inboxRatePause(budgetHeaders, time.Now())
 			b.mu.Unlock()
 			if delay.After(next) {
 				next = delay
@@ -617,11 +679,18 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 			if page == 10 {
 				err = fmt.Errorf("Source exceeds 1,000 issues; narrow its labels or assignee filter")
 			}
-			if remaining, e := strconv.Atoi(response.Header.Get("X-RateLimit-Remaining")); (e == nil && remaining < 100) || response.Header.Get("Retry-After") != "" || delay.After(time.Now().Add(61*time.Second)) {
+			reserve := 100
+			if anonymous {
+				reserve = 10
+			}
+			if remaining, e := strconv.Atoi(response.Header.Get("X-RateLimit-Remaining")); (e == nil && remaining < reserve) || response.Header.Get("Retry-After") != "" || delay.After(time.Now().Add(61*time.Second)) {
 				err = fmt.Errorf("GitHub rate budget paused retrieval; cached items retained")
 				break
 			}
 		}
+	}
+	if anonymous && next.Before(time.Now().Add(time.Hour)) {
+		next = time.Now().Add(time.Hour)
 	}
 	if err != nil {
 		source.Failures++
@@ -664,6 +733,7 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 		b.RateFailures[accountKey] = 0
 	}
 	source.NextSync = next
+	source.Anonymous = anonymous
 	b.Sources[id] = &source
 	if err != nil && next.After(b.AccountNext[accountKey]) {
 		b.AccountNext[accountKey] = next
@@ -838,7 +908,10 @@ func (s *Server) handleGitHubInboxItem(w http.ResponseWriter, r *http.Request) {
 			req.Header.Set("Authorization", "Bearer "+token)
 			req.Header.Set("Accept", "application/vnd.github+json")
 			req.Header.Set("Content-Type", "application/json")
-			response, callErr := inboxHTTPClient.Do(req)
+			if binary, e := githubDiscoveryBinary(); e == nil {
+				ctx = githubapi.WithCLI(ctx, binary, githubEnvironment())
+			}
+			response, callErr := githubapi.Do(ctx, inboxHTTPClient, req, tokenKey)
 			e = callErr
 			b.mu.Lock()
 			b.MutationNext[tokenKey] = time.Now().Add(time.Second)

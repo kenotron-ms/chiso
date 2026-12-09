@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x # Credentials below must never enter shell tracing.
 set -euo pipefail
 
 # chiso installer
@@ -167,15 +168,73 @@ fi
 # ---------------------------------------------------------------------------
 # Resolve version
 # ---------------------------------------------------------------------------
+anonymous_version() (
+  # Cache the public lookup, including failed attempts, across installer runs.
+  # This lock is intentionally separate from credential-bearing gh state.
+  umask 077
+  cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/chiso/installer-discovery"
+  mkdir -p "$cache_dir"
+  if ! mkdir "$cache_dir/lock" 2>/dev/null; then
+    printf 'Another installer discovery is in progress; retry later or use --version <tag>.\n' >&2
+    exit 1
+  fi
+  trap 'rmdir "$cache_dir/lock" 2>/dev/null || true' EXIT
+  now="$(date +%s)"
+  last=0
+  if [ -f "$cache_dir/attempted" ]; then read -r last < "$cache_dir/attempted" || last=0; fi
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  if [ "$((now - last))" -lt 3600 ]; then
+    if [ -s "$cache_dir/tag" ]; then
+      printf 'Using the cached public release; anonymous checks run at most hourly.\n' >&2
+      cat "$cache_dir/tag"
+      exit 0
+    fi
+    printf 'Anonymous discovery was attempted within the last hour; sign in with gh or use --version <tag>.\n' >&2
+    exit 1
+  fi
+  printf '%s\n' "$now" > "$cache_dir/attempted"
+  # No authorization header, no API redirects, no automatic retries.
+  curl --proto '=https' --max-redirs 0 -fsS \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/${REPO}/releases/latest" -o "$CHISO_TMP/release.json" || exit 1
+  tag="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$CHISO_TMP/release.json" | head -1)"
+  if [[ ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([._+-][a-zA-Z0-9._+-]+)?$ ]]; then exit 1; fi
+  printf '%s\n' "$tag" > "$cache_dir/tag"
+  printf '%s\n' "$tag"
+)
+
 if [ -z "$VERSION" ]; then
   printf "Fetching latest version... "
-  VERSION="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-    | grep '"tag_name"' \
-    | sed 's/.*"tag_name": *"\([^"]*\)".*/\1/')"
+  authenticated=0
+  if command -v gh >/dev/null 2>&1 && \
+    GH_DEBUG= GH_PROMPT_DISABLED=1 gh auth token --hostname github.com >/dev/null 2>&1; then
+    # gh owns credential resolution; no token ever enters this shell or argv.
+    if GH_DEBUG= GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh api \
+      --hostname github.com --include "https://api.github.com/repos/${REPO}/releases/latest" \
+      > "$CHISO_TMP/gh-response" 2>/dev/null; then
+      VERSION="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$CHISO_TMP/gh-response" | head -1)"
+      authenticated=1
+    elif head -1 "$CHISO_TMP/gh-response" | grep -Eq ' (401|403) '; then
+      if grep -Eiq '^x-ratelimit-remaining: *0|^retry-after:|rate limit' "$CHISO_TMP/gh-response"; then
+        printf '\nGitHub is rate limited; retry after its reset or use --version <tag>.\n' >&2
+        exit 1
+      fi
+    else
+      printf '\nCould not check GitHub; retry later or use --version <tag>.\n' >&2
+      exit 1
+    fi
+  fi
+  if [ "$authenticated" = 0 ]; then
+    printf '\nGitHub is not signed in; public discovery checks at most hourly.\n' >&2
+    VERSION="$(anonymous_version)" || {
+      printf 'Sign in with gh auth login --hostname github.com, or use --version <tag>.\n' >&2
+      exit 1
+    }
+  fi
   printf "%s\n" "$VERSION"
 fi
 
-if [ -z "$VERSION" ]; then
+if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([._+-][a-zA-Z0-9._+-]+)?$ ]]; then
   printf "${RED}error:${RESET} could not determine latest version.\n" >&2
   printf "       Try: --version v0.2.1\n" >&2
   exit 1
