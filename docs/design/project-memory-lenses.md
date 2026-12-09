@@ -97,6 +97,10 @@ Proposed minimal MCP surface:
 - `save_kb_lens`: commit a named version with an expected revision; optional scoped
   activation follows an explicit human save/use request.
 
+The designer needs a chat with the scoped MCP tools available. Existing harness
+connection/tool opt-ins remain authoritative; an unavailable tool mount is a setup
+state, not permission to switch bridges or claim a save succeeded.
+
 A proposal or a preview is not activation. The server verifies the originating
 human intent and project/KB scope for save/activation; quoted source text cannot
 supply that authority. A clear request to save and use a reviewed proposal is
@@ -136,6 +140,17 @@ Lenses can guide consolidation but cannot silently rewrite their own definitions
 The knowledge stays source-backed OKF Markdown with root/nested indexes. Fresh
 agents receive bounded selected-source orientation and shared detail retrieval
 through supported harness surfaces.
+
+## Migration
+
+Preserve an existing custom Markdown lens as a named, versioned custom lens. People
+can refine it through chat; they do not have to recreate their KB rules. Existing
+knowledge and source selections remain intact.
+
+New projects start with Project handbook and capture off. Migration does not newly
+enable capture or broaden a legacy local-only disclosure boundary. The normal
+explicit setup/save/use action adopts the default-AI processing policy. Old
+per-project model fields do not overwrite the person's global AI default.
 
 ## Implementation changes from the current draft
 
