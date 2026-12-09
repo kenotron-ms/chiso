@@ -65,3 +65,12 @@ export const PhoneSwipeAndScroll:Story={globals:{viewport:{value:'phone390',isRo
  await open(canvasElement);
 }};
 export const PhoneLandscapeHistory:Story={...PhoneSwipeAndScroll,globals:{viewport:{value:'phone390',isRotated:true}}};
+
+export const ClosedAfterDismissAll:Story={play:async(context)=>{
+ await DismissAll.play?.(context);
+ const bell=context.canvasElement.querySelector<ChisoNotificationBell>('chiso-notification-bell');
+ const button=[...bell?.shadowRoot?.querySelectorAll<HTMLElement>('chiso-ui-button') || []].find(n=>n.textContent?.trim()==='Dismiss all');
+ button?.click();
+ await bell?.updateComplete;
+}};
+export const PhoneClosedAfterDismissAll:Story={...ClosedAfterDismissAll,globals:{viewport:{value:'phone390',isRotated:false}}};

@@ -1,0 +1,77 @@
+name: Bug report
+description: Report unexpected Chiso behavior and its impact.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share what you know; unknown details and root causes are fine.
+        Remove credentials, private conversations and sensitive environment details
+        from text, logs and screenshots. Link related issues or designs with enough
+        context to understand this report; identify the repository in cross-repo links.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem and impact
+      description: What is broken, who is affected, and how does it affect your work?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Describe what should happen and what actually happens. Keep observations separate from a suspected cause.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest repeatable workflow or command. If intermittent, describe when it happens and what you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and version (optional)
+      description: Chiso version or revision, OS, browser or desktop app, local or remote setup, and AI harness/provider if relevant. Unknown values are fine.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area (optional)
+      multiple: true
+      options:
+        - Terminal, panes and workspaces
+        - AI chats and harnesses
+        - Work, goals and Inbox
+        - Meetings and voice
+        - Connections, authentication and permissions
+        - Web UI and mobile layouts
+        - Desktop app
+        - Installation and updates
+        - API, MCP and integrations
+        - Documentation and development tooling
+        - Not sure
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and related work (optional)
+      description: Include a short sanitized error, log excerpt or screenshot and links to related work. State if diagnostics are missing or truncated.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: What would show this is fixed? (optional)
+      description: Describe an observable outcome or regression scenario, if known.
+    validations:
+      required: false
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Scope and compatibility (optional)
+      description: Describe relevant constraints or behavior that must stay unchanged. A proposed implementation is optional.
+    validations:
+      required: false
