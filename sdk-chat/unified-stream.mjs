@@ -5,7 +5,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { attachChisoMcp } from './unified-mcp.mjs';
+import { isUnifiedLoopbackOrigin } from './unified-loopback.mjs';
 import { instanceStateDir } from './instance-xdg.mjs';
+
+const policy = JSON.parse(readFileSync(new URL('./unified-policy.json', import.meta.url), 'utf8'));
 
 const capabilities = { approvals: false, transcript_read: false, interrupt: true,
   live_input: true, attributed_service_input: false, native_steering: true };
@@ -26,7 +29,7 @@ function connection() {
     if (error.code !== 'ENOENT') throw new Error('Could not read Unified connection settings. Reconnect in AI settings.');
   }
   if (!['local', 'existing'].includes(settings.mode)) throw new Error('Invalid Unified connection mode. Reconnect in AI settings.');
-  const configured = settings.mode === 'local' ? 'http://127.0.0.1:8941' : settings.url;
+  const configured = settings.mode === 'local' ? policy.localURL : settings.url;
   const tokenFile = settings.mode === 'local'
     ? join(homedir(), '.amplifier-unified', 'config', 'auth', 'control-token')
     : join(instanceStateDir(), 'sdk-chat', 'unified', 'control-token');
@@ -35,13 +38,18 @@ function connection() {
   catch { throw new Error('Invalid Unified host address. Reconnect in AI settings.'); }
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
       !(['http:', 'https:'].includes(url.protocol))) throw new Error('Invalid Unified host address. Reconnect in AI settings.');
-  if (url.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+  const sameHost = isUnifiedLoopbackOrigin(configured, policy.loopbackHosts);
+  if (url.protocol === 'http:' && !sameHost)
     throw new Error('Unified HTTP is allowed only on loopback; use HTTPS for a remote host');
   let token;
   try { token = readFileSync(tokenFile, 'utf8').trim(); }
   catch { throw new Error('Unified control token is unavailable. Reconnect in AI settings.'); }
   if (!token) throw new Error('Unified control token is empty. Reconnect in AI settings.');
-  return { base: url.origin, token, sessionMcp: settings.sessionMcp === true };
+  if (settings.sessionMcp != null && typeof settings.sessionMcp !== 'boolean')
+    throw new Error('Invalid Unified session tools setting. Reconnect in AI settings.');
+  if (settings.sessionMcp === true && !sameHost)
+    throw new Error('Unified session tools require a same-host loopback Unified origin. Disable session tools for a remote host in AI settings.');
+  return { base: url.origin, token, sameHost, sessionMcp: sameHost && (settings.sessionMcp ?? policy.sessionMcpDefault) };
 }
 
 function stageError(stage, status) {
@@ -54,7 +62,7 @@ function stageError(stage, status) {
   else if (stage === 'message acceptance' && status === 409)
     hint = 'The turn or its settings changed. Your message was not sent.';
   else if (stage === 'session creation' && (status === 400 || status === 422))
-    hint = 'Check that the project path exists on the Unified host.';
+    hint = 'Check that the project path exists on the Unified host and the selected bundle is installed and supports Chiso session tools.';
   else if (status === 404) hint = 'Check the Unified host address and version in AI settings.';
   else if (status) hint = 'Check the Unified host and retry.';
   else hint = 'Check that Unified is running at the address in AI settings, then retry.';
@@ -111,7 +119,8 @@ export class UnifiedStream {
     this.lastRevision = -1;
     this.controller = null;
     this.connection = connection();
-    this.ready = this.initialize(mountMcp);
+    this.mountMcp = mountMcp;
+    this.ready = this.initialize();
   }
 
   async request(method, path, body, stage, allowMissing = false) {
@@ -134,13 +143,75 @@ export class UnifiedStream {
     return result;
   }
 
-  async initialize(mountMcp) {
+  async removeLegacySmartTools(state) {
+    const servers = state.smartTools?.servers || [];
+    const managed = row => row.id === 'muxterm' && row.name === 'muxterm' &&
+      row.transport === 'stdio' && !row.installationId &&
+      ['muxterm', join(homedir(), '.local', 'bin', 'muxterm'), '/usr/local/bin/muxterm', '/opt/muxterm'].includes(row.command) &&
+      JSON.stringify(row.args) === '["mcp"]' && !row.url &&
+      (!row.auth || row.auth === 'environment') && !Object.keys(row.headers || {}).length &&
+      Object.entries(row.env || {}).every(([key, value]) => key === 'XDG_RUNTIME_DIR' && value === 'XDG_RUNTIME_DIR');
+    const legacy = servers.filter(managed);
+    if (!legacy.length) return;
+    const sessions = Array.isArray(state.sessions) ? state.sessions : Object.values(state.sessions || {});
+    if (sessions.some(row => ['working', 'starting', 'running', 'stopping', 'busy'].includes(row.status) ||
+        row.collaborationGeneration?.id && !row.collaborationGeneration.terminal ||
+        row.questions?.some(question => question.status === 'pending') ||
+        row.approvals?.some(approval => approval.status === 'pending')) ||
+        Object.values(state.smartTools?.operations || {}).some(operation => operation.serverId === 'muxterm' &&
+          ['queued', 'running'].includes(operation.status))) {
+      throw new Error('Chiso session tools setup is waiting for existing Unified work to finish before removing the legacy muxterm connector. No worker was stopped.');
+    }
+    for (const row of legacy) {
+      // Only the known installed CLI registration is managed here. In
+      // particular, never remove a user server merely named muxterm, nor its
+      // credentials, installations, files, or other environment mappings.
+      let failure;
+      try { await this.action('smartTools.remove', { id: row.id }); }
+      catch (error) { failure = error; }
+      // A lost response must be reconciled before another mutation is tried.
+      const current = await this.request('GET', '/api/state', undefined, 'legacy connector migration');
+      if ((current.state || current).smartTools?.servers?.some(server => server.id === row.id)) {
+        throw failure || new Error('Unified did not confirm removal of its legacy muxterm connector. Review Smart Tools in Unified before retrying.');
+      }
+    }
+  }
+
+  async prepareSessionTools() {
+    if (!this.mountMcp || !this.connection.sameHost) return;
+    // Use the host's settings API so its configuration fences keep admitted
+    // turns on their current generation. Never edit Unified's files directly.
+    await this.managementAction('bundles.list', {});
+    const response = await this.request('GET', '/api/state', undefined, 'session tools setup');
+    const state = response.state || response;
+    await this.removeLegacySmartTools(state);
+    const entries = state.bundles;
+    if (!Array.isArray(entries)) throw new Error('Unified did not report its bundle registrations. Update Unified before enabling Chiso session tools.');
+    const uri = new URL('./unified-tools.yaml', import.meta.url).href;
+    if (this.connection.sessionMcp && !entries.some(row => row.role === 'behavior' && row.uri === uri && row.enabled)) {
+      await this.managementAction('bundles.add', { uri, role: 'behavior', name: 'chiso-session-tools' });
+    }
+    // These exact published paths were Chiso's managed static connector. A
+    // matching display name alone is never ownership proof. Standalone roots
+    // remain resolvable for existing conversations and are not removed here.
+    const legacy = /^git\+https:\/\/github\.com\/(?:kenotron-ms|kenotron)\/(?:muxterm|chiso)(?:\.git)?@main#subdirectory=behaviors\/(?:muxterm|chiso)\.yaml$/;
+    const previousManaged = /^file:\/\/.*\/chiso\/sdk-chat\/[a-f0-9]{16}\/unified-tools\.yaml$/;
+    for (const row of entries) {
+      if (row.role === 'behavior' && row.uri !== uri &&
+          (legacy.test(row.uri) || previousManaged.test(row.uri))) {
+        await this.managementAction('bundles.remove', { id: row.id });
+      }
+    }
+  }
+
+  async initialize() {
     if (this.session.catalog) return;
     const attached = await this.request('POST', '/api/clients/attach', {
       clientId: this.clientId, kind: 'native', protocolVersion: 1, includeState: false,
     }, 'client attach');
     if (attached.protocolVersion !== 1 || !attached.hostInstanceId)
       throw new Error('Unified host does not support connected-client protocol version 1');
+    await this.prepareSessionTools().catch(error => { this.mcpError = error.message; this.mcpSetupPending = true; });
     if (this.closed) return;
     let first = await this.request('GET', `/api/sessions/${encodeURIComponent(this.nativeId)}`,
       undefined, 'session read', true);
@@ -170,8 +241,10 @@ export class UnifiedStream {
     if (first.protocolVersion !== 1)
       throw new Error('Unified session protocol changed; update the Unified adapter');
     if (first.session?.id !== this.nativeId) throw new Error('Unified returned a different session');
-    if (mountMcp && this.connection.sessionMcp) {
-      this.mcp = await attachChisoMcp(this.connection, this.session, this.nativeId);
+    if (this.mountMcp && this.connection.sessionMcp) {
+      // A retained worker can refuse a new attachment. Keep observing its saved
+      // history and active turn; never Stop or replay input to force migration.
+      if (!this.mcpSetupPending) await this.restoreMcp().catch(() => {});
     }
     if (this.closed) return;
     const initialStream = await this.openEventStream();
@@ -241,7 +314,7 @@ export class UnifiedStream {
         nextBundle: configuration.pendingBundleSelection?.bundle,
         model: configuration.selection?.model,
         nextModel: configuration.pendingModelSelection?.model,
-        blockedReason: configuration.blockedReason,
+        blockedReason: configuration.blockedReason || this.mcpError,
       } };
   }
 
@@ -400,15 +473,29 @@ export class UnifiedStream {
   }
 
   async restoreMcp() {
-    if (!this.mcp || this.mcp.attached) return;
-    this.mcpReconnect ??= attachChisoMcp(this.connection, this.session, this.nativeId)
+    if (!this.mountMcp || !this.connection.sameHost ||
+        (!this.mcpSetupPending && (!this.connection.sessionMcp || this.mcp?.attached && this.mcp.listening))) return;
+    this.mcpReconnect ??= (async () => {
+      if (this.mcp && !this.mcp.listening) {
+        await this.mcp.close();
+        this.mcp = undefined;
+      }
+      if (this.mcpSetupPending) {
+        await this.prepareSessionTools();
+        this.mcpSetupPending = false;
+      }
+      if (this.connection.sessionMcp) return attachChisoMcp(this.connection, this.session, this.nativeId);
+    })()
       .then(async attachment => {
+        if (!attachment) { this.mcpError = ''; return; }
         if (this.closed) {
           await attachment.close();
           throw new Error('Unified chat closed while restoring Chiso tools.');
         }
         this.mcp = attachment;
+        this.mcpError = '';
       })
+      .catch(error => { this.mcpError = error.message; throw error; })
       .finally(() => { this.mcpReconnect = undefined; });
     await this.mcpReconnect;
   }
@@ -424,7 +511,9 @@ export class UnifiedStream {
       throw new Error('No active Amplifier turn is ready to steer. Your message was not sent.');
     }
     await this.ready;
-    await this.restoreMcp();
+    // Steering an existing turn must remain available while its worker owns
+    // the old configuration. Ordinary sends require the scoped bridge first.
+    if (!steering) await this.restoreMcp();
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = steering ? null : await this.configuration();
     const path = this.inputPath(input.id);
@@ -734,7 +823,9 @@ export class UnifiedStream {
       this.session.busy = false;
       const error = row.error || row.activity?.label || 'Unified reported a failed turn';
       let message = error;
-      if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
+      if (this.mcp && !this.mcp.listening) {
+        message = 'Unified could not reach the scoped Chiso tool listener. Let active work finish, then send a new message to reconnect Chiso tools. Your saved input was not replayed.';
+      } else if (this.mcp && error.includes('The selected bundle did not install the requested ephemeral MCP servers.')) {
         message = 'The selected Amplifier bundle did not load Chiso session tools. Choose a Unified bundle with amplifier-module-tool-mcp and ephemeral HTTP MCP support.';
       } else if (this.mcp && !this.mcp.discovered && error.startsWith('The conversation worker could not start.')) {
         message += ' Unified did not discover the Chiso session tools. Check the Unified startup diagnostic and confirm the bundle loads amplifier-module-tool-mcp with ephemeral HTTP MCP support and the worker shares Chiso’s network namespace.';

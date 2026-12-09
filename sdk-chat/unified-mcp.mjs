@@ -30,7 +30,7 @@ function acpRequest(socket, id, method, params) {
         const reason = message.error.message;
         const action = new Map([
           ['MCP attachment requires a fresh native worker; existing work was not stopped',
-            'Wait for the existing worker to retire or start a fresh Amplifier chat with session tools enabled.'],
+            'Let active Unified work finish, then retry this chat. Update Unified if an idle worker still refuses the scoped attachment.'],
           ['The existing worker still owns another MCP attachment; wait for its retirement before reattaching',
             'Wait for the previous worker to retire, then reopen this chat.'],
           ['This native session already has an MCP attachment',
@@ -141,12 +141,27 @@ export async function attachChisoMcp(connection, session, nativeId) {
     }
     await acpRequest(socket, 2, 'session/resume', {
       sessionId: nativeId, cwd: session.cwd, mcpServers: [{
-        type: 'http', name: 'muxterm_session', url: 'http://127.0.0.1:' + listener.address().port + '/mcp',
+        type: 'http', name: 'chiso', url: 'http://127.0.0.1:' + listener.address().port + '/mcp',
         headers: [{ name: 'Authorization', value: credential.toString() }],
       }],
     });
+    let retirement;
+    let nextRequest = 3;
+    socket.on('message', data => {
+      let message;
+      try { message = JSON.parse(data); } catch { return; }
+      if (message.method !== '_amplifier/retirementRequested' ||
+          message.params?.sessionId !== nativeId || retirement || closed) return;
+      // Unified alone authorizes quiescence, including child work. Retain the
+      // listener and capability until its exact owner confirms retirement.
+      retirement = acpRequest(socket, nextRequest++, '_amplifier/retire', { sessionId: nativeId })
+        .then(result => { if (result?.sessionId === nativeId && result.disposition === 'retired') return close(); })
+        .catch(() => {})
+        .finally(() => { retirement = undefined; });
+    });
     socket.once('close', () => { void close(); });
     return { close, get attached() { return socket.readyState === WebSocket.OPEN; },
+      get listening() { return listener.listening; },
       get discovered() { return discovered; } };
   } catch (error) {
     await close();

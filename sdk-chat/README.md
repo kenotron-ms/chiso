@@ -202,15 +202,33 @@ token; Chiso stores the token in a private file and never returns it to the
 browser. Plain HTTP is accepted only for loopback hosts. The chosen Chiso
 project path must also exist on a remote Unified host.
 
-For a compatible loopback connection, enable **Chiso tools in Amplifier
-chats** under Settings → AI → Amplifier. Chiso attaches its tools when
-a chat opens or resumes through Unified's authenticated ACP WebSocket. The Unified bundle needs
-a version of `amplifier-module-tool-mcp` that supports ephemeral HTTP servers.
-The bridge presents the existing Chiso connector under `muxterm_session`,
-with a private credential for that chat and access to its local Chiso
-instance. Existing MCP configuration remains under Unified's control. The Unified worker needs to run in the same network
-namespace as Chiso. Connections to remote Unified origins retain the usual
-chat controls and do not get this MCP attachment.
+Compatible same-host loopback connections enable **Chiso session tools** by
+default, including saved connection files that omit `sessionMcp`. Explicit
+`false` remains an opt-out, visible under Settings → AI → Amplifier → Connection
+settings. Remote hosts default to disabled and cannot opt into loopback tools.
+
+Chiso configures its shipped MCP-support behavior through Unified's normal
+bundle API, then attaches the `chiso` server through authenticated ACP. The
+behavior contains no static server or credential. The ephemeral bridge uses a
+private per-chat credential and the existing scoped Chiso connector; it never
+passes the Unified owner token to the model. A supported `tool-mcp` module must
+actually discover these tools before a worker can use them.
+
+Setup removes only the known legacy `muxterm` Smart Tools CLI registration
+(installed `muxterm mcp`, environment auth, with no custom environment mapping
+beyond the runtime-directory locator) and exact published legacy managed
+behavior includes. Customized servers and standalone bundle aliases are kept.
+Migration waits for active Unified work; it does not Stop workers or replay
+accepted inputs. A compatible Unified host retires a settled worker through its native
+acknowledgement before applying a changed attachment. Busy workers keep running;
+retry the chat after their current work finishes. Update Unified if an idle
+worker still requires a fresh native worker. A refused attachment remains visible as an execution
+configuration diagnostic while the saved conversation stays readable.
+
+Native Unified self-delegation may not inherit an ephemeral attachment. A
+Chiso-owned child chat receives its own scoped origin and attachment. Verify
+actual tool receipts for the supported child path rather than assuming the
+parent's mounted tools imply child access.
 
 Chiso maintains the embedded adapter against Unified's published client
 contract. It rejects unsupported protocol versions explicitly.

@@ -1,0 +1,7 @@
+bundle:
+  name: chiso-session-tools
+  version: 1.0.0
+  description: Loads MCP support for Chiso's authenticated per-chat attachment. No static Chiso server or credential is stored in this bundle.
+tools:
+  - module: tool-mcp
+    source: git+https://github.com/microsoft/amplifier-module-tool-mcp@main
