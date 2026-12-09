@@ -687,6 +687,20 @@ os.execv('/usr/bin/curl',['curl',*args])
       return {state,launched};
     }""".replace('ORIGIN',json.dumps(origin+'/')))
     passed('PASS-installed-PWA-update',after_pwa)
+    # A completed new visit includes its versioned worker. Let it activate by
+    # closing every browser client, never by forcing skipWaiting over a draft.
+    pw('migration','run-code',"""async(page)=>{
+      await page.evaluate(()=>navigator.serviceWorker.register('/service-worker.js',{scope:'/'}));
+      await page.waitForFunction(async()=>{
+        const registration=await navigator.serviceWorker.getRegistration('/');
+        return [registration?.waiting,registration?.active].some(worker=>
+          worker?.scriptURL.endsWith('/service-worker.js')&&['installed','activated'].includes(worker.state));
+      },undefined,{timeout:60000});
+    }""")
+    browser_close('migration')
+    browser_open('migration',origin)
+    select_chat('migration')
+    passed('PASS-versioned-shell-cold-upgrade',observe('migration','DRAFT_BEFORE_UPGRADE',upload['id']))
     later=new_work('migration','WRITTEN_AFTER_UPGRADE')
     digest=hashlib.sha256(installed.read_bytes()).hexdigest()
     failure=install_version('0.99.190',corrupt=True,success=False)
