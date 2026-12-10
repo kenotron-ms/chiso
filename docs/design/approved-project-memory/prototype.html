@@ -1,0 +1,427 @@
+<section class="viz-dotted-background" id="knowledge-connection-study">
+  <div class="ml-pane" aria-labelledby="ml-heading">
+    <header class="ml-header">
+      <h2 id="ml-heading">Project memory</h2>
+      <label class="ml-meditate">
+        <span>Meditate</span>
+        <span class="ml-switch"><input id="ml-meditate" type="checkbox" role="switch" aria-label="Meditate" checked aria-describedby="ml-meditate-help"><span class="ml-track" aria-hidden="true"></span></span>
+        <span class="ml-hint" id="ml-meditate-help">Periodically suggest edits across this project’s knowledge bases.</span>
+      </label>
+    </header>
+    <div class="ml-content">
+      <div id="ml-overview">
+        <table aria-labelledby="ml-heading">
+          <colgroup><col class="ml-name-col"><col></colgroup>
+          <thead><tr><th scope="col">Knowledge base</th><th scope="col">Lens</th></tr></thead>
+          <tbody id="ml-rows"></tbody>
+        </table>
+        <p id="ml-empty" hidden>No knowledge bases connected.</p>
+        <button type="button" id="ml-add" class="ml-add" aria-haspopup="menu" aria-expanded="false" aria-controls="ml-menu">Add knowledge base<span class="kb-icon" data-icon="chevron-down" aria-hidden="true"></span></button>
+        <p class="ml-notice" id="ml-notice" hidden></p>
+      </div>
+      <dialog id="ml-editor" aria-labelledby="ml-editor-title">
+        <div class="ml-dialog-inner">
+        <div class="ml-dialog-head"><span id="ml-source-icon" class="kb-icon" aria-hidden="true"></span><h3 id="ml-editor-title">Add knowledge base</h3></div>
+        <div id="ml-fields">
+          <label id="ml-location-label" for="ml-location">Directory path</label>
+          <input id="ml-location" type="text" autocomplete="off" spellcheck="false" maxlength="2048" aria-describedby="ml-location-help">
+          <p id="ml-location-help"></p>
+          <details id="ml-options" hidden><summary>Branch and folder</summary>
+            <label for="ml-ref">Branch, tag, or commit</label><input id="ml-ref" type="text" placeholder="Default branch" maxlength="200" autocomplete="off">
+            <label for="ml-folder">Folder in repository</label><input id="ml-folder" type="text" placeholder="Repository root" maxlength="500" autocomplete="off">
+          </details>
+          <label for="ml-name">Knowledge base name</label>
+          <input id="ml-name" type="text" maxlength="80" placeholder="From source" autocomplete="off">
+          <label for="ml-draft-lens">Lens</label>
+          <div class="ml-modal-lens"><span id="ml-lens-icon" class="kb-icon" aria-hidden="true"></span><select id="ml-draft-lens"></select><span class="kb-icon" data-icon="chevron-down" aria-hidden="true"></span></div>
+          <p id="ml-error" role="alert" hidden></p>
+        </div>
+        <div id="ml-confirm-body" hidden>
+          <p>This removes the connection from this project. The source files stay in place.</p>
+          <p id="ml-saved-source"></p>
+        </div>
+        <div class="ml-actions" id="ml-edit-actions"><button type="button" id="ml-disconnect" hidden>Disconnect…</button><button type="button" id="ml-cancel">Cancel</button><button type="button" id="ml-submit">Add</button></div>
+        <div class="ml-actions" id="ml-confirm-actions" hidden><button type="button" id="ml-keep">Keep connected</button><button type="button" id="ml-confirm-disconnect">Disconnect</button></div>
+        </div>
+      </dialog>
+    </div>
+    <div id="ml-menu" role="listbox" hidden aria-label="Preset lenses"></div>
+    <span class="ml-sr" id="ml-announce" aria-live="polite"></span>
+  </div>
+</section>
+<style>
+  #knowledge-connection-study{color-scheme:light dark;display:grid;justify-items:center;padding:10px 0 18px;--ink:light-dark(#25343b,#e5edf0);--dim:light-dark(#53666d,#adc0c7);--edge:light-dark(#d5dee1,#35444c);--panel:light-dark(#f9fbfb,#1c252b);--field:light-dark(#fff,#253139);--over:light-dark(#fff,#29363d);--active:light-dark(#dfedef,#31484f);--tint:light-dark(#316d79,#a2cdd4)}
+  #knowledge-connection-study *,#knowledge-connection-study *::before,#knowledge-connection-study *::after{box-sizing:border-box}
+  #knowledge-connection-study [hidden]{display:none!important}
+  #knowledge-connection-study .ml-pane{width:min(100%,540px);min-width:0;position:relative;container-type:inline-size;border:1px solid var(--edge);border-radius:12px;color:var(--ink);background:var(--panel);font:400 15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:start}
+  #knowledge-connection-study h2{font:600 19px/1.3 system-ui,sans-serif;letter-spacing:-.035em;margin:0}
+  #knowledge-connection-study button,#knowledge-connection-study input{font:inherit;color:inherit}
+  #knowledge-connection-study button,#knowledge-connection-study .ml-meditate{cursor:pointer}
+  #knowledge-connection-study .ml-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 21px;border-bottom:1px solid var(--edge)}
+  #knowledge-connection-study .ml-meditate{position:relative;display:flex;align-items:center;gap:8px;min-height:40px;font-weight:500;font-size:14px}
+  #knowledge-connection-study .ml-switch{position:relative;display:grid;place-items:center}
+  #knowledge-connection-study .ml-switch input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;z-index:1;cursor:inherit}
+  #knowledge-connection-study .ml-track{display:flex;align-items:center;background:var(--field);border:1px solid var(--dim);width:36px;height:21px;border-radius:20px;padding:3px}
+  #knowledge-connection-study .ml-track::after{content:"";display:block;width:13px;height:13px;background:var(--dim);border-radius:50%}
+  #knowledge-connection-study input:checked+.ml-track{justify-content:flex-end;border-color:var(--tint);background:var(--tint)}
+  #knowledge-connection-study input:checked+.ml-track::after{background:var(--panel)}
+  #knowledge-connection-study input:focus-visible+.ml-track,#knowledge-connection-study button:focus-visible,#knowledge-connection-study input[type=text]:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
+  #knowledge-connection-study .ml-hint{position:absolute;z-index:6;inset-inline-end:0;top:100%;width:min(200px,72cqw);padding:8px 11px;color:var(--ink);background:var(--over);border:1px solid var(--edge);border-radius:7px;box-shadow:0 3px 12px #0002;font-weight:400;font-size:12px;line-height:1.45;visibility:hidden;pointer-events:none}
+  #knowledge-connection-study .ml-meditate:hover .ml-hint,#knowledge-connection-study .ml-meditate:focus-within .ml-hint{visibility:visible}
+  #knowledge-connection-study .ml-content{padding:8px 21px 12px}
+  #knowledge-connection-study table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0}
+  #knowledge-connection-study .ml-name-col{width:47%}
+  #knowledge-connection-study thead th{padding:9px 0 5px;color:var(--dim);font:500 12.5px/1.4 system-ui,sans-serif;text-align:start}
+  #knowledge-connection-study tbody th,#knowledge-connection-study td{border-bottom:1px solid var(--edge);padding:8px 0;text-align:start;vertical-align:middle}
+  #knowledge-connection-study tbody th{padding-inline-end:12px}
+  #knowledge-connection-study .ml-name,#knowledge-connection-study .ml-add{display:inline-flex;align-items:center;border:0;background:transparent;text-align:start;padding:0;min-height:40px}
+  #knowledge-connection-study .ml-name{font-weight:500;overflow-wrap:anywhere}
+  #knowledge-connection-study .ml-name:hover{text-decoration:underline;text-underline-offset:.2em}
+  #knowledge-connection-study .ml-add{gap:10px;margin:12px 0 2px;padding:7px 11px;min-height:36px;border:1px solid var(--edge);border-radius:6px;background:var(--field);color:var(--ink);font-size:13px;font-weight:500}
+  #knowledge-connection-study .ml-add:hover,#knowledge-connection-study .ml-add[aria-expanded=true]{border-color:var(--tint)}
+  #knowledge-connection-study .ml-add .kb-icon{width:13px;height:13px;color:var(--dim)}
+  #knowledge-connection-study .ml-picker{width:100%;min-height:40px;display:grid;grid-template-columns:17px minmax(0,1fr) 7px;align-items:center;gap:8px;padding:7px 11px;border:1px solid var(--edge);border-radius:6px;background:var(--field);text-align:start;font-size:14px}
+  #knowledge-connection-study .ml-picker:hover,#knowledge-connection-study .ml-picker[aria-expanded=true]{border-color:var(--tint)}
+  #knowledge-connection-study #ml-menu{position:absolute;z-index:5;background:var(--over);border:1px solid var(--edge);border-radius:8px;box-shadow:0 8px 24px #0003;padding:4px;width:min(250px,calc(100% - 24px))}
+  #knowledge-connection-study .ml-option{display:flex;width:100%;align-items:center;gap:9px;min-height:36px;padding:5px 9px;border:0;border-radius:4px;background:transparent;text-align:start;font-size:14px}
+  #knowledge-connection-study .ml-option:hover,#knowledge-connection-study .ml-option:focus-visible{background:var(--active)}
+  #knowledge-connection-study .ml-option[aria-selected=true]{color:var(--tint)}
+  #knowledge-connection-study .ml-check{margin-inline-start:auto}
+  #knowledge-connection-study .ml-actions{display:flex;gap:6px;margin-top:7px}
+  #knowledge-connection-study .ml-actions button{border:1px solid var(--edge);border-radius:5px;background:var(--field);min-height:36px;padding:4px 12px}
+  #knowledge-connection-study #ml-submit{color:var(--panel);background:var(--tint);border-color:var(--tint)}
+  #knowledge-connection-study #ml-error{color:light-dark(#9d3033,#ffacaa);font-size:13px;margin:6px 0}
+  #knowledge-connection-study .ml-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  @container(max-width:385px){#knowledge-connection-study .ml-header{padding:10px 13px}#knowledge-connection-study .ml-content{padding-inline:13px}#knowledge-connection-study .ml-name-col{width:44%}#knowledge-connection-study .ml-picker{padding-inline:8px;gap:6px}#knowledge-connection-study .ml-name{font-size:14px}#knowledge-connection-study h2{font-size:17px}}
+  @media(pointer:coarse){#knowledge-connection-study :is(.ml-picker,.ml-name,.ml-add,.ml-option,.ml-meditate,.ml-actions button){min-height:44px}}
+</style>
+<style>
+  #knowledge-connection-study .kb-icon{display:inline-block;flex-shrink:0;width:17px;height:17px;background:currentColor;mask:var(--kb-mask) center/contain no-repeat;-webkit-mask:var(--kb-mask) center/contain no-repeat;pointer-events:none;color:var(--tint)}
+  #knowledge-connection-study .ml-picker{grid-template-columns:17px minmax(0,1fr) 12px}
+  #knowledge-connection-study .ml-picker .kb-icon:last-child{width:12px;height:12px;color:var(--dim)}
+  #knowledge-connection-study .ml-name{gap:8px}
+  #knowledge-connection-study .ml-name .kb-icon{color:var(--dim);width:15px;height:15px}
+  #knowledge-connection-study #ml-menu{width:min(335px,calc(100% - 22px))}
+  #knowledge-connection-study .ml-option{display:grid;grid-template-columns:18px 1fr 14px;padding:7px 10px;gap:8px}
+  #knowledge-connection-study .ml-option small{display:block;color:var(--dim);font:400 12px/1.4 system-ui,sans-serif}
+  #knowledge-connection-study .ml-option .kb-icon:last-child{width:14px;height:14px}
+  #knowledge-connection-study #ml-menu[role=menu]{width:min(216px,calc(100% - 22px))}
+  #knowledge-connection-study #ml-menu[role=menu] .ml-option{grid-template-columns:18px 1fr;min-height:39px}
+  #knowledge-connection-study #ml-empty{color:var(--dim);font-size:14px;margin:13px 0 0}
+  #knowledge-connection-study .ml-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0 0;margin-top:8px;border-top:1px solid var(--edge);color:var(--dim);font-size:13px}
+  #knowledge-connection-study #ml-notice{overflow-wrap:anywhere;margin-bottom:0}
+  #knowledge-connection-study #ml-editor{width:min(416px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;overflow:hidden;border:1px solid var(--edge);border-radius:11px;background:var(--panel);color:var(--ink);font:inherit;box-shadow:0 10px 38px #0003}
+  #knowledge-connection-study #ml-editor::backdrop{background:rgb(10 19 24 / .46)}
+  #knowledge-connection-study .ml-dialog-inner{display:flex;flex-direction:column;max-height:inherit}
+  #knowledge-connection-study .ml-dialog-head{display:flex;align-items:center;gap:11px;padding:17px 20px 13px;border-bottom:1px solid var(--edge)}
+  #knowledge-connection-study #ml-editor h3{font:600 17px/1.4 system-ui,sans-serif;margin:0;padding:0;overflow-wrap:anywhere}
+  #knowledge-connection-study #ml-fields{padding:16px 20px;overflow:auto;min-height:0}
+  #knowledge-connection-study #ml-editor label{display:block;font-size:13px;font-weight:550;color:var(--dim);padding:0;margin:0 0 6px}
+  #knowledge-connection-study #ml-editor input[type=text]{width:100%;min-width:0;min-height:40px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:8px 10px;font:400 14px/1.4 system-ui,sans-serif}
+  #knowledge-connection-study #ml-location-help{font:400 12px/1.4 system-ui,sans-serif;color:var(--dim);margin:4px 0 12px}
+  #knowledge-connection-study #ml-options{font:400 13px/1.5 system-ui,sans-serif;margin:0 0 10px}
+  #knowledge-connection-study #ml-options summary{cursor:pointer;color:var(--dim);padding:3px 0}
+  #knowledge-connection-study #ml-options label{margin:8px 0 3px}
+  #knowledge-connection-study #ml-editor label[for=ml-draft-lens]{margin-top:12px}
+  #knowledge-connection-study .ml-modal-lens{position:relative}
+  #knowledge-connection-study .ml-modal-lens .kb-icon{position:absolute;top:50%;transform:translateY(-50%);width:16px;height:16px;left:11px}
+  #knowledge-connection-study .ml-modal-lens .kb-icon:last-child{width:12px;height:12px;right:12px;left:auto;color:var(--dim)}
+  #knowledge-connection-study #ml-draft-lens{width:100%;min-height:40px;padding:7px 30px 7px 36px;appearance:none;color:var(--ink);background:var(--field);border:1px solid var(--edge);border-radius:6px;font:inherit}
+  #knowledge-connection-study #ml-editor .ml-actions{display:flex;flex-shrink:0;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin:0;padding:12px 20px;border-top:1px solid var(--edge)}
+  #knowledge-connection-study #ml-disconnect{margin-inline-end:auto;border-color:transparent;background:transparent;color:var(--dim);padding-inline:0}
+  #knowledge-connection-study #ml-disconnect:hover{text-decoration:underline}
+  #knowledge-connection-study #ml-confirm-body{padding:16px 20px;overflow:auto;min-height:0}
+  #knowledge-connection-study #ml-confirm-body p{margin:0;font-size:14px}
+  #knowledge-connection-study #ml-confirm-body #ml-saved-source{margin-top:10px;color:var(--dim);font-size:13px;overflow-wrap:anywhere;white-space:pre-line}
+  #knowledge-connection-study #ml-confirm-disconnect{background:var(--active);border-color:var(--tint)}
+  @media(max-width:400px){#knowledge-connection-study .ml-name{gap:5px}#knowledge-connection-study #ml-fields,#knowledge-connection-study .ml-dialog-head,#knowledge-connection-study #ml-editor .ml-actions,#knowledge-connection-study #ml-confirm-body{padding-inline:13px}#knowledge-connection-study #ml-editor .ml-actions{gap:6px}#knowledge-connection-study .ml-actions button{font-size:13px;padding-inline:7px}}
+</style>
+<style>
+#knowledge-connection-study .kb-icon[data-icon="book-open"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAADpUlEQVR4nOyb24sOYRzHv5bkLJuWRUkucCHkkFNccKGQtBdaRJHcKFES/4ASxYULRXK+oXXhRnvBDXJqk4jiwmHXMSw5ZJ2+P7NvzTv7vPObfd93nhnt71OftnlmZnfmuzPPM/O+z68GRiw1MGKxgBQsIAULSMECUugTs24kbaBz6BiUz1f6hrbRFtpMP6I8auliOo3W0zo6AOXzgl6j5zqPsQu9Suy4nh6kQ5EOV+nOzp9JWED30LlIhw90Cz0TXeEKaCM9Aj+colvp+xLrh9MDdA38sIEeCzdEAxpH79P+8Idc5ivp7Uj7THqBjoI/pDuYRJ8VGqKd9HL4DUeQ/u0WbQy1raU34TccQfqzZeGGaCc92bHTNwQHWy7S2U9IsJ3c/620Nz2JZDyir1A+s9D1gpgaXogGVI+uyKizApUhnf1suojuiNmuCaUHjgLSWV+mN+gnVMZFujTSNiK80Ac61XhWaqeXOj1KT9Ppju1qY36HBCK33mOkS03JhRL8QXWR22IG3duNfeSqkSsw7XCEovNNEpB2yZdL0uegK3Q3/FF0vlm/asjzzZeY9dLHrEaGZB3QU7otZr08RL5EhuThZVWe2l393E96HBmTh4AkHNerxjtUf4DoNkmG+V9IH9ffyCqcomNJElBvpE+Ho83HP8ZF0fkmucV+I31cn8VU8gpRCUXnm5dPFFsdbZmOXgV8vWr8T3T7VaNHYwEpWEAKFpCCBaRgASlYQAoWkIIFpGABKVhAChaQggWkYAEpWEAKFpCCBaRgASlYQAoWkIIFpGABKVhAChaQggWkYAEpRL96dn0fPg/BPMFq8BnBzPon9DqS12rMR1BUM56OpoNRHaY42trCC9GA7jp2GEYXIh3eIphmVwopqtmHoGbDFy3hhegMVjkQmaZbC7+8RmQCN4IpMXXwi/zNiQiqf/4RnRwlxRxyCzTAL4McbQPhH6n2uRNucM0eu4egj5CygX7oGUiB3yZ6NroibpJ4oeJQOulqVd0kLWyJo9ICljDPEQwW5xHc5l1IaxZ9HEPoErofyUs95bbfjqDWo9IClm6RRUAF5PY9TNcp252gm+l3ZECWAQl96QMEzzcuHiJ4VvmBjMj6SVpOvLHEOpknvQoZhiNkfQUVkHqyIZE2GVmGIWOSzHL1QUfCNu/k5WW13dHmdbQqRV4Cana0NSEH+KjDSIIU18qwPxZB33OI7kIOyEsnnVvsAzMFC0jBAlKwgBQsIIW/AAAA///4Z2GTAAAABklEQVQDACeTiCcigl1oAAAAAElFTkSuQmCC)}
+#knowledge-connection-study .kb-icon[data-icon="book-a"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAENklEQVR4nOycSWgUQRSGf6MoKriBa+J2UHGJccMFUQLqSUUPgkRxwwiC4EHikkMQRVDjhhhBjQeXiAvoQcRrQHE/GE8uqHEXF/QmQU30PWoGJ0PVdPV0V1fX2B/8ZOZ1d2byp7perV2EhJwUISEniUEedEJwxpMmpjSG1Bnx4y3pFukK6bOfCzsgf8pJ50iD4A7fSBtIF3Qv6Aj/dCUdJtWResAt+LsvgShRD3Uu8FuC+AMekMbCbX6QRpPeeJ3ot5LeA/fNYbqRFuic6KeSLidtzHH8Hek16Tfix1SI0p/JBI3rtA3qTjqtONZIqiS9RHy5RpqfFRuocZ22QfzLh0jiN0hzSH9QoOgaNEwRXw53zdH63kEMegVR77iKVgbXNahYEnsKtwm1BMkalL/gNlolKE6d1UWkq6RdpOGICWF0VsOglHSR1IW0EKK/NIP0BJaJSwmqhzAnTS/SKcSAOBhUQZomiXNsKSxj2yAuNbU5jteifcmKHNsGbSGV5DjOrffNsIhNg7gvtE3jvGpSX1jCpkF7IYYdvOBz9sMStgyaQlohifNIn6z7spI0GRawZVCdIl4FUS/JOAoL2DBIldbvkS6RzqdeZ2Ml7UdtEKfsA4pj6xWvMzmEiNN+1Abx7SMbyTtDasp4z6/PSs7jayNN+1EapErrPMNQJYlvTR3LJtK0H6VBqrS+m/RFEv8IMYuSTaRpP6re/GLI0/pP0jzSXMV1HVLnZE9nc9o/ATGdbJQoDOLRyMuKY/yHz0Z+XCf1hGGiuMU2GfocnvaugGFMG8QpeQ3McRCG075pgzit94Y5BsBw2jdZB6nSehvpLvwP+nN9xa3p7H8qp/3jkGfCwJg0SJXWt0MMzOdDDWlnViyd9lfBAKZuMe55q3rrQdow+6Du7U+CAUwZVK2Ic4u5BfnTAnmrmzFSF5kyqJ8kdhuitx4Unh66I4n3hwFMGXQy6z2vDaxEeKwlfc94z9PI9TCAqUqae+f3IVZ/8KA897eeITweQ0ws8q3M9VoDDK0VMJnFeFa0BuZgQ1bDMMlCcg8SgzxIDPIgMciDxCAPgmSx1tTP9GaWMtI4xHMzS6kk1goNghjEO3u4X1SMAiaIQSPgNlobeeKyBM8Gxm8x1wl1nbQOcd7MwpV0H+RBGAa5uplFq4kT1KBkM4sHy+CuOW06JwUxqJn0Hu4S6i0mq3ib4TahliCZGaPwH6DbWb0piXEXw8rCyijRNahJET+GAkfXIG7jNErivJyXU/1QuEfo7aB1pOeS+Cz8257JP7X6OBFTJol9gAZ+DHoBMa++Q3G8BLn3XcQNI4+mYB5BDJK5zFfSSLSffJSSz5DrdNIRuN294B2NnuYwQR6PMxNiVfxguAObwo/XaNC9IIhBafh24+dg8Lg0P/gkrg9Y4sUT/IClT34uDMOggiaZ9vEgMciDvwAAAP//TifmYAAAAAZJREFUAwDNm5+I1rmXYwAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="network"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAClUlEQVR4nOyau0tcQRTGT0yKJFVe5lGkSLpAQlKlSIpA2jwgkDZdCAQL/xf/AUutbLQVbLSwEVELwUpB8Y2NlnqG3UJmZ/e7d+6co1e+H3y4zj44+zE7d+bcb0jIQIaEDIQGAe6IL89Vv1SfVC+lHluqedWUak+cuCV+/FGNqR5IM45UI6pJceC2+PBXNa66K825p/otnRm1JMZ4zKBXqjXpfLGSnKreqDbFEI9F+oeUNydwX/VdjPFYpN8lxs5Ui1KPj9Jr9AcxxsOgF4mxWenMrDrMqL5V+OyicB8EoEEAGgSgQQAaBKBBABoEoEEAGgSgQQAaBPA4i+0kxj6r5qKxJ6qn3ce7qsPo+feJz9kWYzwMWk6MPVR9GfCeYanGjWiYPVatd/+WJLReX6tOxBCPNSj8VEalPP/F2JyAV096RbWh+irN+9LHqn+qCXHA865GoN9tn7fS+xMMM2/10v+hSb8gnds+u+KEt0H9mJbe/nIY+ylXDPdBABoEoEEAGgSgQYCmV7EmaY3LVLnM16VIGqSJQaXSGtY0SoPk7qRLpjWsaZQGyZlBVmkNa7LSIDmLtFVaw5qsNEhOP6hUWiMmLNLPuo9TDbO6FEmD5BhUKq1hTZE0CPdBABoEoEEAGgSgQYBBG8V+56xwmX8UvTbVHvVKxZvW2c+gtqTizetMncXakop3qTOeQW1JxbvVGS/SbUnFu9UZHzWqnrOGuzpX7asOouetU/FudcYGtSUV71Yn90EAGgSgQQAaBKBBABoEoEEAGgSgQQAaBKBBgPgsVjUVj7BOxbvVGRuUk4qvSsmGmVudccOsLal4tzrjNagtqXi3OlM96bak4l3qzLntUwXPVLxpndclaX9t4T4IQIMAFwAAAP//id+nDQAAAAZJREFUAwA7cpXhHQYEQQAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="signpost"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAADmklEQVR4nOybzYtOURzHv4aRYiHE1lskYmosLCxE8towSpK3CRt/grIg2VhY2LBgvI4keQmzUWwsCGm8vyZZUaMkxXj9fZ1bnrnPufd3n3tnzLmP36e+9TznzHnmnu+995zf+Z17G2Ck0gAjFTNIwQxSMIMUzCCFkAxqFZ2OtByBMAhhsFZ0Kla2SnQeA0woV9AiT9kKBMAQhMFoT9koBIAN0gpmkIIZpGAGKZhBCkXiIM48c0VzRM2iocjPDFTPZN2ih8hPj+i26JbohugDcpDHoJGivaKtCCfQ1PglOijaLvpYS8NaO8jo9oBoLMrJO9E21BChD0Z2Nos6RMNRXkaI1ojeiu5laZDVIJpzCOW5pTRakNGkLB3eAmdOEp9ED0TfUAwO0uOiz7wVulGMRtFMuKsmCZ74Iyn1qkH8gcMp9TtFuxA2u0U7Uuo3iY4nVabdYutER+E3kbNCm2g/wue66LVoJfx9YdbgFdxdUEWSQTSHrvoCyR9RfQfKQ5foGVxSLt4nmkbzHkeqqowzGy7ASmK16CzKCY/9TEo9+363siBu0DDRI9FET2MOwjwDV1BulsHFQY2euieiJrgo/A/xy425YJ85X6MfLrs5hH1gX3yz7jTRksqCuEFNnkZfokZXUT+wL4sT6np5EDdosqfBTbiZoN64BreIjTO18kvcoBeeBvNE81F/LIDLRsR5XvklblAX/HSKFqJ+YF+SxtNeyw/fLMYczCRPw/9hFnsqmoWUWYwDMle7Pz2N+YMX4EwqKzx29sFnzne4vvdUFvoiZQZKG+GH+2jn4HZCy8YGuGNP2gtsE92PFyYtNbgueYnk9QsTZ1zfJI1ZocETfgz+vvBuoXnepVPaYpUmMWfi2wLmP2qN2oceAuwR7UNy5oKr+ZNJjbPkg7SUR1/lg8bgbyr3X+WDmOtqT6nPnCHUTCobTNdw06Fd+8OsKVfGBu/hpsiyk9kcUkvS/g5cpM01TJE9sIHkM9yYcyJrgzxJ+PFw+aBmlAvmuJgPelNLoyK7FEtF00VTRBNQ7Fmj/thZZeDHUISZRGYKO5GDULZxLqH6uUSWtWCAsYcXFMwgBTNIwQxSMIMUzCAFM0jBDFIwgxTMIAUzSMEMUjCDFMwgBTNIwQxSMIMUzCAFM0jBDFII5a1n3zZzrve7+ppQriDfAxAXEQAhvb3DbZ/10Wc+bXEZAVAvrzf1GzZIK5hBCmaQghmkYAYp/AYAAP//h/FS4AAAAAZJREFUAwAp+o6J4m/znQAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="list-checks"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAACdElEQVR4nOyavUokQRSF7+rCvsJusOwLbLKwL7CwsMmKP4kIBib+g2Cuj2CqoqAooqGIZgZiLqKJqZiIiYkvoPeCDY121ekap5uqmvPBgRmrJpjPquqe27dPiJc+IV4oCEBBAAoCUBCAggAUBKAgAAUBKAhAQYDP0g6/NfOaZ82q5gLMH9aMar5Kszxo9jQnrgmfpHkmNRul9ybpj+bcMX9Msy/tMqI5rBpoeou9lWPYP2XZ85l/0j6DroEmBc3KezkFT5IITQmylbPqGLMttuT57Jm0z5FroIlDumpblZnW3HjGdzSPmnFJ4JAOvfrMinvlFOPrkhA+QX81p6X3JmlCs+uYj1bOlGZTEqPfM7at+VF6bzKHNLea6zdzs5Rj+A7pqiuNSbIzYrL0N9/VypiTROUYvi32S3PpGCu22xfJdOUUoEN6RrMmnZHcgVxFPxi3q9a9ZkDCsJWzIRmABBm2zUIkJb+tytQRZNSVlJUco64gA0nKTo4RIshwScpSjhEqyDBJV5pvmjvNguZAMqWNglnSsCYNoCBAW0X7UHqqaB9KTxXtO6FnivZZEKOgqIr2sd4H/ZdEivY9D88gAAUB2hJkz9fsKcnW6+tkiLG7Iyo6KXeE4Oru+C7uB5BRwe4OQFNbzPek1bbYT/E3MERDjN0dUYG2WOjVBz2GtvGkatfs7gCwuwPA7g4AuzsA7O4A1LkPQudLFR9dOckV7UMkfVROkkV7+8JTNeZ148yJqmgfciddfHHXSsqygSH0x6prJXVTThZFe1uSi6+vVzTH0l1YtE8F1qQBFASgIAAFASgIQEEACgJQEICCABQEoCDACwAAAP//1dpj6AAAAAZJREFUAwCAb4q5a2EqoQAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="history"]{--kb-mask:url(data:image/png;base64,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)}
+#knowledge-connection-study .kb-icon[data-icon="library-big"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAFV0lEQVR4nOxcW6ydQxhdWhXCAzmNEpcEEUoRTZAeCVKXEKVBObROu10eJBI8eZR48ywiLkmdajkVHBGiiLpVpSFRjWsi8eJS17qnDeH4VmaH9O8338z8+//Pnkn/lazkdM1M0r32XL5vLnsWOpiYhQ4mOoMC6AwKoDMogM6gAPaNrHeY8ArhqPAoo95c4aH9v78V/mjU/UK4WTgl/M5T5wDh5cKjhduF7wk/xgxin4g648J7hQejHewQ3ipc3/83TR4TLhcuwp7/x6398s8wAwgZdLPwYcwMHhAeJ7wwsv6ZwnfRMiyDjhF+BNfNc8QnwpPQMqxJ+jLkaw4xX3g1WoY1SZ+iaDuF73jqLxCOVDRO0h966nOIxH4BnG+OV3TOU0+iRVgGHa5oG+F6lobnhEsq2ttwq5AGrmCj8INfBj8858C34CbxsUqdS+EWj5/REoYZB4149A/gVrV5wlVw5hCPKnXnCK9FiximQbMV7U/hqcL7hb9Vyl4Qfq+0WYkWMUyDflW0/YSnG20eVzTGSseiJQzTIN+8YfWIx2q0GQjDNGinR+fKNNtTxsDwc0UfR0vIMVllLneRUb5a0TjErBWxNnLN5q0eMVGjTW3kahB3Dg7ylH0lfFPRudzPQcPI1aD9hVcZ5esUjQHjEjSMnDfMrCEzKfwrsU0t5GzQYvy/+VbF78JnFZ09qNF9q5wN4lZMzyhfq2icg8bQIHLfk+4ZZRugB5uNDrPcDeKez2meMs5BWmR9tvAINIQSTjWsHrHOo9+EhpCbQb8oGg3ypR5boKceq9AQcjPoS0XjSna+0WaNojH1OAsNIDeDGCX/reh1hlkjk3VuBnHD7GVFXwYXXWvgENus6CvQQOqR4yStxTc0Z1liGwaMl2BA5GjQM3CRchXWkHkCLaUeORq0S/iUovPE1Zd6MGB8XtGXwr8rEIVc4yBtyDD1GE9sM/CpR64GvQa3olVhGcQe1HjqkatB09DTCKYd8z1tOAetV/RzMEDqkXOqMeHRe/BjbY02JnI2iLc33lf0Hvy3UnjUraUeN6Imck9WtR7BlWyx0UaLrJl6nIEayN0gftjU1GONR78eNZC7Qby7uFHRuaFvpR5bFJ2nr75dAS9K2A/ShhmDvysT2zD1uBiJKMEgRtW7FN0aMrzk0EjqUYJBNEe7RcbjaSv12KDoyalHKRfJtSHD+WR5YhvOW9cgAaUY9Ar0y+bWkOG5mbYrkLSalWIQUw+tRyyEnXpMKvp5SEg9Snqr4UsjVia2Ce0K7IaSDNoGl35UwQ/rSz02Qd8ViL6RVtprn0cUjcPlXKPNhKJxWC5EBEoziGnEtKJbQ2a1R48aZqUZxJXsVUXn0m2lHtqjF+su5H8ozSDCl3osTWzDIDP4sqhEg56GfkPWim8mPfoFCKBEgxj8TSk6L0/N9bT5Ae4tSRXB5LVEgwhfTHSdv4lq0MkIoFSDXoKeeqxQNN6f5kp2l1L2BwIo1SBCe7fBGx3cXuXez+1wb9V4bn+D8Eil/iYEYL0X265ovL31uqf+AkUbNeprN8e+RjwYE92h6NymXYQ4PBSqYBm0TdEOgR21VjGSWH9rQl2eeHwqPLGix5rzINw9ABPWEOPSaL17bxo74F+OfbgH6fgG7jX3LTGVrUiSsQYTPWvvt0n04H44IAXs5cypToioy9trHFI8I3sDkYj5YQGuDPehvR8W+El4G/w3xULgl3yn8G7seWGKI4B72pzQOSFPIxExBhGxP03BOWde/++Yn6bgSehUv+6g4CrFOOhA4T9wr7NfxICINWivRclx0IygMyiAzqAAOoMC6AwK4F8AAAD//wvkt4wAAAAGSURBVAMAt/XXsxnZHZgAAAAASUVORK5CYII=)}
+#knowledge-connection-study .kb-icon[data-icon="messages-square"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAEWUlEQVR4nOycWahNURjH/66hSOYhRYoMGZMHQ0oZHihj5iFkiAe8KPFgePUmCSVkypR4MJTxQSRjJEOGEkm4GQrh4vtb++qe3dp7rXPuWWffffb61b97z9r7nLvv/3xrr7W+9Z1TAU8sFfDE4g0y0MDyvAGiIaKhoo5Ihleiq4HuokTUMxwfIdoj6oS6xXPRItElOCaqi7UQHRVdQN0zh3QRXRQdEDWHQ6Ii6IRoAtIBr3USHFFf0zZLtBbpoafokegBHBCOoA6ih4gOW17EeyRDG1HviGMfoYx6iyITHsWmQW/OXtHK4EKSpJVos2hOqJ33zCmirSgy4Zu0bgj/IJqH5M0hlaIlos+aY06mH2GDdCOWk75dC75Bf01ODAp3saaac3TvVtJUatpawAF+qWHAG2TAG2TAG2TAG2TAG2TAG2TAG2TAG2TAG2TAG2TANmlfDjDrOF30C3kk/7Ni0GzR/tBj8ky0VHQ+6olZ6WJjItq7is4hJvmfpS4WB/PwTaBJ/mclgs5YnDMRKuWcQ1YMYhfiP8+9vrgM6XZR+5oNaTWolabtTfxT/plDk/qIWiP3pl1NS6jk/39sDPqDukVj6Ld/bsMe6+R/2iKIkbNT1Exz7A7ywyr5bzOK2UQQQ3aYaLBooKgRig/vDT0jjjF6riN/jMl/G4Pioowvtgmq0sJUKeIKvoFL4Agbg35HtE8WbRO1Q7LsEN2CIwqdKPId24Hk4fxmNRxSUcA5XMdsR7J8Fy0XjYXjjc18u9hcqEKGKL6I7ot+oviwRuBJoMuiFygB+XSxmYg3Z4NoI8qMsEG6IZ2j03jRPujhc+Yj3rzUEjZIN1QPEo1DNAtQpuYQmwiKG8ZZyHQAZUzYoHewowrKnEMoc8JDuO10fQYyYA4JG8QbsWn4ZNbtGMzwvEOBnJXpOiBn5RA26KtopOie5okvoSrvT8AMJ5PHoXYRpge/T0EK0c2DGEH9oWapNKsz1JT+IFSKwAZdkpyvZxN5SZMTNHETxdOBCkFXL9gWKcTvrBrwBhlwtS+mS6C3RApxZZAuP9wL6SBnNeGqi+mKAhhBe+Co4NsVriKIlROcS/ULtc8LxJxRJYrPD9ENqBXBlQL/Rk4EudybXwh1sTr6wh2jg5/8R5n5XCP6BHsqIh8UmZtQe1hJwdTNMtFj5LfUiV1qFJtVorNIFu6ncamzGAXg2iCGNpcdK6AS7UnCXZjZFudZLzWKyRbRKdFwUQ9Rd+gLEGpLQ6iBQfexLnY5Fizw3nQw5jVyulgpC6ieByoF3DxYF3GMGVDuuhyFBeW61FgPNZ2I4gjURoSORLpYEnAjgR973xVx/CT0Keaqmg/KfbG6G/GRpEvBlGSpUZdgJHHTs8ry/JzvBchKlSvz4hydDluce63mg6RqepJiKtQNOoqnom41G7KWMOPQzjz7a80xVqmNCjdmLYKq4USSe3uc5XNuxq8B0i6JsmqQNT4nbcAbZOAvAAAA//9Av1zzAAAABklEQVQDADzCsvWFkKTwAAAAAElFTkSuQmCC)}
+#knowledge-connection-study .kb-icon[data-icon="folder-open"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAEjUlEQVR4nOyb2YtURxTGv0wMSSBBI8EsZI8YQkhUSAIxIcEEsxASCNnXh7wkKC5/gCKu+Cgi6os4CIqKirsP6qi4L7gvII7ijgvqgw8KbuezeqC9c+rW7e7qO3W76wcfwz1Vt+n5um4tp+q2IJJKCyKpRIMcRIMcRIMcRIMcdMtYr7/oI9EA0UuojCuik6JNomUoGI84yr8STRe9Dj9cEA0WLUFBeNQS7yGaJZokegb+eFr0m+hJ0VoUAJtB80Q/oX58Iroo2o3A0R6xP0RzkA8fIHCTkga9IDoq6m6pfxim063k818RvWYpPybqK7qJQEmOYr9AN2e2aLjoOqqDj9QmJd4Hpp8bgUBJzoO0IZwt5j9Ubw7ZLPrBUkbjP0egJA16WalzBH4eAQ7ts1LK+iJAko/YU0qdWlpOkmGigejcJ3H43yc6IToDP5wVbS1pH6ok60zaFzdEf8E8chpvlOSLP0t/20X/o4q5V1esxbbA9Dt58qZoDcz0pXslN2YxyLUcqYYpoqnIH87xZlZyQxaD7qE+DBX9DjOjzpMfYaYzmci7D0oyryR+ac6VOIo+Cz88L3rLUjZDtBEZfpyuNqiDRSX5pl/pc5MdPxfg/FGmuT6g0RNmHN6/sZRlymu1eKoTMlzvafMgbwY1AueUWKY8V8xJO4gGOcgyit1BbXCo/QdmCGe+6THkz7tKjI9YL9GltBuzGFRtK+MXYML/V4TJxzDzoPGiUbZK9ZpJc96xHeGaU85I0WJbYT36oI4diz4oDkzmzdYK6mEQU6i+9tHy5G8oLd73UoMd8rCUcmYnL6Nr6Qm90yaTRfPLA74NGmeJ74RZQZ9CGLwqWi16OxHnAvc70fKOgM9HjDnln5X4adHXCMccwu/yvaXsy/ILnwaNtcRHi64hPI5DT/32Kr/w9Yi9D/0X4UKxFeHyhBLrZr2wkKWVTbTExyBc+L9rnXV7spKLu45yZgIHKfFDorkIF553elyJHyi/8NGCJljioxE2X1jia8ovam1B3DL+VInvRcr0PRAGKjH2mQ/lqWttQf9a4qMQNny0BijxDclArS3oRSW2Q7QSYcNWr/3v65KBWudB2q5A3rum1WA7TbI+Gah1HrRQ9K1oCExapBWmBYWO1v8chLJO9DGKrSqpKPAEy4dKfINWOZSNwzxh69HOG7RplZvRIK3/YfegHo1p1haUZA/M2aVONJtB3EjQjvq12W5oNoNsy4v1thuazSCt/7kN/YjyA6JBJh18w3ZDMxn0HPQDVW1pNyUNOq/U6YHGYJAlXpFB2jmad1B8uJlpy25uS7mv0zJCM4hDYyuK25J6w5zw185fc3sn9S0Cbcq9X/SepT4XdFdRHHgmul9KOffAVqSUqwZxh2IXGh9mDpnPSs25a28csqPmO1790bjwzBNPuba7KtpeyeQZYjbN3mhM+GLxgiwVbQbdgnmvgf0NF3eNMl9iSpUvuCzNekOW9zDY+38GM8nimZ+eKA78oblTwVMlHM4rfi2qHi+qNBTxlKuDaJCDaJCDaJCDaJCDaJCDaJCDaJCD+wAAAP//Lz1pfgAAAAZJREFUAwCArKeck6aMEAAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="link"]{--kb-mask:url(data:image/png;base64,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)}
+#knowledge-connection-study .kb-icon[data-icon="git-fork"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAEMklEQVR4nOyc24tPURTHv8b1gXGdSU1EyN08oAgZt1Im8kJD4s0L+Uc8U/LkRUouyYNbEXIvacaQXEdyyYiRhOZnLeeYpl/7ty9nn9/a+2F/6lvTOhfLmr3PXnvt1TQgoaUBCS0pQAZSgAykABlIATIwDMUYSVpKWk6aQWrJ7W9Jz0m3SPdIvyBD3fwpEqDdpIOkSYb7PpEOkI6jvtTVnyEO9zaSTpA2wo1zpB2k7ygXEX9sAzSVdJE0G8XoRvYfeYNyEPPHJkDjSXdJM+HHM9IS0jf4IeqPzSp2ysKZp7l0zCKdhD+i/pgCtJXUVuMarxDbSGNJc3Lxz9vzayo2kDahOOL+mKbYI9JChf0YaS/pZ43nRpGOkHYprj1ANrSLIO6PLkDTSS8U9iekVphzihGkx8jykmqmoPZvNSp/dFNss8L2B9mQtUm4+J4OUr/lu00E8UcXoEUK20Nkw9wWzl47Ld9tIog/ukx6nMLWC3d6Ld9tIog/ugD9VtgmwJ0xCls/3Anij26KfVTYWuFWAeB7VcP3PdwJ4o/u5aq5PZy0E/bsyZ+xebeJIP7olnne77xW2HlXPI30A3p4KPOyrNplN+fvcSGIP7oRxBu5qwp7E+kQ9N8vvna4hjOX4B6cYP6YMun1+QtUcAbKqX9PlZ2TrtOkxTWeayNdQzHE/bHZzV8hra1xrUL6imwV4HfxiGxE7fdegHv9Jqg/tuWOO8h2vz6UWe4Q88dmifyCbNfbjeLwHmgd/IMj7o9tDsGrxzLSebhzJn+2B+Uh5o9LksXRbietQlburGjureT3rET24exD+Yj441K0r2Yy6TJpfpW9C9lqUyRb9qEu/vgcHPI/+Ephfwn54AB18iedrBpIATJQ9Oj5P6qhuwLqLYEJ3gY05z9/IH2GO60Km9d09w1Ql8LGidxq+NGE8ihSORjAZxVjeOXgjHQ04oS3HVykLzIa/zEUfvD5Nme27YiTfaSb8MA3QMx90jvSGmRHKzHAieB+0lF44jvFBsNlhS3IenRaHJ9dQJpYZeNp0Qk3ePtwm3QW7uduSsoMkA/cktKusBU5PyuVlAcZSAEyEDpA3FvIO2zVeTnbOOkM+uEPGSDuLeQP6XXSXMX1eaQb+T0dCESIj3RsvY5apAMUW6+jEckAxdbraIXkN8imt7AP5nJoWb2OVkgFyLa3sDFXvXsdrZGaYrH1OlojEaDYeh2dkJhisfU6OiERoNh6HZ3wLbnaEFuvoxMSAYqt19EJiSkWW6+jExIBiq3X0QmJZT62XkcnJEZQbL2OTkhl0rH1OlojuZs39Rbyx5yDxEdRfCrCI6yevY5WSJc7Yup1tEKy3BFbr6MV0jXp2HodjYQo2sfW66glhpNV7hDhnT2fbAz+kxJcDuHifoh2vgFiOXqOlnSyaiAFyEAKkIEUIAMpQAb+AgAA//+hmps/AAAABklEQVQDAPVvMh3KJzlOAAAAAElFTkSuQmCC)}
+#knowledge-connection-study .kb-icon[data-icon="plus"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAABR0lEQVR4nOzaPUpDQRRA4WtwBdq4CPeRRhRtRHB5InYi2rsJF2GTrCEzkDTJkMMM+bkPzge3mfLwMsWdzEJ7zUJ7GQgYCBgIGAgYCBgIGAgYCBgIGAhkCvRY5mM9d5HEReTwUuZ96+ypzGecWZYvaN44e4gELiOH68bZVSTgJQ0MBAwEDAQMBAwEDAQMBAwEDAQMBAwEDAQMBAwEDAQMBEZ30nXB/lzmJg7jNna3iosyf3EY/2XeyvxEp5FArQX7VHQ/BIz8xOYxXd0PAd5BYCTQb0zXV3QavaTry+dreEmfzHfsPjfXs/s4M+8gYCBgIGAgYCBgIGAgYCBgIGAgYCBgIGAgYCBgIGAgYCCQ5Z/2i8bZMhLI8gW1HgK6F+zHkGUnXW0eAqqhBfsxZAqUkpc0MBAwEDAQMBAwEDAQMBAwEDAQMBBYAQAA///Cm0wEAAAABklEQVQDALOxGoe+yPJlAAAAAElFTkSuQmCC)}
+#knowledge-connection-study .kb-icon[data-icon="chevron-down"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAB20lEQVR4nOzZPUoDURTF8ZvoJizETegCBCtt3YOo4HK0UxBcg4WVvYWlrZ1olw3oPZiBKJN3knkfdwLnDxfy0bz88pIwL1NTyaamkgmIJCCSgEgCIgmIJCCSgEgCIgmIJCCSgEgCIgmIJCCSgEgCIgmIJCCSgEgCIgmIJCBSCaB9nzuf2/nt6IquZ2J5Hfk8Ldz/9rn0ubGYzn2u7e96Dn2ebWBblhfeqb2F+wA/9vn0ebG2/cfp1rPrc28D27a8Zj2PYVHdQlvtpD6crplllLuD3nzOljzXaielcPARO/X5soHlAn3YL8JJz3OT+eM1kVI4CN+Hj5ZRLhDCi1+GhGrtJLZzivxYlABCKaQaX9xNcFApINQKqRkOKgmEaiM1xUGlgVAtpOY4qAYQKo0UgoNqAaFSSGE4qCYQykUKxUG1gdBQpHAc1AIIrYs0ChzUCggxpO6y5MBGgmOWfx40JHb9lOrCGp81tdxBXezara+wg7gIILQOUugpZRQQWgUp+gg3FAilkMJxUDQQ6kMaBQ4aAxAC0qvPjs+7z5XPg42giJ/5jUr/rJIERBIQSUAkAZEERBIQSUAkAZEERBIQSUAkAZEERBIQSUAkAZEERBIQSUAkAZEERBIQ6QcAAP//kNLJNgAAAAZJREFUAwASFYUC/mWYwwAAAABJRU5ErkJggg==)}
+#knowledge-connection-study .kb-icon[data-icon="check"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAACGUlEQVR4nOzaPUpDQRTF8etH5wosxA3YCG5AsBXcgTaCH+ByFCwUBVdhZS+ija3YiLUb0HvAQAjJO5P3Zt6bmZw/XDCEFP6ckfBmlk01tmyqMQGRBEQSEElAJAGRBEQSEElAJAGRBEQSEElAJAGRFglox+fW5+b/56CWbDE69bkce/3rs+vzxD64YvU3iYOwMDZ87tmHV63upuGM+rGAat5iTTjYYls+70aqdQUxnHMLwEE1AoXgXFlgtQFFxUE1AUXHQbUAJcFBNQAlw0GlAyXFQSUDJcdBpQL1goNKBOoNB5UG1CsOKgmodxxUCtAgOGieJ4qtnshFqAkHJcNBoY879nwex17jr3ZkAQ+cOjbYyhkV+kQRK2dz7DVgD3w+fN4sTYPjoNAtNu3pG5DufI4tfoNuq/FCt9i2z8uM92JvtyxWzqjQLfbt8+WzP+W9mNstKxw0z6kGVlBKpOxw0LzHPqmQssRBbc7FYiNli4PaHhzGQsoaB3U5We2KlD0O6nr03BapCBwU42x+XqRicFDMo2d8o75ueP/QZ80KwkGxz+ZPrP0veGaZ4aDY11+ebfZ2m1WWK2dUivtBTf+TJssaB6W6QBWClD0OSnnDrAmpCByU+greNKRicFAfdxSB9Oqz7vPpc+HzYIW0KLdcW6eL5CQBkQREEhBJQCQBkQREEhBJQCQBkQREEhBJQCQBkQREEhBJQKQ/AAAA//9SZ3I0AAAABklEQVQDAIJOooYT3E1qAAAAAElFTkSuQmCC)}
+#knowledge-connection-study .kb-icon[data-icon="arrow-left"]{--kb-mask:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAYAAABV7bNHAAAB/UlEQVR4nOzbPUrEUBDA8XH1EhbewNIL2GohiDewEBU8gL1H8AMLBbEXwQNoYbeFlY2VjYh2thY6g7soEjKbl/fefOz8YUAJNj+zWUgmA4haG0DUWgAxBRBTADEFEFMAMQUQUwAxBRBTADEFEJMmoCWcc5yz0c8qmgEdbeMc/fn9C2cZ5w6EmwX5/uNQ9I9bwLkA4eZAtiaccR+gIMmPWBsOfcQWcR5BOKkziMPZBQU4lATQJDjHoKTaQKZwqJpA5nCoWkAmcagaQGZxqNJApnGokkDmcahSQC5wqBJAbnCo3ECucKicQO5wqFxALnGoHEBucai+QK5xqD5A7nGo1BtmJzhbLcefcF5AT684lzg30LEUoAOcfbDZOs5Vlz9IeeyzCXZbg46lXIM+YYpKOYNOwW7X0LHUi/Qhzk7L8am+SI+biq/5Pk9WhzhvOKsNxwh+ZXR8CIbr++jZPVKOZ/OukXItL7hFyrnd4RIp9/qLO6QS+0GukEotULlBKrlh5gKp9AqeeaQaO4qmkWotcZpFqrnlahKp9hqwOSSJPWlTSFKL5JMg3eI8g3CSm/YcUmzaw+8dx6Y7kyo27TW8q9F0JtEt2w2cdxBOAxBFSA848/Bz3dnDuQcFaXkdSm3xxiFTADEFEFMAMQUQUwAxBRBTADEFEFMAMQUQ0zcAAAD//4E7uEcAAAAGSURBVAMAKU+bQ23+AtwAAAAASUVORK5CYII=)}
+</style>
+<script type="text/plain" id="lucide-license">
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+</script>
+<script>
+(() => {
+  const root=document.getElementById('knowledge-connection-study');
+  const el=id=>root.querySelector('#ml-'+id);
+  const pane=root.querySelector('.ml-pane'), menu=el('menu');
+  const lenses={
+    handbook:['Handbook','book-open','How we work, who owns what, and our conventions.'],
+    reference:['Reference','book-a','Definitions, contracts, limits, and examples.'],
+    codemap:['Code map','network','Components, entry points, and links to code.'],
+    decisions:['Decisions','signpost','Choices, alternatives, and what would change them.'],
+    runbooks:['Runbooks','list-checks','When to act, what to do, and how to check it.'],
+    lessons:['Lessons learned','history','What happened and what to repeat or change.'],
+    research:['Research','library-big','Claims, sources, disagreements, and open questions.'],
+    insights:['Customer insights','messages-square','User needs, recurring themes, and supporting quotes.']
+  };
+  const origins={
+    local:['Local directory','folder-open','Directory path','~/projects/handbook','Use a folder on the project machine.'],
+    url:['URL','link','Page URL','https://example.org/guide','Use the page at this address.'],
+    github:['GitHub repository','git-fork','Repository','owner/repository','Enter a repository name or its GitHub URL.']
+  };
+  let books=[
+    {id:'flask',name:'Flask',lens:'codemap',kind:'github',location:'pallets/flask'},
+    {id:'interviews',name:'Customer interviews',lens:'insights',kind:'local',location:'~/research/customer-interviews'},
+    {id:'support',name:'Support playbook',lens:'runbooks',kind:'url',location:'https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping/'}
+  ];
+  let meditate=true,draft=null,opened=null,confirming=false;
+  const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+  const button=(cls,text)=>{const b=node('button',cls,text);b.type='button';return b};
+  const icon=name=>{const s=node('span','kb-icon');s.dataset.icon=name;s.setAttribute('aria-hidden','true');return s};
+  const announce=text=>{el('announce').textContent=text};
+  const save=()=>window.openai?.setWidgetState?.({privateContent:{books:books.map(b=>({...b})),meditate}})?.catch?.(()=>{});
+  function closeMenu(refocus=false) {
+    if(!opened)return;
+    const {anchor}=opened;opened=null;menu.hidden=true;anchor.setAttribute('aria-expanded','false');root.style.paddingBottom='';
+    if(refocus)anchor.focus();
+  }
+  function positionMenu(){
+    if(!opened)return;
+    const a=opened.anchor.getBoundingClientRect(),box=pane.getBoundingClientRect();
+    menu.style.top=(a.bottom-box.top+4)+'px';
+    const left=menu.getAttribute('role')==='menu'?a.left-box.left:a.right-box.left-menu.offsetWidth-1;
+    menu.style.left=Math.max(6,Math.min(left,box.width-menu.offsetWidth-6))+'px';
+    root.style.paddingBottom=Math.max(18,menu.getBoundingClientRect().bottom-box.bottom+10)+'px';
+  }
+  function picker(record,description,onChoose){
+    const b=button('ml-picker');b.setAttribute('aria-haspopup','listbox');b.setAttribute('aria-controls','ml-menu');b.setAttribute('aria-expanded','false');
+    const draw=()=>{const [label,glyph]=lenses[record.lens];b.setAttribute('aria-label',description+', '+label);b.replaceChildren(icon(glyph),node('span','',label),icon('chevron-down'));};
+    const open=()=>{
+      if(opened?.anchor===b){closeMenu(true);return}
+      closeMenu();opened={anchor:b};menu.replaceChildren();menu.setAttribute('role','listbox');menu.setAttribute('aria-label',description);
+      for(const [key,[label,glyph,purpose]] of Object.entries(lenses)){
+        const opt=button('ml-option');opt.setAttribute('role','option');opt.setAttribute('aria-label',label);opt.tabIndex=-1;
+        opt.setAttribute('aria-selected',String(key===record.lens));
+        const copy=node('span','',label);copy.append(node('small','',purpose));opt.append(icon(glyph),copy);
+        if(key===record.lens)opt.append(icon('check'));
+        opt.addEventListener('click',()=>{record.lens=key;closeMenu(true);draw();onChoose();announce(label+' selected.');});
+        menu.append(opt);
+      }
+      menu.hidden=false;b.setAttribute('aria-expanded','true');positionMenu();menu.querySelector('[aria-selected=true]').focus({preventScroll:true});
+    };
+    b.addEventListener('click',open);
+    b.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();open();}});
+    draw();return b;
+  }
+  menu.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){e.preventDefault();closeMenu(true);return}
+    if(e.key==='Tab'){closeMenu(true);return}
+    const opts=Array.from(menu.children),at=opts.indexOf(document.activeElement);
+    let next;
+    if(e.key==='ArrowDown')next=(at+1)%opts.length;else if(e.key==='ArrowUp')next=(at+opts.length-1)%opts.length;
+    else if(e.key==='Home')next=0;else if(e.key==='End')next=opts.length-1;
+    else if(e.key.length===1&&e.key.trim()&&!e.metaKey&&!e.ctrlKey)next=opts.findIndex(o=>(o.getAttribute('aria-label')||o.textContent).toLowerCase().startsWith(e.key.toLowerCase()));
+    if(next>=0){e.preventDefault();opts[next].focus({preventScroll:true});}
+  });
+  document.addEventListener('pointerdown',e=>{if(opened&&!menu.contains(e.target)&&!opened.anchor.contains(e.target))closeMenu()});
+  window.addEventListener('resize',positionMenu);
+  function sourceMenu(last=false){
+    const anchor=el('add');
+    if(opened?.anchor===anchor){closeMenu(true);return}
+    closeMenu();opened={anchor};menu.replaceChildren();menu.setAttribute('role','menu');menu.setAttribute('aria-label','Knowledge base source');
+    for(const [kind,[label,glyph]] of Object.entries(origins)){
+      const item=button('ml-option');
+      item.setAttribute('role','menuitem');item.tabIndex=-1;item.append(icon(glyph),node('span','',label));
+      item.addEventListener('click',()=>edit(kind));menu.append(item);
+    }
+    anchor.setAttribute('aria-expanded','true');menu.hidden=false;positionMenu();
+    (last?menu.lastElementChild:menu.firstElementChild).focus({preventScroll:true});
+  }
+  el('add').addEventListener('click',()=>sourceMenu());
+  el('add').addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sourceMenu(e.key==='ArrowUp');}});
+  function rows(){
+    const body=el('rows');body.replaceChildren();
+    for(const b of books){
+      const tr=node('tr'),th=node('th'),td=node('td'),name=button('ml-name');th.scope='row';
+      name.dataset.id=b.id;name.setAttribute('aria-haspopup','dialog');name.setAttribute('aria-label','Edit '+b.name+' ('+origins[b.kind][0]+')');name.append(icon(origins[b.kind][1]),node('span','',b.name));
+      name.addEventListener('click',()=>edit(b.kind,b));th.append(name);td.append(picker(b,'Lens for '+b.name,save));tr.append(th,td);body.append(tr);
+    }
+    el('meditate').checked=meditate;
+    el('empty').hidden=books.length!==0;
+  }
+  const focusName=id=>(Array.from(el('rows').querySelectorAll('.ml-name')).find(n=>n.dataset.id===id)||el('add')).focus();
+  function fitDialog(){
+    if(!el('editor').open)return;
+    const fields=confirming?el('confirm-body'):el('fields'),inner=el('editor').querySelector('.ml-dialog-inner');
+    const height=inner.scrollHeight-fields.offsetHeight+fields.scrollHeight+36;
+    root.style.minHeight=Math.ceil(height)+'px';
+  }
+  function closeDialog(focus=true){
+    const previous=draft?.existing;draft=null;confirming=false;
+    if(el('editor').open)el('editor').close();
+    root.style.minHeight='';
+    if(focus)focusName(previous);
+  }
+  function edit(kind,book=null){
+    closeMenu();
+    draft={existing:book?.id,kind,lens:book?.lens||'handbook'};
+    el('notice').hidden=true;
+    const [label,glyph,field,placeholder,help]=origins[kind];
+    el('editor-title').textContent=(book?'Edit ':'Add ')+(kind==='local'?'local directory':label);
+    el('source-icon').dataset.icon=glyph;
+    el('location-label').textContent=field;el('location').placeholder=placeholder;el('location').value=book?.location||'';
+    el('name').value=book?.name||'';el('location-help').textContent=help;
+    el('options').hidden=kind!=='github';el('options').open=kind==='github'&&Boolean(book?.ref||book?.folder);
+    el('ref').value=book?.ref||'';el('folder').value=book?.folder||'';
+    el('draft-lens').value=draft.lens;el('lens-icon').dataset.icon=lenses[draft.lens][1];
+    el('submit').textContent=book?'Save changes':'Add';
+    el('disconnect').hidden=!book;el('error').hidden=true;
+    confirmation(false);
+    suggestedName();el('editor').showModal();fitDialog();el('location').focus({preventScroll:true});
+    requestAnimationFrame(fitDialog);
+  }
+  el('draft-lens').replaceChildren(...Object.entries(lenses).map(([key,[name]])=>new Option(name,key)));
+  el('draft-lens').addEventListener('change',e=>{draft.lens=e.target.value;el('lens-icon').dataset.icon=lenses[draft.lens][1];});
+  el('options').addEventListener('toggle',fitDialog);
+  window.addEventListener('resize',fitDialog);
+  el('cancel').addEventListener('click',()=>closeDialog());
+  el('editor').addEventListener('cancel',e=>{e.preventDefault();if(confirming)keepConnected();else closeDialog();});
+  const titleFrom=s=>s.trim().replace(/[-_]+/g,' ').replace(/\s+/g,' ').slice(0,80);
+  function source(){
+    const raw=el('location').value.trim();
+    if(!raw)throw Error('Enter '+({local:'a directory path.',url:'a page URL.',github:'a repository.'}[draft.kind]));
+    if(draft.kind==='local'){
+      if(!/^(?:\/|~\/|[a-z]:[\\/]|\\\\)/i.test(raw))throw Error('Use a full directory path, such as ~/projects/handbook.');
+      const path=/^(?:~\/|[a-z]:[\\/])$/i.test(raw)?raw:raw.replace(/[\\/]+$/,'')||'/';
+      return {location:path,suggestion:titleFrom(path.split(/[\\/]/).filter(Boolean).pop()||'Local directory')};
+    }
+    if(draft.kind==='url'){
+      let u;try{u=new URL(raw)}catch{throw Error('Enter a complete http or https URL.')}
+      if(!['https:','http:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error('Enter a web URL without embedded credentials.');
+      const last=u.pathname.split('/').filter(Boolean).pop()||u.hostname;
+      let name=last;try{name=decodeURIComponent(last)}catch{/* Keep encoded segment. */}
+      return {location:u.href,suggestion:titleFrom(name.replace(/\.(?:html?|md)$/i,''))||u.hostname};
+    }
+    let repo=raw;
+    if(/^https?:/i.test(raw)){
+      let u;try{u=new URL(raw)}catch{throw Error('Use owner/repository or a GitHub repository URL.')}
+      if(u.protocol!=='https:'||u.hostname!=='github.com'||u.port||u.username||u.password||u.search||u.hash)throw Error('Use an https://github.com/owner/repository URL.');
+      repo=u.pathname.replace(/^\//,'');
+    }
+    repo=repo.replace(/\/$/,'').replace(/\.git$/,'');
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||repo.split('/').some(p=>p==='.'||p==='..'))throw Error('Enter owner/repository. Set a branch or folder separately.');
+    const ref=el('ref').value.trim(),folder=el('folder').value.trim().replace(/\/$/,'');
+    if(folder && (folder.startsWith('/')||folder.includes('\\')||folder.split('/').some(x=>!x||x==='.'||x==='..')))throw Error('Enter a folder relative to the repository root.');
+    return {location:repo,ref,folder,suggestion:titleFrom(folder.split('/').pop()||repo.split('/')[1])||'Repository'};
+  }
+  function suggestedName(){try{el('name').placeholder=source().suggestion;}catch{el('name').placeholder='From source';}}
+  function commit(){
+    if(!draft?.kind||confirming)return;
+    let details;try{details=source()}catch(e){return fail(e.message)}
+    const name=el('name').value.trim()||details.suggestion;
+    const existing=books.find(b=>b.id===draft.existing);
+    if(books.some(b=>b.id!==existing?.id&&b.name.toLowerCase()===name.toLowerCase()))return fail('That name is already in use. Choose another name.');
+    if(!existing&&books.length>=32)return fail('This preview holds 32 knowledge bases.');
+    const record={kind:draft.kind,name,lens:draft.lens,location:details.location,ref:details.ref||'',folder:details.folder||''};
+    let id=existing?.id;
+    if(existing)Object.assign(existing,record);else {
+      let n=1;while(books.some(b=>b.id==='kb-'+n))n++;
+      id='kb-'+n;books.push({id,...record});
+    }
+    closeDialog(false);rows();save();focusName(id);announce(name+' saved.');
+  }
+  function fail(message){el('error').textContent=message;el('error').hidden=false;fitDialog();}
+  function confirmation(active){
+    confirming=active;
+    el('confirm-body').hidden=!active;el('confirm-actions').hidden=!active;
+    el('fields').hidden=active;el('edit-actions').hidden=active;
+    if(active)el('editor').setAttribute('aria-describedby','ml-confirm-body');
+    else el('editor').removeAttribute('aria-describedby');
+  }
+  function keepConnected(){
+    const book=books.find(b=>b.id===draft?.existing);
+    if(!book)return;
+    confirmation(false);el('editor-title').textContent='Edit '+(book.kind==='local'?'local directory':origins[book.kind][0]);
+    fitDialog();el('location').focus();
+  }
+  el('disconnect').addEventListener('click',()=>{
+    const book=books.find(b=>b.id===draft?.existing);
+    if(!book)return;
+    confirmation(true);el('editor-title').textContent='Disconnect '+book.name+'?';
+    el('saved-source').textContent=[book.location,book.ref&&'Ref: '+book.ref,book.folder&&'Folder: '+book.folder].filter(Boolean).join('  ·  ');
+    fitDialog();el('keep').focus({preventScroll:true});
+  });
+  el('keep').addEventListener('click',keepConnected);
+  el('confirm-disconnect').addEventListener('click',()=>{
+    if(!confirming)return;
+    const index=books.findIndex(b=>b.id===draft?.existing);
+    if(index<0)return;
+    const [book]=books.splice(index,1);
+    closeDialog(false);rows();save();focusName(books[index]?.id||books[index-1]?.id);
+    el('notice').textContent=book.name+' disconnected.';el('notice').hidden=false;
+    announce(book.name+' disconnected.');
+  });
+  el('location').addEventListener('input',suggestedName);el('folder').addEventListener('input',suggestedName);
+  el('submit').addEventListener('click',commit);el('editor').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing){e.preventDefault();commit();}});
+  el('meditate').addEventListener('change',e=>{meditate=e.target.checked;save()});
+  function restore(state){
+    const s=state?.privateContent;
+    if(!s||typeof s.meditate!=='boolean'||!Array.isArray(s.books)||s.books.length>32)return;
+    if(!s.books.every(b=>b&&typeof b.id==='string'&&/^[a-z0-9-]{1,64}$/.test(b.id)&&typeof b.name==='string'&&b.name.trim()&&b.name.length<=80&&Object.hasOwn(origins,b.kind)&&Object.hasOwn(lenses,b.lens)&&typeof b.location==='string'&&b.location.length<=2048&&[b.ref,b.folder].every(x=>x===undefined||typeof x==='string'))||new Set(s.books.map(b=>b.id)).size!==s.books.length)return;
+    if(JSON.stringify(s.books)===JSON.stringify(books)&&s.meditate===meditate)return;
+    closeMenu();closeDialog(false);el('notice').hidden=true;books=s.books.map(b=>({...b}));meditate=s.meditate;rows();
+  }
+  rows();restore(window.openai?.widgetState);
+  window.addEventListener('openai:set_globals',e=>restore(e.detail?.globals?.widgetState));
+})();
+</script>
