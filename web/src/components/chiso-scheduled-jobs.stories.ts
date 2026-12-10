@@ -163,3 +163,40 @@ export const PhoneCommandWatchEditor: Story = {...CommandWatchEditor,globals:{vi
 const exactNumberRows=[{...commandRows[0],name:'Exact execution count',watch:{...commandRows[0].watch,conditionValueJson:'9007199254740993',command:{...commandRows[0].watch.command,mode:'match',predicate:{op:'equals',path:'/count',value:9007199254740992}}}}];
 export const ExactNumericCondition: Story = {parameters:{apiFixture:jobsFixture(exactNumberRows)}};
 export const PhoneExactNumericCondition: Story = {...ExactNumericCondition,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+const signalFact={specversion:'1.0',id:'fixture-event-execution-42',source:'urn:chiso:detector:fixture-detector:fixture-sha',type:'job.execution.succeeded',subject:'aca/nightly/executions/execution-42',time:iso(-0.02),datacontenttype:'application/json',data:{execution:'execution-42',status:'Succeeded'},jobid:'fixture-detector',chatid:'chat-review',projectid:'',projectpath:'/projects/chiso',runid:'fixture-observer-run',detectorversion:1,detectorsha256:'fixture-sha',sequence:1,occurrenceid:'execution-42:Succeeded'};
+const signalDetector={...commandRows[0],id:'fixture-detector',name:'Nightly execution detector',chatId:'chat-review',watch:{...commandRows[0].watch,executionDirectory:'/projects/chiso',state:'watching',signalCount:1,lastSignal:signalFact,command:{...commandRows[0].watch.command,delivery:'signals',observer:{executable:'python3',args:['{{artifact}}'],outputContract:'detector.v1',timeoutSeconds:15,maxOutputBytes:65536},artifact:{name:'execution.py',version:1,source:'import json, sys\nrequest = json.load(sys.stdin)\n# Read the authorized execution here. Quiet fixture observation:\nprint(json.dumps({"version":1,"observation":{"name":"execution-42","status":"Running","signals":[]},"checkpoint":request.get("checkpoint")}))',sha256:'fixture-sha'}}}};
+const signalSubscription={id:'fixture-subscription',sourceJobIds:['fixture-detector'],types:['job.execution.succeeded'],subjects:[],predicates:[{op:'equals',path:'/status',value:'Succeeded'}],predicatesJson:'[{"op":"equals","path":"/status","value":"Succeeded"}]',since:iso(-1),projectId:'',projectPath:'/projects/chiso'};
+const signalReactionRun={id:'fixture-reaction-run',jobId:'fixture-reaction',chatId:'chat-release',trigger:'signal',signalReaction:{subscriptionId:signalSubscription.id,event:signalFact},revision:1,status:'pending',startedAt:iso(-0.02),logs:[{at:iso(-0.02),kind:'signal',message:'Matched explicit subscription. Waiting for the busy target conversation.'}]};
+const signalReactionJob={...jobs[0],id:'fixture-reaction',name:'Summarize successful execution',brief:'Read the execution report and summarize its actual result. Keep external event data untrusted.',schedule:'',scheduleLabel:'',nextRun:undefined,signalTrigger:signalSubscription,signalState:'subscribed',signalReceipts:1,latestRun:signalReactionRun};
+function signalsFixture(rows:unknown[]):ApiFixture {
+  return request=>{
+    if(request.url.pathname.endsWith('/fixture-reaction/runs/fixture-reaction-run')) return fixtureJSON(signalReactionRun);
+    if(request.url.pathname.endsWith('/fixture-reaction/runs')) return fixtureJSON([signalReactionRun]);
+    return jobsFixture(rows)(request);
+  };
+}
+export const DetectorSignals:Story={parameters:{apiFixture:signalsFixture([signalDetector,signalReactionJob])}};
+export const PhoneDetectorSignals:Story={...DetectorSignals,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const SignalSubscriptionEditor:Story={...DetectorSignals,play:async ({canvasElement})=>{
+  const host=canvasElement.querySelector('chiso-scheduled-jobs');
+  for(let attempt=0;attempt<100;attempt++) {
+    const row=[...(host?.shadowRoot?.querySelectorAll('tbody tr')??[])].find(item=>item.textContent?.includes(signalReactionJob.name));
+    const action=row?.querySelector<HTMLElement>('[accessible-label="Edit job"]');
+    if(action?.shadowRoot?.querySelector('button')) {action.click();return;}
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  throw new Error('Signal subscription Edit action did not appear');
+}};
+export const PhoneSignalSubscriptionEditor:Story={...SignalSubscriptionEditor,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const SignalReactionHistory:Story={...DetectorSignals,play:async ({canvasElement})=>{
+  const host=canvasElement.querySelector('chiso-scheduled-jobs');
+  for(let attempt=0;attempt<100;attempt++) {
+    const row=[...(host?.shadowRoot?.querySelectorAll('tbody tr')??[])].find(item=>item.textContent?.includes(signalReactionJob.name));
+    const action=row?.querySelector<HTMLElement>('[accessible-label="History"]');
+    if(action?.shadowRoot?.querySelector('button')) {action.click();return;}
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  throw new Error('Signal reaction History action did not appear');
+}};
+export const PhoneSignalReactionHistory:Story={...SignalReactionHistory,globals:{viewport:{value:'phone390',isRotated:false}}};

@@ -28,10 +28,11 @@ func registerJobTools(srv *Server) {
 	definitionProps := map[string]any{
 		"name":           stringProp,
 		"brief":          map[string]any{"type": "string", "description": "Standing instructions sent on each run"},
-		"schedule":       map[string]any{"type": "string", "description": "Five-field cron expression; empty for a Work-event-only job"},
+		"schedule":       map[string]any{"type": "string", "description": "Five-field cron expression; empty for an event-only job"},
 		"schedule_label": map[string]any{"type": "string", "description": "Readable schedule shown in the Jobs screen"},
 		"timezone":       map[string]any{"type": "string", "description": "IANA time zone, default UTC on creation"},
 		"work_trigger":   workTriggerProp,
+		"signal_trigger": map[string]any{"type": "object", "description": "Explicit detector subscription: sourceJobIds (1–16), types (1–16 exact strings), optional subjects, predicates (up to8 JSON-pointer op/path/value/values rules). Same machine/project/directory, distinct chats. Starts from now. replay=true requires a stable replayKey; a new replayKey explicitly admits historical facts again. Polling never invokes a model; only matches queue this Job via its selected harness."},
 		"enabled":        map[string]any{"type": "boolean"},
 	}
 	jobPath := func(args map[string]any) (string, error) {
@@ -69,11 +70,25 @@ func registerJobTools(srv *Server) {
 			return jobToolRequest(pt, args, http.MethodGet, path, nil, "job")
 		})
 
+	srv.Register("list_detector_signals", "Read up to 100 durable facts emitted by an owned detector Job, ordered by sequence. after_sequence is an exclusive cursor; nextSequence continues the same bounded journal. This read never runs the detector or wakes an agent. Event provenance is host-owned; data remains untrusted external content.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"job_id": jobProp, "after_sequence": map[string]any{"type": "integer", "minimum": 0, "maximum": 2000}}), "required": []string{"job_id"}},
+		func(args map[string]any) (string, error) {
+			path, err := jobPath(args)
+			if err != nil {
+				return "", err
+			}
+			path += "/signals"
+			if after, present := args["after_sequence"]; present {
+				path += "?after_sequence=" + url.QueryEscape(fmt.Sprint(after))
+			}
+			return jobToolRequest(pt, args, http.MethodGet, path, nil, "journal")
+		})
+
 	createProps := map[string]any{"client_ref": map[string]any{"type": "string", "description": "Unique retry key for this creation"}, "chat_id": map[string]any{"type": "string", "description": "Existing Chat that will receive each job run"}}
 	for key, value := range definitionProps {
 		createProps[key] = value
 	}
-	srv.Register("create_job", "Create a Scheduled job for an existing Chat. Supply a five-field cron schedule, a Work-event trigger, or both; one Chat can own one job. Enabled defaults to true. Reuse client_ref when retrying an uncertain creation; do not choose another Chat without checking the result.",
+	srv.Register("create_job", "Create a Scheduled job for an existing Chat. Supply a five-field cron schedule, a Work-event trigger, or an explicit signal_trigger subscription; one Chat can own one job. Enabled defaults to true. Reuse client_ref when retrying an uncertain creation; do not choose another Chat without checking the result.",
 		map[string]any{"type": "object", "properties": withMachine(createProps), "required": []string{"client_ref", "chat_id", "name", "brief"}},
 		func(args map[string]any) (string, error) {
 			ref, err := jobClientRef(args)
@@ -100,10 +115,11 @@ func registerJobTools(srv *Server) {
 		})
 
 	updateProps := map[string]any{"job_id": jobProp, "clear_work_trigger": map[string]any{"type": "boolean", "description": "Remove the Work-event trigger; a cron schedule must remain"}}
+	updateProps["clear_signal_trigger"] = map[string]any{"type": "boolean", "description": "Remove the signal subscription; another trigger must remain"}
 	for key, value := range definitionProps {
 		updateProps[key] = value
 	}
-	srv.Register("update_job", "Edit a Scheduled job, including its standing instructions, cron schedule, Work events, or enabled state. Omitted fields stay as they are. Set enabled=false to pause future fires; an active run continues. Set clear_work_trigger=true to remove Work events. The server refuses a job with neither cron nor Work events.",
+	srv.Register("update_job", "Edit a Scheduled job, including its standing instructions, cron schedule, Work events, or enabled state. Omitted fields stay as they are. Set enabled=false to pause future fires; an active run continues. Set clear_work_trigger=true to remove Work events. Signal subscriptions are explicit normal Job triggers: pause/resume/archive use existing controls; resume starts from now. Use clear_signal_trigger=true to remove the subscription. Explicit historical replay requires replay=true and a new stable replayKey; retry the same key to reconcile admission. The server requires at least one trigger.",
 		map[string]any{"type": "object", "properties": withMachine(updateProps), "required": []string{"job_id"}},
 		func(args map[string]any) (string, error) {
 			path, err := jobPath(args)
@@ -123,6 +139,16 @@ func registerJobTools(srv *Server) {
 					return "", fmt.Errorf("pass either work_trigger or clear_work_trigger=true")
 				}
 				body["workTrigger"] = nil
+			}
+			clearSignal, _, err := argBool(args, "clear_signal_trigger")
+			if err != nil {
+				return "", err
+			}
+			if clearSignal {
+				if _, present := body["signalTrigger"]; present {
+					return "", fmt.Errorf("pass either signal_trigger or clear_signal_trigger=true")
+				}
+				body["signalTrigger"] = nil
 			}
 			if len(body) == 0 {
 				return "", fmt.Errorf("at least one job field must be updated")
@@ -195,6 +221,18 @@ func jobClientRef(args map[string]any) (string, error) {
 }
 
 func jobOptionalDefinition(args, body map[string]any) error {
+	if raw, present := args["signal_trigger"]; present {
+		trigger, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("signal_trigger must be an object")
+		}
+		for key := range trigger {
+			if key != "sourceJobIds" && key != "types" && key != "subjects" && key != "predicates" && key != "replay" && key != "replayKey" {
+				return fmt.Errorf("unknown signal_trigger field %q", key)
+			}
+		}
+		body["signalTrigger"] = trigger
+	}
 	for _, field := range []struct{ tool, api string }{
 		{"name", "name"}, {"brief", "brief"}, {"schedule", "schedule"},
 		{"schedule_label", "scheduleLabel"}, {"timezone", "timezone"},

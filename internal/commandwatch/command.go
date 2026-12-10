@@ -64,6 +64,8 @@ type Definition struct {
 	IgnoreInitialMatch bool       `json:"ignoreInitialMatch,omitempty"`
 	IntervalSeconds    int        `json:"intervalSeconds"`
 	Artifact           *Artifact  `json:"artifact,omitempty"`
+	// Empty preserves informational watch alerts. Signal emission is opt-in.
+	Delivery string `json:"delivery,omitempty"` // alert, signals, signals-and-alert
 }
 type Sample struct {
 	Digest     string          `json:"digest"`
@@ -71,6 +73,9 @@ type Sample struct {
 	Matched    bool            `json:"matched"`
 	At         time.Time       `json:"at"`
 	Checkpoint json.RawMessage `json:"checkpoint,omitempty"`
+	// Candidates are transient; the host must journal its own validated envelope
+	// together with the checkpoint before dropping this successful observation.
+	Signals []SignalCandidate `json:"-"`
 }
 type State struct {
 	Baseline *Sample `json:"baseline,omitempty"`
@@ -93,6 +98,12 @@ func (d *Definition) Validate() error {
 	}
 	if c.OutputContract == "detector.v1" && d.Projection.Format != "json" {
 		return errors.New("detector.v1 requires JSON output")
+	}
+	if d.Delivery != "" && d.Delivery != "alert" && d.Delivery != "signals" && d.Delivery != "signals-and-alert" {
+		return errors.New("delivery must be alert, signals or signals-and-alert")
+	}
+	if d.EmitsSignals() && (c.OutputContract != "detector.v1" || d.Artifact == nil) {
+		return errors.New("signal delivery requires an owned artifact and detector.v1")
 	}
 	slots := 0
 	for _, arg := range c.Args {
@@ -424,6 +435,16 @@ func Observe(parent context.Context, d Definition, cwd string, checkpoint json.R
 		}
 		s.Checkpoint = state
 		value = observation
+		if d.EmitsSignals() {
+			object, ok := observation.(map[string]any)
+			if !ok {
+				return Sample{}, errors.New("signal observation must be an object")
+			}
+			s.Signals, err = decodeSignalCandidates(object["signals"])
+			if err != nil {
+				return Sample{}, err
+			}
+		}
 	}
 	if p := d.Projection.IdentityPath; p != "" {
 		id, ok := pointer(value, p)
