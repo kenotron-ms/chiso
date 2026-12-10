@@ -168,6 +168,18 @@ func dispatchOwnsWorkBlock(item *sdkWorkItem) bool {
 	return false
 }
 
+func dispatchOwnsWorkNextAction(item *sdkWorkItem) bool {
+	for i := len(item.Updates) - 1; i >= 0; i-- {
+		update := item.Updates[i]
+		if update.NextAction == nil {
+			continue
+		}
+		return update.Actor.Kind == "external-tool" && update.ClientRef == "dispatch-outcome:"+item.Dispatch.ClientRef &&
+			*update.NextAction == item.NextAction
+	}
+	return false
+}
+
 func (s *Server) reconcileWorkKickoffs(ctx context.Context) {
 	h := s.sdkChats
 	var pending []string
@@ -195,6 +207,8 @@ func (h *sdkChatHost) recoverLateWorkKickoffLocked(item *sdkWorkItem) {
 	if dispatchOwnsWorkBlock(item) {
 		copy.Status, copy.BlockedReason, copy.NeedsHuman = "active", "", false
 		copy.NextAction = "The assigned worker can continue this Work."
+	} else if dispatchOwnsWorkNextAction(item) {
+		copy.NextAction = ""
 	}
 	copy.UpdatedAt = now
 	copy.Revision++

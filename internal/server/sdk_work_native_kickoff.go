@@ -48,6 +48,39 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	receiptID := "work-start-goal:" + id + ":" + dispatch.ClientRef
 	index := slices.IndexFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.ID == receiptID })
+	if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) &&
+		goal.Receipts[index].Status != "acknowledged" && goal.Receipts[index].Status != "observed" {
+		// Reconcile receipt metadata, never goal authority or control. Keep
+		// the original failed acknowledgement and its diagnostics inspectable.
+		confirmed, saveErr := h.goals.update(chat, func(current *goalDocument) error {
+			if current.ControlVersion != goal.ControlVersion || current.RequestedRevision != goal.RequestedRevision {
+				return errGoalConflict
+			}
+			for i := range current.Receipts {
+				receipt := &current.Receipts[i]
+				if receipt.ID != receiptID {
+					continue
+				}
+				if !nativeWorkStartObserved(item, *current, *receipt) {
+					return errGoalConflict
+				}
+				if receipt.ReconciledFrom == "" {
+					receipt.ReconciledFrom = receipt.Status
+				}
+				receipt.Status = "observed"
+				receipt.Detail += " Matching authoritative native generation subsequently confirmed startup; no control was replayed."
+				receipt.Evidence = append(slices.Clone(receipt.Evidence), "Matched Work "+item.ID+" dispatch "+dispatch.ClientRef+" to its current native generation.")
+				return nil
+			}
+			return errGoalConflict
+		})
+		if saveErr != nil {
+			h.mu.Unlock()
+			log.Printf("reconcile native Work receipt %s: %v", id, saveErr)
+			return
+		}
+		goal = confirmed
+	}
 	if awaitingLateWorkKickoff(item) {
 		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) {
 			h.recoverLateWorkKickoffLocked(item)

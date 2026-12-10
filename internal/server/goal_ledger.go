@@ -24,6 +24,7 @@ type goalRevision struct {
 }
 
 type goalReceipt struct {
+	ReconciledFrom         string             `json:"reconciledFrom,omitempty"`
 	WorkID                 string             `json:"workId,omitempty"`
 	WorkAssignmentRevision int                `json:"workAssignmentRevision,omitempty"`
 	WorkGoalRevision       int                `json:"workGoalRevision,omitempty"`
