@@ -2126,11 +2126,11 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility *::-webkit-scrollbar-track { background:transparent; }
     chiso-sdk-utility *::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--ui-text-muted) 34%,transparent); border-radius:var(--ui-radius-pill); }
     chiso-sdk-utility *::-webkit-scrollbar-thumb:hover { background:color-mix(in srgb,var(--ui-text-muted) 58%,transparent); }
-    chiso-sdk-utility .mobile-tab-picker { display:none; }
+    chiso-sdk-utility .mobile-tab-picker { -webkit-app-region:no-drag; app-region:no-drag; display:none; }
     chiso-sdk-utility button { -webkit-user-select:none; user-select:none; }
     @media(max-width:767.98px) {
       chiso-sdk-utility chiso-ui-tab-strip { display:none; }
-      chiso-sdk-utility .mobile-tab-picker { box-sizing:border-box; display:flex; align-items:center; flex:none; gap:var(--ui-space-1); height:var(--ui-nav-height); padding:0 var(--ui-space-2); }
+      chiso-sdk-utility .mobile-tab-picker { -webkit-app-region:no-drag; app-region:no-drag; box-sizing:border-box; display:flex; align-items:center; flex:none; gap:var(--ui-space-1); height:var(--ui-nav-height); padding:0 var(--ui-space-2); }
       chiso-sdk-utility .mobile-tab-trigger { box-sizing:border-box; display:flex; align-items:center; flex:1; gap:var(--ui-space-3); min-width:0; height:100%; padding:0 var(--ui-space-2); border:0; border-radius:var(--ui-radius-md); background:transparent; color:var(--ui-text); font:600 var(--ui-text-sm) var(--ui-font-sans); text-align:left; cursor:pointer; }
       chiso-sdk-utility .mobile-tab-action { box-sizing:border-box; display:grid; place-items:center; flex:none; width:var(--ui-control-md); height:var(--ui-control-md); padding:0; border:0; border-radius:var(--ui-radius-md); background:transparent; color:var(--ui-text); cursor:pointer; }
       chiso-sdk-utility .mobile-tab-action.muted { color:var(--ui-text-muted); }
