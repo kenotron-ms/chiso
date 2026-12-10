@@ -1,0 +1,5 @@
+{
+  "localURL": "http://127.0.0.1:8941",
+  "loopbackHosts": ["127.0.0.1", "localhost", "::1"],
+  "sessionMcpDefault": true
+}

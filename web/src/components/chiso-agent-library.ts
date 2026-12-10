@@ -1,3 +1,5 @@
+import policySource from '../../../sdk-chat/unified-policy.json?raw';
+import { isUnifiedLoopbackOrigin } from '../../../sdk-chat/unified-loopback.mjs';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
@@ -30,6 +32,8 @@ import opencode from '../assets/agent-library/icons/opencode.svg?url';
 import pi from '../assets/agent-library/icons/pi.svg?url';
 import deepseek from '../assets/agent-library/icons/deepseek.png?url';
 import amplifier from '../assets/agent-library/icons/amplifier.png?url';
+
+const unifiedPolicy=JSON.parse(policySource) as {loopbackHosts:string[]};
 
 export type { LibraryAgent } from '../lib/agent-library-store.js';
 interface AgentModel { id:string; label:string; efforts?:string[]; defaultEffort?:string; unlisted?:boolean }
@@ -82,7 +86,10 @@ export class ChisoAgentLibrary extends LitElement {
   @state() private connectionToken='';
   @state() private connectionHasToken=false;
   private connectionSavedURL='';
+  private connectionSavedMode='';
+  private connectionSavedTools=true;
   @state() private connectionBusy=false;
+  @state() private connectionSessionMcp=true;
   @state() private connectionSaveError='';
   private actionStatuses=new Map<string,number>();
   private actionKinds=new Map<string,string>();
@@ -383,17 +390,20 @@ export class ChisoAgentLibrary extends LitElement {
     try{
       const response=await fetch(apiPath('/api/ai/unified/connection'),{cache:'no-store'});
       if(!response.ok)throw Error('The saved connection could not be read');
-      const value=await response.json() as {mode:string;url:string;tokenConfigured:boolean};
-      this.connectionMode=value.mode==='local'&&a.recovery?.code==='connect-host'?'existing':value.mode;this.connectionURL=value.url;this.connectionHasToken=value.mode==='existing'&&value.tokenConfigured;this.connectionSavedURL=value.mode==='existing'?value.url:'';this.connectionToken='';
+      const value=await response.json() as {mode:string;url:string;tokenConfigured:boolean;sessionMcp:boolean};
+      this.connectionMode=value.mode==='local'&&a.recovery?.code==='connect-host'?'existing':value.mode;this.connectionURL=value.url;this.connectionHasToken=value.mode==='existing'&&value.tokenConfigured;this.connectionSavedURL=value.mode==='existing'?value.url:'';this.connectionToken='';this.connectionSessionMcp=value.sessionMcp;this.connectionSavedMode=value.mode;this.connectionSavedTools=value.sessionMcp;
     }catch(error){this.connectionSaveError=String(error instanceof Error?error.message:error);}
     finally{this.connectionBusy=false;}
   }
   private async saveConnection(a:LibraryAgent):Promise<void> {
     if(this.connectionBusy)return;this.connectionBusy=true;this.connectionSaveError='';
     try{
-      const response=await fetch(apiPath('/api/ai/unified/connection'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:this.connectionMode,url:this.connectionURL,token:this.connectionToken})});
+      const response=await fetch(apiPath('/api/ai/unified/connection'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:this.connectionMode,url:this.connectionURL,token:this.connectionToken,sessionMcp:this.connectionLocal()?this.connectionSessionMcp:false})});
       if(!response.ok)throw Error((await response.text()).trim()||'The connection could not be saved');
-      this.connectionSavedURL=this.connectionMode==='existing'?this.connectionURL:'';
+      const saved=await response.json() as {mode:string;url:string;sessionMcp:boolean};
+      this.connectionMode=saved.mode;this.connectionURL=saved.url;
+      this.connectionSavedURL=saved.mode==='existing'?saved.url:'';this.connectionSavedMode=saved.mode;
+      this.connectionSessionMcp=saved.sessionMcp;this.connectionSavedTools=saved.sessionMcp;
       const checked=await fetch(apiPath('/api/ai/unified/check'),{method:'POST'});
       if(!checked.ok)throw Error((await checked.text()).trim()||'The host could not be reached. Check its address and token.');
       this.connectionToken='';this.showConnection=false;
@@ -401,12 +411,22 @@ export class ChisoAgentLibrary extends LitElement {
     }catch(error){this.connectionSaveError=String(error instanceof Error?error.message:error);}
     finally{this.connectionBusy=false;}
   }
+  private resetToolsForConnectionHost():void {
+    this.connectionSessionMcp=this.connectionMode===this.connectionSavedMode&&
+      (this.connectionMode==='local'||this.connectionURL===this.connectionSavedURL)?this.connectionSavedTools:true;
+  }
+  private connectionLocal():boolean {
+    if(this.connectionMode==='local')return true;
+    return isUnifiedLoopbackOrigin(this.connectionURL,unifiedPolicy.loopbackHosts);
+  }
   private renderConnection(a:LibraryAgent) {
     if(!this.showConnection||a.id!=='amplifier-unified')return nothing;
     return html`<section class="connection-form" aria-label="Amplifier connection settings"><h4>Connection settings</h4>
-      <chiso-ui-select label="Amplifier host" .value=${this.connectionMode} .options=${[{value:'local',label:'This computer'},{value:'existing',label:'Existing host'}]} ?disabled=${this.connectionBusy} @change=${(e:Event)=>{this.connectionMode=(e.target as ChisoUISelect).value;}}></chiso-ui-select>
-      ${this.connectionMode==='existing'?html`<chiso-ui-text-field label="Host URL" type="url" .value=${this.connectionURL} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionURL=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+      <chiso-ui-select label="Amplifier host" .value=${this.connectionMode} .options=${[{value:'local',label:'This computer'},{value:'existing',label:'Existing host'}]} ?disabled=${this.connectionBusy} @change=${(e:Event)=>{this.connectionMode=(e.target as ChisoUISelect).value;this.resetToolsForConnectionHost();}}></chiso-ui-select>
+      ${this.connectionMode==='existing'?html`<chiso-ui-text-field label="Host URL" type="url" .value=${this.connectionURL} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionURL=(e.target as ChisoUITextField).value;this.resetToolsForConnectionHost();}}></chiso-ui-text-field>
       <chiso-ui-text-field label="Control token" type="password" .value=${this.connectionToken} .placeholder=${this.connectionHasToken&&this.connectionURL===this.connectionSavedURL?'Leave blank to keep the saved token':'Enter the host’s control token'} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionToken=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>`:nothing}
+      <chiso-ui-switch label="Chiso session tools" .checked=${this.connectionLocal()&&this.connectionSessionMcp} ?disabled=${this.connectionBusy||!this.connectionLocal()} @change=${(e:CustomEvent<{checked:boolean}>)=>{this.connectionSessionMcp=e.detail.checked;}}></chiso-ui-switch>
+      <p class="preference-status">${this.connectionLocal()?'Allow Amplifier to use tools scoped to this Chiso chat. Requires a bundle with MCP support. Changes apply after active work finishes and the chat reconnects.':'Session tools require a same-host loopback address: 127.0.0.1, localhost or ::1. Remote hosts cannot reach the scoped connector.'}</p>
       ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" local>${this.connectionSaveError}</chiso-ui-feedback>`:nothing}
       <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.connectionBusy} @click=${()=>void this.saveConnection(a)}>Save and check</chiso-ui-button>${this.connectionMode==='existing'&&this.connectionURL===this.connectionSavedURL&&this.connectionSavedURL?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>window.open(this.connectionSavedURL,'_blank','noopener,noreferrer')}>Open host</chiso-ui-button>`:nothing}<chiso-ui-button size="small" variant="quiet" ?disabled=${this.connectionBusy} @click=${()=>{this.showConnection=false;this.connectionToken='';}}>Cancel</chiso-ui-button></div>
     </section>`;
@@ -431,6 +451,7 @@ export class ChisoAgentLibrary extends LitElement {
         <p class="versions">${installed ? `Installed version ${a.version || 'unknown'} · ` : ''}Latest version ${a.latestVersion || 'not checked'}</p>
         ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
         ${this.renderRecovery(a)}
+        ${a.id==='amplifier-unified'&&!this.showConnection?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.openConnection(a)}>Connection settings</chiso-ui-button>`:nothing}
         ${this.renderConnection(a)}
         ${terminal && operation.workspace ? keyed(operation.id, html`<chiso-agent-terminal .agent=${a.id} .operation=${operation.id}></chiso-agent-terminal>`) : nothing}
         ${!terminal&&this.outputOperation&&a.operation?.id===this.outputOperation?html`<div class="output-heading">Setup output<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.outputOperation='';}}>Hide output</chiso-ui-button></div>${a.operation.outputAvailable?keyed('output-'+this.outputOperation,html`<chiso-agent-terminal .agent=${a.id} .operation=${this.outputOperation} read-only></chiso-agent-terminal>`):html`<p class="preference-status">The output is no longer available. The setup outcome and your settings are kept.</p>`}`:nothing}
