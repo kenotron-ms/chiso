@@ -126,14 +126,14 @@ function chatFromHash(): string | null {
   const id = params.get('chat');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
   const host = params.get('host');
-  if (host !== null) rememberChatHost(id, host);
+  rememberChatHost(id, host || '');
   return id;
 }
-function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean; goalRevision?:number} | null {
+function workLinkFromHash(_chatId: string): {id:string; host:string; ownerOnly:boolean; goalRevision?:number} | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('work');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
-  return {id, host:params.get('workHost') ?? chatHost(chatId), ownerOnly:params.get('workView') === 'owner', goalRevision:Number(params.get('workGoalRevision')) || undefined};
+  return {id, host:params.get('workHost') ?? (params.get('host') || ''), ownerOnly:params.get('workView') === 'owner', goalRevision:Number(params.get('workGoalRevision')) || undefined};
 }
 
 function setChatHash(id: string | null, replace = false): void {
@@ -1740,9 +1740,9 @@ export class ChisoApp extends LitElement {
       return html`<div class="popout-chrome">
         <div class="window-chrome" aria-hidden="true"></div>
         <div class="popout-chat">
-          <chiso-sdk-chat .standalone=${true} .sessionId=${this._sdkChatId}
+          ${keyed(JSON.stringify([this._chatHostForSurface(),this._sdkChatId]),html`<chiso-sdk-chat .standalone=${true} .remoteHost=${this._chatHostForSurface()} .sessionId=${this._sdkChatId}
             .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
-            @work-open=${this._onWorkOpen}></chiso-sdk-chat>
+            @work-open=${this._onWorkOpen}></chiso-sdk-chat>`)}
         </div>
       </div>`;
     }
@@ -1881,8 +1881,8 @@ export class ChisoApp extends LitElement {
             <chiso-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></chiso-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <chiso-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></chiso-connections>` : this._sdkChatId === 'skills' ? html`
             <chiso-skills></chiso-skills>` : this._sdkChatId === 'memory' ? html`
-            <chiso-memory .reviewFolder=${this._memoryReviewFolder}></chiso-memory>` : html`
-            <chiso-sdk-chat .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></chiso-sdk-chat>` : ''}
+            <chiso-memory .reviewFolder=${this._memoryReviewFolder}></chiso-memory>` : keyed(JSON.stringify([this._chatHostForSurface(),this._sdkChatId]),html`
+            <chiso-sdk-chat .remoteHost=${this._chatHostForSurface()} .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></chiso-sdk-chat>`) : ''}
         </div>
 
       </div>
@@ -2598,6 +2598,13 @@ export class ChisoApp extends LitElement {
     window.history.replaceState({ ...state, [HISTORY_MAIN_SURFACE_KEY]: view ?? 'terminal' }, '', window.location.href);
   }
 
+  private _chatHostForSurface(id=this._sdkChatId):string {
+    if (!id) return '';
+    const route=new URLSearchParams(location.hash.slice(1));
+    if (route.get('chat')===id) return route.get('host') || '';
+    return chatHost(id);
+  }
+
   private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false): void {
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
@@ -2618,6 +2625,7 @@ export class ChisoApp extends LitElement {
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     this._syncTerminalConnection();
+    this.requestUpdate(); // A same-ID host change is a different conversation.
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
     if (this._chatPopout) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
@@ -2860,7 +2868,7 @@ export class ChisoApp extends LitElement {
     }
     if (!current()) return;
     const ownerId = item.ownerSessionId;
-    const sourceHost = chatHost(sourceId);
+    const sourceHost = source.sideMode ? source.sideRemoteHost : source.remoteHost ?? chatHost(sourceId);
     let notice: string | undefined;
     if (ownerOnly) {
       if (!ownerId) return;
@@ -2907,7 +2915,7 @@ export class ChisoApp extends LitElement {
 
   private async _showChatReference({sessionId, host}: ChatReferenceTarget, replace = false) {
     this._workNavigation?.abort();
-    const sameConversation = this._sdkChatId === sessionId && chatHost(sessionId) === host;
+    const sameConversation = this._sdkChatId === sessionId && this._chatHostForSurface(sessionId) === host;
     rememberChatHost(sessionId, host);
     this._selectMainSurface(sessionId, replace ? 'replace' : 'push');
     this._jobEditorChatId = '';

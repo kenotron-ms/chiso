@@ -347,7 +347,7 @@ func (h *sdkChatHost) notifyWorkKickoffFailure(item sdkWorkItem) {
 	if item.Status != "blocked" || item.Dispatch == nil {
 		return
 	}
-	if creatorID := item.CreatedBy.SessionID; creatorID != "" && creatorID != item.Dispatch.SessionID {
+	if creatorID := h.localWorkCreatorID(&item); creatorID != "" && creatorID != item.Dispatch.SessionID {
 		h.appendEvent(sdkEvent{SessionID: creatorID, Type: "work.attention", WorkID: item.ID, Text: "Work kickoff needs inspection: " + item.Title + ". Open the Work tab for details."})
 	}
 }

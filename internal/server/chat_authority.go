@@ -58,6 +58,9 @@ func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
 }
 
 func agentChatPathAllowed(method, path string) bool {
+	if path == "/api/sdk-chat-scope" {
+		return method == http.MethodGet
+	}
 	if path == "/api/browser-diagnostics" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -189,6 +192,9 @@ func (s *Server) remoteChatBridgeRequest(r *http.Request) bool {
 
 func (s *Server) chatAuthorityBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.rejectWorkParentInputRequest(w, r) {
+			return
+		}
 		if humanBrowserRequest(r) || s.remoteChatBridgeRequest(r) {
 			next.ServeHTTP(w, r)
 			return

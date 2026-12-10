@@ -6,8 +6,7 @@ import (
 )
 
 // SDK-owned MCP processes attach the chat capability to every local request.
-// A live chat can address any other chat, regardless of project or side-chat
-// relationship. Browser and external local clients keep their existing
+// A live chat can address peer chats subject to Work parent admission policy. Browser and external local clients keep their existing
 // authentication path. Goal mutations have separate controls.
 func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -192,6 +192,7 @@ type sdkWorkConfiguration struct {
 // A human browser has no stable personal identity in local chiso, so it is
 // recorded as human without inventing a user ID.
 type sdkWorkActor struct {
+	Scope     string `json:"scope,omitempty"` // Server-derived account namespace for remote creators.
 	Kind      string `json:"kind"`
 	SessionID string `json:"sessionId,omitempty"`
 }
@@ -205,9 +206,23 @@ func (h *sdkChatHost) workCreatorLocked(item *sdkWorkItem) sdkWorkActor {
 	return sdkWorkActor{Kind: "chat", SessionID: item.OwnerSessionID}
 }
 
+// Creator journal events stay in the creator's own account. A remote chat ID
+// must never address a coincidentally matching local chat; remote creators read
+// canonical progress through the coalesced scoped Work feed instead.
+func (h *sdkChatHost) localWorkCreatorID(item *sdkWorkItem) string {
+	creator := h.workCreatorLocked(item)
+	if creator.Kind == "remote-chat" {
+		scope, _ := h.accountScope()
+		if creator.Scope == "" || creator.Scope != scope {
+			return ""
+		}
+	}
+	return creator.SessionID
+}
+
 func (h *sdkChatHost) requestWorkActorLocked(r *http.Request) sdkWorkActor {
 	if r.Header.Get("X-Chiso-Remote-Chat") == "1" && r.Header.Get("X-Chiso-Agent") == "1" {
-		return sdkWorkActor{Kind: "remote-chat", SessionID: r.Header.Get("X-Chiso-Remote-Origin-Chat")}
+		return sdkWorkActor{Kind: "remote-chat", SessionID: r.Header.Get("X-Chiso-Remote-Origin-Chat"), Scope: r.Header.Get("X-Chiso-Remote-Origin-Scope")}
 	}
 	if humanBrowserRequest(r) || r.Header.Get("X-Chiso-Remote-Chat") == "1" {
 		return sdkWorkActor{Kind: "human"}
@@ -643,6 +658,9 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if scope, err := h.accountScope(); err == nil {
+			w.Header().Set("X-Chiso-Work-Scope", scope)
 		}
 		owner := r.URL.Query().Get("session_id")
 		status := r.URL.Query().Get("status")
@@ -1672,16 +1690,16 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if copy.OwnerSessionID != "" {
 		h.appendEvent(sdkEvent{SessionID: copy.OwnerSessionID, Type: "work.updated", WorkID: copy.ID, Source: req.SessionID, Text: message})
 	}
-	if req.GoalCondition != nil && copy.Readiness == "draft" && copy.CreatedBy.SessionID != "" {
-		h.appendEvent(sdkEvent{SessionID: copy.CreatedBy.SessionID, Type: "work.goal.proposed", WorkID: copy.ID, WorkGoalRevision: copy.GoalRevision, Source: req.SessionID})
+	creatorID := h.localWorkCreatorID(&copy)
+	if req.GoalCondition != nil && copy.Readiness == "draft" && creatorID != "" {
+		h.appendEvent(sdkEvent{SessionID: creatorID, Type: "work.goal.proposed", WorkID: copy.ID, WorkGoalRevision: copy.GoalRevision, Source: req.SessionID})
 	}
-	if req.Readiness != nil && copy.CreatedBy.SessionID != "" && copy.CreatedBy.SessionID != copy.OwnerSessionID && copy.CreatedBy.SessionID != req.SessionID {
-		h.appendEvent(sdkEvent{SessionID: copy.CreatedBy.SessionID, Type: "work.updated", WorkID: copy.ID})
+	if creatorID != "" && creatorID != copy.OwnerSessionID && creatorID != req.SessionID {
+		h.appendEvent(sdkEvent{SessionID: creatorID, Type: "work.updated", WorkID: copy.ID})
 	}
 	if req.SessionID != "" && req.SessionID != copy.OwnerSessionID {
 		h.appendEvent(sdkEvent{SessionID: req.SessionID, Type: "work.updated", WorkID: copy.ID, Source: req.SessionID, Text: message})
 	}
-	creatorID := copy.CreatedBy.SessionID
 	if creatorID != "" && creatorID != copy.OwnerSessionID {
 		notice := ""
 		switch {

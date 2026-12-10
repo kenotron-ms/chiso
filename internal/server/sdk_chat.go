@@ -32,6 +32,10 @@ import (
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
 type sdkChat struct {
+	ControlParentID    string              `json:"controlParentId,omitempty"` // Immutable server-authenticated spawning chat; never accepted from JSON.
+	WorkParentChats    []sdkWorkParentChat `json:"workParentChats,omitempty"` // Inherited authenticated Work parent policy across SSH delegation.
+	ControlParentScope string              `json:"controlParentScope,omitempty"`
+
 	PurgedSideParentID  string     `json:"purgedSideParentId,omitempty"`
 	Purging             string     `json:"purging,omitempty"`
 	NativeOwned         bool       `json:"nativeOwned,omitempty"`
@@ -2861,6 +2865,15 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		http.Error(w, "chat already exists", 409)
 		return
+	}
+	// Preserve agent ancestry independently of user-facing side-chat navigation.
+	// A delegated ordinary chat cannot escape Work parent delivery policy.
+	c.ControlParentID = h.originTokenChats[r.Header.Get("X-Chiso-Origin")]
+	c.WorkParentChats = h.workParentChatsLocked(c.ControlParentID)
+	if s.remoteAgentChatRequest(r) {
+		c.ControlParentID = r.Header.Get("X-Chiso-Remote-Origin-Chat")
+		c.ControlParentScope = r.Header.Get("X-Chiso-Remote-Origin-Scope")
+		c.WorkParentChats = forwardedWorkParents(r)
 	}
 	h.chats[c.ID] = c
 	err = h.saveLocked(c)

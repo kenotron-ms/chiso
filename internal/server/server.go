@@ -256,6 +256,7 @@ func New(cfg Config) *Server {
 	}
 
 	s.mux.Handle("GET /api/offline-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
+	s.mux.Handle("GET /api/sdk-chat-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
 
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet
 	// serve an RFC 8414 .well-known/oauth-authorization-server document, an
