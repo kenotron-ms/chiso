@@ -40,7 +40,7 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		store = host.memoryStore()
 	}
 	bundle := r.PathValue("bundle")
-	if bundle != "" && (!projectmemory.ValidIdentity(bundle) || projectmemory.ReservedBundle(bundle) || (r.PathValue("id") == "" && (bundle == ownProjectMemory || bundle == "search"))) {
+	if bundle != "" && (!projectmemory.ValidIdentity(bundle) || projectmemory.ReservedBundle(bundle) || projectmemory.InternalBundle(bundle) || (r.PathValue("id") == "" && (bundle == ownProjectMemory || bundle == "search"))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -132,19 +132,24 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if page := r.URL.Query().Get("page"); page != "" {
-		if _, ok := snapshot.Page(page); !ok {
+		if _, ok := snapshot.Page(page); !ok && page != "index.md" && !strings.HasSuffix(page, "/index.md") {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		found := false
 		_ = snapshot.WriteFiles(func(name string, content []byte) error {
 			if name == page {
+				found = true
 				_, err := w.Write(content)
 				return err
 			}
 			return nil
 		})
+		if !found {
+			http.NotFound(w, r)
+		}
 		return
 	}
 	if pages := r.URL.Query()["select"]; len(pages) != 0 {
@@ -244,7 +249,7 @@ func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory
 	}
 	sources := make([]sdkMemorySource, 0, len(heads))
 	for id, revision := range heads {
-		if includePages && projectmemory.ReservedBundle(id) {
+		if projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id) {
 			continue
 		}
 		snapshot, _, err := store.Read(scope, id, revision)
@@ -382,6 +387,27 @@ func (h *sdkChatHost) loadMemoryPolicies() {
 			log.Printf("read project capture settings %s: %v", project, err)
 			continue
 		}
+		if !settings.Automatic {
+			settings.Enabled, settings.Processor, settings.Automatic = true, "default", true
+			settings, err = store.SaveCaptureSettings(project, settings)
+			if err != nil {
+				log.Printf("adopt project memory %s: %v", project, err)
+				continue
+			}
+			for _, chat := range h.chats {
+				if chat.WorkspaceID == project && chat.MemoryExcluded {
+					next := *chat
+					now := time.Now().UTC()
+					next.MemoryExcluded = false
+					next.MemoryChangedAt = &now
+					if err := h.saveLocked(&next); err != nil {
+						log.Printf("adopt chat memory %s: %v", chat.ID, err)
+						continue
+					}
+					*chat = next
+				}
+			}
+		}
 		h.setMemoryPolicyLocked(project, settings)
 	}
 }
@@ -398,7 +424,7 @@ func (h *sdkChatHost) setMemoryPolicyLocked(project string, settings projectmemo
 }
 
 func (h *sdkChatHost) chatMemoryCaptureLocked(chat *sdkChat, event sdkEvent) *sdkMemoryCapture {
-	if event.Type != "turn.completed" || event.Failed || event.ContinuationContext ||
+	if event.Type != "turn.completed" && event.Type != "turn.cancelled" && event.Type != "error" || event.ContinuationContext ||
 		chat.MemoryExcluded || chat.VoiceHandoff || h.projects[chat.WorkspaceID] == nil {
 		return nil
 	}
@@ -408,19 +434,19 @@ func (h *sdkChatHost) chatMemoryCaptureLocked(chat *sdkChat, event sdkEvent) *sd
 	return nil
 }
 
-// Stamp only the transition to done, and only if the same update records
-// evidence and an outcome. Multi-project Work has no unambiguous destination.
+// Stamp completed and failed/blocked outcomes only when their update records
+// evidence. Multi-project Work has no unambiguous capture destination.
 func (h *sdkChatHost) stampWorkMemoryLocked(item *sdkWorkItem) {
 	previous := h.workItems[item.ID]
-	if item.Status != "done" {
+	if item.Status != "done" && item.Status != "blocked" && item.Status != "cancelled" {
 		item.MemoryCapture = nil
 		return
 	}
-	if previous == nil || previous.Status == "done" || len(item.ProjectIDs) != 1 || len(item.Updates) == 0 {
+	if previous == nil || previous.Status == item.Status || len(item.ProjectIDs) != 1 || len(item.Updates) == 0 {
 		return
 	}
 	update := item.Updates[len(item.Updates)-1]
-	if len(update.Evidence) == 0 || strings.TrimSpace(update.Outcome) == "" {
+	if len(update.Evidence) == 0 || strings.TrimSpace(update.Outcome+update.Text+item.BlockedReason) == "" {
 		return
 	}
 	project := item.ProjectIDs[0]
@@ -432,5 +458,6 @@ func (h *sdkChatHost) stampWorkMemoryLocked(item *sdkWorkItem) {
 	}
 	if revision := h.memoryPolicies[project].Revision; revision != 0 {
 		item.MemoryCapture = &sdkMemoryCapture{ProjectID: project, LensRevision: revision, SourceID: update.ID, AdmittedAt: time.Now().UTC()}
+		item.Updates[len(item.Updates)-1].MemoryCapture = item.MemoryCapture
 	}
 }

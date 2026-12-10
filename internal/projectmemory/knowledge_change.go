@@ -31,7 +31,12 @@ func (change KnowledgeChange) ID() string {
 
 // KnowledgeChange reads commit metadata from an already published revision.
 func (store Store) KnowledgeChange(project string, revision uint64) (*KnowledgeChange, error) {
-	directory, err := store.directory(project, LearnedBundle)
+	resolved, selected, err := store.resolve(project, store.knowledgeBundle(), revision)
+	if err != nil {
+		return nil, err
+	}
+	revision = selected
+	directory, err := store.directory(project, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -51,14 +56,24 @@ func (store Store) KnowledgeChange(project string, revision uint64) (*KnowledgeC
 		return nil, err
 	}
 	if change.Type != "knowledge.changed" || change.ProjectID != project ||
-		change.Bundle != LearnedBundle || change.Revision != revision {
+		change.Bundle != store.knowledgeBundle() || change.Revision != revision {
 		return nil, errors.New("knowledge change does not match its stored revision")
 	}
 	return &change, nil
 }
 
 func (store Store) KnowledgeHead(project string) (uint64, error) {
-	directory, err := store.directory(project, LearnedBundle)
+	resolved, selected, err := store.resolve(project, store.knowledgeBundle(), 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if selected != 0 {
+		return selected, nil
+	}
+	directory, err := store.directory(project, resolved)
 	if err != nil {
 		return 0, err
 	}

@@ -2,22 +2,31 @@ package projectmemory
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing/fstest"
+	"time"
 	"unicode/utf8"
 )
 
 // CaptureSettings is an immutable project policy snapshot once saved.
 type CaptureSettings struct {
-	Enabled      bool   `json:"enabled"`
-	Lens         string `json:"lens"`
-	Revision     uint64 `json:"revision"`
-	EnabledSince uint64 `json:"-"`
+	Automatic     bool      `json:"automatic,omitempty"`
+	TargetBundle  string    `json:"-"`
+	Enabled       bool      `json:"enabled"`
+	Processor     string    `json:"processor,omitempty"`
+	LearningModel string    `json:"learningModel,omitempty"`
+	EnabledAt     time.Time `json:"-"`
+	Lens          string    `json:"lens"`
+	LensSpec      *LensSpec `json:"lensSpec,omitempty"`
+	Revision      uint64    `json:"revision"`
+	EnabledSince  uint64    `json:"-"`
 }
 
 const capturePolicyBundle = "capture-policy"
@@ -49,13 +58,16 @@ What did we decide and what evidence supports it?
 `
 
 // ReservedBundle identifies policy data managed through the capture settings API.
-func ReservedBundle(bundle string) bool { return bundle == capturePolicyBundle }
+func ReservedBundle(bundle string) bool {
+	return bundle == capturePolicyBundle || bundle == lensCatalogBundle || bundle == connectionsBundle
+}
 
 // ReadCaptureSettings loads the current policy when requested is zero.
 func (store Store) ReadCaptureSettings(project string, requested uint64) (CaptureSettings, error) {
 	snapshot, revision, err := store.Read(project, capturePolicyBundle, requested)
 	if requested == 0 && errors.Is(err, fs.ErrNotExist) {
-		return CaptureSettings{Lens: StarterLens}, nil
+		preset, _ := LensPreset("project-handbook")
+		return CaptureSettings{Lens: preset.Markdown(), LensSpec: &preset}, nil
 	}
 	if err != nil {
 		return CaptureSettings{}, err
@@ -64,8 +76,20 @@ func (store Store) ReadCaptureSettings(project string, requested uint64) (Captur
 	settings.Revision = revision
 	err = snapshot.WriteFiles(func(name string, data []byte) error {
 		switch name {
+		case "enabled-at.md":
+			_ = settings.EnabledAt.UnmarshalText(bytes.TrimSpace(data))
 		case "lens.md":
 			settings.Lens = string(data)
+		case "lens-spec.md":
+			if len(data) > 0 {
+				return json.Unmarshal(data, &settings.LensSpec)
+			}
+		case "processor.md":
+			settings.Processor = strings.TrimSpace(string(data))
+		case "learning-model.md":
+			settings.LearningModel = strings.TrimSpace(string(data))
+		case "participation.md":
+			settings.Automatic = bytes.Equal(data, []byte("automatic\n"))
 		case "capture.md":
 			settings.Enabled = bytes.Equal(data, []byte("enabled\n"))
 		case "enabled-since.md":
@@ -75,10 +99,30 @@ func (store Store) ReadCaptureSettings(project string, requested uint64) (Captur
 		}
 		return nil
 	})
+	// Older capture policies recorded the enable revision before they recorded
+	// its timestamp. Retain that original opt-in boundary when adding a model.
+	if err == nil && settings.Enabled && settings.EnabledAt.IsZero() && settings.EnabledSince != 0 {
+		if directory, pathErr := store.directory(project, capturePolicyBundle); pathErr == nil {
+			if info, statErr := os.Stat(revisionPath(directory, settings.EnabledSince)); statErr == nil {
+				settings.EnabledAt = info.ModTime().UTC()
+			}
+		}
+	}
 	return settings, err
 }
 
 func (settings CaptureSettings) Validate() error {
+	if settings.LensSpec != nil {
+		if err := settings.LensSpec.Validate(); err != nil {
+			return err
+		}
+	}
+	if settings.Processor != "" && settings.Processor != "default" {
+		return errors.New("select the default AI processor")
+	}
+	if len(settings.LearningModel) > 120 || strings.ContainsAny(settings.LearningModel, "\r\n\x00") {
+		return errors.New("invalid learning model")
+	}
 	if !utf8.ValidString(settings.Lens) || strings.ContainsRune(settings.Lens, 0) ||
 		len(settings.Lens) > 32<<10 || strings.TrimSpace(settings.Lens) == "" {
 		return errors.New("lens must be nonempty UTF-8 text up to 32 KiB")
@@ -88,6 +132,13 @@ func (settings CaptureSettings) Validate() error {
 }
 
 func (store Store) SaveCaptureSettings(project string, settings CaptureSettings) (CaptureSettings, error) {
+	if settings.LensSpec != nil {
+		// Built-ins are immutable. A tailored definition gets a custom ID.
+		if preset, ok := LensPreset(settings.LensSpec.ID); ok {
+			settings.LensSpec = &preset
+		}
+		settings.Lens = settings.LensSpec.Markdown()
+	}
 	if err := settings.Validate(); err != nil {
 		return CaptureSettings{}, err
 	}
@@ -99,20 +150,40 @@ func (store Store) SaveCaptureSettings(project string, settings CaptureSettings)
 		return CaptureSettings{}, ErrConflict
 	}
 	settings.EnabledSince = 0
+	settings.EnabledAt = previous.EnabledAt
 	mode := "disabled\n"
 	if settings.Enabled {
 		mode = "enabled\n"
-		if previous.Enabled {
+		if !previous.Enabled || settings.EnabledAt.IsZero() || previous.Processor != settings.Processor || settings.Automatic && !previous.Automatic {
+			settings.EnabledAt = time.Now().UTC()
+		}
+		if previous.Enabled && previous.Processor == settings.Processor && (!settings.Automatic || previous.Automatic) {
 			settings.EnabledSince = previous.EnabledSince
 		} else {
 			settings.EnabledSince = settings.Revision + 1
 		}
 	}
+	specData := []byte{}
+	if settings.LensSpec != nil {
+		specData, err = json.Marshal(settings.LensSpec)
+		if err != nil {
+			return CaptureSettings{}, err
+		}
+	}
+	participation := []byte{}
+	if settings.Automatic {
+		participation = []byte("automatic\n")
+	}
 	snapshot, err := ReadFolder(fstest.MapFS{
-		"index.md":         {Data: []byte("---\nokf_version: '0.3'\n---\n# Capture policy\n")},
-		"lens.md":          {Data: []byte(settings.Lens)},
-		"capture.md":       {Data: []byte(mode)},
-		"enabled-since.md": {Data: []byte(strconv.FormatUint(settings.EnabledSince, 10))},
+		"participation.md":  {Data: participation},
+		"lens-spec.md":      {Data: specData},
+		"enabled-at.md":     {Data: []byte(settings.EnabledAt.Format(time.RFC3339Nano))},
+		"index.md":          {Data: []byte("---\nokf_version: '0.3'\n---\n# Capture policy\n")},
+		"lens.md":           {Data: []byte(settings.Lens)},
+		"learning-model.md": {Data: []byte(settings.LearningModel)},
+		"processor.md":      {Data: []byte(settings.Processor)},
+		"capture.md":        {Data: []byte(mode)},
+		"enabled-since.md":  {Data: []byte(strconv.FormatUint(settings.EnabledSince, 10))},
 	})
 	if err != nil {
 		return CaptureSettings{}, err

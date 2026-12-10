@@ -72,6 +72,6 @@ func validPath(name string) bool {
 
 func concept(name string, document Document) bool {
 	base := path.Base(name)
-	return strings.HasSuffix(name, ".md") && base != "index.md" && base != "log.md" &&
+	return strings.EqualFold(path.Ext(name), ".md") && base != "index.md" && base != "log.md" &&
 		strings.TrimSpace(document.Type) != ""
 }

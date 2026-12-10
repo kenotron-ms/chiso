@@ -17,7 +17,8 @@ var ErrConflict = errors.New("memory bundle revision changed")
 // Store keeps immutable ZIP snapshots in the application data directory.
 // Callers authorize project access before using the store.
 type Store struct {
-	root string
+	root   string
+	bundle string
 }
 
 func NewStore(root string) Store { return Store{root: root} }
@@ -65,7 +66,7 @@ func latest(directory string) (uint64, error) {
 }
 
 // Heads lists the current revision of each bundle in a scope.
-func (store Store) Heads(scope string) (map[string]uint64, error) {
+func (store Store) rawHeads(scope string) (map[string]uint64, error) {
 	if !ValidIdentity(scope) {
 		return nil, errors.New("invalid memory scope")
 	}
@@ -93,8 +94,41 @@ func (store Store) Heads(scope string) (map[string]uint64, error) {
 	return heads, nil
 }
 
-// Read returns a snapshot and its revision. A zero revision selects the latest.
+// Heads exposes only committed, connected content, never prepared revisions.
+func (store Store) Heads(scope string) (map[string]uint64, error) {
+	heads, err := store.rawHeads(scope)
+	if err != nil {
+		return nil, err
+	}
+	for id := range heads {
+		if InternalBundle(id) {
+			delete(heads, id)
+		}
+	}
+	rows, _, err := store.Connections(scope)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Disconnected {
+			delete(heads, row.ID)
+		} else if row.Storage != "" {
+			heads[row.ID] = row.Content
+		}
+	}
+	return heads, nil
+}
+
 func (store Store) Read(project, bundle string, revision uint64) (*Bundle, uint64, error) {
+	id, selected, err := store.resolve(project, bundle, revision)
+	if err != nil {
+		return nil, 0, err
+	}
+	return store.readRaw(project, id, selected)
+}
+
+// Read returns a snapshot and its revision. A zero revision selects the latest.
+func (store Store) readRaw(project, bundle string, revision uint64) (*Bundle, uint64, error) {
 	directory, err := store.directory(project, bundle)
 	if err != nil {
 		return nil, 0, err
@@ -124,7 +158,7 @@ func (store Store) Save(project, bundle string, expected uint64, snapshot *Bundl
 	return store.save(project, bundle, expected, snapshot, nil)
 }
 
-func (store Store) save(project, bundle string, expected uint64, snapshot *Bundle, change *KnowledgeChange) (uint64, error) {
+func (store Store) saveRaw(project, bundle string, expected uint64, snapshot *Bundle, change *KnowledgeChange) (uint64, error) {
 	directory, err := store.directory(project, bundle)
 	if err != nil {
 		return 0, err
@@ -151,7 +185,7 @@ func (store Store) save(project, bundle string, expected uint64, snapshot *Bundl
 	if change != nil {
 		change.Type = "knowledge.changed"
 		change.ProjectID = project
-		change.Bundle = bundle
+		change.Bundle = store.knowledgeBundle()
 		change.Revision = head + 1
 		change.At = time.Now().UTC()
 		data, err := json.Marshal(change)
@@ -177,10 +211,45 @@ func (store Store) save(project, bundle string, expected uint64, snapshot *Bundl
 	return revision, nil
 }
 
+func (store Store) save(project, bundle string, expected uint64, snapshot *Bundle, change *KnowledgeChange) (uint64, error) {
+	if InternalBundle(bundle) {
+		return 0, errors.New("private knowledge content")
+	}
+	if !ReservedBundle(bundle) {
+		row, err := store.Connection(project, bundle)
+		if err != nil {
+			return 0, err
+		}
+		if row != nil {
+			if row.Disconnected {
+				return 0, ErrConflict
+			}
+			if row.Storage != "" {
+				if row.Content != expected {
+					return 0, ErrConflict
+				}
+				updated, err := store.saveConnection(project, *row, row.Version, snapshot, change)
+				return updated.Content, err
+			}
+		}
+	}
+	return store.saveRaw(project, bundle, expected, snapshot, change)
+}
+
+// ForBundle applies the existing learning and reviewed consolidation pipeline
+// to one connected KB while its source archives remain immutable.
+func (store Store) ForBundle(id string) Store { store.bundle = id; return store }
+func (store Store) knowledgeBundle() string {
+	if store.bundle != "" {
+		return store.bundle
+	}
+	return LearnedBundle
+}
+
 // SaveKnowledge records causation inside the same immutable revision as the
 // changed documents. Imports and exports do not carry this internal metadata.
 func (store Store) SaveKnowledge(project string, expected uint64, snapshot *Bundle, change KnowledgeChange) (uint64, error) {
-	current, head, err := store.Read(project, LearnedBundle, 0)
+	current, head, err := store.Read(project, store.knowledgeBundle(), 0)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return 0, err
 	}
@@ -193,7 +262,7 @@ func (store Store) SaveKnowledge(project string, expected uint64, snapshot *Bund
 	if current != nil && sameFiles(current, snapshot) {
 		return head, nil
 	}
-	return store.save(project, LearnedBundle, expected, snapshot, &change)
+	return store.save(project, store.knowledgeBundle(), expected, snapshot, &change)
 }
 
 func sameFiles(left, right *Bundle) bool {
@@ -212,21 +281,5 @@ func sameFiles(left, right *Bundle) bool {
 // Remove uninstalls a bundle if its reviewed head is still current. The caller
 // serializes removal with writes to the same store.
 func (store Store) Remove(scope, bundle string, expected uint64) error {
-	directory, err := store.directory(scope, bundle)
-	if err != nil {
-		return err
-	}
-	head, err := latest(directory)
-	if err != nil {
-		return err
-	}
-	if expected == 0 || head != expected {
-		return ErrConflict
-	}
-	staging, err := os.MkdirTemp(filepath.Dir(directory), ".removed-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(staging)
-	return os.Rename(directory, filepath.Join(staging, "bundle"))
+	return store.Disconnect(scope, bundle, expected)
 }

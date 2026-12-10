@@ -3,6 +3,7 @@ import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { keyed } from 'lit/directives/keyed.js';
 import { BookOpen, ChevronDown, FileText, Folder, GitFork, Package, Plus, X } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
@@ -13,6 +14,7 @@ import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/screen-header.js';
 import './chiso-project-memory-settings.js';
+import './chiso-knowledge-bases.js';
 import './chiso-folder-picker.js';
 
 export type MemorySource = { id:string; title:string; formatVersion:string; revision:number; pages?: {path:string; title:string}[] };
@@ -443,9 +445,10 @@ export class ChisoMemory extends LitElement {
   }
 
   protected override render() {
+    if(this.project)return html`<chiso-knowledge-bases .projectId=${this.projectId} .remoteHost=${this.remoteHost}></chiso-knowledge-bases>`;
     if (this.project && this.settingsOpen) return html`
       <section><chiso-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = false; void this.load(); }}>Back to project memory</chiso-ui-button></section>
-      <chiso-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></chiso-project-memory-settings>
+      ${keyed(`${this.projectId}:${this.sessionId}`, html`<chiso-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></chiso-project-memory-settings>`)}
     `;
     const sourceStage = !this.project && this.addingSource && !!this.sourceKind;
     const title = this.preview ? 'Review source'

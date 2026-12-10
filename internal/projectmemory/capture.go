@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -19,13 +20,21 @@ const LearnedBundle = "learned"
 
 // CaptureSource binds candidate excerpts to an immutable completion and lens.
 type CaptureSource struct {
-	Kind           string
-	ID             string
-	CompletionID   string
-	LensRevision   uint64
-	JobOutput      bool
-	Evidence       map[string]string
-	EvidenceEvents map[string][]string
+	SourceVersion   uint64            `json:"sourceVersion,omitempty"`
+	SourceCitations map[string]string `json:"sourceCitations,omitempty"`
+	TargetBundle    string            `json:"targetBundle,omitempty"`
+	ContextAfter    time.Time         `json:"contextAfter,omitempty"`
+	InputAt         time.Time         `json:"inputAt,omitempty"`
+	NewEvidenceIDs  []string          `json:"newEvidenceIds,omitempty"`
+	Truncated       bool              `json:"truncated,omitempty"`
+	ObservedAt      time.Time         `json:"observedAt"`
+	Kind            string
+	ID              string
+	CompletionID    string
+	LensRevision    uint64
+	JobOutput       bool
+	Evidence        map[string]string
+	EvidenceEvents  map[string][]string
 }
 
 type Excerpt struct {
@@ -61,7 +70,7 @@ func (store Store) SaveCapture(project string, source CaptureSource, pageType, t
 	}
 
 	name := fmt.Sprintf("captured/%x.md", sha256.Sum256([]byte(source.Kind+"\x00"+source.ID+"\x00"+source.CompletionID)))
-	snapshot, revision, err := store.Read(project, LearnedBundle, 0)
+	snapshot, revision, err := store.Read(project, store.knowledgeBundle(), 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		snapshot = newBundle()
 		err = putCaptureFile(snapshot, "index.md", []byte("---\nokf_version: '0.3'\n---\n# Project memory\n"))

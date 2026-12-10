@@ -65,6 +65,7 @@ export class ChisoNewChat extends LitElement {
   @property() initialProject = '';
   @property() initialRemoteHost = '';
   @property() initialPrompt = '';
+  @property({type:Boolean}) initialMemoryExcluded = false;
   @state() private projectId = 'ungrouped';
   @state() private remoteHost = '';
   @state() private nodePickerOpen = false;
@@ -378,7 +379,7 @@ export class ChisoNewChat extends LitElement {
     this.promptTimer = window.setTimeout(() => this.flushPrompt(), 700);
     syncTextareaSizing(textarea);
   }
-  private promptKey() {return offlineStorageKey(`new-chat-draft:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
+  private promptKey() {return offlineStorageKey(`new-chat-draft${this.initialMemoryExcluded ? ":memory-design" : ""}:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
   private readonly flushPromptOnHide = () => {this.flushPrompt();};
   private flushPrompt(): string {
     if (this.pendingPrompt === undefined) return this.prompt;
@@ -737,7 +738,7 @@ export class ChisoNewChat extends LitElement {
     this.busy = true; this.error = ''; this.queuedNotice = '';
     this.creationId = crypto.randomUUID().replaceAll('-', ''); this.creationHost = this.remoteHost;
     const target = this.startTarget(), key = this.promptKey(), sent = [...this.attachments];
-    const request = { creationId:this.creationId, remoteHost:this.remoteHost, workspaceId:this.projectId === 'ungrouped' ? undefined : this.projectId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:sent.map(a => a.id!) };
+    const request = { memoryExcluded:this.initialMemoryExcluded, creationId:this.creationId, remoteHost:this.remoteHost, workspaceId:this.projectId === 'ungrouped' ? undefined : this.projectId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:sent.map(a => a.id!) };
     saveComposeCreation(key,{id:this.creationId,host:this.creationHost,draft,attachmentIds:sent.flatMap(item => item.id ? [item.id] : [])});
     try {
       const chat = await sdkChats.create(request);

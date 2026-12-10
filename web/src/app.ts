@@ -723,6 +723,7 @@ export class ChisoApp extends LitElement {
   @state() private _newChatProject = '';
   @state() private _newChatRemoteHost = '';
   @state() private _newChatPrompt = '';
+  @state() private _newChatMemoryExcluded = false;
   @state() private _jobEditorChatId = '';
   private _newChatForJob = false;
   @state() private _newChatKey = 0;
@@ -1020,6 +1021,7 @@ export class ChisoApp extends LitElement {
     window.addEventListener('chiso-notification-open', this._onNotificationOpen);
 
     this.addEventListener('memory-add-folder', this._onMemoryAddFolder);
+    this.addEventListener('kb-lens-chat', this._onKBLensChat as EventListener);
     window.addEventListener('chiso-update-started', this._onUpdateStarted);
     document.addEventListener('visibilitychange', this._onAppResume);
     window.addEventListener('focus', this._onAppResume);
@@ -1490,6 +1492,7 @@ export class ChisoApp extends LitElement {
   disconnectedCallback(): void {
     this._unsubscribeAgents?.();
     this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
+    this.removeEventListener('kb-lens-chat', this._onKBLensChat as EventListener);
     super.disconnectedCallback();
     window.removeEventListener('chiso-update-started', this._onUpdateStarted);
     document.removeEventListener('visibilitychange', this._onAppResume);
@@ -1866,7 +1869,7 @@ export class ChisoApp extends LitElement {
               </div>
               `}
           ${this._sdkChatId ? this._sdkChatId === 'new' ? keyed(this._newChatKey, html`
-            <chiso-new-chat .backdrop=${store.config.theme.backdrop} .appTheme=${store.config.theme.app} .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></chiso-new-chat>`) : this._sdkChatId === 'jobs' ? html`
+            <chiso-new-chat .backdrop=${store.config.theme.backdrop} .appTheme=${store.config.theme.app} .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} .initialMemoryExcluded=${this._newChatMemoryExcluded} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></chiso-new-chat>`) : this._sdkChatId === 'jobs' ? html`
             <chiso-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></chiso-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <chiso-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></chiso-connections>` : this._sdkChatId === 'skills' ? html`
             <chiso-skills></chiso-skills>` : this._sdkChatId === 'memory' ? html`
@@ -2626,6 +2629,7 @@ export class ChisoApp extends LitElement {
     this._newChatProject = '';
     this._newChatRemoteHost = '';
     this._newChatPrompt = '';
+    this._newChatMemoryExcluded = false;
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._selectMainSurface('new');
@@ -2690,6 +2694,12 @@ export class ChisoApp extends LitElement {
       this._terminalCreateRef = '';
       this._dropPendingDispatch('the terminal could not be created');
     }
+  };
+  private _onKBLensChat = (event: CustomEvent<{projectId:string; prompt:string}>): void => {
+    this._onChatNew();
+    this._newChatProject=event.detail.projectId;
+    this._newChatPrompt=event.detail.prompt;
+    this._newChatMemoryExcluded=true;
   };
   private _onConnectionSetupChat = (event: CustomEvent<{prompt:string}>): void => {
     this._onChatNew();

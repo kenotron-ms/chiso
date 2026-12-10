@@ -58,6 +58,12 @@ func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
 }
 
 func agentChatPathAllowed(method, path string) bool {
+	if path == "/api/sdk-memory/lenses" {
+		return method == http.MethodGet
+	}
+	if path == "/api/sdk-memory/lenses/propose" || path == "/api/sdk-memory/lenses/preview" || path == "/api/sdk-memory/lenses/save" {
+		return method == http.MethodPost
+	}
 	if path == "/api/sdk-chat-scope" {
 		return method == http.MethodGet
 	}

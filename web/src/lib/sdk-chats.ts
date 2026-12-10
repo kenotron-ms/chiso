@@ -269,7 +269,7 @@ class SDKChatStore {
     for (const chat of chats) rememberChatHost(chat.id,chat.remoteHost || '');
     return {chats,warnings};
   }
-  async create(request: { sideParentId?: string; sideConfig?: boolean; creationId?: string; remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
+  async create(request: { memoryExcluded?: boolean; sideParentId?: string; sideConfig?: boolean; creationId?: string; remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
     const host = request.remoteHost || (request.workspaceId ? projectHost(request.workspaceId) : '');
     let definitive = false;
     try {

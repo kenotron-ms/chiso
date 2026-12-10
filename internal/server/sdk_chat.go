@@ -244,6 +244,8 @@ type sdkChatHost struct {
 	naming            map[string]bool
 	onEvent           func(sdkEvent)
 	libraryEnabled    func(string) bool
+	memoryDefault     func() memoryProcessorSelection
+	memoryDreamActive map[string]bool
 	originTokens      map[string]string
 	originTokenChats  map[string]string
 	unifiedEvents     map[string]*unifiedEventProjection
@@ -1168,6 +1170,12 @@ func (h *sdkChatHost) observe(cmd *exec.Cmd, socket string, ready chan error) {
 }
 func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) (json.RawMessage, error) {
 	started := time.Now()
+	if op == "send" {
+		if input, ok := args["input"].(map[string]any); ok {
+			id, _ := args["sessionId"].(string)
+			input["memoryOrientation"] = h.memoryOrientation(id)
+		}
+	}
 	result, err := h.callSDK(ctx, op, args, false)
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
@@ -1212,7 +1220,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 	if op == "goal" && (args["action"] == "pause" || args["action"] == "clear") {
 		existingControl = true
 	}
-	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "goal"
+	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "process-memory" || op == "goal"
 	if newWork && !existingControl && h.libraryEnabled != nil && harness != "" && !h.libraryEnabled(harness) {
 		return nil, errors.New("Agent is unavailable for new input; check AI Settings")
 	}
@@ -1979,6 +1987,9 @@ func (s *Server) handleSDKProjects(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.projects[p.ID] = p
 	err = h.saveProjectsLocked()
+	if err == nil {
+		h.loadMemoryPolicies()
+	}
 	if err != nil {
 		delete(h.projects, p.ID)
 	}
@@ -2521,6 +2532,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		MemoryExcluded                                                                                                     bool `json:"memoryExcluded"`
 		WorkspaceID, ProjectPath, Harness, Provider, Bundle, Model, Effort, Prompt, Goal, Approval, WorkMode, SideParentID string
 		CreationID                                                                                                         string   `json:"creationId"`
 		UseHarnessDefault                                                                                                  bool     `json:"useHarnessDefault"`
@@ -2853,7 +2865,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if len(title) > 70 {
 		title = title[:70] + "…"
 	}
-	c := &sdkChat{ID: chatID, SideParentID: req.SideParentID, WorkspaceID: req.WorkspaceID, ProjectPath: req.ProjectPath, SourceFolders: sourceFolders, WorkMode: req.WorkMode, Title: title, TitleSource: "opening", Harness: req.Harness, Provider: req.Provider, Bundle: req.Bundle, Model: req.Model, Effort: req.Effort, Approval: req.Approval, Goal: req.Goal, State: "starting", CreatedAt: time.Now().UTC()}
+	c := &sdkChat{MemoryExcluded: req.MemoryExcluded, ID: chatID, SideParentID: req.SideParentID, WorkspaceID: req.WorkspaceID, ProjectPath: req.ProjectPath, SourceFolders: sourceFolders, WorkMode: req.WorkMode, Title: title, TitleSource: "opening", Harness: req.Harness, Provider: req.Provider, Bundle: req.Bundle, Model: req.Model, Effort: req.Effort, Approval: req.Approval, Goal: req.Goal, State: "starting", CreatedAt: time.Now().UTC()}
 	if req.Harness == "antigravity" {
 		c.RuntimeFlavor = "agy-cli-acp"
 	}
@@ -3477,7 +3489,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// A move changes sidebar parentage only. The native session retains its cwd,
+// A move changes the project parent and capture boundary. The native session retains its cwd,
 // transcript, worktree, and source folders.
 func (s *Server) handleSDKChatProject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -3502,8 +3514,12 @@ func (s *Server) handleSDKChatProject(w http.ResponseWriter, r *http.Request) {
 	}
 	oldID := c.WorkspaceID
 	if oldID != req.ProjectID {
+		previousMemoryBoundary := c.MemoryChangedAt
+		boundary := time.Now().UTC()
+		c.MemoryChangedAt = &boundary
 		c.WorkspaceID = req.ProjectID
 		if err := h.saveLocked(c); err != nil {
+			c.MemoryChangedAt = previousMemoryBoundary
 			c.WorkspaceID = oldID
 			h.mu.Unlock()
 			http.Error(w, err.Error(), http.StatusInternalServerError)
