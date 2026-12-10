@@ -22,11 +22,11 @@ export const workPlanStyles = css`
 `;
 
 /** Canonical read-only plan presentation, shared by Work detail and chat. */
-export function renderWorkPlan(steps:readonly WorkStep[] = []) {
-  if (!steps.length) return html`<section class="section" aria-label="Work plan"><h3>Plan</h3><p>No steps filed yet.</p></section>`;
+export function renderWorkPlan(steps:readonly WorkStep[] = [], compact = false) {
+  if (!steps.length) return html`<section class="section" aria-label="Work plan">${compact ? nothing : html`<h3>Plan</h3>`}<p>No steps filed yet.</p></section>`;
   const {done,total,skipped} = planCounts(steps);
-  return html`<section class="plan" aria-label="Work plan"><div class="plan-head"><h3>Plan</h3><span class="plan-count">${done} of ${total} steps done${skipped ? ` · ${skipped} skipped` : ''}${steps.some(step => step.status === 'blocked') ? ' · blocked' : ''}</span></div>
-    ${total ? html`<progress aria-label="Work plan steps done" .value=${done} .max=${total}></progress>` : nothing}
+  return html`<section class="plan" aria-label="Work plan"><div class="plan-head">${compact ? nothing : html`<h3>Plan</h3>`}<span class="plan-count">${done} of ${total} steps done${skipped ? ` · ${skipped} skipped` : ''}${steps.some(step => step.status === 'blocked') ? ' · blocked' : ''}</span></div>
+    ${total && !compact ? html`<progress aria-label="Work plan steps done" .value=${done} .max=${total}></progress>` : nothing}
     <ol class="plan-list">${steps.map(step => html`<li aria-current=${step.status === 'in_progress' ? 'step' : nothing}><span class=${`step-state ${step.status}`}>${step.status === 'in_progress' ? 'In progress' : step.status.charAt(0).toUpperCase() + step.status.slice(1)}</span><span class="step-title">${step.title}</span></li>`)}</ol>
   </section>`;
 }

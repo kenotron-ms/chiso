@@ -94,6 +94,8 @@ const captures = [
   { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-charm', readyText: 'Review goal' },
   { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: '.work-charm' },
   { file: 'chat-work-plan-popup.png', id: 'screens-chat--live-work-plan-popup', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-short-phone.png', id: 'screens-chat--short-work-plan-phone', width: 390, height: 844, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-long-phone.png', id: 'screens-chat--long-work-plan-phone', width: 360, height: 640, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-phone.png', id: 'screens-chat--live-work-plan-phone', width: 390, height: 844, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-blocked.png', id: 'screens-chat--blocked-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-completed.png', id: 'screens-chat--completed-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
