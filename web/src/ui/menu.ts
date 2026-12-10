@@ -109,7 +109,7 @@ export class ChisoUIMenu extends LitElement {
     if (this.content) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.dismiss(); }
       if (event.key === 'Tab') {
-        const controls = [...this.querySelectorAll<HTMLElement>('button:not([disabled]),chiso-ui-button:not([disabled]),[tabindex="0"]')];
+        const controls = [...this.querySelectorAll<HTMLElement>('button:not([disabled]),chiso-ui-button:not([disabled]),input:not([disabled]):not([type="hidden"]),[tabindex="0"]')];
         const current = controls.findIndex(item => event.composedPath().includes(item));
         if (this.hasAttribute('data-sheet')) {
           event.preventDefault(); controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
