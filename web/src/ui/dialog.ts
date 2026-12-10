@@ -161,7 +161,8 @@ export class ChisoUIDialog extends LitElement {
     this.dispatchEvent(new CustomEvent('history-back', { bubbles:true, composed:true }));
   }
 
-  private _onNativeClose(): void {
+  private _onNativeClose(event: Event): void {
+    if (event.target !== this._dialog) return;
     // Some platform requests cannot be canceled. Keep the same content while
     // its owner moves to the preceding route, reopening only if it stays live.
     if (!this.historyNavigation || !this.open || !this.isConnected) return;
@@ -170,6 +171,7 @@ export class ChisoUIDialog extends LitElement {
   }
 
   private _onCancel(event: Event): void {
+    if (event.target !== this._dialog) return;
     if (this.historyNavigation) {
       if (event.cancelable) { event.preventDefault(); this._requestHistoryBack(); }
       return;
