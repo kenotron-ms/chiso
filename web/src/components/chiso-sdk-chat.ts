@@ -224,6 +224,7 @@ export class ChisoSDKChat extends LitElement {
   @property({ attribute:false }) onSideChatCreated?: (tabId: string, chat: SDKChat) => void;
   @property({ type: Boolean, reflect: true }) compact = false;
   @query('.composer') private composerEl?: HTMLElement;
+  @property({attribute:'remote-host'}) remoteHost?:string;
   @state() private chat?: SDKChat;
   @state() private workReferences: WorkReference[] = [];
   private workReferenceScope = '';
@@ -1583,6 +1584,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private currentChatHost(id=this.sessionId) {
     if (this.sideMode) return this.sideRemoteHost;
+    if (id===this.sessionId && this.remoteHost!==undefined) return this.remoteHost;
     const route=new URLSearchParams(location.hash.slice(1));
     if (route.get('chat')===id) return route.get('host') || '';
     return chatHost(id) || (this.chat?.id===id ? this.chat.remoteHost || '' : '');
@@ -1727,13 +1729,14 @@ export class ChisoSDKChat extends LitElement {
   }
   private openStream(id: string, epoch: number) {
     if (this.missingChat || epoch !== this.historyEpoch) return;
-    const source = new EventSource(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
+    const host=this.currentChatHost(id);
+    const source = new EventSource(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
     this.stream = source;
     this.streamOpenedAt = Date.now();
     source.onopen = () => { if (this.stream === source) this.streamOpenedAt = Date.now(); };
     source.addEventListener('snapshot', e => {
       if (epoch !== this.historyEpoch || this.stream !== source) return;
-      try { this.chat = {...JSON.parse((e as MessageEvent).data) as SDKChat, remoteHost:chatHost(id) || this.sideRemoteHost || undefined}; }
+      try { this.chat = {...JSON.parse((e as MessageEvent).data) as SDKChat, remoteHost:host || undefined}; }
       catch { this.failStream(source, id, epoch); return; }
       if (this.reconnectFailed) { this.reconnectFailed = false; this.error = ''; }
       this.busy = this.chat.state === 'working';
