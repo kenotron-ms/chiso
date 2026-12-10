@@ -1042,3 +1042,24 @@ export const HeldWorkPlan:Story = {args:{sessionId:'storybook-held-work-plan'},p
 
 export const ShortWorkPlanPhone:Story = {args:{sessionId:'storybook-short-plan'},parameters:{apiFixture:planFixture('storybook-short-plan','short')},globals:{viewport:{value:'phone390',isRotated:false}},play:({canvasElement})=>showPlan(canvasElement)};
 export const LongWorkPlanPhone:Story = {args:{sessionId:'storybook-long-plan'},parameters:{apiFixture:planFixture('storybook-long-plan','long')},globals:{viewport:{value:'phone390',isRotated:false}},play:({canvasElement})=>showPlan(canvasElement)};
+
+// The reported phone case and stress labels use the real composer sizing chain.
+const compactComposerFixture = (id:string, long = false, working = false):ApiFixture => {
+  const base = chatFixture(id,working ? 'working' : 'ready');
+  return request => request.url.pathname.endsWith('/settings')
+    ? fixtureJSON({...settings,model:'gpt-6.1-sol',mode:long ? 'plan' : 'agent',models:[{id:'gpt-6.1-sol',label:long ? 'Research provider / GPT-6.1-Sol extended reasoning preview' : 'GPT-6.1-Sol',efforts:['low','medium','high']}]})
+    : base(request);
+};
+export const CompactPhoneComposer:Story = {
+  args:{sessionId:'storybook-compact-composer'}, globals:{viewport:{value:'phone390',isRotated:false}},
+  parameters:{apiFixture:compactComposerFixture('storybook-compact-composer')},
+};
+export const CompactPhoneComposerWorking:Story = {
+  args:{sessionId:'storybook-compact-composer-working'}, globals:{viewport:{value:'phone390',isRotated:false}},
+  parameters:{apiFixture:compactComposerFixture('storybook-compact-composer-working',false,true)},
+};
+export const CompactComposerLongLabels:Story = {
+  args:{sessionId:'storybook-compact-composer-long'}, globals:{viewport:{value:'phone390',isRotated:false}},
+  parameters:{apiFixture:compactComposerFixture('storybook-compact-composer-long',true)},
+  render:args => html`<div style="position:relative;width:320px;max-width:100%;height:100vh;--app-text-scale:1.35"><chiso-sdk-chat .sessionId=${args.sessionId}></chiso-sdk-chat></div>`,
+};

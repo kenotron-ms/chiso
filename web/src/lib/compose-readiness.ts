@@ -10,16 +10,20 @@ export const composeReadinessStyles = css`
   }
 `;
 
-// Narrow composers already need two choice rows. Reserve that same space before
-// their authoritative values arrive, including in a desktop side panel.
-export const composeChoiceRows = css`
+// Share the shrink chain across current, new and side-chat composers. Labels
+// yield space to their chevrons; the trigger itself retains its touch target.
+export const composePickerStyles = css`
+  .picker, .agent-picker, .settings-picker { flex:0 1 auto; min-width:var(--ui-control-md); }
+  .picker::part(summary), .agent-picker::part(summary), .settings-picker::part(summary) {
+    width:100%; min-height:var(--ui-control-md); padding:0 var(--ui-space-4); gap:var(--ui-space-2);
+  }
   @container compose-controls (max-width:380px) {
-    :host { min-height:calc(var(--ui-control-md) * 2 + var(--ui-space-1)); }
-    .model-picker { flex-basis:100%; }
+    .picker::part(summary), .agent-picker::part(summary), .settings-picker::part(summary) {
+      padding-inline:clamp(var(--ui-space-1),1cqi,var(--ui-space-4)); gap:var(--ui-space-1);
+    }
   }
   @media(pointer:coarse) {
-    @container compose-controls (max-width:380px) {
-      :host { min-height:calc(var(--ui-control-lg) * 2 + var(--ui-space-1)); }
-    }
+    .picker, .agent-picker, .settings-picker { min-width:var(--ui-control-lg); }
+    .picker::part(summary), .agent-picker::part(summary), .settings-picker::part(summary) { min-height:var(--ui-control-lg); }
   }
 `;

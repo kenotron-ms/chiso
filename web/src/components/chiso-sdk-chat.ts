@@ -744,7 +744,6 @@ export class ChisoSDKChat extends LitElement {
     .composer-controls chiso-sdk-chat-settings { flex:0 1 auto; }
     .side-agent-name { flex:none; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     @media(max-width:390px) { .side-agent-name { display:none; } }
-    @media(max-width:350px) { :host([side-mode]) .composer-controls { flex-wrap:wrap; } :host([side-mode]) .composer-controls chiso-sdk-chat-settings { order:2; flex:1 1 100%; } }
     .composer-controls .dictation { width:var(--ui-control-md); height:var(--ui-control-md); margin-left:auto; }
     .composer-controls .dictation svg { display:block; }
     .composer-controls .dictation[pressed]::part(button) { color:var(--ui-accent); background:transparent; }

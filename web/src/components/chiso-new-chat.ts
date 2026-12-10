@@ -1,6 +1,6 @@
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { readComposeCreation, saveComposeCreation } from '../lib/compose-creation.js';
-import { composeReadinessStyles } from '../lib/compose-readiness.js';
+import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { readOfflineSnapshot, writeOfflineSnapshot } from '../lib/offline-snapshots.js';
 import { readChatChoices, savedChatChoices } from '../lib/chat-choice-reads.js';
 import { hasOfflineIdentity, offlineStorageKey } from '../lib/offline-scope.js';
@@ -231,25 +231,20 @@ export class ChisoNewChat extends LitElement {
     h1 { margin-bottom:var(--ui-space-6); }
     .composer { gap:var(--ui-space-3); padding:var(--ui-space-5) var(--ui-space-5) var(--ui-space-3); border-radius:var(--ui-radius-2xl) var(--ui-radius-2xl) 0 0; box-shadow:var(--ui-shadow-control); }
     .composer-actions { gap:var(--ui-space-2); min-height:var(--ui-control-md); padding:0; border:0; }
-    .composer { container-type:inline-size; container-name:new-chat-compose; }
+    .composer { container-type:inline-size; container-name:compose-controls; }
     .compose-choices { display:flex; flex:1 1 0%; flex-wrap:nowrap; align-items:center; min-width:0; min-height:var(--ui-control-md); gap:var(--ui-space-2); }
-    .compose-choices > .agent-picker,.compose-choices > .settings-picker { flex:0 1 auto; min-width:0; }
-    @container new-chat-compose (max-width:380px) {
-      .compose-choices { flex-direction:column; align-items:flex-start; gap:var(--ui-space-1); min-height:calc(var(--ui-control-md) * 2 + var(--ui-space-1)); }
-      .compose-choices > .settings-picker { align-self:stretch; }
-    }
+    ${composePickerStyles}
     @media(pointer:coarse) {
       .composer-actions,.compose-choices { min-height:var(--ui-control-lg); }
-      @container new-chat-compose (max-width:380px) {
-        .compose-choices { min-height:calc(var(--ui-control-lg) * 2 + var(--ui-space-1)); }
-      }
     }
     .composer-actions .attach-picker,.composer-actions .send { width:var(--ui-control-md); height:var(--ui-control-md); }
     .composer-actions .send::part(button) { width:var(--ui-control-sm); height:var(--ui-control-sm); min-height:var(--ui-control-sm); margin:auto; border-radius:50%; }
     .composer-actions .agent-picker { max-width:var(--ui-new-chat-harness-width); }
-    .composer-actions .agent-picker::part(summary) { min-height:var(--ui-control-md); }
-    .composer-actions .chat-picker { flex:1 1 0; min-width:var(--ui-control-md); max-width:var(--ui-picker-trigger-compact-width); }
-    .composer-actions .chat-picker::part(summary) { width:100%; min-height:var(--ui-control-md); }
+    .composer-actions .chat-picker { flex:1 1 auto; max-width:var(--ui-picker-trigger-compact-width); }
+    @media(pointer:coarse) {
+      .composer-actions .attach-picker,.composer-actions .send { width:var(--ui-control-lg); height:var(--ui-control-lg); }
+      .composer-actions .send::part(button) { width:var(--ui-control-md); height:var(--ui-control-md); min-height:var(--ui-control-md); }
+    }
     .composer-actions .loading-models { color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .context-bar { display:flex; align-items:center; gap:var(--ui-space-2); min-height:var(--ui-control-md); padding:var(--ui-space-1) var(--ui-space-2); border:1px solid var(--ui-border); border-top:0; border-radius:0 0 var(--ui-radius-2xl) var(--ui-radius-2xl); background:var(--ui-surface-raised); }
     .context-bar .spacer { flex:1; }

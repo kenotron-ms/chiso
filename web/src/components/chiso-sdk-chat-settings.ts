@@ -1,4 +1,4 @@
-import { composeReadinessStyles, composeChoiceRows } from '../lib/compose-readiness.js';
+import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { chatTarget, onMissingChat } from '../lib/missing-chats.js';
 import { readChatChoices, savedChatChoices, rememberChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
@@ -107,12 +107,12 @@ export class ChisoSDKChatSettings extends LitElement {
   static styles = css`
     ${subtleScrollbars}
     ${composeReadinessStyles}
-    :host { min-height:var(--ui-control-md); display:flex; flex-wrap:wrap; align-items:center; flex:0 1 auto; min-width:0; justify-content:flex-start; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
-    .picker { flex:0 1 auto; min-width:0; }
-    .picker::part(summary) { min-height:var(--ui-control-md); padding:0 var(--ui-space-4); gap:var(--ui-space-2); }
+    :host { min-height:var(--ui-control-md); display:flex; flex-wrap:nowrap; align-items:center; flex:0 1 auto; min-width:0; justify-content:flex-start; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
     @media(pointer:coarse) { :host { min-height:var(--ui-control-lg); } .picker::part(summary) { min-height:var(--ui-control-lg); } }
     .group { margin:var(--ui-space-1) var(--ui-space-2) var(--ui-space-4); }
-    ${composeChoiceRows}
+    ${composePickerStyles}
+    /* Keep the access word readable when a long model yields its space. */
+    .permission-picker { min-width:calc(5ch + var(--ui-control-sm)); }
   `;
   override updated(changed: Map<string, unknown>) {
     if (changed.has('deferLoad') && this.deferLoad) { this.requestVersion++; this.readController?.abort(); this.loading = false; this.pending(false); }

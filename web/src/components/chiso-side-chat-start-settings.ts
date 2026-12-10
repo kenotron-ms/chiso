@@ -1,4 +1,4 @@
-import { composeReadinessStyles, composeChoiceRows } from '../lib/compose-readiness.js';
+import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -67,16 +67,10 @@ export class ChisoSideChatStartSettings extends LitElement {
 
   static styles = css`
     ${composeReadinessStyles}
-    :host { min-height:var(--ui-control-md); display:flex; flex:1 1 auto; min-width:0; align-items:center; flex-wrap:wrap; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
-    .picker { min-width:0; max-width:100%; }
-    .agent-picker { flex:0 1 auto; }
-    .model-picker { flex:1 1 145px; }
-    .picker::part(summary) { min-height:var(--ui-control-md); padding:0 var(--ui-space-3); }
+    :host { min-height:var(--ui-control-md); display:flex; flex:1 1 auto; min-width:0; align-items:center; flex-wrap:nowrap; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
     .error { flex:1 1 100%; }
     @media(pointer:coarse) { :host { min-height:var(--ui-control-lg); } .picker::part(summary) { min-height:var(--ui-control-lg); } }
-    @media(max-width:390px) { :host { min-height:calc(var(--ui-control-md) * 2 + var(--ui-space-1)); } .model-picker { flex-basis:100%; } }
-    @media(max-width:390px) and (pointer:coarse) { :host { min-height:calc(var(--ui-control-lg) * 2 + var(--ui-space-1)); } }
-    ${composeChoiceRows}
+    ${composePickerStyles}
   `;
 
   override connectedCallback() { super.connectedCallback(); this.observeAgents(); void this.load(); }
