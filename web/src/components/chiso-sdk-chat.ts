@@ -463,14 +463,22 @@ export class ChisoSDKChat extends LitElement {
     .work-charm { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2); max-width:100%; }
     .plan-trigger::part(button) { gap:var(--ui-space-2); border-radius:var(--ui-radius-pill); }
     .work-charm[data-tone='attention'] .plan-trigger::part(button) { color:var(--ui-text); }
-    .work-plan-popup { padding:var(--ui-space-7); overflow:auto; max-height:70dvh; box-sizing:border-box; }
-    .work-plan-popup header { display:flex; justify-content:space-between; gap:var(--ui-space-4); }
-    .work-plan-popup h2,.work-plan-popup h3 { margin:0; }
-    .work-plan-popup p { overflow-wrap:anywhere; }
-    .work-plan-popup .plan { margin:var(--ui-space-5) 0; padding:var(--ui-space-5); }
+    .work-plan-dialog::part(surface) { display:flex; flex-direction:column; }
+    .work-plan-popup { display:flex; flex-direction:column; min-height:0; padding:var(--ui-space-5); box-sizing:border-box; max-height:65dvh; }
+    .work-plan-popup header,.work-plan-popup footer { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); flex:none; }
+    .work-plan-popup h2 { margin:0; font-size:var(--ui-content-font-size); }
+    .work-plan-popup p { margin:var(--ui-space-3) 0; overflow-wrap:anywhere; }
+    .work-plan-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
+    .work-plan-popup .plan { margin:0; padding:0; border:0; border-radius:0; background:none; }
+    .work-plan-popup .plan-head { padding-bottom:var(--ui-space-3); }
+    .work-plan-popup footer { padding-top:var(--ui-space-3); }
     .plan-work-status { color:var(--ui-text-muted); }
     .plan-next { white-space:pre-wrap; }
-    @media(max-width:700px) { .plan-trigger::part(button) { min-height:var(--ui-row-touch); } }
+    @media(max-width:700px) {
+      .plan-trigger::part(button),.work-plan-popup chiso-ui-button::part(button) { min-height:var(--ui-row-touch); }
+      .work-plan-dialog::part(surface) { max-height:min(50dvh, calc(var(--ui-sheet-viewport-height,100dvh) * .5)); }
+      .work-plan-popup { max-height:calc(min(50dvh, var(--ui-sheet-viewport-height,100dvh) * .5) - var(--ui-space-5) - env(safe-area-inset-bottom)); padding-bottom:calc(var(--ui-space-5) + env(safe-area-inset-bottom)); }
+    }
     ${subtleScrollbars}
     ${utilityPaneMotion}
     ${scrollEdgeFadeStyles}
@@ -3392,10 +3400,15 @@ export class ChisoSDKChat extends LitElement {
     const work = entry?.work;
     const available = !!work && !entry?.error && !this.planLoading;
     const place=entry?.remoteHost ? sdkChats.remoteHosts.find(host=>host.id===entry.remoteHost)?.name || entry.remoteHost : '';
-    return html`<chiso-ui-dialog open size="compact" presentation="adaptive" label=${`${work?.reference || 'Work'} plan`} @dismiss=${() => { this.openPlanId = ''; }}>
-      <div class="work-plan-popup"><header><div><h2>${work?.reference || 'Work'} plan</h2><p>${work?.title || 'Work item'}</p>${place ? html`<p class="plan-work-status">On ${place}</p>` : nothing}</div><chiso-ui-button variant="quiet" size="small" accessible-label="Close plan" @click=${() => { this.openPlanId = ''; }}>Close</chiso-ui-button></header>
-      ${available ? html`<p class="plan-work-status">${this.digestState(entry!).label}${work.heldByHuman || work.readiness === 'held' ? ' · On hold' : ''}</p>${renderWorkPlan(work.plan)}${work.nextAction ? html`<p class="plan-next"><strong>Next action</strong><br>${work.nextAction}</p>` : nothing}${work.blockedReason ? html`<p class="plan-next"><strong>Blocker</strong><br>${work.blockedReason}</p>` : nothing}` : html`<p role="status">${this.planLoading ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}
-      <chiso-ui-button variant="secondary" @click=${(event:MouseEvent) => { this.openPlanId=''; this.openWorkItem(planID,event.currentTarget as HTMLElement,work?.title,planHost); }}>Open Work</chiso-ui-button></div>
+    return html`<chiso-ui-dialog class="work-plan-dialog" open size="compact" presentation="adaptive" label=${`${work?.reference || 'Work'} plan`} @dismiss=${() => { this.openPlanId = ''; }}>
+      <div class="work-plan-popup"><header><h2>${work?.reference || 'Work'} plan</h2><chiso-ui-button variant="quiet" size="small" accessible-label="Close plan" @click=${() => { this.openPlanId = ''; }}>Close</chiso-ui-button></header>
+      <div class="work-plan-scroll">
+        ${place ? html`<p class="plan-work-status">On ${place}</p>` : nothing}
+        ${available ? html`
+          ${work.heldByHuman || work.readiness === 'held' || ['blocked','cancelled'].includes(work.status) || work.needsHuman || work.blockedReason ? html`<p class="plan-work-status">${work.heldByHuman || work.readiness === 'held' ? 'On hold' : this.digestState(entry!).label}</p>${work.blockedReason ? html`<p class="plan-next"><strong>Blocker:</strong> ${work.blockedReason}</p>` : nothing}${work.nextAction ? html`<p class="plan-next"><strong>Next:</strong> ${work.nextAction}</p>` : nothing}` : nothing}
+          ${renderWorkPlan(work.plan,true)}` : html`<p role="status">${this.planLoading ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}
+      </div>
+      <footer><chiso-ui-button variant="secondary" @click=${(event:MouseEvent) => { this.openPlanId=''; this.openWorkItem(planID,event.currentTarget as HTMLElement,work?.title,planHost); }}>Open Work</chiso-ui-button></footer></div>
     </chiso-ui-dialog>`;
   }
   private transcript(agents: AgentView[]) {

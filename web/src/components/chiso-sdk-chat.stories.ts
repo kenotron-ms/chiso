@@ -994,7 +994,7 @@ export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,glo
 
 // These examples exercise the actual chat, shared Work badge, canonical plan
 // renderer and adaptive dialog; they do not inject transcript status messages.
-type PlanExample = 'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held';
+type PlanExample = 'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held'|'short'|'long';
 function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
   const base = chatFixture(id);
   let reads = 0;
@@ -1006,7 +1006,7 @@ function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
     heldByHuman:example === 'held',
     needsHuman:example === 'blocked', blockedReason:example === 'blocked' ? 'A connected verification machine needs account access.' : '',
     nextAction:example === 'done' ? '' : 'Verify the latest plan in a fresh browser workspace.',
-    plan:example === 'empty' ? [] : statuses.map((status,index) => ({id:`step${index}`,title:['Trace report provenance','Show live plan progress','Verify browser and worker delivery','Check remote account access','Replace the old status cards'][index],status:example === 'done' || example === 'all-steps-done' ? 'done' : status})),
+    plan:example === 'empty' ? [] : example === 'short' ? [{id:'review',title:'Review the changes',status:'done'},{id:'verify',title:'Check phone and desktop',status:'in_progress'}] : example === 'long' ? Array.from({length:16},(_,index)=>({id:`step${index}`,title:`${index+1}. Verify the workspace update on a fresh connected browser and shell`,status:statuses[index%statuses.length]})) : statuses.map((status,index) => ({id:`step${index}`,title:['Trace report provenance','Show live plan progress','Verify browser and worker delivery','Check remote account access','Replace the old status cards'][index],status:example === 'done' || example === 'all-steps-done' ? 'done' : status})),
   };
   return request => {
     if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-work')) {
@@ -1039,3 +1039,6 @@ export const AllStepsDoneWorkActive:Story = {args:{sessionId:'storybook-steps-do
 export const EmptyWorkPlan:Story = {args:{sessionId:'storybook-empty-work-plan'},parameters:{apiFixture:planFixture('storybook-empty-work-plan','empty')},play:({canvasElement}) => showPlan(canvasElement)};
 export const UnavailableWorkPlan:Story = {args:{sessionId:'storybook-unavailable-work-plan'},parameters:{apiFixture:planFixture('storybook-unavailable-work-plan','unavailable')},play:({canvasElement}) => showPlan(canvasElement)};
 export const HeldWorkPlan:Story = {args:{sessionId:'storybook-held-work-plan'},parameters:{apiFixture:planFixture('storybook-held-work-plan','held')},play:({canvasElement}) => showPlan(canvasElement)};
+
+export const ShortWorkPlanPhone:Story = {args:{sessionId:'storybook-short-plan'},parameters:{apiFixture:planFixture('storybook-short-plan','short')},globals:{viewport:{value:'phone390',isRotated:false}},play:({canvasElement})=>showPlan(canvasElement)};
+export const LongWorkPlanPhone:Story = {args:{sessionId:'storybook-long-plan'},parameters:{apiFixture:planFixture('storybook-long-plan','long')},globals:{viewport:{value:'phone390',isRotated:false}},play:({canvasElement})=>showPlan(canvasElement)};
