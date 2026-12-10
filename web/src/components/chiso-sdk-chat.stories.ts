@@ -103,6 +103,7 @@ const delegated: ChatEvent[] = [
   {at:at(7),type:'turn.completed',inputIds:['delegation-1']},
 ];
 const settings = {
+  admissionConfiguration:'storybook-configuration',
   model:'gpt-6-sol', effort:'medium', permission:'full-permission', mode:'agent',
   permissions:['read-only','workspace-write','full-permission'], modes:['agent','plan'],
   models:[
@@ -945,3 +946,30 @@ export const RemovedReference:Story={
     return html`<p style="padding:var(--ui-space-7);color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)">A retained history link: ${renderChatReference({sessionId:id,host:''},'Archived investigation')}</p>`;
   },
 };
+
+const delayedComposeFixture: ApiFixture = request => request.url.pathname.endsWith('/settings')
+  ? new Promise<Response>(() => { /* Keep the documented readiness state visible. */ })
+  : chatFixture('storybook-compose-readiness')(request);
+export const QuietComposeReadiness: Story = {
+  args:{sessionId:'storybook-compose-readiness'},
+  parameters:{apiFixture:delayedComposeFixture},
+};
+export const QueuedComposeSend: Story = {
+  ...QuietComposeReadiness,
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    for (let attempt=0; attempt<60; attempt++) {
+      const input = chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+      if (input) {
+        input.value = 'Review the plan when chat settings are confirmed.';
+        input.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true}));
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true}));
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve,25));
+    }
+    throw new Error('The compose readiness example did not render');
+  },
+};
+export const QueuedComposeSendPhone: Story = {...QueuedComposeSend,globals:{viewport:{value:'phone390',isRotated:false}}};

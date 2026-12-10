@@ -427,6 +427,14 @@ export class UnifiedStream {
     await this.restoreMcp();
     // Persist attribution and display text before Unified can publish its snapshot.
     const configuration = steering ? null : await this.configuration();
+    if (input.expectedConfigurationRevision != null && !steering &&
+        input.expectedConfigurationRevision !== configuration.nextMessageRevision)
+      throw new Error('Chat settings changed. Review controls before sending again.');
+    if (input.expectedAccessRevision) {
+      const access = await this.action('access.get', { sessionId:this.nativeId });
+      if (access.revision !== input.expectedAccessRevision)
+        throw new Error('Access policy changed. Review controls before sending again.');
+    }
     const path = this.inputPath(input.id);
     const attachment = this.session.continuationAttachment;
     const metadata = { kind: input.kind, source: input.source, text: input.displayContent ?? input.content,

@@ -1562,6 +1562,7 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 		if c.Harness != "amplifier-unified" && c.Effort != "" {
 			settings["effort"] = c.Effort
 		}
+		settings["admissionConfiguration"] = sdkComposeConfiguration(c)
 		if c.Harness == "amplifier-unified" {
 			writeSDKJSON(w, http.StatusOK, settings)
 			return
@@ -1608,7 +1609,13 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		writeSDKJSON(w, http.StatusOK, result)
+		var response map[string]any
+		if json.Unmarshal(result, &response) != nil {
+			http.Error(w, "invalid settings receipt", 502)
+			return
+		}
+		response["admissionConfiguration"] = sdkComposeConfiguration(c)
+		writeSDKJSON(w, http.StatusOK, response)
 		return
 	}
 	permission := sdkPermission(c)
@@ -1761,6 +1768,7 @@ func (s *Server) handleSDKChatSettings(w http.ResponseWriter, r *http.Request) {
 	if json.Unmarshal(result, &response) != nil {
 		response = map[string]any{}
 	}
+	response["admissionConfiguration"] = sdkComposeConfiguration(c)
 	if c.Harness == "amplifier-unified" {
 		writeSDKJSON(w, http.StatusOK, response)
 		return
@@ -2510,6 +2518,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		WorkspaceID, ProjectPath, Harness, Provider, Bundle, Model, Effort, Prompt, Goal, Approval, WorkMode, SideParentID string
+		CreationID                                                                                                         string   `json:"creationId"`
 		UseHarnessDefault                                                                                                  bool     `json:"useHarnessDefault"`
 		SideConfig                                                                                                         bool     `json:"sideConfig"`
 		Attachments                                                                                                        []string `json:"attachments"`
@@ -2517,6 +2526,13 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) != nil {
 		http.Error(w, "invalid JSON", 400)
 		return
+	}
+	if req.CreationID != "" {
+		decoded, err := hex.DecodeString(req.CreationID)
+		if err != nil || len(decoded) != 16 || (!humanBrowserRequest(r) && !s.remoteChatBridgeRequest(r)) {
+			http.Error(w, "invalid browser creation identity", 400)
+			return
+		}
 	}
 	var sideContext string
 	var sideSourceFolders []string
@@ -2800,6 +2816,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	chatID := sdkID()
+	if req.CreationID != "" {
+		chatID = req.CreationID
+	}
 	if plannedID, ok := r.Context().Value(workStartChatIDKey{}).(string); ok && plannedID != "" {
 		chatID = plannedID
 	}
@@ -2891,6 +2910,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	openingID := sdkID()
+	if req.CreationID != "" {
+		openingID = req.CreationID + ":opening"
+	}
 	openingContent := req.Prompt
 	if sideContext != "" {
 		openingContent = sideContext + "\n\nSide question: " + req.Prompt
@@ -3201,6 +3223,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		h.appendEvent(sdkEvent{SessionID: id, Type: "session.renamed", Name: name})
 		writeSDKJSON(w, 200, updated)
 	case "POST":
+		w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 		// This endpoint is the browser's direct-input path. Chat MCP callers
 		// use control-send, and voice handoff uses its own server-owned path.
 		// A JSON source/kind cannot turn an agent request into human steering.
@@ -3210,6 +3233,10 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		}
 		var req struct {
 			Kind, Source, ID, Content, SideChatID string
+			AdmissionConfiguration                string `json:"admissionConfiguration"`
+			EffectiveModel, EffectiveEffort       string
+			ConfigurationRevision                 *int     `json:"configurationRevision"`
+			AccessRevision                        string   `json:"accessRevision"`
 			Attachments                           []string `json:"attachments"`
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) != nil {
@@ -3293,6 +3320,15 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		adapterLock := h.adapterLock(id)
 		adapterLock.Lock()
 		defer adapterLock.Unlock()
+		if req.AdmissionConfiguration != "" {
+			h.mu.Lock()
+			matches := h.chats[id] == c && req.AdmissionConfiguration == sdkComposeConfiguration(c)
+			h.mu.Unlock()
+			if !matches {
+				http.Error(w, "Chat settings changed. Review controls before sending again.", http.StatusConflict)
+				return
+			}
+		}
 		if req.Source == "recovery" {
 			h.mu.Lock()
 			uncertain := c.State == "uncertain"
@@ -3382,14 +3418,40 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			notice, boundaryTokens = h.pendingWorkBoundaryNotice(id)
 			content += notice
 		}
-		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": c.Model, "effort": c.Effort}})
+		inputModel, inputEffort := c.Model, c.Effort
+		if req.AdmissionConfiguration != "" {
+			if inputModel == "" {
+				inputModel = req.EffectiveModel
+			}
+			if inputEffort == "" {
+				inputEffort = req.EffectiveEffort
+			}
+		}
+		w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
+		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
 		if err != nil {
+			// These adapter-owned checks run before staging or native send.
+			// Other harness errors and transport failures remain uncertain.
+			if c.Harness == "amplifier-unified" && (err.Error() == "Chat settings changed. Review controls before sending again." || err.Error() == "Access policy changed. Review controls before sending again.") {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			if req.Kind == "steer" && err.Error() == "No active turn to steer" {
 				h.clearStaleChatActivity(id, steerTurnStartedAt)
 			}
 			http.Error(w, err.Error(), 422)
 			return
 		}
+		var accepted struct {
+			Status  string
+			InputID string
+		}
+		if json.Unmarshal(result, &accepted) != nil || accepted.Status != "accepted" || accepted.InputID != req.ID {
+			http.Error(w, "Message acceptance was not confirmed. Check status before sending again.", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("X-Chiso-Input-Outcome", "accepted")
 		if len(boundaryTokens) > 0 {
 			var ack struct{ Status string }
 			if json.Unmarshal(result, &ack) == nil && ack.Status == "accepted" {

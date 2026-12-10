@@ -1,3 +1,4 @@
+import { composeReadinessStyles, composeChoiceRows } from '../lib/compose-readiness.js';
 import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -65,14 +66,17 @@ export class ChisoSideChatStartSettings extends LitElement {
   }
 
   static styles = css`
-    :host { display:flex; flex:1 1 auto; min-width:0; align-items:center; flex-wrap:wrap; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
+    ${composeReadinessStyles}
+    :host { min-height:var(--ui-control-md); display:flex; flex:1 1 auto; min-width:0; align-items:center; flex-wrap:wrap; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
     .picker { min-width:0; max-width:100%; }
     .agent-picker { flex:0 1 auto; }
     .model-picker { flex:1 1 145px; }
     .picker::part(summary) { min-height:var(--ui-control-md); padding:0 var(--ui-space-3); }
     .error { flex:1 1 100%; }
-    @media(pointer:coarse) { .picker::part(summary) { min-height:var(--ui-control-lg); } }
-    @media(max-width:390px) { .model-picker { flex-basis:100%; } }
+    @media(pointer:coarse) { :host { min-height:var(--ui-control-lg); } .picker::part(summary) { min-height:var(--ui-control-lg); } }
+    @media(max-width:390px) { :host { min-height:calc(var(--ui-control-md) * 2 + var(--ui-space-1)); } .model-picker { flex-basis:100%; } }
+    @media(max-width:390px) and (pointer:coarse) { :host { min-height:calc(var(--ui-control-lg) * 2 + var(--ui-space-1)); } }
+    ${composeChoiceRows}
   `;
 
   override connectedCallback() { super.connectedCallback(); this.observeAgents(); void this.load(); }
@@ -81,6 +85,8 @@ export class ChisoSideChatStartSettings extends LitElement {
     if ((changed.has('parentId') || changed.has('remoteHost') || changed.has('tabId')) && this.loadedKey !== `${this.remoteHost}:${this.parentId}:${this.tabId}`) void this.load();
   }
   override disconnectedCallback() { this.catalogController?.abort();this.requestVersion++;this.optionsVersion++;this.stopAgents?.();this.stopAgents=undefined;this.loadedKey="";super.disconnectedCallback(); }
+  requestReady() { if (!this.loading) { this.loadedKey = ''; void this.load(); } }
+  private changeIntent() { this.dispatchEvent(new CustomEvent('side-settings-intent', {bubbles:true,composed:true})); }
   private announce(selection: SideChatSelection | null) {
     this.dispatchEvent(new CustomEvent<SideChatSelection | null>('side-start-selection', { detail:selection, bubbles:true, composed:true }));
   }
@@ -142,12 +148,16 @@ export class ChisoSideChatStartSettings extends LitElement {
       const unified = requested.harness === 'amplifier-unified';
       const provider = unified ? catalog.provider || 'configured' : requested.provider;
       const candidate = catalog.models.find(item => item.id === requested.model);
-      const model = candidate ? requested.model : unified && provider === 'configured' ? '' : catalog.model || catalog.defaultModel || '';
+      const model = requested.model || (unified && provider === 'configured' ? '' : catalog.model || catalog.defaultModel || '');
       const modelOption = catalog.models.find(item => item.id === model);
       const efforts = modelOption?.efforts || [];
       const effort = efforts.includes(requested.effort) ? requested.effort : unified ? '' : modelOption?.defaultEffort || (efforts.includes(catalog.effort) ? catalog.effort : efforts[0] || '');
       this.catalog = catalog;
       this.selection = { harness:requested.harness, provider, bundle:'', model, effort };
+      if (requested.model && !candidate || requested.effort && !efforts.includes(requested.effort)) {
+        this.error = 'The selected model or thinking effort is unavailable. Choose an available setting before sending.';
+        this.loading = false; this.announce(null); return;
+      }
       this.persist(this.selection);
       this.announce(unified && provider !== 'configured' && !model ? null : this.selection);
       this.loading = false;
@@ -156,35 +166,37 @@ export class ChisoSideChatStartSettings extends LitElement {
     }
   }
   private chooseModel(item: ModelOption) {
+    this.changeIntent();
     if (!this.selection) return;
     const effort = item.efforts.includes(this.selection.effort) ? this.selection.effort : this.selection.harness === 'amplifier-unified' ? '' : item.defaultEffort || item.efforts[0] || '';
-    this.selection = { ...this.selection, model:item.id, effort };
+    this.error = ''; this.selection = { ...this.selection, model:item.id, effort };
     this.persist(this.selection); this.announce(this.selection);
   }
   private chooseEffort(effort: string) {
+    this.changeIntent();
     if (!this.selection) return;
-    this.selection = { ...this.selection, effort };
+    this.error = ''; this.selection = { ...this.selection, effort };
     this.persist(this.selection); this.announce(this.selection);
   }
   override render() {
     const selection = this.selection;
     const catalog = this.catalog;
-    if (!selection || !catalog) return html`<chiso-ui-feedback local class="error" kind=${this.error ? 'error' : 'loading'} density="compact">${this.error || 'Loading agents and models…'}${this.error ? html`<chiso-ui-button slot="action" size="small" @click=${() => { this.loadedKey = ''; void this.load(); }}>Retry</chiso-ui-button>` : nothing}</chiso-ui-feedback>`;
+    if (!selection || !catalog) return this.error ? html`<chiso-ui-feedback local class="error" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => this.requestReady()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing;
     const selectedModel = catalog.models.find(item => item.id === selection.model);
     const efforts = selectedModel?.efforts || [];
     const effortIndex = Math.max(0, efforts.indexOf(selection.effort));
     return html`
       <chiso-ui-choice-picker class="picker agent-picker" label="Side chat agent" .summary=${sdkHarnessLabel(selection.harness)} placement="above" appearance="plain" panel-align="left">
         <chiso-ui-choice-section heading="Available agents"><chiso-ui-choice-list>
-          ${this.options.map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} .description=${option.provider} ?selected=${selection.harness === option.harness && selection.provider === option.provider} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ harness:option.harness, provider:option.provider, bundle:'', model:'', effort:'' })}></chiso-ui-choice-item>`)}
+          ${this.options.map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} .description=${option.provider} ?selected=${selection.harness === option.harness && selection.provider === option.provider} ?disabled=${this.loading} @click=${() => { this.changeIntent(); void this.loadCatalog({ harness:option.harness, provider:option.provider, bundle:'', model:'', effort:'' }); }}></chiso-ui-choice-item>`)}
         </chiso-ui-choice-list></chiso-ui-choice-section>
       </chiso-ui-choice-picker>
       <chiso-ui-choice-picker class="picker model-picker" label="Side chat model and thinking" .summary=${`${selectedModel?.label || selection.model || catalog.defaultModel || 'Default'}${selection.effort ? ` · ${selection.effort}` : ''}`} placement="above" appearance="plain" panel-align="right">
         <chiso-ui-choice-section heading="Provider" .description=${selection.harness === 'amplifier-unified' ? '' : providerLabel(selection.provider)}>
-          ${selection.harness === 'amplifier-unified' ? (catalog.providers || []).map(provider => html`<chiso-ui-choice-item .label=${providerLabel(provider)} ?selected=${selection.provider === provider} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, provider, model:'', effort:'' })}></chiso-ui-choice-item>`) : nothing}
+          ${selection.harness === 'amplifier-unified' ? (catalog.providers || []).map(provider => html`<chiso-ui-choice-item .label=${providerLabel(provider)} ?selected=${selection.provider === provider} ?disabled=${this.loading} @click=${() => { this.changeIntent(); void this.loadCatalog({ ...selection, provider, model:'', effort:'' }); }}></chiso-ui-choice-item>`) : nothing}
         </chiso-ui-choice-section>
         <chiso-ui-choice-section heading="Model" separated><chiso-ui-choice-list>
-          ${selection.harness === 'amplifier-unified' ? html`<chiso-ui-choice-item label="Harness default" ?selected=${!selection.model && selection.provider === 'configured'} ?disabled=${this.loading} @click=${() => void this.loadCatalog({ ...selection, provider:'configured', model:'', effort:'' })}></chiso-ui-choice-item>` : nothing}
+          ${selection.harness === 'amplifier-unified' ? html`<chiso-ui-choice-item label="Harness default" ?selected=${!selection.model && selection.provider === 'configured'} ?disabled=${this.loading} @click=${() => { this.changeIntent(); void this.loadCatalog({ ...selection, provider:'configured', model:'', effort:'' }); }}></chiso-ui-choice-item>` : nothing}
           ${catalog.models.map(item => html`<chiso-ui-choice-item .label=${item.label} .description=${item.id} ?selected=${selection.model === item.id} ?disabled=${this.loading} @click=${() => this.chooseModel(item)}></chiso-ui-choice-item>`)}
         </chiso-ui-choice-list></chiso-ui-choice-section>
         ${selection.harness === 'amplifier-unified' && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>
