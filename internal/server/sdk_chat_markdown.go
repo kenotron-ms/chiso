@@ -73,7 +73,7 @@ func (s *Server) handleSDKUtilityCreate(w http.ResponseWriter, r *http.Request) 
 	defer root.Close()
 	rel, ok := utilityRelative(r)
 	kind := r.URL.Query().Get("kind")
-	if !ok || !utilityMutationPath(rel) || (kind != "file" && kind != "folder") {
+	if !ok || !utilityWritablePath(r, rel) || (kind != "file" && kind != "folder") {
 		http.Error(w, "Choose a valid path inside the project", http.StatusBadRequest)
 		return
 	}
@@ -106,7 +106,7 @@ func (s *Server) handleSDKUtilityCreate(w http.ResponseWriter, r *http.Request) 
 
 func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root) {
 	rel, ok := utilityRelative(r)
-	if !ok || !utilityTextWritePath(rel) {
+	if !ok || !utilityWritableTextPath(r, rel) {
 		http.Error(w, "Choose a supported text path inside the project", http.StatusBadRequest)
 		return
 	}
