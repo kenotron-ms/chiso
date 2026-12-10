@@ -126,6 +126,11 @@ func resolvedWorkKickoffNotification(item *sdkWorkItem, n appNotification) bool 
 	if status == nil || status.Actor.Kind != "external-tool" || !strings.HasPrefix(status.ClientRef, "dispatch-outcome:") {
 		return false
 	}
+	// A terminal Work decision also ends startup attention, without
+	// claiming that the uncertain activation succeeded.
+	if item.Status == "done" || item.Status == "cancelled" {
+		return true
+	}
 	ref := strings.TrimPrefix(status.ClientRef, "dispatch-outcome:")
 	for _, update := range item.Updates {
 		if update.ClientRef == "dispatch-recovered:"+ref && update.Actor.Kind == "external-tool" && update.At.After(status.At) {
