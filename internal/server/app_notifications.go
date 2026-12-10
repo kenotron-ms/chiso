@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -108,6 +109,32 @@ func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
 	}
 }
 
+// Work history is immutable; attention is a projection of the reconciled
+// dispatch. Match the original dispatcher status interval so an unrelated
+// blocker (even on the same Work) keeps its own notification.
+func resolvedWorkKickoffNotification(item *sdkWorkItem, n appNotification) bool {
+	if item == nil || n.Type != "work.state" || !strings.HasSuffix(n.Title, " · blocked") {
+		return false
+	}
+	var status *sdkWorkUpdate
+	for i := range item.Updates {
+		update := &item.Updates[i]
+		if update.Status != "" && !update.At.After(n.At) {
+			status = update
+		}
+	}
+	if status == nil || status.Actor.Kind != "external-tool" || !strings.HasPrefix(status.ClientRef, "dispatch-outcome:") {
+		return false
+	}
+	ref := strings.TrimPrefix(status.ClientRef, "dispatch-outcome:")
+	for _, update := range item.Updates {
+		if update.ClientRef == "dispatch-recovered:"+ref && update.Actor.Kind == "external-tool" && update.At.After(status.At) {
+			return true
+		}
+	}
+	return false
+}
+
 // The cursor counts durable journal records. Reconnects request the same cursor;
 // stable IDs make repeat delivery harmless. Reads never acknowledge for another
 // window, and the journal remains available independently of desktop permission.
@@ -133,11 +160,17 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 		scanner.Buffer(make([]byte, 4096), 4*1024*1024)
 		for scanner.Scan() {
 			cursor++
-			if cursor <= after {
-				continue
-			}
 			var n appNotification
 			if json.Unmarshal(scanner.Bytes(), &n) == nil {
+				// Include resolved receipts even when a window consumed the old
+				// notification before reconciliation (or a server restart).
+				resolvedKickoff := resolvedWorkKickoffNotification(h.workItems[n.WorkID], n)
+				if cursor <= after && !resolvedKickoff {
+					continue
+				}
+				if resolvedKickoff {
+					n.Resolved = true
+				}
 				if incident := h.recoveryIncidents[n.ID]; (n.Type == "chat.incident" || n.Type == "work.attention") && incident != nil {
 					if seenIncidents[n.ID] {
 						continue
@@ -153,7 +186,7 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 					events = append(events, n)
 				}
 			}
-			if len(events) >= 250 {
+			if len(events) >= 250 && cursor > after {
 				break
 			}
 		}

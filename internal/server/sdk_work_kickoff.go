@@ -134,22 +134,35 @@ func (h *sdkChatHost) workKickoffEventLocked(chatID, inputID string) bool {
 	return false
 }
 
-// Recognize blocks written by the dispatcher itself. A later status decision
-// takes precedence over receipt reconciliation.
+// Uncertainty belongs to a dispatch attempt, not to the owner's latest status
+// checkpoint. A receipt can settle that attempt without overriding a later
+// Work decision. Terminal records and changed assignments are never repaired.
 func awaitingLateWorkKickoff(item *sdkWorkItem) bool {
-	if item.Dispatch == nil || item.Dispatch.State != "uncertain" || item.OwnerSessionID != "" && item.OwnerSessionID != item.Dispatch.SessionID ||
-		item.Status != "blocked" || item.HeldByHuman || item.Readiness != "ready" {
+	if item == nil || item.Dispatch == nil || item.Dispatch.State != "uncertain" ||
+		item.OwnerSessionID != item.Dispatch.SessionID || item.Dispatch.SessionID == "" ||
+		(item.Status != "active" && item.Status != "blocked") || item.HeldByHuman || item.Readiness != "ready" ||
+		item.Dispatch.WorkGoalRevision != item.GoalRevision || item.Dispatch.AssignmentRevision < 1 ||
+		item.Dispatch.AssignmentRevision > item.Revision || !workGoalDispatchAuthorized(item) {
 		return false
 	}
-	if item.Dispatch.Detail != "chat input acceptance was not confirmed" &&
-		!strings.HasPrefix(item.Dispatch.Detail, "Kickoff delivery could not be confirmed.") &&
-		!strings.HasPrefix(item.Dispatch.Detail, "Native goal activation could not be confirmed.") {
+	return item.Dispatch.Detail == "chat input acceptance was not confirmed" ||
+		strings.HasPrefix(item.Dispatch.Detail, "Kickoff delivery could not be confirmed.") ||
+		strings.HasPrefix(item.Dispatch.Detail, "Native goal activation could not be confirmed.")
+}
+
+// Only the untouched dispatcher block can be cleared. Owner progress, a new
+// blocker, and an independent request for human action retain their fields.
+func dispatchOwnsWorkBlock(item *sdkWorkItem) bool {
+	if item.Status != "blocked" || item.BlockedReason != "Chiso could not confirm whether the selected worker started." {
 		return false
 	}
-	for index := len(item.Updates) - 1; index >= 0; index-- {
-		update := item.Updates[index]
-		if update.Status != "" {
-			return update.Status == "blocked" && update.ClientRef == "dispatch-outcome:"+item.Dispatch.ClientRef
+	for i := len(item.Updates) - 1; i >= 0; i-- {
+		update := item.Updates[i]
+		if update.ClientRef == "dispatch-outcome:"+item.Dispatch.ClientRef && update.Actor.Kind == "external-tool" && update.Status == "blocked" {
+			return true
+		}
+		if update.Status != "" || update.BlockedReason != nil || update.NeedsHuman != nil || update.Readiness != nil {
+			return false
 		}
 	}
 	return false
@@ -179,10 +192,8 @@ func (h *sdkChatHost) recoverLateWorkKickoffLocked(item *sdkWorkItem) {
 	now := time.Now().UTC()
 	dispatch.State, dispatch.Detail, dispatch.UpdatedAt = "sent", "", now
 	copy.Dispatch = &dispatch
-	copy.Status, copy.BlockedReason, copy.NeedsHuman = "open", "", false
-	copy.NextAction = "The selected worker started and can claim this Work."
-	if copy.OwnerSessionID == dispatch.SessionID {
-		copy.Status = "active"
+	if dispatchOwnsWorkBlock(item) {
+		copy.Status, copy.BlockedReason, copy.NeedsHuman = "active", "", false
 		copy.NextAction = "The assigned worker can continue this Work."
 	}
 	copy.UpdatedAt = now
@@ -190,6 +201,7 @@ func (h *sdkChatHost) recoverLateWorkKickoffLocked(item *sdkWorkItem) {
 	copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{
 		ID: sdkID(), ClientRef: "dispatch-recovered:" + dispatch.ClientRef, At: now,
 		Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Confirmed the original worker received kickoff",
+		Text:   "Matched the original dispatch receipt; no kickoff or goal control was replayed. Previous dispatch detail: " + item.Dispatch.Detail,
 		Status: copy.Status, NextAction: &copy.NextAction, LinkedSessionID: dispatch.SessionID,
 	})
 	if err := h.saveWorkLocked(&copy); err != nil {
@@ -209,8 +221,12 @@ func (s *Server) reconcileWorkKickoff(ctx context.Context, id string) {
 	if item != nil && awaitingLateWorkKickoff(item) {
 		_, accepted, _ := h.workKickoffReceiptLocked(item)
 		worker := h.chats[item.Dispatch.SessionID]
-		if accepted && worker != nil && !worker.Archived && len(h.workWaitingOnLocked(item)) == 0 {
-			h.recoverLateWorkKickoffLocked(item)
+		if accepted && worker != nil && !worker.Archived {
+			goal, err := h.goals.update(*worker, nil)
+			if err == nil && !goal.HumanPaused && goal.AgentPauseRevision == 0 && workGoalMatches(item, worker.ID, goal) &&
+				goal.ExecutionAuthorizedRevision == goal.RequestedRevision {
+				h.recoverLateWorkKickoffLocked(item)
+			}
 		}
 		h.mu.Unlock()
 		return

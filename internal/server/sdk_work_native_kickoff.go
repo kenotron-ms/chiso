@@ -22,7 +22,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	dispatch := *item.Dispatch
 	worker := h.chats[dispatch.SessionID]
 	if worker == nil || worker.Archived {
-		if item.Status == "blocked" {
+		if awaitingLateWorkKickoff(item) {
 			h.mu.Unlock()
 			return
 		}
@@ -48,8 +48,8 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	receiptID := "work-start-goal:" + id + ":" + dispatch.ClientRef
 	index := slices.IndexFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.ID == receiptID })
-	if item.Status == "blocked" {
-		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) && len(h.workWaitingOnLocked(item)) == 0 {
+	if awaitingLateWorkKickoff(item) {
+		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) {
 			h.recoverLateWorkKickoffLocked(item)
 		}
 		h.mu.Unlock()
@@ -156,17 +156,23 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 }
 
 func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalReceipt) bool {
-	if receipt.Revision == 0 || receipt.Revision != goal.RequestedRevision || receipt.Revision != goal.AppliedRevision ||
-		len(goal.Revisions) == 0 || goal.Revisions[len(goal.Revisions)-1].Condition != item.GoalCondition ||
+	if item.Dispatch == nil || goal.ChatID != item.Dispatch.SessionID ||
+		item.Dispatch.WorkGoalRevision != item.GoalRevision ||
+		receipt.ID != "work-start-goal:"+item.ID+":"+item.Dispatch.ClientRef || receipt.Action != "set" ||
+		receipt.At.Before(item.Dispatch.CreatedAt) ||
+		(receipt.WorkID != "" && (receipt.WorkID != item.ID || receipt.WorkAssignmentRevision != item.Dispatch.AssignmentRevision || receipt.WorkGoalRevision != item.GoalRevision)) ||
+		goal.HumanPaused || goal.AgentPauseRevision != 0 ||
+		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || !workGoalMatches(item, goal.ChatID, goal) ||
+		receipt.Revision == 0 || receipt.Revision != goal.RequestedRevision || receipt.Revision != goal.AppliedRevision ||
 		receipt.Objective != item.GoalCondition {
 		return false
 	}
 	if receipt.Status == "acknowledged" {
 		return true
 	}
-	return slices.ContainsFunc(goal.Observations, func(observation goalObservation) bool {
-		event := observation.Event
-		return !observation.At.Before(receipt.At) && event.Goal != nil && *event.Goal == item.GoalCondition &&
-			(event.GoalState == "active" || event.GoalState == "continuing" || event.GoalState == "complete")
-	})
+	// NativeGoal is the ledger's authenticated, generation-checked projection.
+	// Raw observation history can contain superseded or rejected events.
+	observed := goal.NativeGoal
+	return observed != nil && !observed.At.Before(receipt.At) && observed.Condition == item.GoalCondition &&
+		(observed.State == "active" || observed.State == "continuing" || observed.State == "complete")
 }
