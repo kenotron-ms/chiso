@@ -533,7 +533,7 @@ export class ChisoSDKChat extends LitElement {
     .layout.utility-overlay .drawer-resizer { display:none; }
     @starting-style { .layout.utility-overlay .drawer[data-open] { translate:100% 0; } }
     @media(prefers-reduced-motion:reduce) { .layout.utility-overlay .drawer { transition:none; } }
-    .chat { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; background-color:var(--ui-chat-backdrop-color); }
+    .chat { container-type:inline-size; container-name:chat-column; position:relative; flex:1; min-width:0; display:flex; flex-direction:column; background-color:var(--ui-chat-backdrop-color); }
     .chat::before { content:''; position:absolute; inset:0; pointer-events:none; background:var(--ui-chat-art-ink); mask:var(--ui-chat-backdrop-mask) 0 0/var(--ui-chat-backdrop-tile-size) var(--ui-chat-backdrop-tile-size) repeat; }
     .chat > * { position:relative; }
     :host([side-mode]) .chat { background-color:var(--ui-surface-base); }
@@ -780,6 +780,18 @@ export class ChisoSDKChat extends LitElement {
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
     @media(max-width:767.98px) { .layout .drawer,.layout.preview-focused .drawer,.layout.utility-overlay .drawer { ${mobileUtilityViewport} } }
+    @container compose-controls (max-width:380px) {
+      .side-agent-name { display:none; }
+    }
+    @container chat-column (max-width:340px) {
+      /* Four horizontal insets yield space before labels or touch targets do.
+         Six touch widths leave room for the longer access label at large text. */
+      .composer-wrap {
+        --compose-inset:clamp(var(--ui-space-1),calc((100cqi - 6 * var(--ui-control-lg) - var(--ui-space-4)) / 4),var(--ui-space-5));
+        padding-inline:var(--compose-inset);
+      }
+      .composer { padding-inline:var(--compose-inset); }
+    }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
     .work-detail-return { flex:none; }
