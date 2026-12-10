@@ -7,7 +7,7 @@ import './chiso-memory.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
-import { Activity, ArrowLeft, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FileImage, FileJson, FileText, Folder, FolderOpen, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, X, type IconNode } from 'lucide';
+import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, X, type IconNode } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import type { SDKChat } from '../lib/sdk-chats.js';
@@ -194,6 +194,21 @@ export class ChisoSDKUtility extends LitElement {
   private fileSnapshots = new Map<string, FileSnapshot>();
   private fileModes = new Map<string, 'preview' | 'source'>();
   private directoryRequest = 0;
+  private treeEpoch = 0;
+  private explorerRoot = '.';
+  private recoveryFolder = '';
+  private treeRefreshing = false;
+  private treeRefreshPending = false;
+  private treeRefreshPendingBackground = true;
+  private directoryLoading = false;
+  private filesPollTimer?: number;
+  private filesChannel?: BroadcastChannel;
+  private readonly receiveFileMutation = (event: Event) => {
+    const detail = (event as CustomEvent<{host:string;path:string}>).detail;
+    if (!detail || (detail.host !== this.remoteHost && detail.host !== this.fileContext.remoteHost)) return;
+    this.reconcileRemovedPath(detail.path, detail.host);
+    void this.refreshTree();
+  };
   private selected = '';
   private lastBrowsedFile = '';
   private mobileTreeScrollTop = 0;
@@ -256,7 +271,7 @@ export class ChisoSDKUtility extends LitElement {
   private fileError = '';
   private pendingFile = 0;
   private readonly onSideChatCreated = (tabId: string, chat: SDKChat) => this.sideChatCreated({tabId,chat});
-  private pathKey() { return `muxterm.sdk.utility.path.${this.sessionId}`; }
+  private pathKey() { return `muxterm.sdk.utility.path.${this.remoteHost}.${this.projectMode ? this.projectId : this.terminalMode ? 'terminal' : this.sessionId}`; }
   private fileKey() { return `muxterm.sdk.utility.file.${this.sessionId}`; }
   private pageKey() { return `muxterm.sdk.utility.page.${this.sessionId}`; }
   private conflictKey() { return `muxterm.sdk.utility.note-conflict.${this.sessionId}`; }
@@ -277,6 +292,14 @@ export class ChisoSDKUtility extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.addEventListener(fileReferenceOpen, this.openFileReference);
+    window.addEventListener('chiso-file-removed', this.receiveFileMutation);
+    if (typeof BroadcastChannel !== 'undefined') {
+      this.filesChannel = new BroadcastChannel('chiso-file-mutations');
+      this.filesChannel.onmessage = event => this.receiveFileMutation(new CustomEvent('chiso-file-removed', {detail:event.data}));
+    }
+    this.filesPollTimer = window.setInterval(() => {
+      if (!document.hidden && !this.error && !this.directoryLoading && (this.terminalMode || this.projectMode || this.activeTab === 'files')) void this.refreshTree(true);
+    }, 5000);
     document.addEventListener('pointerdown', this.dismissTreeMenuOnOutsidePress, true);
     document.addEventListener('click', this.suppressTreeLongPressClick, true);
     void this.updateComplete.then(() => {
@@ -344,6 +367,11 @@ export class ChisoSDKUtility extends LitElement {
   }
   override disconnectedCallback() {
     this.removeEventListener(fileReferenceOpen, this.openFileReference);
+    window.removeEventListener('chiso-file-removed', this.receiveFileMutation);
+    this.filesChannel?.close();
+    if (this.filesPollTimer) window.clearInterval(this.filesPollTimer);
+    this.treeEpoch++;
+    this.directoryRequest++;
     this.utilityWidthObserver?.disconnect();
     this.utilityWidthObserver = undefined;
     this.fileAbort?.abort();
@@ -563,14 +591,17 @@ export class ChisoSDKUtility extends LitElement {
     const absolute = path.startsWith('/') ? path : `${context.projectPath.replace(/\/$/, '')}/${path}`;
     return JSON.stringify([context.remoteHost, absolute]);
   }
-  private endpoint(kind: string, path?: string) {
-    if (['file','raw','markdown'].includes(kind) && this.currentTab.fileContext) {
+  private endpoint(kind: string, path?: string, useFileContext = false) {
+    const query = new URLSearchParams(path ? {path} : {});
+    if (['files','file','raw','search','markdown','create','entry','terminal-directory'].includes(kind)) query.set('browse', 'filesystem');
+    const suffix = query.size ? `?${query}` : '';
+    if ((['file','raw','markdown'].includes(kind) || useFileContext) && this.currentTab.fileContext) {
       const context = this.fileContext;
-      return apiPath(remoteChatPath(context.remoteHost, `/api/sdk-chats/${encodeURIComponent(context.sessionId)}/utility/${kind}`)) + (path ? `?${new URLSearchParams({path})}` : '');
+      return apiPath(remoteChatPath(context.remoteHost, `/api/sdk-chats/${encodeURIComponent(context.sessionId)}/utility/${kind}`)) + suffix;
     }
-    if (this.projectMode) return apiPath(remoteChatPath(this.remoteHost, `/api/sdk-projects/${encodeURIComponent(this.projectId)}/utility/${kind}`)) + (path ? `?${new URLSearchParams({path})}` : '');
+    if (this.projectMode) return apiPath(remoteChatPath(this.remoteHost, `/api/sdk-projects/${encodeURIComponent(this.projectId)}/utility/${kind}`)) + suffix;
     const base = this.terminalMode ? `/api/terminal/${kind}` : `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/utility/${kind}`;
-    return apiPath(remoteChatPath(this.remoteHost, base)) + (path ? `?${new URLSearchParams({path})}` : '');
+    return apiPath(remoteChatPath(this.remoteHost, base)) + suffix;
   }
   showPanel(id: UtilityTabId): void {
     if (id === 'new') { this.openNewTabView(); return; }
@@ -881,66 +912,176 @@ export class ChisoSDKUtility extends LitElement {
   private previewURL(path: string, maxBytes: number): string {
     return `${this.endpoint('raw', path)}&max_bytes=${maxBytes}`;
   }
+  private parentFolder(path: string): string {
+    if (path === '/') return '/';
+    return path.split('/').slice(0, -1).join('/') || (path.startsWith('/') ? '/' : '.');
+  }
+  private childPath(folder: string, name: string): string {
+    return folder === '.' ? name : `${folder.replace(/\/$/, '')}/${name}`;
+  }
   private async restoreExplorer(folder: string) {
-    await this.loadDirectory('.');
-    let path = '';
-    for (const part of folder.split('/').filter(part => part !== '.')) {
-      path = path ? `${path}/${part}` : part;
-      await this.loadDirectory(path);
-    }
+    await this.loadDirectory(folder, true, true);
   }
   private async revealFile(path: string) {
-    let folder = '';
-    for (const part of path.split('/').slice(0, -1)) {
-      folder = folder ? `${folder}/${part}` : part;
-      await this.loadDirectory(folder);
-    }
+    await this.loadDirectory(this.parentFolder(path), false, true);
     await this.openFile(path);
   }
-  private async refreshTree() {
-    const expanded = [...this.expandedDirs].filter(path => path !== '.').sort((a, b) => a.split('/').length - b.split('/').length);
-    const current = this.listing?.path || '.';
-    this.directoryCache.clear();
-    await this.loadDirectory('.');
-    for (const path of expanded) await this.loadDirectory(path);
-    if (current !== '.') await this.loadDirectory(current);
-    if (this.selected) await this.openFile(this.selected, true);
+  private reconcileRemovedPath(path: string, host = this.remoteHost) {
+    const removed = (candidate: string, base = this.projectPath) => {
+      const absolute = this.filePathOnHost(candidate, base).replace(/\/$/, '');
+      return absolute === path || absolute.startsWith(`${path}/`);
+    };
+    const context = this.fileContext;
+    const selectedRemoved = !!this.selected && context.remoteHost === host && removed(this.selected, context.projectPath || this.projectPath);
+    // Invalidate before awaits. A citation may belong to another host; only
+    // invalidate that host's file tabs, preserving the directory being browsed.
+    if (host === this.remoteHost) {
+      this.treeEpoch++;
+      this.directoryRequest++;
+      for (const [key, listing] of this.directoryCache) {
+        if (removed(key)) this.directoryCache.delete(key);
+        else listing.entries = listing.entries.filter(entry => !removed(this.childPath(key, entry.name)));
+      }
+      for (const key of this.expandedDirs) if (removed(key)) this.expandedDirs.delete(key);
+      if (this.clipboardEntry && removed(this.clipboardEntry.path)) this.clipboardEntry = undefined;
+      if (this.folderSearch && removed(this.folderSearch.path)) { this.folderSearch.request?.abort(); this.folderSearch = undefined; }
+      if (removed(this.explorerRoot)) this.explorerRoot = this.parentFolder(path);
+      if (this.listing && removed(this.listing.path)) { this.listing = undefined; this.recoveryFolder = this.parentFolder(path); }
+      this.treeMenu = undefined;
+      this.error = '';
+    }
+    if (selectedRemoved) { this.fileAbort?.abort(); this.pendingFile++; }
+    for (const key of this.fileSnapshots.keys()) if (removed(key, context.projectPath || this.projectPath)) this.fileSnapshots.delete(key);
+    for (const tab of this.tabs) {
+      const target = tab.fileContext || {remoteHost:this.remoteHost, projectPath:this.projectPath};
+      if (tab.filePath && target.remoteHost === host && removed(tab.filePath, target.projectPath)) {
+        tab.filePath = undefined; tab.fileLine = undefined;
+      }
+    }
+    if (selectedRemoved) {
+      this.selected = ''; this.artifact = undefined; this.localSource = ''; this.pdfBytes = null; this.fileError = '';
+    }
+    if (selectedRemoved || (host === this.remoteHost && removed(this.lastBrowsedFile))) this.lastBrowsedFile = '';
+    this.saveTabs();
+    this.paintAll();
   }
-  private async loadDirectory(path: string, refresh = false) {
-    if (this.terminalMode && this.selected) this.backToTerminalFiles();
+  private async refreshSelectedFile(epoch: number, refresh: boolean) {
+    const path = this.selected;
+    if (!path || (!this.artifact && !refresh)) return;
+    const context = this.fileContext;
+    const url = this.endpoint('file', path);
+    const current = () => epoch === this.treeEpoch && path === this.selected && url === this.endpoint('file', path);
+    const response = await fetch(url, {method:'HEAD'}, {reportErrors:false});
+    if (!current()) return;
+    if (response.status === 404) {
+      // Another browser/device has no shared BroadcastChannel. Find the
+      // missing ancestor so every cached child/tab is invalidated together.
+      let missing = this.filePathOnHost(path, context.projectPath || this.projectPath);
+      let parent = this.parentFolder(missing);
+      while (parent !== missing) {
+        const ancestor = await fetch(this.endpoint('files', parent, true), undefined, {reportErrors:false});
+        if (!current()) return;
+        if (ancestor.status !== 404) break;
+        if (parent === '/') throw new Error('The file’s chat or machine is unavailable. Retry after reconnecting.');
+        missing = parent;
+        parent = this.parentFolder(missing);
+      }
+      this.reconcileRemovedPath(missing, context.remoteHost);
+      if (this.recoveryFolder) await this.loadDirectory(this.recoveryFolder, true, true, true);
+      return;
+    }
+    if (!response.ok) {
+      this.artifact = undefined;
+      this.fileSnapshots.delete(path);
+      this.fileError = response.status === 403 ? 'You do not have permission to read this file.' : `File unavailable (${response.status})`;
+      return;
+    }
+    if (refresh) await this.openFile(path, true);
+  }
+  private async refreshTree(background = false) {
+    if (!this.isConnected) return;
+    if (this.treeRefreshing) { this.treeRefreshPending = true; this.treeRefreshPendingBackground &&= background; return; }
+    this.treeRefreshing = true;
+    const epoch = this.treeEpoch;
+    const expanded = [...this.expandedDirs].filter(path => path !== this.explorerRoot);
+    const current = this.recoveryFolder || this.listing?.path || this.explorerRoot;
+    try {
+      await this.loadDirectory(current, true, false, !!this.recoveryFolder);
+      if (epoch !== this.treeEpoch) return;
+      // Missing expansions are pruned locally; they must never become the
+      // current folder again or produce a notification during reconciliation.
+      for (const path of expanded) {
+        if (!this.expandedDirs.has(path) || path === this.listing?.path) continue;
+        const response = await fetch(this.endpoint('files', path), undefined, {reportErrors:false});
+        if (epoch !== this.treeEpoch) return;
+        if (response.status === 404) { this.reconcileRemovedPath(this.filePathOnHost(path).replace(/\/$/, '')); continue; }
+        if (!response.ok) continue;
+        const listing = await response.json() as Listing;
+        if (epoch !== this.treeEpoch) return;
+        this.directoryCache.set(listing.path, listing);
+      }
+      if (!this.error) await this.refreshSelectedFile(epoch, !background);
+    } catch (error) {
+      if (epoch === this.treeEpoch) this.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.treeRefreshing = false;
+      this.paintAll();
+      if (this.treeRefreshPending) {
+        const background = this.treeRefreshPendingBackground;
+        this.treeRefreshPending = false; this.treeRefreshPendingBackground = true;
+        void this.refreshTree(background);
+      }
+    }
+  }
+  private async loadDirectory(path: string, refresh = false, navigate = false, recovering = false) {
+    if (this.terminalMode && this.selected && navigate) this.backToTerminalFiles();
     const request = ++this.directoryRequest;
+    this.directoryLoading = true;
+    const epoch = this.treeEpoch;
     this.error = '';
     try {
       let listing = !refresh ? this.directoryCache.get(path) : undefined;
-      if (!listing) {
-        const response = await fetch(this.endpoint('files', path));
-        if (!response.ok) throw new Error(`Folder unavailable (${response.status})`);
+      while (!listing) {
+        const response = await fetch(this.endpoint('files', path), undefined, {reportErrors:false});
+        if (request !== this.directoryRequest || epoch !== this.treeEpoch) return;
+        if (response.status === 404 || (recovering && response.status === 403)) {
+          const absolute = this.filePathOnHost(path).replace(/\/$/, '');
+          const parent = this.parentFolder(absolute || path);
+          if (parent !== path && parent !== absolute) {
+            this.reconcileRemovedPath(absolute);
+            await this.loadDirectory(parent, true, true, true);
+            return;
+          }
+        }
+        if (!response.ok) throw new Error(response.status === 403 ? 'You do not have permission to read this folder.' : (await response.text()).trim() || `Folder unavailable (${response.status})`);
         listing = await response.json() as Listing;
+        if (request !== this.directoryRequest || epoch !== this.treeEpoch) return;
         this.directoryCache.set(listing.path, listing);
       }
-      if (request !== this.directoryRequest) return;
+      if (request !== this.directoryRequest || epoch !== this.treeEpoch) return;
+      if (navigate || this.explorerRoot === '.') {
+        this.explorerRoot = listing.path;
+        this.expandedDirs = new Set([listing.path]);
+      }
       this.listing = listing;
-      if (this.terminalMode) this.projectPath = listing.root;
+      this.recoveryFolder = '';
       this.expandAncestors(listing.path);
       this.expandedDirs.add(listing.path);
-      if (!this.terminalMode) try { localStorage.setItem(this.pathKey(), listing.path); } catch { /* private browsing */ }
-    } catch (error) { if (request === this.directoryRequest) this.error = error instanceof Error ? error.message : String(error); }
+      try { localStorage.setItem(this.pathKey(), this.explorerRoot); } catch { /* private browsing */ }
+    } catch (error) { if (request === this.directoryRequest && epoch === this.treeEpoch) this.error = error instanceof Error ? error.message : String(error); }
+    finally { if (request === this.directoryRequest) this.directoryLoading = false; }
     this.paintAll();
   }
   private async navigateFileBreadcrumb(path: string) {
     this.filesRailOpen = true;
-    await this.loadDirectory(path);
-    await this.updateComplete;
-    const row = path === '.' ? this.querySelector<ChisoUIRailRow>('.project-heading')
-      : [...this.querySelectorAll<ChisoUIRailRow>('.file-list chiso-ui-rail-row[tree]')].find(item => item.dataset.path === path);
-    row?.focus();
+    await this.loadDirectory(path, false, true);
   }
   private expandAncestors(path: string) {
-    this.expandedDirs.add('.');
-    let parent = '';
-    for (const part of path.split('/').filter(part => part !== '.')) {
-      parent = parent ? `${parent}/${part}` : part;
-      this.expandedDirs.add(parent);
+    this.expandedDirs.add(this.explorerRoot);
+    let parent = path;
+    while (parent !== this.explorerRoot && parent !== '.' && parent !== '/') {
+      if (parent.startsWith(`${this.explorerRoot.replace(/\/$/, '')}/`)) this.expandedDirs.add(parent);
+      parent = this.parentFolder(parent);
     }
   }
   private async toggleDirectory(path: string) {
@@ -989,6 +1130,8 @@ export class ChisoSDKUtility extends LitElement {
     void this.updateComplete.then(() => this.querySelector<ChisoUIButton>('.mobile-files-heading chiso-ui-button[accessible-label="Back to files"]')?.focus({preventScroll:true}));
   }
   private async loadFile(path: string, refresh = false) {
+    const wasOpen = this.selected === path && !!this.artifact;
+    const context = this.fileContext;
     this.fileAbort?.abort();
     this.fileMenuOpen = false;
     const controller = new AbortController();
@@ -1006,10 +1149,16 @@ export class ChisoSDKUtility extends LitElement {
     this.paintAll();
     try {
       const response = await fetch(this.endpoint('file', path), { signal: controller.signal });
+      if (current !== this.pendingFile || controller.signal.aborted) return;
       if (!response.ok) {
+        if (refresh && wasOpen && response.status === 404) {
+          this.reconcileRemovedPath(this.filePathOnHost(path, context.projectPath || this.projectPath), context.remoteHost);
+          void this.refreshTree(true);
+          return;
+        }
         if (absolute) {
           throw new Error(response.status === 403
-            ? 'Files cannot open this path. Check that it is within the project or home folder on the chat’s machine and that Files has access.'
+            ? 'Files cannot open this path. Check that your user on this machine has permission to read it.'
             : response.status === 409 && this.fileContext.remoteHost
               ? 'Reconnect the chat’s machine in Connections, then open this citation again.'
               : 'Files could not open this path. Check that the file still exists and is readable on the chat’s machine.');
@@ -1018,7 +1167,7 @@ export class ChisoSDKUtility extends LitElement {
       }
       const result = await response.json() as Artifact;
       if (current !== this.pendingFile || controller.signal.aborted) return;
-      if (absolute) { result.path = path; result.revision = undefined; }
+      if (absolute) result.path = path;
       this.artifact = result;
       this.rememberFileSnapshot(path, { artifact: result, localSource: '', pdfBytes: null });
       this.paintAll();
@@ -1183,7 +1332,7 @@ export class ChisoSDKUtility extends LitElement {
       this.paintAll();
       return;
     }
-    const path = dialog.folder === '.' ? name : `${dialog.folder}/${name}`;
+    const path = this.childPath(dialog.folder, name);
     const url = this.endpoint('create', path);
     dialog.saving = true;
     dialog.error = '';
@@ -1209,7 +1358,7 @@ export class ChisoSDKUtility extends LitElement {
   private entryCreateDialog() {
     const dialog = this.newEntry;
     if (!dialog) return nothing;
-    const title = dialog.kind === 'folder' ? 'New Folder' : 'New File';
+    const title = dialog.kind === 'folder' ? 'New folder' : 'New file';
     const close = () => { if (!dialog.saving) { this.newEntry = undefined; this.paintAll(); } };
     return html`<chiso-ui-dialog open size="compact" presentation="adaptive" label=${title} .dismissable=${!dialog.saving} @dismiss=${close}>
       <div class="page-delete-dialog markdown-create">
@@ -1306,10 +1455,10 @@ export class ChisoSDKUtility extends LitElement {
     const entries = [...listing.entries].sort((a, b) => Number(b.dir) - Number(a.dir) || (this.fileSort === 'recent' ? b.modified - a.modified : this.fileSort === 'size' ? b.size - a.size : a.name.localeCompare(b.name)));
     const rows: TemplateResult[] = [];
     for (const entry of entries) {
-      const path = folder === '.' ? entry.name : `${folder}/${entry.name}`;
+      const path = this.childPath(folder, entry.name);
       const expanded = entry.dir && this.expandedDirs.has(path);
       if (query && !entry.name.toLowerCase().includes(query) && !(entry.dir && this.treeContainsMatch(path, query))) continue;
-      rows.push(html`<chiso-ui-rail-row tree ?directory=${entry.dir} ?selected=${this.selected === path || (!this.selected && this.compactFiles && this.lastBrowsedFile === path)} .expanded=${expanded} .level=${depth + 1} .depth=${depth} label=${entry.name} detail=${entry.dir ? '' : readableSize(entry.size)} tooltip=${path} data-path=${path} @click=${() => void (entry.dir ? this.toggleDirectory(path) : this.openFile(path))}>
+      rows.push(html`<chiso-ui-rail-row tree ?directory=${entry.dir} ?selected=${this.selected === path || (!this.selected && entry.dir && this.listing?.path === path) || (!this.selected && this.compactFiles && this.lastBrowsedFile === path)} .expanded=${expanded} .level=${depth + 1} .depth=${depth} label=${entry.name} detail=${entry.dir ? '' : readableSize(entry.size)} tooltip=${path} data-path=${path} @click=${() => void (entry.dir ? this.toggleDirectory(path) : this.openFile(path))}>
         ${entry.dir ? html`<span slot="chevron">${icon(expanded ? ChevronDown : ChevronRight, { size: 13 })}</span>` : nothing}
         <span slot="icon">${icon(fileGlyph(entry.name, entry.dir, expanded), { size: 16 })}</span>
       </chiso-ui-rail-row>`);
@@ -1408,8 +1557,8 @@ export class ChisoSDKUtility extends LitElement {
     const entry = this.entryMutation;
     if (!entry || entry.busy) return;
     const name = entry.name.trim();
-    const parent = entry.path.split('/').slice(0, -1).join('/') || '.';
-    const target = parent === '.' ? name : `${parent}/${name}`;
+    const parent = this.parentFolder(entry.path);
+    const target = this.childPath(parent, name);
     if (!entry.deleting && (!name || name.startsWith('.') || /[/\\]/.test(name) || target === entry.path)) {
       entry.error = 'Enter a different name without slashes or a leading dot.';
       this.paintAll();
@@ -1427,6 +1576,10 @@ export class ChisoSDKUtility extends LitElement {
       this.entryMutation = undefined;
       if (this.endpoint('entry', entry.path) !== url) return;
       this.fileSnapshots.clear();
+      const path = this.filePathOnHost(entry.path).replace(/\/$/, '');
+      const detail = {host:this.remoteHost, path};
+      window.dispatchEvent(new CustomEvent('chiso-file-removed', {detail}));
+      this.filesChannel?.postMessage(detail);
       await this.refreshTree();
     } catch (error) {
       entry.error = error instanceof Error ? error.message : 'File operation failed';
@@ -1539,11 +1692,11 @@ export class ChisoSDKUtility extends LitElement {
         this.paintAll();
       }}>Find in Folder</chiso-ui-menu-item>` : nothing}
       ${!directory && image ? html`<chiso-ui-menu-item @click=${() => { close(false); void this.openFile(path); }}>Open in Images Preview</chiso-ui-menu-item>` : nothing}
-      ${this.fileEditingEnabled && path !== '.' ? html`<chiso-ui-menu-item @click=${() => {
+      ${this.fileEditingEnabled && path !== '.' && path !== '/' ? html`<chiso-ui-menu-item @click=${() => {
         this.clipboardEntry = {path, url:this.endpoint('entry', path), operation:'move'};
         close(true);
       }}>Cut</chiso-ui-menu-item>` : nothing}
-      ${this.fileEditingEnabled && path !== '.' ? html`<chiso-ui-menu-item @click=${() => {
+      ${this.fileEditingEnabled && path !== '.' && path !== '/' ? html`<chiso-ui-menu-item @click=${() => {
         this.clipboardEntry = {path, url:this.endpoint('entry', path), operation:'copy'};
         close(true);
       }}>Copy</chiso-ui-menu-item>` : nothing}
@@ -1553,7 +1706,7 @@ export class ChisoSDKUtility extends LitElement {
       <chiso-ui-menu-item href=${download} download=${directory ? `${name === '.' ? 'files' : name}.zip` : name} @click=${() => close(true)}>Download</chiso-ui-menu-item>
       ${absolute ? html`<chiso-ui-menu-item @click=${() => { close(true); void copy(absolute); }}>Copy Path</chiso-ui-menu-item>` : nothing}
       <chiso-ui-menu-item @click=${() => { close(true); void copy(path); }}>Copy Relative Path</chiso-ui-menu-item>
-      ${this.fileEditingEnabled && path !== '.' ? html`
+      ${this.fileEditingEnabled && path !== '.' && path !== '/' ? html`
         <div role="separator"></div>
         <chiso-ui-menu-item @click=${() => { close(true); this.entryMutation = {path, name, deleting:false, busy:false, error:''}; this.paintAll(); }}>Rename</chiso-ui-menu-item>
         <chiso-ui-menu-item @click=${() => { close(true); this.entryMutation = {path, name, deleting:true, busy:false, error:''}; this.paintAll(); }}>Delete Permanently</chiso-ui-menu-item>
@@ -1591,10 +1744,10 @@ export class ChisoSDKUtility extends LitElement {
   private toggleFileMode() {
     this.setFileMode(this.fileMode === 'preview' ? 'source' : 'preview');
   }
-  private filePathOnHost(path = this.selected): string {
+  private filePathOnHost(path = this.selected, projectPath = this.projectPath): string {
     if (path.startsWith('/')) return path;
-    if (!this.projectPath.startsWith('/') || !path || path.split('/').includes('..')) return '';
-    return `${this.projectPath.replace(/\/+$/, '')}/${path === '.' ? '' : path}`;
+    if (!projectPath.startsWith('/') || !path || path.split('/').includes('..')) return '';
+    return `${projectPath.replace(/\/+$/, '')}/${path === '.' ? '' : path}`;
   }
   private vsCodeURL(): string {
     if (this.fileContext.remoteHost || !['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) return '';
@@ -1687,7 +1840,7 @@ export class ChisoSDKUtility extends LitElement {
     const hasAlternateView = !!file && !file.binary && !file.tooLarge && (file.kind === 'markdown' || /\.(csv|tsv|html?|svg)$/i.test(file.name));
     const projectName = (this.projectPath || this.listing?.root || 'Project').split('/').filter(Boolean).pop() || 'Project';
     const segments = this.selected.split('/').filter(Boolean);
-    const tree = this.treeRows('.', 1);
+    const tree = this.treeRows(this.explorerRoot, 1);
     return html`<section class="files-panel split-panel ${this.filesRailOpen ? '' : 'rail-closed'} ${this.terminalMode && this.selected ? 'terminal-preview' : ''} ${mobile ? 'mobile-files' : ''} ${mobile && this.selected ? 'mobile-preview' : ''}" style=${`--rail-width:${this.railWidths.files}px`} @click=${(event: MouseEvent) => { if (this.fileMenuOpen && !mobile && !(event.target as HTMLElement).closest(".file-open-wrap")) { this.fileMenuOpen = false; this.paintAll(); } }} @keydown=${(event: KeyboardEvent) => {
       if (event.key === 'Escape' && !mobile && this.fileMenuOpen) { this.fileMenuOpen = false; this.paintAll(); queueMicrotask(() => this.querySelector<ChisoUIButton>('.file-open-button')?.focus()); }
       if (event.key === 'Escape' && mobile && this.selected && !this.fileMenuOpen) { event.preventDefault(); this.backToMobileFiles(); }
@@ -1701,9 +1854,15 @@ export class ChisoSDKUtility extends LitElement {
       </div>
       ${this.filesRailOpen && !mobile ? html`<chiso-ui-pane-divider class="vertical-resizer" role="separator" aria-label="Resize file explorer" aria-orientation="vertical" tabindex="0" @pointerdown=${(event: PointerEvent) => this.startRailResize(event,'files')} @pointermove=${(event: PointerEvent) => this.moveRailResize(event)} @pointerup=${(event: PointerEvent) => this.endRailResize(event)} @lostpointercapture=${(event: PointerEvent) => this.endRailResize(event)} @keydown=${(event: KeyboardEvent) => this.keyRailResize(event,'files')}></chiso-ui-pane-divider>` : nothing}
       ${this.filesRailOpen || mobile ? html`<div class="browser">
-        <div class="browser-heading"><div class="explorer-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Quick open file" tooltip="Quick Open · Ctrl+P" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Refresh file tree" tooltip="Refresh file tree" @click=${() => void this.refreshTree()}>${icon(RefreshCw,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Collapse folders" tooltip="Collapse folders" @click=${() => { this.expandedDirs = new Set(['.']); this.paintAll(); }}>${icon(ChevronsDownUp,{size:15})}</chiso-ui-button></div></div>
-        ${this.fileEditingEnabled ? html`<chiso-ui-button size="small" variant="secondary" @click=${() => { this.newEntry = {folder:'.', kind:'file', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(Plus,{size:15})}New Markdown file</chiso-ui-button>` : nothing}
-        ${!this.terminalMode && this.sessionId && !this.projectMode ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => this.chooseTool('pages')}>${icon(NotebookPen,{size:15})}Legacy notes</chiso-ui-button>` : nothing}
+        <div class="browser-heading"><div class="explorer-actions">
+          <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Up to parent folder" tooltip="Up to parent folder" ?disabled=${(this.listing?.path || this.explorerRoot) === '/'} @click=${() => void this.loadDirectory(this.parentFolder(this.listing?.path || this.explorerRoot), true, true)}>${icon(ArrowUp,{size:15})}</chiso-ui-button>
+          <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Project folder" tooltip="Project folder" @click=${() => void this.loadDirectory('.', true, true)}>${icon(Folder,{size:15})}</chiso-ui-button>
+          ${this.fileEditingEnabled ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New file" tooltip="New file" @click=${() => { this.newEntry = {folder:this.listing?.path || this.explorerRoot, kind:'file', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(FilePlus,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New folder" tooltip="New folder" @click=${() => { this.newEntry = {folder:this.listing?.path || this.explorerRoot, kind:'folder', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(FolderPlus,{size:15})}</chiso-ui-button>` : nothing}
+          <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Quick open file" tooltip="Quick Open · Ctrl+P" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})}</chiso-ui-button>
+          <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Refresh file tree" tooltip="Refresh file tree" @click=${() => void this.refreshTree()}>${icon(RefreshCw,{size:15})}</chiso-ui-button>
+          <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Collapse folders" tooltip="Collapse folders" @click=${() => { this.expandedDirs = new Set([this.explorerRoot]); this.paintAll(); }}>${icon(ChevronsDownUp,{size:15})}</chiso-ui-button>
+        </div></div>
+        <chiso-ui-text-field class="folder-location" size="small" aria-label="Folder location" .value=${this.listing?.path || (this.explorerRoot === '.' ? this.projectPath : this.explorerRoot)} @keydown=${(event:KeyboardEvent) => { if (event.key === 'Enter' && !event.isComposing) void this.loadDirectory((event.target as ChisoUITextField).liveValue, true, true); }}></chiso-ui-text-field>
         <div class="browser-tools"><chiso-ui-text-field size="small" type="search" aria-label="Filter visible files" placeholder="Filter files…" .value=${this.fileQuery} @input=${(event: InputEvent) => { this.fileQuery = (event.target as ChisoUITextField).value; this.paintAll(); }}></chiso-ui-text-field><chiso-ui-select size="small" aria-label="Sort files" .value=${this.fileSort} .options=${[{value:'name',label:'Name'},{value:'recent',label:'Recent'},{value:'size',label:'Size'}]} @change=${(event: Event) => { this.fileSort = (event.target as ChisoUISelect).value as typeof this.fileSort; this.paintAll(); }}></chiso-ui-select></div>
         ${this.touched.length ? html`<div class="touched-files"><h3>Changed files <span>${this.touched.length}</span></h3>${this.touched.map(path => html`<chiso-ui-rail-row reserve-chevron label=${path} tooltip=${path} @click=${() => void this.revealFile(path)}><span slot="icon">${icon(fileGlyph(path),{size:14})}</span></chiso-ui-rail-row>`)}</div>` : nothing}
         <div class="file-list" role="tree" aria-label=${this.terminalMode ? 'Home files' : 'Project files'} @keydown=${(event: KeyboardEvent) => this.onTreeKey(event)}
@@ -1711,8 +1870,8 @@ export class ChisoSDKUtility extends LitElement {
           @pointerdown=${(event: PointerEvent) => this.startTreePress(event)}
           @pointermove=${(event: PointerEvent) => { const press = this.treePress; if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) this.cancelTreePress(); }}
           @pointerup=${() => this.cancelTreePress()} @pointercancel=${() => this.cancelTreePress()}>
-          <chiso-ui-rail-row class="project-heading" variant="root" tree directory .expanded=${this.expandedDirs.has('.')} .level=${1} label=${this.terminalMode ? 'Home · ~/' : 'All files'} tooltip=${this.listing?.root || this.projectPath} data-path="." @click=${() => { if (this.expandedDirs.has('.')) this.expandedDirs.delete('.'); else this.expandedDirs.add('.'); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has('.') ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
-          ${this.expandedDirs.has('.') ? tree : nothing}${this.error ? html`<chiso-ui-feedback class="rail-feedback" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.refreshTree()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}${this.listing && !tree.length ? html`<chiso-ui-feedback class="rail-feedback" kind="empty" density="compact">${this.fileQuery ? 'No files match this filter.' : 'This folder is empty.'}</chiso-ui-feedback>` : nothing}${[...this.directoryCache.values()].some(item => item.truncated) ? html`<chiso-ui-feedback class="rail-feedback" kind="warning" density="compact">Some folders show only their first 500 entries.</chiso-ui-feedback>` : nothing}</div>
+          <chiso-ui-rail-row class="project-heading" variant="root" tree directory .expanded=${this.expandedDirs.has(this.explorerRoot)} .level=${1} label=${this.explorerRoot === '/' ? '/' : this.explorerRoot.split('/').pop() || 'Files'} tooltip=${this.explorerRoot} data-path=${this.explorerRoot} @click=${() => { if (this.expandedDirs.has(this.explorerRoot)) this.expandedDirs.delete(this.explorerRoot); else this.expandedDirs.add(this.explorerRoot); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has(this.explorerRoot) ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
+          ${this.expandedDirs.has(this.explorerRoot) ? tree : nothing}${this.error ? html`<chiso-ui-feedback class="rail-feedback" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.refreshTree()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}${this.listing && !tree.length ? html`<chiso-ui-feedback class="rail-feedback" kind="empty" density="compact">${this.fileQuery ? 'No files match this filter.' : 'This folder is empty.'}</chiso-ui-feedback>` : nothing}${[...this.directoryCache.values()].some(item => item.truncated) ? html`<chiso-ui-feedback class="rail-feedback" kind="warning" density="compact">Some folders show only their first 500 entries.</chiso-ui-feedback>` : nothing}</div>
       </div>` : nothing}
       ${mobile ? html`<div class="mobile-files-footer">
         ${this.selected ? html`<chiso-ui-button variant="secondary" size="small" @click=${() => this.backToMobileFiles()}>${icon(Folder,{size:16})}Browse files</chiso-ui-button>` : nothing}
@@ -1967,11 +2126,11 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility *::-webkit-scrollbar-track { background:transparent; }
     chiso-sdk-utility *::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--ui-text-muted) 34%,transparent); border-radius:var(--ui-radius-pill); }
     chiso-sdk-utility *::-webkit-scrollbar-thumb:hover { background:color-mix(in srgb,var(--ui-text-muted) 58%,transparent); }
-    chiso-sdk-utility .mobile-tab-picker { display:none; }
+    chiso-sdk-utility .mobile-tab-picker { -webkit-app-region:no-drag; app-region:no-drag; display:none; }
     chiso-sdk-utility button { -webkit-user-select:none; user-select:none; }
     @media(max-width:767.98px) {
       chiso-sdk-utility chiso-ui-tab-strip { display:none; }
-      chiso-sdk-utility .mobile-tab-picker { box-sizing:border-box; display:flex; align-items:center; flex:none; gap:var(--ui-space-1); height:var(--ui-nav-height); padding:0 var(--ui-space-2); }
+      chiso-sdk-utility .mobile-tab-picker { -webkit-app-region:no-drag; app-region:no-drag; box-sizing:border-box; display:flex; align-items:center; flex:none; gap:var(--ui-space-1); height:var(--ui-nav-height); padding:0 var(--ui-space-2); }
       chiso-sdk-utility .mobile-tab-trigger { box-sizing:border-box; display:flex; align-items:center; flex:1; gap:var(--ui-space-3); min-width:0; height:100%; padding:0 var(--ui-space-2); border:0; border-radius:var(--ui-radius-md); background:transparent; color:var(--ui-text); font:600 var(--ui-text-sm) var(--ui-font-sans); text-align:left; cursor:pointer; }
       chiso-sdk-utility .mobile-tab-action { box-sizing:border-box; display:grid; place-items:center; flex:none; width:var(--ui-control-md); height:var(--ui-control-md); padding:0; border:0; border-radius:var(--ui-radius-md); background:transparent; color:var(--ui-text); cursor:pointer; }
       chiso-sdk-utility .mobile-tab-action.muted { color:var(--ui-text-muted); }
@@ -2032,6 +2191,7 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .files-panel .browser-heading { height:var(--ui-utility-file-header-height); flex:none; justify-content:flex-end; }
     chiso-sdk-utility .browser-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); height:var(--ui-utility-browser-heading-height); padding:0 var(--ui-space-4) 0 var(--ui-space-6); }
     chiso-sdk-utility .explorer-label { color:var(--ui-text-muted); font:600 var(--ui-text-xs) var(--ui-font-sans); letter-spacing:.13em; }
+    chiso-sdk-utility .folder-location { display:block; margin:0 var(--ui-space-3) var(--ui-space-3); }
     chiso-sdk-utility .explorer-actions { display:flex; align-items:center; gap:var(--ui-space-1); }
     chiso-sdk-utility .browser-tools { display:flex; align-items:stretch; gap:var(--ui-space-3); margin:0 var(--ui-space-4) var(--ui-space-3); }
     chiso-sdk-utility .files-panel .browser-tools { margin-top:var(--ui-space-2); margin-bottom:var(--ui-space-5); }

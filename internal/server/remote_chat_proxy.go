@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
 	"log"
@@ -81,18 +83,40 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	out.Header.Del("Cookie")
 	out.Header.Del("Authorization")
 	out.Header.Del("X-Chiso-Remote-Origin-Chat")
+	out.Header.Del("X-Chiso-Remote-Origin-Scope")
+	out.Header.Del("X-Chiso-Work-Parent-Chats")
 	if agentRequest {
 		// The local capability is only valid here. Resolve it before the SSH
 		// hop and overwrite any caller-supplied remote identity.
 		s.sdkChats.mu.Lock()
 		senderID := s.sdkChats.originTokenChats[r.Header.Get("X-Chiso-Origin")]
+		parents := s.sdkChats.workParentChatsLocked(senderID)
+		scope, scopeErr := s.sdkChats.accountScope()
 		s.sdkChats.mu.Unlock()
-		if senderID == "" {
-			http.Error(w, "valid sending chat capability required", http.StatusForbidden)
+		if senderID == "" || scopeErr != nil {
+			http.Error(w, "valid sending chat capability and account namespace required", http.StatusForbidden)
 			return
 		}
+		parentData, _ := json.Marshal(parents)
+		out.Header.Set("X-Chiso-Work-Parent-Chats", string(parentData))
 		out.Header.Set("X-Chiso-Remote-Origin-Chat", senderID)
+		out.Header.Set("X-Chiso-Remote-Origin-Scope", scope)
 		out.Header.Del("X-Chiso-Origin")
+		inputRoute := r.Method == http.MethodPost && isChatPath && (directChatPath || strings.HasSuffix(rest, "/control-send"))
+		if inputRoute && len(parents) > 0 {
+			// Resolve the actual SSH account's namespace before comparing IDs.
+			// An older peer has no scope endpoint: a possible parent stays
+			// conservatively blocked, rather than guessing a destination.
+			peerScope := remoteChatAccountScope(r.Context(), transport, out)
+			target := strings.SplitN(strings.TrimPrefix(rest, "/api/sdk-chats/"), "/", 2)[0]
+			s.sdkChats.mu.Lock()
+			rejected := s.sdkChats.workParentTargetLocked(target, parents, peerScope)
+			s.sdkChats.mu.Unlock()
+			if rejected {
+				rejectWorkParentDelivery(w)
+				return
+			}
+		}
 	}
 	identity.ExpandHeaders(out.Header)
 	started := time.Now()
@@ -148,4 +172,38 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, _ = io.Copy(w, response.Body)
+}
+
+// Read-only identity discovery uses the same authenticated SSH transport as
+// the eventual send. No cache can carry one account's identity across reconnect.
+func remoteChatAccountScope(ctx context.Context, transport http.RoundTripper, request *http.Request) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	probe := request.Clone(ctx)
+	probe.Method = http.MethodGet
+	probe.Body = nil
+	probe.GetBody = nil
+	probe.ContentLength = 0
+	probe.URL.Path = "/api/sdk-chat-scope"
+	probe.URL.RawPath = ""
+	probe.URL.RawQuery = ""
+	response, err := transport.RoundTrip(probe)
+	if err != nil {
+		return ""
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return ""
+	}
+	var result struct {
+		Scope string `json:"scope"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result) != nil {
+		return ""
+	}
+	decoded, err := hex.DecodeString(result.Scope)
+	if err != nil || len(decoded) != 32 {
+		return ""
+	}
+	return result.Scope
 }

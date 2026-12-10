@@ -17,6 +17,7 @@ export class ChisoUIAttachment extends LitElement {
   @property({ attribute: 'preview-url' }) previewUrl = '';
   @property({ reflect: true }) state: AttachmentState = 'ready';
   @property() error = '';
+  @property({ type:Boolean, attribute:'hide-status' }) hideStatus = false;
 
   static override styles = css`
     :host {
@@ -87,7 +88,7 @@ export class ChisoUIAttachment extends LitElement {
     return html`<div class="card">
       <span class="preview" aria-hidden="true">${this.previewUrl ? html`<img src=${this.previewUrl} alt="">` : icon(FileText, { size: 20 })}</span>
       <span class="copy"><span class="filename" title=${this.fileName}>${this.fileName}</span>
-        <chiso-ui-status-badge appearance="plain" tone=${tone} dot wrap role=${this.state === 'error' ? 'alert' : 'status'}>${status}</chiso-ui-status-badge>
+        ${this.hideStatus ? '' : html`<chiso-ui-status-badge appearance="plain" tone=${tone} dot wrap role=${this.state === 'error' ? 'alert' : 'status'}>${status}</chiso-ui-status-badge>`}
       </span>
       <chiso-ui-button class="remove" icon-only size="small" variant="quiet" accessible-label=${`Remove ${this.fileName}`} tooltip="Remove attachment" @click=${this.requestRemoval}>${icon(X, { size: 14 })}</chiso-ui-button>
     </div>`;

@@ -33,6 +33,9 @@ assets = [
 with open(path, 'w') as out:
     json.dump({'tag_name': 'v' + version, 'assets': assets}, out)
 PY
+  # Each fixture publication begins a new scenario. Manual refresh must
+  # continue to honor the production anonymous freshness interval.
+  flock "$work/cache/github-release.json.lock" rm -f "$work/cache/github-release.json"
 }
 
 api() { curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:8318$1"; }

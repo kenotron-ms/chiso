@@ -792,6 +792,16 @@ async function command(cmd) {
       firstPrompt: info?.firstPrompt || '' };
   }
   if (op === 'send') {
+    // Serialize admission, not turns. An idle-only scheduler send must check
+    // after any concurrent user send has finished its admission handshake.
+    const priorAdmission = s.sendAdmission || Promise.resolve();
+    let releaseAdmission;
+    const admission = new Promise(resolve => { releaseAdmission = resolve; });
+    s.sendAdmission = priorAdmission.then(() => admission);
+    await priorAdmission;
+    try {
+    if (cmd.idleOnly && (s.busy || s.acp?.busy || s.acp?.preparingPrompt || s.pendingInputs.size || s.inFlightInputs.size))
+      return { status: 'deferred', inputId: input?.id };
     if (!input?.id || (!input?.content && !input?.attachments?.length) || !['user', 'service', 'steer'].includes(input.kind)) throw new Error('Invalid input');
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');
@@ -864,6 +874,7 @@ ${input.content || ''}`;
       }
     }
     return { status: 'accepted', inputId: input.id };
+    } finally { releaseAdmission(); }
   }
   if (op === 'answerQuestion') {
     if (s.harness === 'amplifier-unified' && s.native) return s.native.answerQuestion(cmd.questionId, cmd.answers, cmd.dismiss);

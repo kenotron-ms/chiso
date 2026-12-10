@@ -254,7 +254,6 @@ export class ChisoSettingsSurface extends LitElement {
       flex-shrink: 0;
     }
 
-    slot[name="global-actions"] { display:flex; align-self:flex-start; margin-left:auto; }
 
     .header h2 {
       margin: 0;
@@ -1001,18 +1000,6 @@ export class ChisoSettingsSurface extends LitElement {
     this._emit({ theme: { ...this.config.theme, backdrop } });
   }
 
-  private _sendTestNotification(): void {
-    try {
-      new Notification('chiso', {
-        body: 'Notifications are working! You\'ll see this when a terminal bell fires in a background pane.',
-        tag: 'chiso-test',
-        silent: false,
-      });
-    } catch (e) {
-      console.error('chiso: test notification failed:', e);
-    }
-  }
-
   private async _requestNotificationPermission(): Promise<void> {
     if (this._notifRequesting) return;
     this._notifRequesting = true;
@@ -1084,13 +1071,10 @@ export class ChisoSettingsSurface extends LitElement {
       return html`
         <div class="notif-permission-actions">
           <chiso-ui-status-badge tone="success" dot>Enabled</chiso-ui-status-badge>
-          <chiso-ui-button size="small" variant="secondary" @click="${() => this._sendTestNotification()}">
-            Send test notification
-          </chiso-ui-button>
         </div>
         <p class="notif-hint">
-          Notifications appear when a background pane needs your attention.
-          If the test does not appear, check your browser and system notification settings.
+          Notifications appear for Work lifecycle updates and Work that needs your attention.
+          If a Work notification does not appear, check your browser and system notification settings.
         </p>
       `;
     }
@@ -1231,7 +1215,7 @@ export class ChisoSettingsSurface extends LitElement {
       <div class="notif-block">
         <p class="section-title">Desktop Alerts</p>
         <p class="notif-description">
-          Allow chiso to send desktop notifications when a terminal needs your attention.
+          Allow chiso to send desktop notifications for Work updates and attention.
         </p>
         ${this._renderNotifPermission()}
       </div>
@@ -1953,7 +1937,6 @@ export class ChisoSettingsSurface extends LitElement {
         ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
         <h2>Settings</h2>
         ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
-        <slot name="global-actions"></slot>
       </div>
       <div class="body">
         <nav class="sidebar" aria-label="Settings sections">

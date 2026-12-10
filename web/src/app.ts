@@ -2,7 +2,6 @@
 import './lib/popover-support.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
-import './ui/shell-actions.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
 import { notificationFetch as fetch } from './lib/app-notifications.js';
 import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
@@ -15,7 +14,7 @@ import { ChisoUIDialog } from './ui/dialog.js';
 import './ui/button.js';
 import './ui/feedback.js';
 import './ui/pane-divider.js';
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { ref } from 'lit/directives/ref.js';
 import { customElement, state } from 'lit/decorators.js';
@@ -127,14 +126,14 @@ function chatFromHash(): string | null {
   const id = params.get('chat');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
   const host = params.get('host');
-  if (host !== null) rememberChatHost(id, host);
+  rememberChatHost(id, host || '');
   return id;
 }
-function workLinkFromHash(chatId: string): {id:string; host:string; ownerOnly:boolean; goalRevision?:number} | null {
+function workLinkFromHash(_chatId: string): {id:string; host:string; ownerOnly:boolean; goalRevision?:number} | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('work');
   if (!id || !/^[0-9a-f]{32}$/i.test(id)) return null;
-  return {id, host:params.get('workHost') ?? chatHost(chatId), ownerOnly:params.get('workView') === 'owner', goalRevision:Number(params.get('workGoalRevision')) || undefined};
+  return {id, host:params.get('workHost') ?? (params.get('host') || ''), ownerOnly:params.get('workView') === 'owner', goalRevision:Number(params.get('workGoalRevision')) || undefined};
 }
 
 function setChatHash(id: string | null, replace = false): void {
@@ -296,7 +295,7 @@ export class ChisoApp extends LitElement {
 
     .settings-page {
       position: fixed;
-      inset: 0;
+      inset: var(--ui-window-chrome-height, 0px) 0 0;
       z-index: var(--ui-z-settings-page);
       display: flex;
       background: var(--ui-surface-base);
@@ -340,20 +339,6 @@ export class ChisoApp extends LitElement {
 
     .empty-workspace chiso-ui-button { margin-top:var(--ui-space-4); }
 
-    :host { --ui-global-actions-width:calc(var(--ui-global-action-count,1) * var(--ui-control-sm) + (var(--ui-global-action-count,1) - 1) * var(--ui-space-4) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
-    .shell-actions.settings-actions { position:static; }
-    .shell-actions { position:fixed; top:0; right:max(var(--ui-space-5),var(--wco-right-inset,0px),env(safe-area-inset-right,0px)); z-index:calc(var(--ui-z-drag-overlay) + 1); }
-    @media(max-width:767.98px) {
-      :host { --ui-global-actions-width:calc(var(--ui-global-action-count,1) * var(--ui-control-lg) + (var(--ui-global-action-count,1) - 1) * var(--ui-space-1) + max(var(--ui-space-5),env(safe-area-inset-right,0px))); }
-      .shell-actions { top:env(safe-area-inset-top,0px); }
-      .mobile-title-bar { padding-right:var(--ui-global-actions-width); }
-    }
-    @media(display-mode:window-controls-overlay) {
-      .shell-actions.popout { top:var(--ui-window-chrome-height); }
-    }
-    @media(display-mode:window-controls-overlay) and (max-width:767.98px) {
-      .shell-actions { top:var(--ui-window-chrome-height); }
-    }
     .window-chrome { display: none; }
     .popout-chrome { display:flex; flex:1; flex-direction:column; min-height:0; }
     .popout-chat { position:relative; flex:1; min-height:0; }
@@ -373,7 +358,7 @@ export class ChisoApp extends LitElement {
         app-region: drag;
       }
       .window-chrome.integrated { display:none; }
-      .mobile-title-bar { display: none; }
+      .mobile-title-bar { --wco-left-inset:0px; --wco-right-inset:0px; }
     }
 
     .content-area {
@@ -526,7 +511,6 @@ export class ChisoApp extends LitElement {
       font-size: var(--ui-sidebar-wordmark-size);
       font-weight: 600;
     }
-    .drawer .shell-actions.navigation-actions { top:env(safe-area-inset-top,0px); }
     .drawer-history { display:flex; align-items:center; gap:var(--ui-space-1); }
 
     @media (prefers-reduced-motion: reduce) {
@@ -1578,10 +1562,6 @@ export class ChisoApp extends LitElement {
    */
   override willUpdate(changedProperties: Map<PropertyKey, unknown>): void {
     super.willUpdate(changedProperties);
-    const settings = !!this._overlayPanel;
-    const actions = this._shellActionState(settings,!settings && this._layoutMode === 'narrow' && this._drawerOpen);
-    const actionCount = 1 + Number(actions.library) + Number(actions.utility) + Number(actions.terminal) + Number(actions.navigation);
-    this.style.setProperty('--ui-global-action-count',String(actionCount));
     if (changedProperties.has('_sdkChatId')) {
       this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.prepareForDetach();
     }
@@ -1743,28 +1723,6 @@ export class ChisoApp extends LitElement {
     this._split = null;
   }
 
-  @state() private _chatUtilityOpen = false;
-
-  private _shellActionState(settings = false, navigation = false) {
-    const chatId = this._sdkChatId && !UTILITY_TITLES.has(this._sdkChatId) ? this._sdkChatId : '';
-    const chat = sdkChats.chats.find(item => item.id === chatId);
-    return {
-      chatId,
-      library:!!chat && !chat.remoteHost && !this._overlayPanel && !settings && !navigation,
-      utility:!!chat && !this._overlayPanel && !settings && !navigation,
-      terminal:this._sdkChatId === null && this._layoutMode === 'narrow' && !settings && !navigation,
-      navigation,
-    };
-  }
-
-  private _renderShellActions(settings = false, navigation = false) {
-    const actions = this._shellActionState(settings,navigation);
-    return html`<chiso-shell-actions slot=${settings ? 'global-actions' : nothing} class=${`shell-actions ${this._chatPopout ? 'popout' : ''} ${settings ? 'settings-actions' : ''} ${navigation ? 'navigation-actions' : ''}`} .compact=${this._layoutMode === 'narrow'}
-      .sessionId=${actions.chatId} .library=${actions.library} .navigation=${actions.navigation} .terminal=${actions.terminal}
-      @launcher-action=${this._onLauncherAction} @navigation-close=${this._closeDrawer} .utility=${actions.utility} .utilityOpen=${this._chatUtilityOpen}
-      @utility-toggle=${() => this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.toggleUtilityPane()}></chiso-shell-actions>`;
-  }
-
   private _renderSettings(pageMode = false) {
     return html`<chiso-settings-surface
       .config=${store.config}
@@ -1777,17 +1735,17 @@ export class ChisoApp extends LitElement {
       @terminal-open=${this._onSettingsTerminalOpen}
       @agent-command=${this._onSettingsAgentCommand}
       @chat-open=${this._onChatOpen}
-    >${this._renderShellActions(true)}</chiso-settings-surface>`;
+    ></chiso-settings-surface>`;
   }
 
   render() {
     if (this._chatPopout && this._sdkChatId) {
-      return html`${this._renderShellActions()}<div class="popout-chrome">
+      return html`<div class="popout-chrome">
         <div class="window-chrome" aria-hidden="true"></div>
         <div class="popout-chat">
-          <chiso-sdk-chat shell-actions @utility-state=${(event:CustomEvent<{open:boolean}>) => { this._chatUtilityOpen = event.detail.open; }} .standalone=${true} .sessionId=${this._sdkChatId}
+          ${keyed(JSON.stringify([this._chatHostForSurface(),this._sdkChatId]),html`<chiso-sdk-chat .standalone=${true} .remoteHost=${this._chatHostForSurface()} .sessionId=${this._sdkChatId}
             .compact=${this._layoutMode === 'narrow'} @chat-open=${this._onChatOpen}
-            @work-open=${this._onWorkOpen}></chiso-sdk-chat>
+            @work-open=${this._onWorkOpen}></chiso-sdk-chat>`)}
         </div>
       </div>`;
     }
@@ -1802,22 +1760,11 @@ export class ChisoApp extends LitElement {
       : '';
 
     return html`
-      ${!this._overlayPanel && (isWide || !this._drawerOpen) ? this._renderShellActions() : nothing}
       <div class="window-chrome ${isWide ? 'integrated' : ''}">
-        <chiso-title-bar window-chrome .desktop=${isWide}
-          .drawerOpen=${this._drawerOpen}
-          .chatTitle=${chatTitle}
-          .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
-          .showLauncher=${this._sdkChatId !== 'new'}
-          @drawer-toggle=${this._onDrawerToggle}
-          @chat-new=${this._onChatNew}
-          @launcher-action=${this._onLauncherAction}
-          @pane-select=${this._onActivePane}
-          @pane-create-request=${this._createPaneOptimistic}
-        ></chiso-title-bar>
+        <chiso-title-bar window-chrome .chatTitle=${chatTitle}></chiso-title-bar>
       </div>
       ${!isWide && !settingsPage && !selectedSDKChat ? html`<chiso-title-bar
-        class="mobile-title-bar" shell-actions
+        class="mobile-title-bar" context="screen"
         .drawerOpen="${this._drawerOpen}"
         .chatTitle="${chatTitle}"
         .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
@@ -1865,7 +1812,7 @@ export class ChisoApp extends LitElement {
           ${isWide ? html`<div class="sidebar-toggle-position"><chiso-ui-button icon-only size="small" variant="quiet" toggle .pressed=${!this._sidebarCollapsed} accessible-label=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} tooltip=${this._sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} @click=${() => { this._sidebarCollapsed = !this._sidebarCollapsed; persistSidebarCollapsed(this._sidebarCollapsed); }}>${icon(PanelLeft,{size:17})}</chiso-ui-button></div>` : ''}
           ${isWide && !this._sdkChatId && panes.length === 0
             ? html`<chiso-title-bar
-                desktop
+                context="screen" desktop
                 .dockActionsVisible="${false}"
                 @launcher-action="${this._onLauncherAction}"
                 @pane-select="${this._onActivePane}"
@@ -1927,8 +1874,8 @@ export class ChisoApp extends LitElement {
             <chiso-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></chiso-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <chiso-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></chiso-connections>` : this._sdkChatId === 'skills' ? html`
             <chiso-skills></chiso-skills>` : this._sdkChatId === 'memory' ? html`
-            <chiso-memory .reviewFolder=${this._memoryReviewFolder}></chiso-memory>` : html`
-            <chiso-sdk-chat shell-actions @utility-state=${(event:CustomEvent<{open:boolean}>) => { this._chatUtilityOpen = event.detail.open; }} .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></chiso-sdk-chat>` : ''}
+            <chiso-memory .reviewFolder=${this._memoryReviewFolder}></chiso-memory>` : keyed(JSON.stringify([this._chatHostForSurface(),this._sdkChatId]),html`
+            <chiso-sdk-chat .remoteHost=${this._chatHostForSurface()} .deferSettings=${this._deferChatSettings} .sessionId=${this._sdkChatId} .compact=${this._layoutMode === 'narrow'} @drawer-toggle=${this._onDrawerToggle} @chat-open=${this._onChatOpen} @work-open=${this._onWorkOpen} @pane-select=${this._onActivePane} @pane-create=${this._createPaneOptimistic} @pane-rename=${this._onPaneRename} @layout-save=${this._onLayoutSave} @terminal-open=${this._onTerminalOpen} @workspace-create=${this._onOpenCreateModal}></chiso-sdk-chat>`) : ''}
         </div>
 
       </div>
@@ -1949,7 +1896,7 @@ export class ChisoApp extends LitElement {
               aria-label="Navigation"
               @toggle="${this._onDrawerPopoverToggle}"
             >
-              <div class="drawer-header"><div class="drawer-history"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</chiso-ui-button><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</chiso-ui-button></div>${this._drawerOpen ? this._renderShellActions(false,true) : nothing}</div>
+              <div class="drawer-header"><div class="drawer-history"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</chiso-ui-button><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</chiso-ui-button></div><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Close navigation" tooltip="Close navigation" @click=${this._closeDrawer}>${icon(X,{size:20})}</chiso-ui-button></div>
               <chiso-sidebar
                 .drawer=${true}
                 .newChatActive="${this._sdkChatId === 'new'}"
@@ -2644,6 +2591,13 @@ export class ChisoApp extends LitElement {
     window.history.replaceState({ ...state, [HISTORY_MAIN_SURFACE_KEY]: view ?? 'terminal' }, '', window.location.href);
   }
 
+  private _chatHostForSurface(id=this._sdkChatId):string {
+    if (!id) return '';
+    const route=new URLSearchParams(location.hash.slice(1));
+    if (route.get('chat')===id) return route.get('host') || '';
+    return chatHost(id);
+  }
+
   private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false): void {
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
@@ -2664,6 +2618,7 @@ export class ChisoApp extends LitElement {
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     this._syncTerminalConnection();
+    this.requestUpdate(); // A same-ID host change is a different conversation.
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
     if (this._chatPopout) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
@@ -2913,7 +2868,7 @@ export class ChisoApp extends LitElement {
     }
     if (!current()) return;
     const ownerId = item.ownerSessionId;
-    const sourceHost = chatHost(sourceId);
+    const sourceHost = source.sideMode ? source.sideRemoteHost : source.remoteHost ?? chatHost(sourceId);
     let notice: string | undefined;
     if (ownerOnly) {
       if (!ownerId) return;
@@ -2960,7 +2915,7 @@ export class ChisoApp extends LitElement {
 
   private async _showChatReference({sessionId, host}: ChatReferenceTarget, replace = false) {
     this._workNavigation?.abort();
-    const sameConversation = this._sdkChatId === sessionId && chatHost(sessionId) === host;
+    const sameConversation = this._sdkChatId === sessionId && this._chatHostForSurface(sessionId) === host;
     rememberChatHost(sessionId, host);
     this._selectMainSurface(sessionId, replace ? 'replace' : 'push');
     this._jobEditorChatId = '';

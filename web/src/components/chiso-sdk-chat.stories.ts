@@ -1,3 +1,4 @@
+import { initializeOfflineScope } from '../lib/offline-scope.js';
 import { markMissingChat } from '../lib/missing-chats.js';
 import { apiPathForHost } from '../lib/base-path.js';
 import { renderChatReference } from '../lib/chat-reference.js';
@@ -103,6 +104,7 @@ const delegated: ChatEvent[] = [
   {at:at(7),type:'turn.completed',inputIds:['delegation-1']},
 ];
 const settings = {
+  admissionConfiguration:'storybook-configuration',
   model:'gpt-6-sol', effort:'medium', permission:'full-permission', mode:'agent',
   permissions:['read-only','workspace-write','full-permission'], modes:['agent','plan'],
   models:[
@@ -195,7 +197,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     id.includes('stopped') ? {at:at(8),type:'turn.cancelled',inputIds:['details-input'],cancelReason:'user'} : {at:at(8),type:'turn.completed',inputIds:['details-input']},
   ];
   const review = id.includes('-work-review');
-  const proposedWork = {...referenceWork, status:'open', ownerSessionId:undefined, readiness:id.endsWith('-resolved') ? 'ready' : 'draft',
+  const proposedWork = {...referenceWork, createdBy:{kind:'chat',sessionId:id}, status:'open', ownerSessionId:undefined, readiness:id.endsWith('-resolved') ? 'ready' : 'draft',
     revision:5, goalRevision:3, goalFiledRevision:id.endsWith('-resolved') ? 3 : 0};
   if (review) events = [...events,
     {at:at(28),type:'work.goal.proposed',workId:proposedWork.id,workGoalRevision:3},
@@ -207,6 +209,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
+    if (method === 'GET' && url.pathname.endsWith('/api/offline-scope')) return fixtureJSON({scope:'a'.repeat(64)});
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
       return fixtureJSON(showReferences
         ? [chat, {...chat, id:referenceChatId, title:'Field notes'},
@@ -945,3 +948,94 @@ export const RemovedReference:Story={
     return html`<p style="padding:var(--ui-space-7);color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)">A retained history link: ${renderChatReference({sessionId:id,host:''},'Archived investigation')}</p>`;
   },
 };
+
+const delayedComposeFixture: ApiFixture = request => request.url.pathname.endsWith('/settings')
+  ? new Promise<Response>(() => { /* Keep the documented readiness state visible. */ })
+  : chatFixture('storybook-compose-readiness')(request);
+export const QuietComposeReadiness: Story = {
+  args:{sessionId:'storybook-compose-readiness'},
+  parameters:{apiFixture:delayedComposeFixture},
+};
+export const QueuedComposeSend: Story = {
+  ...QuietComposeReadiness,
+  play:async ({canvasElement}) => {
+    await initializeOfflineScope();
+    await sdkChats.refresh();
+    const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    for (let attempt=0; attempt<60; attempt++) {
+      const input = chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+      if (input) {
+        input.value = 'Review the plan when chat settings are confirmed.';
+        input.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true}));
+        input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true}));
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve,25));
+    }
+    throw new Error('The compose readiness example did not render');
+  },
+};
+export const QueuedComposeSendPhone: Story = {...QueuedComposeSend,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const TurnErrorsInStatusChip: Story = {
+  args:{sessionId:'storybook-status-chip-error'},
+  parameters:{apiFixture:chatFixture('storybook-status-chip-error','ready','paused')},
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    if (!chat) throw new Error('Chat did not render');
+    await chat.updateComplete;
+    (chat as unknown as {error:string}).error='The selected settings could not be confirmed. Your draft is preserved.';
+    await chat.updateComplete;
+  },
+};
+export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+
+// These examples exercise the actual chat, shared Work badge, canonical plan
+// renderer and adaptive dialog; they do not inject transcript status messages.
+type PlanExample = 'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held';
+function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
+  const base = chatFixture(id);
+  let reads = 0;
+  const statuses = ['done','in_progress','pending','blocked','skipped'] as const;
+  const work = {
+    ...referenceWork, title:'Quiet Work progress in chat', revision:7, planRevision:2,
+    createdBy:{kind:'chat',sessionId:id}, sessionIds:[],
+    status:example === 'blocked' ? 'blocked' : example === 'done' ? 'done' : 'active',
+    heldByHuman:example === 'held',
+    needsHuman:example === 'blocked', blockedReason:example === 'blocked' ? 'A connected verification machine needs account access.' : '',
+    nextAction:example === 'done' ? '' : 'Verify the latest plan in a fresh browser workspace.',
+    plan:example === 'empty' ? [] : statuses.map((status,index) => ({id:`step${index}`,title:['Trace report provenance','Show live plan progress','Verify browser and worker delivery','Check remote account access','Replace the old status cards'][index],status:example === 'done' || example === 'all-steps-done' ? 'done' : status})),
+  };
+  return request => {
+    if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-work')) {
+      if(example === 'unavailable' && ++reads > 1) return new Response('Machine is unavailable',{status:503});
+      return fixtureJSON({work:[work]});
+    }
+    if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-chats')) return fixtureJSON([
+      {id,title:'Plan progress',projectPath:'/home/demo/chiso',harness:'codex',state:'ready',createdAt:at(1)},
+      {id:referenceChatId,title:'Quiet progress worker',projectPath:'/home/demo/chiso',harness:'amplifier-unified',state:'working',createdAt:at(1)},
+    ]);
+    return base(request);
+  };
+}
+async function showPlan(canvasElement:HTMLElement) {
+  await sdkChats.refresh();
+  const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+  for(let attempt=0; attempt<100; attempt++) {
+    const trigger = chat?.shadowRoot?.querySelector<HTMLElement>('.plan-trigger');
+    if(trigger) { trigger.focus(); trigger.click(); return; }
+    await new Promise(resolve => setTimeout(resolve,50));
+  }
+  throw new Error('Live Work plan charm did not render');
+}
+export const LiveWorkPlan:Story = {args:{sessionId:'storybook-live-work-plan'},parameters:{apiFixture:planFixture('storybook-live-work-plan')}};
+export const LiveWorkPlanPopup:Story = {...LiveWorkPlan,play:({canvasElement}) => showPlan(canvasElement)};
+export const LiveWorkPlanPhone:Story = {...LiveWorkPlanPopup,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const BlockedWorkPlan:Story = {args:{sessionId:'storybook-blocked-work-plan'},parameters:{apiFixture:planFixture('storybook-blocked-work-plan','blocked')},play:({canvasElement}) => showPlan(canvasElement)};
+export const CompletedWorkPlan:Story = {args:{sessionId:'storybook-completed-work-plan'},parameters:{apiFixture:planFixture('storybook-completed-work-plan','done')},play:({canvasElement}) => showPlan(canvasElement)};
+export const AllStepsDoneWorkActive:Story = {args:{sessionId:'storybook-steps-done-work-active'},parameters:{apiFixture:planFixture('storybook-steps-done-work-active','all-steps-done')},play:({canvasElement}) => showPlan(canvasElement)};
+export const EmptyWorkPlan:Story = {args:{sessionId:'storybook-empty-work-plan'},parameters:{apiFixture:planFixture('storybook-empty-work-plan','empty')},play:({canvasElement}) => showPlan(canvasElement)};
+export const UnavailableWorkPlan:Story = {args:{sessionId:'storybook-unavailable-work-plan'},parameters:{apiFixture:planFixture('storybook-unavailable-work-plan','unavailable')},play:({canvasElement}) => showPlan(canvasElement)};
+export const HeldWorkPlan:Story = {args:{sessionId:'storybook-held-work-plan'},parameters:{apiFixture:planFixture('storybook-held-work-plan','held')},play:({canvasElement}) => showPlan(canvasElement)};

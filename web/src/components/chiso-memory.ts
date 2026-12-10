@@ -457,7 +457,7 @@ export class ChisoMemory extends LitElement {
     const selected = this.sources.find(source => source.id === this.selected);
     const pages = this.sources.flatMap(source => (source.pages ?? []).map(page => ({source,page})));
     return html`
-      ${this.project ? nothing : html`<chiso-ui-screen-header heading="Memory" with-title-icon><span slot="title-icon">${icon(BookOpen, {size:18})}</span></chiso-ui-screen-header>`}
+      ${this.project ? nothing : html`<chiso-ui-screen-header context="screen" heading="Memory" with-title-icon><span slot="title-icon">${icon(BookOpen, {size:18})}</span></chiso-ui-screen-header>`}
       <section aria-busy=${String(this.pending)}>
         <div class="heading">
           <h2>${this.project ? 'Project memory' : 'Installed sources'}</h2>

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -33,9 +34,17 @@ type appNotification struct {
 	At               time.Time           `json:"at"`
 }
 
+// Work IDs attached to generic errors or agent notices do not grant attention.
+func workNotification(n appNotification) bool {
+	return n.WorkID != "" && (n.Type == "work.state" || n.Type == "work.attention")
+}
+
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
 // chats and projects are delivered too. An append failure is observable in logs.
 func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
+	if !workNotification(n) {
+		return
+	}
 	if h.notificationIDs == nil {
 		h.notificationIDs = make(map[string]bool)
 		if f, err := os.Open(filepath.Join(h.dir, "notifications.jsonl")); err == nil {
@@ -78,6 +87,9 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 // Updates share the original identity. Clients preserve dismissal/presentation
 // while replacing incident details, and remove resolved incidents entirely.
 func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
+	if !workNotification(n) {
+		return
+	}
 	if n.At.IsZero() {
 		n.At = time.Now().UTC()
 	}
@@ -95,6 +107,37 @@ func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
 	if err != nil {
 		log.Printf("application incident %s: %v", n.ID, err)
 	}
+}
+
+// Work history is immutable; attention is a projection of the reconciled
+// dispatch. Match the original dispatcher status interval so an unrelated
+// blocker (even on the same Work) keeps its own notification.
+func resolvedWorkKickoffNotification(item *sdkWorkItem, n appNotification) bool {
+	if item == nil || n.Type != "work.state" || !strings.HasSuffix(n.Title, " · blocked") {
+		return false
+	}
+	var status *sdkWorkUpdate
+	for i := range item.Updates {
+		update := &item.Updates[i]
+		if update.Status != "" && !update.At.After(n.At) {
+			status = update
+		}
+	}
+	if status == nil || status.Actor.Kind != "external-tool" || !strings.HasPrefix(status.ClientRef, "dispatch-outcome:") {
+		return false
+	}
+	// A terminal Work decision also ends startup attention, without
+	// claiming that the uncertain activation succeeded.
+	if item.Status == "done" || item.Status == "cancelled" {
+		return true
+	}
+	ref := strings.TrimPrefix(status.ClientRef, "dispatch-outcome:")
+	for _, update := range item.Updates {
+		if update.ClientRef == "dispatch-recovered:"+ref && update.Actor.Kind == "external-tool" && update.At.After(status.At) {
+			return true
+		}
+	}
+	return false
 }
 
 // The cursor counts durable journal records. Reconnects request the same cursor;
@@ -122,12 +165,18 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 		scanner.Buffer(make([]byte, 4096), 4*1024*1024)
 		for scanner.Scan() {
 			cursor++
-			if cursor <= after {
-				continue
-			}
 			var n appNotification
 			if json.Unmarshal(scanner.Bytes(), &n) == nil {
-				if incident := h.recoveryIncidents[n.ID]; n.Type == "chat.incident" && incident != nil {
+				// Include resolved receipts even when a window consumed the old
+				// notification before reconciliation (or a server restart).
+				resolvedKickoff := resolvedWorkKickoffNotification(h.workItems[n.WorkID], n)
+				if cursor <= after && !resolvedKickoff {
+					continue
+				}
+				if resolvedKickoff {
+					n.Resolved = true
+				}
+				if incident := h.recoveryIncidents[n.ID]; (n.Type == "chat.incident" || n.Type == "work.attention") && incident != nil {
 					if seenIncidents[n.ID] {
 						continue
 					}
@@ -138,9 +187,11 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 					seenIncidents[n.ID] = true
 					n = current
 				}
-				events = append(events, n)
+				if workNotification(n) {
+					events = append(events, n)
+				}
 			}
-			if len(events) >= 250 {
+			if len(events) >= 250 && cursor > after {
 				break
 			}
 		}

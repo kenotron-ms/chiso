@@ -1,10 +1,7 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 import { reportAppError } from './app-notifications.js';
 
-/** Migrate existing inline alert surfaces without losing their local context.
- * The app notification host owns the live announcement; inline text remains
- * discoverable beside the failed control. Each changed message is reported once.
- */
+/** Capture local failures without changing their contextual ARIA announcement. */
 export class NotificationErrors implements ReactiveController {
   private observer?: MutationObserver;
   private last = new WeakMap<Element,string>();
@@ -18,7 +15,6 @@ export class NotificationErrors implements ReactiveController {
   }
   hostDisconnected() { this.observer?.disconnect(); this.observer=undefined; }
   private scan() {
-    if (!document.querySelector('chiso-notification-host')) return;
     for(const node of this.host.renderRoot.querySelectorAll<HTMLElement>('[role="alert"]:not([data-notification-managed])')) {
       const content=node.cloneNode(true) as HTMLElement;
       content.querySelectorAll('button,chiso-ui-button,[slot=action]').forEach(n=>n.remove());
@@ -26,7 +22,6 @@ export class NotificationErrors implements ReactiveController {
       if (!message) { this.last.delete(node); continue; }
       if (this.last.get(node)===message) continue;
       this.last.set(node,message);
-      node.setAttribute('aria-live','off');
       void reportAppError('Action needs attention',message,this.host.localName);
     }
   }

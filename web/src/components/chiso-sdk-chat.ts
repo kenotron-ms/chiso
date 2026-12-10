@@ -1,3 +1,8 @@
+import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
+import { renderWorkPlan, workPlanStyles, planCounts } from './work-plan.js';
+import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
+import { readComposeCreation, saveComposeCreation } from '../lib/compose-creation.js';
+import type { ChisoSDKChatSettings } from './chiso-sdk-chat-settings.js';
 import './chiso-watch-alert.js';
 import { hasOfflineIdentity, isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
 import { readOfflineSnapshot, writeOfflineSnapshot, removeOfflineSnapshots } from '../lib/offline-snapshots.js';
@@ -16,7 +21,7 @@ import { live } from 'lit/directives/live.js';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { MarkdownStream } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
-import { chatFileReference, chatMarkdownPolicyForWork, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
+import { chatFileReference, chatMarkdownPolicyForWork, renderWorkReference, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
@@ -37,7 +42,7 @@ import { chatCommandSuggestions, parseChatCommand, type ChatCommandInvocation } 
 import { laneIcon } from '../lib/lane-icon.js';
 import './chiso-sdk-utility.js';
 import './chiso-chat-library.js';
-import '../ui/notification-bell.js';
+import '../ui/shell-actions.js';
 import './chiso-chat-visualization.js';
 import type { ChisoSDKUtility } from './chiso-sdk-utility.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
@@ -87,8 +92,8 @@ const goalStateLabels: Readonly<Record<string, string>> = {
   uncertain:'Goal needs review', error:'Goal needs review',
   cancelled:'Goal cancelled', ended:'Goal ended', cleared:'Goal cleared',
 };
-type DigestWork = { id:string; reference?:string; title:string; status:string; readiness?:string; revision?:number; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number; needsHuman?:boolean; blockedReason?:string; progress?:string; nextAction?:string; outcome?:string; ownerSessionId?:string; updatedAt?:string; dispatch?:{state:string;detail?:string;sessionId?:string} };
-type DigestEntry = { workId:string; text:string; at:string; count:number; proposedRevision?:number; work?:DigestWork; error?:boolean };
+type DigestWork = WorkSnapshot;
+type DigestEntry = { remoteHost?:string; namespace?:string; workId:string; text:string; at:string; count:number; proposedRevision?:number; work?:DigestWork; error?:boolean };
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
@@ -111,6 +116,7 @@ onMissingChat(({id,host})=>{
     }
   }
 });
+const retainedComposeAttachments = new Map<string, Attachment[]>();
 const draftCache = new Map<string, string>();
 const draftStorageFailures = new Set<string>();
 const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => offlineStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`, !host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
@@ -131,7 +137,7 @@ function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
     if(hasOfflineIdentity())draftStorageFailures.delete(key);else draftStorageFailures.add(key);
   } catch {draftStorageFailures.add(key); /* Keep the newest text in this tab. */ }
 }
-type PendingDraftReceipt = { inputId:string; draft:string };
+type PendingDraftReceipt = { inputId:string; draft:string; superseded?:boolean; attachmentIds?:string[] };
 const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
 const pendingDraftKey = (id:string,host=chatHost(id)) => offlineStorageKey(`pending-inputs:${JSON.stringify([host,id])}`, !host ? `chiso.chat.pending-inputs:${id}` : undefined);
 function pendingDrafts(id:string): PendingDraftReceipt[] {
@@ -174,7 +180,7 @@ function readTranscriptCache(id:string,host=''):CachedTranscript | undefined {
 }
 
 import { icon } from '../lib/icons.js';
-import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, PanelRight, Pause, Pencil, Pin, PinOff, Play, RotateCcw, Search, Square, Target, Terminal, Trash2, Wrench, type IconNode } from 'lucide';
+import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, ChevronDown, ChevronRight, Clock, Copy, Ellipsis, ExternalLink, FileCode, FilePenLine, Folder, GitFork, Globe, Menu, MessageCircleQuestionMark, MessageSquare, Mic, Network, Pause, Pencil, Pin, PinOff, Play, RotateCcw, Search, Square, Target, Terminal, Trash2, Wrench, type IconNode } from 'lucide';
 
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
@@ -184,7 +190,6 @@ export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
   @property() sessionId = '';
   @property({ type:Boolean }) standalone = false;
-  @property({ type:Boolean, reflect:true, attribute:'shell-actions' }) shellActions = false;
   toggleUtilityPane() { this.setPaneMode(this.drawerOpen ? 'chat' : 'split'); }
 
   private popOutChat() {
@@ -219,12 +224,15 @@ export class ChisoSDKChat extends LitElement {
   @property({ attribute:false }) onSideChatCreated?: (tabId: string, chat: SDKChat) => void;
   @property({ type: Boolean, reflect: true }) compact = false;
   @query('.composer') private composerEl?: HTMLElement;
+  @property({attribute:'remote-host'}) remoteHost?:string;
   @state() private chat?: SDKChat;
   @state() private workReferences: WorkReference[] = [];
   private workReferenceScope = '';
   private workReferenceTimer?: number;
-  private workReferencePoll?: number;
-  private workReferenceRequest?: AbortController;
+  private workSubscriptions = new Map<string,() => void>();
+  private workSources = new Map<string,{items:readonly WorkSnapshot[]; namespace:string; error:boolean}>();
+  @state() private openPlanId = '';
+  @state() private planLoading = false;
   private chatReferenceBindings = new Map<number, ChatReferenceBindings>();
   private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string; goalRevision?:number};
   @state() private goalDocument?: GoalDocument;
@@ -251,6 +259,7 @@ export class ChisoSDKChat extends LitElement {
   @state() private agentDraft = '';
   @state() private agentDraftHasContent = false;
   @state() private agentNotice = '';
+  private agentNoticeFailed = false;
   @state() private recoveryRequired = false;
   @state() private recoveryPending = false;
   @state() private recoveryError = '';
@@ -261,6 +270,9 @@ export class ChisoSDKChat extends LitElement {
   @state() private missingChat = false;
   private unsubscribeMissing?: () => void;
   @state() private startingSideChat = false;
+  @state() private sideCreationUncertain = false;
+  private sideCreationId = '';
+  private sideCreationHost = '';
   @state() private sideSelection?: SideChatSelection;
   @state() private clipboardError = '';
   @state() private amplifierVision?: boolean;
@@ -292,11 +304,56 @@ export class ChisoSDKChat extends LitElement {
   @state() private renameChatDraft = '';
   @state() private chatActionError = '';
   @state() private previewFocused = false;
+  @state() private utilityOverlay = false;
   @state() private drawerWidth = 0;
   private resizingDrawer = false;
   @state() private attachments: Attachment[] = [];
   @state() private dropActive = false;
-  @state() private settingsPending = false;
+  @state() private settingsPending = true;
+  @state() private queuedSend?: { id:string; target:string; draft:string; attachments:Attachment[]; kind:'user' | 'steer'; harness:string; generation?:string; selection?:Record<string,string> };
+  @state() private queuedNotice = '';
+  @state() private queuedSide?: {target:string;draft:string};
+  private sideCreationKey() { return `side:${this.sideStartTarget()}`; }
+  private sideStartTarget() { return JSON.stringify([this.sideRemoteHost,this.sideParentId,this.sideTabId]); }
+  private settingsControl() { return this.shadowRoot?.querySelector<ChisoSDKChatSettings>('chiso-sdk-chat-settings'); }
+  private cancelQueuedSend(message = 'Queued send cancelled. Your draft is ready to edit.') {
+    if (!this.queuedSend && !this.queuedSide) return;
+    this.queuedSide = undefined; this.queuedSend = undefined; this.queuedNotice = message;
+  }
+  private async flushQueuedSend() {
+    if (this.queuedSide) {
+      const pending = this.queuedSide;
+      if (pending.target !== this.sideStartTarget() || pending.draft !== this.flushDraft() || this.sessionId) { this.cancelQueuedSend(); return; }
+      if (this.sideSelection && this.isConnected && navigator.onLine) { this.queuedSide = undefined; void this.startSideChat(pending.draft.trim()); }
+      return;
+    }
+    const intent = this.queuedSend;
+    if (!intent || !this.isConnected) return;
+    if (intent.target !== this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.activeSession)}`) ||
+        this.sessionId !== this.activeSession || (!!intent.harness && intent.harness !== (this.chat?.harness || '')) ||
+        intent.draft !== this.flushDraft() || intent.attachments.length !== this.attachments.length ||
+        intent.attachments.some((a,i) => a !== this.attachments[i])) {
+      this.cancelQueuedSend(); return;
+    }
+    if (intent.kind !== (this.busy ? 'steer' : 'user') || (intent.generation && intent.generation !== this.turnGeneration)) {
+      this.cancelQueuedSend('The running turn changed. Review your draft and send again.'); return;
+    }
+    const control = this.settingsControl();
+    const admission = control?.admission;
+    if (!admission) {
+      // Provider catalogs are previews; confirm the effective saved selection
+      // before a preview read can authorize this queued input.
+      if (navigator.onLine && control?.requiresEffectiveConfirmation) control.requestReady();
+      return;
+    }
+    if (!navigator.onLine || this.stopPending() || this.continuationOpen || this.recoveryPending || this.submittingSessions.has(this.activeSession)) return;
+    const current = this.settingsControl()?.intendedSelection;
+    if (intent.selection && (!current || Object.entries(intent.selection).some(([key,value]) => current[key] !== value))) {
+      this.cancelQueuedSend('Chat settings changed. Review the controls and send again.'); return;
+    }
+    this.queuedSend = undefined; this.queuedNotice = '';
+    await this.send(intent, admission);
+  }
   @state() private voiceAvailable = false;
   @state() private voiceState: SDKVoiceState = 'idle';
   @state() private voiceStartedAt = 0;
@@ -401,16 +458,27 @@ export class ChisoSDKChat extends LitElement {
   private pendingInputs = new Map<string, number>();
   private parentScrollTop = 0;
   static styles = css`
+    ${workPlanStyles}
+    .work-charms { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); }
+    .work-charm { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2); max-width:100%; }
+    .plan-trigger::part(button) { gap:var(--ui-space-2); border-radius:var(--ui-radius-pill); }
+    .work-charm[data-tone='attention'] .plan-trigger::part(button) { color:var(--ui-text); }
+    .work-plan-popup { padding:var(--ui-space-7); overflow:auto; max-height:70dvh; box-sizing:border-box; }
+    .work-plan-popup header { display:flex; justify-content:space-between; gap:var(--ui-space-4); }
+    .work-plan-popup h2,.work-plan-popup h3 { margin:0; }
+    .work-plan-popup p { overflow-wrap:anywhere; }
+    .work-plan-popup .plan { margin:var(--ui-space-5) 0; padding:var(--ui-space-5); }
+    .plan-work-status { color:var(--ui-text-muted); }
+    .plan-next { white-space:pre-wrap; }
+    @media(max-width:700px) { .plan-trigger::part(button) { min-height:var(--ui-row-touch); } }
     ${subtleScrollbars}
     ${utilityPaneMotion}
     ${scrollEdgeFadeStyles}
     :host([side-mode]) .chat-screen-header { display:none; }
     :host { position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-content-font-size)/1.55 var(--ui-content-font-family); }
     .chat-screen-header { --ui-screen-header-background:transparent; }
-    .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
-    @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
-    .chat-screen-header.with-utility { --ui-screen-header-width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
-    :host([shell-actions]) .chat-screen-header.with-utility { --ui-screen-header-width:100%; width:var(--ui-screen-header-width); }
+    .chat-screen-header.utility-overlay-header { --ui-screen-header-gap:var(--ui-space-3); }
+    .chat-screen-header.with-utility { --ui-screen-header-padding-right:var(--ui-space-5); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
     .chat-action-error { padding:var(--ui-space-3) var(--ui-space-5); }
@@ -419,7 +487,6 @@ export class ChisoSDKChat extends LitElement {
     .chat-action-dialog p { margin:0 0 var(--ui-space-6); color:var(--ui-text-muted); }
     .chat-action-dialog-actions { display:flex; justify-content:flex-end; gap:var(--ui-space-3); margin-top:var(--ui-space-6); }
     @media (display-mode: window-controls-overlay) {
-      .chat-screen-header.with-utility { width:calc(100% - var(--utility-width) - var(--ui-screen-header-clearance,0px)); }
       .chat-screen-header chiso-ui-button { -webkit-app-region:no-drag; }
     }
     .breadcrumbs { min-width:0; flex:1; }
@@ -434,7 +501,6 @@ export class ChisoSDKChat extends LitElement {
     .agent-chat .reply pre { white-space:pre-wrap; overflow-wrap:anywhere; }
     .agent-step { margin:var(--ui-space-5) 0; padding:var(--ui-space-5) var(--ui-space-5); border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); }
     .agent-step pre { margin:var(--ui-space-3) 0 0; max-height:var(--ui-chat-agent-step-max-height); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:var(--ui-content-font-size)/1.5 var(--ui-font-mono); }
-    .agent-notice { color:var(--ui-text-muted); font-size:var(--ui-content-font-size); }
     .agent-history-error + .body { margin-top:var(--ui-space-5); }
     h1 { font-size:var(--ui-content-font-size); margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     button { font:inherit; cursor:pointer; }
@@ -443,10 +509,21 @@ export class ChisoSDKChat extends LitElement {
     .chat-title h1 { min-width:0; }
     .operator-crumb { display:inline-flex; flex:none; color:var(--ui-text-muted); }
     .chat-title small { display:block; color:var(--ui-text-muted); font-size:var(--ui-content-font-size); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .layout { overflow-x:clip; display:flex; flex:1; min-height:0; position:relative; }
+    .layout { overflow-x:clip; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:0; position:relative; }
+    .chat-screen-header { grid-column:1; grid-row:1; }
+    .layout > .chat { grid-column:1; grid-row:2; min-height:0; }
+    @media(min-width:768px) { .layout { container-type:inline-size; } .chat-screen-header { --ui-screen-header-available-width:100cqw; } }
+    .layout.preview-focused > .chat-screen-header, .layout.utility-overlay > .chat-screen-header, .layout.utility-overlay > .chat { grid-column:1 / -1; }
     .layout.preview-focused .chat { display:none; }
-    .layout.preview-focused .drawer { width:100%; flex:1; border-left:0; }
+    .layout.preview-focused .drawer { grid-column:1 / -1; grid-row:2; width:100%; flex:1; border-left:0; height:100%; margin-top:0; --wco-right-inset:0px; }
     .layout.preview-focused .drawer-resizer { display:none; }
+    /* If navigation leaves insufficient room for two control groups, utility
+       owns the body below the shared header instead of covering its actions. */
+    .layout.utility-overlay .drawer { position:relative; grid-column:1 / -1; grid-row:2; width:100%; height:100%; margin-top:0; margin-right:0; --wco-right-inset:0px; translate:100% 0; transition:translate var(--ui-motion-fast) ease, visibility var(--ui-motion-fast) allow-discrete; }
+    .layout.utility-overlay .drawer[data-open] { translate:0; }
+    .layout.utility-overlay .drawer-resizer { display:none; }
+    @starting-style { .layout.utility-overlay .drawer[data-open] { translate:100% 0; } }
+    @media(prefers-reduced-motion:reduce) { .layout.utility-overlay .drawer { transition:none; } }
     .chat { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; background-color:var(--ui-chat-backdrop-color); }
     .chat::before { content:''; position:absolute; inset:0; pointer-events:none; background:var(--ui-chat-art-ink); mask:var(--ui-chat-backdrop-mask) 0 0/var(--ui-chat-backdrop-tile-size) var(--ui-chat-backdrop-tile-size) repeat; }
     .chat > * { position:relative; }
@@ -468,36 +545,6 @@ export class ChisoSDKChat extends LitElement {
     .block.assistant { position:relative; margin-bottom:calc(var(--ui-control-sm) + var(--ui-space-8)); }
     .block.assistant:has(chiso-chat-visualization[mode="wide"]) { max-width:min(var(--ui-chat-visualization-wide-width),100%); }
     .block.work { margin-bottom:var(--ui-space-7); }
-    .work-digest { overflow:hidden; border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
-    .work-digest-head { padding:var(--ui-space-5) var(--ui-space-6); }
-    .work-digest-head h2 { margin:0; font:700 var(--ui-text-lg)/1.3 var(--ui-font-sans); }
-    .work-digest-summary { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); margin-top:var(--ui-space-1); }
-    .work-digest-summary p { margin:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .work-digest-count { display:inline-flex; align-items:center; gap:var(--ui-space-3); flex:none; color:var(--ui-text); font-size:var(--ui-text-sm); font-weight:650; }
-    .work-digest-count::before { content:''; width:var(--ui-space-3); height:var(--ui-space-3); border-radius:50%; background:var(--ui-warning); }
-    .work-digest-row { display:grid; grid-template-columns:var(--ui-space-1) minmax(0,1fr) auto; align-items:center; gap:var(--ui-space-5); box-sizing:border-box; width:100%; min-width:0; min-height:var(--ui-row-touch); padding:var(--ui-space-5) var(--ui-space-6); border-top:1px solid var(--ui-border); color:inherit; text-align:left; text-decoration:none; font:inherit; }
-    .work-digest-row[data-tone][data-goal-review] .work-digest-status { color:var(--ui-text-muted); }
-    .work-digest-row[data-goal-review] .work-digest-action { color:var(--ui-accent); }
-    @media(max-width:560px) {
-      .work-digest-row[data-goal-review] .work-digest-action { grid-column:2; }
-      .work-digest-row[data-goal-review] .work-digest-action-text { display:inline; }
-    }
-    .work-digest-row:hover { background:var(--ui-surface-hover); }
-    .work-digest-row:focus-visible { outline:2px solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); position:relative; z-index:var(--ui-z-local); }
-    .work-digest-marker { width:var(--ui-space-1); height:var(--ui-space-8); border-radius:var(--ui-radius-pill); background:var(--ui-accent); }
-    .work-digest-row[data-tone='attention'] .work-digest-marker { background:var(--ui-warning); }
-    .work-digest-row[data-tone='done'] .work-digest-marker { background:var(--ui-success); }
-    .work-digest-copy { display:block; min-width:0; }
-    .work-digest-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--ui-space-4); color:var(--ui-text-muted); font-size:var(--ui-text-xs); line-height:1.4; }
-    .work-digest-status { color:var(--ui-accent); font-weight:700; }
-    .work-digest-row[data-tone='attention'] .work-digest-status { color:var(--ui-warning); }
-    .work-digest-row[data-tone='done'] .work-digest-status { color:var(--ui-success); }
-    .work-digest-title { display:block; margin-top:var(--ui-space-1); font-size:var(--ui-text-lg); font-weight:650; line-height:1.35; overflow-wrap:anywhere; }
-    .work-digest-description { display:-webkit-box; margin-top:var(--ui-space-1); overflow:hidden; color:var(--ui-text-muted); font-size:var(--ui-text-sm); line-height:1.4; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
-    .work-digest-action { display:inline-flex; align-items:center; gap:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-weight:650; white-space:nowrap; }
-    .work-digest-row:hover .work-digest-action,.work-digest-row:focus-within .work-digest-action { color:var(--ui-text); }
-    @media(max-width:560px) { .work-digest-row { gap:var(--ui-space-4); } .work-digest-action-text { display:none; } }
-    @media(max-width:360px) { .work-digest-head,.work-digest-row { padding-inline:var(--ui-space-4); } }
     .work-stream { display:flex; align-items:center; gap:var(--ui-space-4); min-height:var(--ui-chat-activity-row-height); color:var(--ui-text-muted); font-size:var(--ui-text-lg); }
     .work-stream .activity-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .work-stream .pulse { width:var(--ui-chat-pulse-size); height:var(--ui-chat-pulse-size); flex:none; border-radius:50%; background:var(--ui-accent); animation:activity-pulse 1.35s ease-in-out infinite; }
@@ -615,21 +662,20 @@ export class ChisoSDKChat extends LitElement {
     .text .md-pre[data-streaming] { border-bottom-color:var(--ui-accent); }
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
-    :is(.text, .bubble) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
-    :is(.text, .bubble) .md-work-link,
+    :is(.text, .bubble, .work-charms) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
+    :is(.text, .bubble, .work-charms) .md-work-link,
     .text .md-file-link::part(button) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
     .md-work-status { display:inline-flex; flex:none; align-self:center; }
-    :is(.text, .bubble) .md-work-badge { white-space:nowrap; }
-    :is(.text, .bubble) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
-    :is(.text, .bubble) .md-work-badge a:hover,
+    :is(.text, .bubble, .work-charms) .md-work-badge { white-space:nowrap; }
+    :is(.text, .bubble, .work-charms) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
+    :is(.text, .bubble, .work-charms) .md-work-badge a:hover,
     .text .md-file-link::part(button):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble) .md-work-badge a:focus-visible,
+    :is(.text, .bubble, .work-charms) .md-work-badge a:focus-visible,
     .text .md-file-link::part(button):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
-    :is(.text, .bubble) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
-    :is(.text, .bubble) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
+    :is(.text, .bubble, .work-charms) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
+    :is(.text, .bubble, .work-charms) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
-    .work-digest-reference { flex:none; color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:2px; }
     .text .linked-chat-sender .md-chat-link { align-items:center; gap:var(--ui-space-1); padding:var(--ui-space-px) var(--ui-space-2); font-size:var(--ui-text-md); line-height:1.2; }
     .text .linked-chat-sender .md-chat-link svg { display:block; flex:none; }
     .text .md-image-link { display:inline-block; max-width:100%; }
@@ -672,11 +718,6 @@ export class ChisoSDKChat extends LitElement {
     .websearch-hint { margin:var(--ui-space-4) 0 0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); line-height:1.5; }
     /* Offset the composer's text inset against the transcript's narrow-width gutter. */
     .composer-wrap { position:relative; padding:0 var(--ui-space-7) var(--ui-space-7); }
-    .recovery-row { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); min-height:var(--ui-control-md); margin:0 auto var(--ui-space-2); display:flex; align-items:center; gap:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .recovery-row::before { content:''; flex:none; width:var(--ui-status-dot-size); height:var(--ui-status-dot-size); border-radius:50%; background:var(--ui-warning); }
-    .recovery-row span { min-width:0; flex:1; }
-    .recovery-row chiso-ui-button { flex:none; }
-    .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     ${chatActivityStyles}
     ${buttonGroupStyles}
@@ -689,7 +730,7 @@ export class ChisoSDKChat extends LitElement {
     /* The border extends 15px beyond each 760px transcript edge so typed text aligns with replies. */
     .composer { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); margin:auto; border:1px solid var(--ui-border); border-radius:var(--ui-radius-2xl); background:var(--ui-chat-composer-surface); padding:var(--ui-space-5) var(--ui-space-5) var(--ui-space-3); box-shadow:var(--ui-shadow-control); transition:border-color .15s,box-shadow .15s; }
     .composer-row { display:flex; }
-    .composer-controls { display:flex; align-items:center; gap:var(--ui-space-1); margin-top:var(--ui-space-2); min-height:var(--ui-control-md); }
+    .composer-controls { container-type:inline-size; container-name:compose-controls; display:flex; align-items:center; gap:var(--ui-space-1); margin-top:var(--ui-space-2); min-height:var(--ui-control-md); }
     .composer-controls .attach-picker { width:var(--ui-control-md); height:var(--ui-control-md); }
     .composer-controls chiso-sdk-chat-settings { flex:0 1 auto; }
     .side-agent-name { flex:none; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
@@ -720,7 +761,7 @@ export class ChisoSDKChat extends LitElement {
     }
     @media (prefers-reduced-motion:reduce) { .send-icon { animation:none; } }
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
-    .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
+    .drawer { position:relative; grid-column:2; grid-row:1 / span 2; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; min-height:0; height:100%; margin-top:0; background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
     .drawer[data-restoring] { transition:none; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
@@ -730,14 +771,6 @@ export class ChisoSDKChat extends LitElement {
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
     @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
-    :host([shell-actions]) .drawer { height:100%; margin-top:0; }
-    @media(max-width:767.98px) {
-      :host([shell-actions]) .drawer, :host([shell-actions]) .layout.preview-focused .drawer {
-        top:calc(var(--ui-window-chrome-height,0px) + var(--ui-nav-height) + env(safe-area-inset-top,0px));
-        height:calc(100dvh - var(--ui-window-chrome-height,0px) - var(--ui-nav-height) - env(safe-area-inset-top,0px));
-        padding-top:0;
-      }
-    }
     @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--ui-window-chrome-height,0px); height:calc(100dvh - var(--ui-window-chrome-height,0px)); } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
@@ -756,6 +789,8 @@ export class ChisoSDKChat extends LitElement {
     window.addEventListener('pageshow', this.resumeConnection);
     window.addEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.observe(this);
+    this.nativeWindowControls?.addEventListener('geometrychange', this.onNativeGeometry);
+    this.onNativeGeometry();
     window.addEventListener('keydown', this.stopVoiceOnEscape);
     window.addEventListener('dragover', this.preventFileNavigation);
     window.addEventListener('drop', this.preventFileNavigation);
@@ -786,11 +821,13 @@ export class ChisoSDKChat extends LitElement {
       if(id===this.sessionId && this.currentChatHost()===host) this.reconcileMissingChat();
     });
     this.unsubscribeChats = sdkChats.subscribe(() => {
-      const updated = sdkChats.chats.find(chat => chat.id === this.sessionId);
+      const host=this.currentChatHost();
+      const updated = sdkChats.chats.find(chat => chat.id === this.sessionId && (chat.remoteHost || '')===host);
       if (updated) {
         this.chat = updated;
         this.recoveryRequired = updated.state === 'uncertain' && !updated.recoveryChecking;
       }
+      this.syncWorkSubscriptions();
       this.requestUpdate();
     });
     this.unsubscribeVoice = sdkVoiceCall.subscribe(() => {
@@ -804,9 +841,7 @@ export class ChisoSDKChat extends LitElement {
     window.addEventListener('chiso-voice-settings-applied', this.onVoiceSettingsApplied);
     this.connect();
     this.queueWorkReferencesRefresh();
-    this.workReferencePoll = window.setInterval(() => {
-      if (!document.hidden) this.queueWorkReferencesRefresh();
-    }, 3000);
+
     void fetchVoiceStatus().then(status => {
       this.voiceAvailable = status.enabled && !status.restartRequired;
     });
@@ -816,9 +851,8 @@ export class ChisoSDKChat extends LitElement {
     this.workDigestTimer = undefined;
     if (this.workReferenceTimer) window.clearTimeout(this.workReferenceTimer);
     this.workReferenceTimer = undefined;
-    window.clearInterval(this.workReferencePoll);
-    this.workReferenceRequest?.abort();
-    this.workReferenceRequest = undefined;
+    for (const unsubscribe of this.workSubscriptions.values()) unsubscribe();
+    this.workSubscriptions.clear();
     window.removeEventListener('chiso-goal-changed', this.onGoalChanged);
     window.removeEventListener('chiso-goal-reconnected', this.onGoalReconnected);
     this.flushDraft();
@@ -835,6 +869,7 @@ export class ChisoSDKChat extends LitElement {
     window.removeEventListener('pageshow', this.resumeConnection);
     window.removeEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.disconnect();
+    this.nativeWindowControls?.removeEventListener('geometrychange', this.onNativeGeometry);
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
     window.removeEventListener('pagehide', this.onPageHide);
@@ -861,8 +896,10 @@ export class ChisoSDKChat extends LitElement {
     this.scrollFadeObserver.disconnect();
     this.scrollFadeBody = undefined;
     this.observedRows.clear();
+    this.cancelQueuedSend();
+    if (this.activeSession && this.attachments.length) retainedComposeAttachments.set(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.activeSession)}`, this.activeSession), this.attachments);
+    this.attachments = [];
     this.activeSession = '';
-    for (const a of this.attachments) if (a.preview) URL.revokeObjectURL(a.preview);
     this.unsubscribeMissing?.();
     super.disconnectedCallback();
   }
@@ -947,13 +984,15 @@ export class ChisoSDKChat extends LitElement {
     if (changed.has('sessionId')) { this.drawerMounted = false; this.connect(); void this.loadScheduledJob(); }
     if (this.drawerOpen) this.drawerMounted = true;
     if (changed.has('chat') || changed.has('sessionId')) {
-      const scope = this.chat?.id === this.sessionId ? `${this.sessionId}|${this.chat.remoteHost || ''}` : '';
+      const scope = this.chat?.id === this.sessionId ? offlineStorageKey(JSON.stringify([this.sessionId,this.chat.remoteHost || ''])) : '';
       if (scope !== this.workReferenceScope) {
         this.workReferenceScope = scope;
-        this.workReferenceRequest?.abort();
-        this.workReferenceRequest = undefined;
+        for (const unsubscribe of this.workSubscriptions.values()) unsubscribe();
+        this.workSubscriptions.clear(); this.workSources.clear();
         this.workReferences = [];
-        if (scope) this.queueWorkReferencesRefresh();
+        this.workDigest = new Map(); this.rowsCache=undefined;
+        this.openPlanId = '';
+        if (scope) this.syncWorkSubscriptions();
       }
     }
     if (!this.sessionId && changed.has('initialSideDraft')) {
@@ -973,8 +1012,11 @@ export class ChisoSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
-    if (this.shellActions && (changed.has('drawerOpen') || changed.has('sessionId'))) {
-      this.dispatchEvent(new CustomEvent('utility-state',{detail:{open:this.drawerOpen},bubbles:true,composed:true}));
+    if (changed.has('compact')) this.resizeUtilityForSpace();
+    if (this.isConnected && this.activeSession && changed.has('attachments')) saveComposeAttachments(draftKey(this.activeSession,'message'),this.attachments);
+    if (this.sideParentId && !this.sessionId) {
+      const prior = readComposeCreation(this.sideCreationKey());
+      if (prior && !this.startingSideChat) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; }
     }
     if (this.standalone && changed.has('chat') && this.chat) {
       document.title = `${this.chat.title || 'Chat'} · Chiso`;
@@ -1086,16 +1128,28 @@ export class ChisoSDKChat extends LitElement {
   }
   private widthLimits() {
     const available = this.shadowRoot?.querySelector<HTMLElement>('.layout')?.clientWidth || this.clientWidth || window.innerWidth;
-    return { min: Math.min(280, available / 2), max: Math.max(available / 2, available - 480), available };
+    const minimumUtility = Math.max(280, this.nativeControlsRight + 64);
+    return { min: Math.min(minimumUtility, available / 2), max: Math.max(available / 2, available - 480), available,
+      overlay: !this.compact && available < Math.max(600, minimumUtility * 2) };
   }
-  private readonly drawerResizeObserver = new ResizeObserver(() => {
-    if (!this.drawerOpen) return;
-    const { min, max } = this.widthLimits();
-    this.drawerWidth = Math.round(Math.max(min, Math.min(max, this.drawerWidth)));
-  });
+  private nativeControlsRight = 0;
+  private readonly nativeWindowControls = (navigator as Navigator & {windowControlsOverlay?:EventTarget}).windowControlsOverlay;
+  private readonly onNativeGeometry = () => {
+    // Geometrychange follows the browser's final control-area update; a resize
+    // event can briefly expose the previous titlebar rectangle.
+    this.nativeControlsRight = Number.parseFloat(getComputedStyle(this).getPropertyValue('--wco-right-inset')) || 0;
+    this.resizeUtilityForSpace();
+  };
+  private resizeUtilityForSpace(): void {
+    const { min, max, overlay } = this.widthLimits();
+    this.utilityOverlay = overlay;
+    if (this.drawerOpen) this.drawerWidth = Math.round(Math.max(min, Math.min(max, this.drawerWidth)));
+  }
+  private readonly drawerResizeObserver = new ResizeObserver(() => this.resizeUtilityForSpace());
   private openDrawer() {
     if (this.drawerOpen) { this.drawerOpen = false; this.previewFocused = false; return; }
-    const { min, max, available } = this.widthLimits();
+    const { min, max, available, overlay } = this.widthLimits();
+    this.utilityOverlay = overlay;
     let stored = 0;
     try { stored = Number(localStorage.getItem(this.drawerKey())) || 0; } catch { /* private browsing */ }
     this.drawerWidth = Math.round(Math.max(min, Math.min(max, stored || available / 2)));
@@ -1105,7 +1159,7 @@ export class ChisoSDKChat extends LitElement {
     try { localStorage.setItem(`chiso.chat.pane-mode:${this.sessionId}`, mode); } catch { /* storage unavailable */ }
     if (mode === 'chat') {
       this.drawerOpen = false; this.previewFocused = false; this.mobileWorkDetail = false;
-      const trigger = this.workReturnFocus || (this.shadowRoot?.querySelector('.drawer')?.contains(this.shadowRoot.activeElement) ? this.shadowRoot.querySelector<HTMLElement>('.pane-controls chiso-ui-button') : undefined);
+      const trigger = this.workReturnFocus || (this.shadowRoot?.querySelector('.drawer')?.contains(this.shadowRoot.activeElement) ? this.shadowRoot.querySelector('chiso-shell-actions')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Close utility pane"]') : undefined);
       this.workReturnFocus = undefined;
       if (trigger) void this.updateComplete.then(() => { if (trigger.isConnected) trigger.focus(); });
       return;
@@ -1154,7 +1208,7 @@ export class ChisoSDKChat extends LitElement {
     }
     this.workReturnFocus = this.compact ? trigger : undefined;
     this.mobileWorkDetail = this.compact;
-    this.openWorkTitle = title || this.workDigest.get(id)?.work?.title || 'Work item';
+    this.openWorkTitle = title || this.workEntry(id,host)?.work?.title || 'Work item';
     this.setPaneMode('split');
     await this.updateComplete;
     await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showWorkItem(id, host, notice, goalRevision);
@@ -1247,8 +1301,10 @@ export class ChisoSDKChat extends LitElement {
     this.voiceState = call?.chatId === this.sessionId ? call.state : 'idle';
     this.voiceStartedAt = call?.chatId === this.sessionId ? call.startedAt : 0;
     this.voiceError = '';
-    for (const attachment of this.attachments) if (attachment.preview) URL.revokeObjectURL(attachment.preview);
-    this.attachments = [];
+    this.cancelQueuedSend();
+    if (this.activeSession && this.attachments.length) retainedComposeAttachments.set(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.activeSession)}`, this.activeSession), this.attachments);
+    this.attachments = retainedComposeAttachments.get(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}`)) || readComposeAttachments(draftKey(this.sessionId,'message'),this.currentChatHost(this.sessionId));
+    retainedComposeAttachments.delete(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}`));
     this.clipboardError = '';
     this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
@@ -1287,14 +1343,14 @@ export class ChisoSDKChat extends LitElement {
     this.rowHeights.clear(); this.visibleStart = 0; this.visibleEnd = 0;
     this.selectedAgent = ''; this.parentScrollTop = 0; this.agentEvents = null; this.agentHistoryError = '';
     this.recoveryPending = false; this.recoveryError = ''; this.recoveryErrorDetail = '';
-    this.error = ''; this.continuationOpen = false; this.settingsPending = false; this.showScrollBottom = false;
+    this.error = ''; this.continuationOpen = false; this.settingsPending = true; this.cancelQueuedSend(); this.showScrollBottom = false;
     if(this.missingChat) {this.reconcileMissingChat();return;}
     const retained = retainedChatViews.get(transcriptIdentity(this.sessionId,this.currentChatHost()));
     if (retained) {
       retainedChatViews.delete(transcriptIdentity(this.sessionId,this.currentChatHost()));
       retained.restore(this);
       if (this.workDigest.size) this.queueWorkDigestRefresh();
-      this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId) || this.chat;
+      this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId && (chat.remoteHost || '')===this.currentChatHost()) || this.chat;
       this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
       this.restoringScroll = true;
       void this.restoreRetainedScroll(epoch, retained.scroll);
@@ -1308,7 +1364,7 @@ export class ChisoSDKChat extends LitElement {
       anchor:anchor && (anchor.kind === 'user' || anchor.kind === 'assistant') && Number.isFinite(anchor.offset) &&
         ((typeof anchor.id === 'string' && anchor.id.length > 0) || (typeof anchor.at === 'string' && Number.isFinite(Date.parse(anchor.at)))) ? anchor : undefined,
     } : undefined;
-    this.chat = sdkChats.chats.find(c => c.id === this.sessionId) || cached?.chat;
+    this.chat = sdkChats.chats.find(c => c.id === this.sessionId && (c.remoteHost || '')===this.currentChatHost()) || cached?.chat;
     this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
     this.busy = this.chat?.state === 'working';
     if (cached?.blocks.length) {
@@ -1433,12 +1489,19 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private onDraftInput(event: InputEvent) {
+    if (!this.queuedSend && !this.queuedSide) this.queuedNotice = '';
+    this.cancelQueuedSend();
     this.stopDictation();
     const textarea = event.currentTarget as HTMLTextAreaElement;
     const value = textarea.value;
+    if (this.sideParentId && !this.sessionId) {
+      const receipt = readComposeCreation(this.sideCreationKey());
+      if (receipt) saveComposeCreation(this.sideCreationKey(),{...receipt,superseded:true,recoveryDraft:value});
+    }
     const previousValue = this.pendingDraft ?? this.draft;
     // New composition owns its draft, even when it repeats prior wording.
-    if (this.activeSession) savePendingDrafts(this.activeSession, []);
+    // Preserve the receipt while giving new composition ownership of its draft.
+    if (this.activeSession) savePendingDrafts(this.activeSession, pendingDrafts(this.activeSession).map(row => ({...row,superseded:true})));
     this.pendingDraft = value;
     if (this.sideParentId && !this.sessionId) this.dispatchSideDraft(value);
     this.draftHasContent = !!value.trim();
@@ -1545,7 +1608,13 @@ export class ChisoSDKChat extends LitElement {
     this.setAgentDraft(value, false);
     return value;
   }
-  private currentChatHost(id=this.sessionId) {return this.sideMode ? this.sideRemoteHost : chatHost(id) || (this.chat?.id===id ? this.chat.remoteHost || '' : '');}
+  private currentChatHost(id=this.sessionId) {
+    if (this.sideMode) return this.sideRemoteHost;
+    if (id===this.sessionId && this.remoteHost!==undefined) return this.remoteHost;
+    const route=new URLSearchParams(location.hash.slice(1));
+    if (route.get('chat')===id) return route.get('host') || '';
+    return chatHost(id) || (this.chat?.id===id ? this.chat.remoteHost || '' : '');
+  }
   private chatPath(path: string, id = this.sessionId) {
     // A local ID resolves to ''. Do not borrow the previous chat's remote
     // host while the component is switching to a different conversation.
@@ -1686,13 +1755,14 @@ export class ChisoSDKChat extends LitElement {
   }
   private openStream(id: string, epoch: number) {
     if (this.missingChat || epoch !== this.historyEpoch) return;
-    const source = new EventSource(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
+    const host=this.currentChatHost(id);
+    const source = new EventSource(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
     this.stream = source;
     this.streamOpenedAt = Date.now();
     source.onopen = () => { if (this.stream === source) this.streamOpenedAt = Date.now(); };
     source.addEventListener('snapshot', e => {
       if (epoch !== this.historyEpoch || this.stream !== source) return;
-      try { this.chat = {...JSON.parse((e as MessageEvent).data) as SDKChat, remoteHost:chatHost(id) || this.sideRemoteHost || undefined}; }
+      try { this.chat = {...JSON.parse((e as MessageEvent).data) as SDKChat, remoteHost:host || undefined}; }
       catch { this.failStream(source, id, epoch); return; }
       if (this.reconnectFailed) { this.reconnectFailed = false; this.error = ''; }
       this.busy = this.chat.state === 'working';
@@ -1757,7 +1827,8 @@ export class ChisoSDKChat extends LitElement {
     for (const event of this.loadedEvents) this.onEvent(event);
     this.replaying = false;
     this.busy = busy;
-    this.queueWorkDigestRefresh();
+    this.rebuildWorkDigest();
+    this.queueWorkReferencesRefresh();
   }
 
   private queueWorkDigestRefresh() {
@@ -1774,48 +1845,83 @@ export class ChisoSDKChat extends LitElement {
       void this.refreshWorkReferences();
     }, 80);
   }
-  private async refreshWorkReferences() {
-    if (!this.workReferenceScope || !this.chat || this.chat.id !== this.sessionId || this.workReferenceRequest) return;
-    const request = this.workReferenceRequest = new AbortController();
-    const scope = this.workReferenceScope;
-    const host = this.chat.remoteHost || '';
-    try {
-      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-work')), {cache:'no-store', signal:request.signal});
-      const result = response.ok ? await response.json() as {work: (Omit<WorkReference, 'remoteHost' | 'reference'> & {reference?:string})[]} : undefined;
-      if (request.signal.aborted || scope !== this.workReferenceScope) return;
-      const references = result?.work.flatMap(item => item.reference ? [{
-        id:item.id, reference:item.reference, title:item.title, remoteHost:host,
-        status:item.status, ownerSessionId:item.ownerSessionId,
-      }] : []) || [];
-      if (JSON.stringify(references) !== JSON.stringify(this.workReferences)) this.workReferences = references;
-    } catch {
-      if (!request.signal.aborted && scope === this.workReferenceScope && this.workReferences.length) this.workReferences = [];
-    } finally {
-      if (this.workReferenceRequest === request) this.workReferenceRequest = undefined;
+  private workKey(id:string,host=this.chat?.remoteHost || '') { return JSON.stringify([host,id]); }
+  private workEntry(id:string,host=this.chat?.remoteHost || '') { return this.workDigest.get(this.workKey(id,host)); }
+  private syncWorkSubscriptions() {
+    if (!this.isConnected || !this.workReferenceScope) return;
+    const selected=this.chat?.remoteHost || '';
+    const hosts=new Set(['',selected,...sdkChats.remoteHosts.filter(host=>host.state==='connected').map(host=>host.id)]);
+    for (const [host,unsubscribe] of this.workSubscriptions) if (!hosts.has(host)) {
+      unsubscribe();this.workSubscriptions.delete(host);
+      const previous=this.workSources.get(host);
+      if (previous) this.workSources.set(host,{...previous,error:true});
     }
+    for (const host of hosts) if (!this.workSubscriptions.has(host)) {
+      const scope=this.workReferenceScope;
+      this.workSubscriptions.set(host,subscribeWorkSnapshot(host,(items,fresh,namespace)=>{
+        if (scope===this.workReferenceScope) this.acceptWorkSnapshot(host,items,fresh,namespace);
+      }));
+    }
+    this.rebuildWorkDigest();
   }
-  private async refreshWorkDigest() {
-    const epoch = this.historyEpoch;
-    const host = this.chat?.remoteHost || '';
-    const requested = this.workDigest;
-    const ids = [...requested.keys()];
-    const results = await Promise.allSettled(ids.map(async id => {
-      const response = await fetch(apiPath(remoteChatPath(host, `/api/sdk-work/${encodeURIComponent(id)}`)), { cache:'no-store' });
-      if (!response.ok) throw new Error(`Work ${id} unavailable (${response.status})`);
-      return await response.json() as DigestWork;
-    }));
-    if (epoch !== this.historyEpoch) return;
-    const next = new Map(this.workDigest);
-    ids.forEach((id, index) => {
-      const entry = next.get(id);
-      if (!entry || (entry.proposedRevision ?? 0) > (requested.get(id)?.proposedRevision ?? 0)) return;
-      const result = results[index];
-      if (result.status === 'fulfilled' && (entry.work?.revision ?? 0) > (result.value.revision ?? 0)) return;
-      next.set(id, result.status === 'fulfilled' ? {...entry, work:result.value, error:false} : {...entry, error:true});
-    });
-    this.workDigest = next;
-    this.requestUpdate();
+  private refreshWorkReferences(host?:string) {
+    if (host!==undefined) {
+      if (this.workSubscriptions.has(host)) refreshWorkSnapshot(host);
+      else this.planLoading=false;
+    } else for (const source of this.workSubscriptions.keys()) refreshWorkSnapshot(source);
   }
+  private acceptWorkSnapshot(host:string,items:readonly WorkSnapshot[] | undefined,fresh:boolean,namespace:string) {
+    const previous=this.workSources.get(host);
+    if (previous && previous.namespace!==namespace) {
+      if (this.workDigest.get(this.openPlanId)?.remoteHost===host) this.openPlanId='';
+      this.workDigest=new Map([...this.workDigest].filter(([,entry])=>entry.remoteHost!==host));
+    }
+    this.workSources.set(host,{items:items || previous?.items || [],namespace,error:!items});
+    if (fresh && this.workDigest.get(this.openPlanId)?.remoteHost===host) this.planLoading=false;
+    this.rebuildWorkDigest();
+  }
+  private rebuildWorkDigest() {
+    const selected=this.chat?.remoteHost || '';
+    const source=this.workSources.get(selected);
+    this.workReferences=source && !source.error ? source.items.flatMap(work=>work.reference ? [{id:work.id,reference:work.reference,title:work.title,remoteHost:selected,status:work.status,ownerSessionId:work.ownerSessionId}] : []) : [];
+    type Group={work:WorkSnapshot; namespace:string; paths:{host:string;error:boolean}[]};
+    const groups=new Map<string,Group>();
+    for (const [host,current] of this.workSources) for (const work of current.items) {
+      const identity=JSON.stringify([current.namespace || host,work.id]);
+      const group=groups.get(identity);
+      if (group) {
+        group.paths.push({host,error:current.error});
+        if ((work.revision ?? 0)>(group.work.revision ?? 0)) group.work=work;
+      } else groups.set(identity,{work,namespace:current.namespace,paths:[{host,error:current.error}]});
+    }
+    const next=new Map<string,DigestEntry>();
+    // Revision and relevance belong to the account's canonical Work record;
+    // transport preference must never let a delayed alias roll either back.
+    for (const group of [...groups.values()].sort((a,b)=>(a.work.createdAt || '').localeCompare(b.work.createdAt || '') || a.work.id.localeCompare(b.work.id))) {
+      const {work,namespace,paths}=group;
+      const creator=work.createdBy;
+      const sameAccount=paths.some(path=>path.host===selected) || !!source?.namespace && namespace===source.namespace;
+      const createdHere=creator?.sessionId===this.sessionId && (creator.kind==='remote-chat'
+        ? !!source?.namespace && creator.scope===source.namespace : sameAccount);
+      const linkedHere=sameAccount && (work.ownerSessionId===this.sessionId || work.sessionIds?.includes(this.sessionId));
+      if (!createdHere && !linkedHere) continue;
+      const previousPair=[...this.workDigest].find(([,entry])=>entry.workId===work.id &&
+        (namespace ? entry.namespace===namespace : paths.some(path=>path.host===(entry.remoteHost || ''))));
+      const transport=paths.find(path=>path.host===selected && !path.error) ||
+        paths.find(path=>path.host===previousPair?.[1].remoteHost && !path.error) ||
+        paths.find(path=>!path.error) || paths.find(path=>path.host===selected) || paths[0];
+      const host=transport.host;
+      const key=this.workKey(work.id,host);
+      const old=this.workDigest.get(key);
+      const previous=previousPair?.[1] || (old?.namespace===undefined || old.namespace===namespace ? old : undefined);
+      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace,at:work.updatedAt || '',work,error:transport.error,proposedRevision:previous?.proposedRevision ?? (work.status==='open' && work.readiness==='draft' && !work.ownerSessionId && !work.dispatch && work.goalRevision!==work.goalFiledRevision && work.goalRevision!==work.goalApprovedRevision ? work.goalRevision : undefined)});
+      if (previousPair && this.openPlanId===previousPair[0] && previousPair[0]!==key) {
+        this.openPlanId=key;this.planLoading=false;
+      }
+    }
+    this.workDigest=next;this.rowsCache=undefined;this.requestUpdate();
+  }
+  private refreshWorkDigest() { this.refreshWorkReferences(); }
   private async fillRecentHistory(epoch: number) {
     if (this.fillingRecent) return;
     this.fillingRecent = true;
@@ -2020,6 +2126,10 @@ export class ChisoSDKChat extends LitElement {
   private onEvent(event: SDKEvent) {
     if (event.type === 'input.accepted' && event.inputId) this.settleInputDraft(this.activeSession, event.inputId);
     if (event.type === 'thinking.delta') return;
+    if (event.type === 'work.updated') {
+      if (!this.replaying) this.queueWorkReferencesRefresh();
+      return; // A progress invalidation never adds transcript blocks or scrolls.
+    }
     const harness = event.harness || this.chat?.priorNativeSegments?.[0]?.harness || this.chat?.harness;
     const unified = harness === 'amplifier-unified';
     const orderedAssistantText = unified || harness === 'opencode';
@@ -2295,8 +2405,9 @@ export class ChisoSDKChat extends LitElement {
       if (event.workId) {
         if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
         const next = new Map(this.workDigest);
-        const previous = next.get(event.workId);
-        next.set(event.workId, { workId:event.workId, text:event.text || 'Work needs attention.', at:event.at || '', count:(previous?.count || 0) + 1, work:previous?.work, proposedRevision:previous?.proposedRevision });
+        const key=this.workKey(event.workId);
+      const previous = next.get(key);
+        next.set(key, { remoteHost:this.chat?.remoteHost || '', namespace:this.workSources.get(this.chat?.remoteHost || '')?.namespace, workId:event.workId, text:event.text || 'Work needs attention.', at:event.at || '', count:(previous?.count || 0) + 1, work:previous?.work, proposedRevision:previous?.proposedRevision });
         this.workDigest = next;
         if (!this.replaying) this.queueWorkDigestRefresh();
       } else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:event.text || 'Work needs attention.', at:event.at });
@@ -2304,17 +2415,15 @@ export class ChisoSDKChat extends LitElement {
     else if (event.type === 'work.goal.proposed' && event.workId) {
       if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
       const next = new Map(this.workDigest);
-      const previous = next.get(event.workId);
+      const key=this.workKey(event.workId);
+      const previous = next.get(key);
       const proposedRevision = Math.max(previous?.proposedRevision ?? 0, event.workGoalRevision ?? 0);
-      next.set(event.workId, { workId:event.workId, text:'', at:event.at || '', count:0, ...previous, proposedRevision });
+      next.set(key, { remoteHost:this.chat?.remoteHost || '', namespace:this.workSources.get(this.chat?.remoteHost || '')?.namespace, workId:event.workId, text:'', at:event.at || '', count:0, ...previous, proposedRevision });
       this.workDigest = next;
       if (!this.replaying) {
         this.queueWorkReferencesRefresh();
         this.queueWorkDigestRefresh();
       }
-    }
-    else if (event.type === 'work.updated' && event.workId && !this.replaying) {
-      this.queueWorkDigestRefresh();
     }
     else if (event.type === 'goal.progress') {
       if (this.chat) this.chat = { ...this.chat, goalState: event.goalState, goalReason: event.goalReason, goalSummary: event.goalSummary };
@@ -2571,6 +2680,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private removeAttachment(localId: string) {
+    this.cancelQueuedSend();
     const item = this.attachments.find(a => a.localId === localId);
     if (item?.preview) URL.revokeObjectURL(item.preview);
     this.attachments = this.attachments.filter(a => a.localId !== localId);
@@ -2776,8 +2886,8 @@ export class ChisoSDKChat extends LitElement {
         if (this.activeSession === sessionId) this.setAgentDraft('');
         else writeDraft(sessionId, 'agent', '');
       }
-      if (this.activeSession === sessionId) this.agentNotice = 'Steering request sent to the root session.';
-    } catch (error) { if (this.activeSession === sessionId) this.agentNotice = String(error); }
+      if (this.activeSession === sessionId) { this.agentNoticeFailed = false; this.agentNotice = 'Steering request sent to the root session.'; }
+    } catch (error) { if (this.activeSession === sessionId) { this.agentNoticeFailed = true; this.agentNotice = String(error); } }
   }
   private toolKind(block: { name?: string }): ToolKind {
     const name = (block.name || '').toLowerCase();
@@ -3027,6 +3137,9 @@ export class ChisoSDKChat extends LitElement {
         }
       }
     }
+    if (this.workDigest.size && !visibleBlocks.some(block => block.kind === 'work-digest')) {
+      rows.push({key:'live-work-plan',block:{key:-237,turn:0,kind:'work-digest',text:''}});
+    }
     const visibleRows = rows;
     this.rowsCache = { blocks:this.blocks, workingTurn, rows:visibleRows };
     return visibleRows;
@@ -3223,7 +3336,7 @@ export class ChisoSDKChat extends LitElement {
   private digestState(entry: DigestEntry): {tone:'attention'|'done'|'progress'; label:string; action:string; description:string; title:string} {
     const work = entry.work;
     const title = work?.title || entry.text.split(': ').slice(1).join(': ').replace(/\. Open the Work tab for details\.$/, '') || 'Work item';
-    const kickoff = work ? work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed' : entry.text.startsWith('Work kickoff needs inspection:');
+    const kickoff = work ? !['done','cancelled'].includes(work.status) && (work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed') : entry.text.startsWith('Work kickoff needs inspection:');
     const stoppedWorker = work ? !!work.blockedReason?.startsWith('Worker chat stopped') : entry.text.startsWith('Work needs inspection:');
     const clip = (value:string) => {
       const plain = value.replace(/\s+/g, ' ').trim();
@@ -3234,11 +3347,12 @@ export class ChisoSDKChat extends LitElement {
     if (kickoff) return {tone:'attention',label:'Inspect kickoff',action:'Inspect kickoff',title,description:clip(detail || 'Chat acceptance was not confirmed. Inspect the worker chat before retrying.')};
     if (stoppedWorker) return {tone:'attention',label:'Worker stopped',action:'Inspect worker',title,description:clip(detail || 'The worker chat stopped. Inspect its transcript before deciding what to do next.')};
     if (work?.status === 'review') return {tone:'attention',label:'Ready for review',action:'Review work',title,description:clip(work.outcome || work.progress || work.nextAction || 'Review the reported work and evidence.')};
-    if (work?.status === 'blocked') return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
+    if (work && (work.status === 'blocked' || work.needsHuman)) return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
     if (!work && entry.text.startsWith('Work completed:')) return {tone:'done',label:'Completed',action:'Review outcome',title,description:'Work completed. Open the record for the outcome.'};
-    if (work?.status === 'cancelled' || entry.text.startsWith('Work stopped:')) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
+    if (work?.status === 'cancelled' || (!work && entry.text.startsWith('Work stopped:'))) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
+    if (work?.status === 'open') return {tone:'progress',label:'Open',action:'Open Work item',title,description:clip(detail || 'Work has not started.')};
     const owner = work?.ownerSessionId || work?.dispatch?.sessionId;
-    const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (this.chat?.remoteHost || ''))?.title || owner.slice(0, 8) : '';
+    const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (entry.remoteHost || ''))?.title || owner.slice(0, 8) : '';
     return {tone:'progress',label:'In progress',action:'Open Work item',title,description:clip(`${worker ? `Worker: ${worker}${detail ? ' · ' : ''}` : ''}${detail || (entry.error ? 'Details unavailable; open the Work record.' : 'Work claimed.')}`)};
   }
   private pendingWorkGoal(entry: DigestEntry) {
@@ -3249,26 +3363,40 @@ export class ChisoSDKChat extends LitElement {
       work.goalRevision !== work.goalFiledRevision && work.goalRevision !== work.goalApprovedRevision;
   }
   private workDigestView() {
-    const entries = [...this.workDigest.values()].flatMap(entry => {
-      if (this.pendingWorkGoal(entry)) return [{entry, goalRevision:entry.work?.goalRevision, state:{
-        tone:'attention', label:'Goal ready for review', action:'Review goal',
-        title:entry.work!.title, description:`Revision ${entry.work!.goalRevision}`,
-      }}];
-      return entry.count ? [{entry, goalRevision:undefined, state:this.digestState(entry)}] : [];
-    });
-    if (!entries.length) return nothing;
-    // Concept B places completed outcomes ahead of active work after inspection rows.
-    const sortAt = (value:string) => Date.parse(value) || 0;
-    entries.sort((a,b) => (a.state.tone === 'attention' ? 0 : a.state.tone === 'done' ? 1 : 2) - (b.state.tone === 'attention' ? 0 : b.state.tone === 'done' ? 1 : 2) || sortAt(b.entry.at) - sortAt(a.entry.at));
-    const attention = entries.filter(row => row.state.tone === 'attention').length;
-    const updates = entries.reduce((total,row) => total + row.entry.count + Number(this.pendingWorkGoal(row.entry)), 0);
-    return html`<section class="work-digest" aria-label="Work from this chat"><header class="work-digest-head"><h2>Work from this chat</h2><div class="work-digest-summary"><p>${entries.length} item${entries.length === 1 ? '' : 's'} · ${updates} update${updates === 1 ? '' : 's'}</p>${attention ? html`<span class="work-digest-count">${attention} need${attention === 1 ? 's' : ''} attention</span>` : nothing}</div></header>
-      ${entries.map(({entry,state,goalRevision}) => html`<a class="work-digest-row" href=${this.workHref(entry.workId, goalRevision)} ?data-goal-review=${!!goalRevision} data-tone=${state.tone} data-work-id=${entry.workId} aria-label=${`${entry.work?.reference || 'Work item'}: ${state.label}: ${state.title}. ${state.action}`} @click=${(event:MouseEvent) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(entry.workId, event.currentTarget as HTMLElement, state.title, undefined, false, goalRevision); }}>
-        <span class="work-digest-marker" aria-hidden="true"></span>
-        <span class="work-digest-copy"><span class="work-digest-meta">${entry.work?.reference ? html`<span class="work-digest-reference">${entry.work.reference}</span>` : nothing}<span class="work-digest-status">${state.label}</span>${entry.at ? html`<time datetime=${entry.at}>${new Date(entry.at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>` : nothing}</span><span class="work-digest-title">${state.title}</span><span class="work-digest-description">${state.description}</span></span>
-        <span class="work-digest-action" aria-hidden="true"><span class="work-digest-action-text">${state.action}</span>${icon(ChevronRight, {size:16})}</span>
-      </a>`)}
-    </section>`;
+    const host = this.chat?.remoteHost || '';
+    return html`<section class="work-charms" aria-label="Work progress">${[...this.workDigest.values()].map(entry => {
+      const work = entry.work;
+      const state = this.digestState(entry);
+      const {done,total} = planCounts(work?.plan);
+      const workHost=entry.remoteHost || '';
+      const key=this.workKey(entry.workId,workHost);
+      const place=workHost ? ` on ${sdkChats.remoteHosts.find(host=>host.id===workHost)?.name || workHost}` : '';
+      const reference = !entry.error && work?.reference ? {id:work.id,reference:work.reference,title:work.title,remoteHost:workHost,status:work.status,ownerSessionId:work.ownerSessionId} : undefined;
+      const goalRevision = this.pendingWorkGoal(entry) ? work?.goalRevision : undefined;
+      const label = entry.error ? 'Plan unavailable' : goalRevision ? 'Review goal' : `${work?.heldByHuman || work?.readiness === 'held' ? 'On hold' : work?.status === 'open' ? 'Open' : state.label} · ${work?.plan?.length ? `${done}/${total} steps` : 'No plan'}`;
+      return keyed(key,html`<div class="work-charm" data-work-id=${entry.workId} data-work-host=${workHost} data-tone=${state.tone}>
+        ${reference ? renderWorkReference(reference,this.sessionId,host,(item,trigger,ownerOnly) => this.openWorkItem(item.id,trigger,item.title,item.remoteHost,ownerOnly)) : html`<a href=${this.workHref(entry.workId,undefined,workHost)} @click=${(event:MouseEvent) => { if(event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(entry.workId,event.currentTarget as HTMLElement,work?.title,workHost); }}>${work?.reference || 'Work item'}</a>`}
+        <chiso-ui-button class="plan-trigger" variant="secondary" tone="muted" size="small" haspopup="dialog" .expanded=${this.openPlanId === key} accessible-label=${`${work?.reference || 'Work item'}${place}: ${label}. ${work?.title || 'Open current plan'}`} @click=${(event:MouseEvent) => {
+          if(goalRevision) { this.openWorkItem(entry.workId,event.currentTarget as HTMLElement,work?.title,workHost,false,goalRevision); return; }
+          this.openPlanId = key;
+          this.planLoading = true;
+          this.refreshWorkReferences(workHost);
+        }}>${label}${icon(ChevronDown,{size:14})}</chiso-ui-button>
+      </div>`);
+    })}</section>`;
+  }
+  private workPlanPopup() {
+    if (!this.openPlanId) return nothing;
+    const [planHost,planID]=JSON.parse(this.openPlanId) as [string,string];
+    const entry = this.workDigest.get(this.openPlanId);
+    const work = entry?.work;
+    const available = !!work && !entry?.error && !this.planLoading;
+    const place=entry?.remoteHost ? sdkChats.remoteHosts.find(host=>host.id===entry.remoteHost)?.name || entry.remoteHost : '';
+    return html`<chiso-ui-dialog open size="compact" presentation="adaptive" label=${`${work?.reference || 'Work'} plan`} @dismiss=${() => { this.openPlanId = ''; }}>
+      <div class="work-plan-popup"><header><div><h2>${work?.reference || 'Work'} plan</h2><p>${work?.title || 'Work item'}</p>${place ? html`<p class="plan-work-status">On ${place}</p>` : nothing}</div><chiso-ui-button variant="quiet" size="small" accessible-label="Close plan" @click=${() => { this.openPlanId = ''; }}>Close</chiso-ui-button></header>
+      ${available ? html`<p class="plan-work-status">${this.digestState(entry!).label}${work.heldByHuman || work.readiness === 'held' ? ' · On hold' : ''}</p>${renderWorkPlan(work.plan)}${work.nextAction ? html`<p class="plan-next"><strong>Next action</strong><br>${work.nextAction}</p>` : nothing}${work.blockedReason ? html`<p class="plan-next"><strong>Blocker</strong><br>${work.blockedReason}</p>` : nothing}` : html`<p role="status">${this.planLoading ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}
+      <chiso-ui-button variant="secondary" @click=${(event:MouseEvent) => { this.openPlanId=''; this.openWorkItem(planID,event.currentTarget as HTMLElement,work?.title,planHost); }}>Open Work</chiso-ui-button></div>
+    </chiso-ui-dialog>`;
   }
   private transcript(agents: AgentView[]) {
     const rows = this.transcriptRows();
@@ -3380,6 +3508,38 @@ export class ChisoSDKChat extends LitElement {
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
     </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
   }
+  private turnErrors(turn:number):string[] {
+    const settings = this.settingsControl()?.issue;
+    const sideSettings = this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue;
+    const errors = [this.error,settings,sideSettings,this.clipboardError,this.dictationError,this.recoveryError,this.goalNotice,
+      this.commandFailed ? this.commandNotice : '',this.goalifyError,this.chatActionError,this.agentHistoryError,this.agentNoticeFailed ? this.agentNotice : ''];
+    for (const block of this.blocks) if (block.turn === turn) {
+      if (block.kind === 'error') errors.push(block.text);
+      else if (block.kind === 'tool' && this.toolFailed(block)) errors.push(`${block.name || 'Tool'} failed.`);
+    }
+    const outcome = this.unsuccessfulTurns.get(turn);
+    if (outcome && /failed|unknown|unconfirmed|interrupted/i.test(outcome)) errors.push(outcome);
+    if (this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused') errors.push('This turn was interrupted. Partial output is preserved.');
+    if (this.sideCreationUncertain || (pendingDrafts(this.activeSession).length && !this.submittingSessions.has(this.activeSession))) errors.push('Message acceptance needs confirmation before another send.');
+    if (draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message'))) errors.push('This draft could not be saved. Keep this window open.');
+    for (const file of this.attachments) if (file.error) errors.push(`${file.file.name}: ${file.error}`);
+    return [...new Set(errors.filter((error):error is string => !!error))];
+  }
+  private sendStatusDetails() {
+    const pending = !!this.queuedSend || !!this.queuedSide;
+    const unconfirmed = pendingDrafts(this.activeSession).length > 0 && !this.submittingSessions.has(this.activeSession);
+    return html`${pending || this.queuedNotice ? html`<section aria-label="Pending send"><strong>${pending ? 'Pending send' : 'Send'}</strong><p class="activity-detail">${pending ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice}</p>${pending ? html`<div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedSend();this.focusComposer();}}>Cancel send</chiso-ui-button>${this.settingsControl()?.readinessIssue ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady()}>Retry settings</chiso-ui-button>` : nothing}</div>` : nothing}</section>` : nothing}
+      ${unconfirmed || this.sideCreationUncertain ? html`<section aria-label="Message confirmation"><strong>Message confirmation</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${async () => {
+        if (this.sideCreationUncertain) { const tab=this.sideTabId;const chat=await sdkChats.reconcileCreation(this.sideCreationId,this.sideCreationHost).catch(()=>undefined);if(chat&&tab===this.sideTabId)this.completeSideCreation(tab,chat,this.sideCreationKey(),this.sideCreationHost); }
+        else await this.reconcileInputReceipts();
+      }}>Check status</chiso-ui-button></div></section>` : nothing}
+      ${this.settingsControl()?.issue && !pending ? html`<section aria-label="Chat settings"><strong>Chat settings</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady(true)}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue ? html`<section aria-label="Side chat settings"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.shadowRoot?.querySelector<HTMLElement & {requestReady():void}>('chiso-side-chat-start-settings')?.requestReady()}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.agentHistoryError ? html`<section aria-label="Agent history"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryAgentHistory}>Retry agent history</chiso-ui-button></div></section>` : nothing}
+      ${this.reconnectFailed ? html`<section aria-label="Connection"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryConnection}>Retry connection</chiso-ui-button></div></section>` : nothing}
+      ${this.chat?.recoveryChecking ? html`<section><p class="activity-detail">Checking the interrupted turn.</p></section>` : nothing}
+      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused' && !this.stopPending() ? html`<section aria-label="Interrupted turn"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" ?disabled=${this.recoveryPending} @click=${() => void this.continueInterruptedTurn()}>Continue interrupted turn</chiso-ui-button></div></section>` : nothing}`;
+  }
   private activity() {
     const goal = this.activityGoal();
     const turn = this.activityTurn();
@@ -3388,14 +3548,16 @@ export class ChisoSDKChat extends LitElement {
     const elapsed = started === undefined ? '' : this.workDuration(started, finished ?? Date.now());
     const usage = this.turnUsage.get(turn);
     const cost = typeof usage === 'object' ? formatUsageCost(usage.reportedCostUsd ?? usage.estimatedCostUsd) : undefined;
-    const status = this.turnStatus(turn);
-    const label = this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? status : elapsed || 'Activity';
-    return keyed(this.sessionId, chatActivity({working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
+    const label = elapsed || (this.queuedSend || this.queuedSide ? 'Send pending' : 'Activity');
+    const errors = this.turnErrors(turn);
+    return keyed(this.sessionId, chatActivity({errors,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}<span role=${this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? 'status' : 'timer'}>${label}</span></span>
         ${cost ? html`<span class="activity-chip-part activity-cost">${typeof usage === 'object' && usage.partial ? 'Partial ' : ''}${typeof usage === 'object' && usage.reportedCostUsd === undefined ? 'Est. ' : ''}${cost}</span>` : nothing}
+        ${!goal && this.unsuccessfulTurns.get(turn)?.startsWith('Stopped') ? html`<span class="activity-chip-part">${icon(Square,{size:13})}Stopped</span>` : nothing}
         ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone} title=${goal.label}>${icon(goal.glyph,{size:13})}</span><span class="activity-goal-label">${goal.label}</span></span>` : nothing}
 `,
       content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
+        ${this.sendStatusDetails()}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           ${this.activityGoalControls()}
           <chiso-ui-button class="activity-goal-details" variant="quiet" size="small" @click=${(event: Event) => {
@@ -3494,24 +3656,45 @@ export class ChisoSDKChat extends LitElement {
       if (generation === this.commandGeneration) this.commandPending = false;
     }
   }
+  private async reconcileInputReceipts() {
+    const sessionId = this.activeSession;
+    const url = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`, sessionId);
+    try {
+      const response = await fetch(url, {cache:'no-store'}, {reportErrors:false});
+      if (!response.ok) throw new Error('Could not check message acceptance. Try again.');
+      const page = await response.json() as HistoryPage;
+      for (const event of page.events) if (event.type === 'input.accepted' && event.inputId) this.settleInputDraft(sessionId, event.inputId);
+      if (sessionId === this.activeSession) { this.error = pendingDrafts(sessionId).length ? 'Acceptance is still unconfirmed. The message has not been replayed.' : ''; this.requestUpdate(); }
+    } catch (error) { if (sessionId === this.activeSession) this.error = String(error); }
+  }
   private settleInputDraft(sessionId:string, inputId:string): void {
     const receipts = pendingDrafts(sessionId);
     const receipt = receipts.find(row => row.inputId === inputId);
     if (!receipt) return;
     savePendingDrafts(sessionId, receipts.filter(row => row.inputId !== inputId));
-    if (this.activeSession === sessionId) this.flushDraft();
-    if (readDraft(sessionId, 'message') !== receipt.draft) return;
+    const attachmentIds = new Set(receipt.attachmentIds || []);
+    const removeAccepted = (items:Attachment[]) => items.filter(item => {
+      if (!item.id || !attachmentIds.has(item.id)) return true;
+      if (item.preview) URL.revokeObjectURL(item.preview); return false;
+    });
+    if (this.activeSession === sessionId) { this.attachments = removeAccepted(this.attachments); saveComposeAttachments(draftKey(sessionId,'message'),this.attachments); this.flushDraft(); }
+    const target = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`, sessionId);
+    const retained = retainedComposeAttachments.get(target);
+    if (retained) { const remaining = removeAccepted(retained); retainedComposeAttachments.set(target,remaining); saveComposeAttachments(draftKey(sessionId,'message'),remaining); }
+    if (receipt.superseded || readDraft(sessionId, 'message') !== receipt.draft) return;
     if (this.activeSession === sessionId) this.setDraft('');
     else writeDraft(sessionId, 'message', '');
   }
 
-  private async send() {
+  private async send(intent?: NonNullable<ChisoSDKChat['queuedSend']>, admission?: ChisoSDKChatSettings['admission']) {
     if (navigator.onLine === false) {this.flushDraft(); return;}
     if (this.continuationOpen || this.stopPending()) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
     const trimmed = originalDraft.trim();
     if (this.sideParentId && !this.sessionId) {
+      if (!trimmed || this.startingSideChat || this.queuedSide) return;
+      if (!this.sideSelection) { this.queuedSide = {target:this.sideStartTarget(),draft:originalDraft}; return; }
       await this.startSideChat(trimmed);
       return;
     }
@@ -3529,14 +3712,28 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     const content = this.chat?.harness === 'amplifier-unified' ? originalDraft : trimmed;
-    if ((!trimmed && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
-    const kind = this.busy ? 'steer' : 'user';
+    if ((!trimmed && !this.attachments.length) || this.stopPending() || this.recoveryPending || pendingDrafts(this.activeSession).length > 0 || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
+    if (!intent) {
+      if (this.queuedSend) return;
+      this.queuedNotice = '';
+      this.queuedSend = { id:crypto.randomUUID(), target:this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.activeSession)}`),
+        draft:originalDraft, attachments:[...this.attachments], kind:this.busy ? 'steer' : 'user', harness:this.chat?.harness || '', generation:this.busy ? this.turnGeneration : undefined, selection:this.settingsControl()?.intendedSelection };
+      this.settingsControl()?.requestReady();
+      void this.flushQueuedSend();
+      return;
+    }
+    if (!admission) return;
+    this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = '';
+    const kind = intent.kind;
     const sessionId = this.activeSession;
     this.submittingSessions.add(sessionId);
     const draftRevision = this.draftRevisions.get(draftKey(sessionId, 'message')) || 0;
     const sent = this.attachments;
-    const id = crypto.randomUUID();
-    savePendingDrafts(sessionId, [...pendingDrafts(sessionId), {inputId:id, draft:originalDraft}]);
+    const id = intent.id;
+    const target = intent.target;
+    const historyTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`, sessionId);
+    savePendingDrafts(sessionId, [...pendingDrafts(sessionId), {inputId:id, draft:originalDraft, attachmentIds:sent.flatMap(item => item.id ? [item.id] : [])}]);
+    let definitivelyRejected = false;
     const wasBusy = this.busy;
     const key = ++this.nextBlockKey;
     this.pendingInputs.set(id, key);
@@ -3551,8 +3748,12 @@ export class ChisoSDKChat extends LitElement {
     void this.updateComplete.then(() => this.fitComposer('message'));
     try {
       await this.scrollToBottom();
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`), { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ kind, source:'browser', id, content, attachments: sent.map(a => a.id) }) });
-      if (!response.ok) throw new Error(await response.text());
+      const response = await fetch(target, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ kind, source:'browser', id, content, attachments: sent.map(a => a.id), ...admission }) }, {reportErrors:false});
+      if (!response.ok) {
+        definitivelyRejected = response.headers.get('X-Chiso-Input-Outcome') === 'not-sent';
+        if (definitivelyRejected && response.status === 409 && this.activeSession === sessionId) this.settingsControl()?.requestReady(true);
+        throw new Error(await response.text());
+      }
       this.settleInputDraft(sessionId, id);
       if (this.activeSession === sessionId) this.flushDraft();
       if ((this.draftRevisions.get(draftKey(sessionId, 'message')) || 0) === draftRevision && readDraft(sessionId, 'message') === originalDraft) {
@@ -3571,7 +3772,7 @@ export class ChisoSDKChat extends LitElement {
       let accepted=this.activeSession===sessionId && this.loadedEvents.some(event=>event.type==='input.accepted' && event.inputId===id);
       if(!accepted && isConnectionRecoveryError(error)) {
         try {
-          const response=await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`),{cache:'no-store'},{reportErrors:false});
+          const response=await fetch(historyTarget,{cache:'no-store'},{reportErrors:false});
           if(response.ok) {const history=await response.json() as HistoryPage;accepted=history.events.some(event=>event.type==='input.accepted' && event.inputId===id);}
         } catch { /* An unknown outcome keeps the original intervention path. */ }
       }
@@ -3582,6 +3783,14 @@ export class ChisoSDKChat extends LitElement {
         void sdkChats.refresh();
         return;
       }
+      if (!definitivelyRejected) {
+        if (this.activeSession === sessionId) {
+          this.error = 'Message acceptance is unconfirmed. Check status before sending again.';
+          this.requestUpdate();
+        }
+        return;
+      }
+      savePendingDrafts(sessionId, pendingDrafts(sessionId).filter(row => row.inputId !== id));
       if (this.activeSession === sessionId) this.flushDraft();
       const saved = readDraft(sessionId, 'message');
       const edited = (this.draftRevisions.get(draftKey(sessionId, 'message')) || 0) !== draftRevision || saved !== originalDraft;
@@ -3597,28 +3806,38 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private async startSideChat(prompt: string) {
-    if (!prompt || this.startingSideChat || !this.sideSelection) return;
+    if (!prompt || this.startingSideChat || this.sideCreationUncertain || !this.sideSelection) return;
     const tabId = this.sideTabId;
     const parentId = this.sideParentId;
     const remoteHost = this.sideRemoteHost;
     const selection = this.sideSelection;
+    const creationKey = this.sideCreationKey();
+    const prior = readComposeCreation(creationKey);
+    if (prior) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; return; }
     this.startingSideChat = true;
     this.error = '';
     try {
-      const response = await fetch(apiPath(remoteChatPath(remoteHost, '/api/sdk-chats')), {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({sideParentId:parentId, prompt, sideConfig:true, ...selection}),
-      });
-      if (!response.ok) throw new Error(await response.text());
-      const chat = await response.json() as SDKChat;
-      rememberChatHost(chat.id, remoteHost);
-      this.onSideChatCreated?.(tabId, chat);
+      this.sideCreationId = crypto.randomUUID().replaceAll('-', ''); this.sideCreationHost = remoteHost;
+      saveComposeCreation(creationKey,{id:this.sideCreationId,host:remoteHost,draft:this.flushDraft()});
+      const chat = await sdkChats.create({ creationId:this.sideCreationId, remoteHost, sideParentId:parentId, prompt, sideConfig:true, ...selection });
+      this.completeSideCreation(tabId,chat,creationKey,remoteHost);
     } catch (error) {
-      if (this.sideTabId === tabId && this.sideParentId === parentId && !this.sessionId)
+      if (this.sideTabId === tabId && this.sideParentId === parentId && !this.sessionId) {
+        this.sideCreationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
+        if (!this.sideCreationUncertain) saveComposeCreation(creationKey,undefined);
         this.error = error instanceof Error ? error.message : String(error);
+      }
     } finally {
       if (this.sideTabId === tabId) this.startingSideChat = false;
     }
+  }
+  private completeSideCreation(tabId:string, chat:SDKChat, key:string, host:string) {
+    const receipt = readComposeCreation(key);
+    rememberChatHost(chat.id,host);
+    if (receipt?.superseded && receipt.recoveryDraft !== undefined) writeDraft(chat.id,'message',receipt.recoveryDraft);
+    saveComposeCreation(key,undefined);
+    if (tabId === this.sideTabId) this.sideCreationUncertain = false;
+    this.onSideChatCreated?.(tabId,chat);
   }
   private async continueInterruptedTurn() {
     if (!this.recoveryRequired || this.recoveryPending || this.busy) return;
@@ -3741,11 +3960,11 @@ export class ChisoSDKChat extends LitElement {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
     const mode = this.stopPending() ? 'task-stop' : this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
-    const disabled = navigator.onLine === false ? true : sideStart ? !this.draftHasContent || this.startingSideChat || !this.sideSelection
+    const disabled = navigator.onLine === false ? true : sideStart ? !this.draftHasContent || this.startingSideChat || this.sideCreationUncertain || !!this.queuedSide
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending()
       : this.chat?.recoveryChecking ? true
-      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.settingsPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
+      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || pendingDrafts(this.activeSession).length > 0 || !!this.queuedSend || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'voice-open' ? this.showVoice() : mode === 'task-stop' ? void this.stop() : void this.send()}>${keyed(mode, html`<span class="send-icon">${glyph}</span>`)}</chiso-ui-button>`;
@@ -3788,15 +4007,16 @@ export class ChisoSDKChat extends LitElement {
     const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger, ownerOnly, goalRevision}});
     if (this.dispatchEvent(event) && !ownerOnly) void this.navigateWork(id, host, undefined, title, trigger, goalRevision);
   }
-  private workHref(id: string, goalRevision?: number): string {
+  private workHref(id: string, goalRevision?: number, workHost=this.chat?.remoteHost || ''): string {
     const hash = new URLSearchParams({chat:this.sessionId, work:id});
     if (goalRevision) hash.set('workGoalRevision', String(goalRevision));
     if (this.chat?.remoteHost) hash.set('host', this.chat.remoteHost);
+    if (workHost!==(this.chat?.remoteHost || '')) hash.set('workHost',workHost);
     return `#${hash}`;
   }
   private workNotice(text: string, id: string) {
     const record = this.workReferences.find(item => item.id === id);
-    const digest = this.workDigest.get(id)?.work;
+    const digest = this.workEntry(id)?.work;
     const reference = record?.reference || digest?.reference || 'Open work';
     const title = record?.title || digest?.title || text.split(': ').slice(1).join(': ') || 'Work item';
     const content = text.replace(new RegExp(`(?:Work\\s+)?${id}`, 'gi'), '').replace(/\s{2,}/g, ' ').trim();
@@ -3878,7 +4098,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
-    if(this.missingChat) return html`<chiso-ui-screen-header heading="Chat unavailable"></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
+    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?below-window-chrome=${this.standalone} show-on-phone></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
@@ -3887,7 +4107,13 @@ export class ChisoSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <chiso-ui-screen-header class="chat-screen-header ${this.drawerOpen ? 'with-utility' : ''} ${this.drawerMotion && !this.restoringView ? 'pane-motion' : ''}" style=${`--utility-width:${this.drawerWidth}px`} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+    ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
+      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
+      @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
+    ${popupPresence(this.workPlanPopup())}
+    ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
+    <div class="layout ${this.previewFocused ? 'preview-focused' : ''} ${this.utilityOverlay ? 'utility-overlay' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
+    <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} ?below-window-chrome=${this.standalone} class="chat-screen-header ${this.utilityOverlay ? 'utility-overlay-header' : ''} ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''}" .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
       ${this.compact && !this.standalone ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
@@ -3895,41 +4121,28 @@ export class ChisoSDKChat extends LitElement {
       ${this.compact && !this.standalone ? html`<chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</chiso-ui-button>` : nothing}
       ${this.standalone ? html`<chiso-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>` : nothing}
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
-      ${!this.shellActions ? html`${this.chat && !this.chat.remoteHost ? html`<chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library>` : nothing}
-      <chiso-notification-bell .compact=${this.compact}></chiso-notification-bell>
-      <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div>` : nothing}</div>
+      </div>
+      <chiso-shell-actions slot="shell-actions" .context=${this.sideMode ? 'modal' : 'screen'} .sessionId=${this.sessionId}
+        .library=${!!this.chat && !this.chat.remoteHost} .utility=${true} .utilityOpen=${this.drawerOpen} .compact=${this.compact}
+        @utility-toggle=${() => this.toggleUtilityPane()}></chiso-shell-actions>
     </chiso-ui-screen-header>
-    ${this.chatActionError ? html`<chiso-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</chiso-ui-feedback>` : nothing}
-    ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
-      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
-      @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
-    ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
-    <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat" ?inert=${this.compact && this.drawerOpen}>
-      ${this.agentHistoryError && (this.selectedAgent || this.workExpanded.size) ? html`<chiso-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<chiso-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
+    <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<chiso-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</chiso-ui-feedback>`}
-      ${this.error ? html`<chiso-ui-feedback class="block" .kind=${this.reconnectFailed ? 'info' : 'error'} .appearance=${this.reconnectFailed ? 'plain' : 'panel'} density="compact">${this.error}${this.reconnectFailed ? html`<chiso-ui-button slot="action" variant="secondary" size="small" @click=${this.retryConnection}>Retry now</chiso-ui-button>` : nothing}</chiso-ui-feedback>` : nothing}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">
       ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</chiso-ui-feedback>` : html`
 
-      ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<chiso-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</chiso-ui-feedback>` : nothing}
-      ${this.chat?.recoveryChecking ? html`<div class="recovery-row" role="status">Checking the interrupted turn…</div>` : nothing}
-      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state!=='paused' && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
-      ${sideStart ? nothing : this.activity()}
-      ${this.commandNotice ? html`<chiso-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</chiso-ui-feedback>` : nothing}
-      ${this.goalNotice ? html`<chiso-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</chiso-ui-feedback>` : nothing}
+      ${this.activity()}
       ${slashSuggestions.length ? html`<chiso-ui-listbox class="slash-menu" id="chat-slash-menu" label="Chat commands" presentation="suggestions" .reference=${this.composerEl}>${slashSuggestions.map((suggestion,index) => html`<chiso-ui-listbox-option id=${`chat-slash-option-${index}`} .label=${suggestion.label} .description=${suggestion.description} layout="inline" ?selected=${index === this.slashSelection} ?active=${index === this.slashSelection} @mousedown=${(event:MouseEvent) => event.preventDefault()} @click=${() => this.selectSlashSuggestion(suggestion.insert)}></chiso-ui-listbox-option>`)}</chiso-ui-listbox>` : nothing}
       <div class="composer" @paste=${this.onPaste}>
-      ${draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message')) ? html`<chiso-ui-feedback local kind="empty" density="compact">Keep this window open: this draft couldn’t be saved.</chiso-ui-feedback>` : nothing}
-      ${this.clipboardError ? html`<chiso-ui-feedback kind="error" density="compact">${this.clipboardError}</chiso-ui-feedback>` : nothing}
-      ${this.dictationError ? html`<chiso-ui-feedback kind="error" density="compact">${this.dictationError}</chiso-ui-feedback>` : nothing}
-      ${this.selectedAgent ? html`<div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls"><span class="agent-notice">${this.agentNotice}</span>${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
-      ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
+      ${this.selectedAgent ? html`
+      <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls">${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
+      ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
-      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; }}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
+      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; this.requestUpdate(); void this.flushQueuedSend(); }} @side-settings-intent=${() => this.cancelQueuedSend('Settings changed. Review your draft and send again.')}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
         this.amplifierVision = this.chat?.harness === 'amplifier-unified'
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
-      }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></chiso-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
+      }} @settings-intent=${() => this.cancelQueuedSend('Settings changed. Review your draft and send again.')} @settings-readiness=${() => { this.requestUpdate(); void this.flushQueuedSend(); }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></chiso-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
 
       </div>`}
 

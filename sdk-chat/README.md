@@ -202,15 +202,38 @@ token; Chiso stores the token in a private file and never returns it to the
 browser. Plain HTTP is accepted only for loopback hosts. The chosen Chiso
 project path must also exist on a remote Unified host.
 
-For a compatible loopback connection, enable **Chiso tools in Amplifier
-chats** under Settings → AI → Amplifier. Chiso attaches its tools when
-a chat opens or resumes through Unified's authenticated ACP WebSocket. The Unified bundle needs
-a version of `amplifier-module-tool-mcp` that supports ephemeral HTTP servers.
-The bridge presents the existing Chiso connector under `muxterm_session`,
-with a private credential for that chat and access to its local Chiso
-instance. Existing MCP configuration remains under Unified's control. The Unified worker needs to run in the same network
-namespace as Chiso. Connections to remote Unified origins retain the usual
-chat controls and do not get this MCP attachment.
+Compatible same-host loopback connections enable **Chiso session tools** by
+default, including saved connection files that omit `sessionMcp`. Explicit
+`false` remains an opt-out, visible under Settings → AI → Amplifier → Connection
+settings. Remote hosts default to disabled and cannot opt into loopback tools.
+
+Chiso uses stock Unified's per-conversation configuration API to mount the
+`chiso` stdio MCP server. Unified owns that process across connected-client
+reconnects. Its environment contains only instance routing and an owner-only
+per-chat capability file path; the Unified owner token never reaches the model.
+Chiso rotates that file atomically on reopen, and the connector reads it for
+each request. Other harnesses keep their existing connector lifecycles.
+
+Setup preserves the resolved conversation plan, other MCP servers and redacted
+provider fields. Unified validates and saves the per-conversation override,
+restarts only at its own idle boundary, and verifies readback. Runtime-disabled
+modules, a disabled `tool-mcp`, an empty/restricted tools plan and custom `chiso`
+servers are preserved with an explicit diagnostic. Future conversation bundle
+changes require checking setup again on reopen. This uses supported upstream
+APIs and requires no Unified source changes.
+
+Setup removes only the known legacy `muxterm` Smart Tools CLI registration
+(installed `muxterm mcp`, environment auth, with no custom environment mapping
+beyond the runtime-directory locator). Published bundle aliases and customized
+servers remain available. Released legacy ephemeral attachments retire only
+through the exact native owner's advertised acknowledgement. Migration waits
+for active work and never replays accepted input. Saved history and steering
+remain available if setup is refused. A lost configuration acknowledgement is
+reconciled against its original request receipt before any further mutation.
+
+A Chiso-owned child receives its own capability file and conversation plan.
+Verify actual child tool receipts rather than assuming the parent's tools
+imply the child's origin or permissions.
 
 Chiso maintains the embedded adapter against Unified's published client
 contract. It rejects unsupported protocol versions explicitly.

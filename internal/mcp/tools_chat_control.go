@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -366,7 +367,7 @@ func registerChatControlTools(srv *Server) {
 			created["machine"] = machine
 			return jsonText(created), nil
 		})
-	srv.Register("send_chat_message", "Submit a durable, idempotent turn to a Chat by stable ID. While Amplifier is running, steering is delivered at its next request boundary. Accepted proves admission, not completion; read_chat_session shows delivery and output. Reuse client_ref to query the same receipt; uncertain never retries the input.",
+	srv.Register("send_chat_message", "Submit a durable, idempotent turn to a Chat by stable ID. Work workers and their delegated chats cannot send messages or start turns in their Work creator/parent chat; this route returns a non-retryable policy rejection. Use update_work_item/comment_work_item for progress, operational receipts and questions needing human attention. Ordinary non-Work cross-chat messages remain available. While Amplifier is running, steering is delivered at its next request boundary. Accepted proves admission, not completion; read_chat_session shows delivery and output. Reuse client_ref to query the same receipt; uncertain never retries the input.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
 			"session_id": map[string]any{"type": "string"},
 			"client_ref": map[string]any{"type": "string", "description": "caller-chosen stable idempotency key; reuse exactly on uncertain results"},
@@ -400,6 +401,14 @@ func registerChatControlTools(srv *Server) {
 			body, _ := json.Marshal(map[string]string{"clientRef": key, "content": content, "originToken": originToken})
 			result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-chats/"+url.PathEscape(id)+"/control-send", body)
 			if err != nil {
+				var response *publishRequestError
+				var policy struct {
+					Code  string `json:"code"`
+					Error string `json:"error"`
+				}
+				if errors.As(err, &response) && response.StatusCode == http.StatusForbidden && json.Unmarshal(response.Body, &policy) == nil && policy.Code == "work_parent_delivery_disabled" {
+					return "", fmt.Errorf("send_chat_message rejected (non-retryable; no input or turn created): %s", policy.Error)
+				}
 				return "", fmt.Errorf("send_chat_message delivery uncertain; retry only with the same client_ref: %w", err)
 			}
 			return string(result), nil

@@ -6,14 +6,13 @@ import (
 )
 
 // SDK-owned MCP processes attach the chat capability to every local request.
-// A live chat can address any other chat, regardless of project or side-chat
-// relationship. Browser and external local clients keep their existing
+// A live chat can address peer chats subject to Work parent admission policy. Browser and external local clients keep their existing
 // authentication path. Goal mutations have separate controls.
 func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Standalone same-user MCP clients may file feedback without a Chat.
-		// Keep this exception limited to feedback and authenticated local access.
-		if r.URL.Path == "/api/feedback/github" && r.Header.Get("X-Chiso-Origin") == "" && s.agentChatRequest(r) {
+		// Standalone same-user MCP clients may file feedback or explicitly
+		// inspect a selected browser without a Chat. Both require the local token.
+		if (r.URL.Path == "/api/feedback/github" || r.URL.Path == "/api/browser-diagnostics") && r.Header.Get("X-Chiso-Origin") == "" && s.agentChatRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

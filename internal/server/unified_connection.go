@@ -19,17 +19,18 @@ import (
 
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
+	sdkchat "github.com/kenotron-ms/chiso/sdk-chat"
 )
 
 // Unified owns its host and token. Chiso stores only the choice of host and,
 // for an existing host, a write-only token in its own instance data directory.
 // The local choice discovers Unified's normal owner-only token automatically.
-const unifiedLocalURL = "http://127.0.0.1:8941"
+var unifiedLocalURL = sdkchat.UnifiedLocalURL()
 
 type unifiedConnectionSettings struct {
 	Mode       string `json:"mode"` // local or existing
 	URL        string `json:"url,omitempty"`
-	SessionMCP bool   `json:"sessionMcp,omitempty"`
+	SessionMCP *bool  `json:"sessionMcp,omitempty"`
 }
 
 type unifiedConnectionStatus struct {
@@ -75,7 +76,9 @@ func readUnifiedSettings() (unifiedConnectionSettings, error) {
 		return settings, errors.New("invalid Unified connection mode")
 	}
 	if settings.Mode == "existing" {
-		if _, err := validateUnifiedURL(settings.URL); err != nil {
+		var err error
+		settings.URL, err = validateUnifiedURL(settings.URL)
+		if err != nil {
 			return settings, err
 		}
 	}
@@ -95,11 +98,7 @@ func validateUnifiedURL(value string) (string, error) {
 }
 
 func unifiedLoopback(address *url.URL) bool {
-	switch strings.ToLower(address.Hostname()) {
-	case "127.0.0.1", "localhost", "::1":
-		return true
-	}
-	return false
+	return sdkchat.UnifiedLoopbackHost(address.Hostname())
 }
 
 func unifiedConnection() (string, string, error) {
@@ -168,7 +167,7 @@ func unifiedStatus() unifiedConnectionStatus {
 	if address, parseErr := url.Parse(status.URL); parseErr == nil {
 		status.SessionMCPLocal = unifiedLoopback(address)
 	}
-	status.SessionMCP = status.SessionMCPLocal && settings.SessionMCP
+	status.SessionMCP = sdkchat.UnifiedSessionMCP(status.SessionMCPLocal, settings.SessionMCP)
 	_, executableErr := unifiedExecutable()
 	status.Installed = executableErr == nil
 	if err != nil {
@@ -223,11 +222,11 @@ func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Reque
 	previous, previousErr := readUnifiedSettings()
 	sameHost := previousErr == nil && previous.Mode == settings.Mode && previous.URL == settings.URL
 	if input.SessionMCP != nil {
-		settings.SessionMCP = *input.SessionMCP
+		settings.SessionMCP = input.SessionMCP
 	} else if sameHost {
 		settings.SessionMCP = previous.SessionMCP
 	}
-	if settings.Mode == "existing" && settings.SessionMCP {
+	if settings.Mode == "existing" && settings.SessionMCP != nil && *settings.SessionMCP {
 		address, _ := url.Parse(settings.URL) // Validated above.
 		if !unifiedLoopback(address) {
 			http.Error(w, "Session tools require the Unified worker and Chiso to share a network namespace. Connect to a same-host loopback Unified origin.", http.StatusBadRequest)

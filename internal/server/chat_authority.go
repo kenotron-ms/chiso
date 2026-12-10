@@ -64,13 +64,19 @@ func agentChatPathAllowed(method, path string) bool {
 	if path == "/api/sdk-memory/lenses/propose" || path == "/api/sdk-memory/lenses/preview" || path == "/api/sdk-memory/lenses/save" {
 		return method == http.MethodPost
 	}
+	if path == "/api/sdk-chat-scope" {
+		return method == http.MethodGet
+	}
+	if path == "/api/browser-diagnostics" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
 	if path == "/api/feedback/github" {
 		return method == http.MethodPost
 	}
 	if path == "/api/notifications" {
 		return method == http.MethodPost
 	}
-	if path == "/api/sdk-job-watches" {
+	if path == "/api/sdk-job-watches" || path == "/api/sdk-command-watches" {
 		return method == http.MethodPost
 	}
 	if path == "/api/sdk-jobs" {
@@ -192,6 +198,9 @@ func (s *Server) remoteChatBridgeRequest(r *http.Request) bool {
 
 func (s *Server) chatAuthorityBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.rejectWorkParentInputRequest(w, r) {
+			return
+		}
 		if humanBrowserRequest(r) || s.remoteChatBridgeRequest(r) {
 			next.ServeHTTP(w, r)
 			return

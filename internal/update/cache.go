@@ -12,7 +12,6 @@ import (
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
-const anonymousReleaseCacheAge = 24 * time.Hour
 const authenticatedReleaseCacheAge = 15 * time.Minute
 const failedCheckAge = 2 * time.Minute
 
@@ -22,6 +21,7 @@ const failedCheckAge = 2 * time.Minute
 type releaseCache struct {
 	URL         string    `json:"url"`
 	Auth        bool      `json:"auth"`
+	Credential  string    `json:"credential,omitempty"`
 	ETag        string    `json:"etag,omitempty"`
 	Release     *Release  `json:"release,omitempty"`
 	CheckedAt   time.Time `json:"checkedAt,omitempty"`

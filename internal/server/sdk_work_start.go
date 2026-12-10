@@ -75,7 +75,9 @@ func (h *sdkChatHost) finishWorkDispatchLocked(id, ref, state, detail string) (s
 		return sdkWorkItem{}, errors.New("work dispatch reservation changed")
 	}
 	copy := *item
-	if (copy.Status == "open" || copy.Status == "active") && copy.Dispatch.State != "claimed" {
+	// A delayed failure cannot supersede a confirmed receipt or a later decision.
+	if (copy.Status == "open" || copy.Status == "active") &&
+		(copy.Dispatch.State == "preparing" || copy.Dispatch.State == "starting") {
 		dispatch := *copy.Dispatch
 		if state == "failed" && dispatch.State == "starting" && dispatch.Detail != "" {
 			detail += " Last attempt: " + dispatch.Detail
@@ -345,7 +347,7 @@ func (h *sdkChatHost) notifyWorkKickoffFailure(item sdkWorkItem) {
 	if item.Status != "blocked" || item.Dispatch == nil {
 		return
 	}
-	if creatorID := item.CreatedBy.SessionID; creatorID != "" && creatorID != item.Dispatch.SessionID {
+	if creatorID := h.localWorkCreatorID(&item); creatorID != "" && creatorID != item.Dispatch.SessionID {
 		h.appendEvent(sdkEvent{SessionID: creatorID, Type: "work.attention", WorkID: item.ID, Text: "Work kickoff needs inspection: " + item.Title + ". Open the Work tab for details."})
 	}
 }

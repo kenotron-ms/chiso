@@ -1,3 +1,4 @@
+import { browserDiagnostics } from './browser-diagnostics.js';
 import { readOfflineSnapshot, writeOfflineSnapshot } from './offline-snapshots.js';
 import { isMissingChat, markMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
@@ -72,7 +73,7 @@ class SDKChatStore {
       if(this.nameEvents!==source)return;
       try{agentLibrary.adopt(JSON.parse((event as MessageEvent).data));}catch{/* Reconnect/HTTP catch-up retains known state. */}
     });
-    source.onerror=()=>{if(this.nameEvents===source&&!document.hidden)agentLibrary.connectionInterrupted();};
+    source.onerror=()=>{void browserDiagnostics.record({component:'chat-stream',operation:'event-source',error:'network-unavailable'});if(this.nameEvents===source&&!document.hidden)agentLibrary.connectionInterrupted();};
     source.onopen = () => {
       if (this.nameEvents === source && Date.now()-this.lastResumeAt >= 250) void this.refresh();
     };
@@ -268,14 +269,35 @@ class SDKChatStore {
     for (const chat of chats) rememberChatHost(chat.id,chat.remoteHost || '');
     return {chats,warnings};
   }
-  async create(request: { memoryExcluded?: boolean; remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
+  async create(request: { memoryExcluded?: boolean; sideParentId?: string; sideConfig?: boolean; creationId?: string; remoteHost?: string; workspaceId?: string; projectPath?: string; workMode?: 'local' | 'worktree'; harness: string; provider: string; bundle?: string; model?: string; effort?: string; useHarnessDefault?: boolean; prompt: string; attachments?: string[] }) {
     const host = request.remoteHost || (request.workspaceId ? projectHost(request.workspaceId) : '');
-    const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chats')), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
-    if (!response.ok) throw new Error(await response.text());
-    const chat = {...await response.json() as SDKChat, remoteHost: host || undefined};
-    rememberChatHost(chat.id, host);
-    await this.refresh();
-    return chat;
+    let definitive = false;
+    try {
+      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chats')), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) }, {reportErrors:false});
+      if (!response.ok) { definitive = response.status >= 400 && response.status < 500 && response.status !== 409; throw new Error(await response.text()); }
+      const chat = {...await response.json() as SDKChat, remoteHost: host || undefined};
+      rememberChatHost(chat.id, host);
+      void this.refresh();
+      return chat;
+    } catch (error) {
+      if (!definitive && request.creationId) {
+        const accepted = await this.reconcileCreation(request.creationId, host).catch(() => undefined);
+        if (accepted) return accepted;
+        throw Object.assign(new Error('Chat creation or opening message acceptance is unconfirmed. Check status before starting another chat.'), {creationUncertain:true});
+      }
+      throw error;
+    }
+  }
+  async reconcileCreation(id:string, host = ''):Promise<SDKChat | undefined> {
+    // A planned identity may not exist yet; do not tombstone a creation in flight.
+    const response = await globalThis.fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}`)), {cache:'no-store'});
+    if (!response.ok) return undefined;
+    const chat = {...await response.json() as SDKChat, remoteHost:host || undefined};
+    const history = await fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}/history?view=messages`)), {cache:'no-store'}, {reportErrors:false});
+    if (!history.ok) return undefined;
+    const page = await history.json() as {events:{type:string;inputId?:string}[]};
+    if (!page.events.some(event => event.type === 'input.accepted' && event.inputId === id + ':opening')) return undefined;
+    rememberChatHost(id,host); void this.refresh(); return chat;
   }
   async rename(id: string, title: string) {
     const response = await fetch(apiPath(`/api/sdk-chats/${encodeURIComponent(id)}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });

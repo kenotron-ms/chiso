@@ -1,5 +1,5 @@
 import { css, html, type TemplateResult } from 'lit';
-import { ChevronDown, Clock } from 'lucide';
+import { ChevronDown, Clock, CircleAlert } from 'lucide';
 import { icon } from '../lib/icons.js';
 
 // Shared by the empty composer and the chat's persistent per-turn Activity chip.
@@ -20,7 +20,8 @@ export const chatActivityStyles = css`
     .activity-goal-icon[data-tone="attention"] { color:var(--ui-warning); }
     .activity-panel p { overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; margin:var(--ui-space-2) 0; }
     @media(max-width:560px) {
-      .activity-goal-label { display:none; }
+      .activity-trigger { flex-wrap:wrap; }
+      .activity-cost { display:none; }
       .activity-trigger[data-stopping] .activity-cost { display:none; }
     }
     .activity-panel .activity-goal-help,.activity-panel .activity-goal-feedback { display:block; overflow:visible; font-size:var(--ui-text-xs); }
@@ -28,9 +29,15 @@ export const chatActivityStyles = css`
     .activity-goal-controls .goal-primary::part(button) { color:var(--ui-accent); }
     .activity-panel .activity-goal-details { display:flex; width:max-content; }
     .activity-panel .activity-goal-details::part(button) { color:var(--ui-accent); padding-inline:0; }
+    .activity-errors-indicator { color:var(--ui-warning); }
+    .activity-errors { margin:var(--ui-space-3) 0 0; padding-inline-start:var(--ui-space-6); }
+    .activity-errors li { overflow-wrap:anywhere; margin-block:var(--ui-space-2); }
+    .activity-panel .activity-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); margin-top:var(--ui-space-3); }
+    .activity-panel .activity-detail { display:block; overflow:visible; -webkit-line-clamp:unset; }
+
 `;
 
-export function chatActivity(options: {working?:boolean; stopping?:boolean; parts?:TemplateResult; content?:TemplateResult} = {}) {
+export function chatActivity(options: {working?:boolean; stopping?:boolean; parts?:TemplateResult; content?:TemplateResult; errors?:readonly string[]; pending?:boolean} = {}) {
   return html`<div class="activity-row" @keydown=${(event:KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     const row = event.currentTarget as HTMLElement;
@@ -41,12 +48,14 @@ export function chatActivity(options: {working?:boolean; stopping?:boolean; part
     panel.hidePopover();
     row.querySelector<HTMLButtonElement>('.activity-trigger')?.focus();
   }}>
-    <button class="activity-trigger" type="button" popovertarget="chat-activity" aria-label="Activity"
+    <button class="activity-trigger" type="button" popovertarget="chat-activity" aria-label=${['Activity',options.pending ? 'send pending' : '',options.errors?.length ? 'errors on this turn' : ''].filter(Boolean).join(', ')}
       ?data-working=${options.working} ?data-stopping=${options.stopping}>
       ${options.parts ?? html`<span class="activity-chip-part">${icon(Clock,{size:13})}Activity</span>`}
+      ${options.errors?.length ? html`<span class="activity-chip-part activity-errors-indicator" role="status">${icon(CircleAlert,{size:13})}<span>Errors on this turn</span></span>` : ''}
       ${icon(ChevronDown,{size:12})}
     </button>
     <div class="activity-panel" id="chat-activity" popover="auto">
+      ${options.errors?.length ? html`<section aria-label="Errors on this turn"><strong>Errors on this turn</strong><ul class="activity-errors">${options.errors.map(error => html`<li>${error}</li>`)}</ul></section>` : ''}
       ${options.content ?? html`<section aria-label="Activity"><strong>Activity</strong><p>No turn yet. Usage and cost will appear here when available.</p></section>`}
     </div>
   </div>`;

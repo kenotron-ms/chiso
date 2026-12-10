@@ -257,6 +257,7 @@ func New(cfg Config) *Server {
 	}
 
 	s.mux.Handle("GET /api/offline-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
+	s.mux.Handle("GET /api/sdk-chat-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
 
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet
 	// serve an RFC 8414 .well-known/oauth-authorization-server document, an
@@ -384,6 +385,7 @@ func New(cfg Config) *Server {
 
 	// Self-update. Protected like every other owner surface: applying an
 	// update rewrites the binary this process is running from.
+	s.mux.Handle("GET /api/update/metadata", protect(http.HandlerFunc(s.handleUpdateMetadata)))
 	s.mux.Handle("GET /api/update/status", protect(http.HandlerFunc(s.handleUpdateStatus)))
 	s.mux.Handle("POST /api/update/check", protect(http.HandlerFunc(s.handleUpdateCheck)))
 	s.mux.Handle("POST /api/update/apply", protect(http.HandlerFunc(s.handleUpdateApply)))
@@ -451,12 +453,14 @@ func New(cfg Config) *Server {
 	s.mux.Handle("DELETE /api/connections/workiq", protect(http.HandlerFunc(s.handleWorkIQRemote)))
 	s.mux.Handle("GET /api/sdk-jobs", protect(http.HandlerFunc(s.handleSDKJobs)))
 	s.mux.Handle("POST /api/sdk-jobs", protect(http.HandlerFunc(s.handleSDKJobs)))
+	s.mux.Handle("POST /api/sdk-command-watches", protect(http.HandlerFunc(s.handleSDKCommandWatchCreate)))
 	s.mux.Handle("POST /api/sdk-job-watches", protect(http.HandlerFunc(s.handleSDKPRWatchCreate)))
 	s.mux.Handle("GET /api/sdk-jobs/{id}", protect(http.HandlerFunc(s.handleSDKJob)))
 	s.mux.Handle("PATCH /api/sdk-jobs/{id}", protect(http.HandlerFunc(s.handleSDKJob)))
 	s.mux.Handle("POST /api/sdk-jobs/{id}/run", protect(http.HandlerFunc(s.handleSDKJobRun)))
 	s.mux.Handle("POST /api/sdk-jobs/{id}/archive", protect(http.HandlerFunc(s.handleSDKJobArchive)))
 	s.mux.Handle("GET /api/sdk-jobs/{id}/runs", protect(http.HandlerFunc(s.handleSDKJobRuns)))
+	s.mux.Handle("GET /api/sdk-jobs/{id}/signals", protect(http.HandlerFunc(s.handleSDKDetectorSignals)))
 	s.mux.Handle("GET /api/sdk-jobs/{id}/runs/{run}", protect(http.HandlerFunc(s.handleSDKJobRunDetail)))
 	s.mux.Handle("GET /api/sdk-chat-start-options", protect(http.HandlerFunc(s.handleSDKChatStartOptions)))
 	s.mux.Handle("GET /api/sdk-chat-catalog", protect(http.HandlerFunc(s.handleSDKChatCatalog)))
@@ -514,6 +518,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-chats/{id}/inbox-attention", protect(http.HandlerFunc(s.handleSDKInboxAttention)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/inbox-attention/ack", protect(http.HandlerFunc(s.handleSDKInboxAttentionAck)))
 	s.mux.Handle("POST /api/notifications", protect(http.HandlerFunc(s.handleSendNotification)))
+	s.mux.Handle("GET /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
+	s.mux.Handle("POST /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
 	s.mux.Handle("GET /api/notifications", protect(http.HandlerFunc(s.handleAppNotifications)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
 	s.mux.Handle("POST /api/feedback/github", protect(http.HandlerFunc(s.handleGitHubFeedback)))

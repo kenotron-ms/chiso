@@ -52,7 +52,10 @@ export function useApiFixture(fixture?: ApiFixture): void {
       // app's canonical /api/... paths so the same story works at either base.
       const fixtureURL = new URL(url.href);
       fixtureURL.pathname = url.pathname.slice(url.pathname.indexOf('/api/'));
-      return activeFixture?.({ url:fixtureURL, method, init }) ?? fixtureJSON({ error:'No Storybook fixture for this API request' }, 503);
+      // A HEAD request has the GET status/headers without a body, matching
+      // the live API's inexpensive existence checks for open file previews.
+      const response = await (activeFixture?.({ url:fixtureURL, method:method === 'HEAD' ? 'GET' : method, init }) ?? fixtureJSON({ error:'No Storybook fixture for this API request' }, 503));
+      return method === 'HEAD' ? new Response(null, {status:response.status, headers:response.headers}) : response;
     }
     return window.__muxStorybookNativeFetch!(input, init);
   };

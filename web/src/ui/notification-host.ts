@@ -5,7 +5,7 @@ import { phoneNotificationMedia } from '../lib/notification-layout.js';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void})[] }
-import { appNotifications, notificationDescription, type NotificationReceipt } from '../lib/app-notifications.js';
+import { appNotifications, notificationDescription, reportAppError, type NotificationReceipt } from '../lib/app-notifications.js';
 
 function activeModal(root:Document | ShadowRoot = document):HTMLDialogElement | undefined {
   let found:HTMLDialogElement | undefined;
@@ -68,6 +68,20 @@ export class ChisoNotificationHost extends LitElement {
 
   };
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
+  private action(stack:SonnerElement, notification:NotificationReceipt):ToastOptions['action'] {
+    if(!(notification.workId || notification.sessionId || notification.repo || notification.sourceId || notification.actionLabel)) return null;
+    return {label:notification.actionLabel || (notification.workId ? 'View work' : notification.repo || notification.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{
+      event.preventDefault();
+      const visible=this.visible.get(notification.id);
+      if(!visible) return;
+      // Release the presentation before Sonner's dismissal callback: an action
+      // reads history, whereas the close button durably dismisses its receipt.
+      this.visible.delete(notification.id);
+      stack.dismiss(visible.id);
+      void appNotifications.act(appNotifications.history.find(n=>n.id===notification.id) || notification)
+        .catch(error=>reportAppError('Notification action failed',String(error instanceof Error ? error.message : error),'notification-action').catch(()=>{ /* Storage may also reject the error receipt. */ }));
+    }};
+  }
   private async pump() {
     if (this.pumping || document.hidden || !document.hasFocus()) return;
     this.pumping = true;
@@ -119,8 +133,7 @@ export class ChisoNotificationHost extends LitElement {
         const current=rows.find(n=>n.id===id);
         if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
         else if((current.revision || 0)>(item.notification.revision || 0)) {
-          const target=current.workId || current.sessionId || current.repo || current.sourceId || current.actionLabel;
-          stack.add(current.severity,current.title,{id:item.id,description:notificationDescription(current),action:target ? {label:current.actionLabel || (current.workId ? 'View work' : current.repo || current.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(n=>n.id===current.id) || current);}} : null});
+          stack.add(current.severity,current.title,{id:item.id,description:notificationDescription(current),action:this.action(stack,current)});
           item.notification=current;
         }
       }
@@ -144,11 +157,10 @@ export class ChisoNotificationHost extends LitElement {
         // Programmatic replacement removes the map entry before asking Sonner
         // to close; only a user dismissal removes the stored notification.
         const dismiss=() => { if(this.visible.has(n.id)) void appNotifications.dismiss(n.id); finish(); };
-        const hasTarget=n.workId || n.sessionId || n.repo || n.sourceId || n.actionLabel;
         const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
           description:notificationDescription(n), duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
           closeButton:true, onDismiss:dismiss, onAutoClose:finish,
-          action:hasTarget ? {label:n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat'),onClick:event=>{event.preventDefault();void appNotifications.act(appNotifications.history.find(current=>current.id===n.id) || n);}} : undefined,
+          action:this.action(stack,n),
         });
         const element=stack.getToasts().find(t=>t.id===id)?.el;
         if(element) element.dataset.notificationId=n.id;

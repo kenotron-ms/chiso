@@ -6,11 +6,13 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
-  { file: 'notification-recovery-checking.png', id: 'ui-notifications--recovery-checking', width: 1200, height: 800, ready: 'h2', readyText: 'Checking the interrupted turn…', noNotifications: true },
-  { file: 'notification-recovery-reconciled.png', id: 'ui-notifications--recovery-reconciled', width: 1200, height: 800, ready: 'h2', readyText: 'Turn recovered', noNotifications: true },
-  { file: 'notification-shared-outage.png', id: 'ui-notifications--shared-outage', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
-  { file: 'notification-shared-outage-phone.png', id: 'ui-notifications--shared-outage', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
-  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.recovery-row', readyText: 'Checking the interrupted turn…', noNotifications: true },
+  { file: 'notification-inline-error.png', id: 'ui-notifications--inline-error', width: 1200, height: 800, ready: 'chiso-inline-diagnostic-example [role="alert"]', noNotifications: true },
+  { file: 'notification-work-only.png', id: 'ui-notifications--work-only', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="success"]' },
+  { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-work-attention-phone.png', id: 'ui-notifications--work-attention', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
+  { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
+  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, readyText: 'Checking the interrupted turn.', noNotifications: true },
   { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },
   { file: 'settings-remotes-recovered.png', id: 'screens-settings--remotes-recovered-transient', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'side-chat-source-citations.png', id: 'screens-chat--side-chat-source-citations', width: 1200, height: 900, ready: 'chiso-side-chat chiso-sdk-chat .md-file-link' },
@@ -89,12 +91,21 @@ const captures = [
   { file: 'chat-goal-blocked.png', id: 'screens-chat--activity-goal-blocked', width: 320, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal blocked' },
   { file: 'chat-goal-uncertain.png', id: 'screens-chat--activity-goal-uncertain', width: 390, height: 844, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal needs review' },
   { file: 'chat-goal-achieved.png', id: 'screens-chat--activity-goal-achieved', width: 1200, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal achieved' },
-  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-digest-row', readyText: 'Review goal' },
+  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-charm', readyText: 'Review goal' },
+  { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: '.work-charm' },
+  { file: 'chat-work-plan-popup.png', id: 'screens-chat--live-work-plan-popup', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-phone.png', id: 'screens-chat--live-work-plan-phone', width: 390, height: 844, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-blocked.png', id: 'screens-chat--blocked-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-completed.png', id: 'screens-chat--completed-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-all-steps.png', id: 'screens-chat--all-steps-done-work-active', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
+  { file: 'chat-work-plan-empty.png', id: 'screens-chat--empty-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup', readyText: 'No steps filed yet.' },
+  { file: 'chat-work-plan-unavailable.png', id: 'screens-chat--unavailable-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup' },
+  { file: 'chat-work-plan-held.png', id: 'screens-chat--held-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-activity-phone.png', id: 'screens-chat--phone-activity-open', width: 390, height: 844, ready: 'chiso-sdk-chat .activity-panel:popover-open [role=timer]' },
   { file: 'chat-scroll-bottom.png', id: 'screens-chat--scroll-to-bottom', width: 1200, height: 700, ready: 'chiso-ui-button.scroll-bottom' },
-  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.recovery-row' },
-  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.recovery-row' },
-  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', width: 1200, height: 800, ready: '.recovery-row' },
+  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
+  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.activity-errors-indicator' },
+  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
   { file: 'chat-attachment-desktop.png', id: 'screens-chat--file-attached', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-phone.png', id: 'screens-chat--phone-file-attached', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-error.png', id: 'screens-chat--file-upload-failed', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="error"]' },
@@ -185,6 +196,10 @@ try {
       const url = `${baseURL}/iframe.html?id=${capture.id}&viewMode=story`;
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await page.locator(capture.ready).first().waitFor({ state: 'visible', timeout: 30000 });
+      if (capture.openActivity) {
+        await page.locator('.activity-trigger').click();
+        await page.locator('.activity-panel:popover-open').waitFor();
+      }
       if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);

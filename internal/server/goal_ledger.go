@@ -24,21 +24,25 @@ type goalRevision struct {
 }
 
 type goalReceipt struct {
-	Operational    *operationalResume `json:"operational,omitempty"`
-	HumanIntent    *goalResumeIntent  `json:"humanIntent,omitempty"`
-	ControlVersion int                `json:"controlVersion,omitempty"`
-	ID             string             `json:"id"`
-	Action         string             `json:"action"`
-	Objective      string             `json:"objective,omitempty"`
-	Revision       int                `json:"revision"`
-	Actor          string             `json:"actor"`
-	Status         string             `json:"status"`
-	Detail         string             `json:"detail,omitempty"`
-	Native         json.RawMessage    `json:"native,omitempty"`
-	Evidence       []string           `json:"evidence,omitempty"`
-	At             time.Time          `json:"at"`
-	ProposalID     string             `json:"proposalId,omitempty"`
-	StartBy        string             `json:"startBy,omitempty"`
+	ReconciledFrom         string             `json:"reconciledFrom,omitempty"`
+	WorkID                 string             `json:"workId,omitempty"`
+	WorkAssignmentRevision int                `json:"workAssignmentRevision,omitempty"`
+	WorkGoalRevision       int                `json:"workGoalRevision,omitempty"`
+	Operational            *operationalResume `json:"operational,omitempty"`
+	HumanIntent            *goalResumeIntent  `json:"humanIntent,omitempty"`
+	ControlVersion         int                `json:"controlVersion,omitempty"`
+	ID                     string             `json:"id"`
+	Action                 string             `json:"action"`
+	Objective              string             `json:"objective,omitempty"`
+	Revision               int                `json:"revision"`
+	Actor                  string             `json:"actor"`
+	Status                 string             `json:"status"`
+	Detail                 string             `json:"detail,omitempty"`
+	Native                 json.RawMessage    `json:"native,omitempty"`
+	Evidence               []string           `json:"evidence,omitempty"`
+	At                     time.Time          `json:"at"`
+	ProposalID             string             `json:"proposalId,omitempty"`
+	StartBy                string             `json:"startBy,omitempty"`
 }
 
 type goalObservation struct {

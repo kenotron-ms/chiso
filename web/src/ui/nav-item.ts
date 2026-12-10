@@ -32,6 +32,7 @@ export class ChisoUINavItem extends LitElement {
     .copy { flex:1; min-width:0; }
     .label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .description { display:none; margin-top:var(--ui-space-1); color:var(--ui-text-muted); font-size:var(--ui-text-xs); font-weight:400; line-height:1.35; }
+    :host([active]) .description { color:var(--ui-text); }
     button.described { min-height:var(--ui-row-touch); padding:var(--ui-space-4) var(--ui-space-5); }
     button.described .label { display:block; font-weight:600; }
     button.described .description { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
