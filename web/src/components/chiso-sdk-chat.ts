@@ -1856,12 +1856,30 @@ export class ChisoSDKChat extends LitElement {
     const host = this.chat.remoteHost || '';
     try {
       const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-work')), {cache:'no-store', signal:request.signal});
-      const result = response.ok ? await response.json() as {work: (Omit<WorkReference, 'remoteHost' | 'reference'> & {reference?:string})[]} : undefined;
+      const result = response.ok ? await response.json() as {work: (Omit<WorkReference, 'remoteHost' | 'reference'> & DigestWork)[]} : undefined;
       if (request.signal.aborted || scope !== this.workReferenceScope) return;
       const references = result?.work.flatMap(item => item.reference ? [{
         id:item.id, reference:item.reference, title:item.title, remoteHost:host,
         status:item.status, ownerSessionId:item.ownerSessionId,
       }] : []) || [];
+      // Reuse this visible-page poll for existing history cards. Receipt
+      // reconciliation is metadata and must not send another creator input.
+      if (result && this.workDigest.size) {
+        const current = new Map(result.work.map(item => [item.id, item]));
+        const next = new Map(this.workDigest);
+        let refreshed = false;
+        for (const [id, entry] of next) {
+          const work = current.get(id);
+          if (!work || (entry.work?.revision ?? 0) > (work.revision ?? 0)) continue;
+          if (entry.work?.updatedAt && work.updatedAt && Date.parse(entry.work.updatedAt) > Date.parse(work.updatedAt)) continue;
+          if (!entry.error && entry.work?.revision === work.revision && entry.work?.updatedAt === work.updatedAt &&
+              entry.work?.status === work.status && entry.work?.dispatch?.state === work.dispatch?.state &&
+              entry.work?.needsHuman === work.needsHuman && entry.work?.blockedReason === work.blockedReason) continue;
+          next.set(id, {...entry, work, error:false});
+          refreshed = true;
+        }
+        if (refreshed) this.workDigest = next;
+      }
       if (JSON.stringify(references) !== JSON.stringify(this.workReferences)) this.workReferences = references;
     } catch {
       if (!request.signal.aborted && scope === this.workReferenceScope && this.workReferences.length) this.workReferences = [];
@@ -3299,7 +3317,7 @@ export class ChisoSDKChat extends LitElement {
   private digestState(entry: DigestEntry): {tone:'attention'|'done'|'progress'; label:string; action:string; description:string; title:string} {
     const work = entry.work;
     const title = work?.title || entry.text.split(': ').slice(1).join(': ').replace(/\. Open the Work tab for details\.$/, '') || 'Work item';
-    const kickoff = work ? work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed' : entry.text.startsWith('Work kickoff needs inspection:');
+    const kickoff = work ? !['done','cancelled'].includes(work.status) && (work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed') : entry.text.startsWith('Work kickoff needs inspection:');
     const stoppedWorker = work ? !!work.blockedReason?.startsWith('Worker chat stopped') : entry.text.startsWith('Work needs inspection:');
     const clip = (value:string) => {
       const plain = value.replace(/\s+/g, ' ').trim();
@@ -3310,9 +3328,9 @@ export class ChisoSDKChat extends LitElement {
     if (kickoff) return {tone:'attention',label:'Inspect kickoff',action:'Inspect kickoff',title,description:clip(detail || 'Chat acceptance was not confirmed. Inspect the worker chat before retrying.')};
     if (stoppedWorker) return {tone:'attention',label:'Worker stopped',action:'Inspect worker',title,description:clip(detail || 'The worker chat stopped. Inspect its transcript before deciding what to do next.')};
     if (work?.status === 'review') return {tone:'attention',label:'Ready for review',action:'Review work',title,description:clip(work.outcome || work.progress || work.nextAction || 'Review the reported work and evidence.')};
-    if (work?.status === 'blocked') return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
+    if (work && (work.status === 'blocked' || work.needsHuman)) return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
     if (!work && entry.text.startsWith('Work completed:')) return {tone:'done',label:'Completed',action:'Review outcome',title,description:'Work completed. Open the record for the outcome.'};
-    if (work?.status === 'cancelled' || entry.text.startsWith('Work stopped:')) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
+    if (work?.status === 'cancelled' || (!work && entry.text.startsWith('Work stopped:'))) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
     const owner = work?.ownerSessionId || work?.dispatch?.sessionId;
     const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (this.chat?.remoteHost || ''))?.title || owner.slice(0, 8) : '';
     return {tone:'progress',label:'In progress',action:'Open Work item',title,description:clip(`${worker ? `Worker: ${worker}${detail ? ' · ' : ''}` : ''}${detail || (entry.error ? 'Details unavailable; open the Work record.' : 'Work claimed.')}`)};
