@@ -1,3 +1,4 @@
+import { initializeOfflineScope } from '../lib/offline-scope.js';
 import { markMissingChat } from '../lib/missing-chats.js';
 import { apiPathForHost } from '../lib/base-path.js';
 import { renderChatReference } from '../lib/chat-reference.js';
@@ -208,6 +209,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
+    if (method === 'GET' && url.pathname.endsWith('/api/offline-scope')) return fixtureJSON({scope:'a'.repeat(64)});
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
       return fixtureJSON(showReferences
         ? [chat, {...chat, id:referenceChatId, title:'Field notes'},
@@ -957,6 +959,7 @@ export const QuietComposeReadiness: Story = {
 export const QueuedComposeSend: Story = {
   ...QuietComposeReadiness,
   play:async ({canvasElement}) => {
+    await initializeOfflineScope();
     await sdkChats.refresh();
     const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     for (let attempt=0; attempt<60; attempt++) {
@@ -973,3 +976,17 @@ export const QueuedComposeSend: Story = {
   },
 };
 export const QueuedComposeSendPhone: Story = {...QueuedComposeSend,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const TurnErrorsInStatusChip: Story = {
+  args:{sessionId:'storybook-status-chip-error'},
+  parameters:{apiFixture:chatFixture('storybook-status-chip-error','ready','paused')},
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    if (!chat) throw new Error('Chat did not render');
+    await chat.updateComplete;
+    (chat as unknown as {error:string}).error='The selected settings could not be confirmed. Your draft is preserved.';
+    await chat.updateComplete;
+  },
+};
+export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,globals:{viewport:{value:'phone390',isRotated:false}}};

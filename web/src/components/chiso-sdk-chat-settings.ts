@@ -69,6 +69,14 @@ export class ChisoSDKChatSettings extends LitElement {
     return selection;
   }
   get requiresEffectiveConfirmation() { return !this.loading && this.previewingProvider && !this.error && !this.savedSettings; }
+  get issue() {
+    if (this.error) return this.error;
+    if (this.savedSettings && !this.loading) return 'Chat settings could not be confirmed. Reconnect or retry settings.';
+    if (this.harness === 'amplifier-unified' && this.settings && !this.previewingProvider &&
+        ((this.settings.provider && !this.settings.providers?.includes(this.settings.provider)) ||
+         (this.settings.model && !this.settings.models.some(model => model.id === this.settings!.model)))) return 'The selected provider or model is unavailable.';
+    return '';
+  }
   get readinessIssue() { return !this.loading && (!!this.error || this.savedSettings); }
   get admission() {
     if (this.confirmedTarget !== this.target() || !this.settings || this.loading || this.savedSettings || this.error || this.previewingProvider || !this.settings.admissionConfiguration) return undefined;
@@ -100,12 +108,10 @@ export class ChisoSDKChatSettings extends LitElement {
     ${subtleScrollbars}
     ${composeReadinessStyles}
     :host { min-height:var(--ui-control-md); display:flex; flex-wrap:wrap; align-items:center; flex:0 1 auto; min-width:0; justify-content:flex-start; gap:var(--ui-space-1); font:var(--ui-text-sm)/1.4 var(--ui-font-sans); }
-    .saved-hint { flex:0 0 100%; color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .picker { flex:0 1 auto; min-width:0; }
     .picker::part(summary) { min-height:var(--ui-control-md); padding:0 var(--ui-space-4); gap:var(--ui-space-2); }
     @media(pointer:coarse) { :host { min-height:var(--ui-control-lg); } .picker::part(summary) { min-height:var(--ui-control-lg); } }
     .group { margin:var(--ui-space-1) var(--ui-space-2) var(--ui-space-4); }
-    .load-feedback { flex:1; }
     ${composeChoiceRows}
   `;
   override updated(changed: Map<string, unknown>) {
@@ -193,7 +199,6 @@ export class ChisoSDKChatSettings extends LitElement {
           ${this.choice('Default', 'No overlay — the bundle exactly as composed', active === '', true, () => void this.select({ mode:'' }))}
           ${options.map(option => this.choice(modeLabel(option.name), option.description || '', active === option.name, true, () => void this.select({ mode:option.name })))}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
   private choice(name: string, hint: string, selected: boolean, available: boolean, action: () => void) {
@@ -234,13 +239,10 @@ export class ChisoSDKChatSettings extends LitElement {
             }),
           ] : nothing}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
   private renderUnified(settings: Settings) {
     const model = settings.models.find(row => row.id === settings.model);
-    const providerAvailable = (settings.providers || []).includes(settings.provider || '');
-    const unavailable = (settings.provider && !providerAvailable) || (settings.model && !model);
     const summary = [model?.label || settings.model || 'Unified model', settings.effort].filter(Boolean).join(' · ');
     return html`${this.unifiedExecution(settings)}<chiso-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${summary} placement="above" appearance="plain" panel-align="right">
       <chiso-ui-choice-section heading="Provider">
@@ -249,28 +251,26 @@ export class ChisoSDKChatSettings extends LitElement {
       <chiso-ui-choice-section heading="Model" separated>
         <chiso-ui-choice-list>
           ${settings.models.map(row => this.choice(row.label, row.id, settings.model === row.id, true, () => void this.select({ provider:settings.provider || '', model:row.id, effort:'' })))}
-          ${!settings.models.length ? html`<chiso-ui-feedback local kind="empty" density="compact">${providerAvailable ? 'No available models for this provider.' : 'Choose an available provider.'}</chiso-ui-feedback>` : nothing}
+          ${!settings.models.length ? html`<chiso-ui-feedback local kind="empty" density="compact">${(settings.providers || []).includes(settings.provider || '') ? 'No available models for this provider.' : 'Choose an available provider.'}</chiso-ui-feedback>` : nothing}
         </chiso-ui-choice-list>
       </chiso-ui-choice-section>
       ${model?.efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>
         ${['', ...model.efforts].map(value => this.choice(value || 'Default', '', settings.effort === value, true, () => void this.select({ provider:settings.provider || '', model:model.id, effort:value })))}
       </chiso-ui-choice-section>` : nothing}
       ${settings.unifiedConfiguration?.nextModel ? html`<chiso-ui-feedback local kind="empty" density="compact">Saved for next message: ${settings.unifiedConfiguration.nextModel}</chiso-ui-feedback>` : nothing}
-      ${unavailable ? html`<chiso-ui-feedback local kind="error" density="compact">The saved Unified choice is unavailable.</chiso-ui-feedback>` : nothing}
-      ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Reload options</chiso-ui-button></chiso-ui-feedback>` : nothing}
     </chiso-ui-choice-picker>`;
   }
   override render() {
     const s = this.settings;
-    if (!s) return this.error ? html`<chiso-ui-feedback local class="load-feedback" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => void this.load(this.sessionId)}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing;
-    if (this.harness === 'amplifier-unified') return html`${this.savedSettings && !this.loading ? html`<span class="saved-hint" role="status">Saved controls · Reconnect to change settings.</span>` : nothing}${this.renderUnified(s)}`;
+    if (!s) return nothing;
+    if (this.harness === 'amplifier-unified') return html`${this.renderUnified(s)}`;
     const model = s.models.find(item => item.id === s.model);
     const models = model ? s.models : s.model ? [{ id:s.model, label:s.model, efforts:[] }, ...s.models] : s.models;
     const efforts = model?.efforts || [];
     const effortIndex = Math.max(0, efforts.indexOf(s.effort || model?.defaultEffort || efforts[0]));
     const permission = s.permission || 'full-permission';
     const mode = s.mode || 'agent';
-    return html`${this.savedSettings && !this.loading ? html`<span class="saved-hint" role="status">Saved controls · Reconnect to change settings.</span>` : nothing}
+    return html`
       ${this.harness === 'amplifier' ? this.modePicker(s) : html`
       <chiso-ui-choice-picker class="picker permission-picker" label="Permission and mode" .summary=${`${permissionLabels[permission]}${mode === 'plan' ? ' · Plan' : ''}`} placement="above" appearance="plain" panel-align="left">
         <chiso-ui-choice-section heading="Permission">
@@ -280,7 +280,6 @@ export class ChisoSDKChatSettings extends LitElement {
           ${this.choice('Agent', 'Work with the selected permission', mode === 'agent', s.modes.includes('agent') && (this.harness !== 'claude' || permission !== 'read-only'), () => void this.select({ mode:'agent' }))}
           ${this.choice('Plan', 'Explore and prepare a plan', mode === 'plan', s.modes.includes('plan') && (this.harness !== 'claude' || permission === 'read-only'), () => void this.select({ mode:'plan' }))}
         </chiso-ui-choice-section>
-        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`}
       <chiso-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${model?.label || s.model || this.harness} placement="above" appearance="plain" panel-align="right">
         ${this.harness === 'amplifier' ? html`
@@ -291,7 +290,6 @@ export class ChisoSDKChatSettings extends LitElement {
           <chiso-ui-choice-list>${models.length ? models.map(item => this.choice(item.label, item.id, s.model === item.id, true, () => void this.select({ model:item.id, effort:item.defaultEffort || '' }))) : html`<chiso-ui-feedback local kind="empty" density="compact">No models advertised by this harness.</chiso-ui-feedback>`}</chiso-ui-choice-list>
         </chiso-ui-choice-section>
         ${efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.savedSettings || this.loading || this.turnBusy} @change=${(event:Event) => void this.select({ effort:efforts[(event.target as ChisoUIRangeField).value] })}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
-        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>`;
   }
 }

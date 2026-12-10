@@ -17,7 +17,7 @@ import { agentLibraryFor } from '../lib/agent-library-store.js';
 import { store } from '../state.js';
 import { appIconImage } from '../lib/pwa-icon.js';
 import { remoteChatPath } from '../lib/remote-chat-routes.js';
-import { ArrowLeft, ArrowUp, Check, ChevronDown, Folder, MessageCircle, Network, Plus } from 'lucide';
+import { ArrowLeft, ArrowUp, Check, Clock, ChevronDown, Folder, MessageCircle, Network, Plus } from 'lucide';
 import { icon } from '../lib/icons.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import '../ui/button.js';
@@ -206,13 +206,8 @@ export class ChisoNewChat extends LitElement {
     .attachments { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); }
     .file-input { display:none; }
     .drop-overlay { position:absolute; inset:var(--ui-space-4); z-index:var(--ui-z-drag-overlay); display:grid; place-items:center; border:2px dashed var(--ui-accent); border-radius:var(--ui-radius-xl); background:color-mix(in srgb, var(--ui-surface-base) 92%, transparent); color:var(--ui-text); font-size:var(--ui-text-2xl); pointer-events:none; }
-    .main > .content > chiso-ui-feedback { margin:var(--ui-space-5) 0; }
     .setup-intro { margin:0 0 var(--ui-space-7); color:var(--ui-text-muted); font-size:var(--ui-text-lg); }
     .setup-refresh { margin-top:var(--ui-space-6); }
-    .receipt { display:flex; align-items:center; gap:var(--ui-space-4); margin:var(--ui-space-5) var(--ui-space-1) 0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .receipt::before { content:''; width:var(--ui-attention-mark-size); height:var(--ui-attention-mark-size); border-radius:50%; background:var(--ui-accent); animation:receipt-pulse var(--ui-motion-pulse) ease-in-out infinite; }
-    @keyframes receipt-pulse { 50% { opacity:.35; transform:scale(.7); } }
-    @media (prefers-reduced-motion:reduce) { .receipt::before { animation:none; } }
     .location-settings { min-width:0; }
     .location-trigger { min-width:0; max-width:var(--ui-new-chat-location-width); }
     .location-trigger::part(button) { min-width:0; justify-content:flex-start; }
@@ -802,6 +797,19 @@ export class ChisoNewChat extends LitElement {
     } catch (error) { if (target === this.startTarget()) this.error = error instanceof Error ? error.message : String(error); }
     finally { this.busy = false; }
   }
+  private composeActivity() {
+    const errors = [this.error,this.catalogError,this.savedDefaultError,this.clipboardError,
+      this.savedCatalog ? 'Chat settings could not be confirmed. Reconnect before sending.' : '',
+      this.creationUncertain ? 'Opening message acceptance needs confirmation.' : '',
+      promptStorageFailures.has(this.promptKey()) ? 'This draft could not be saved. Keep this window open.' : '',
+      ...this.attachments.flatMap(file => file.error ? [`${file.file.name}: ${file.error}`] : [])].filter(Boolean);
+    return chatActivity({errors:[...new Set(errors)],pending:!!this.queuedStart || this.busy,
+      parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}${this.busy ? 'Creating chat' : this.queuedStart ? 'Send pending' : 'Activity'}</span>`,
+      content:html`<section aria-label="Activity"><strong>Activity</strong><p class="activity-detail">${this.busy ? 'Confirming the opening message.' : this.queuedStart ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice || 'No turn yet.'}</p>
+        <div class="activity-actions">${this.queuedStart ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedStart();this.shadowRoot?.querySelector('textarea')?.focus();}}>Cancel send</chiso-ui-button>` : nothing}
+        ${this.catalogError || this.savedCatalog || this.savedDefaultError ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {if(!this.catalogLoading){if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}}}>Retry settings</chiso-ui-button>` : nothing}
+        ${this.creationUncertain ? html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.busy} @click=${() => void this.reconcileCreatedChat()}>Check status</chiso-ui-button>` : nothing}</div></section>`});
+  }
   private renderTopbar(projectName: string) {
     return html`<chiso-ui-screen-header .section=${projectName} heading="New chat" label="New chat" with-section-icon><span slot="section-icon">${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:14})}</span></chiso-ui-screen-header>`;
   }
@@ -817,8 +825,8 @@ export class ChisoNewChat extends LitElement {
       <div class="main setup"><div class="content">
         <h1>Choose your coding agent</h1>
         <p class="setup-intro">Install and enable an agent in Settings to start a chat. Available agents appear automatically.</p>
+        ${this.composeActivity()}
         <chiso-ui-button variant="primary" @click=${this.openAgentSettings}>Open agent settings</chiso-ui-button>
-        ${this.error ? html`<chiso-ui-feedback local kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
       </div></div>`;
     return html`
     ${this.renderTopbar(projectName)}
@@ -827,14 +835,9 @@ export class ChisoNewChat extends LitElement {
         <span class="stamp-layer stamp-ink" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-ink.png', this.appTheme)}")`}></span>
         <span class="stamp-layer stamp-paper" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
       </div>
-      ${chatActivity()}
-      ${promptStorageFailures.has(this.promptKey()) ? html`<chiso-ui-feedback local kind="empty" density="compact">Keep this window open: this draft couldn’t be saved.</chiso-ui-feedback>` : nothing}
-      ${this.savedCatalog ? html`<p role="status">Saved models · Reconnect before starting a chat.</p>` : nothing}
-      ${this.creationUncertain ? html`<chiso-ui-feedback local kind="empty" density="compact">Opening message needs confirmation.<chiso-ui-button slot="action" size="small" ?disabled=${this.busy} @click=${() => void this.reconcileCreatedChat()}>Check status</chiso-ui-button></chiso-ui-feedback>` : nothing}
-      ${this.queuedStart ? html`<chiso-ui-feedback local kind="empty" density="compact"><span role="status">Send queued. Edit or cancel.</span>${this.catalogError || this.savedCatalog ? html`<chiso-ui-button slot="action" size="small" @click=${() => { if (!this.catalogLoading) { if (this.startOptions?.length) void this.loadCatalog(); else void this.loadStartOptions(); } }}>Retry settings</chiso-ui-button>` : nothing}<chiso-ui-button slot="action" size="small" @click=${() => this.cancelQueuedStart()}>Cancel</chiso-ui-button></chiso-ui-feedback>` : this.queuedNotice ? html`<span role="status">${this.queuedNotice}</span>` : nothing}
+      ${this.composeActivity()}
       <div class="composer" @paste=${this.onPaste} @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
-        ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
-        ${this.clipboardError ? html`<chiso-ui-feedback kind="error" density="compact">${this.clipboardError}</chiso-ui-feedback>` : nothing}
+        ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
         <div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="First message" placeholder="Describe what you want to work on…" .value=${this.prompt} @input=${this.onPromptInput} @keydown=${(e:KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.send(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div>
         <div class="composer-actions">
           <input class="file-input" type="file" multiple aria-label="Choose files to attach" @change=${this.onPick}>
@@ -883,10 +886,6 @@ export class ChisoNewChat extends LitElement {
         ${this.projectError ? html`<chiso-ui-feedback kind="error" appearance="panel" density="compact">${this.projectError}</chiso-ui-feedback>` : nothing}
         <div class="actions"><chiso-ui-button variant="quiet" ?disabled=${this.projectCreating} @click=${this.closeProjectDialog}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${this.projectCreating || !this.projectParent || !this.validNewFolderName(this.projectFolderName.trim())} @click=${() => void this.createProject()}>${this.projectCreating ? 'Creating…' : 'Create project'}</chiso-ui-button></div>
       </div></chiso-ui-dialog>` : nothing)}
-      ${this.busy ? html`<div class="receipt" role="status">Message received · Creating chat…</div>` : nothing}
-      ${this.savedDefaultError ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.savedDefaultError}. Choose another model or update AI Settings.</chiso-ui-feedback>` : nothing}
-      ${this.catalogError ? html`<chiso-ui-feedback local kind="error" appearance="panel">Could not load models: ${this.catalogError}<chiso-ui-button slot="action" size="small" @click=${() => void this.loadCatalog()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
-      ${this.error ? html`<chiso-ui-feedback local kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}
     </div></div>
   `; }
 }

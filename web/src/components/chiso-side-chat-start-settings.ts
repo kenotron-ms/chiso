@@ -85,6 +85,7 @@ export class ChisoSideChatStartSettings extends LitElement {
     if ((changed.has('parentId') || changed.has('remoteHost') || changed.has('tabId')) && this.loadedKey !== `${this.remoteHost}:${this.parentId}:${this.tabId}`) void this.load();
   }
   override disconnectedCallback() { this.catalogController?.abort();this.requestVersion++;this.optionsVersion++;this.stopAgents?.();this.stopAgents=undefined;this.loadedKey="";super.disconnectedCallback(); }
+  get issue() { return this.error; }
   requestReady() { if (!this.loading) { this.loadedKey = ''; void this.load(); } }
   private changeIntent() { this.dispatchEvent(new CustomEvent('side-settings-intent', {bubbles:true,composed:true})); }
   private announce(selection: SideChatSelection | null) {
@@ -181,7 +182,7 @@ export class ChisoSideChatStartSettings extends LitElement {
   override render() {
     const selection = this.selection;
     const catalog = this.catalog;
-    if (!selection || !catalog) return this.error ? html`<chiso-ui-feedback local class="error" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" @click=${() => this.requestReady()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing;
+    if (!selection || !catalog) return nothing;
     const selectedModel = catalog.models.find(item => item.id === selection.model);
     const efforts = selectedModel?.efforts || [];
     const effortIndex = Math.max(0, efforts.indexOf(selection.effort));
@@ -202,7 +203,6 @@ export class ChisoSideChatStartSettings extends LitElement {
         ${selection.harness === 'amplifier-unified' && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>
           ${['', ...efforts].map(effort => html`<chiso-ui-choice-item .label=${effort || 'Default'} ?selected=${selection.effort === effort} ?disabled=${this.loading} @click=${() => this.chooseEffort(effort)}></chiso-ui-choice-item>`)}
         </chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section heading="Thinking" separated><chiso-ui-range-field label="Thinking" accessible-label="Side chat thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading} @change=${(event:Event) => this.chooseEffort(efforts[(event.target as ChisoUIRangeField).value])}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
-        ${this.error ? html`<chiso-ui-feedback local kind="error" density="compact">${this.error}</chiso-ui-feedback>` : nothing}
       </chiso-ui-choice-picker>
     `;
   }

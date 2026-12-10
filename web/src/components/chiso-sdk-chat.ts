@@ -255,6 +255,7 @@ export class ChisoSDKChat extends LitElement {
   @state() private agentDraft = '';
   @state() private agentDraftHasContent = false;
   @state() private agentNotice = '';
+  private agentNoticeFailed = false;
   @state() private recoveryRequired = false;
   @state() private recoveryPending = false;
   @state() private recoveryError = '';
@@ -485,7 +486,6 @@ export class ChisoSDKChat extends LitElement {
     .agent-chat .reply pre { white-space:pre-wrap; overflow-wrap:anywhere; }
     .agent-step { margin:var(--ui-space-5) 0; padding:var(--ui-space-5) var(--ui-space-5); border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); }
     .agent-step pre { margin:var(--ui-space-3) 0 0; max-height:var(--ui-chat-agent-step-max-height); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:var(--ui-content-font-size)/1.5 var(--ui-font-mono); }
-    .agent-notice { color:var(--ui-text-muted); font-size:var(--ui-content-font-size); }
     .agent-history-error + .body { margin-top:var(--ui-space-5); }
     h1 { font-size:var(--ui-content-font-size); margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     button { font:inherit; cursor:pointer; }
@@ -723,11 +723,6 @@ export class ChisoSDKChat extends LitElement {
     .websearch-hint { margin:var(--ui-space-4) 0 0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); line-height:1.5; }
     /* Offset the composer's text inset against the transcript's narrow-width gutter. */
     .composer-wrap { position:relative; padding:0 var(--ui-space-7) var(--ui-space-7); }
-    .recovery-row { box-sizing:border-box; width:min(100%,var(--ui-chat-transcript-width)); min-height:var(--ui-control-md); margin:0 auto var(--ui-space-2); display:flex; align-items:center; gap:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .recovery-row::before { content:''; flex:none; width:var(--ui-status-dot-size); height:var(--ui-status-dot-size); border-radius:50%; background:var(--ui-warning); }
-    .recovery-row span { min-width:0; flex:1; }
-    .recovery-row chiso-ui-button { flex:none; }
-    .recovery-error { color:var(--ui-danger); }
     .slash-menu { --ui-listbox-width:var(--ui-chat-content-width); }
     ${chatActivityStyles}
     ${buttonGroupStyles}
@@ -2844,8 +2839,8 @@ export class ChisoSDKChat extends LitElement {
         if (this.activeSession === sessionId) this.setAgentDraft('');
         else writeDraft(sessionId, 'agent', '');
       }
-      if (this.activeSession === sessionId) this.agentNotice = 'Steering request sent to the root session.';
-    } catch (error) { if (this.activeSession === sessionId) this.agentNotice = String(error); }
+      if (this.activeSession === sessionId) { this.agentNoticeFailed = false; this.agentNotice = 'Steering request sent to the root session.'; }
+    } catch (error) { if (this.activeSession === sessionId) { this.agentNoticeFailed = true; this.agentNotice = String(error); } }
   }
   private toolKind(block: { name?: string }): ToolKind {
     const name = (block.name || '').toLowerCase();
@@ -3448,6 +3443,38 @@ export class ChisoSDKChat extends LitElement {
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
     </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
   }
+  private turnErrors(turn:number):string[] {
+    const settings = this.settingsControl()?.issue;
+    const sideSettings = this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue;
+    const errors = [this.error,settings,sideSettings,this.clipboardError,this.dictationError,this.recoveryError,this.goalNotice,
+      this.commandFailed ? this.commandNotice : '',this.goalifyError,this.chatActionError,this.agentHistoryError,this.agentNoticeFailed ? this.agentNotice : ''];
+    for (const block of this.blocks) if (block.turn === turn) {
+      if (block.kind === 'error') errors.push(block.text);
+      else if (block.kind === 'tool' && this.toolFailed(block)) errors.push(`${block.name || 'Tool'} failed.`);
+    }
+    const outcome = this.unsuccessfulTurns.get(turn);
+    if (outcome && /failed|unknown|unconfirmed|interrupted/i.test(outcome)) errors.push(outcome);
+    if (this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused') errors.push('This turn was interrupted. Partial output is preserved.');
+    if (this.sideCreationUncertain || (pendingDrafts(this.activeSession).length && !this.submittingSessions.has(this.activeSession))) errors.push('Message acceptance needs confirmation before another send.');
+    if (draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message'))) errors.push('This draft could not be saved. Keep this window open.');
+    for (const file of this.attachments) if (file.error) errors.push(`${file.file.name}: ${file.error}`);
+    return [...new Set(errors.filter((error):error is string => !!error))];
+  }
+  private sendStatusDetails() {
+    const pending = !!this.queuedSend || !!this.queuedSide;
+    const unconfirmed = pendingDrafts(this.activeSession).length > 0 && !this.submittingSessions.has(this.activeSession);
+    return html`${pending || this.queuedNotice ? html`<section aria-label="Pending send"><strong>${pending ? 'Pending send' : 'Send'}</strong><p class="activity-detail">${pending ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice}</p>${pending ? html`<div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedSend();this.focusComposer();}}>Cancel send</chiso-ui-button>${this.settingsControl()?.readinessIssue ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady()}>Retry settings</chiso-ui-button>` : nothing}</div>` : nothing}</section>` : nothing}
+      ${unconfirmed || this.sideCreationUncertain ? html`<section aria-label="Message confirmation"><strong>Message confirmation</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${async () => {
+        if (this.sideCreationUncertain) { const tab=this.sideTabId;const chat=await sdkChats.reconcileCreation(this.sideCreationId,this.sideCreationHost).catch(()=>undefined);if(chat&&tab===this.sideTabId)this.completeSideCreation(tab,chat,this.sideCreationKey(),this.sideCreationHost); }
+        else await this.reconcileInputReceipts();
+      }}>Check status</chiso-ui-button></div></section>` : nothing}
+      ${this.settingsControl()?.issue && !pending ? html`<section aria-label="Chat settings"><strong>Chat settings</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady(true)}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue ? html`<section aria-label="Side chat settings"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.shadowRoot?.querySelector<HTMLElement & {requestReady():void}>('chiso-side-chat-start-settings')?.requestReady()}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.agentHistoryError ? html`<section aria-label="Agent history"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryAgentHistory}>Retry agent history</chiso-ui-button></div></section>` : nothing}
+      ${this.reconnectFailed ? html`<section aria-label="Connection"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryConnection}>Retry connection</chiso-ui-button></div></section>` : nothing}
+      ${this.chat?.recoveryChecking ? html`<section><p class="activity-detail">Checking the interrupted turn.</p></section>` : nothing}
+      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused' && !this.stopPending() ? html`<section aria-label="Interrupted turn"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" ?disabled=${this.recoveryPending} @click=${() => void this.continueInterruptedTurn()}>Continue interrupted turn</chiso-ui-button></div></section>` : nothing}`;
+  }
   private activity() {
     const goal = this.activityGoal();
     const turn = this.activityTurn();
@@ -3456,14 +3483,16 @@ export class ChisoSDKChat extends LitElement {
     const elapsed = started === undefined ? '' : this.workDuration(started, finished ?? Date.now());
     const usage = this.turnUsage.get(turn);
     const cost = typeof usage === 'object' ? formatUsageCost(usage.reportedCostUsd ?? usage.estimatedCostUsd) : undefined;
-    const status = this.turnStatus(turn);
-    const label = this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? status : elapsed || 'Activity';
-    return keyed(this.sessionId, chatActivity({working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
+    const label = elapsed || (this.queuedSend || this.queuedSide ? 'Send pending' : 'Activity');
+    const errors = this.turnErrors(turn);
+    return keyed(this.sessionId, chatActivity({errors,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}<span role=${this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? 'status' : 'timer'}>${label}</span></span>
         ${cost ? html`<span class="activity-chip-part activity-cost">${typeof usage === 'object' && usage.partial ? 'Partial ' : ''}${typeof usage === 'object' && usage.reportedCostUsd === undefined ? 'Est. ' : ''}${cost}</span>` : nothing}
+        ${!goal && this.unsuccessfulTurns.get(turn)?.startsWith('Stopped') ? html`<span class="activity-chip-part">${icon(Square,{size:13})}Stopped</span>` : nothing}
         ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone} title=${goal.label}>${icon(goal.glyph,{size:13})}</span><span class="activity-goal-label">${goal.label}</span></span>` : nothing}
 `,
       content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
+        ${this.sendStatusDetails()}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           ${this.activityGoalControls()}
           <chiso-ui-button class="activity-goal-details" variant="quiet" size="small" @click=${(event: Event) => {
@@ -3629,6 +3658,7 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     if (!admission) return;
+    this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = '';
     const kind = intent.kind;
     const sessionId = this.activeSession;
     this.submittingSessions.add(sessionId);
@@ -4023,38 +4053,24 @@ export class ChisoSDKChat extends LitElement {
       <chiso-notification-bell .compact=${this.compact}></chiso-notification-bell>
       <div class="pane-controls"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.drawerOpen} accessible-label=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.drawerOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.setPaneMode(this.drawerOpen ? 'chat' : 'split')}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div>` : nothing}</div>
     </chiso-ui-screen-header>
-    ${this.chatActionError ? html`<chiso-ui-feedback class="chat-action-error" kind="error" density="compact">${this.chatActionError}</chiso-ui-feedback>` : nothing}
     ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
       .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
     ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat" ?inert=${this.compact && this.drawerOpen}>
-      ${this.agentHistoryError && (this.selectedAgent || this.workExpanded.size) ? html`<chiso-ui-feedback class="agent-history-error" kind="error" appearance="panel">Saved agent work could not be loaded.<chiso-ui-button slot="action" variant="secondary" size="small" @click=${this.retryAgentHistory}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<chiso-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</chiso-ui-feedback>`}
-      ${this.error ? html`<chiso-ui-feedback class="block" .kind=${this.reconnectFailed ? 'info' : 'error'} .appearance=${this.reconnectFailed ? 'plain' : 'panel'} density="compact">${this.error}${this.reconnectFailed ? html`<chiso-ui-button slot="action" variant="secondary" size="small" @click=${this.retryConnection}>Retry now</chiso-ui-button>` : nothing}</chiso-ui-feedback>` : nothing}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">
       ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</chiso-ui-feedback>` : html`
 
-      ${this.chat?.harness?.startsWith('antigravity') && (this.chat.runtimeFlavor !== 'agy-cli-acp' || this.chat.migrationPending) ? html`<chiso-ui-feedback kind="info" density="compact">This chat will continue in Antigravity CLI. Its saved conversation will be carried into the first message.</chiso-ui-feedback>` : nothing}
-      ${this.chat?.recoveryChecking ? html`<div class="recovery-row" role="status">Checking the interrupted turn…</div>` : nothing}
-      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state!=='paused' && !this.stopPending() ? html`<div class="recovery-row" role="status"><span class=${this.recoveryError ? 'recovery-error' : ''} title=${this.recoveryErrorDetail || 'Work may have changed before the interruption.'}>${this.recoveryError || 'Turn interrupted · Work may have changed'}</span><chiso-ui-button variant="secondary" size="small" ?disabled=${this.recoveryPending} accessible-label="Continue interrupted turn" tooltip="Check recent work, then continue only what remains" @click=${() => void this.continueInterruptedTurn()}>${this.recoveryPending ? 'Continuing…' : 'Continue'}</chiso-ui-button></div>` : nothing}
-      ${sideStart ? nothing : this.activity()}
-      ${this.commandNotice ? html`<chiso-ui-feedback class="goal-notice" .kind=${this.commandFailed ? 'error' : 'info'} density="compact">${this.commandNotice}</chiso-ui-feedback>` : nothing}
-      ${this.goalNotice ? html`<chiso-ui-feedback class="goal-notice" kind="error" density="compact">${this.goalNotice}</chiso-ui-feedback>` : nothing}
+      ${this.activity()}
       ${slashSuggestions.length ? html`<chiso-ui-listbox class="slash-menu" id="chat-slash-menu" label="Chat commands" presentation="suggestions" .reference=${this.composerEl}>${slashSuggestions.map((suggestion,index) => html`<chiso-ui-listbox-option id=${`chat-slash-option-${index}`} .label=${suggestion.label} .description=${suggestion.description} layout="inline" ?selected=${index === this.slashSelection} ?active=${index === this.slashSelection} @mousedown=${(event:MouseEvent) => event.preventDefault()} @click=${() => this.selectSlashSuggestion(suggestion.insert)}></chiso-ui-listbox-option>`)}</chiso-ui-listbox>` : nothing}
       <div class="composer" @paste=${this.onPaste}>
-      ${draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message')) ? html`<chiso-ui-feedback local kind="empty" density="compact">Keep this window open: this draft couldn’t be saved.</chiso-ui-feedback>` : nothing}
-      ${this.clipboardError ? html`<chiso-ui-feedback kind="error" density="compact">${this.clipboardError}</chiso-ui-feedback>` : nothing}
-      ${this.dictationError ? html`<chiso-ui-feedback kind="error" density="compact">${this.dictationError}</chiso-ui-feedback>` : nothing}
-      ${this.sideCreationUncertain ? html`<chiso-ui-feedback local kind="empty" density="compact">Opening message needs confirmation.<chiso-ui-button slot="action" size="small" @click=${async () => { const tab = this.sideTabId; const chat = await sdkChats.reconcileCreation(this.sideCreationId,this.sideCreationHost).catch(() => undefined); if (chat && tab === this.sideTabId) this.completeSideCreation(tab,chat,this.sideCreationKey(),this.sideCreationHost); }}>Check status</chiso-ui-button></chiso-ui-feedback>` : nothing}
-      ${this.queuedSend || this.queuedSide ? html`<chiso-ui-feedback local kind="empty" density="compact"><span role="status">Send queued. Edit or cancel.</span>${this.settingsControl()?.readinessIssue ? html`<chiso-ui-button slot="action" size="small" @click=${() => this.settingsControl()?.requestReady()}>Retry settings</chiso-ui-button>` : nothing}<chiso-ui-button slot="action" size="small" @click=${() => this.cancelQueuedSend()}>Cancel</chiso-ui-button></chiso-ui-feedback>` : this.queuedNotice ? html`<span role="status">${this.queuedNotice}</span>` : nothing}
-      ${pendingDrafts(this.activeSession).length && !this.submittingSessions.has(this.activeSession) ? html`<chiso-ui-feedback local kind="empty" density="compact">Message acceptance needs confirmation.<chiso-ui-button slot="action" size="small" @click=${() => void this.reconcileInputReceipts()}>Check status</chiso-ui-button></chiso-ui-feedback>` : nothing}
       ${this.selectedAgent ? html`
-      <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls"><span class="agent-notice">${this.agentNotice}</span>${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
-      ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} error=${a.error ?? ''} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
+      <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls">${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
+      ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
-      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; void this.flushQueuedSend(); }} @side-settings-intent=${() => this.cancelQueuedSend('Settings changed. Review your draft and send again.')}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
+      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; this.requestUpdate(); void this.flushQueuedSend(); }} @side-settings-intent=${() => this.cancelQueuedSend('Settings changed. Review your draft and send again.')}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
         this.amplifierVision = this.chat?.harness === 'amplifier-unified'
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
       }} @settings-intent=${() => this.cancelQueuedSend('Settings changed. Review your draft and send again.')} @settings-readiness=${() => { this.requestUpdate(); void this.flushQueuedSend(); }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></chiso-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
