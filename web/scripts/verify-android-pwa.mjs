@@ -87,6 +87,56 @@ async function launchPwa(installed){
     assert(await tap(['Chiso'],45000),'FAIL-Android-PWA-launcher-entry');
   }
 }
+async function verifySettingsBack(page,context){
+  const settings=page.locator('chiso-settings-surface');
+  const heading=()=>settings.locator('.header h2').textContent();
+  const original=page.url();
+  result.settingsBack??=[];
+  const observed={context,nativeKey:'KEYCODE_BACK',status:'checking'};
+  result.settingsBack.push(observed);
+  await save();
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await waitFor(async()=>await heading()==='Settings','Settings-root-'+context);
+  assert.equal(await page.locator('chiso-ui-dialog.settings-dialog').evaluate(dialog=>dialog.historyNavigation),true);
+  assert.equal(await page.getByRole('dialog',{name:'Settings',exact:true}).evaluate(dialog=>dialog.matches(':modal')),true);
+  await settings.getByRole('button',{name:'Voice',exact:true}).click();
+  await waitFor(async()=>await heading()==='Voice','Settings-detail-'+context);
+  await screenshot('settings-'+context+'-detail');
+  adb('shell','input','keyevent','4');
+  await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-native-Back-to-list-'+context);
+  observed.detailToList=true;await save();
+  await screenshot('settings-'+context+'-list-after-native-back');
+  adb('shell','input','keyevent','4');
+  await waitFor(async()=>await settings.count()===0&&page.url()===original,'Settings-native-Back-to-chat-'+context);
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  observed.listToChat=true;observed.draftPreserved=true;await save();
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  await page.getByRole('button',{name:/^New chat$/i}).click();
+  const newChat=page.locator('chiso-new-chat');await newChat.waitFor({state:'visible'});
+  const newChatOrigin=page.url();
+  const entry=await waitFor(async()=>{
+    if(await page.getByRole('button',{name:'Open agent settings',exact:true}).isVisible())return 'empty';
+    if(await page.getByLabel(/^Agent:/).isVisible())return 'picker';
+  },'Settings-direct-AI-entry-'+context,60000);
+  if(entry==='empty')await page.getByRole('button',{name:'Open agent settings',exact:true}).click();
+  else{
+    await page.getByLabel(/^Agent:/).click();
+    await page.getByRole('button',{name:'Add or manage agents…',exact:true}).click();
+  }
+  await waitFor(async()=>await heading()==='AI','Settings-direct-AI-'+context);
+  adb('shell','input','keyevent','4');
+  await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-direct-AI-native-Back-'+context);
+  observed.directAIToList=true;await save();
+  adb('shell','input','keyevent','4');
+  await waitFor(async()=>await settings.count()===0&&page.url()===newChatOrigin&&await newChat.isVisible(),'Settings-AI-Back-origin-'+context);
+  observed.aiRootToNewChat=true;observed.newChatState=entry;await save();
+  await goChat(page);
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  observed.status='PASS';observed.standalone=await page.evaluate(()=>matchMedia('(display-mode: standalone)').matches);
+  await save();
+}
+
 try{
   assert([adb('shell','getprop','ro.kernel.qemu'),adb('shell','getprop','ro.boot.qemu')].includes('1'));
   adb('shell','settings','put','system','screen_off_timeout','1800000');
@@ -123,6 +173,7 @@ try{
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   result.warm={identity:await page.evaluate(()=>!!localStorage.getItem('chiso.offline.identity:/')),draft:await page.getByRole('textbox',{name:'Message',exact:true}).inputValue()};
   assert(result.warm.identity&&result.warm.draft===draft);
+  phase='settings-back-browser';console.log('PHASE',phase);await verifySettingsBack(page,'browser');
   phase='install-from-Chrome';console.log('PHASE',phase);await screenshot('chrome-before-install');
   const before=packages();
   assert(await tap(['More options','Customize and control Google Chrome']), 'FAIL-Android-PWA-Chrome-menu');
@@ -146,15 +197,21 @@ try{
   await writeFile(join(work,'install-shortcuts.txt'),adb('shell','dumpsys','shortcut'));
   const installLog=adb('logcat','-d');
   await writeFile(join(work,'post-install-logcat.txt'),installLog);
-  if(!installed.length&&installLog.includes('WebAPK service unknown_account')){
-    throw Error('BLOCKED-Android-PWA-GooglePlay-account: Chrome requested WebAPK installation but Play rejected the fresh emulator account; no installation was replayed');
+  // A legacy launcher shortcut may still have been created. Observe that
+  // authorized alternative before treating a WebAPK account refusal as final.
+  const warmStarted=Date.now();
+  try{await launchPwa(installed);page=await findPage(true);}catch(error){
+    if(!installed.length&&installLog.includes('WebAPK service unknown_account')){
+      throw Error('BLOCKED-Android-PWA-GooglePlay-account: WebAPK account refused and launcher-entry recovery failed; no installation was replayed. '+String(error));
+    }
+    throw error;
   }
-  await launchPwa(installed);
-  const warmStarted=Date.now();page=await findPage(true);page.setDefaultTimeout(60000);
+  page.setDefaultTimeout(60000);
   await page.getByText(note,{exact:true}).waitFor();
   assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
   result.warm.standalone=true;result.warm.observedRestoreMs=Date.now()-warmStarted;
   await screenshot('installed-pwa-online');await save();
+  phase='settings-back-standalone';console.log('PHASE',phase);await verifySettingsBack(page,'standalone');
   phase='full-close-offline';console.log('PHASE',phase);
   const closedPid=adb('shell','pidof','com.android.chrome');
   await browser.close();browser=undefined;

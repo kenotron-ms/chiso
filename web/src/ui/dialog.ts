@@ -24,6 +24,8 @@ export class ChisoUIDialog extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ type:Boolean }) dismissable = true;
+  /** When set, the owner handles native Back through its browser history. */
+  @property({ type:Boolean, attribute:'history-navigation' }) historyNavigation = false;
   private motionGeneration = 0;
   private stopViewport?: () => void;
   private returnFocusTarget: HTMLElement | null = null;
@@ -108,10 +110,11 @@ export class ChisoUIDialog extends LitElement {
       this.motionGeneration++;
       resumeSheet(dialog);
       if (!dialog.open) {
-        this.returnFocusTarget = popupFocusTarget();
+        const tracked = ChisoUIDialog.modalStack.includes(this);
+        if (!this.historyNavigation || !tracked) this.returnFocusTarget = popupFocusTarget();
         revealSheet(dialog, () => {
           dialog.showModal();
-          ChisoUIDialog.modalStack.push(this);
+          if (!tracked) ChisoUIDialog.modalStack.push(this);
         });
       }
     } else if (dialog.open) {
@@ -154,7 +157,23 @@ export class ChisoUIDialog extends LitElement {
     this.dispatchEvent(new CustomEvent('dismiss', { bubbles: true, composed: true }));
   }
 
+  private _requestHistoryBack(): void {
+    this.dispatchEvent(new CustomEvent('history-back', { bubbles:true, composed:true }));
+  }
+
+  private _onNativeClose(): void {
+    // Some platform requests cannot be canceled. Keep the same content while
+    // its owner moves to the preceding route, reopening only if it stays live.
+    if (!this.historyNavigation || !this.open || !this.isConnected) return;
+    this._requestHistoryBack();
+    this.requestUpdate();
+  }
+
   private _onCancel(event: Event): void {
+    if (this.historyNavigation) {
+      if (event.cancelable) { event.preventDefault(); this._requestHistoryBack(); }
+      return;
+    }
     event.preventDefault();
     if (this.dismissable) this._dismiss();
   }
@@ -164,7 +183,7 @@ export class ChisoUIDialog extends LitElement {
   }
 
   override render() {
-    return html`<dialog part="surface" aria-modal="true" aria-label=${this.label || nothing} aria-describedby=${this.description ? 'dialog-desc' : nothing} @cancel=${this._onCancel} @click=${this._onClick}>
+    return html`<dialog part="surface" aria-modal="true" aria-label=${this.label || nothing} aria-describedby=${this.description ? 'dialog-desc' : nothing} @cancel=${this._onCancel} @close=${this._onNativeClose} @click=${this._onClick}>
       ${this.description ? html`<span id="dialog-desc" class="a11y-description">${this.description}</span>` : nothing}
       <slot></slot>
     </dialog>`;
