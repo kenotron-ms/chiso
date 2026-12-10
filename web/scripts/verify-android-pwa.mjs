@@ -91,6 +91,10 @@ async function verifySettingsBack(page,context){
   const settings=page.locator('chiso-settings-surface');
   const heading=()=>settings.locator('.header h2').textContent();
   const original=page.url();
+  result.settingsBack??=[];
+  const observed={context,nativeKey:'KEYCODE_BACK',status:'checking'};
+  result.settingsBack.push(observed);
+  await save();
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await waitFor(async()=>await heading()==='Settings','Settings-root-'+context);
@@ -101,12 +105,16 @@ async function verifySettingsBack(page,context){
   await screenshot('settings-'+context+'-detail');
   adb('shell','input','keyevent','4');
   await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-native-Back-to-list-'+context);
+  observed.detailToList=true;await save();
   await screenshot('settings-'+context+'-list-after-native-back');
   adb('shell','input','keyevent','4');
   await waitFor(async()=>await settings.count()===0&&page.url()===original,'Settings-native-Back-to-chat-'+context);
   assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  observed.listToChat=true;observed.draftPreserved=true;await save();
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await page.getByRole('button',{name:/^New chat$/i}).click();
+  const newChat=page.locator('chiso-new-chat');await newChat.waitFor({state:'visible'});
+  const newChatOrigin=page.url();
   const entry=await waitFor(async()=>{
     if(await page.getByRole('button',{name:'Open agent settings',exact:true}).isVisible())return 'empty';
     if(await page.getByLabel(/^Agent:/).isVisible())return 'picker';
@@ -119,12 +127,13 @@ async function verifySettingsBack(page,context){
   await waitFor(async()=>await heading()==='AI','Settings-direct-AI-'+context);
   adb('shell','input','keyevent','4');
   await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-direct-AI-native-Back-'+context);
+  observed.directAIToList=true;await save();
   adb('shell','input','keyevent','4');
-  await waitFor(async()=>await settings.count()===0&&await page.getByRole('textbox',{name:'First message',exact:true}).isVisible(),'Settings-AI-Back-origin-'+context);
+  await waitFor(async()=>await settings.count()===0&&page.url()===newChatOrigin&&await newChat.isVisible(),'Settings-AI-Back-origin-'+context);
+  observed.aiRootToNewChat=true;observed.newChatState=entry;await save();
   await goChat(page);
   assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
-  result.settingsBack??=[];
-  result.settingsBack.push({context,nativeKey:'KEYCODE_BACK',detailToList:true,listToChat:true,directAIToList:true,aiRootToNewChat:true,draftPreserved:true,standalone:await page.evaluate(()=>matchMedia('(display-mode: standalone)').matches)});
+  observed.status='PASS';observed.standalone=await page.evaluate(()=>matchMedia('(display-mode: standalone)').matches);
   await save();
 }
 
