@@ -540,28 +540,12 @@ export const terminalRegistry = {
       entry.handlers.onResize(cols, rows);
     });
 
-    // Ring the pane bell on BEL character — drives bell-dot indicators and
-    // desktop notifications when permission is granted.
+    // Ring the local pane indicator on BEL; global notifications belong to Work.
     term.onBell(() => {
       // Don't ring if this pane is already active — user is already looking at it.
       if (paneId === store.activePaneId) return;
       store.ringPane(paneId);
-      // Fire a desktop notification if the user has granted permission. We use
-      // tag: so a rapid burst of bells produces only one notification per pane
-      // (the browser replaces the previous one). silent:true avoids a double
-      // system sound when bell is set to "audible".
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        try {
-          new Notification('chiso', {
-            body: `Activity in pane ${paneId}`,
-            tag: `chiso-pane-${paneId}`,
-            silent: true,
-          });
-        } catch {
-          // Notification constructor can throw in sandboxed iframes or
-          // browsers that don't support all options — ignore silently.
-        }
-      }
+
     });
 
     // OSC 52 clipboard support via the official @xterm/addon-clipboard.

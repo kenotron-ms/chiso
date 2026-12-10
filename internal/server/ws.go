@@ -28,6 +28,7 @@ import (
 // the serve<->daemon cid is owned by the DaemonConn internally. serve never
 // rewrites browser cids onto daemon requests.
 type Client struct {
+	diagnostics      browserDiagnosticState
 	appOnly          bool // immutable; app events must survive daemon unavailability
 	appRemotesWanted bool // guarded by sessMu; no workspace attachment authority
 
@@ -560,6 +561,9 @@ func (c *Client) readPump() {
 		// This relay-level liveness probe carries no sessiond authority.
 		if msgType == websocket.MessageText && string(data) == `{"type":"connection-ping"}` {
 			_ = c.writeText([]byte(`{"type":"connection-pong"}`))
+			continue
+		}
+		if msgType == websocket.MessageText && c.handleDiagnosticFrame(data) {
 			continue
 		}
 		// Application observers receive authenticated hub events but never route
