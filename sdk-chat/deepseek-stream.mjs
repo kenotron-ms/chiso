@@ -10,6 +10,13 @@ export class DeepSeekStream {
   constructor(session, emit) {
     this.session = session;
     this.emit = emit;
+    // The SDK otherwise selects the official route even when another provider
+    // is configured in the DSH profile. Use the same model for discovery and turns.
+    this.provider = process.env.CHISO_DEEPSEEK_PROVIDER?.trim() || 'deepseek-official';
+    this.model = session.model || process.env.CHISO_DEEPSEEK_MODEL?.trim();
+    if (!this.model && this.provider !== 'deepseek-official')
+      throw new Error('Choose a model for the configured DeepSeek Harness provider');
+    this.model ||= 'deepseek-v4-flash';
     this.turnSerial = 0;
     this.ready = this.initialize();
   }
@@ -25,7 +32,7 @@ export class DeepSeekStream {
         env: Object.fromEntries(item.env.map(value => [value.name, value.value])) } }));
     writeFileSync(this.patch, JSON.stringify(insert.length ? [{ insert }] : []), { mode: 0o600 });
     this.harness = new DeepSeekHarness({ profile: 'sdk', cwd: s.cwd, processCwd: s.cwd,
-      patches: [this.patch], model: s.model || 'deepseek-v4-flash',
+      patches: [this.patch], provider: this.provider, model: this.model,
       ...(s.effort ? { reasoningEffort: s.effort } : {}) });
     await this.harness.start();
     this.native = this.harness.session(s.nativeId || undefined);
@@ -36,7 +43,7 @@ export class DeepSeekStream {
   }
 
   options() {
-    const model = this.session.model || 'deepseek-v4-flash';
+    const model = this.model;
     return { model, effort: this.session.effort || '', models: [{ id: model, label: model,
       efforts: ['low', 'medium', 'high', 'max'], defaultEffort: '' }] };
   }
