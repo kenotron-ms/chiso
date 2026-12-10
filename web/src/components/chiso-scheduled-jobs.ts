@@ -26,7 +26,8 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 type WorkTrigger = { events:string[]; projectIds?:string[]; labels?:string[] };
 type WorkEvent = { workId:string; type:string; revision:number; title:string; summary?:string; blockedReason?:string; outcome?:string; projectIds:string[]; labels:string[] };
-type Watch = {sourceUrl:string;condition:string;state:string;checks:number;requests:number;agentInvocations:number;last?:{head:string;state:string;summary:string;at:string}};
+type CommandDefinition = {version:number;observer:{executable:string;args:string[];timeoutSeconds:number;maxOutputBytes:number;outputContract?:string};artifact?:{name:string;version:number;source:string;sha256?:string};projection:{format:string;paths?:string[];sortArrays?:boolean;identityPath?:string};mode:string;predicate?:{op:string;path:string;value?:unknown;values?:unknown[]};continuous:boolean;ignoreInitialMatch?:boolean;intervalSeconds:number};
+type Watch = {conditionValueJson?:string;command?:CommandDefinition;commandState?:{baseline?:{at:string;digest:string};sequence:number;lastError?:string};executionDirectory?:string;credentialContext?:string;sourceUrl:string;condition:string;state:string;checks:number;requests:number;agentInvocations:number;last?:{head:string;state:string;summary:string;at:string}};
 type Job = { watch?:Watch; id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
 type Run = { id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
@@ -77,6 +78,27 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private formEnabled = true;
   @state() private formWatch = false;
   @state() private formPRURL = '';
+  @state() private formCommand = false;
+  @state() private commandExecutable = '';
+  @state() private commandArgs = '[]';
+  @state() private commandFormat = 'json';
+  @state() private commandPaths = '';
+  @state() private commandIdentity = '';
+  @state() private commandMode = 'change';
+  @state() private commandOp = 'equals';
+  @state() private commandPredicatePath = '';
+  @state() private commandValue = '"Succeeded"';
+  @state() private commandContinuous = false;
+  @state() private commandIgnoreInitial = false;
+  @state() private commandSortArrays = false;
+  @state() private commandInterval = '30';
+  @state() private commandTimeout = '15';
+  @state() private commandContract = 'raw';
+  @state() private commandOwned = false;
+  @state() private commandSource = '';
+  @state() private commandArtifactName = 'detector.py';
+  @state() private commandArtifactVersion = '1';
+  @state() private commandArtifactHash = '';
   private formCreateRef = '';
   private timer?: number;
   private lastCreateFromChat = '';
@@ -146,7 +168,7 @@ export class ChisoScheduledJobs extends LitElement {
     .editor .field { margin-top:var(--ui-space-6); }
     .editor .inline { display:grid; grid-template-columns:1fr 1fr; gap:var(--ui-space-5); }
     .editor chiso-ui-switch { margin-top:var(--ui-space-6); }
-    .editor .hint { color:var(--ui-text-muted); font-size:var(--ui-text-xs); margin-top:var(--ui-space-2); }
+    .editor .hint { color:var(--ui-text-muted); font-size:var(--ui-text-xs); margin-top:var(--ui-space-2); overflow-wrap:anywhere; }
     .editor .trigger-group { margin-top:var(--ui-space-6); padding:var(--ui-space-5); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); }
     .editor .trigger-group h3 { margin:0; font-size:var(--ui-text-md); }
     .editor .trigger-group chiso-ui-switch { margin-top:var(--ui-space-4); }
@@ -244,6 +266,15 @@ export class ChisoScheduledJobs extends LitElement {
   private async openEditorForChat(chatID = '', jobID = '') {
     await this.refresh();
     const existing=jobID ? this.jobs.find(job=>job.id===jobID) : this.jobs.find(job=>job.chatId===chatID && !job.watch);
+    this.formCommand=!!existing?.watch?.command;
+    const d=existing?.watch?.command;
+    this.commandContract=d?.observer.outputContract || 'raw';this.commandOwned=!!d?.artifact;this.commandSource=d?.artifact?.source || '';this.commandArtifactName=d?.artifact?.name || 'detector.py';this.commandArtifactVersion=String(d?.artifact?.version || 1);this.commandArtifactHash=d?.artifact?.sha256 || '';
+    this.commandExecutable=d?.observer.executable || ''; this.commandArgs=JSON.stringify(d?.observer.args || []);
+    this.commandFormat=d?.projection.format || 'json'; this.commandPaths=d?.projection.paths?.join('\n') || ''; this.commandIdentity=d?.projection.identityPath || '';
+    this.commandMode=d?.mode || 'change'; this.commandOp=d?.predicate?.op || 'equals'; this.commandPredicatePath=d?.predicate?.path || '';
+    this.commandValue=existing?.watch?.conditionValueJson ?? JSON.stringify(d?.predicate?.op==='in' ? d.predicate.values : d?.predicate?.value ?? 'Succeeded');
+    this.commandContinuous=d?.continuous || false; this.commandIgnoreInitial=d?.ignoreInitialMatch || false;this.commandSortArrays=d?.projection.sortArrays || false;
+    this.commandInterval=String(d?.intervalSeconds || 30);this.commandTimeout=String(d?.observer.timeoutSeconds || 15);
     this.formWatch=!!existing?.watch; this.formPRURL=existing?.watch?.sourceUrl || ''; this.formCreateRef=crypto.randomUUID();
     let chat=sdkChats.chats.find(item=>item.id===chatID);
     if (chatID && !chat) {
@@ -292,8 +323,24 @@ export class ChisoScheduledJobs extends LitElement {
     this.busy='editor'; this.error='';
     try {
       if(this.formWatch) {
-        const payload=this.editorJob ? {name:this.formName.trim(),enabled:this.formEnabled} : {clientRef:this.formCreateRef,chatId:this.formChat,name:this.formName.trim(),prUrl:this.formPRURL.trim(),condition:'required_checks_success',enabled:this.formEnabled};
-        await this.request<Job>(this.editorJob ? `/api/sdk-jobs/${this.editorJob}` : '/api/sdk-job-watches',{method:this.editorJob?'PATCH':'POST',body:JSON.stringify(payload)});
+        let definition:CommandDefinition|undefined;
+        if(this.formCommand && !this.editorJob) {
+          const args:unknown=JSON.parse(this.commandArgs); if(!Array.isArray(args) || !args.every(arg=>typeof arg==='string')) throw new Error('Arguments must be a JSON array of strings.');
+          definition={version:1,observer:{executable:this.commandExecutable.trim(),args,timeoutSeconds:Number(this.commandTimeout),maxOutputBytes:65536,outputContract:this.commandContract==='raw'?undefined:this.commandContract},projection:{format:this.commandFormat,paths:this.commandPaths.split('\n').map(path=>path.trim()).filter(Boolean),identityPath:this.commandIdentity,sortArrays:this.commandSortArrays},mode:this.commandMode,continuous:this.commandContinuous,ignoreInitialMatch:this.commandIgnoreInitial,intervalSeconds:Number(this.commandInterval)};
+          if(this.commandOwned) definition.artifact={name:this.commandArtifactName,version:Number(this.commandArtifactVersion),source:this.commandSource};
+          if(this.commandMode==='match') definition.predicate={op:this.commandOp,path:this.commandPredicatePath,...(this.commandOp==='exists'?{}:this.commandOp==='in'?{values:JSON.parse(this.commandValue)}:{value:JSON.parse(this.commandValue)})};
+        }
+        const payload=this.editorJob ? {name:this.formName.trim(),enabled:this.formEnabled} : {clientRef:this.formCreateRef,chatId:this.formChat,name:this.formName.trim(),...(this.formCommand?{definition}:{prUrl:this.formPRURL.trim(),condition:'required_checks_success'}),enabled:this.formEnabled};
+        let body=JSON.stringify(payload);
+        const configuredPredicate=definition?.predicate;
+        if(configuredPredicate && this.commandOp!=='exists') {
+          // The literal was validated above. Replace a unique JSON string token
+          // after serialization so decimal values never pass through JS floats.
+          const token=crypto.randomUUID();
+          body=JSON.stringify(payload,(key,value)=>key==='predicate' && value===configuredPredicate ? {...value,[this.commandOp==='in'?'values':'value']:token} : value)
+            .replace(JSON.stringify(token),()=>this.commandValue.trim());
+        }
+        await this.request<Job>(this.editorJob ? `/api/sdk-jobs/${this.editorJob}` : this.formCommand ? '/api/sdk-command-watches' : '/api/sdk-job-watches',{method:this.editorJob?'PATCH':'POST',body});
         this.editorOpen=false; await this.refresh(); return;
       }
       if (!this.formScheduleEnabled && !this.formEvents.length && !this.formKnowledge) throw new Error('Choose a trigger for this job.');
@@ -318,19 +365,19 @@ export class ChisoScheduledJobs extends LitElement {
         <td data-label="Job">
           <span class="job-name">${job.name}</span>
           ${renderChatReference({sessionId:job.chatId, host:''}, job.name)}
-          <small title=${job.brief}>${job.watch ? job.watch.last?.summary || 'Waiting for the first check' : job.brief}</small>
+          <small title=${job.brief}>${job.watch ? job.watch.commandState?.lastError || job.watch.last?.summary || (job.watch.commandState?.baseline ? `Observation ${job.watch.commandState.baseline.digest.slice(0,10)}` : 'Waiting for the first check') : job.brief}</small>
         </td>
         <td data-label="Status"><chiso-ui-status-badge dot
           tone=${status === 'Needs attention' ? 'warning' : status === 'Running' ? 'info' : status === 'Active' ? 'success' : 'neutral'}
           >${status}</chiso-ui-status-badge></td>
         <td class="schedule" data-label="Triggers" title=${job.schedule}>
-          ${job.watch ? html`<a href=${job.watch.sourceUrl} target="_blank" rel="noopener noreferrer">GitHub PR</a><small>Required checks succeed · once</small><small>${job.watch.state} · ${job.watch.requests} requests</small>` : nothing}
+          ${job.watch ? job.watch.command ? html`<span title=${`${job.watch.command.observer.executable} · ${job.watch.executionDirectory} · ${job.watch.credentialContext || 'Existing CLI login'}`}>${job.watch.command.observer.executable.split(/[\\/]/).pop()}</span><small title=${this.commandCondition(job.watch.command,job.watch.conditionValueJson)}>${this.commandCondition(job.watch.command,job.watch.conditionValueJson)}</small><small>${job.watch.command.continuous ? 'Continuous' : 'Once'} · ${job.watch.state} · ${job.watch.checks} checks · ${job.watch.commandState?.sequence || 0} alerts</small>` : html`<a href=${job.watch.sourceUrl} target="_blank" rel="noopener noreferrer">GitHub PR</a><small>Required checks succeed · once</small><small>${job.watch.state} · ${job.watch.requests} requests</small>` : nothing}
           ${job.knowledgeTrigger ? html`<small>Project knowledge changes</small>` : nothing}
           ${job.workTrigger ? html`Work: ${job.workTrigger.events.join(', ')}<small>${job.workTrigger.projectIds?.length ? `Project: ${job.workTrigger.projectIds.map(id=>sdkChats.projects.find(project=>project.id===id)?.name || id).join(', ')} · ` : ''}${job.workTrigger.labels?.length ? `Labels: ${job.workTrigger.labels.join(', ')}` : 'All labels'}</small>` : nothing}
           ${job.schedule ? html`${job.scheduleLabel || job.schedule}<small>${job.timezone} · ${job.schedule}</small>` : nothing}
         </td>
         <td data-label="Next run">${job.enabled ? job.watch || job.schedule ? timeLabel(job.nextRun) : 'On matching event' : '—'}</td>
-        <td data-label="Last run">${job.watch ? html`${timeLabel(job.watch.last?.at)}<small>${job.watch.last?.head ? `Head ${job.watch.last.head.slice(0,8)}` : 'No observation yet'}</small>` : last ? html`${timeLabel(last.startedAt)}<small>${runLabel(last)} · ${last.status}</small>` : 'Never'}</td>
+        <td data-label="Last run">${job.watch ? html`${timeLabel(job.watch.commandState?.baseline?.at || job.watch.last?.at)}<small>${job.watch.last?.head ? `Head ${job.watch.last.head.slice(0,8)}` : job.watch.command ? 'Command observer · zero agent turns' : 'No observation yet'}</small>` : last ? html`${timeLabel(last.startedAt)}<small>${runLabel(last)} · ${last.status}</small>` : 'Never'}</td>
         <td data-label="Actions"><div class="row-actions">
           <div class="button-group" role="group" aria-label="Run controls for ${job.name}">
             <chiso-ui-button size="small" variant="quiet" icon-only accessible-label=${job.enabled ? 'Pause job' : 'Resume job'}
@@ -386,9 +433,41 @@ export class ChisoScheduledJobs extends LitElement {
     </section>`;
   }
 
+
+  private commandCondition(d:CommandDefinition,rawValueJSON?:string):string {
+    if(d.mode==='change') return `Changes: ${d.projection.paths?.join(', ') || 'complete output'}`;
+    const p=d.predicate;
+    return p ? `${p.path || 'Output'} ${p.op} ${p.op==='exists' ? '' : rawValueJSON ?? JSON.stringify(p.op==='in' ? p.values : p.value)}` : 'Condition matches';
+  }
+  private renderCommandFields(editing:boolean) {
+    const text=(label:string,value:string,update:(value:string)=>void,description='')=>html`<chiso-ui-text-field class="field" .label=${label} .value=${value} .description=${description} ?readonly=${editing} @input=${(e:InputEvent)=>update((e.target as ChisoUITextField).value)}></chiso-ui-text-field>`;
+    const select=(label:string,value:string,values:string[],update:(value:string)=>void)=>html`<chiso-ui-select class="field" .label=${label} .value=${value} .options=${values.map(value=>({value,label:value}))} ?disabled=${editing} @change=${(e:Event)=>update((e.target as ChisoUISelect).value)}></chiso-ui-select>`;
+    const toggle=(label:string,value:boolean,update:(value:boolean)=>void)=>html`<chiso-ui-switch layout="row" .label=${label} .checked=${value} ?disabled=${editing} @change=${(e:Event)=>update((e.target as ChisoUISwitch).checked)}></chiso-ui-switch>`;
+    return html`<section class="trigger-group" aria-label="Command observer"><h3>Command observer</h3>
+      <p class="hint">Runs on the selected machine as its Chiso server user, in the conversation’s project folder, using that user’s existing CLI login. Use read-only commands and keep secrets out of arguments.</p>
+      ${text('Executable',this.commandExecutable,v=>this.commandExecutable=v,'Executable name or absolute path. Shell commands are unsupported.')}
+      ${text('Arguments (JSON array)',this.commandArgs,v=>this.commandArgs=v,'Each argument is passed literally, without shell expansion. Use {{artifact}} as one argument for owned source.')}
+      ${select('Observer output contract',this.commandContract,['raw','detector.v1'],v=>this.commandContract=v)}
+      <p class="hint">${this.commandContract==='detector.v1'?'Reads {version:1, checkpoint} from stdin. Writes {version:1, observation, checkpoint} to stdout. Paths select fields inside observation; checkpoints are limited to 4 KiB.':'Writes ordinary JSON or text to stdout; stdin is closed.'}</p>
+      ${toggle('Own a versioned detector script',this.commandOwned,v=>this.commandOwned=v)}
+      ${this.commandOwned?html`${text('Artifact name',this.commandArtifactName,v=>this.commandArtifactName=v)}${text('Artifact version',this.commandArtifactVersion,v=>this.commandArtifactVersion=v)}<chiso-ui-text-area class="field" label="Detector source" description="Reviewed setup code, at most 16 KiB. Use an explicit interpreter as the executable. Keep credentials in its CLI login." .value=${this.commandSource} ?readonly=${editing} @input=${(e:InputEvent)=>this.commandSource=(e.target as ChisoUITextArea).value}></chiso-ui-text-area>${this.commandArtifactHash?html`<p class="hint">SHA-256 ${this.commandArtifactHash}</p>`:nothing}`:nothing}
+      <div class="inline">${text('Check interval (seconds)',this.commandInterval,v=>this.commandInterval=v,'30–3600')}${text('Timeout (seconds)',this.commandTimeout,v=>this.commandTimeout=v,'1–40; output is limited to 64 KiB per stream')}</div>
+    </section><section class="trigger-group" aria-label="Observation and condition"><h3>Observation and condition</h3>
+      ${select('Output format',this.commandFormat,['json','text'],v=>this.commandFormat=v)}
+      <chiso-ui-text-area class="field" label="Selected JSON paths" description="One JSON pointer per line, such as /properties/status. Leave empty to compare the complete output." .value=${this.commandPaths} ?readonly=${editing} @input=${(e:InputEvent)=>this.commandPaths=(e.target as ChisoUITextArea).value}></chiso-ui-text-area>
+      ${toggle('Ignore array ordering',this.commandSortArrays,v=>this.commandSortArrays=v)}
+      ${text('Execution identity path',this.commandIdentity,v=>this.commandIdentity=v,'Optional JSON pointer, such as /name. A new identity re-arms a matching condition.')}
+      ${select('Alert mode',this.commandMode,['change','match'],v=>this.commandMode=v)}
+      <p class="hint">${this.commandMode==='change'?'The first successful check establishes a quiet baseline. Alert when selected output changes.':'Alert when the condition is true. Continuous watches re-arm after false or a new execution identity.'}</p>
+      ${this.commandMode==='match'?html`${select('Condition',this.commandOp,['equals','in','exists','contains'],v=>this.commandOp=v)}${text('Condition JSON path',this.commandPredicatePath,v=>this.commandPredicatePath=v,'Leave empty for the complete value.')}${this.commandOp!=='exists'?text('Condition value (JSON)',this.commandValue,v=>this.commandValue=v,this.commandOp==='in'?'Array of accepted JSON values.':'For text, use a quoted JSON string.'):nothing}${toggle('Ignore an initial matching observation',this.commandIgnoreInitial,v=>this.commandIgnoreInitial=v)}`:nothing}
+      ${toggle('Continue after each alert',this.commandContinuous,v=>this.commandContinuous=v)}
+      <p class="hint">Errors keep the last good baseline. Watches stop after 7 days or 2,000 checks. Definitions are fixed after creation; pause or archive before replacing one.</p>
+    </section>`;
+  }
+
   private renderEditor() {
     const editing = !!this.editorJob;
-    const title = editing ? this.formWatch ? 'Edit watch' : 'Edit job' : this.formWatch ? 'Create PR watch' : 'Create job';
+    const title = editing ? this.formWatch ? 'Edit watch' : 'Edit job' : this.formWatch ? this.formCommand ? 'Create command watch' : 'Create PR watch' : 'Create job';
     const conversation = sdkChats.chats.find(chat => chat.id === this.formChat)?.title || this.formChat;
     const chatOptions = [
       { value:'', label:'Choose a chat' },
@@ -398,8 +477,8 @@ export class ChisoScheduledJobs extends LitElement {
       @dismiss=${() => { this.editorOpen = false; this.error = ''; }}>
       <div class="editor">
         <h2>${title}</h2>
-        <p>${this.formWatch ? 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.'}</p>
-        ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'}]} @change=${(event:Event) => {this.formWatch=(event.target as ChisoUISelect).value==='watch';}}></chiso-ui-select>` : nothing}
+        <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.'}</p>
+        ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? this.formCommand ? 'command' : 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'},{value:'command',label:'Command watch'}]} @change=${(event:Event) => {const value=(event.target as ChisoUISelect).value;this.formWatch=value!=='agent';this.formCommand=value==='command';}}></chiso-ui-select>` : nothing}
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
           ${editing
@@ -450,14 +529,14 @@ export class ChisoScheduledJobs extends LitElement {
               .value=${this.formLabels} @input=${(event:InputEvent) => { this.formLabels=(event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
           ` : nothing}
         </section>
-        ` : html`<chiso-ui-text-field class="field" label="GitHub PR URL" description="Alert once every required check reports success on the current head." .value=${this.formPRURL} ?readonly=${editing} @input=${(event:InputEvent) => {this.formPRURL=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>`}
-        <chiso-ui-switch layout="row" label=${this.formWatch ? 'Enable watch' : 'Enable job'} description=${this.formWatch ? 'Check quietly and send one alert when the condition matches' : 'Allow automatic schedule and Work event runs'}
+        ` : this.formCommand ? this.renderCommandFields(editing) : html`<chiso-ui-text-field class="field" label="GitHub PR URL" description="Alert once every required check reports success on the current head." .value=${this.formPRURL} ?readonly=${editing} @input=${(event:InputEvent) => {this.formPRURL=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>`}
+        <chiso-ui-switch layout="row" label=${this.formWatch ? 'Enable watch' : 'Enable job'} description=${this.formWatch ? 'Check quietly; alerts never start an agent turn' : 'Allow automatic schedule and Work event runs'}
           .checked=${this.formEnabled} ?disabled=${!!this.busy}
           @change=${(event:Event) => { this.formEnabled = (event.target as ChisoUISwitch).checked; }}></chiso-ui-switch>
         <div class="actions">
           <chiso-ui-button variant="secondary" @click=${() => { this.editorOpen = false; this.error = ''; }}>Cancel</chiso-ui-button>
           <chiso-ui-button variant="primary" ?busy=${this.busy === 'editor'}
-            ?disabled=${!!this.busy || !this.formChat || !this.formName.trim() || (this.formWatch ? !this.formPRURL.trim() : !this.formBrief.trim())}
+            ?disabled=${!!this.busy || !this.formChat || !this.formName.trim() || (this.formWatch ? this.formCommand ? !this.commandExecutable.trim() : !this.formPRURL.trim() : !this.formBrief.trim())}
             @click=${() => void this.saveEditor()}>${editing ? 'Save changes' : this.formWatch ? 'Create watch' : 'Create job'}</chiso-ui-button>
         </div>
       </div>

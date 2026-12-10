@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -250,8 +252,14 @@ func jobToolRequest(pt *publishTools, args map[string]any, method, path string, 
 		return "", err
 	}
 	var value any
-	if err := json.Unmarshal(result, &value); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(result))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
 		return "", fmt.Errorf("decode Scheduled job response: %w", err)
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return "", fmt.Errorf("decode Scheduled job response: trailing JSON")
 	}
 	machine, _, _ := argStringOptional(args, "machine")
 	if machine == "" {
