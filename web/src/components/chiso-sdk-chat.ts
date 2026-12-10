@@ -304,6 +304,7 @@ export class ChisoSDKChat extends LitElement {
   @state() private renameChatDraft = '';
   @state() private chatActionError = '';
   @state() private previewFocused = false;
+  @state() private utilityOverlay = false;
   @state() private drawerWidth = 0;
   private resizingDrawer = false;
   @state() private attachments: Attachment[] = [];
@@ -476,9 +477,8 @@ export class ChisoSDKChat extends LitElement {
     :host([side-mode]) .chat-screen-header { display:none; }
     :host { position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-content-font-size)/1.55 var(--ui-content-font-family); }
     .chat-screen-header { --ui-screen-header-background:transparent; }
-    .chat-screen-header.pane-motion { transition:width var(--ui-motion-fast) ease; }
-    @media(prefers-reduced-motion:reduce) { .chat-screen-header.pane-motion { transition:none; } }
-    .chat-screen-header.with-utility { --ui-screen-header-width:calc(100% - var(--utility-width)); --ui-screen-header-padding-right:var(--ui-space-5); }
+    .chat-screen-header.utility-overlay-header { --ui-screen-header-gap:var(--ui-space-3); }
+    .chat-screen-header.with-utility { --ui-screen-header-padding-right:var(--ui-space-5); }
     .topbar-actions { display:flex; align-items:center; gap:var(--ui-space-4); }
     .chat-actions-wrap { position:relative; display:flex; align-items:center; }
     .chat-action-error { padding:var(--ui-space-3) var(--ui-space-5); }
@@ -487,7 +487,6 @@ export class ChisoSDKChat extends LitElement {
     .chat-action-dialog p { margin:0 0 var(--ui-space-6); color:var(--ui-text-muted); }
     .chat-action-dialog-actions { display:flex; justify-content:flex-end; gap:var(--ui-space-3); margin-top:var(--ui-space-6); }
     @media (display-mode: window-controls-overlay) {
-      .chat-screen-header.with-utility { width:calc(100% - var(--utility-width) - var(--ui-screen-header-clearance,0px)); }
       .chat-screen-header chiso-ui-button { -webkit-app-region:no-drag; }
     }
     .breadcrumbs { min-width:0; flex:1; }
@@ -510,10 +509,21 @@ export class ChisoSDKChat extends LitElement {
     .chat-title h1 { min-width:0; }
     .operator-crumb { display:inline-flex; flex:none; color:var(--ui-text-muted); }
     .chat-title small { display:block; color:var(--ui-text-muted); font-size:var(--ui-content-font-size); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .layout { overflow-x:clip; display:flex; flex:1; min-height:0; position:relative; }
+    .layout { overflow-x:clip; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:0; position:relative; }
+    .chat-screen-header { grid-column:1; grid-row:1; }
+    .layout > .chat { grid-column:1; grid-row:2; min-height:0; }
+    @media(min-width:768px) { .layout { container-type:inline-size; } .chat-screen-header { --ui-screen-header-available-width:100cqw; } }
+    .layout.preview-focused > .chat-screen-header, .layout.utility-overlay > .chat-screen-header, .layout.utility-overlay > .chat { grid-column:1 / -1; }
     .layout.preview-focused .chat { display:none; }
-    .layout.preview-focused .drawer { width:100%; flex:1; border-left:0; height:100%; margin-top:0; --wco-right-inset:0px; }
+    .layout.preview-focused .drawer { grid-column:1 / -1; grid-row:2; width:100%; flex:1; border-left:0; height:100%; margin-top:0; --wco-right-inset:0px; }
     .layout.preview-focused .drawer-resizer { display:none; }
+    /* If navigation leaves insufficient room for two control groups, utility
+       owns the body below the shared header instead of covering its actions. */
+    .layout.utility-overlay .drawer { position:relative; grid-column:1 / -1; grid-row:2; width:100%; height:100%; margin-top:0; margin-right:0; --wco-right-inset:0px; translate:100% 0; transition:translate var(--ui-motion-fast) ease, visibility var(--ui-motion-fast) allow-discrete; }
+    .layout.utility-overlay .drawer[data-open] { translate:0; }
+    .layout.utility-overlay .drawer-resizer { display:none; }
+    @starting-style { .layout.utility-overlay .drawer[data-open] { translate:100% 0; } }
+    @media(prefers-reduced-motion:reduce) { .layout.utility-overlay .drawer { transition:none; } }
     .chat { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; background-color:var(--ui-chat-backdrop-color); }
     .chat::before { content:''; position:absolute; inset:0; pointer-events:none; background:var(--ui-chat-art-ink); mask:var(--ui-chat-backdrop-mask) 0 0/var(--ui-chat-backdrop-tile-size) var(--ui-chat-backdrop-tile-size) repeat; }
     .chat > * { position:relative; }
@@ -751,7 +761,7 @@ export class ChisoSDKChat extends LitElement {
     }
     @media (prefers-reduced-motion:reduce) { .send-icon { animation:none; } }
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
-    .drawer { position:relative; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; height:calc(100% + var(--ui-nav-height)); margin-top:calc(-1 * var(--ui-nav-height)); background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
+    .drawer { position:relative; grid-column:2; grid-row:1 / span 2; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; min-height:0; height:100%; margin-top:0; background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
     .drawer[data-restoring] { transition:none; }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
@@ -779,6 +789,8 @@ export class ChisoSDKChat extends LitElement {
     window.addEventListener('pageshow', this.resumeConnection);
     window.addEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.observe(this);
+    this.nativeWindowControls?.addEventListener('geometrychange', this.onNativeGeometry);
+    this.onNativeGeometry();
     window.addEventListener('keydown', this.stopVoiceOnEscape);
     window.addEventListener('dragover', this.preventFileNavigation);
     window.addEventListener('drop', this.preventFileNavigation);
@@ -857,6 +869,7 @@ export class ChisoSDKChat extends LitElement {
     window.removeEventListener('pageshow', this.resumeConnection);
     window.removeEventListener('chiso-app-reconnected', this.resumeConnection);
     this.drawerResizeObserver.disconnect();
+    this.nativeWindowControls?.removeEventListener('geometrychange', this.onNativeGeometry);
     window.removeEventListener('keydown', this.stopVoiceOnEscape);
     this.persistTranscriptCache();
     window.removeEventListener('pagehide', this.onPageHide);
@@ -999,6 +1012,7 @@ export class ChisoSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    if (changed.has('compact')) this.resizeUtilityForSpace();
     if (this.isConnected && this.activeSession && changed.has('attachments')) saveComposeAttachments(draftKey(this.activeSession,'message'),this.attachments);
     if (this.sideParentId && !this.sessionId) {
       const prior = readComposeCreation(this.sideCreationKey());
@@ -1114,16 +1128,28 @@ export class ChisoSDKChat extends LitElement {
   }
   private widthLimits() {
     const available = this.shadowRoot?.querySelector<HTMLElement>('.layout')?.clientWidth || this.clientWidth || window.innerWidth;
-    return { min: Math.min(280, available / 2), max: Math.max(available / 2, available - 480), available };
+    const minimumUtility = Math.max(280, this.nativeControlsRight + 64);
+    return { min: Math.min(minimumUtility, available / 2), max: Math.max(available / 2, available - 480), available,
+      overlay: !this.compact && available < Math.max(600, minimumUtility * 2) };
   }
-  private readonly drawerResizeObserver = new ResizeObserver(() => {
-    if (!this.drawerOpen) return;
-    const { min, max } = this.widthLimits();
-    this.drawerWidth = Math.round(Math.max(min, Math.min(max, this.drawerWidth)));
-  });
+  private nativeControlsRight = 0;
+  private readonly nativeWindowControls = (navigator as Navigator & {windowControlsOverlay?:EventTarget}).windowControlsOverlay;
+  private readonly onNativeGeometry = () => {
+    // Geometrychange follows the browser's final control-area update; a resize
+    // event can briefly expose the previous titlebar rectangle.
+    this.nativeControlsRight = Number.parseFloat(getComputedStyle(this).getPropertyValue('--wco-right-inset')) || 0;
+    this.resizeUtilityForSpace();
+  };
+  private resizeUtilityForSpace(): void {
+    const { min, max, overlay } = this.widthLimits();
+    this.utilityOverlay = overlay;
+    if (this.drawerOpen) this.drawerWidth = Math.round(Math.max(min, Math.min(max, this.drawerWidth)));
+  }
+  private readonly drawerResizeObserver = new ResizeObserver(() => this.resizeUtilityForSpace());
   private openDrawer() {
     if (this.drawerOpen) { this.drawerOpen = false; this.previewFocused = false; return; }
-    const { min, max, available } = this.widthLimits();
+    const { min, max, available, overlay } = this.widthLimits();
+    this.utilityOverlay = overlay;
     let stored = 0;
     try { stored = Number(localStorage.getItem(this.drawerKey())) || 0; } catch { /* private browsing */ }
     this.drawerWidth = Math.round(Math.max(min, Math.min(max, stored || available / 2)));
@@ -4072,7 +4098,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
-    if(this.missingChat) return html`<chiso-ui-screen-header context="screen" heading="Chat unavailable"></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
+    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?below-window-chrome=${this.standalone} show-on-phone></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
@@ -4081,7 +4107,13 @@ export class ChisoSDKChat extends LitElement {
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`
-    <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} class="chat-screen-header ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''} ${this.drawerMotion && !this.restoringView ? 'pane-motion' : ''}" style=${`--utility-width:${this.drawerWidth}px`} .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+    ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
+      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
+      @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
+    ${popupPresence(this.workPlanPopup())}
+    ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
+    <div class="layout ${this.previewFocused ? 'preview-focused' : ''} ${this.utilityOverlay ? 'utility-overlay' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
+    <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} ?below-window-chrome=${this.standalone} class="chat-screen-header ${this.utilityOverlay ? 'utility-overlay-header' : ''} ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''}" .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
       ${this.compact && !this.standalone ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
@@ -4094,12 +4126,7 @@ export class ChisoSDKChat extends LitElement {
         .library=${!!this.chat && !this.chat.remoteHost} .utility=${true} .utilityOpen=${this.drawerOpen} .compact=${this.compact}
         @utility-toggle=${() => this.toggleUtilityPane()}></chiso-shell-actions>
     </chiso-ui-screen-header>
-    ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
-      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
-      @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
-    ${popupPresence(this.workPlanPopup())}
-    ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
-    <div class="layout ${this.previewFocused ? 'preview-focused' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}><div class="chat" ?inert=${this.compact && this.drawerOpen}>
+    <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<chiso-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</chiso-ui-feedback>`}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">

@@ -68,14 +68,13 @@ export class ChisoTitleBar extends LitElement {
     :host([window-chrome]) .chat-title { font-weight: 500; }
     :host([window-chrome]) .brand { font-weight: 500; }
     :host([window-chrome]) .brand-sha { display: none; }
-    @media (display-mode: window-controls-overlay) {
-      :host, .brand, .chat-title { -webkit-app-region: drag; }
+    @media (display-mode: window-controls-overlay) and (min-width:768px) {
+      :host, .brand, .chat-title { -webkit-app-region:drag; app-region:drag; }
       chiso-ui-button, chiso-pane-picker, chiso-mic-button {
         -webkit-app-region: no-drag;
       }
     }
-
-
+    :host([context='screen'][terminal-active]) .brand { display:none; }
 
     .brand {
       display: flex;
@@ -188,7 +187,7 @@ export class ChisoTitleBar extends LitElement {
   @property({ type: Boolean }) dockActionsVisible = false;
   @property({ type: Boolean }) showLauncher = true;
   @property({ type: Boolean, reflect:true, attribute:'terminal-active' }) terminalActive = false;
-  @property() context: HeaderContext = 'modal';
+  @property({ reflect:true }) context: HeaderContext = 'modal';
   @property({ type: Boolean }) filesOpen = false;
 
   /** Bumped when the session list changes, so the badge re-derives. */
@@ -233,6 +232,11 @@ export class ChisoTitleBar extends LitElement {
   }
 
   render() {
+    // Native window geometry owns this strip; screen controls live in the
+    // content header below it, where narrow windows retain full-width targets.
+    if (this.hasAttribute('window-chrome')) {
+      return html`<span class="chat-title">${this.chatTitle || 'Chiso'}</span>`;
+    }
     const needs = this._needs;
 
     return html`

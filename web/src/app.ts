@@ -295,7 +295,7 @@ export class ChisoApp extends LitElement {
 
     .settings-page {
       position: fixed;
-      inset: 0;
+      inset: var(--ui-window-chrome-height, 0px) 0 0;
       z-index: var(--ui-z-settings-page);
       display: flex;
       background: var(--ui-surface-base);
@@ -358,7 +358,7 @@ export class ChisoApp extends LitElement {
         app-region: drag;
       }
       .window-chrome.integrated { display:none; }
-      .mobile-title-bar { display: none; }
+      .mobile-title-bar { --wco-left-inset:0px; --wco-right-inset:0px; }
     }
 
     .content-area {
@@ -1758,17 +1758,7 @@ export class ChisoApp extends LitElement {
 
     return html`
       <div class="window-chrome ${isWide ? 'integrated' : ''}">
-        <chiso-title-bar window-chrome .desktop=${isWide}
-          .drawerOpen=${this._drawerOpen}
-          .chatTitle=${chatTitle}
-          .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
-          .showLauncher=${this._sdkChatId !== 'new'}
-          @drawer-toggle=${this._onDrawerToggle}
-          @chat-new=${this._onChatNew}
-          @launcher-action=${this._onLauncherAction}
-          @pane-select=${this._onActivePane}
-          @pane-create-request=${this._createPaneOptimistic}
-        ></chiso-title-bar>
+        <chiso-title-bar window-chrome .chatTitle=${chatTitle}></chiso-title-bar>
       </div>
       ${!isWide && !settingsPage && !selectedSDKChat ? html`<chiso-title-bar
         class="mobile-title-bar" context="screen"
