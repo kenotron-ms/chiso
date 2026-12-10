@@ -557,7 +557,7 @@ export class ChisoScheduledJobs extends LitElement {
       { value:'needs-attention', label:'Needs attention' },
     ];
     return html`
-      <chiso-ui-screen-header heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock, {size:18})}</span></chiso-ui-screen-header>
+      <chiso-ui-screen-header context="screen" heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock, {size:18})}</span></chiso-ui-screen-header>
       <chiso-ui-page-intro description="Run on a schedule or when Work changes">
         <chiso-ui-button slot="action" variant="primary" @click=${() => void this.openEditorForChat()}>＋ New job</chiso-ui-button>
       </chiso-ui-page-intro>
