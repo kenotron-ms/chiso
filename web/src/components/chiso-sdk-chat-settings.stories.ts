@@ -35,7 +35,7 @@ const amplifier = {
 };
 
 function settingsFixture(initial: Record<string, unknown>, failLoad = false, failFirstLoad = false): ApiFixture {
-  let settings = { ...initial };
+  let settings = { ...initial, admissionConfiguration:'storybook-configuration' };
   let getCount = 0;
   return ({ url, method, init }) => {
     if (url.pathname.endsWith('/api/sdk-chats/storybook-chat/settings')) {
@@ -146,3 +146,9 @@ export const SavedControls: Story = {
   },
 };
 export const SavedControlsPhone: Story = {...SavedControls,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const QuietReadiness: Story = {
+  parameters:{apiFixture:(({url}) => url.pathname.endsWith('/settings')
+    ? new Promise<Response>(() => {}) : fixtureJSON({})) satisfies ApiFixture},
+};
+export const QuietReadinessPhone: Story = {...QuietReadiness,globals:{viewport:{value:'phone390',isRotated:false}}};

@@ -12,7 +12,7 @@ const captures = [
   { file: 'notification-work-attention-phone.png', id: 'ui-notifications--work-attention', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
   { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
-  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.recovery-row', readyText: 'Checking the interrupted turn…', noNotifications: true },
+  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, readyText: 'Checking the interrupted turn.', noNotifications: true },
   { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },
   { file: 'settings-remotes-recovered.png', id: 'screens-settings--remotes-recovered-transient', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'side-chat-source-citations.png', id: 'screens-chat--side-chat-source-citations', width: 1200, height: 900, ready: 'chiso-side-chat chiso-sdk-chat .md-file-link' },
@@ -94,9 +94,9 @@ const captures = [
   { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-digest-row', readyText: 'Review goal' },
   { file: 'chat-activity-phone.png', id: 'screens-chat--phone-activity-open', width: 390, height: 844, ready: 'chiso-sdk-chat .activity-panel:popover-open [role=timer]' },
   { file: 'chat-scroll-bottom.png', id: 'screens-chat--scroll-to-bottom', width: 1200, height: 700, ready: 'chiso-ui-button.scroll-bottom' },
-  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.recovery-row' },
-  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.recovery-row' },
-  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', width: 1200, height: 800, ready: '.recovery-row' },
+  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
+  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.activity-errors-indicator' },
+  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
   { file: 'chat-attachment-desktop.png', id: 'screens-chat--file-attached', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-phone.png', id: 'screens-chat--phone-file-attached', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-error.png', id: 'screens-chat--file-upload-failed', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="error"]' },
@@ -187,6 +187,10 @@ try {
       const url = `${baseURL}/iframe.html?id=${capture.id}&viewMode=story`;
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await page.locator(capture.ready).first().waitFor({ state: 'visible', timeout: 30000 });
+      if (capture.openActivity) {
+        await page.locator('.activity-trigger').click();
+        await page.locator('.activity-panel:popover-open').waitFor();
+      }
       if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
