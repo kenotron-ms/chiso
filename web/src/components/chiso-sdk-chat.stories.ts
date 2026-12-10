@@ -1063,3 +1063,13 @@ export const CompactComposerLongLabels:Story = {
   parameters:{apiFixture:compactComposerFixture('storybook-compact-composer-long',true)},
   render:args => html`<div style="position:relative;width:320px;max-width:100%;height:100vh;--app-text-scale:1.35"><chiso-sdk-chat .sessionId=${args.sessionId}></chiso-sdk-chat></div>`,
 };
+
+export const CompactDesktopSideComposer:Story = {
+  args:{sessionId:'storybook-compact-desktop-side'},
+  parameters:{apiFixture:compactComposerFixture('storybook-compact-desktop-side')},
+  render:args => html`<div style="position:relative;width:280px;height:100vh"><chiso-sdk-chat side-mode .sessionId=${args.sessionId}></chiso-sdk-chat></div>`,
+};
+export const CompactDesktopSideLargeText:Story = {
+  ...CompactDesktopSideComposer,
+  render:args => html`<div style="position:relative;width:280px;height:100vh;--app-text-scale:1.5"><chiso-sdk-chat side-mode .sessionId=${args.sessionId}></chiso-sdk-chat></div>`,
+};
