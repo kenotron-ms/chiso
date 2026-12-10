@@ -294,12 +294,8 @@ export class ChisoApp extends LitElement {
       min-height: 0;
     }
 
-    .settings-page {
-      position: fixed;
-      inset: var(--ui-window-chrome-height, 0px) 0 0;
-      z-index: var(--ui-z-settings-page);
-      display: flex;
-      background: var(--ui-surface-base);
+    @media(max-width:767.98px) {
+      .settings-dialog::part(surface) { inset:var(--ui-window-chrome-height,0px) 0 0; width:100%; max-width:none; height:calc(100dvh - var(--ui-window-chrome-height,0px)); max-height:100dvh; margin:0; border:0; border-radius:0; }
     }
 
     /* Empty workspace state — shown when the attached workspace has no panes.
@@ -601,7 +597,7 @@ export class ChisoApp extends LitElement {
 
   @state()
   private _overlayPanel: 'settings' | null = null;
-  private _settingsOpenSection: SettingsSection | null = null;
+  @state() private _settingsOpenSection: SettingsSection | null = null;
 
   @state()
   private _layoutMode: 'wide' | 'narrow' = currentLayoutMode();
@@ -878,8 +874,7 @@ export class ChisoApp extends LitElement {
 
   private _onOpenSettings = (): void => {
     if (this._showReconnectOverlay) return;
-    this._settingsOpenSection = null;
-    this._overlayPanel = 'settings';
+    this._openSettings();
   };
 
   /** Handles window resize; updates _layoutMode when crossing the 768px threshold. */
@@ -1059,6 +1054,8 @@ export class ChisoApp extends LitElement {
     }
     window.addEventListener('hashchange', this._onChatHistory);
     window.addEventListener('popstate', this._onChatHistory);
+    // A reload preserves history.state, including an open Settings route.
+    if (history.state?.chisoSettings) this._onChatHistory();
     // Opt-in AI capability: resolve the flag once on load. Fetched over HTTP
     // rather than carried on the config frame, because the key that backs it
     // deliberately never enters the config pipeline.
@@ -1728,11 +1725,12 @@ export class ChisoApp extends LitElement {
       .pageMode=${pageMode}
       serverAddr=${window.location.host}
       @close=${this._closeOverlayPanel}
+      @section-change=${this._onSettingsSection}
       @launcher-action=${this._onLauncherAction}
       @config-change=${this._onConfigChange}
       @terminal-open=${this._onSettingsTerminalOpen}
       @agent-command=${this._onSettingsAgentCommand}
-      @chat-open=${this._onChatOpen}
+      @chat-open=${(event: Event) => this._leaveSettings(() => this._onChatOpen(event))}
     ></chiso-settings-surface>`;
   }
 
@@ -1967,9 +1965,9 @@ export class ChisoApp extends LitElement {
       ${popupPresence(this._showCreateModal ? html`<chiso-workspace-create-dialog open .busy=${this._creatingWorkspace} .connecting=${this._terminalActionWaiting} .error=${this._workspaceCreateError}
         @workspace-create-cancel=${this._cancelCreate}
         @workspace-create-submit=${this._submitCreate}></chiso-workspace-create-dialog>` : '')}
-      ${settingsPage ? html`<section class="settings-page" aria-label="Settings">${this._renderSettings(true)}</section>` : this._overlayPanel ? html`
-        <chiso-ui-dialog open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
-          <div class="overlay-body">${this._renderSettings()}</div>
+      ${this._overlayPanel ? html`
+        <chiso-ui-dialog class="settings-dialog" open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
+          <div class="overlay-body">${this._renderSettings(!isWide)}</div>
         </chiso-ui-dialog>
       ` : ''}
       ${this._paletteProjectPanel ? html`<dialog class="palette-project-panel" aria-label=${`Project ${this._paletteProjectPanel.name}`} @chat-open=${(event: Event) => {
@@ -2654,12 +2652,14 @@ export class ChisoApp extends LitElement {
     this._syncTerminalConnection();
   };
   private _onSettingsTerminalOpen = (): void => {
-    this._overlayPanel = null;
-    this._onTerminalOpen();
+    this._leaveSettings(() => this._onTerminalOpen());
   };
   private _onSettingsAgentCommand = (event: CustomEvent<{ name: string; action: 'install' | 'update'; cmd: string[] }>): void => {
+    if (this._overlayPanel === 'settings') {
+      this._leaveSettings(() => this._onSettingsAgentCommand(event));
+      return;
+    }
     const { name, action, cmd } = event.detail;
-    this._overlayPanel = null;
     this._selectMainSurface(null);
     this._closeDrawer();
     if (!this._terminalActionReady()) {
@@ -2778,6 +2778,7 @@ export class ChisoApp extends LitElement {
   };
 
   private _onChatHistory = (): void => {
+    const settings = history.state?.chisoSettings as {section:SettingsSection|null;depth:number} | undefined;
     const id = chatFromHash();
     if (id) {
       this._selectMainSurface(id, 'none', !!workLinkFromHash(id));
@@ -2788,6 +2789,8 @@ export class ChisoApp extends LitElement {
       this._selectMainSurface(view, 'none');
     }
     this._closeDrawer();
+    this._overlayPanel = settings ? 'settings' : null;
+    this._settingsOpenSection = settings?.section ?? null;
   };
 
   private async _openWorkFromHash(chatId: string): Promise<void> {
@@ -3050,13 +3053,11 @@ export class ChisoApp extends LitElement {
     if (this._showReconnectOverlay && action !== 'reconnect') return;
     switch (action) {
       case 'settings':
-        this._settingsOpenSection = detail?.section ?? null;
-        this._overlayPanel = action;
+        this._openSettings(detail?.section ?? null);
         break;
       case 'shortcuts':
       case 'about':
-        this._settingsOpenSection = action;
-        this._overlayPanel = 'settings';
+        this._openSettings(action);
         break;
       case 'reconnect':
         window.location.reload();
@@ -3068,9 +3069,43 @@ export class ChisoApp extends LitElement {
     }
   };
 
-  private _closeOverlayPanel = (): void => {
-    this._overlayPanel = null;
+  private _openSettings(section: SettingsSection | null = null): void {
+    if (this._overlayPanel === 'settings') { this._navigateSettingsSection(section); return; }
+    history.pushState({...history.state, chisoSettings:{section:null,depth:1}}, '');
+    this._overlayPanel = 'settings';
+    this._settingsOpenSection = section;
+    if (section) {
+      const route = {...history.state, chisoSettings:{section,depth:2}};
+      if (history.state?.chisoSettings?.depth === 2) history.replaceState(route, '');
+      else history.pushState(route, '');
+    }
+  }
+
+  private _onSettingsSection = (event: CustomEvent<{section:SettingsSection|null}>): void => {
+    this._navigateSettingsSection(event.detail.section);
   };
+
+  private _navigateSettingsSection(section: SettingsSection | null): void {
+    this._settingsOpenSection = section;
+    if (!section && history.state?.chisoSettings?.depth === 2) history.back();
+    else if (section) {
+      const route = {...history.state, chisoSettings:{section,depth:2}};
+      if (history.state?.chisoSettings?.depth === 2) history.replaceState(route, '');
+      else history.pushState(route, '');
+    }
+  }
+
+  /** Return through our own entries before performing an action in the caller. */
+  private _leaveSettings(action?: () => void): void {
+    const depth = history.state?.chisoSettings?.depth;
+    this._overlayPanel = null;
+    if (depth) {
+      if (action) window.addEventListener('popstate', () => action(), {once:true});
+      history.go(-depth);
+    } else action?.();
+  }
+
+  private _closeOverlayPanel = (): void => { this._leaveSettings(); };
 
   /**
    * Escape closes the open overlay panel.

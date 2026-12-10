@@ -24,7 +24,7 @@ import { sdkChats } from '../lib/sdk-chats.js';
 import { apiPath } from '../lib/base-path.js';
 import { appIconImage } from '../lib/pwa-icon.js';
 import { icon } from '../lib/icons.js';
-import { ArrowLeft } from 'lucide';
+import { ArrowLeft, ChevronRight } from 'lucide';
 import { fetchUpdateStatus, checkUpdateNow, fetchAutomaticUpdateStatus, setAutomaticUpdates, installUpdate, type UpdateStatus, type AutomaticUpdateStatus } from '../lib/update.js';
 import { macAppVersion, checkMacUpdate, installMacUpdate, fetchMacAutomaticUpdateStatus, setMacAutomaticUpdates, type MacUpdateStatus } from '../lib/mac-app.js';
 import { remotesStore, type HostConnState } from '../lib/remotes-store.js';
@@ -266,9 +266,9 @@ export class ChisoSettingsSurface extends LitElement {
     :host([page-mode]) .header {
       justify-content: flex-start;
       gap: var(--ui-space-4);
-      height:calc(var(--ui-nav-height) + env(safe-area-inset-top,0px));
-      min-height:calc(var(--ui-nav-height) + env(safe-area-inset-top,0px));
-      padding:env(safe-area-inset-top,0px) max(var(--ui-space-5),env(safe-area-inset-right,0px)) 0 var(--ui-space-6);
+      height:calc(var(--ui-nav-height) + max(0px,calc(env(safe-area-inset-top,0px) - var(--ui-window-chrome-height,0px))));
+      min-height:calc(var(--ui-nav-height) + max(0px,calc(env(safe-area-inset-top,0px) - var(--ui-window-chrome-height,0px))));
+      padding:max(0px,calc(env(safe-area-inset-top,0px) - var(--ui-window-chrome-height,0px))) max(var(--ui-space-5),env(safe-area-inset-right,0px)) 0 max(var(--ui-space-6),env(safe-area-inset-left,0px));
     }
     :host([page-mode]) .content { padding-bottom: calc(var(--ui-space-10) + env(safe-area-inset-bottom, 0)); }
 
@@ -288,6 +288,10 @@ export class ChisoSettingsSurface extends LitElement {
       overflow-y: auto;
     }
 
+    .section-back { display:none; }
+    .content[hidden] { display:none; }
+    .body { min-height:0; }
+
     /* ── Content area ── */
     .content {
       flex: 1;
@@ -295,12 +299,6 @@ export class ChisoSettingsSurface extends LitElement {
       overflow-y: auto;
       overflow-wrap: anywhere;
       padding: var(--ui-space-8) var(--ui-space-9) var(--ui-space-10);
-    }
-
-    @media (max-width: 600px) {
-      .body { flex-direction: column; }
-      .sidebar { display:flex; width:auto; padding:var(--ui-space-4); border-right:0; border-bottom:1px solid var(--ui-border); overflow-x:auto; }
-      .content { padding:var(--ui-space-7); }
     }
 
     /* ── Section headings ── */
@@ -645,20 +643,14 @@ export class ChisoSettingsSurface extends LitElement {
       .app-icon-preview { gap:var(--ui-space-4); }
       .app-icon-preview-item img { width:var(--ui-app-icon-preview-phone-size); height:var(--ui-app-icon-preview-phone-size); }
       .header { min-height: var(--ui-row-touch); box-sizing: border-box; padding: var(--ui-space-5) var(--ui-space-6); }
+      .header h2 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ui-text-lg); }
       .body { min-height: 0; flex-direction: column; }
-      .sidebar {
-        box-sizing: border-box;
-        display: flex;
-        flex: none;
-        width: 100%;
-        min-height: var(--ui-settings-section-nav-height);
-        padding: 0 var(--ui-space-4);
-        overflow-x: auto;
-        overflow-y: hidden;
-        border-right: 0;
-        border-bottom: 1px solid var(--ui-border);
-        -webkit-overflow-scrolling: touch;
-      }
+      .sidebar { box-sizing:border-box; width:100%; flex:1; min-height:0; padding:var(--ui-space-4) max(var(--ui-space-4),env(safe-area-inset-right,0px)) calc(var(--ui-space-6) + env(safe-area-inset-bottom,0px)) max(var(--ui-space-4),env(safe-area-inset-left,0px)); border:0; overflow-y:auto; overflow-x:hidden; }
+      .sidebar chiso-ui-nav-item { --ui-nav-row-height:var(--ui-row-touch); --ui-nav-horizontal-padding:var(--ui-space-5); }
+      .sidebar chiso-ui-nav-item::part(button) { border-bottom:1px solid var(--ui-border); border-radius:0; color:var(--ui-text); }
+      .sidebar chiso-ui-nav-item[active]::part(button) { background:transparent; }
+      .body.detail .sidebar, .body.list .content { display:none; }
+      .section-back { display:inline-flex; }
       .content { min-width: 0; padding: var(--ui-space-7) var(--ui-space-6) var(--ui-space-9); }
       .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: var(--ui-settings-theme-grid-width); }
       .appearance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -677,7 +669,14 @@ export class ChisoSettingsSurface extends LitElement {
 
   @state() private _section: SettingsSection = 'appearance';
   @state() private _typography = readAppTypography();
-  private _lastScrolledSection: SettingsSection | null = null;
+  @state() private _mobileDetail = false;
+  @state() private _phone = matchMedia('(max-width:767.98px)').matches;
+  private _phoneQuery = matchMedia('(max-width:767.98px)');
+  private _onPhoneChange = () => { this._phone = this._phoneQuery.matches; };
+  // Retain visited DOM and load once: native drafts, disclosure and scroll
+  // state survive navigation without overwriting edits from fresh requests.
+  private _visited = new Set<SettingsSection>();
+  private _focusSection: SettingsSection | null = null;
   @state() private _updateStatus: UpdateStatus | null = null;
   @state() private _automaticUpdate: AutomaticUpdateStatus | null = null;
   @state() private _automaticUpdateBusy = false;
@@ -750,6 +749,7 @@ export class ChisoSettingsSurface extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this._phoneQuery.addEventListener('change', this._onPhoneChange);
     window.addEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
     this._automaticUpdatePoll = window.setInterval(() => {
       if (this._section === 'about' && !macAppVersion()) void this._loadAutomaticUpdate();
@@ -766,6 +766,7 @@ export class ChisoSettingsSurface extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._phoneQuery.removeEventListener('change', this._onPhoneChange);
     window.removeEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
     if (this._automaticUpdatePoll !== null) window.clearInterval(this._automaticUpdatePoll);
     this._automaticUpdatePoll = null;
@@ -776,52 +777,45 @@ export class ChisoSettingsSurface extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
-    if (changed.has('openSection') && this.openSection !== null) {
-      const changedSection = this._setSection(this.openSection);
-      if (changedSection && this.openSection === 'remotes') void this._loadRemotes();
-      if (changedSection && this.openSection === 'voice') void this._loadVoice();
-      if (changedSection && this.openSection === 'meetings') void this._loadTURN();
-      if (changedSection && this.openSection === 'ai') this._loadAIConnections();
+    if (changed.has('openSection')) {
+      if (this._mobileDetail && this.openSection === null) this._focusSection = this._section;
+      this._mobileDetail = this.openSection !== null;
+      if (this.openSection) this._setSection(this.openSection);
     }
+    if (!this._phone && !this._visited.has(this._section)) this._setSection(this._section);
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    if (this._lastScrolledSection === this._section) return;
-    void this._scrollActiveSection();
-  }
-
-  private async _scrollActiveSection(): Promise<void> {
-    const nav = this.renderRoot.querySelector<HTMLElement>('.sidebar');
-    if (!nav) return;
-    await Promise.all(Array.from(nav.querySelectorAll('chiso-ui-nav-item'), item => item.updateComplete));
-    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    if (this._lastScrolledSection === this._section) return;
-    this._lastScrolledSection = this._section;
-    if (nav.scrollWidth > nav.clientWidth) {
-      nav.querySelector<HTMLElement>('chiso-ui-nav-item[active]')
-        ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (this._focusSection && !this._mobileDetail && this._phone) {
+      this.renderRoot.querySelector<HTMLElement>(`[data-section="${this._focusSection}"]`)?.focus({preventScroll:true});
+      this._focusSection = null;
     }
   }
 
-  private _setSection(section: SettingsSection): boolean {
-    if (this._section === section) return false;
+  private _setSection(section: SettingsSection): void {
     this._section = section;
-    if (section === 'about') {
-      void this._checkVersion();
-      void this._loadAutomaticUpdate();
-    }
-    return true;
-  }
-
-  private _selectSection(section: SettingsSection): void {
-    if (!this._setSection(section)) return;
-    if (section !== 'ai') {
-    }
+    if (this._visited.has(section)) return;
+    this._visited.add(section);
+    if (section === 'about') { void this._checkVersion(); void this._loadAutomaticUpdate(); }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
     if (section === 'ai') this._loadAIConnections();
     if (section === 'remotes') void this._loadRemotes();
+  }
+
+  private async _selectSection(section: SettingsSection): Promise<void> {
+    this._setSection(section);
+    this._mobileDetail = true;
+    this.dispatchEvent(new CustomEvent('section-change', { detail:{section}, bubbles:true, composed:true }));
+    await this.updateComplete;
+    if (this._phone) this.renderRoot.querySelector<HTMLElement>('.section-back')?.focus();
+  }
+
+  private _backToList(): void {
+    this._focusSection = this._section;
+    this._mobileDetail = false;
+    this.dispatchEvent(new CustomEvent('section-change', { detail:{section:null}, bubbles:true, composed:true }));
   }
 
   private async _checkVersion(force = false): Promise<void> {
@@ -1934,33 +1928,24 @@ export class ChisoSettingsSurface extends LitElement {
 
     return html`
       <div class="header">
-        ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
-        <h2>Settings</h2>
-        ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
+        ${this._phone && this._mobileDetail ? html`<chiso-ui-button class="section-back" variant="quiet" accessible-label="Back to Settings" @click=${this._backToList}>${icon(ArrowLeft, {size:18})} Settings</chiso-ui-button>` : this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, {size:20})}</chiso-ui-button>` : ''}
+        <h2>${this._phone && this._mobileDetail ? SETTINGS_SECTIONS.find(s => s.id === this._section)?.label : 'Settings'}</h2>
+        <chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click=${this._close}>×</chiso-ui-button>
       </div>
-      <div class="body">
+      <div class="body ${this._mobileDetail ? 'detail' : 'list'}">
         <nav class="sidebar" aria-label="Settings sections">
-          ${SETTINGS_SECTIONS.map(section => html`<chiso-ui-nav-item variant="section" label=${section.label} ?active=${this._section === section.id} @click=${() => this._selectSection(section.id)}></chiso-ui-nav-item>`)}
+          ${SETTINGS_SECTIONS.map(section => html`<chiso-ui-nav-item data-section=${section.id} variant=${this._phone ? 'default' : 'section'} label=${section.label} ?active=${this._section === section.id && !this._phone} @click=${() => this._selectSection(section.id)}>${this._phone ? html`<span slot="trailing">${icon(ChevronRight,{size:18})}</span>` : ''}</chiso-ui-nav-item>`)}
         </nav>
-        <div class="content">
-          ${this._section === 'appearance'
-            ? this._renderAppearance()
-            : this._section === 'terminal'
-              ? this._renderTerminal()
-            : this._section === 'about'
-              ? this._renderAbout()
-            : this._section === 'shortcuts'
-              ? this._renderShortcuts()
-            : this._section === 'notifications'
-              ? this._renderNotifications()
-              : this._section === 'remotes'
-                ? this._renderRemotes()
-                : this._section === 'voice'
-                  ? this._renderVoice()
-                  : this._section === 'meetings'
-                    ? this._renderMeetings()
-                  : this._renderAI()}
-        </div>
+        ${SETTINGS_SECTIONS.map(section => html`<div class="content" ?hidden=${section.id !== this._section}>
+          ${!this._visited.has(section.id) ? '' : section.id === 'appearance' ? this._renderAppearance()
+            : section.id === 'terminal' ? this._renderTerminal()
+            : section.id === 'about' ? this._renderAbout()
+            : section.id === 'shortcuts' ? this._renderShortcuts()
+            : section.id === 'notifications' ? this._renderNotifications()
+            : section.id === 'remotes' ? this._renderRemotes()
+            : section.id === 'voice' ? this._renderVoice()
+            : section.id === 'meetings' ? this._renderMeetings() : this._renderAI()}
+        </div>`)}
       </div>
     `;
   }
