@@ -53,7 +53,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		// Reconcile receipt metadata, never goal authority or control. Keep
 		// the original failed acknowledgement and its diagnostics inspectable.
 		confirmed, saveErr := h.goals.update(chat, func(current *goalDocument) error {
-			if current.ControlVersion != goal.ControlVersion || current.RequestedRevision != goal.RequestedRevision {
+			if current.Version != goal.Version || current.ControlVersion != goal.ControlVersion || current.RequestedRevision != goal.RequestedRevision {
 				return errGoalConflict
 			}
 			for i := range current.Receipts {
@@ -61,7 +61,11 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 				if receipt.ID != receiptID {
 					continue
 				}
-				if !nativeWorkStartObserved(item, *current, *receipt) {
+				// Mutation callbacks omit migrated observation history. Reuse
+				// the full read only under the exact durable version fence.
+				proof := *current
+				proof.Observations = goal.Observations
+				if !nativeWorkStartObserved(item, proof, *receipt) {
 					return errGoalConflict
 				}
 				if receipt.ReconciledFrom == "" {
