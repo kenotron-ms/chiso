@@ -1974,7 +1974,7 @@ export class ChisoApp extends LitElement {
         @workspace-create-cancel=${this._cancelCreate}
         @workspace-create-submit=${this._submitCreate}></chiso-workspace-create-dialog>` : '')}
       ${this._overlayPanel ? html`
-        <chiso-ui-dialog class="settings-dialog" open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
+        <chiso-ui-dialog class="settings-dialog" closed-by="none" open size="wide" label="Settings" @dismiss=${this._closeOverlayPanel}>
           <div class="overlay-body">${this._renderSettings(!isWide)}</div>
         </chiso-ui-dialog>
       ` : ''}

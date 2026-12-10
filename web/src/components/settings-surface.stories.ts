@@ -246,7 +246,7 @@ const meta = {
     section: { control:'select', options:[null,'appearance','terminal','notifications','ai','voice','meetings','remotes','shortcuts','about'] },
   },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`
-    <chiso-ui-dialog open size="wide" label="Settings">
+    <chiso-ui-dialog closed-by="none" open size="wide" label="Settings">
       <div style="flex:1;min-height:0;overflow:hidden">
         <chiso-settings-surface
           .config=${args.config ?? storyConfig(context.globals)}

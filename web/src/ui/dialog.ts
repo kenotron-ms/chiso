@@ -24,6 +24,8 @@ export class ChisoUIDialog extends LitElement {
   @property() label = '';
   @property() description = '';
   @property({ type:Boolean }) dismissable = true;
+  /** Surfaces that manage Back through browser history disable native close requests. */
+  @property({ attribute:'closed-by' }) closedBy: '' | 'any' | 'closerequest' | 'none' = '';
   private motionGeneration = 0;
   private stopViewport?: () => void;
   private returnFocusTarget: HTMLElement | null = null;
@@ -164,7 +166,7 @@ export class ChisoUIDialog extends LitElement {
   }
 
   override render() {
-    return html`<dialog part="surface" aria-modal="true" aria-label=${this.label || nothing} aria-describedby=${this.description ? 'dialog-desc' : nothing} @cancel=${this._onCancel} @click=${this._onClick}>
+    return html`<dialog part="surface" closedby=${this.closedBy || nothing} aria-modal="true" aria-label=${this.label || nothing} aria-describedby=${this.description ? 'dialog-desc' : nothing} @cancel=${this._onCancel} @click=${this._onClick}>
       ${this.description ? html`<span id="dialog-desc" class="a11y-description">${this.description}</span>` : nothing}
       <slot></slot>
     </dialog>`;
