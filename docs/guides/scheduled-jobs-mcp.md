@@ -64,3 +64,12 @@ credential (`gh auth token --hostname github.com`). Use `gh auth login` on the
 server if it has no GitHub credential. Credentials stay outside watch records.
 A watch needs access to the PR, check results and effective branch rules;
 ambiguous or refused reads never become green.
+
+## Detector signals
+
+Use `create_command_watch` with an owned `detector.v1` artifact and explicit
+`definition.delivery: "signals"` to persist standardized external facts. Set up a
+selected reacting Job with `create_job(signal_trigger=...)`; no subscription
+means no agent turns. Inspect facts with `list_detector_signals` and reaction
+receipts with `get_job_run`. The [detector signal recipe](detector-signals.md)
+includes setup, exact filters, from-now/replay behavior and bounded recovery.

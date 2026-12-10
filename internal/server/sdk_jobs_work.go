@@ -93,6 +93,9 @@ func (m *sdkJobs) admitWorkEvent(jobID string, event sdkJobWorkEvent) {
 }
 
 func eventRunTime(run *sdkJobRun) time.Time {
+	if run.SignalReaction != nil {
+		return run.SignalReaction.Event.Time
+	}
 	if run.WorkEvent != nil {
 		return run.WorkEvent.At
 	}
@@ -115,7 +118,7 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		}
 		var pending *sdkJobRun
 		for _, run := range m.runs {
-			if run.JobID == jobID && run.Status == "pending" && (run.WorkEvent != nil || run.KnowledgeChange != nil) && (pending == nil || eventRunTime(run).Before(eventRunTime(pending))) {
+			if run.JobID == jobID && run.Status == "pending" && (run.WorkEvent != nil || run.KnowledgeChange != nil || run.SignalReaction != nil) && (pending == nil || eventRunTime(run).Before(eventRunTime(pending))) {
 				pending = run
 			}
 		}
@@ -127,9 +130,10 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		m.mu.Unlock()
 		m.chats.mu.Lock()
 		chat := m.chats.chats[chatID]
-		state, workspace, archived := "", "", false
+		state, workspace, projectPath, archived := "", "", "", false
 		if chat != nil {
 			state, workspace, archived = chat.State, chat.WorkspaceID, chat.Archived
+			projectPath = chat.ProjectPath
 		}
 		m.chats.mu.Unlock()
 		if state == "working" || state == "starting" {
@@ -144,6 +148,9 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		matches := jobWorkTriggerMatches(job.WorkTrigger, pending.WorkEvent)
 		if change := pending.KnowledgeChange; change != nil {
 			matches = knowledgeTriggerMatches(job.KnowledgeTrigger, change) && change.ProjectID == workspace
+		}
+		if reaction := pending.SignalReaction; reaction != nil {
+			matches = job.SignalTrigger != nil && job.SignalTrigger.ID == reaction.SubscriptionID && jobSignalTriggerMatches(job.SignalTrigger, &reaction.Event) && reaction.Event.ProjectID == workspace && reaction.Event.ProjectPath == projectPath
 		}
 		if job.ArchivedAt != nil || !job.Enabled || !matches || archived || chat == nil || state == "uncertain" {
 			reason := "Job was disabled before dispatch"
