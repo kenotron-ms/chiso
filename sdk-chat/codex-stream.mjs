@@ -814,5 +814,6 @@ export async function inspectCodexTurn(nativeId, generationId) {
 export async function inspectCodexGoal(nativeId) {
  const host=runtime();await host.ready;
  const current=await host.request('thread/goal/get',{threadId:nativeId});
- return {goal:current.goal?.objective || '',goalState:current.goal?.status || 'cleared'};
+ return {goal:current.goal?.objective || '',goalState:current.goal?.status || 'cleared',
+   goalNativeId:nativeId,goalCreatedAt:current.goal?.createdAt || 0};
 }

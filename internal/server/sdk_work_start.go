@@ -75,7 +75,9 @@ func (h *sdkChatHost) finishWorkDispatchLocked(id, ref, state, detail string) (s
 		return sdkWorkItem{}, errors.New("work dispatch reservation changed")
 	}
 	copy := *item
-	if (copy.Status == "open" || copy.Status == "active") && copy.Dispatch.State != "claimed" {
+	// A delayed failure cannot supersede a confirmed receipt or a later decision.
+	if (copy.Status == "open" || copy.Status == "active") &&
+		(copy.Dispatch.State == "preparing" || copy.Dispatch.State == "starting") {
 		dispatch := *copy.Dispatch
 		if state == "failed" && dispatch.State == "starting" && dispatch.Detail != "" {
 			detail += " Last attempt: " + dispatch.Detail
