@@ -217,7 +217,7 @@ function onConfigChange(event: Event): void {
     (event as CustomEvent<{ config: ResolvedConfig }>).detail.config;
 }
 
-interface SettingsArgs { section: SettingsSection; config?: ResolvedConfig }
+interface SettingsArgs { section: SettingsSection | null; config?: ResolvedConfig }
 
 function storyConfig(globals: Record<string, unknown>): ResolvedConfig {
   const app = APP_THEMES.find(theme => theme.id === globals['appTheme'])?.id ?? 'neutral';
@@ -243,7 +243,7 @@ const meta = {
   parameters: { layout:'fullscreen', apiFixture:fixtureForVoice(DEFAULT_VOICE_STATUS) },
   args: { section:'appearance' as SettingsSection },
   argTypes: {
-    section: { control:'select', options:['appearance','terminal','notifications','ai','voice','remotes','shortcuts','about'] },
+    section: { control:'select', options:[null,'appearance','terminal','notifications','ai','voice','meetings','remotes','shortcuts','about'] },
   },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`
     <chiso-ui-dialog open size="wide" label="Settings">
@@ -436,3 +436,9 @@ function harnessDefaultsStory(model: string, effort: string): Story {
 export const AISavedHarnessDefaults = harnessDefaultsStory('gpt-6.2-sol', 'high');
 export const AIUnavailableHarnessDefault = harnessDefaultsStory('previous-model', 'high');
 export const AIModelWithoutReasoningEffort = harnessDefaultsStory('fast-model', '');
+
+// A generic entry starts at the mobile section list; section stories exercise direct entry.
+export const PhoneSectionList: Story = { args:{section:null}, globals:{viewport:{value:'phone390',isRotated:false}}, render:renderPhonePage };
+export const NarrowSectionList: Story = { args:{section:null}, globals:{viewport:{value:'phone320',isRotated:false}}, render:renderPhonePage };
+export const PhoneAboutDirectEntry: Story = { args:{section:'about'}, globals:{viewport:{value:'phone390',isRotated:false}}, render:renderPhonePage };
+export const PhoneLongAppearance: Story = { globals:{viewport:{value:'phone390',isRotated:false}}, render:renderPhonePage };

@@ -57,9 +57,10 @@ export class ChisoUINavItem extends LitElement {
   private onIconSlotChange(event: Event): void { this.hasIcon = (event.target as HTMLSlotElement).assignedElements({flatten:true}).length > 0; }
   override render() {
     const accessibleLabel = this.statusTone && this.statusLabel ? `${this.label}, ${this.statusLabel}` : this.label;
-    return html`<button class=${this.description ? 'described' : ''} type="button" title=${this.label} aria-label=${accessibleLabel} aria-describedby=${this.description ? 'description' : nothing} aria-current=${this.active ? 'page' : 'false'}>
+    return html`<button part="button" class=${this.description ? 'described' : ''} type="button" title=${this.label} aria-label=${accessibleLabel} aria-describedby=${this.description ? 'description' : nothing} aria-current=${this.active ? 'page' : 'false'}>
       <span class="icon" aria-hidden="true" ?hidden=${!this.hasIcon && !this.querySelector('[slot="icon"]')}><slot name="icon" @slotchange=${this.onIconSlotChange}></slot></span>
       <span class="copy"><span class="label">${this.label}</span>${this.description ? html`<span class="description" id="description">${this.description}</span>` : ''}</span>
+      <slot name="trailing"></slot>
       <span class="status" aria-hidden="true"></span>
     </button>`;
   }
