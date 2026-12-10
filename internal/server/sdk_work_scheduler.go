@@ -223,7 +223,7 @@ func (s *Server) reconcileWorkFailures() {
 			log.Printf("work scheduler: record worker failure %s: %v", item.ID, err)
 			continue
 		}
-		if creatorID := h.workCreatorLocked(item).SessionID; creatorID != "" && creatorID != workerID {
+		if creatorID := h.localWorkCreatorID(item); creatorID != "" && creatorID != workerID {
 			notices = append(notices, notice{creatorID, item.ID, item.Title})
 		}
 	}

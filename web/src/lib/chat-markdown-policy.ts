@@ -19,6 +19,33 @@ const WORK_MENTION = /Work #\d+|(?:Work\s+)?[0-9a-f]{32}/gi;
 
 export type ChatReferenceBindings = Map<string, { id: string; host: string; title?:string }>;
 
+export function renderWorkReference(
+  item: WorkReference, sessionId: string, chatHost: string,
+  open: (item: WorkReference, trigger: HTMLElement, ownerOnly?: boolean) => void,
+): TemplateResult {
+    const hash = new URLSearchParams({chat:sessionId, work:item.id});
+    if (chatHost) hash.set('host', chatHost);
+    if ((item.remoteHost || '') !== chatHost) hash.set('workHost', item.remoteHost || '');
+    const hostLabel = item.remoteHost ? ` on ${item.remoteHost}` : '';
+    const status = workStatuses[item.status as keyof typeof workStatuses] || workStatuses.open;
+    const owner = sdkChats.chats.find(chat => chat.id === item.ownerSessionId &&
+      (chat.remoteHost || '') === item.remoteHost && !chat.archived);
+    return html`<span class="md-work-badge">
+      <a class="md-work-link" href=${`#${hash}`} draggable="false"
+        title=${`Open ${item.reference}${hostLabel}: ${item.title} (${status.label})`}
+        aria-label=${`Open ${item.reference}${hostLabel} in Work pane: ${item.title}, ${status.label}`}
+        @click=${(event: MouseEvent) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          open(item, event.currentTarget as HTMLElement);
+        }}><span class="md-work-status" data-status=${item.status} aria-hidden="true">${icon(status.icon, {size:15})}</span><span class="md-work-reference">${item.reference}</span></a>
+      ${owner ? renderChatReference({sessionId:owner.id, host:item.remoteHost || ''}, owner.title, {
+        variant:'icon', className:'md-work-owner',
+        label:title => `Open owner chat for ${item.reference}: ${title}`,
+        activate:source => open(item, source, true),
+      }) : nothing}</span>`;
+}
+
 export type WorkReference = { id: string; reference: string; title: string; remoteHost: string; status: string; ownerSessionId?: string };
 
 const workStatuses = {
@@ -180,29 +207,7 @@ export function chatMarkdownPolicyForWork(
     counts.set(item.reference.toLowerCase(), (counts.get(item.reference.toLowerCase()) || 0) + 1);
   }
   for (const item of items) if (counts.get(item.reference.toLowerCase()) === 1) byReference.set(item.reference.toLowerCase(), item);
-  const workLink = (item: WorkReference): TemplateResult => {
-    const hash = new URLSearchParams({chat:sessionId, work:item.id});
-    if (chatHost) hash.set('host', chatHost);
-    if ((item.remoteHost || '') !== chatHost) hash.set('workHost', item.remoteHost || '');
-    const hostLabel = item.remoteHost ? ` on ${item.remoteHost}` : '';
-    const status = workStatuses[item.status as keyof typeof workStatuses] || workStatuses.open;
-    const owner = sdkChats.chats.find(chat => chat.id === item.ownerSessionId &&
-      (chat.remoteHost || '') === item.remoteHost && !chat.archived);
-    return html`<span class="md-work-badge">
-      <a class="md-work-link" href=${`#${hash}`} draggable="false"
-        title=${`Open ${item.reference}${hostLabel}: ${item.title} (${status.label})`}
-        aria-label=${`Open ${item.reference}${hostLabel} in Work pane: ${item.title}, ${status.label}`}
-        @click=${(event: MouseEvent) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          open(item, event.currentTarget as HTMLElement);
-        }}><span class="md-work-status" data-status=${item.status} aria-hidden="true">${icon(status.icon, {size:15})}</span><span class="md-work-reference">${item.reference}</span></a>
-      ${owner ? renderChatReference({sessionId:owner.id, host:item.remoteHost || ''}, owner.title, {
-        variant:'icon', className:'md-work-owner',
-        label:title => `Open owner chat for ${item.reference}: ${title}`,
-        activate:source => open(item, source, true),
-      }) : nothing}</span>`;
-  };
+  const workLink = (item: WorkReference) => renderWorkReference(item, sessionId, chatHost, open);
   const linkedText = (text: string, fallback: (text: string) => unknown): unknown => {
     const parts: unknown[] = [];
     let end = 0;

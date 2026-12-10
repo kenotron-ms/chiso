@@ -244,6 +244,10 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "valid chat capability required", http.StatusForbidden)
 		return
 	}
+	if s.rejectWorkParentDeliveryLocked(w, r, originChatID, id) {
+		h.mu.Unlock()
+		return
+	}
 	c := h.chats[id]
 	if c == nil {
 		h.mu.Unlock()
@@ -348,6 +352,10 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 	currentOrigin, stillAuthorized := h.authorizedChatSenderLocked(originToken, id)
 	if remoteSender != "" {
 		currentOrigin, stillAuthorized = remoteSender, s.remoteAgentChatRequest(r)
+	}
+	if s.rejectWorkParentDeliveryLocked(w, r, currentOrigin, id) {
+		h.mu.Unlock()
+		return
 	}
 	if !stillAuthorized || currentOrigin != originChatID {
 		h.mu.Unlock()

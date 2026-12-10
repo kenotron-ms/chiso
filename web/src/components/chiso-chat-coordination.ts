@@ -1,3 +1,4 @@
+import { renderWorkPlan, workPlanStyles, type WorkStep } from './work-plan.js';
 import { readOfflineSnapshot, writeOfflineSnapshot } from '../lib/offline-snapshots.js';
 import { ConnectionRecoveryError, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
@@ -28,7 +29,6 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; sessionId?: string };
 type WorkDispatch = { clientRef: string; sessionId: string; state: string; detail?: string; selectionReason?: string; choiceSource?: string; goalMode?: 'native' | 'muxterm-work'; contextWorkId?: string; fallback?: string; configuration?: { harness: string; provider: string; bundle?: string; model?: string; effort?: string } };
-type WorkStep = { id: string; title: string; status: 'pending' | 'in_progress' | 'done' | 'blocked' | 'skipped' };
 type WorkCompletion = {reason: string; resolutions?: {id: string; status: string; reason: string}[]; reviewedUnreadComments?: boolean};
 type WorkUpdate = { completion?: WorkCompletion; id: string; at: string; actor?: WorkActor; sessionId?: string; linkedSessionId?: string; summary?: string; text: string; harness?: string; comment?: boolean; commentPriority?: 'normal' | 'high'; commentSource?: string; commentReadThrough?: string; commentNoticeState?: string; title?: string; brief?: string; acceptanceCriteria?: string; goalCondition?: string; goalApproved?: boolean; status?: string; readiness?: string; progress?: string; nextAction?: string; outcome?: string; evidence?: string[]; ownerSessionId?: string; blockedReason?: string; needsHuman?: boolean; planBefore?: WorkStep[]; planAfter?: WorkStep[]; planReason?: string; stepUpdates?: {id:string;status:WorkStep['status']}[] };
 type WorkChatGoal = { requestedRevision:number; appliedRevision:number; controlVersion:number; state:string; humanPaused:boolean; receipts:{id:string; action:string; status:string; detail?:string}[] };
@@ -219,17 +219,7 @@ export class ChisoChatCoordination extends LitElement {
     .next.blocked { background:color-mix(in srgb,var(--ui-danger) 8%,var(--ui-surface-raised)); }
     .next.blocked h3 { color:var(--ui-danger); }
     .next p { margin-top:var(--ui-space-4); font-size:var(--ui-text-lg); white-space:pre-wrap; overflow-wrap:anywhere; }
-    .plan { margin-top:var(--ui-space-9); padding:var(--ui-space-7) var(--ui-space-8); border:1px solid var(--ui-border); border-radius:var(--ui-radius-xl); background:var(--ui-surface-raised); }
-    .plan-head { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-3); }
-    .plan-count { color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .plan progress { display:block; width:100%; height:var(--ui-space-3); margin:var(--ui-space-5) 0 var(--ui-space-6); accent-color:var(--ui-accent); }
-    .plan-list { list-style:none; margin:0; padding:0; }
-    .plan-list li { display:flex; gap:var(--ui-space-4); padding:var(--ui-space-3) 0; border-top:1px solid var(--ui-border); }
-    .plan-list .step-state { flex:none; width:var(--ui-space-13); color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-weight:650; }
-    .plan-list .step-state.done { color:var(--ui-success); }
-    .plan-list .step-state.blocked { color:var(--ui-danger); }
-    .plan-list .step-state.in_progress { color:var(--ui-accent); }
-    .plan-list .step-title { min-width:0; overflow-wrap:anywhere; }
+    ${workPlanStyles}
     .plan-protocol { margin-top:var(--ui-space-5); color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:pre-wrap; }
     chiso-work-goal-review { display:block; min-width:0; }
     .section { margin-top:var(--ui-space-9); }
@@ -1032,9 +1022,7 @@ export class ChisoChatCoordination extends LitElement {
     const item = this.detail;
     if (!item) return nothing;
     const planSteps = item.plan || [];
-    const countableSteps = planSteps.filter(step => step.status !== 'skipped');
-    const doneCount = countableSteps.filter(step => step.status === 'done').length;
-    const skippedCount = planSteps.length - countableSteps.length;
+
     const updates = [...(item.updates || [])].reverse();
     const unreadCount = item.ownerSessionId ? this.unreadComments(item).length : 0;
     const state = this.status(item);
@@ -1095,7 +1083,7 @@ export class ChisoChatCoordination extends LitElement {
         ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Chiso-owned Work goal' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
       ` : tab === 'plan' ? html`
         ${move && item.status !== 'done' ? html`<section class=${`next ${item.status === 'blocked' ? 'blocked' : ''}`}><h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p></section>` : nothing}
-        ${planSteps.length ? html`<section class="plan" aria-labelledby="work-plan-title"><div class="plan-head"><h3 id="work-plan-title">Plan</h3><span class="plan-count">${doneCount} of ${countableSteps.length} steps done${skippedCount ? ` · ${skippedCount} skipped` : ''}${planSteps.some(step => step.status === 'blocked') ? ' · blocked' : ''}</span></div>${countableSteps.length ? html`<progress aria-label="Work plan steps done" .value=${doneCount} .max=${countableSteps.length}></progress>` : nothing}<ol class="plan-list">${planSteps.map(step => html`<li><span class=${`step-state ${step.status}`}>${step.status === 'in_progress' ? 'In progress' : step.status.charAt(0).toUpperCase() + step.status.slice(1)}</span><span class="step-title">${step.title}</span></li>`)}</ol></section>` : html`<section class="section"><h3>Plan</h3><p>No steps filed yet.</p></section>`}
+        ${renderWorkPlan(planSteps)}
         ${item.progress ? html`<section class="section"><h3>Where things stand</h3><p>${item.progress}</p></section>` : nothing}
         ${item.planProtocol ? html`<section class="section"><h3>Update protocol</h3><p>${item.planProtocol}</p></section>` : nothing}
       ` : html`

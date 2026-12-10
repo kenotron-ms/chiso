@@ -157,6 +157,15 @@ func refuseRemote(args map[string]any, reason string) error {
 	return fmt.Errorf("machine %q: refused -- %s. Nothing was done on this machine instead", name, reason)
 }
 
+type publishRequestError struct {
+	StatusCode int
+	Body       []byte
+}
+
+func (e *publishRequestError) Error() string {
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, bytes.TrimSpace(e.Body))
+}
+
 // doRequest sends one request to the serve-layer publications API, reading the
 // server URL and the same-user local token from the runtime-dir handoff files.
 func (pt *publishTools) doRequest(method, path string, body []byte) ([]byte, error) {
@@ -188,7 +197,7 @@ func (pt *publishTools) doRequest(method, path string, body []byte) ([]byte, err
 	defer resp.Body.Close() //nolint:errcheck
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, bytes.TrimSpace(respBody))
+		return nil, &publishRequestError{StatusCode: resp.StatusCode, Body: respBody}
 	}
 	return respBody, nil
 }
