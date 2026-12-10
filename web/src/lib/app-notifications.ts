@@ -1,3 +1,4 @@
+import { browserDiagnostics } from './browser-diagnostics.js';
 import { isOfflineScopeConfirmed, offlineStorageKey } from './offline-scope.js';
 import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 import { remotesStore } from './remotes-store.js';
@@ -27,6 +28,10 @@ export interface AppNotification {
   at?: string;
   actionLabel?: string;
 }
+/** Only explicit lifecycle/attention producers qualify; a workId alone grants nothing. */
+export function isWorkNotification(n: AppNotification): boolean {
+  return !!n.workId && ['work.state', 'work.attention'].includes(n.type);
+}
 export function notificationOriginLabel(n:AppNotification):string {
   return n.origin ? [n.origin.chatTitle || 'Untitled chat', n.origin.harness, n.origin.projectName, n.origin.machine].filter(Boolean).join(' · ') : '';
 }
@@ -55,8 +60,8 @@ function read(): NotificationReceipt[] {
     const versions:unknown[]=Array.isArray(saved?.dismissedOccurrences) ? saved.dismissedOccurrences : [];
     dismissedOccurrences=new Map(versions.filter((v):v is [string,number]=>Array.isArray(v)&&v.length===2&&typeof v[0]==='string'&&typeof v[1]==='number'&&Number.isFinite(v[1])&&v[1]>=0));
     for (const row of rows) if (row?.dismissed && typeof row.id === 'string') dismissedIds.add(row.id);
-    memory = rows.filter(n => n && typeof n.id === 'string' && typeof n.title === 'string' && ['info','success','warning','error'].includes(n.severity) && !dismissedIds.has(n.id));
-    if (Array.isArray(saved) || rows.some(row => row?.dismissed)) {
+    memory = rows.filter(n => n && isWorkNotification(n) && typeof n.id === 'string' && typeof n.title === 'string' && ['info','success','warning','error'].includes(n.severity) && !dismissedIds.has(n.id));
+    if (Array.isArray(saved) || rows.some(row => row?.dismissed || !isWorkNotification(row))) {
       localStorage.setItem(key, JSON.stringify({rows:memory, dismissed:[...dismissedIds],dismissedOccurrences:[...dismissedOccurrences]}));
     }
     return memory;
@@ -69,14 +74,32 @@ function write(rows: NotificationReceipt[]) {
   emit();
 }
 async function transaction<T>(fn: () => T): Promise<T> {
-  if (navigator.locks) return navigator.locks.request(key, fn);
+  if (navigator.locks) {
+    let entered=false;
+    try {return await navigator.locks.request(key,()=>{entered=true;return fn();});}
+    catch(error) {if(entered)throw error;}
+  }
   return fn();
+}
+const cursorMemory=new Map<string,string>();
+function readCursor(name:string):string {
+  try {return localStorage.getItem(name) || cursorMemory.get(name) || '';}
+  catch {return cursorMemory.get(name) || '';}
+}
+function writeCursor(name:string,value:string) {
+  cursorMemory.set(name,value);
+  while(cursorMemory.size>256)cursorMemory.delete(cursorMemory.keys().next().value!);
+  try {localStorage.setItem(name,value);} catch { /* Polling still delivers Work in memory. */ }
 }
 export const appNotifications = {
   get history() { return read().filter(n=>!n.resolved); },
   get windowId() { return windowId; },
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
   async publish(n: AppNotification, action?: () => void | Promise<void>) {
+    if (!isWorkNotification(n)) {
+      if (n.severity === 'error' && !n.resolved) void browserDiagnostics.record({component:'notification-producer', operation:n.type, error:n.detail || n.title});
+      return;
+    }
     await transaction(() => {
       const rows = read();
       if(!n.workId && n.sessionId && isMissingChat(`${BASE_PATH}${remoteChatPath(n.host || '',`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1)}`)) {
@@ -85,11 +108,11 @@ export const appNotifications = {
       }
       if(dismissedIds.has(n.id)) {
         const dismissedAt=dismissedOccurrences.get(n.id);
-        if(n.type==='chat.incident'&&!n.resolved&&dismissedAt!==undefined&&(n.attentionVersion ?? n.occurrences ?? 0)>dismissedAt) dismissedIds.delete(n.id);
+        if(n.type==='work.attention'&&!n.resolved&&dismissedAt!==undefined&&(n.attentionVersion ?? n.occurrences ?? 0)>dismissedAt) dismissedIds.delete(n.id);
         else return;
       }
       const existing=rows.find(row=>row.id===n.id);
-      if(existing && n.type==='chat.incident' && (n.revision || 0)>(existing.revision || 0)) {
+      if(existing && n.type==='work.attention' && (n.revision || 0)>(existing.revision || 0)) {
         const newFailure=(n.attentionVersion ?? n.occurrences ?? 0)>(existing.attentionVersion ?? existing.occurrences ?? 0);
         rows[rows.indexOf(existing)]={...n,at:n.at || existing.at,presented:existing.presented,presenter:existing.presenter,read:newFailure ? false : existing.read};
         write(rows);
@@ -100,7 +123,12 @@ export const appNotifications = {
       if(action) actions.set(n.id,action);
       rows.push({...n, at:n.at || new Date().toISOString()});
       write(rows);
-      if(!n.resolved) window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
+      if(!n.resolved) {
+        window.dispatchEvent(new CustomEvent('chiso-notification', {detail:n}));
+        if(document.hidden && typeof Notification!=='undefined' && Notification.permission==='granted') {
+          try {const notice=new Notification(n.title,{body:n.detail,tag:n.id,silent:true});notice.onclick=()=>{window.focus();void this.act(n);};} catch { /* Platform delivery is optional. */ }
+        }
+      }
     });
   },
   async claim(id: string) {
@@ -129,7 +157,7 @@ export const appNotifications = {
         const shown=targets.get(row.id);
         // A newer occurrence received while waiting for the lock still needs attention.
         if(!shown || (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) return true;
-        if(row.type==='chat.incident'&&row.occurrences!==undefined) dismissedOccurrences.set(row.id,row.attentionVersion ?? row.occurrences);
+        if(row.type==='work.attention'&&row.occurrences!==undefined) dismissedOccurrences.set(row.id,row.attentionVersion ?? row.occurrences);
         dismissedIds.add(row.id);
         actions.delete(row.id);
         return false;
@@ -180,59 +208,6 @@ export function isManagedRequestError(error:unknown):boolean {
   // Preserve that classification without guessing from arbitrary error words.
   return [...quietTransportDetails].some(message=>detail===message || detail.endsWith(': '+message));
 }
-// Transport failures never create attention receipts: polling, reconnect and
-// renewed activity remain credible recovery paths, regardless of elapsed time.
-// Auth is different: this source cannot proceed until the person corrects access.
-interface AccessEpisode {id:string;revision:number;paths:string[];started:number}
-interface AccessState {episode?:AccessEpisode;successes:Record<string,number>}
-const accessStates=new Map<string,AccessState>();
-async function observeAccess(url:string,status:number,requestStarted:number,method:string) {
-  const source=new URL(url,location.href);
-  const remote=source.pathname.match(/\/api\/remote-chat\/([^/]+)/)?.[1];
-  const sourceId=source.origin+':'+(remote || 'local');
-  // Read permission does not establish write permission. Keep stable project
-  // scope, excluding volatile cursors and any credential query values.
-  const resource=method+' '+source.pathname+':'+(source.searchParams.get('project_id') || '');
-  const stateKey=key+':access:'+sourceId;
-  let notice:AppNotification | undefined;
-  await transaction(()=>{
-    let state=accessStates.get(sourceId) || {successes:{}};
-    try {
-      const saved=localStorage.getItem(stateKey);
-      if(saved) {const value=JSON.parse(saved);state=value.successes ? value : {episode:value,successes:{}};}
-      else state={successes:{}};
-    } catch { /* memory fallback */ }
-    let episode=state.episode;
-    if(status===401 || status===403) {
-      // A newer confirmed request wins over a delayed old-credential failure.
-      if(requestStarted<(state.successes[resource] || 0)) return;
-      if(!episode) {
-        episode={id:'access:'+crypto.randomUUID(),revision:1,paths:[],started:Date.now()};
-        notice={id:episode.id,type:'chat.incident',severity:'error',
-          title:`${source.pathname.includes('/work-inbox') ? 'Inbox' : source.pathname.includes('/notifications') ? 'Notifications' : 'Chiso'} on ${remote || source.host} · ${status===401 ? 'Sign in required' : 'Permission required'}`,
-          detail:status===401 ? 'Sign in to this Chiso host, then return to continue.' : 'Ask the host owner to grant access, then return to continue.',
-          revision:episode.revision,attentionVersion:1,occurrences:1};
-      }
-      if(!episode.paths.includes(resource)) episode.paths.push(resource);
-    } else if(status>=200 && status<300) {
-      state.successes[resource]=Math.max(requestStarted,state.successes[resource] || 0);
-      const resources=Object.keys(state.successes);
-      if(resources.length>256) for(const path of resources.sort((a,b)=>state.successes[b]-state.successes[a]).slice(256)) delete state.successes[path];
-      if(episode && requestStarted>=episode.started) {
-        episode.paths=episode.paths.filter(path=>path!==resource);
-        if(!episode.paths.length) {
-          notice={id:episode.id,type:'chat.incident',severity:'error',title:'Access restored',resolved:true,revision:episode.revision+1};
-          episode=undefined;
-        }
-      }
-    }
-    state.episode=episode;
-    accessStates.set(sourceId,state);
-    try {localStorage.setItem(stateKey,JSON.stringify(state));} catch { /* memory fallback */ }
-  });
-  if(notice) await appNotifications.publish(notice);
-}
-
 const readCooldown = new Map<string,{attempts:number;until:number}>();
 const readFlights = new Map<string,Promise<Response>>();
 function failRead(url:string) {
@@ -282,13 +257,15 @@ window.addEventListener('focus',resetReadCooldown);
 document.addEventListener('visibilitychange',resetReadCooldown);
 
 /** Read-only retries are safe; accepted mutations are never replayed. */
-export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, notification: {reportErrors?:boolean} = {}): Promise<Response> {
+export async function notificationFetch(input: RequestInfo | URL, init?: RequestInit, _notification: {reportErrors?:boolean} = {}): Promise<Response> {
   const url=input instanceof Request ? input.url : String(input);
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const readOnly=['GET','HEAD'].includes(method);
   if(isMissingChat(url)) {quietTransportDetails.add('This chat is no longer available.');return missingChatResponse();}
-  if (readOnly && (!navigator.onLine || (readCooldown.get(url)?.until || 0) > Date.now())) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error('Read is waiting for connectivity or its bounded retry window')});
-  const requestStarted=Date.now();
+  if (readOnly && (!navigator.onLine || (readCooldown.get(url)?.until || 0) > Date.now())) {
+    void browserDiagnostics.record({component:'fetch',operation:method,route:url,error:'offline'});
+    throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error('Read is waiting for connectivity or its bounded retry window')});
+  }
   let response:Response;
   try {response=await transportFetch(input,init,readOnly);} catch(error) {
     if((error as Error).name==='AbortError' || init?.signal?.aborted) throw error;
@@ -324,32 +301,15 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
   if(!actionable && ([408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After'))) {
     if(readOnly) failRead(url);
     if(readOnly) throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error(`HTTP ${response.status}`)});
-    const detail=(await response.clone().text()).trim();
-    if(detail) quietTransportDetails.add(detail);
-  } else {
-    if(readOnly) readCooldown.delete(url);
-    if([401,403].includes(response.status)) {
-      // Inline callers may stringify this response. The source incident has
-      // already taken responsibility for the one global announcement.
-      const detail=(await response.clone().text()).trim().replace(/^(?:(?:Error|TypeError): )+/, '');
-      if(detail) quietTransportDetails.add(detail);
-    }
-    await observeAccess(url,response.status,requestStarted,method);
-    if(notification.reportErrors!==false && response.headers.get('X-Chiso-Recovery')!=='checking' && !response.ok && ![401,403].includes(response.status) && !init?.signal?.aborted) {
-      const message=(await response.clone().text()).trim().slice(0,800);
-      await reportAppError(`Request failed (${response.status})`,message || response.statusText,`http:${url}:${response.status}`);
-    }
+  } else if(readOnly) {
+    readCooldown.delete(url);
   }
   return response;
 }
 
 export async function reportAppError(title: string, detail: string, source = title) {
-  detail=detail.replace(/^(?:(?:Error|TypeError): )+/, '').trim();
-  if(isManagedRequestError(detail)) return;
-  // One active receipt per error identity. A dismissed error can occur again.
-  const active = read().find(n => n.severity === 'error' && (n.detail === detail || n.title === detail) && !n.dismissed);
-  if (active) return;
-  await appNotifications.publish({id:`${source}:${crypto.randomUUID()}`, type:'app.error', severity:'error', title, detail, sourceId:source});
+  const operation=({'Action needs attention':'action-error','Application error':'application-error','Terminal request failed':'terminal-request','Notification action failed':'notification-action','Notifications could not be dismissed':'notification-dismiss'} as Record<string,string>)[title] || 'app-error';
+  await browserDiagnostics.record({component:source,operation,error:detail});
 }
 
 interface InboxNotice { incidentId?:string;revision?:number;resolved?:boolean;id?:string; kind:string; sourceId:string; projectId?:string; message:string; severity:NotificationSeverity; workId?:string; at?:string }
@@ -382,12 +342,12 @@ export function startAppNotifications() {
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h=>h.state==='connected').map(h=>h.id)]) {
         const cursorKey=key+':inbox-cursor:'+host;
-        const cursor=localStorage.getItem(cursorKey) || '';
+        const cursor=readCursor(cursorKey);
         const response=await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/work-inbox/events').slice(1)}?after=${encodeURIComponent(cursor)}`,{cache:'no-store'},{reportErrors:false});
         if(response.status===404) continue;
         if(!response.ok) throw new Error(`HTTP ${response.status}`);
         const {events}=await response.json() as {events:InboxNotice[]};
-        for(const event of events) { await receiveInbox(event,host); if(event.id) localStorage.setItem(cursorKey,event.id); }
+        for(const event of events) { await receiveInbox(event,host); if(event.id) writeCursor(cursorKey,event.id); }
       }
     } catch { /* Automatic polling and wake catch-up retain the cursor. */ }
     finally { inboxPending=false; }
@@ -395,8 +355,8 @@ export function startAppNotifications() {
   void pollInbox();
   window.setInterval(()=>{void pollInbox();},15000);
 
-  window.addEventListener('unhandledrejection', e => { if(e.reason instanceof ConnectionRecoveryError) return; void reportAppError('Application error', String(e.reason instanceof Error ? e.reason.message : e.reason)); });
-  window.addEventListener('error', e => { if (e.message) void reportAppError('Application error', e.message); });
+  window.addEventListener('unhandledrejection', e => { void browserDiagnostics.record({component:'window',operation:'unhandled-rejection',error:e.reason}); });
+  window.addEventListener('error', e => { void browserDiagnostics.record({component:'window',operation:'uncaught-error',error:e.error || e.message}); });
   // Offline/online transitions are recoverable observations; failed actions
   // retain their own actionable receipts through notificationFetch.
   let pending = false;
@@ -406,12 +366,12 @@ export function startAppNotifications() {
     try {
       for (const host of ['', ...remotesStore.hosts.filter(h => h.state === 'connected').map(h => h.id)]) {
         const cursorKey = key + ':cursor:' + host;
-        const after = Number(localStorage.getItem(cursorKey) || 0);
+        const after = Number(readCursor(cursorKey) || 0);
         const response = await notificationFetch(`${BASE_PATH}${remoteChatPath(host,'/api/notifications').slice(1)}?after=${after}`, {cache:'no-store'},{reportErrors:false});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const result = await response.json() as {events:AppNotification[];cursor:number};
         for (const n of result.events) await appNotifications.publish({...n, host, id:`${host}:${n.id}`});
-        localStorage.setItem(cursorKey, String(Math.max(result.cursor, Number(localStorage.getItem(cursorKey) || 0))));
+        writeCursor(cursorKey, String(Math.max(result.cursor, Number(readCursor(cursorKey) || 0))));
       }
     } catch {
       // Retain the cursor; polling and wake catch-up retry automatically.
