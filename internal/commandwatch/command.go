@@ -105,6 +105,9 @@ func (d *Definition) Validate() error {
 	if d.EmitsSignals() && (c.OutputContract != "detector.v1" || d.Artifact == nil) {
 		return errors.New("signal delivery requires an owned artifact and detector.v1")
 	}
+	if d.EmitsSignals() && d.Artifact.Version > 2147483647 {
+		return errors.New("signal detector version must fit a CloudEvents 32-bit integer")
+	}
 	slots := 0
 	for _, arg := range c.Args {
 		if arg == "{{artifact}}" {

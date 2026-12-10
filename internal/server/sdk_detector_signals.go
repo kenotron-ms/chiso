@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -14,10 +15,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 	"github.com/kenotron-ms/chiso/internal/commandwatch"
 )
 
 const maxDetectorSignals = 2000
+
+// Keep externally supplied JSON compact at every persistence boundary. Pretty
+// printing nested data can expand a bounded detector result far beyond its
+// input budget, and must not make accepted facts unreadable after restart.
+func durableSignalJSON(path string, value any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, raw, 0600)
+}
 
 // Only the four candidate fields originate in detector output. All other
 // fields are assigned by this host from the admitted watch and subprocess run.
@@ -39,6 +55,24 @@ type sdkDetectorSignal struct {
 	DetectorSHA256  string          `json:"detectorsha256"`
 	Sequence        int             `json:"sequence"`
 	OccurrenceID    string          `json:"occurrenceid"`
+}
+
+// Keep the browser's inspection text lossless, independently of its ordinary
+// JSON number representation. This is presentation metadata outside the signal
+// envelope; matching, journal identity and agent context use the original fact.
+func detectorSignalInspectionJSON(event *sdkDetectorSignal) string {
+	if event == nil {
+		return ""
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return ""
+	}
+	var formatted bytes.Buffer
+	if json.Indent(&formatted, raw, "", "  ") != nil {
+		return string(raw)
+	}
+	return formatted.String()
 }
 
 func (m *sdkJobs) detectorSignalPath(event sdkDetectorSignal) string {
@@ -64,7 +98,7 @@ func (m *sdkJobs) loadDetectorSignals() {
 			}
 			var event sdkDetectorSignal
 			raw, readErr := os.ReadFile(filepath.Join(m.dir, "signals", job.ID, entry.Name()))
-			if readErr != nil || len(raw) > 16384 || json.Unmarshal(raw, &event) != nil || event.JobID != job.ID || entry.Name() != event.ID+".json" || event.Sequence < 1 || event.Sequence > maxDetectorSignals {
+			if readErr != nil || len(raw) > 65536 || json.Unmarshal(raw, &event) != nil || event.JobID != job.ID || entry.Name() != event.ID+".json" || event.Sequence < 1 || event.Sequence > maxDetectorSignals {
 				job.Enabled = false
 				job.Watch.State = "signal-journal-invalid"
 				log.Printf("detector %s: invalid signal journal record %s", job.ID, entry.Name())
@@ -136,7 +170,7 @@ func (m *sdkJobs) drainDetectorSignalsLocked(job *sdkJob) error {
 			}
 			continue
 		}
-		if err := durableWatchJSON(m.detectorSignalPath(event), event); err != nil {
+		if err := durableSignalJSON(m.detectorSignalPath(event), event); err != nil {
 			return err
 		}
 		m.signals[event.ID] = event
@@ -147,6 +181,15 @@ func (m *sdkJobs) drainDetectorSignalsLocked(job *sdkJob) error {
 	if watch.Command.Delivery == "signals" && !watch.Command.Continuous {
 		job.Enabled = false
 		watch.State = "emitted"
+		job.NextRun = time.Time{}
+	} else if job.Enabled && job.ArchivedAt == nil {
+		job.NextRun = time.Now().UTC().Add(time.Duration(watch.Command.IntervalSeconds) * time.Second)
+		if watch.Alert != nil {
+			job.NextRun = time.Now().UTC() // Finish its pending informational notice first.
+		} else {
+			watch.State = "watching"
+		}
+	} else {
 		job.NextRun = time.Time{}
 	}
 	if err := m.saveJobLocked(job); err != nil {

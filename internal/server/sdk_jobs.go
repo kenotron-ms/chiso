@@ -361,14 +361,17 @@ func (m *sdkJobs) pruneRunsLocked() {
 }
 
 func (m *sdkJobs) saveJobLocked(job *sdkJob) error {
-	if job.Watch != nil || job.SignalTrigger != nil || job.SignalReceipts > 0 {
+	if job.SignalTrigger != nil || job.SignalReceipts > 0 || job.Watch != nil && job.Watch.Command != nil && job.Watch.Command.EmitsSignals() {
+		return durableSignalJSON(filepath.Join(m.dir, job.ID+".json"), job)
+	}
+	if job.Watch != nil {
 		return durableWatchJSON(filepath.Join(m.dir, job.ID+".json"), job)
 	}
 	return writeJobFile(filepath.Join(m.dir, job.ID+".json"), job)
 }
 func (m *sdkJobs) saveRunLocked(run *sdkJobRun) error {
 	if run.SignalReaction != nil {
-		return durableWatchJSON(filepath.Join(m.dir, "runs", run.ID+".json"), run)
+		return durableSignalJSON(filepath.Join(m.dir, "runs", run.ID+".json"), run)
 	}
 	return writeJobFile(filepath.Join(m.dir, "runs", run.ID+".json"), run)
 }
@@ -760,6 +763,9 @@ func (m *sdkJobs) loop(ctx context.Context) {
 	}
 }
 func (m *sdkJobs) tick(now time.Time) {
+	// Recover accepted facts before considering another observer execution.
+	// A retry deadline is for the outbox, not a second detector observation.
+	m.recoverDetectorOutboxes()
 	type dueJob struct {
 		id         string
 		occurrence time.Time
@@ -818,7 +824,6 @@ func (m *sdkJobs) tick(now time.Time) {
 		}
 	}
 	m.chats.tickDreams(now)
-	m.recoverDetectorOutboxes()
 	m.scanWorkEvents()
 	m.scanDetectorSignals()
 	m.scanKnowledgeChanges()

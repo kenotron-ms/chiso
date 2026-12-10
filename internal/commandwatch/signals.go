@@ -37,6 +37,9 @@ func decodeSignalCandidates(value any) ([]SignalCandidate, error) {
 	result := make([]SignalCandidate, 0, len(items))
 	seen := map[string]bool{}
 	for _, item := range items {
+		if object, ok := item.(map[string]any); !ok || !boundedSignalDepth(object["data"], 0) {
+			return nil, errors.New("signal data nesting exceeds 16 levels")
+		}
 		raw, err := json.Marshal(item)
 		if err != nil || len(raw) > 8192 {
 			return nil, errors.New("signal candidate exceeds 8192 bytes")
@@ -54,6 +57,27 @@ func decodeSignalCandidates(value any) ([]SignalCandidate, error) {
 		result = append(result, candidate)
 	}
 	return result, nil
+}
+
+func boundedSignalDepth(value any, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	switch object := value.(type) {
+	case map[string]any:
+		for _, item := range object {
+			if !boundedSignalDepth(item, depth+1) {
+				return false
+			}
+		}
+	case []any:
+		for _, item := range object {
+			if !boundedSignalDepth(item, depth+1) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func signalText(s string, limit int) bool {

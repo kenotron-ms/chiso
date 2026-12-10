@@ -33,8 +33,19 @@ type sdkJobSignalReaction struct {
 	Event          sdkDetectorSignal `json:"event"`
 }
 
+func (reaction sdkJobSignalReaction) MarshalJSON() ([]byte, error) {
+	type reactionJSON sdkJobSignalReaction
+	return json.Marshal(struct {
+		reactionJSON
+		EventJSON string `json:"eventJson"`
+	}{reactionJSON(reaction), detectorSignalInspectionJSON(&reaction.Event)})
+}
+
 func (trigger sdkJobSignalTrigger) MarshalJSON() ([]byte, error) {
 	type triggerJSON sdkJobSignalTrigger
+	if trigger.Predicates == nil {
+		trigger.Predicates = []commandwatch.Predicate{}
+	}
 	raw, err := json.Marshal(trigger.Predicates)
 	if err != nil {
 		return nil, err

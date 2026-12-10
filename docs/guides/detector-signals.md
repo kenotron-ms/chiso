@@ -9,9 +9,10 @@ For a request such as “watch this ACA execution and summarize its report when 
 succeeds”, first resolve the user's authorized machine, project, actual ACA
 execution identity and existing CLI account. Use the read-only
 [ACA command-watch recipes](aca-command-watches.md) to obtain the observation.
-Do not invent a live target. Generate the detector code once, store it with
-`create_command_watch`, then configure the requested follow-up using `create_job`
-with `signal_trigger`. Inspect both returned records before reporting setup.
+Do not invent a live target. Generate the detector code once and store it paused
+using `create_command_watch(enabled=false)`. Configure the follow-up using
+`create_job` with `signal_trigger`, then enable the detector using `update_job`.
+Inspect both returned records before reporting setup.
 
 ## Deterministic local example
 
@@ -65,6 +66,7 @@ The MCP setup has this shape; `source` contains the exact reviewed source above:
   "client_ref": "execution-detector-v1",
   "chat_id": "EXISTING_DETECTOR_CHAT",
   "name": "Execution detector",
+  "enabled": false,
   "definition": {
     "version": 1,
     "delivery": "signals",
@@ -102,6 +104,10 @@ folder, on the same machine. `sourceJobIds` contains the returned detector Job I
 }
 ```
 
+After creating the subscription, enable the detector with
+`update_job(job_id=DETECTOR_JOB_ID, enabled=true)`. Keeping the source paused
+until the subscription exists prevents a setup race with the first observation.
+
 The API equivalents use `POST /api/sdk-command-watches` and
 `POST /api/sdk-jobs`; top-level keys are camel case (`clientRef`, `chatId`,
 `signalTrigger`). Nested trigger keys are already camel case. Each Job has one
@@ -136,7 +142,7 @@ Pause/resume uses `update_job(enabled=false/true)`; resume starts from now rathe
 than replaying the gap. `archive_job` ends future admission. An already sent run
 may finish. A busy conversation keeps matching reactions queued.
 
-For code changes create a new owned artifact version in a new watch, inspect its
+For code changes use **Create a revised detector** in the detector editor, or create a new owned artifact version in a new watch. The editor starts the revision paused. Inspect its
 source/hash, then explicitly update subscribing Jobs to its returned source ID.
 Pause/archive the prior detector. No poll, retry or resume regenerates source.
 

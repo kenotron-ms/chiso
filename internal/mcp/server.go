@@ -254,8 +254,9 @@ func (s *Server) handleToolsCall(id json.RawMessage, rawParams json.RawMessage) 
 		return
 	}
 	var err error
-	if header.Name == "create_command_watch" {
-		// Predicate literals must reach the watch API without float rounding.
+	if header.Name == "create_command_watch" || header.Name == "create_job" || header.Name == "update_job" {
+		// Detector and subscription predicates must reach the Jobs API without
+		// float rounding; neighboring large integers can select different turns.
 		// Other tools keep their established numeric argument types.
 		decoder := json.NewDecoder(bytes.NewReader(rawParams))
 		decoder.UseNumber()

@@ -35,7 +35,7 @@ Candidates contain only `id`, `type`, `subject`, `data`. The ID is a stable
 occurrence key: retries of one occurrence reuse it; a new occurrence needs a new
 key. A reused key with different contents is an error. Limits are 16 candidates
 per observation, 8 KiB per candidate, 128 bytes for IDs/types and 512 for subjects.
-Data is non-null JSON. Host/control namespaces and extra envelope fields are
+Data is non-null JSON with at most 16 nesting levels. Host/control namespaces and extra envelope fields are
 rejected. Invalid candidates invalidate the entire observation and checkpoint.
 Timeout, provider/auth error and malformed observations cannot satisfy a signal.
 
@@ -58,7 +58,7 @@ and supplies host-owned detector/job/revision/run/chat/project provenance.
 Candidates cannot supply that provenance. The source uses a detector-specific
 URN; `specversion` is `"1.0"` as required by the
 [CloudEvents 1.0.2 specification](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md).
-Accepted events are facts, independent of UI notices or Job reactions.
+Accepted events are facts, independent of UI notices or Job reactions. Jobs API inspection metadata (`lastSignalJson` and reaction `eventJson`) preserves the exact encoded event text for browsers without lossless JSON numbers; it is outside the standardized signal envelope.
 
 ## Explicit subscription and admission
 
@@ -71,7 +71,7 @@ the same project scope on this machine; a detector cannot trigger its own chat.
 Only detector-origin events enter this route, so reactions cannot recursively
 publish events by writing agent text.
 
-Creation/filter revision starts from now unless replay is explicitly selected.
+Create a paired detector paused, configure its follow-up Job subscription, then enable the detector, so setup cannot miss the first observation. Creation/filter revision starts from now unless replay is explicitly selected.
 Pause/archive uses existing Job controls. Resume starts from now, retains prior
 receipts and never blindly replays missed events. Explicit replay creates a new
 subscription identity, making the choice to react again inspectable.
@@ -102,7 +102,7 @@ journal stops accepting observations with an explicit capacity state. Do not
 drop accepted facts to make room or discard dedup evidence while a subscription
 can still replay it. These hard bounds keep the event/dedup journal finite;
 archive and explicitly create a new detector to begin another bounded lifetime.
-Keep records separate from rewritten Job history arrays. Ordinary UI history
+Persist signal records, outboxes and receipts as compact JSON so indentation cannot expand bounded input. Keep records separate from rewritten Job history arrays. Ordinary UI history
 remains bounded to recent entries; durable keyed receipts remain available.
 
 Before a harness send, persist dispatch-started state. On lost acknowledgement

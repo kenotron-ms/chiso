@@ -77,7 +77,8 @@ func (watch sdkPRWatch) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		watchJSON
 		ConditionValueJSON string `json:"conditionValueJson,omitempty"`
-	}{watchJSON(watch), value})
+		LastSignalJSON     string `json:"lastSignalJson,omitempty"`
+	}{watchJSON(watch), value, detectorSignalInspectionJSON(watch.LastSignal)})
 }
 
 type sdkWatchProviderBudget struct {
