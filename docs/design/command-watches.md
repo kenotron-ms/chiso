@@ -14,13 +14,13 @@ changes. Existing saved PR watches and `create_pr_watch` retain their contract.
   to 64 KiB (64 bytes–256 KiB), stdin is closed, and no shell interpolation occurs.
   Shell executables are rejected. An existing reviewed script is an executable,
   not an expression evaluator. Windows command observers are currently unsupported.
-- **Projection:** JSON or text, selected RFC 6901 pointers, optional recursive array
+- **Projection:** UTF-8 JSON or text, selected RFC 6901 pointers, optional recursive array
   sorting and execution identity pointer. Object key order and JSON whitespace do
   not matter. Decimal forms compare exactly (`1`, `1.0`, and `1e0` are equal),
   without float rounding or expanding exponents. Array order matters unless
   sorting is enabled. Required missing
   projection/identity/predicate fields, JSON null, malformed/trailing JSON,
-  overflowing output, timeout and nonzero exit are unknown, preserving the last
+  invalid UTF-8, overflowing output, timeout and nonzero exit are unknown, preserving the last
   good baseline. `exists` deliberately treats absent/null as false.
 - **Predicate:** equality, membership, existence or bounded literal text containment.
   A predicate reads original parsed output, independently of the change projection.
@@ -72,6 +72,10 @@ for both watch types. Stable creation/check client references reconcile retries.
 The machine selector chooses execution location; the browser's Jobs page executes
 on its connected server. The server's OS user and existing CLI login supply the
 credential context, not the human's browser Azure identity.
+
+MCP and Jobs preserve condition JSON number literals without float conversion.
+The returned `conditionValueJson` string keeps inspection lossless even in
+clients whose ordinary JSON number representation has limited precision.
 
 ```json
 {

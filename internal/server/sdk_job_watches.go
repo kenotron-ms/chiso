@@ -55,6 +55,27 @@ type sdkWatchAlert struct {
 	CommandSample *commandwatch.Sample `json:"commandSample,omitempty"`
 	Summary       string               `json:"summary,omitempty"`
 }
+
+// Keep a lossless display/edit representation alongside the structured config.
+// Browser JSON numbers otherwise round before a user can inspect the condition.
+func (watch sdkPRWatch) MarshalJSON() ([]byte, error) {
+	type watchJSON sdkPRWatch
+	value := ""
+	if watch.Command != nil && watch.Command.Predicate != nil {
+		predicate := watch.Command.Predicate
+		if predicate.Op == "in" {
+			raw, _ := json.Marshal(predicate.Values)
+			value = string(raw)
+		} else if predicate.Op != "exists" {
+			value = string(predicate.Value)
+		}
+	}
+	return json.Marshal(struct {
+		watchJSON
+		ConditionValueJSON string `json:"conditionValueJson,omitempty"`
+	}{watchJSON(watch), value})
+}
+
 type sdkWatchProviderBudget struct {
 	Window    time.Time `json:"window"`
 	Used      int       `json:"used"`

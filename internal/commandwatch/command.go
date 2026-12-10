@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const Version = 1
@@ -234,6 +235,14 @@ func pointer(v any, p string) (any, bool) {
 				return nil, false
 			}
 		case []any:
+			if s == "" || len(s) > 1 && s[0] == '0' {
+				return nil, false
+			}
+			for _, digit := range s {
+				if digit < '0' || digit > '9' {
+					return nil, false
+				}
+			}
 			i, e := strconv.Atoi(s)
 			if e != nil || i < 0 || i >= len(x) {
 				return nil, false
@@ -378,6 +387,9 @@ func Observe(parent context.Context, d Definition, cwd string, checkpoint json.R
 			return Sample{}, fmt.Errorf("command exited with status %d (inspect CLI credentials/access locally)", exit.ExitCode())
 		}
 		return Sample{}, errors.New("command could not start; check executable and project directory")
+	}
+	if !utf8.Valid(output.data) {
+		return Sample{}, errors.New("command returned invalid UTF-8")
 	}
 	var value any
 	if d.Projection.Format == "json" {

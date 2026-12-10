@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -245,7 +246,24 @@ func (s *Server) handleToolsCall(id json.RawMessage, rawParams json.RawMessage) 
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
 	}
-	if err := json.Unmarshal(rawParams, &params); err != nil {
+	var header struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(rawParams, &header); err != nil {
+		s.writeError(id, codeInvalidParams, "invalid params")
+		return
+	}
+	var err error
+	if header.Name == "create_command_watch" {
+		// Predicate literals must reach the watch API without float rounding.
+		// Other tools keep their established numeric argument types.
+		decoder := json.NewDecoder(bytes.NewReader(rawParams))
+		decoder.UseNumber()
+		err = decoder.Decode(&params)
+	} else {
+		err = json.Unmarshal(rawParams, &params)
+	}
+	if err != nil {
 		s.writeError(id, codeInvalidParams, "invalid params")
 		return
 	}

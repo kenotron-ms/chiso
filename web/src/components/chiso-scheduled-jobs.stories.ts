@@ -158,3 +158,8 @@ export const CommandWatchEditor: Story = {play:async context=>{
  throw new Error('Command watch type selector did not appear');
 }};
 export const PhoneCommandWatchEditor: Story = {...CommandWatchEditor,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+// The server's literal survives the browser's rounded numeric representation.
+const exactNumberRows=[{...commandRows[0],name:'Exact execution count',watch:{...commandRows[0].watch,conditionValueJson:'9007199254740993',command:{...commandRows[0].watch.command,mode:'match',predicate:{op:'equals',path:'/count',value:9007199254740992}}}}];
+export const ExactNumericCondition: Story = {parameters:{apiFixture:jobsFixture(exactNumberRows)}};
+export const PhoneExactNumericCondition: Story = {...ExactNumericCondition,globals:{viewport:{value:'phone390',isRotated:false}}};
