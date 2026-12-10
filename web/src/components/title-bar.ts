@@ -5,6 +5,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 import './chiso-pane-picker.js';
 import './mic-button.js';
 import '../ui/button.js';
+import '../ui/shell-actions.js';
+import type { HeaderContext } from '../ui/shell-actions.js';
 import { icon } from '../lib/icons.js';
 import { BookOpen, CalendarClock, Folder, FolderOpen, Menu, Puzzle, Search, Settings } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
@@ -73,7 +75,7 @@ export class ChisoTitleBar extends LitElement {
       }
     }
 
-    :host([shell-actions][terminal-active]) .brand { display:none; }
+
 
     .brand {
       display: flex;
@@ -186,7 +188,7 @@ export class ChisoTitleBar extends LitElement {
   @property({ type: Boolean }) dockActionsVisible = false;
   @property({ type: Boolean }) showLauncher = true;
   @property({ type: Boolean, reflect:true, attribute:'terminal-active' }) terminalActive = false;
-  @property({ type:Boolean, reflect:true, attribute:'shell-actions' }) shellActions = false;
+  @property() context: HeaderContext = 'modal';
   @property({ type: Boolean }) filesOpen = false;
 
   /** Bumped when the session list changes, so the badge re-derives. */
@@ -265,7 +267,7 @@ export class ChisoTitleBar extends LitElement {
           @click=${() => this.dispatchEvent(new CustomEvent('file-explorer-toggle', { bubbles:true, composed:true }))}
         >${icon(this.filesOpen ? FolderOpen : Folder, { size:17 })}</chiso-ui-button>` : ''}
         ${this.desktop || this.chatTitle ? '' : html`<chiso-mic-button .paneStore=${this.paneStore} .voiceController=${this.voiceController}></chiso-mic-button>`}
-        ${!this.showLauncher || (this.desktop && this.dockActionsVisible) || (this.shellActions && this.terminalActive)
+        ${!this.showLauncher || (this.desktop && this.dockActionsVisible)
           ? ''
           : html`<chiso-ui-button
                 icon-only size="large" variant="quiet"
@@ -273,6 +275,7 @@ export class ChisoTitleBar extends LitElement {
                 @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}
               >${icon(Settings, { size: 16 })}</chiso-ui-button>`}
       </div>
+      ${this.context === 'screen' ? html`<chiso-shell-actions context="screen" .compact=${!this.desktop}></chiso-shell-actions>` : ''}
     `;
   }
 }

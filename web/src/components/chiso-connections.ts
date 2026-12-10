@@ -341,7 +341,7 @@ If I already have a connection, check its status first. Do not remove or replace
       ${services.length?html`<chiso-ui-select class="service-picker" label="Choose a Google service" .value=${selected.id} .options=${services.map(service=>({value:service.id,label:service.name}))} @change=${(event:Event)=>{this.googleService=(event.target as ChisoUISelect).value;this.googleClientID='';this.googleClientSecret='';}}></chiso-ui-select>${this.googleDetail(selected)}`:html`<chiso-ui-feedback kind="empty">No Google services are available.</chiso-ui-feedback>`}`;
   }
   override render() {
-    return html`<chiso-ui-screen-header section="Services" heading="Customizations"></chiso-ui-screen-header>
+    return html`<chiso-ui-screen-header context="screen" section="Services" heading="Customizations"></chiso-ui-screen-header>
       <chiso-ui-page-intro heading="Customizations" description="Choose an account to make its tools available in new chats."></chiso-ui-page-intro>
       <div class="layout"><nav class="catalog" aria-label="Providers">
         <chiso-ui-nav-item label="Google" status-tone=${this.providerStatusTone('google')} status-label=${this.providerStatusLabel('google')} ?active=${this.selected==='google'} @click=${()=>this.selectService('google')}></chiso-ui-nav-item>
