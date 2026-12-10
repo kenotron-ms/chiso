@@ -6,10 +6,12 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
-  { file: 'notification-recovery-checking.png', id: 'ui-notifications--recovery-checking', width: 1200, height: 800, ready: 'h2', readyText: 'Checking the interrupted turn…', noNotifications: true },
-  { file: 'notification-recovery-reconciled.png', id: 'ui-notifications--recovery-reconciled', width: 1200, height: 800, ready: 'h2', readyText: 'Turn recovered', noNotifications: true },
-  { file: 'notification-shared-outage.png', id: 'ui-notifications--shared-outage', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
-  { file: 'notification-shared-outage-phone.png', id: 'ui-notifications--shared-outage', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-inline-error.png', id: 'ui-notifications--inline-error', width: 1200, height: 800, ready: 'chiso-inline-diagnostic-example [role="alert"]', noNotifications: true },
+  { file: 'notification-work-only.png', id: 'ui-notifications--work-only', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="success"]' },
+  { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-work-attention-phone.png', id: 'ui-notifications--work-attention', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
+  { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
+  { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.recovery-row', readyText: 'Checking the interrupted turn…', noNotifications: true },
   { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },
   { file: 'settings-remotes-recovered.png', id: 'screens-settings--remotes-recovered-transient', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },

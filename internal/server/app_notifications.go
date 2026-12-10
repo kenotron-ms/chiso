@@ -33,9 +33,17 @@ type appNotification struct {
 	At               time.Time           `json:"at"`
 }
 
+// Work IDs attached to generic errors or agent notices do not grant attention.
+func workNotification(n appNotification) bool {
+	return n.WorkID != "" && (n.Type == "work.state" || n.Type == "work.attention")
+}
+
 // Caller holds h.mu. Keep receipts outside chat logs so events from unselected
 // chats and projects are delivered too. An append failure is observable in logs.
 func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
+	if !workNotification(n) {
+		return
+	}
 	if h.notificationIDs == nil {
 		h.notificationIDs = make(map[string]bool)
 		if f, err := os.Open(filepath.Join(h.dir, "notifications.jsonl")); err == nil {
@@ -78,6 +86,9 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 // Updates share the original identity. Clients preserve dismissal/presentation
 // while replacing incident details, and remove resolved incidents entirely.
 func (h *sdkChatHost) upsertApplicationNotificationLocked(n appNotification) {
+	if !workNotification(n) {
+		return
+	}
 	if n.At.IsZero() {
 		n.At = time.Now().UTC()
 	}
@@ -127,7 +138,7 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 			}
 			var n appNotification
 			if json.Unmarshal(scanner.Bytes(), &n) == nil {
-				if incident := h.recoveryIncidents[n.ID]; n.Type == "chat.incident" && incident != nil {
+				if incident := h.recoveryIncidents[n.ID]; (n.Type == "chat.incident" || n.Type == "work.attention") && incident != nil {
 					if seenIncidents[n.ID] {
 						continue
 					}
@@ -138,7 +149,9 @@ func (s *Server) handleAppNotifications(w http.ResponseWriter, r *http.Request) 
 					seenIncidents[n.ID] = true
 					n = current
 				}
-				events = append(events, n)
+				if workNotification(n) {
+					events = append(events, n)
+				}
 			}
 			if len(events) >= 250 {
 				break
