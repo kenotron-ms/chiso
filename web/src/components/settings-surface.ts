@@ -651,7 +651,7 @@ export class ChisoSettingsSurface extends LitElement {
       .sidebar chiso-ui-nav-item[active]::part(button) { background:transparent; }
       .body.detail .sidebar, .body.list .content { display:none; }
       .section-back { display:inline-flex; }
-      .content { min-width: 0; padding: var(--ui-space-7) var(--ui-space-6) var(--ui-space-9); }
+      .content { min-width:0; padding:var(--ui-space-7) max(var(--ui-space-6),env(safe-area-inset-right,0px)) var(--ui-space-9) max(var(--ui-space-6),env(safe-area-inset-left,0px)); }
       .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: var(--ui-settings-theme-grid-width); }
       .appearance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .appearance-heading { flex-wrap:wrap; }

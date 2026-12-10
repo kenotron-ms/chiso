@@ -294,6 +294,11 @@ export class ChisoApp extends LitElement {
       min-height: 0;
     }
 
+    .settings-dialog::part(surface) {
+      inset:max(env(safe-area-inset-top,0px),var(--ui-window-chrome-height,0px)) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+      max-width:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+      max-height:calc(100dvh - max(env(safe-area-inset-top,0px),var(--ui-window-chrome-height,0px)) - env(safe-area-inset-bottom,0px));
+    }
     @media(max-width:767.98px) {
       .settings-dialog::part(surface) { inset:var(--ui-window-chrome-height,0px) 0 0; width:100%; max-width:none; height:calc(100dvh - var(--ui-window-chrome-height,0px)); max-height:100dvh; margin:0; border:0; border-radius:0; }
     }
