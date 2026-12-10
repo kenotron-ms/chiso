@@ -22,7 +22,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	dispatch := *item.Dispatch
 	worker := h.chats[dispatch.SessionID]
 	if worker == nil || worker.Archived {
-		if item.Status == "blocked" {
+		if awaitingLateWorkKickoff(item) {
 			h.mu.Unlock()
 			return
 		}
@@ -48,8 +48,45 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	receiptID := "work-start-goal:" + id + ":" + dispatch.ClientRef
 	index := slices.IndexFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.ID == receiptID })
-	if item.Status == "blocked" {
-		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) && len(h.workWaitingOnLocked(item)) == 0 {
+	if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) &&
+		goal.Receipts[index].Status != "acknowledged" && goal.Receipts[index].Status != "observed" {
+		// Reconcile receipt metadata, never goal authority or control. Keep
+		// the original failed acknowledgement and its diagnostics inspectable.
+		confirmed, saveErr := h.goals.update(chat, func(current *goalDocument) error {
+			if current.Version != goal.Version || current.ControlVersion != goal.ControlVersion || current.RequestedRevision != goal.RequestedRevision {
+				return errGoalConflict
+			}
+			for i := range current.Receipts {
+				receipt := &current.Receipts[i]
+				if receipt.ID != receiptID {
+					continue
+				}
+				// Mutation callbacks omit migrated observation history. Reuse
+				// the full read only under the exact durable version fence.
+				proof := *current
+				proof.Observations = goal.Observations
+				if !nativeWorkStartObserved(item, proof, *receipt) {
+					return errGoalConflict
+				}
+				if receipt.ReconciledFrom == "" {
+					receipt.ReconciledFrom = receipt.Status
+				}
+				receipt.Status = "observed"
+				receipt.Detail += " Matching authoritative native generation subsequently confirmed startup; no control was replayed."
+				receipt.Evidence = append(slices.Clone(receipt.Evidence), "Matched Work "+item.ID+" dispatch "+dispatch.ClientRef+" to its current native generation.")
+				return nil
+			}
+			return errGoalConflict
+		})
+		if saveErr != nil {
+			h.mu.Unlock()
+			log.Printf("reconcile native Work receipt %s: %v", id, saveErr)
+			return
+		}
+		goal = confirmed
+	}
+	if awaitingLateWorkKickoff(item) {
+		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) {
 			h.recoverLateWorkKickoffLocked(item)
 		}
 		h.mu.Unlock()
@@ -156,17 +193,75 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 }
 
 func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalReceipt) bool {
-	if receipt.Revision == 0 || receipt.Revision != goal.RequestedRevision || receipt.Revision != goal.AppliedRevision ||
-		len(goal.Revisions) == 0 || goal.Revisions[len(goal.Revisions)-1].Condition != item.GoalCondition ||
+	if item.Dispatch == nil || goal.ChatID != item.Dispatch.SessionID ||
+		item.Dispatch.WorkGoalRevision != item.GoalRevision ||
+		receipt.ID != "work-start-goal:"+item.ID+":"+item.Dispatch.ClientRef || receipt.Action != "set" ||
+		receipt.At.Before(item.Dispatch.CreatedAt) ||
+		(receipt.WorkID != "" && (receipt.WorkID != item.ID || receipt.WorkAssignmentRevision != item.Dispatch.AssignmentRevision || receipt.WorkGoalRevision != item.GoalRevision)) ||
+		goal.HumanPaused || goal.AgentPauseRevision != 0 || !slices.Contains([]string{"active", "continuing", "complete"}, goal.State) ||
+		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || !workGoalMatches(item, goal.ChatID, goal) ||
+		receipt.Revision == 0 || !nativeWorkStartRevisionMatches(item, goal, receipt) || goal.AppliedRevision != goal.RequestedRevision ||
 		receipt.Objective != item.GoalCondition {
 		return false
 	}
 	if receipt.Status == "acknowledged" {
 		return true
 	}
-	return slices.ContainsFunc(goal.Observations, func(observation goalObservation) bool {
-		event := observation.Event
-		return !observation.At.Before(receipt.At) && event.Goal != nil && *event.Goal == item.GoalCondition &&
-			(event.GoalState == "active" || event.GoalState == "continuing" || event.GoalState == "complete")
-	})
+	// NativeGoal is the ledger's authenticated, generation-checked projection.
+	// Raw observation history can contain superseded or rejected events.
+	observed := goal.NativeGoal
+	return observed != nil && !observed.At.Before(receipt.At) && observed.Condition == item.GoalCondition &&
+		(observed.State == "active" || observed.State == "continuing" || observed.State == "complete")
+}
+
+// Older ledgers can adopt an empty startup snapshot after a lost set ACK,
+// then record the first real native generation as a new chat revision. This
+// is not a Work goal edit. Recognize only that same-condition native lineage,
+// with no intervening controls and the original observed native generation.
+// Keep the ledger and its failed acknowledgement history unchanged.
+func nativeWorkStartRevisionMatches(item *sdkWorkItem, goal goalDocument, receipt goalReceipt) bool {
+	if receipt.Revision == goal.RequestedRevision {
+		return true
+	}
+	native := goal.NativeGoal
+	if receipt.Revision > goal.RequestedRevision || native == nil || native.NativeID == "" || native.CreatedAt == 0 || native.CreatedAt < receipt.At.Unix() {
+		return false
+	}
+	original, current := false, false
+	for _, revision := range goal.Revisions {
+		if revision.Revision < receipt.Revision || revision.Revision > goal.RequestedRevision {
+			continue
+		}
+		if revision.Condition != item.GoalCondition {
+			return false
+		}
+		if revision.Revision == receipt.Revision {
+			original = revision.Provenance == "filed-work:"+item.ID || revision.Provenance == "human-work-approval:"+item.ID
+		} else if revision.Provenance != "native-harness:"+goal.Harness+":"+native.NativeID {
+			return false
+		}
+		current = current || revision.Revision == goal.RequestedRevision
+	}
+	if !original || !current {
+		return false
+	}
+	for _, control := range goal.Receipts {
+		if control.ID != receipt.ID && !control.At.Before(receipt.At) && control.Action != "evidence" && control.Action != "propose" {
+			return false
+		}
+	}
+	var first *sdkEvent
+	for i := range goal.Observations {
+		observation := &goal.Observations[i]
+		event := &observation.Event
+		if observation.NativeID != native.NativeID || event.At.Before(receipt.At) ||
+			(event.Type != "goal.snapshot" && event.Type != "goal.progress") || event.Goal == nil || *event.Goal == "" {
+			continue
+		}
+		if first == nil || event.At.Before(first.At) {
+			first = event
+		}
+	}
+	return first != nil && *first.Goal == item.GoalCondition && first.GoalNativeID == native.NativeID &&
+		first.GoalCreatedAt == native.CreatedAt && first.GoalEpoch == native.Epoch
 }

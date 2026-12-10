@@ -178,7 +178,7 @@ func (s *Server) installWorkGoal(chatID string, item *sdkWorkItem) (string, erro
 		document.ExecutionAuthorizedRevision = document.RequestedRevision
 		document.ControlVersion++
 		document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: item.GoalCondition, Provenance: provenance, At: time.Now().UTC()})
-		document.Receipts = append(document.Receipts, goalReceipt{ID: receiptID, Action: "set", Objective: item.GoalCondition, Revision: document.RequestedRevision, Actor: provenance, Status: "dispatching", At: time.Now().UTC()})
+		document.Receipts = append(document.Receipts, goalReceipt{ID: receiptID, Action: "set", Objective: item.GoalCondition, Revision: document.RequestedRevision, Actor: provenance, Status: "dispatching", At: time.Now().UTC(), WorkID: item.ID, WorkAssignmentRevision: item.Dispatch.AssignmentRevision, WorkGoalRevision: item.GoalRevision})
 		if item.Dispatch.GoalMode == "muxterm-work" {
 			document.Mode = "muxterm-work"
 			document.Gap = "Chiso-owned Work goal. Work status and this ledger control execution."

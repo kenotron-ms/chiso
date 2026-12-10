@@ -638,12 +638,14 @@ export class ChisoChatCoordination extends LitElement {
   private actor(actor?: WorkActor) { return actor?.kind === 'chat' && actor.sessionId ? this.chatLink(actor.sessionId) : actor?.kind === 'remote-chat' && actor.sessionId ? `Remote chat ${actor.sessionId.slice(0, 8)}` : actor?.kind === 'human' ? 'You' : 'Chiso'; }
   private date(value: string) { return new Date(value).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}); }
   private goalReady(item: WorkItem) { return !!item.goalCondition && !!item.goalRevision && (item.goalFiledRevision === item.goalRevision || item.goalApprovedRevision === item.goalRevision); }
-  private attention(item: WorkItem) { return (item.status === 'review' && !item.reviewerSessionId) || (item.status === 'blocked' && !!item.needsHuman) || (item.status === 'open' && item.readiness !== 'draft' && !!item.goalCondition && !this.goalReady(item)) || item.dispatch?.state === 'uncertain' || item.dispatch?.state === 'failed'; }
+  private attention(item: WorkItem) { return item.status !== 'done' && item.status !== 'cancelled' && (!!item.needsHuman || (item.status === 'review' && !item.reviewerSessionId) || (item.status === 'blocked' && !!item.needsHuman) || (item.status === 'open' && item.readiness !== 'draft' && !!item.goalCondition && !this.goalReady(item)) || item.dispatch?.state === 'uncertain' || item.dispatch?.state === 'failed'); }
   private status(item: WorkItem) {
     if (item.status === 'done') return 'Finished';
     if (item.status === 'cancelled') return 'Cancelled';
     if (item.status === 'review') return 'Ready for review';
-    if (item.status === 'blocked') return item.needsHuman ? 'Needs a decision' : 'Blocked';
+    if (item.needsHuman) return 'Needs a decision';
+    if (item.status === 'blocked') return 'Blocked';
+    if (item.dispatch?.state === 'uncertain' || item.dispatch?.state === 'failed') return 'Worker needs inspection';
     if (item.waitingOn?.length) return 'Waiting for other work';
     if (item.readiness === 'held') return 'On hold';
     if (item.status === 'open' && item.readiness === 'draft') return 'Draft';
@@ -656,8 +658,8 @@ export class ChisoChatCoordination extends LitElement {
     return 'Ready to start';
   }
   private statusIcon(item: WorkItem): 'play' | 'wait' | 'alert' | 'check' | 'clock' | 'flag' {
-    if (item.status === 'blocked' || item.dispatch?.state === 'uncertain' || item.dispatch?.state === 'failed') return 'alert';
-    if (item.status === 'done' || item.status === 'review') return 'check';
+    if (item.status === 'done' || item.status === 'cancelled' || item.status === 'review') return 'check';
+    if (item.needsHuman || item.status === 'blocked' || item.dispatch?.state === 'uncertain' || item.dispatch?.state === 'failed') return 'alert';
     if (item.waitingOn?.length || item.readiness === 'held') return 'wait';
     if (item.status === 'active' || item.ownerSessionId || item.dispatch) return 'play';
     return item.readiness === 'ready' ? 'flag' : 'clock';

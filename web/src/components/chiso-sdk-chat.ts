@@ -1858,24 +1858,40 @@ export class ChisoSDKChat extends LitElement {
     const selected=this.chat?.remoteHost || '';
     const source=this.workSources.get(selected);
     this.workReferences=source && !source.error ? source.items.flatMap(work=>work.reference ? [{id:work.id,reference:work.reference,title:work.title,remoteHost:selected,status:work.status,ownerSessionId:work.ownerSessionId}] : []) : [];
-    const next=new Map<string,DigestEntry>();
-    const seen=new Set<string>();
-    // Prefer this chat's transport when several aliases address the same account.
-    const sources=[...this.workSources].sort(([a],[b])=>a===b?0:a===selected?-1:b===selected?1:a.localeCompare(b));
-    for (const [host,current] of sources) for (const work of [...current.items].sort((a,b)=>(a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id))) {
-      const creator=work.createdBy;
-      const createdHere=creator?.sessionId===this.sessionId && (creator.kind==='remote-chat'
-        ? !!source?.namespace && creator.scope===source.namespace
-        : host===selected || !!source?.namespace && current.namespace===source.namespace);
-      const linkedHere=(host===selected || !!source?.namespace && current.namespace===source.namespace) &&
-        (work.ownerSessionId===this.sessionId || work.sessionIds?.includes(this.sessionId));
-      if (!createdHere && !linkedHere) continue;
+    type Group={work:WorkSnapshot; namespace:string; paths:{host:string;error:boolean}[]};
+    const groups=new Map<string,Group>();
+    for (const [host,current] of this.workSources) for (const work of current.items) {
       const identity=JSON.stringify([current.namespace || host,work.id]);
-      if (seen.has(identity)) continue; seen.add(identity);
+      const group=groups.get(identity);
+      if (group) {
+        group.paths.push({host,error:current.error});
+        if ((work.revision ?? 0)>(group.work.revision ?? 0)) group.work=work;
+      } else groups.set(identity,{work,namespace:current.namespace,paths:[{host,error:current.error}]});
+    }
+    const next=new Map<string,DigestEntry>();
+    // Revision and relevance belong to the account's canonical Work record;
+    // transport preference must never let a delayed alias roll either back.
+    for (const group of [...groups.values()].sort((a,b)=>(a.work.createdAt || '').localeCompare(b.work.createdAt || '') || a.work.id.localeCompare(b.work.id))) {
+      const {work,namespace,paths}=group;
+      const creator=work.createdBy;
+      const sameAccount=paths.some(path=>path.host===selected) || !!source?.namespace && namespace===source.namespace;
+      const createdHere=creator?.sessionId===this.sessionId && (creator.kind==='remote-chat'
+        ? !!source?.namespace && creator.scope===source.namespace : sameAccount);
+      const linkedHere=sameAccount && (work.ownerSessionId===this.sessionId || work.sessionIds?.includes(this.sessionId));
+      if (!createdHere && !linkedHere) continue;
+      const previousPair=[...this.workDigest].find(([,entry])=>entry.workId===work.id &&
+        (namespace ? entry.namespace===namespace : paths.some(path=>path.host===(entry.remoteHost || ''))));
+      const transport=paths.find(path=>path.host===selected && !path.error) ||
+        paths.find(path=>path.host===previousPair?.[1].remoteHost && !path.error) ||
+        paths.find(path=>!path.error) || paths.find(path=>path.host===selected) || paths[0];
+      const host=transport.host;
       const key=this.workKey(work.id,host);
       const old=this.workDigest.get(key);
-      const previous=old?.namespace===undefined || old.namespace===current.namespace ? old : undefined;
-      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace:current.namespace,at:work.updatedAt || '',work,error:current.error,proposedRevision:previous?.proposedRevision ?? (work.status==='open' && work.readiness==='draft' && !work.ownerSessionId && !work.dispatch && work.goalRevision!==work.goalFiledRevision && work.goalRevision!==work.goalApprovedRevision ? work.goalRevision : undefined)});
+      const previous=previousPair?.[1] || (old?.namespace===undefined || old.namespace===namespace ? old : undefined);
+      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace,at:work.updatedAt || '',work,error:transport.error,proposedRevision:previous?.proposedRevision ?? (work.status==='open' && work.readiness==='draft' && !work.ownerSessionId && !work.dispatch && work.goalRevision!==work.goalFiledRevision && work.goalRevision!==work.goalApprovedRevision ? work.goalRevision : undefined)});
+      if (previousPair && this.openPlanId===previousPair[0] && previousPair[0]!==key) {
+        this.openPlanId=key;this.planLoading=false;
+      }
     }
     this.workDigest=next;this.rowsCache=undefined;this.requestUpdate();
   }
@@ -3294,7 +3310,7 @@ export class ChisoSDKChat extends LitElement {
   private digestState(entry: DigestEntry): {tone:'attention'|'done'|'progress'; label:string; action:string; description:string; title:string} {
     const work = entry.work;
     const title = work?.title || entry.text.split(': ').slice(1).join(': ').replace(/\. Open the Work tab for details\.$/, '') || 'Work item';
-    const kickoff = work ? work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed' : entry.text.startsWith('Work kickoff needs inspection:');
+    const kickoff = work ? !['done','cancelled'].includes(work.status) && (work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed') : entry.text.startsWith('Work kickoff needs inspection:');
     const stoppedWorker = work ? !!work.blockedReason?.startsWith('Worker chat stopped') : entry.text.startsWith('Work needs inspection:');
     const clip = (value:string) => {
       const plain = value.replace(/\s+/g, ' ').trim();
@@ -3305,9 +3321,9 @@ export class ChisoSDKChat extends LitElement {
     if (kickoff) return {tone:'attention',label:'Inspect kickoff',action:'Inspect kickoff',title,description:clip(detail || 'Chat acceptance was not confirmed. Inspect the worker chat before retrying.')};
     if (stoppedWorker) return {tone:'attention',label:'Worker stopped',action:'Inspect worker',title,description:clip(detail || 'The worker chat stopped. Inspect its transcript before deciding what to do next.')};
     if (work?.status === 'review') return {tone:'attention',label:'Ready for review',action:'Review work',title,description:clip(work.outcome || work.progress || work.nextAction || 'Review the reported work and evidence.')};
-    if (work?.status === 'blocked') return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
+    if (work && (work.status === 'blocked' || work.needsHuman)) return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
     if (!work && entry.text.startsWith('Work completed:')) return {tone:'done',label:'Completed',action:'Review outcome',title,description:'Work completed. Open the record for the outcome.'};
-    if (work?.status === 'cancelled' || entry.text.startsWith('Work stopped:')) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
+    if (work?.status === 'cancelled' || (!work && entry.text.startsWith('Work stopped:'))) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
     if (work?.status === 'open') return {tone:'progress',label:'Open',action:'Open Work item',title,description:clip(detail || 'Work has not started.')};
     const owner = work?.ownerSessionId || work?.dispatch?.sessionId;
     const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (entry.remoteHost || ''))?.title || owner.slice(0, 8) : '';

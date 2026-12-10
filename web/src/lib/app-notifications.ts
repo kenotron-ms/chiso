@@ -112,6 +112,11 @@ export const appNotifications = {
         else return;
       }
       const existing=rows.find(row=>row.id===n.id);
+      if(existing && n.resolved && !existing.resolved) {
+        rows[rows.indexOf(existing)]={...existing,...n,at:existing.at};
+        write(rows);
+        return;
+      }
       if(existing && n.type==='work.attention' && (n.revision || 0)>(existing.revision || 0)) {
         const newFailure=(n.attentionVersion ?? n.occurrences ?? 0)>(existing.attentionVersion ?? existing.occurrences ?? 0);
         rows[rows.indexOf(existing)]={...n,at:n.at || existing.at,presented:existing.presented,presenter:existing.presenter,read:newFailure ? false : existing.read};
