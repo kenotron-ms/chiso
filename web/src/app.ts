@@ -5,6 +5,7 @@ import './ui/notification-host.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
 import { notificationFetch as fetch } from './lib/app-notifications.js';
 import { utilityPaneMotion, navigationPaneMotion } from './ui/utility-pane-motion.js';
+import { mobileUtilityViewport } from './ui/utility-pane-geometry.js';
 import { popupPresence } from './lib/popup-presence.js';
 import { readChatReference, type ChatReferenceTarget } from './lib/chat-reference.js';
 import { BASE_PATH } from './lib/base-path.js';
@@ -429,7 +430,7 @@ export class ChisoApp extends LitElement {
     .palette-project-panel { position:fixed; inset:0; display:flex; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--ui-surface-base); }
     .palette-project-panel > chiso-sdk-utility { width:100%; height:100%; }
     @media(max-width:767.98px) {
-      .terminal-utility { position:absolute; z-index:var(--ui-z-utility); top:0; right:0; bottom:0; width:min(88%,var(--ui-terminal-utility-width)); max-width:none; box-shadow:var(--ui-shadow-side); }
+      .terminal-utility { ${mobileUtilityViewport} z-index:var(--ui-z-utility); right:0; width:min(88vw,var(--ui-terminal-utility-width)); max-width:none; box-shadow:var(--ui-shadow-side); }
       .terminal-utility > chiso-ui-pane-divider { display:none; }
       .terminal-utility > chiso-ui-pane-divider[fixed] { display:block; }
     }

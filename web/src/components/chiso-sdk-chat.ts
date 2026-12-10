@@ -9,6 +9,7 @@ import { readOfflineSnapshot, writeOfflineSnapshot, removeOfflineSnapshots } fro
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
+import { mobileUtilityViewport } from '../ui/utility-pane-geometry.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
@@ -778,8 +779,8 @@ export class ChisoSDKChat extends LitElement {
     .md-file-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
     .md-file-line { flex:none; font-size:var(--ui-text-xs); font-variant-numeric:tabular-nums; }
     @media(max-width:767.98px) { .chat-screen-header,.chat-screen-header.with-utility { --ui-screen-header-width:100%; --ui-screen-header-padding-right:var(--ui-space-5); } }
-    @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); padding-top:env(safe-area-inset-top, 0px); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
-    @media(max-width:767.98px) { .drawer,.layout.preview-focused .drawer { top:var(--ui-window-chrome-height,0px); height:calc(100dvh - var(--ui-window-chrome-height,0px)); } }
+    @media(max-width:767.98px) { .body { padding:var(--ui-space-8) var(--ui-space-6) var(--ui-space-9); } .composer-wrap { padding:0 var(--ui-space-5) var(--ui-space-5); } .drawer,.layout.preview-focused .drawer { box-sizing:border-box; display:flex; flex-direction:column; position:fixed; inset:0; z-index:var(--ui-z-sheet); width:100vw; height:100dvh; margin:0; border:0; box-shadow:var(--ui-shadow-side-strong); } .drawer chiso-sdk-utility { flex:1; min-height:0; height:auto; } .drawer-resizer { display:none; } .topbar-actions { gap:var(--ui-space-1); } .chat-screen-header .mobile-nav, .chat-screen-header .chat-menu-trigger, .chat-screen-header .pane-controls chiso-ui-button { width:var(--ui-control-lg); height:var(--ui-control-lg); } }
+    @media(max-width:767.98px) { .layout .drawer,.layout.preview-focused .drawer,.layout.utility-overlay .drawer { ${mobileUtilityViewport} } }
     dialog.work-detail-dialog { max-width:none; max-height:none; padding-inline:0; background:var(--ui-surface-base); color:var(--ui-text); animation:none; }
     dialog.work-detail-dialog::backdrop { background:var(--ui-backdrop); }
     .work-detail-return { flex:none; }
