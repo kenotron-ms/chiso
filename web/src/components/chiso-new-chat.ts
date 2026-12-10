@@ -811,7 +811,7 @@ export class ChisoNewChat extends LitElement {
         ${this.creationUncertain ? html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.busy} @click=${() => void this.reconcileCreatedChat()}>Check status</chiso-ui-button>` : nothing}</div></section>`});
   }
   private renderTopbar(projectName: string) {
-    return html`<chiso-ui-screen-header .section=${projectName} heading="New chat" label="New chat" with-section-icon><span slot="section-icon">${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:14})}</span></chiso-ui-screen-header>`;
+    return html`<chiso-ui-screen-header context="screen" .section=${projectName} heading="New chat" label="New chat" with-section-icon><span slot="section-icon">${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:14})}</span></chiso-ui-screen-header>`;
   }
 
   override render() {

@@ -140,7 +140,7 @@ export class ChisoSkills extends LitElement {
     const installedSlugs = new Set(this.installed.map(skill => skill.name));
     const installedIDs = new Set(this.installed.filter(skill => skill.source).map(skill => `${skill.source}/${skill.name}`));
     return html`
-      <chiso-ui-screen-header heading="Skills" with-title-icon><span slot="title-icon">${icon(Puzzle, {size:18})}</span></chiso-ui-screen-header>
+      <chiso-ui-screen-header context="screen" heading="Skills" with-title-icon><span slot="title-icon">${icon(Puzzle, {size:18})}</span></chiso-ui-screen-header>
       <chiso-ui-page-intro description="Find and install shared skills for your chats."></chiso-ui-page-intro>
       <div class="content">
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel">${this.error}</chiso-ui-feedback>` : nothing}

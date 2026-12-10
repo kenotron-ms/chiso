@@ -23,6 +23,7 @@ import { parseHostRef } from '../lib/host-ref.js';
 import { apiPath } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import { visuallyHidden } from '../ui/visually-hidden.js';
+import '../ui/shell-actions.js';
 import { revealTab, scrollTabsOnWheel } from '../ui/tab-scroll.js';
 import { Folder } from 'lucide';
 
@@ -767,7 +768,10 @@ export class ChisoDock extends LitElement {
         rightHeader = header;
       }
     }
-    for (const header of headers) header.toggleAttribute('data-sidebar-trigger-owner', header === leftHeader);
+    for (const header of headers) {
+      header.toggleAttribute('data-sidebar-trigger-owner', header === leftHeader);
+      header.toggleAttribute('data-window-controls-owner', header === rightHeader);
+    }
     const target = rightHeader?.querySelector(':scope > .dv-right-actions-container');
     if (target && this._workspaceActions.parentElement !== target) target.appendChild(this._workspaceActions);
   }
@@ -782,6 +786,10 @@ export class ChisoDock extends LitElement {
   private _createWorkspaceActions(): HTMLElement {
     const rail = document.createElement('div');
     rail.className = 'chiso-workspace-actions';
+
+    const actions = document.createElement('chiso-shell-actions');
+    actions.context = 'screen';
+    rail.appendChild(actions);
 
     const utility = document.createElement('button');
     utility.className = 'chiso-workspace-launcher chiso-utility-toggle';
@@ -978,7 +986,7 @@ export class ChisoDock extends LitElement {
         }
 
         @media (display-mode: window-controls-overlay) {
-          chiso-dock .dv-tabs-and-actions-container:not(.dv-groupview-header-vertical) {
+          chiso-dock .dv-tabs-and-actions-container[data-window-controls-owner]:not(.dv-groupview-header-vertical) {
             box-sizing: border-box;
             padding-right: var(--wco-right-inset, 0);
           }
@@ -991,7 +999,7 @@ export class ChisoDock extends LitElement {
 
         chiso-dock .dv-tabs-and-actions-container:not(.dv-groupview-header-vertical) {
           padding-inline-start: var(--ui-space-4);
-          padding-inline-end:calc(var(--ui-global-actions-width,0px) + max(0px,calc(var(--wco-right-inset,0px) - var(--ui-space-5))));
+          padding-inline-end:var(--ui-space-2);
         }
         chiso-dock .dv-tabs-container:not(.dv-tabs-container-vertical) {
           box-sizing: border-box;

@@ -5,10 +5,14 @@ import { icon } from '../lib/icons.js';
 import './notification-bell.js';
 import '../components/chiso-chat-library.js';
 
-/** One app-owned action area. Notifications is last; only the utility
+export type HeaderContext = 'screen' | 'modal';
+
+/** Shared actions stay inside their screen header. Notifications is last; only the utility
  * trigger follows it. Absent actions consume no space. */
 @customElement('chiso-shell-actions')
 export class ChisoShellActions extends LitElement {
+  /** Global history belongs only to an explicitly opted-in top-level screen. */
+  @property() context: HeaderContext = 'modal';
   @property() sessionId = '';
   @property({type:Boolean}) library = false;
   @property({type:Boolean}) utility = false;
@@ -29,7 +33,9 @@ export class ChisoShellActions extends LitElement {
       ${this.library ? html`<div class="slot"><chiso-chat-library .sessionId=${this.sessionId} .compact=${this.compact}></chiso-chat-library></div>` : nothing}
       ${this.terminal ? html`<div class="slot"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Open settings" tooltip="Settings" @click=${() => this.dispatchEvent(new CustomEvent('launcher-action',{detail:{action:'settings'},bubbles:true,composed:true}))}>${icon(Settings,{size:16})}</chiso-ui-button></div>` : nothing}
       ${this.navigation ? html`<div class="slot"><chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Close navigation" tooltip="Close navigation" @click=${() => this.dispatchEvent(new CustomEvent('navigation-close',{bubbles:true,composed:true}))}>${icon(X,{size:20})}</chiso-ui-button></div>` : nothing}
-      <div class="slot"><chiso-notification-bell .compact=${this.compact}></chiso-notification-bell></div>
+      ${this.context === 'screen' ? html`<div class="slot"><chiso-notification-bell .compact=${this.compact}></chiso-notification-bell></div>` : nothing}
       ${this.utility ? html`<div class="slot"><chiso-ui-button variant="quiet" size=${this.compact ? 'large' : 'small'} icon-only toggle .pressed=${this.utilityOpen} accessible-label=${this.utilityOpen ? 'Close utility pane' : 'Open utility pane'} tooltip=${this.utilityOpen ? 'Close utility pane' : 'Open utility pane'} @click=${() => this.dispatchEvent(new CustomEvent('utility-toggle',{bubbles:true,composed:true}))}>${icon(PanelRight,{size:this.compact ? 20 : 17})}</chiso-ui-button></div>` : nothing}`;
   }
 }
+
+declare global { interface HTMLElementTagNameMap { 'chiso-shell-actions': ChisoShellActions } }

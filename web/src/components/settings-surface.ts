@@ -254,7 +254,6 @@ export class ChisoSettingsSurface extends LitElement {
       flex-shrink: 0;
     }
 
-    slot[name="global-actions"] { display:flex; align-self:flex-start; margin-left:auto; }
 
     .header h2 {
       margin: 0;
@@ -1938,7 +1937,6 @@ export class ChisoSettingsSurface extends LitElement {
         ${this.pageMode ? html`<chiso-ui-button variant="quiet" size="large" icon-only accessible-label="Back" tooltip="Back" @click=${this._close}>${icon(ArrowLeft, { size: 20 })}</chiso-ui-button>` : ''}
         <h2>Settings</h2>
         ${this.pageMode ? '' : html`<chiso-ui-button variant="quiet" icon-only accessible-label="Close settings" tooltip="Close" @click="${this._close}">×</chiso-ui-button>`}
-        <slot name="global-actions"></slot>
       </div>
       <div class="body">
         <nav class="sidebar" aria-label="Settings sections">
