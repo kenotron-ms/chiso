@@ -17,36 +17,65 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/commandwatch"
 	"github.com/kenotron-ms/chiso/internal/prwatch"
 )
 
 const sdkWatchCondition = "required_checks_success"
 
 type sdkPRWatch struct {
-	Target           prwatch.Target       `json:"target"`
-	SourceURL        string               `json:"sourceUrl"`
-	Condition        string               `json:"condition"`
-	State            string               `json:"state"`
-	Last             *prwatch.Observation `json:"last,omitempty"`
-	Checks           int                  `json:"checks"`
-	Requests         int                  `json:"requests"`
-	AgentInvocations int                  `json:"agentInvocations"` // Always zero; watch dispatch cannot call an agent.
-	Unchanged        int                  `json:"unchanged"`
-	Errors           int                  `json:"errors"`
-	ExpiresAt        time.Time            `json:"expiresAt"`
-	Rules            prwatch.RulesCache   `json:"rulesCache,omitempty"`
-	Alert            *sdkWatchAlert       `json:"alert,omitempty"`
+	Version            int                      `json:"version,omitempty"`
+	Command            *commandwatch.Definition `json:"command,omitempty"`
+	CommandState       commandwatch.State       `json:"commandState,omitempty"`
+	ExecutionDirectory string                   `json:"executionDirectory,omitempty"`
+	CredentialContext  string                   `json:"credentialContext,omitempty"`
+	Target             prwatch.Target           `json:"target"`
+	SourceURL          string                   `json:"sourceUrl"`
+	Condition          string                   `json:"condition"`
+	State              string                   `json:"state"`
+	Last               *prwatch.Observation     `json:"last,omitempty"`
+	Checks             int                      `json:"checks"`
+	Requests           int                      `json:"requests"`
+	AgentInvocations   int                      `json:"agentInvocations"` // Always zero; watch dispatch cannot call an agent.
+	Unchanged          int                      `json:"unchanged"`
+	Errors             int                      `json:"errors"`
+	ExpiresAt          time.Time                `json:"expiresAt"`
+	Rules              prwatch.RulesCache       `json:"rulesCache,omitempty"`
+	Alert              *sdkWatchAlert           `json:"alert,omitempty"`
 }
 type sdkWatchAlert struct {
-	ID           string              `json:"id"`
-	WatchID      string              `json:"watchId"`
-	SourceURL    string              `json:"sourceUrl"`
-	Condition    string              `json:"condition"`
-	TargetChatID string              `json:"targetChatId"`
-	Observation  prwatch.Observation `json:"observation"`
-	DeliveredAt  *time.Time          `json:"deliveredAt,omitempty"`
-	Receipt      string              `json:"receipt,omitempty"`
+	ID            string               `json:"id"`
+	WatchID       string               `json:"watchId"`
+	SourceURL     string               `json:"sourceUrl"`
+	Condition     string               `json:"condition"`
+	TargetChatID  string               `json:"targetChatId"`
+	Observation   prwatch.Observation  `json:"observation"`
+	DeliveredAt   *time.Time           `json:"deliveredAt,omitempty"`
+	Receipt       string               `json:"receipt,omitempty"`
+	CommandSample *commandwatch.Sample `json:"commandSample,omitempty"`
+	Summary       string               `json:"summary,omitempty"`
 }
+
+// Keep a lossless display/edit representation alongside the structured config.
+// Browser JSON numbers otherwise round before a user can inspect the condition.
+func (watch sdkPRWatch) MarshalJSON() ([]byte, error) {
+	type watchJSON sdkPRWatch
+	value := ""
+	if watch.Command != nil && watch.Command.Predicate != nil {
+		predicate := watch.Command.Predicate
+		if predicate.Op == "in" {
+			raw, _ := json.Marshal(predicate.Values)
+			value = string(raw)
+		} else if predicate.Op != "exists" {
+			value = string(predicate.Value)
+		}
+	}
+	return json.Marshal(struct {
+		watchJSON
+		ConditionValueJSON string `json:"conditionValueJson,omitempty"`
+	}{watchJSON(watch), value})
+}
+
 type sdkWatchProviderBudget struct {
 	Window    time.Time `json:"window"`
 	Used      int       `json:"used"`
@@ -275,7 +304,7 @@ func (m *sdkJobs) checkWatchNow(id, ref string) (*sdkJobRun, error) {
 		return nil, err
 	}
 	if !m.admitWatchLocked(job, now) {
-		m.finishLocked(job, run, "skipped", "Watch budget exhausted")
+		m.finishLocked(job, run, "skipped", "Watch check not admitted (budget or concurrency limit)")
 		copy := *run
 		m.mu.Unlock()
 		return &copy, nil
@@ -296,6 +325,9 @@ func (m *sdkJobs) admitWatchLocked(job *sdkJob, now time.Time) bool {
 		job.NextRun = time.Time{}
 		job.Watch.State = "budget-exhausted"
 		_ = m.saveJobLocked(job)
+		return false
+	}
+	if len(m.watchInFlight) >= 4 {
 		return false
 	}
 	m.watchInFlight[job.ID] = true
@@ -324,6 +356,10 @@ func (m *sdkJobs) pollWatch(parent context.Context, id, runID string) {
 	defer cancel()
 	var observation prwatch.Observation
 	var err error
+	if watch.Command != nil {
+		m.pollCommandWatch(parent, id, runID, watch, revision)
+		return
+	}
 	if watch.Alert == nil {
 		base, token, credentialErr := watchCredentials(ctx)
 		err = credentialErr
@@ -448,7 +484,13 @@ func (m *sdkJobs) deliverWatchAlertLocked(job *sdkJob, revision int) (string, er
 	}
 	raw, _ := json.Marshal(alert)
 	text := fmt.Sprintf("Required checks succeeded for %s at head %s (observed %s).", alert.SourceURL, alert.Observation.Head, alert.Observation.At.Format(time.RFC3339))
-	event := sdkEvent{ID: alert.ID, SessionID: chat.ID, At: alert.Observation.At, Type: "watch.alert", Source: "github-pr-watch", Name: "GitHub PR watch", Text: text, Raw: raw}
+	source, name := "github-pr-watch", "GitHub PR watch"
+	if alert.CommandSample != nil {
+		text = alert.Summary
+		source = "command-watch"
+		name = "Command watch"
+	}
+	event := sdkEvent{ID: alert.ID, SessionID: chat.ID, At: alert.Observation.At, Type: "watch.alert", Source: source, Name: name, Text: text, Raw: raw}
 	if err := ensureSDKLine(filepath.Join(h.dir, chat.ID+".ndjson"), event.ID, event, false); err != nil {
 		return "delivery-retrying", err
 	}
@@ -473,6 +515,11 @@ func clonePRWatch(watch *sdkPRWatch) *sdkPRWatch {
 		return nil
 	}
 	snapshot := *watch
+	if watch.Command != nil {
+		raw, _ := json.Marshal(watch)
+		_ = json.Unmarshal(raw, &snapshot)
+		return &snapshot
+	}
 	snapshot.Rules.Body = append(json.RawMessage(nil), watch.Rules.Body...)
 	if watch.Last != nil {
 		last := *watch.Last

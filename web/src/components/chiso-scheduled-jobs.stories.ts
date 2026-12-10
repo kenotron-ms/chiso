@@ -140,3 +140,26 @@ export const PRWatches: Story = {parameters:{apiFixture:jobsFixture(watchRows)}}
 export const PhonePRWatches: Story = {...PRWatches,globals:{viewport:{value:'phone390',isRotated:false}}};
 
 export const ExhaustedPRWatch: Story = {parameters:{apiFixture:jobsFixture(watchRows.filter(row=>row.watch.state==='budget-exhausted'))}};
+
+const commandRows=['baseline','watching','matched','retrying','delivered'].map((state,index)=>({
+  id:`command-${state}`,chatId:'chat-review',name:`ACA execution · ${state}`,brief:'Projected output changes',revision:1,schedule:'',scheduleLabel:'Projected output changes · continuous',timezone:'UTC',enabled:state!=='delivered',nextRun:iso(0.02),createdAt:iso(-index),
+  watch:{sourceUrl:'',condition:'change',state,checks:12,requests:12,agentInvocations:0,executionDirectory:'/projects/ops',credentialContext:'Server OS user and existing CLI login',command:{version:1,observer:{executable:'az',args:['containerapp','job','execution','list','--subscription','example','--resource-group','ops','--name','nightly','--output','json'],timeoutSeconds:15,maxOutputBytes:65536},projection:{format:'json',paths:['/name','/properties/status'],identityPath:'/name'},mode:'change',continuous:true,intervalSeconds:60},commandState:{sequence:index,baseline:{at:iso(-0.01),digest:'a19d278dca76f012'},lastError:state==='retrying'?'Command timed out or was cancelled':undefined}},
+}));
+export const CommandWatches: Story = {parameters:{apiFixture:jobsFixture(commandRows)}};
+export const PhoneCommandWatches: Story = {...CommandWatches,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const CommandWatchEditor: Story = {play:async context=>{
+ await NewJobEditor.play?.(context);
+ const host=context.canvasElement.querySelector('chiso-scheduled-jobs');
+ for(let attempt=0;attempt<100;attempt++) {
+  const select=host?.shadowRoot?.querySelector<HTMLElement & {value:string}>('chiso-ui-select[label="Job type"]');
+  if(select) {select.value='command';select.dispatchEvent(new Event('change',{bubbles:true}));return;}
+  await new Promise(resolve=>setTimeout(resolve,50));
+ }
+ throw new Error('Command watch type selector did not appear');
+}};
+export const PhoneCommandWatchEditor: Story = {...CommandWatchEditor,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+// The server's literal survives the browser's rounded numeric representation.
+const exactNumberRows=[{...commandRows[0],name:'Exact execution count',watch:{...commandRows[0].watch,conditionValueJson:'9007199254740993',command:{...commandRows[0].watch.command,mode:'match',predicate:{op:'equals',path:'/count',value:9007199254740992}}}}];
+export const ExactNumericCondition: Story = {parameters:{apiFixture:jobsFixture(exactNumberRows)}};
+export const PhoneExactNumericCondition: Story = {...ExactNumericCondition,globals:{viewport:{value:'phone390',isRotated:false}}};
