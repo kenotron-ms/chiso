@@ -7,13 +7,13 @@ import (
 
 // Terminal Files uses the same bounded, read-only viewer handlers as chat
 // Files, with the serve process's home directory as its root.
-func terminalHomeRoot(w http.ResponseWriter) (*os.Root, string, bool) {
+func (s *Server) terminalHomeRoot(w http.ResponseWriter, r *http.Request) (*os.Root, string, bool) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		http.Error(w, "Home folder unavailable", http.StatusNotFound)
 		return nil, "", false
 	}
-	root, err := os.OpenRoot(home)
+	root, err := s.utilityBrowseRoot(r, home)
 	if err != nil {
 		http.Error(w, "Home folder unavailable", http.StatusNotFound)
 		return nil, "", false
@@ -22,7 +22,7 @@ func terminalHomeRoot(w http.ResponseWriter) (*os.Root, string, bool) {
 }
 
 func (s *Server) handleTerminalFiles(w http.ResponseWriter, r *http.Request) {
-	root, home, ok := terminalHomeRoot(w)
+	root, home, ok := s.terminalHomeRoot(w, r)
 	if !ok {
 		return
 	}
@@ -32,7 +32,7 @@ func (s *Server) handleTerminalFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTerminalSearch(w http.ResponseWriter, r *http.Request) {
-	root, _, ok := terminalHomeRoot(w)
+	root, _, ok := s.terminalHomeRoot(w, r)
 	if !ok {
 		return
 	}
@@ -42,7 +42,7 @@ func (s *Server) handleTerminalSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTerminalFile(w http.ResponseWriter, r *http.Request) {
-	root, _, ok := terminalHomeRoot(w)
+	root, _, ok := s.terminalHomeRoot(w, r)
 	if !ok {
 		return
 	}
@@ -51,7 +51,7 @@ func (s *Server) handleTerminalFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTerminalRaw(w http.ResponseWriter, r *http.Request) {
-	root, _, ok := terminalHomeRoot(w)
+	root, _, ok := s.terminalHomeRoot(w, r)
 	if !ok {
 		return
 	}

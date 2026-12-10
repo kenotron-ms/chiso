@@ -86,6 +86,40 @@ function utilityFixture(id: string, emptyPages = false): ApiFixture {
   };
 }
 
+// Browser filesystem mode keeps the project identity while returning absolute
+// directory paths, including an accessible parent and a locally denied parent.
+function filesystemFixture(id: string): ApiFixture {
+  const fallback = utilityFixture(id);
+  return request => {
+    if (request.method === 'GET' && request.url.pathname.endsWith('/utility/files')) {
+      const requested = request.url.searchParams.get('path') || '.';
+      const path = requested === '.' ? root : requested;
+      if (path === '/home/demo' && id.endsWith('-denied')) return new Response('You do not have permission to read this folder', {status:403});
+      return fixtureJSON({root,path,truncated:false,entries:path === root ? [
+        {name:'docs',dir:true,size:0,modified:1761120000},
+        {name:'README.md',dir:false,size:1268,modified:1761120000},
+      ] : path === '/home/demo' ? [
+        {name:'chiso',dir:true,size:0,modified:1761120000},
+        {name:'shared',dir:true,size:0,modified:1761120000},
+        {name:'welcome.txt',dir:false,size:63,modified:1761120000},
+      ] : []});
+    }
+    return fallback(request);
+  };
+}
+
+async function clickFilesControl(canvasElement: HTMLElement, label: string) {
+  const utility = canvasElement.querySelector<ChisoSDKUtility>('chiso-sdk-utility');
+  utility?.showPanel('files');
+  for (let frame = 0; frame < 120; frame++) {
+    const control = utility?.querySelector<ChisoUIButton>(`chiso-ui-button[accessible-label="${label}"]`);
+    const location = utility?.querySelector('chiso-ui-rail-row[data-path="/home/demo/chiso"]');
+    if (control && location) { control.click(); await utility?.updateComplete; return; }
+    await new Promise(requestAnimationFrame);
+  }
+  throw new Error(`Files control did not load: ${label}`);
+}
+
 interface UtilityArgs { sessionId:string; goalText:string; goalState:string; goalHumanPaused:boolean; goalLabel:string; goalControlPending:boolean; goalResumeReceipt?:{source:string;status:string;detail?:string} }
 const meta = {
   title:'Screens/Utility', tags:['autodocs'],
@@ -126,6 +160,34 @@ export const PhoneFolderActions: Story = {
   ...FolderActions,
   args:{sessionId:sessionId('phone-folder-actions')},
   parameters:{apiFixture:utilityFixture(sessionId('phone-folder-actions'))},
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const AccessibleParentFolder: Story = {
+  args:{sessionId:sessionId('filesystem-parent')},
+  parameters:{apiFixture:filesystemFixture(sessionId('filesystem-parent'))},
+  play:async ({canvasElement}) => clickFilesControl(canvasElement, 'Up to parent folder'),
+};
+export const PhoneAccessibleParentFolder: Story = {
+  ...AccessibleParentFolder,
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const ParentPermissionDenied: Story = {
+  args:{sessionId:sessionId('filesystem-denied')},
+  parameters:{apiFixture:filesystemFixture(sessionId('filesystem-denied'))},
+  play:async ({canvasElement}) => clickFilesControl(canvasElement, 'Up to parent folder'),
+};
+export const NewFileDialog: Story = {
+  args:{sessionId:sessionId('filesystem-new-file')},
+  parameters:{apiFixture:filesystemFixture(sessionId('filesystem-new-file'))},
+  play:async ({canvasElement}) => clickFilesControl(canvasElement, 'New file'),
+};
+export const NewFolderDialog: Story = {
+  args:{sessionId:sessionId('filesystem-new-folder')},
+  parameters:{apiFixture:filesystemFixture(sessionId('filesystem-new-folder'))},
+  play:async ({canvasElement}) => clickFilesControl(canvasElement, 'New folder'),
+};
+export const PhoneNewFolderDialog: Story = {
+  ...NewFolderDialog,
   globals:{viewport:{value:'phone390',isRotated:false}},
 };
 export const EditableText: Story = {

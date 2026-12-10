@@ -65,7 +65,7 @@ func (s *Server) sdkUtilityRoot(r *http.Request) (*os.Root, string, bool) {
 	if path == "" {
 		return nil, "", false
 	}
-	root, err := os.OpenRoot(path)
+	root, err := s.utilityBrowseRoot(r, path)
 	if err != nil {
 		return nil, "", false
 	}
@@ -74,6 +74,9 @@ func (s *Server) sdkUtilityRoot(r *http.Request) (*os.Root, string, bool) {
 
 func utilityRelative(r *http.Request) (string, bool) {
 	p := r.URL.Query().Get("path")
+	if base, ok := r.Context().Value(utilityBrowseKey{}).(string); ok {
+		return utilityFilesystemRelative(base, p)
+	}
 	if p == "" {
 		return ".", true
 	}
@@ -99,9 +102,13 @@ func serveUtilityFiles(w http.ResponseWriter, r *http.Request, root *os.Root, pr
 		http.Error(w, "Path leaves the project folder", 400)
 		return
 	}
-	dir, err := root.Open(rel)
+	dir, err := utilityReadOpen(r, root, rel)
 	if err != nil {
-		http.Error(w, "Folder unavailable", 404)
+		if errors.Is(err, os.ErrPermission) {
+			http.Error(w, "You do not have permission to read this folder", http.StatusForbidden)
+		} else {
+			http.Error(w, "Folder unavailable", http.StatusNotFound)
+		}
 		return
 	}
 	defer dir.Close()
@@ -129,7 +136,7 @@ func serveUtilityFiles(w http.ResponseWriter, r *http.Request, root *os.Root, pr
 		}
 		child := filepath.Join(rel, name)
 		// Only show entries that remain inside the root after symlink resolution.
-		f, e := root.Open(child)
+		f, e := utilityReadOpen(r, root, child)
 		if e != nil {
 			continue
 		}
@@ -151,7 +158,7 @@ func serveUtilityFiles(w http.ResponseWriter, r *http.Request, root *os.Root, pr
 		more, readErr := dir.ReadDir(1)
 		truncated = readErr == nil && len(more) > 0
 	}
-	writeSDKJSON(w, 200, map[string]any{"root": project, "path": rel, "entries": rows, "truncated": truncated})
+	writeSDKJSON(w, 200, map[string]any{"root": project, "path": utilityDisplayPath(r, rel), "entries": rows, "truncated": truncated})
 }
 
 // Search file names inside the project for the Files panel's Quick Open.
@@ -177,7 +184,7 @@ func (s *Server) sdkProjectUtilityRoot(r *http.Request) (*os.Root, string, bool)
 	if path == "" {
 		return nil, "", false
 	}
-	root, err := os.OpenRoot(path)
+	root, err := s.utilityBrowseRoot(r, path)
 	return root, path, err == nil
 }
 
@@ -287,7 +294,7 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 				continue
 			}
 			if info.Mode().IsRegular() && strings.Contains(strings.ToLower(path), query) {
-				results = append(results, result{Path: filepath.ToSlash(filepath.Join(scope, path)), Name: name, Size: info.Size()})
+				results = append(results, result{Path: utilityDisplayPath(r, filepath.Join(scope, path)), Name: name, Size: info.Size()})
 			}
 		}
 	}
@@ -314,7 +321,7 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 
 func (s *Server) sdkUtilityFile(w http.ResponseWriter, r *http.Request, raw bool) {
 	path := r.URL.Query().Get("path")
-	if filepath.IsAbs(path) {
+	if filepath.IsAbs(path) && r.URL.Query().Get("browse") != "filesystem" {
 		s.serveAbsoluteChatFile(w, r, path, raw)
 		return
 	}
@@ -386,7 +393,7 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 		http.Error(w, "Path leaves the project folder", 400)
 		return
 	}
-	f, err := root.Open(rel)
+	f, err := utilityReadOpen(r, root, rel)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			http.Error(w, "File is not readable", http.StatusForbidden)
@@ -404,6 +411,13 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 	kind, contentType := publicationKindFor(rel)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	// Files watches only need to know whether an already-open file is still
+	// readable. HEAD keeps that check bounded without reading its contents.
+	if !raw && r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if raw {
 		// A local preview may request a bounded copy. Downloads without this
 		// parameter keep their existing streaming and range behavior.
@@ -440,7 +454,7 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 		http.ServeContent(w, r, "", info.ModTime(), f)
 		return
 	}
-	result := artifactResponse{Path: rel, Name: filepath.Base(rel), Size: info.Size(), Modified: info.ModTime().Unix(), Kind: string(kind), ContentType: contentType, MaxBytes: publicationMaxBytes}
+	result := artifactResponse{Path: utilityDisplayPath(r, rel), Name: filepath.Base(rel), Size: info.Size(), Modified: info.ModTime().Unix(), Kind: string(kind), ContentType: contentType, MaxBytes: publicationMaxBytes}
 	if info.Size() > publicationMaxBytes {
 		result.TooLarge = true
 	} else if kind == kindMarkdown || kind == kindText {
@@ -453,7 +467,7 @@ func serveUtilityFile(w http.ResponseWriter, r *http.Request, root *os.Root, raw
 			result.TooLarge = true
 		} else if isProbablyUTF8Text(bytes) {
 			result.Text = string(bytes)
-			if utilityTextWritePath(rel) {
+			if utilityWritableTextPath(r, rel) {
 				result.Revision = markdownRevision(bytes)
 			}
 		} else {
