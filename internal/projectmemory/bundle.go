@@ -151,7 +151,7 @@ func (bundle *Bundle) readFile(name string, mode fs.FileMode, open func() (io.Re
 	if len(data) > remaining {
 		return fmt.Errorf("bundle exceeds size limit")
 	}
-	if strings.HasSuffix(name, ".md") {
+	if strings.EqualFold(path.Ext(name), ".md") {
 		document, err := parseDocument(data)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)

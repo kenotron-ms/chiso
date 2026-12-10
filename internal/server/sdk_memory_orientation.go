@@ -44,8 +44,8 @@ func (h *sdkChatHost) memoryOrientation(id string) memoryOrientation {
 		for _, index := range selected {
 			remaining -= len(index.Text)
 			params := url.Values{"revision": {strconv.FormatUint(revision, 10)}, "page": {index.Path}}
-			identity = append(identity, map[string]string{"source": candidate.citation, "path": index.Path, "text": index.Text, "truncated": strconv.FormatBool(index.Truncated)})
-			indexes = append(indexes, map[string]any{"source": candidate.citation, "revision": revision, "path": index.Path, "text": index.Text, "truncated": index.Truncated, "citation": candidate.citation + "?" + params.Encode()})
+			identity = append(identity, map[string]string{"source": candidate.citation, "name": candidate.title(""), "path": index.Path, "text": index.Text, "truncated": strconv.FormatBool(index.Truncated)})
+			indexes = append(indexes, map[string]any{"source": candidate.citation, "name": candidate.title(""), "revision": revision, "path": index.Path, "text": index.Text, "truncated": index.Truncated, "citation": candidate.citation + "?" + params.Encode()})
 		}
 	}
 	encoded, _ := json.Marshal(indexes)

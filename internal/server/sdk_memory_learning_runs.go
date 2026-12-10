@@ -14,6 +14,7 @@ import (
 // Operational receipts contain identifiers and error codes, not copied source
 // text. Source admission is always reconciled with the atomic OKF receipt first.
 type memoryLearningRun struct {
+	TargetBundle    string    `json:"targetBundle,omitempty"`
 	Harness         string    `json:"harness,omitempty"`
 	Provider        string    `json:"provider,omitempty"`
 	Effort          string    `json:"effort,omitempty"`
@@ -39,7 +40,11 @@ type memoryLearningRun struct {
 }
 
 func (h *sdkChatHost) memoryLearningRunPath(project string, source projectmemory.CaptureSource) string {
-	key := sha256.Sum256([]byte(source.Kind + "\x00" + source.ID + "\x00" + source.CompletionID))
+	identity := source.Kind
+	if source.TargetBundle != "" && source.TargetBundle != projectmemory.LearnedBundle {
+		identity += "/" + source.TargetBundle
+	}
+	key := sha256.Sum256([]byte(identity + "\x00" + source.ID + "\x00" + source.CompletionID))
 	return filepath.Join(h.dir, "project-memory", project, "learning-runs", fmt.Sprintf("%x.json", key))
 }
 
@@ -59,7 +64,7 @@ func (h *sdkChatHost) beginMemoryLearning(project string, source projectmemory.C
 	if admittedAt.IsZero() {
 		admittedAt = time.Now().UTC()
 	}
-	run := memoryLearningRun{ID: sdkID(), SourceKind: source.Kind, SourceID: source.ID, CompletionID: source.CompletionID, Harness: selection.Harness, Provider: selection.Provider, ConfiguredModel: selection.Model, Effort: selection.Effort, LensRevision: settings.Revision, Attempts: attempts, StartedAt: admittedAt, Status: "running"}
+	run := memoryLearningRun{TargetBundle: source.TargetBundle, ID: sdkID(), SourceKind: source.Kind, SourceID: source.ID, CompletionID: source.CompletionID, Harness: selection.Harness, Provider: selection.Provider, ConfiguredModel: selection.Model, Effort: selection.Effort, LensRevision: settings.Revision, Attempts: attempts, StartedAt: admittedAt, Status: "running"}
 	return run, writeJobFile(path, run) == nil
 }
 

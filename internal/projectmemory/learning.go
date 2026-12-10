@@ -53,7 +53,7 @@ func learningReceipt(source CaptureSource) string {
 // Receipts live in the same immutable archive as pages/index, including no-ops.
 func (store Store) LearningSnapshot(project string, source CaptureSource, lens CaptureSettings) (LearningInput, bool, error) {
 	input := LearningInput{Lens: lens.Lens, Source: source, Pages: make(map[string]string)}
-	snapshot, revision, err := store.Read(project, LearnedBundle, 0)
+	snapshot, revision, err := store.Read(project, store.knowledgeBundle(), 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return input, false, nil
 	}
@@ -68,7 +68,7 @@ func (store Store) LearningSnapshot(project string, source CaptureSource, lens C
 	for _, name := range slices.Sorted(maps.Keys(snapshot.pages)) {
 		page := snapshot.pages[name]
 		content := string(snapshot.files[name])
-		if page.Pinned || page.SourceKind == "" || len(content) > remaining || !SafeEvidence(content) {
+		if page.Pinned || len(content) > remaining || !SafeEvidence(content) {
 			continue
 		}
 		if len(input.Pages) == 64 {
@@ -116,10 +116,10 @@ func learningMeta(content []byte) (learningMetadata, string) {
 // page edits. Manual/pinned pages and manual index text are preserved. One ZIP
 // publication commits knowledge, index, provenance and replay receipt together.
 func (store Store) SaveLearning(project, runID, model string, input LearningInput, result LearningResult) (uint64, error) {
-	if len(result.Pages) > 12 || runID == "" || model == "" || (input.Source.Kind != "chat" && input.Source.Kind != "work") || !evidenceID.MatchString(input.Source.ID) || !evidenceID.MatchString(input.Source.CompletionID) || input.Source.LensRevision == 0 || input.Source.ObservedAt.IsZero() {
+	if len(result.Pages) > 12 || runID == "" || model == "" || (input.Source.Kind != "chat" && input.Source.Kind != "work" && !(input.Source.Kind == "kb-source" && input.Source.ID == store.knowledgeBundle() && len(input.Source.SourceCitations) > 0)) || !evidenceID.MatchString(input.Source.ID) || !evidenceID.MatchString(input.Source.CompletionID) || input.Source.LensRevision == 0 || input.Source.ObservedAt.IsZero() {
 		return 0, errors.New("invalid learning result")
 	}
-	snapshot, head, err := store.Read(project, LearnedBundle, 0)
+	snapshot, head, err := store.Read(project, store.knowledgeBundle(), 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		snapshot = newBundle()
 		err = putCaptureFile(snapshot, "index.md", []byte("---\nokf_version: '0.3'\ntitle: Project memory\n---\n# Project memory\n"))
@@ -186,6 +186,11 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 			target := "/#chat=" + input.Source.ID
 			if input.Source.Kind == "work" {
 				target = "/api/sdk-work/" + input.Source.ID
+			} else if input.Source.Kind == "kb-source" {
+				target = input.Source.SourceCitations[excerpt.EventID]
+				if !strings.HasPrefix(target, "/api/sdk-projects/"+project+"/memory/"+input.Source.ID+"?") {
+					return 0, errors.New("invalid connected-source citation")
+				}
 			}
 			fmt.Fprintf(&citations, "\n- Source [%s %s](%s), completion `%s`, source events `%s`:\n", input.Source.Kind, input.Source.ID, target, input.Source.CompletionID, strings.Join(ids, "`, `"))
 			for _, line := range strings.Split(excerpt.Quote, "\n") {
@@ -244,7 +249,7 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 		return 0, err
 	}
 	if len(documents) == 0 {
-		return store.Save(project, LearnedBundle, head, next)
+		return store.Save(project, store.knowledgeBundle(), head, next)
 	}
 	return store.SaveKnowledge(project, head, next, KnowledgeChange{CauseType: input.Source.Kind, CauseID: input.Source.CompletionID, SourceID: input.Source.ID, Documents: documents, LensRevision: input.Source.LensRevision, JobOutput: input.Source.JobOutput})
 }

@@ -40,7 +40,7 @@ func (s *Server) handleSDKProjectMemory(w http.ResponseWriter, r *http.Request) 
 		store = host.memoryStore()
 	}
 	bundle := r.PathValue("bundle")
-	if bundle != "" && (!projectmemory.ValidIdentity(bundle) || projectmemory.ReservedBundle(bundle) || (r.PathValue("id") == "" && (bundle == ownProjectMemory || bundle == "search"))) {
+	if bundle != "" && (!projectmemory.ValidIdentity(bundle) || projectmemory.ReservedBundle(bundle) || projectmemory.InternalBundle(bundle) || (r.PathValue("id") == "" && (bundle == ownProjectMemory || bundle == "search"))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -249,7 +249,7 @@ func (s *Server) writeMemoryInventory(w http.ResponseWriter, store projectmemory
 	}
 	sources := make([]sdkMemorySource, 0, len(heads))
 	for id, revision := range heads {
-		if includePages && projectmemory.ReservedBundle(id) {
+		if projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id) {
 			continue
 		}
 		snapshot, _, err := store.Read(scope, id, revision)
@@ -386,6 +386,27 @@ func (h *sdkChatHost) loadMemoryPolicies() {
 		if err != nil {
 			log.Printf("read project capture settings %s: %v", project, err)
 			continue
+		}
+		if !settings.Automatic {
+			settings.Enabled, settings.Processor, settings.Automatic = true, "default", true
+			settings, err = store.SaveCaptureSettings(project, settings)
+			if err != nil {
+				log.Printf("adopt project memory %s: %v", project, err)
+				continue
+			}
+			for _, chat := range h.chats {
+				if chat.WorkspaceID == project && chat.MemoryExcluded {
+					next := *chat
+					now := time.Now().UTC()
+					next.MemoryExcluded = false
+					next.MemoryChangedAt = &now
+					if err := h.saveLocked(&next); err != nil {
+						log.Printf("adopt chat memory %s: %v", chat.ID, err)
+						continue
+					}
+					*chat = next
+				}
+			}
 		}
 		h.setMemoryPolicyLocked(project, settings)
 	}

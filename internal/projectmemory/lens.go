@@ -17,6 +17,8 @@ import (
 
 // CaptureSettings is an immutable project policy snapshot once saved.
 type CaptureSettings struct {
+	Automatic     bool      `json:"automatic,omitempty"`
+	TargetBundle  string    `json:"-"`
 	Enabled       bool      `json:"enabled"`
 	Processor     string    `json:"processor,omitempty"`
 	LearningModel string    `json:"learningModel,omitempty"`
@@ -57,7 +59,7 @@ What did we decide and what evidence supports it?
 
 // ReservedBundle identifies policy data managed through the capture settings API.
 func ReservedBundle(bundle string) bool {
-	return bundle == capturePolicyBundle || bundle == lensCatalogBundle
+	return bundle == capturePolicyBundle || bundle == lensCatalogBundle || bundle == connectionsBundle
 }
 
 // ReadCaptureSettings loads the current policy when requested is zero.
@@ -86,6 +88,8 @@ func (store Store) ReadCaptureSettings(project string, requested uint64) (Captur
 			settings.Processor = strings.TrimSpace(string(data))
 		case "learning-model.md":
 			settings.LearningModel = strings.TrimSpace(string(data))
+		case "participation.md":
+			settings.Automatic = bytes.Equal(data, []byte("automatic\n"))
 		case "capture.md":
 			settings.Enabled = bytes.Equal(data, []byte("enabled\n"))
 		case "enabled-since.md":
@@ -150,10 +154,10 @@ func (store Store) SaveCaptureSettings(project string, settings CaptureSettings)
 	mode := "disabled\n"
 	if settings.Enabled {
 		mode = "enabled\n"
-		if !previous.Enabled || settings.EnabledAt.IsZero() || previous.Processor != settings.Processor {
+		if !previous.Enabled || settings.EnabledAt.IsZero() || previous.Processor != settings.Processor || settings.Automatic && !previous.Automatic {
 			settings.EnabledAt = time.Now().UTC()
 		}
-		if previous.Enabled && previous.Processor == settings.Processor {
+		if previous.Enabled && previous.Processor == settings.Processor && (!settings.Automatic || previous.Automatic) {
 			settings.EnabledSince = previous.EnabledSince
 		} else {
 			settings.EnabledSince = settings.Revision + 1
@@ -166,7 +170,12 @@ func (store Store) SaveCaptureSettings(project string, settings CaptureSettings)
 			return CaptureSettings{}, err
 		}
 	}
+	participation := []byte{}
+	if settings.Automatic {
+		participation = []byte("automatic\n")
+	}
 	snapshot, err := ReadFolder(fstest.MapFS{
+		"participation.md":  {Data: participation},
 		"lens-spec.md":      {Data: specData},
 		"enabled-at.md":     {Data: []byte(settings.EnabledAt.Format(time.RFC3339Nano))},
 		"index.md":          {Data: []byte("---\nokf_version: '0.3'\n---\n# Capture policy\n")},

@@ -1987,6 +1987,9 @@ func (s *Server) handleSDKProjects(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.projects[p.ID] = p
 	err = h.saveProjectsLocked()
+	if err == nil {
+		h.loadMemoryPolicies()
+	}
 	if err != nil {
 		delete(h.projects, p.ID)
 	}

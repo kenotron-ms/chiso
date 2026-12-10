@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,7 +35,7 @@ type DreamEdit struct {
 }
 
 func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rollback bool) (uint64, error) {
-	snapshot, head, err := store.Read(project, LearnedBundle, 0)
+	snapshot, head, err := store.Read(project, store.knowledgeBundle(), 0)
 	if err != nil {
 		return 0, err
 	}
@@ -109,7 +110,7 @@ func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rol
 // DreamSnapshot exposes only bounded, unpinned captured pages to the selected
 // processor. Other documents and user-authored index content stay local.
 func (store Store) DreamSnapshot(project string) (uint64, map[string]string, error) {
-	snapshot, revision, err := store.Read(project, LearnedBundle, 0)
+	snapshot, revision, err := store.Read(project, store.knowledgeBundle(), 0)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -166,7 +167,11 @@ func ModelDreamProposal(project, runID string, revision uint64, lens CaptureSett
 			if !exists || strings.TrimSpace(source.Quote) == "" || len(source.Quote) > 4000 || !strings.Contains(original, source.Quote) || !SafeEvidence(source.Quote) {
 				return proposal, errors.New("dream quote does not match its bounded knowledge snapshot")
 			}
-			fmt.Fprintf(&citations, "\n- Consolidation source [%s](/api/sdk-projects/%s/memory/learned?revision=%d&page=%s):\n", source.EventID, project, revision, source.EventID)
+			bundle := lens.TargetBundle
+			if bundle == "" {
+				bundle = LearnedBundle
+			}
+			fmt.Fprintf(&citations, "\n- Consolidation source [%s](/api/sdk-projects/%s/memory/%s?%s):\n", source.EventID, project, bundle, url.Values{"revision": {fmt.Sprint(revision)}, "page": {source.EventID}}.Encode())
 			for _, line := range strings.Split(source.Quote, "\n") {
 				fmt.Fprintf(&citations, "  > %s\n", line)
 			}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 )
 
 type memoryDreamRun struct {
+	Bundle          string                           `json:"bundle,omitempty"`
 	Processor       *projectmemory.ProcessorMetadata `json:"processor,omitempty"`
 	ConfiguredModel string                           `json:"configuredModel,omitempty"`
 	ID              string                           `json:"id"`
@@ -29,6 +31,7 @@ type memoryDreamRun struct {
 }
 
 type memoryDreamState struct {
+	Running       bool             `json:"running"`
 	Enabled       bool             `json:"enabled"`
 	Provider      string           `json:"provider"`
 	IntervalHours int              `json:"intervalHours"`
@@ -54,7 +57,7 @@ func (h *sdkChatHost) readDream(project string) (memoryDreamState, error) {
 		changed := false
 		for i := range state.Runs {
 			if state.Runs[i].Status == "running" {
-				state.Runs[i].Status, state.Runs[i].Error = "interrupted", "The server stopped before a proposal was recorded. Run dreaming again to create a new proposal."
+				state.Runs[i].Status, state.Runs[i].Error = "interrupted", "The server stopped before a proposal was recorded. Run Meditate again to create a new proposal."
 				changed = true
 			}
 		}
@@ -62,6 +65,7 @@ func (h *sdkChatHost) readDream(project string) (memoryDreamState, error) {
 			err = writeJobFile(h.dreamPath(project), state)
 		}
 	}
+	state.Running = h.memoryDreamActive[project]
 	return state, err
 }
 
@@ -89,6 +93,7 @@ func (h *sdkChatHost) runDream(project string, state *memoryDreamState, now time
 		h.memoryDreamActive = make(map[string]bool)
 	}
 	h.memoryDreamActive[project] = true
+	state.Running = true
 	h.goalDispatch.wg.Add(1)
 	go h.executeMemoryDream(project, run, selection)
 	return nil
@@ -96,8 +101,96 @@ func (h *sdkChatHost) runDream(project string, state *memoryDreamState, now time
 
 func (h *sdkChatHost) executeMemoryDream(project string, run memoryDreamRun, selection memoryProcessorSelection) {
 	defer h.goalDispatch.wg.Done()
-	store := h.memoryStore()
+	defer func() { h.mu.Lock(); delete(h.memoryDreamActive, project); h.mu.Unlock() }()
+	heads, err := h.memoryStore().Heads(project)
+	if err != nil {
+		run.Status, run.Error = "failed", "Knowledge bases could not be read."
+	}
+	keys := slices.Sorted(maps.Keys(heads))
+	keys = slices.DeleteFunc(keys, func(id string) bool {
+		return projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id)
+	})
+	if len(keys) == 0 || err != nil {
+		if err == nil {
+			run.Status = "no-change"
+		}
+		run.FinishedAt = time.Now().UTC()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if state, readErr := h.readDream(project); readErr == nil {
+			for i := range state.Runs {
+				if state.Runs[i].ID == run.ID {
+					state.Runs[i] = run
+				}
+			}
+			if writeErr := writeJobFile(h.dreamPath(project), state); writeErr != nil {
+				log.Printf("save empty Meditate completion %s: %v", run.ID, writeErr)
+			}
+		}
+		return
+	}
+	first := true
+	for _, id := range keys {
+		child := run
+		child.Bundle = id
+		if !first {
+			child.ID = sdkID()
+		}
+		h.mu.Lock()
+		state, readErr := h.readDream(project)
+		if readErr != nil {
+			h.mu.Unlock()
+			return
+		}
+		if first {
+			for i := range state.Runs {
+				if state.Runs[i].ID == child.ID {
+					state.Runs[i] = child
+				}
+			}
+		} else {
+			state.Runs = append([]memoryDreamRun{child}, state.Runs...)
+			state.Runs = state.Runs[:min(len(state.Runs), 16)]
+		}
+		first = false
+		if err := writeJobFile(h.dreamPath(project), state); err != nil {
+			h.mu.Unlock()
+			return
+		}
+		h.mu.Unlock()
+		h.executeMemoryDreamBundle(project, child, selection)
+		if h.goalDispatch.ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+func memoryKBLens(store projectmemory.Store, project, bundle string) (projectmemory.CaptureSettings, error) {
 	lens, err := store.ReadCaptureSettings(project, 0)
+	if err != nil {
+		return lens, err
+	}
+	row, err := store.Connection(project, bundle)
+	if err != nil {
+		return lens, err
+	}
+	if row != nil {
+		if row.Disconnected {
+			return lens, fs.ErrNotExist
+		}
+		if row.Lens.ID != "legacy-project-lens" {
+			lens.LensSpec = &row.Lens
+			lens.Lens = row.Lens.Markdown()
+			lens.Revision = row.Version
+		}
+	}
+	lens.TargetBundle = bundle
+	return lens, nil
+}
+
+func (h *sdkChatHost) executeMemoryDreamBundle(project string, run memoryDreamRun, selection memoryProcessorSelection) {
+	store := h.memoryStore().ForBundle(run.Bundle)
+	lens, err := memoryKBLens(store, project, run.Bundle)
 	var pages map[string]string
 	var revision uint64
 	if err == nil {
@@ -114,7 +207,7 @@ func (h *sdkChatHost) executeMemoryDream(project string, run memoryDreamRun, sel
 		}
 		h.mu.Lock()
 		current, readErr := h.readDream(project)
-		currentLens, policyErr := store.ReadCaptureSettings(project, 0)
+		currentLens, policyErr := memoryKBLens(store, project, run.Bundle)
 		// Dreaming has its own consent. The capture cache intentionally omits
 		// capture-disabled projects, whose existing knowledge can still be reviewed.
 		allowed := readErr == nil && policyErr == nil && h.projects[project] != nil && current.Enabled && current.Provider == "default" && currentLens.Revision == lens.Revision
@@ -150,13 +243,12 @@ func (h *sdkChatHost) executeMemoryDream(project string, run memoryDreamRun, sel
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state, readErr := h.readDream(project)
-	delete(h.memoryDreamActive, project)
 	if readErr != nil || h.projects[project] == nil {
 		return
 	}
-	currentLens, policyErr := store.ReadCaptureSettings(project, 0)
+	currentLens, policyErr := memoryKBLens(store, project, run.Bundle)
 	if policyErr != nil || !state.Enabled || state.Provider != "default" || currentLens.Revision != lens.Revision {
-		run.Status, run.Error = "cancelled-policy-change", "Dream settings or lens changed; the result was discarded."
+		run.Status, run.Error = "cancelled-policy-change", "Meditate settings or lens changed; the result was discarded."
 		run.Diff = projectmemory.DreamProposal{}
 	}
 	for i := range state.Runs {
@@ -248,7 +340,7 @@ func (s *Server) handleSDKMemoryDream(w http.ResponseWriter, r *http.Request) {
 			state.Next = now.Add(time.Duration(state.IntervalHours) * time.Hour)
 		case "run":
 			if !state.Enabled || state.Provider != "default" {
-				http.Error(w, "enable dreaming with your default AI first", http.StatusConflict)
+				http.Error(w, "Enable Meditate with your default AI first.", http.StatusConflict)
 				return
 			}
 			err = h.runDream(project, &state, now, selection)
@@ -271,7 +363,7 @@ func (s *Server) handleSDKMemoryDream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			http.Error(w, "could not save dream change", http.StatusInternalServerError)
+			http.Error(w, "Could not save Meditate changes.", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -280,7 +372,7 @@ func (s *Server) handleSDKMemoryDream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *sdkChatHost) applyMemoryDream(project string, run *memoryDreamRun, rollback bool) error {
-	store := h.memoryStore()
+	store := h.memoryStore().ForBundle(run.Bundle)
 	proposal := run.Diff
 	cause, target := "dream", "promoted"
 	if rollback {
@@ -304,7 +396,7 @@ func (h *sdkChatHost) applyMemoryDream(project string, run *memoryDreamRun, roll
 		return nil
 	}
 	if !rollback {
-		lens, err := store.ReadCaptureSettings(project, 0)
+		lens, err := memoryKBLens(store, project, run.Bundle)
 		if err != nil {
 			return err
 		}

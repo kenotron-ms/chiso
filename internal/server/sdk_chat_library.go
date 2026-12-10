@@ -40,7 +40,7 @@ func (h *sdkChatHost) validateLibrarySourcesLocked(ids []string, hasProject bool
 	}
 	seen := make(map[string]bool)
 	for _, id := range ids {
-		valid := heads[id] != 0
+		valid := heads[id] != 0 && !projectmemory.ReservedBundle(id) && !projectmemory.InternalBundle(id)
 		if id == ownProjectMemory {
 			valid = hasProject
 		}
@@ -143,6 +143,7 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			continue
 		}
+		sourceName := candidate.title(bundle.Index().Title)
 		_ = bundle.WriteFiles(func(name string, content []byte) error {
 			page, ok := bundle.Page(name)
 			if !ok {
@@ -155,6 +156,9 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 			text := strings.ToLower(string(content))
 			score := 0
 			for _, term := range terms {
+				if strings.Contains(strings.ToLower(sourceName), term) {
+					score++
+				}
 				if strings.Contains(text, term) {
 					score++
 				}
@@ -172,7 +176,7 @@ func (s *Server) handleSDKLibrarySearch(w http.ResponseWriter, r *http.Request) 
 				matches = matches[:len(matches)-1]
 			}
 			matches = append(matches, sdkMemoryMatch{
-				Source: bundle.Index().Title, Title: title, Excerpt: string(excerpt),
+				Source: sourceName, Title: title, Excerpt: string(excerpt),
 				Citation: candidate.citation + "?" + params.Encode(), score: score,
 			})
 			slices.SortStableFunc(matches, func(a, b sdkMemoryMatch) int { return b.score - a.score })
@@ -194,9 +198,20 @@ type memoryCandidate struct {
 	scope, id, citation string
 }
 
+func (candidate memoryCandidate) title(fallback string) string {
+	row, err := candidate.store.Connection(candidate.scope, candidate.id)
+	if err == nil && row != nil && row.Name != "" {
+		return row.Name
+	}
+	return fallback
+}
+
 func (h *sdkChatHost) memoryCandidates(ids []string, project string) []memoryCandidate {
 	var candidates []memoryCandidate
 	for _, id := range ids {
+		if projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id) {
+			continue
+		}
 		if id != ownProjectMemory {
 			candidates = append(candidates, memoryCandidate{h.installedMemory(), "installed", id, "/api/sdk-memory/" + id})
 		} else if project != "" {

@@ -30,6 +30,7 @@ func (h *sdkChatHost) runMemoryCapture() {
 	_ = json.Unmarshal(data, &checkpoints)
 	for {
 		h.captureMemoryPass(checkpoints)
+		h.captureConnectedSources()
 		if err := writeJobFile(filepath.Join(h.dir, "memory-cursors.json"), checkpoints); err != nil {
 			log.Printf("save memory cursors: %v", err)
 		}
@@ -211,6 +212,32 @@ func (h *sdkChatHost) captureMemoryChat(id string, checkpoint memoryJournalCheck
 
 func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source projectmemory.CaptureSource) bool {
 	store := h.memoryStore()
+	heads, err := store.Heads(stamp.ProjectID)
+	if err != nil {
+		return false
+	}
+	learned, err := store.Connection(stamp.ProjectID, projectmemory.LearnedBundle)
+	if err != nil {
+		return false
+	}
+	if learned == nil || !learned.Disconnected {
+		heads[projectmemory.LearnedBundle] = 0
+	}
+	complete := true
+	for id := range heads {
+		if projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id) {
+			continue
+		}
+		source.TargetBundle = id
+		if !h.publishCapturedToBundle(stamp, source) {
+			complete = false
+		}
+	}
+	return complete
+}
+
+func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source projectmemory.CaptureSource) bool {
+	store := h.memoryStore().ForBundle(source.TargetBundle)
 	settings, err := store.ReadCaptureSettings(stamp.ProjectID, 0)
 	if err != nil {
 		return false
@@ -227,6 +254,29 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	}
 	if !contextCurrent {
 		return false
+	}
+	policyRevision := settings.Revision
+	connection, err := store.Connection(stamp.ProjectID, source.TargetBundle)
+	if err != nil {
+		return false
+	}
+	var connectionVersion uint64
+	if connection != nil {
+		if connection.Disconnected {
+			return true
+		}
+		if source.Kind == "kb-source" && source.SourceVersion != connection.Version {
+			return false
+		}
+		if source.Kind == "chat" && source.InputAt.Before(connection.ObservedAt) || source.Kind == "work" && stamp.AdmittedAt.Before(connection.ObservedAt) {
+			return true
+		}
+		connectionVersion = connection.Version
+		if connection.Lens.ID != "legacy-project-lens" {
+			settings.LensSpec = &connection.Lens
+			settings.Lens = connection.Lens.Markdown()
+			settings.Revision = connection.Version
+		}
 	}
 	source.LensRevision = settings.Revision
 	source.ObservedAt = stamp.AdmittedAt
@@ -273,6 +323,13 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	if memoryProcessorCapability(selection) != nil {
 		return false
 	}
+	currentConnection, readErr := store.Connection(stamp.ProjectID, source.TargetBundle)
+	if readErr != nil {
+		return false
+	}
+	if currentConnection != nil && (currentConnection.Disconnected || currentConnection.Version != connectionVersion) {
+		return false
+	}
 	processedResult, err := h.processMemory(ctx, selection, "learn", filepath.Join(h.dir, "memory-processor"), payload)
 	if err != nil {
 		log.Printf("memory processing %s failed: %v", source.CompletionID, err)
@@ -289,7 +346,14 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 	if !h.memoryCaptureAllowedLocked(stamp, &source) {
 		return true
 	}
-	if h.memoryPolicies[stamp.ProjectID].Revision != settings.Revision || !h.memoryContextCurrentLocked(stamp, &source) {
+	if h.memoryPolicies[stamp.ProjectID].Revision != policyRevision || !h.memoryContextCurrentLocked(stamp, &source) {
+		return false
+	}
+	currentConnection, readErr = store.Connection(stamp.ProjectID, source.TargetBundle)
+	if readErr != nil {
+		return false
+	}
+	if currentConnection != nil && (currentConnection.Disconnected || currentConnection.Version != connectionVersion) {
 		return false
 	}
 	input.Source.JobOutput = source.JobOutput

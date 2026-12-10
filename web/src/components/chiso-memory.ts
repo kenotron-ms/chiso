@@ -14,6 +14,7 @@ import '../ui/switch.js';
 import '../ui/text-field.js';
 import '../ui/screen-header.js';
 import './chiso-project-memory-settings.js';
+import './chiso-knowledge-bases.js';
 import './chiso-folder-picker.js';
 
 export type MemorySource = { id:string; title:string; formatVersion:string; revision:number; pages?: {path:string; title:string}[] };
@@ -444,6 +445,7 @@ export class ChisoMemory extends LitElement {
   }
 
   protected override render() {
+    if(this.project)return html`<chiso-knowledge-bases .projectId=${this.projectId} .remoteHost=${this.remoteHost}></chiso-knowledge-bases>`;
     if (this.project && this.settingsOpen) return html`
       <section><chiso-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = false; void this.load(); }}>Back to project memory</chiso-ui-button></section>
       ${keyed(`${this.projectId}:${this.sessionId}`, html`<chiso-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></chiso-project-memory-settings>`)}

@@ -22,6 +22,11 @@ func (store Store) ReadIndexes(project, bundle string, requested uint64, maxFile
 	if maxFiles < 1 || maxFiles > 64 || maxBytes < 1 || maxBytes > 256<<10 {
 		return nil, 0, errors.New("invalid index read budget")
 	}
+	resolved, selected, err := store.resolve(project, bundle, requested)
+	if err != nil {
+		return nil, 0, err
+	}
+	bundle, requested = resolved, selected
 	directory, err := store.directory(project, bundle)
 	if err != nil {
 		return nil, 0, err

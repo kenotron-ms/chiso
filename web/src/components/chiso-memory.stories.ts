@@ -14,6 +14,8 @@ const installed = [
 function memoryFixture(): ApiFixture {
   return ({url}) => {
     if (url.pathname.endsWith('/api/sdk-memory')) return fixtureJSON(installed);
+    if (url.pathname.endsWith('/api/sdk-projects/demo/knowledge-bases')) return fixtureJSON(url.searchParams.has('lenses')?{lenses:[{id:'project-handbook',name:'Handbook',purpose:'Project working agreements.'}]}:[{id:'project-notes',name:'Project decisions',kind:'project',location:'',version:3,contentRevision:3,lens:{id:'project-handbook',name:'Handbook'}}]);
+ if(url.pathname.endsWith('/memory-dream'))return fixtureJSON({enabled:false,intervalHours:24,provider:'default',runs:[]});
     if (url.pathname.endsWith('/api/sdk-projects/demo/memory')) {
       return fixtureJSON([{id:'project-notes',title:'Project decisions',formatVersion:'0.3',revision:3,pages:[{path:'decisions.md',title:'Project decisions'}]}]);
     }
