@@ -88,6 +88,7 @@ func (s *Server) handleSDKCommandWatchCreate(w http.ResponseWriter, r *http.Requ
 	if enabled {
 		job.NextRun = now
 	}
+	watch.ProjectID = chat.WorkspaceID
 	if a := req.Definition.Artifact; a != nil {
 		path := m.commandArtifactPath(job.ID, a)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -139,8 +140,25 @@ func (m *sdkJobs) pollCommandWatch(ctx context.Context, id, runID string, snapsh
 	d := *snapshot.Command
 	var sample commandwatch.Sample
 	var observeErr error
-	if snapshot.Alert == nil {
-		observeErr = m.reserveWatchRequest(id)
+	if snapshot.Alert == nil && len(snapshot.SignalOutbox) == 0 {
+		if d.EmitsSignals() {
+			m.mu.Lock()
+			chatID := ""
+			if job := m.jobs[id]; job != nil {
+				chatID = job.ChatID
+			}
+			m.mu.Unlock()
+			m.chats.mu.Lock()
+			chat := m.chats.chats[chatID]
+			allowed := chat != nil && !chat.Archived && chat.WorkspaceID == snapshot.ProjectID && chat.ProjectPath == snapshot.ExecutionDirectory
+			m.chats.mu.Unlock()
+			if !allowed {
+				observeErr = errors.New("detector source chat or project scope changed")
+			}
+		}
+		if observeErr == nil {
+			observeErr = m.reserveWatchRequest(id)
+		}
 		if observeErr == nil {
 			var execution commandwatch.Definition
 			execution, observeErr = m.resolveCommandArtifact(id, d)
@@ -171,7 +189,10 @@ func (m *sdkJobs) pollCommandWatch(ctx context.Context, id, runID string, snapsh
 	watch := job.Watch
 	now := time.Now().UTC()
 	next := time.Duration(d.IntervalSeconds) * time.Second
-	if snapshot.Alert == nil {
+	if snapshot.Alert == nil && len(snapshot.SignalOutbox) == 0 {
+		if observeErr == nil {
+			observeErr = m.stageDetectorSignalsLocked(job, runID, sample)
+		}
 		watch.Checks++
 		if observeErr != nil {
 			watch.Errors++
@@ -200,22 +221,27 @@ func (m *sdkJobs) pollCommandWatch(ctx context.Context, id, runID string, snapsh
 			if d.Mode == "match" && sample.Matched {
 				watch.State = "matched"
 			}
-			if triggered {
+			if triggered && d.EmitsAlerts() {
 				summary := fmt.Sprintf("%s: %s (observed %s).", job.Name, job.Brief, sample.At.Format(time.RFC3339))
 				watch.Alert = &sdkWatchAlert{ID: fmt.Sprintf("watch:%s:transition:%d", id, watch.CommandState.Sequence), WatchID: id, Condition: d.Mode, TargetChatID: job.ChatID, CommandSample: &sample, Summary: summary}
 				watch.Alert.Observation.At = sample.At
 				watch.State = "delivering"
-				// Decision and baseline are one durable journal write. On failure restore
-				// the previous durable state so a retry cannot silently lose a transition.
-				if err := m.saveJobLocked(job); err != nil {
-					watch.CommandState = snapshot.CommandState
-					watch.Alert = nil
-					job.NextRun = now.Add(time.Minute)
-					finish("failed", "Could not journal command transition")
-					return
-				}
+			}
+			// Commit every good checkpoint with its bounded signal outbox before
+			// publishing facts, even when no informational alert was triggered.
+			if err := m.saveJobLocked(job); err != nil {
+				*watch = snapshot
+				job.NextRun = now.Add(time.Minute)
+				finish("failed", "Could not journal command observation and signals")
+				return
 			}
 		}
+	}
+	if err := m.drainDetectorSignalsLocked(job); err != nil {
+		watch.State = "signal-pending"
+		job.NextRun = now.Add(time.Minute)
+		finish("failed", "Signal outbox remains durable; journal delivery will retry")
+		return
 	}
 	if watch.Alert != nil && watch.Alert.DeliveredAt == nil {
 		state, err := m.deliverWatchAlertLocked(job, revision)

@@ -148,10 +148,11 @@ outputContract: "detector.v1"}`, `artifact: {name: "detector.py", version: 1,
 source: "...reviewed source..."}`. Normal command observers keep stdin closed and
 write ordinary JSON/text without an envelope.
 
-Work #231 owns standardized emitted signals and explicit Job reactions. Candidate
-signal data may be represented as JSON inside `observation`; it is untrusted data,
-not host event authority. This version hashes/projects it like any other data and
-only delivers configured informational `watch.alert` transitions. The future
-signal layer must derive provenance, event identity, dedup and CloudEvents-compatible
-envelopes at the host boundary. No script output can wake an agent, alter goals,
-create a global notification or choose another executable through this contract.
+For standardized emitted facts, explicitly select `delivery: "signals"` or
+`"signals-and-alert"` with an owned `detector.v1` artifact. The observation must
+then contain a bounded `signals` array; the host validates candidates and assigns
+provenance and durable event identity. Existing definitions default to
+informational `alert` delivery. Only a separately configured explicit Job signal
+subscription can queue a normal agent reaction. See the
+[signal contract](detector-signals.md) and
+[setup recipe](../guides/detector-signals.md).

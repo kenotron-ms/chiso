@@ -42,6 +42,10 @@ type sdkPRWatch struct {
 	ExpiresAt          time.Time                `json:"expiresAt"`
 	Rules              prwatch.RulesCache       `json:"rulesCache,omitempty"`
 	Alert              *sdkWatchAlert           `json:"alert,omitempty"`
+	ProjectID          string                   `json:"projectId,omitempty"`
+	SignalOutbox       []sdkDetectorSignal      `json:"signalOutbox,omitempty"`
+	SignalCount        int                      `json:"signalCount,omitempty"`
+	LastSignal         *sdkDetectorSignal       `json:"lastSignal,omitempty"`
 }
 type sdkWatchAlert struct {
 	ID            string               `json:"id"`
@@ -73,7 +77,8 @@ func (watch sdkPRWatch) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		watchJSON
 		ConditionValueJSON string `json:"conditionValueJson,omitempty"`
-	}{watchJSON(watch), value})
+		LastSignalJSON     string `json:"lastSignalJson,omitempty"`
+	}{watchJSON(watch), value, detectorSignalInspectionJSON(watch.LastSignal)})
 }
 
 type sdkWatchProviderBudget struct {
@@ -247,11 +252,15 @@ func (m *sdkJobs) updateWatchLocked(w http.ResponseWriter, r *http.Request, job 
 		job.Name = name
 	}
 	if req.Enabled != nil {
+		if *req.Enabled && strings.HasPrefix(job.Watch.State, "signal-journal-") {
+			http.Error(w, "inspect and repair the detector signal journal before resuming", http.StatusConflict)
+			return
+		}
 		if *req.Enabled && job.Watch.Alert == nil && (job.Watch.Checks >= 2000 || !time.Now().UTC().Before(job.Watch.ExpiresAt)) {
 			http.Error(w, "watch budget exhausted; create a new watch to continue", http.StatusConflict)
 			return
 		}
-		if *req.Enabled && (job.Watch.State == "delivered" || job.Watch.State == "undeliverable" || job.Watch.State == "closed" || job.Watch.State == "merged") {
+		if *req.Enabled && (job.Watch.State == "emitted" || job.Watch.State == "delivered" || job.Watch.State == "undeliverable" || job.Watch.State == "closed" || job.Watch.State == "merged") {
 			http.Error(w, "one-shot watch has ended; create a new watch", 409)
 			return
 		}
