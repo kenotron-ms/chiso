@@ -94,12 +94,13 @@ async function verifySettingsBack(page,context){
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await waitFor(async()=>await heading()==='Settings','Settings-root-'+context);
-  assert.equal(await page.getByRole('dialog',{name:'Settings',exact:true}).evaluate(dialog=>dialog.closedBy),'none');
+  assert.equal(await page.locator('chiso-ui-dialog.settings-dialog').evaluate(dialog=>dialog.historyNavigation),true);
+  assert.equal(await page.getByRole('dialog',{name:'Settings',exact:true}).evaluate(dialog=>dialog.matches(':modal')),true);
   await settings.getByRole('button',{name:'Voice',exact:true}).click();
   await waitFor(async()=>await heading()==='Voice','Settings-detail-'+context);
   await screenshot('settings-'+context+'-detail');
   adb('shell','input','keyevent','4');
-  await waitFor(async()=>await heading()==='Settings'&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-native-Back-to-list-'+context);
+  await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-native-Back-to-list-'+context);
   await screenshot('settings-'+context+'-list-after-native-back');
   adb('shell','input','keyevent','4');
   await waitFor(async()=>await settings.count()===0&&page.url()===original,'Settings-native-Back-to-chat-'+context);
@@ -117,7 +118,7 @@ async function verifySettingsBack(page,context){
   }
   await waitFor(async()=>await heading()==='AI','Settings-direct-AI-'+context);
   adb('shell','input','keyevent','4');
-  await waitFor(async()=>await heading()==='Settings'&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-direct-AI-native-Back-'+context);
+  await waitFor(async()=>await heading()==='Settings'&&await settings.isVisible()&&await page.evaluate(()=>history.state?.chisoSettings?.depth===1),'Settings-direct-AI-native-Back-'+context);
   adb('shell','input','keyevent','4');
   await waitFor(async()=>await settings.count()===0&&await page.getByRole('textbox',{name:'First message',exact:true}).isVisible(),'Settings-AI-Back-origin-'+context);
   await goChat(page);
