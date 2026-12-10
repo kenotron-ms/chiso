@@ -80,3 +80,27 @@ export const RetainedSetup:Story={parameters:{apiFixture:fixture('setup-uncertai
 export const SetupNotStarted:Story={parameters:{apiFixture:fixture('setup-not-started')},play:({canvasElement})=>details(canvasElement)};
 export const AccessDenied:Story={parameters:{apiFixture:fixture('access-denied')},play:({canvasElement})=>details(canvasElement)};
 export const PhoneRecovery:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('runtime-unavailable')},play:({canvasElement})=>details(canvasElement)};
+
+function unifiedToolsFixture(enabled:boolean,remote=false):ApiFixture {
+  const fallback=fixture('enabled-stopped');
+  const amplifier:LibraryAgent={id:'amplifier-unified',name:'Amplifier',installation:'present',enabled:true,auth:'verified',runtime:'stopped',revision:1,version:'1.0',updateAvailable:false,ready:true};
+  return request=>{
+    const path=request.url.pathname;
+    if(path.endsWith('/api/ai/library'))return fixtureJSON({agents:[amplifier],full:true,choices:[{harness:'amplifier-unified',provider:'configured'}]});
+    if(path.includes('/api/ai/library/amplifier-unified'))return fixtureJSON({agents:[amplifier]});
+    if(path.endsWith('/api/ai/unified/connection'))return fixtureJSON({mode:remote?'existing':'local',url:remote?'https://unified.example':'http://127.0.0.1:8941',tokenConfigured:true,sessionMcp:!remote&&enabled,sessionMcpLocal:!remote});
+    return fallback(request);
+  };
+}
+async function unifiedToolsDetails(canvasElement:HTMLElement):Promise<void>{
+  const library=canvasElement.querySelector<ChisoAgentLibrary>('chiso-agent-library');if(!library)return;
+  await library.updateComplete;
+  library.shadowRoot?.querySelector<HTMLElement>('[data-agent="amplifier-unified"]')?.click();
+  await library.updateComplete;
+  [...library.shadowRoot?.querySelectorAll<HTMLElement>('chiso-ui-button')||[]].find(button=>button.textContent?.trim()==='Connection settings')?.click();
+  await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+}
+export const AmplifierSessionTools:Story={parameters:{apiFixture:unifiedToolsFixture(true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
+export const AmplifierSessionToolsDisabled:Story={parameters:{apiFixture:unifiedToolsFixture(false)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
+export const AmplifierRemoteTools:Story={parameters:{apiFixture:unifiedToolsFixture(false,true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
+export const AmplifierSessionToolsPhone:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:unifiedToolsFixture(true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};

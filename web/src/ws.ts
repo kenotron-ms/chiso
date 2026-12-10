@@ -1,3 +1,5 @@
+import { browserDiagnostics } from './lib/browser-diagnostics.js';
+import { isOfflineScopeConfirmed } from './lib/offline-scope.js';
 import {
   SessiondType,
   encodePaneFrame,
@@ -1175,6 +1177,7 @@ export class ChisoSocket {
       // Belt and braces with _discard(): only the socket this instance is
       // currently flying may run the reconnect-time work below.
       if (this._ws !== ws) return;
+      if(new URL(this._url,location.href).searchParams.get('app')==='1')ws.send(JSON.stringify({type:'diagnostics-register',windowId:browserDiagnostics.windowId}));
       this._reconnectAttempts = 0;
       this._outageStartedAt = 0;
       this._clearTimer();
@@ -1215,6 +1218,13 @@ export class ChisoSocket {
       // Text frame — JSON control message
       if (typeof ev.data === 'string') {
         const raw = JSON.parse(ev.data) as Record<string, unknown>;
+        if(raw.type==='diagnostics-request') {
+          if(raw.windowId!==browserDiagnostics.windowId)return;
+          const requestId=raw.requestId;
+          const result=!isOfflineScopeConfirmed() ? Promise.resolve({status:'unavailable',reason:'browser account scope is unconfirmed'}) : raw.action==='clear' ? browserDiagnostics.clear() : browserDiagnostics.inspect({limit:Number(raw.limit)||50,component:typeof raw.component==='string' ? raw.component : undefined,after:typeof raw.after==='string' ? raw.after : undefined});
+          void result.then(result=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'diagnostics-result',requestId,result}));});
+          return;
+        }
         if (raw.type === SessiondType.Composition) this._attachmentReady = raw.workspaceId === this._lastAttachTarget;
         if (raw.type === 'connection-pong') {
           clearTimeout(this._probeTimer);
@@ -1260,6 +1270,7 @@ export class ChisoSocket {
     };
 
     ws.onclose = () => {
+      void browserDiagnostics.record({component:'websocket',operation:'stream-closed',error:'network-unavailable'});
       // A socket this instance already walked away from. Its close is not our
       // outage and must not schedule a second ladder.
       if (this._ws !== ws) return;

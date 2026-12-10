@@ -1,3 +1,4 @@
+import { browserDiagnostics } from './browser-diagnostics.js';
 import { readOfflineSnapshot, writeOfflineSnapshot } from './offline-snapshots.js';
 import { isMissingChat, markMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
@@ -72,7 +73,7 @@ class SDKChatStore {
       if(this.nameEvents!==source)return;
       try{agentLibrary.adopt(JSON.parse((event as MessageEvent).data));}catch{/* Reconnect/HTTP catch-up retains known state. */}
     });
-    source.onerror=()=>{if(this.nameEvents===source&&!document.hidden)agentLibrary.connectionInterrupted();};
+    source.onerror=()=>{void browserDiagnostics.record({component:'chat-stream',operation:'event-source',error:'network-unavailable'});if(this.nameEvents===source&&!document.hidden)agentLibrary.connectionInterrupted();};
     source.onopen = () => {
       if (this.nameEvents === source && Date.now()-this.lastResumeAt >= 250) void this.refresh();
     };

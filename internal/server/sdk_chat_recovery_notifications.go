@@ -20,6 +20,7 @@ import (
 // a notification. Persist the correlation and attempts independently of the
 // browser so a reload, second window, or server restart cannot mint new notices.
 type chatRecoveryIncident struct {
+	WorkNotificationID    string                         `json:"workNotificationId,omitempty"`
 	ID                    string                         `json:"id"`
 	Key                   string                         `json:"key"`
 	Chats                 map[string]*chatRecoveryTarget `json:"chats"`
@@ -342,24 +343,45 @@ func (h *sdkChatHost) recoveryNotificationLocked(incident *chatRecoveryIncident)
 	}
 	workID := ""
 	var workRefs []string
-	for _, item := range h.workItems {
+	workChats := map[string]bool{}
+	workIDs := make([]string, 0, len(h.workItems))
+	for id := range h.workItems {
+		workIDs = append(workIDs, id)
+	}
+	sort.Strings(workIDs)
+	for _, id := range workIDs {
+		item := h.workItems[id]
 		if item.Recovery != nil && item.Recovery.State == "exhausted" && slices.Contains(ids, workRecoveryChat(item)) {
+			workChats[workRecoveryChat(item)] = true
 			workRefs = append(workRefs, fmt.Sprintf("%s (%d recovery attempts)", item.Reference, item.Recovery.Attempts))
 			if workID == "" {
 				workID = item.ID
 			}
 		}
 	}
+	if workID != "" {
+		incident.WorkNotificationID = workID
+	} else {
+		workID = incident.WorkNotificationID
+	}
 	if len(workRefs) > 0 {
 		sort.Strings(workRefs)
 		detail = "Worker recovery needs a decision for " + strings.Join(workRefs, ", ") + ". Open Work to inspect the recorded attempts, resolve the named gate, then resume. "
-		if len(ids) > len(workRefs) {
-			detail += "For the other affected chats, inspect current work and tool results before choosing Continue. "
-		}
+		title = "Work recovery needs attention"
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !workChats[id] })
 		detail += "Accepted actions were not replayed."
 	}
 	if len(incident.ActionableOccurrences) > 1 {
 		detail = fmt.Sprintf("%d runtime interruptions. ", len(incident.ActionableOccurrences)) + detail
+	}
+	notificationType := "chat.incident"
+	resolved := allRecovered
+	if workID != "" {
+		notificationType = "work.attention"
+		if len(workRefs) == 0 {
+			resolved = true
+			ids = nil
+		}
 	}
 	names := map[string]string{}
 	for _, id := range ids {
@@ -373,7 +395,7 @@ func (h *sdkChatHost) recoveryNotificationLocked(incident *chatRecoveryIncident)
 	}
 	// Resolving an incident retracts it from unread/history surfaces; it does not
 	// create a success toast or resurrect an already dismissed notice.
-	return appNotification{ID: incident.ID, Type: "chat.incident", Severity: "error", Title: title, Detail: detail, SessionID: first, WorkID: workID, SessionIDs: ids, SessionNames: names, Occurrences: len(incident.ActionableOccurrences), Revision: incident.Revision, AttentionVersion: incident.AttentionVersion, At: incident.NotifiedAt, Resolved: allRecovered}, true
+	return appNotification{ID: incident.ID, Type: notificationType, Severity: "error", Title: title, Detail: detail, SessionID: first, WorkID: workID, SessionIDs: ids, SessionNames: names, Occurrences: len(incident.ActionableOccurrences), Revision: incident.Revision, AttentionVersion: incident.AttentionVersion, At: incident.NotifiedAt, Resolved: resolved}, true
 }
 
 func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncident) {
@@ -382,7 +404,14 @@ func (h *sdkChatHost) publishRecoveryIncidentLocked(incident *chatRecoveryIncide
 		h.saveRecoveryIncidentsLocked()
 		return
 	}
-	incident.Resolved = n.Resolved
+	// Global Work attention can resolve while an unrelated chat in this
+	// shared incident still needs recovery. Keep native recovery independent.
+	incident.Resolved = true
+	for _, target := range incident.Chats {
+		if target.State != "recovered" && target.State != "held" {
+			incident.Resolved = false
+		}
+	}
 	incident.Revision++
 	incident.NotifiedAt = time.Now().UTC()
 	h.saveRecoveryIncidentsLocked()
