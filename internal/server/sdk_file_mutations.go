@@ -21,14 +21,21 @@ func (s *Server) handleSDKUtilityMutation(w http.ResponseWriter, r *http.Request
 	}
 	defer root.Close()
 	source, ok := utilityRelative(r)
-	if !ok || !utilityMutationPath(source) {
+	if !ok || !utilityWritablePath(r, source) {
 		http.Error(w, "Choose an entry inside the project", http.StatusBadRequest)
 		return
 	}
 	var target string
 	if r.Method != http.MethodDelete {
 		target = r.URL.Query().Get("to")
-		if !utilityMutationPath(target) || target == source || strings.HasPrefix(target, source+string(filepath.Separator)) {
+		if target == "" {
+			http.Error(w, "Choose a destination", http.StatusBadRequest)
+			return
+		}
+		if base, browsing := r.Context().Value(utilityBrowseKey{}).(string); browsing {
+			target, _ = utilityFilesystemRelative(base, target)
+		}
+		if !utilityWritablePath(r, target) || target == source || strings.HasPrefix(target, source+string(filepath.Separator)) {
 			http.Error(w, "Choose a different destination inside the project", http.StatusBadRequest)
 			return
 		}
@@ -216,7 +223,7 @@ func (s *Server) handleSDKUtilityTerminalDirectory(w http.ResponseWriter, r *htt
 	}
 	defer root.Close()
 	rel, ok := utilityRelative(r)
-	if !ok || (rel != "." && !utilityMutationPath(rel)) {
+	if !ok || (rel != "." && !utilityWritablePath(r, rel)) {
 		http.Error(w, "Choose a folder inside the project", http.StatusBadRequest)
 		return
 	}
