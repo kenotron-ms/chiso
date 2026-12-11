@@ -120,7 +120,7 @@ const UTILITY_TITLES = new Map([
   ['skills', 'Skills'],
   ['memory', 'Memory'],
 ]);
-const LAST_MAIN_SURFACE_KEY = browserStorageKey('last-main-surface', 'muxterm.lastMainSurface');
+const LAST_MAIN_SURFACE_KEY = browserStorageKey('last-main-surface');
 const HISTORY_MAIN_SURFACE_KEY = 'muxtermMainSurface';
 function chatFromHash(): string | null {
   const params = new URLSearchParams(window.location.hash.slice(1));

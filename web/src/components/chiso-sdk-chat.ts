@@ -114,7 +114,7 @@ onMissingChat(({id,host})=>{
     }
   }
 });
-const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => browserStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`, !host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
+const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => browserStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`);
 function readDraft(id: string, kind: 'message' | 'agent'): string {
   const key = draftKey(id, kind);
   if(draftCache.has(key))return draftCache.get(key)!;
@@ -128,7 +128,7 @@ function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
 }
 type PendingDraftReceipt = { inputId:string; draft:string; superseded?:boolean; attachmentIds?:string[] };
 const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
-const pendingDraftKey = (id:string,host=chatHost(id)) => browserStorageKey(`pending-inputs:${JSON.stringify([host,id])}`, !host ? `chiso.chat.pending-inputs:${id}` : undefined);
+const pendingDraftKey = (id:string,host=chatHost(id)) => browserStorageKey(`pending-inputs:${JSON.stringify([host,id])}`);
 function pendingDrafts(id:string): PendingDraftReceipt[] {
   if(pendingDraftMemory.has(pendingDraftKey(id)))return pendingDraftMemory.get(pendingDraftKey(id))!;
   try {
