@@ -1,0 +1,36 @@
+name: Markdown preview Mac observation
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native-preview:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build observation app (never distribute this binary)
+        run: |
+          python3 desktop/verify-markdown-preview-mac.py --instrument
+          trap 'python3 desktop/verify-markdown-preview-mac.py --restore' EXIT
+          desktop/build-mac.sh
+      - name: Observe native Markdown geometry and paint
+        run: python3 desktop/verify-markdown-preview-mac.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: markdown-preview-native-observations
+          path: ${{ runner.temp }}/markdown-preview-captures
