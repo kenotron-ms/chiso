@@ -3497,7 +3497,7 @@ export class ChisoSDKChat extends LitElement {
     const unsent = this.unsentIssue;
     if (unsent && unsent.scope === scope && unsent.draft === (this.pendingDraft ?? this.draft)) issues.push({
       id:`unsent:${unsent.id}`,kind:'unsent-draft',scope,operation:unsent.id,
-      text:`This message was not sent. ${unsent.detail}`,actions:[{id:'edit',label:'Edit unsent draft',run:() => {
+      text:unsent.detail,actions:[{id:'edit',label:'Edit unsent draft',run:() => {
         this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
         this.focusComposer();
       }}],
