@@ -68,7 +68,8 @@ A published remote-client APK upgrades under the same identity to the local
 installer. Existing remote URL preferences do not bypass the installer; opening
 the local workspace selects the private app gateway. The separately installed
 `.uml` prototype remains independent; installing the official package does not
-move or erase its Linux disk. Development keys and release keys differ.
+move or erase its Linux disk. Local variants share the loopback gateway port;
+stop the prototype runtime before starting the official app on the same device. Development keys and release keys differ.
 
 [Android signed upgrade identity](../.github/workflows/chiso-android-migration.yml)
 compares the new APK's signer and package with a published baseline. This replaces

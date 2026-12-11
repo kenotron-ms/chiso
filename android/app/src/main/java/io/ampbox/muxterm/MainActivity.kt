@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import io.ampbox.muxterm.notify.FleetWatchService
 import io.ampbox.muxterm.local.LocalRuntimeActivity
 import io.ampbox.muxterm.local.LocalRuntimeGateway
+import io.ampbox.muxterm.local.LocalRuntimeService
 
 /**
  * A plain WebView that hosts Chiso and grants it capabilities.
@@ -64,6 +65,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (openRuntimeWhenNeeded()) return
 
         // Allow `adb shell am start -n io.ampbox.muxterm/.MainActivity -e url https://host`
         // to repoint the wrapper without a rebuild.
@@ -108,7 +110,8 @@ class MainActivity : android.app.Activity() {
 
         requestStartupPermissions()
 
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null || LocalRuntimeGateway.isLocalUrl(currentUrl)) {
+            // A restored legacy WebView must not override the local gateway URL.
             Log.i(TAG, "loading $currentUrl")
             webView.loadUrl(currentUrl)
         } else {
@@ -135,6 +138,15 @@ class MainActivity : android.app.Activity() {
         CookieManager.getInstance().flush()
     }
 
+    /** Recents and old notification intents can restore this activity directly. */
+    private fun openRuntimeWhenNeeded(): Boolean {
+        if (!BuildConfig.LOCAL_RUNTIME || LocalRuntimeService.ready) return false
+        startActivity(Intent(this, LocalRuntimeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+        return true
+    }
+
     /**
      * Two jobs. The service must be started from a visible Activity (Android
      * 12+ forbids starting a while-in-use foreground service from the
@@ -144,6 +156,7 @@ class MainActivity : android.app.Activity() {
      */
     override fun onResume() {
         super.onResume()
+        if (!::webView.isInitialized) return
         FleetWatchService.appInForeground = true
         if (FleetWatchService.isEnabled(this)) FleetWatchService.start(this)
     }
@@ -168,6 +181,7 @@ class MainActivity : android.app.Activity() {
      */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (openRuntimeWhenNeeded()) return
         intent?.getStringExtra("url")?.let {
             UrlResolver.saveUrl(this, it)
             currentUrl = it
@@ -298,7 +312,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (::webView.isInitialized) webView.saveState(outState)
     }
 
     override fun onDestroy() {
@@ -355,7 +369,7 @@ class MainActivity : android.app.Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        chromeClient.onRuntimePermissionResult(requestCode, permissions, grantResults)
+        if (::chromeClient.isInitialized) chromeClient.onRuntimePermissionResult(requestCode, permissions, grantResults)
     }
 
     // -----------------------------------------------------------------------
