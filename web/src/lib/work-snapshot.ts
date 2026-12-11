@@ -5,7 +5,7 @@ import { offlineStorageKey } from './offline-scope.js';
 import type { WorkReference } from './chat-markdown-policy.js';
 import type { WorkStep } from '../components/work-plan.js';
 
-export type WorkReport = {revision:number;kind:'plans'|'progress';at:string;targets:{kind:string;sessionId?:string;scope?:string}[]};
+export type WorkReport = {revision:number;kind:'plans'|'progress'|'goal';goalRevision?:number;at:string;targets:{kind:string;sessionId?:string;scope?:string}[]};
 export type WorkSnapshot = Omit<WorkReference,'remoteHost'|'reference'> & {
   reference?:string; revision?:number; plan?:WorkStep[]; planRevision?:number;
   report?:WorkReport; reports?:WorkReport[];
