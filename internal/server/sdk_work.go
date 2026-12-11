@@ -1634,7 +1634,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "completing filed graph work requires an outcome and verification evidence in the completion update", http.StatusConflict)
 		return
 	}
-	if req.Status == "done" && completion == nil && resolveWork(&copy) && (copy.ResolveRun == nil || copy.ResolveRun.Phase != "verified" || copy.ResolveRun.Verification == "") {
+	if req.Status == "done" && completion == nil && resolveWork(&copy) && !resolveAcceptanceReady(&copy) {
 		h.mu.Unlock()
 		http.Error(w, "independently verify the Resolve return before completing Work", 409)
 		return

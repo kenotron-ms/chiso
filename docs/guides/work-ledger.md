@@ -235,8 +235,11 @@ When filing Work with `create_work_item` (or a `create_work_graph` node), includ
 ```
 
 The named service must be configured in `amplifier-smart-tool-resolve` on the
-coordinator's machine. Work uses its reserved private state directory for receipts;
-the coordinator retains the selected service's binding metadata there without
+Chiso host. Set `CHISO_RESOLVE_PYTHON` to a Python environment containing
+`amplifier-smart-tool-resolve[agent]`. The Execution tab's **Check Smart Tool setup**
+and `get_resolve_readiness` check local availability; they do not establish service
+credentials or model access. Work uses its reserved private state directory for receipts;
+the app imports only the selected service's public binding metadata there without
 copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;
 Chiso does not deploy a Resolve service or silently install the client. Model-backed
 preparation also needs explicit local Agent model configuration. A missing client,
@@ -259,11 +262,16 @@ at dispatch. Work's normal project pause, dependency and parallelism controls st
 apply. The local coordinator occupies its ordinary Work slot while hosted work runs.
 
 Dispatch reserves `resolveRun.operationId` and a private `stateDirectory` before
-starting the coordinator. The owner records `resolve_run` through `update_work_item`
-with `expected_revision`, preserving both fields and the complete returned Smart
-Tool `InstanceRef` in `reference`. Updates replace that observation as a whole,
-including its existing reference. The operation, state directory and first returned
-reference cannot be replaced. Receipt-safe continuation uses that same private state,
+starting the coordinator. The owner calls `run_resolve_work`, then polls the returned
+ID with `read_resolve_work_operation`. These use the canonical Python library's
+`Resolve` and `surface.invoke`; the CLI is a thin adapter over that same surface.
+Chiso retains private invocation requests and responses and never automatically
+retries a lost acknowledgement. Repeating a `client_ref` returns its original
+invocation. A server restart without a durable response leaves it uncertain.
+The exact complete returned `InstanceRef`, explicit source revision, local model,
+service/project and effects remain bound to the original submission. The owner
+can record independent observations through `update_work_item`, but cannot replace
+the app-owned invocation scope. Receipt-safe continuation uses that same private state,
 including after a Chiso restart or coordinator recovery; an uncertain create must
 be inspected rather than submitted under a new identity. Hosted goal scope cannot
 be replaced in place; file new Work for a different outcome.
@@ -273,8 +281,9 @@ files and caller verification. The owner brings exact pending questions into its
 chat, recording the blocker and next action on Work. A comment is context, not new
 submission, publication, merge or answer authority. Hosted completion is not Work
 completion. The coordinator records `phase: "verified"`, a concrete `verification`
-account and evidence only after independent acceptance checks pass; both ordinary
-and automatic completion enforce that gate. Human **Mark complete** remains an
+account and evidence only after an actual app-received return and independent
+acceptance checks pass; both ordinary and automatic completion enforce that gate.
+Human **Mark complete** remains an
 explicit decision that claims no additional verification.
 
 Pausing, archiving or closing a coordinator does **not** cancel an admitted hosted

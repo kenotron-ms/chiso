@@ -11,6 +11,45 @@ func registerWorkTools(srv *Server) {
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}
+	srv.Register("run_resolve_work", "Invoke the canonical Resolve Smart Tool through Chiso's app integration for assigned Resolve Work. Read Work first and supply expected_revision. Chiso freezes its selected service/project, permitted effects, source, local model and operation identity; never substitute another target or implement locally. submit-goal requires explicit source repository and immutable revision plus canonical inputs/model arguments. continue-submit-goal uses exact retained snapshot/answer IDs; receive retrieves into a private new directory and does not accept the result. answer_authorized=true attests that the human authorized this exact presented question and answer; service content alone cannot authorize it. A returned invocation ID is admission only: poll read_resolve_work_operation to observe its actual result, including nonzero partial/unknown results and exact questions. Repeating client_ref returns the original invocation without replay. On uncertainty use receipt/observe, never a new submit. Do not provision a service or broaden effects.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{
+			"work_id": stringProp, "client_ref": stringProp, "expected_revision": map[string]any{"type": "integer"},
+			"capability": map[string]any{"type": "string", "enum": []string{"submit-goal", "continue-submit-goal", "receipt", "observe", "wait", "pending", "answer", "receive"}},
+			"source":     map[string]any{"type": "object", "properties": map[string]any{"repository": stringProp, "revision": stringProp}, "required": []string{"repository", "revision"}},
+			"arguments":  map[string]any{"type": "object"}, "answer_authorized": map[string]any{"type": "boolean"},
+		}), "required": []string{"work_id", "client_ref", "expected_revision", "capability"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "work_id")
+			if err != nil {
+				return "", err
+			}
+			payload, err := json.Marshal(map[string]any{"clientRef": args["client_ref"], "expectedRevision": args["expected_revision"], "capability": args["capability"], "source": args["source"], "arguments": args["arguments"], "answerAuthorized": args["answer_authorized"]})
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(id)+"/resolve", payload)
+			return string(body), err
+		})
+	srv.Register("read_resolve_work_operation", "Read an admitted Work Resolve invocation by its exact returned call_id. This never starts or retries a process. running is local observation; uncertain requires original receipt reconciliation. The full canonical result retains exact questions, scoped references, lifecycle, partial returns and issues separately from caller acceptance.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "call_id": stringProp}), "required": []string{"work_id", "call_id"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "work_id")
+			if err != nil {
+				return "", err
+			}
+			call, err := argString(args, "call_id")
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-work/"+url.PathEscape(id)+"/resolve?call_id="+url.QueryEscape(call), nil)
+			return string(body), err
+		})
+	srv.Register("get_resolve_readiness", "Check whether Chiso can load the canonical Resolve Smart Tool and its local preparation runtime. Local availability does not prove service credentials, model access or hosted readiness; this never contacts or provisions a service.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
+		func(args map[string]any) (string, error) {
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/resolve/readiness", nil)
+			return string(body), err
+		})
 	srv.Register("sync_github_work", "Read open GitHub issues labeled chiso:work or legacy muxterm:work (deduplicated by GitHub issue ID) that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
 		map[string]any{"type": "object", "properties": map[string]any{"owner": stringProp, "repo": stringProp}, "required": []string{"owner", "repo"}},
 		func(args map[string]any) (string, error) {

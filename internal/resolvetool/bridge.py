@@ -1,0 +1,65 @@
+"""Chiso's process boundary to the canonical Resolve library; no service workflow here."""
+
+import asyncio
+import importlib.metadata
+import importlib.util
+import json
+import os
+import sys
+
+
+def failure(capability, code, message):
+    return {"capability": capability, "outcome": "failed", "data": {},
+            "issues": [{"code": code, "message": message}]}
+
+
+async def main():
+    os.umask(0o077)
+    envelope = json.load(sys.stdin)
+    capability = envelope["capability"]
+    try:
+        from resolve_smart_tool import Resolve
+        from resolve_smart_tool.models import ToolError
+        from resolve_smart_tool.surface import invoke
+    except ImportError:
+        return failure(capability, "client_missing",
+                       "Install amplifier-smart-tool-resolve in the configured Chiso Resolve Python environment.")
+
+    try:
+        if capability == "readiness":
+            # Importability is deliberately distinct from service/model readiness.
+            return {"capability": capability, "outcome": "completed", "data": {
+                "client_version": importlib.metadata.version("amplifier-smart-tool-resolve"),
+                "agent_installed": importlib.util.find_spec("amplifier_agent") is not None,
+                "service_checked": False, "model_checked": False}, "issues": []}
+        with Resolve(envelope["state_directory"]) as client:
+            service = envelope.get("service")
+            if service:
+                try:
+                    client.binding(service)
+                except ToolError as exc:
+                    if exc.code != "service_missing":
+                        raise
+                    # Import only the selected public binding metadata, never credentials.
+                    # A private binding, once retained, is never overwritten on recovery.
+                    with Resolve(envelope.get("bindings_directory")) as configured:
+                        client.configure(service, configured.binding(service))
+            result = await invoke(client, capability, envelope["request"])
+            return result.model_dump(mode="json")
+    except ToolError as exc:
+        return failure(capability, exc.code, str(exc))
+    except (ValueError, TypeError, KeyError, OSError):
+        # Validation errors can contain supplied secrets. Never return their repr.
+        return failure(capability, "invalid_request_or_local_io",
+                       "Check the canonical capability request and private state directory; no automatic retry was performed.")
+
+
+if __name__ == "__main__":
+    try:
+        result = asyncio.run(main())
+    except Exception:
+        result = failure("unknown", "bridge_interrupted",
+                         "The local bridge did not finish. Inspect the retained operation receipt before any retry.")
+    print(json.dumps(result, ensure_ascii=False))
+    sys.exit({"completed": 0, "needs_input": 2, "partial": 3,
+              "failed": 1, "cancelled": 130, "unknown": 4}[result["outcome"]])

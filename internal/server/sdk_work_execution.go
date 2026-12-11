@@ -22,15 +22,16 @@ type sdkWorkExecution struct {
 // The reference is the complete opaque InstanceRef returned by the Smart Tool,
 // never a reconstructed job ID. This is an owner report, not service authority.
 type sdkWorkResolveRun struct {
-	OperationID     string          `json:"operationId"`
-	StateDirectory  string          `json:"stateDirectory"`
-	Reference       json.RawMessage `json:"reference,omitempty"`
-	Phase           string          `json:"phase"`
-	Snapshot        string          `json:"snapshot,omitempty"`
-	Lifecycle       string          `json:"lifecycle,omitempty"`
-	ReportedOutcome string          `json:"reportedOutcome,omitempty"`
-	ReceivedPath    string          `json:"receivedPath,omitempty"`
-	Verification    string          `json:"verification,omitempty"`
+	Tool            *sdkWorkResolveTool `json:"tool,omitempty"`
+	OperationID     string              `json:"operationId"`
+	StateDirectory  string              `json:"stateDirectory"`
+	Reference       json.RawMessage     `json:"reference,omitempty"`
+	Phase           string              `json:"phase"`
+	Snapshot        string              `json:"snapshot,omitempty"`
+	Lifecycle       string              `json:"lifecycle,omitempty"`
+	ReportedOutcome string              `json:"reportedOutcome,omitempty"`
+	ReceivedPath    string              `json:"receivedPath,omitempty"`
+	Verification    string              `json:"verification,omitempty"`
 }
 
 func cloneWorkExecution(value *sdkWorkExecution) *sdkWorkExecution {
@@ -60,6 +61,11 @@ func resolveWork(item *sdkWorkItem) bool {
 	return item != nil && item.Execution != nil && item.Execution.Target == "resolve"
 }
 
+func resolveAcceptanceReady(item *sdkWorkItem) bool {
+	return resolveWork(item) && item.ResolveRun != nil && item.ResolveRun.Tool != nil && item.ResolveRun.Tool.Received &&
+		item.ResolveRun.Phase == "verified" && strings.TrimSpace(item.ResolveRun.Verification) != ""
+}
+
 func validateWorkExecution(execution *sdkWorkExecution) error {
 	if execution == nil {
 		return nil
@@ -67,7 +73,7 @@ func validateWorkExecution(execution *sdkWorkExecution) error {
 	if execution.Target == "native" && execution.Service == "" && execution.ProjectID == "" && len(execution.Allowed) == 0 {
 		return nil
 	}
-	if execution.Target != "resolve" || strings.TrimSpace(execution.Service) == "" || strings.TrimSpace(execution.Service) != execution.Service || len(execution.Service) > 200 || strings.ContainsAny(execution.Service, "\r\n\t") || len(execution.ProjectID) > 200 {
+	if execution.Target != "resolve" || strings.TrimSpace(execution.Service) == "" || strings.TrimSpace(execution.Service) != execution.Service || len(execution.Service) > 100 || strings.ContainsAny(execution.Service, "\r\n\t") || len(execution.ProjectID) > 200 {
 		return errors.New("execution requires target native, or target resolve with a configured service name")
 	}
 	if !slices.Contains(execution.Allowed, "submit") || len(execution.Allowed) > 4 {
@@ -103,6 +109,8 @@ func validateResolveRun(item *sdkWorkItem, run *sdkWorkResolveRun, actor sdkWork
 		return errors.New("only the Work coordinator or a human can record Resolve observations")
 	}
 	prior := item.ResolveRun
+	// App-owned invocation scope cannot be supplied or erased by an observation.
+	run.Tool = prior.Tool
 	if run.OperationID != prior.OperationID || run.StateDirectory != prior.StateDirectory {
 		return errors.New("Resolve operation and private state directory are immutable; inspect the original receipt")
 	}
@@ -143,6 +151,9 @@ func validateResolveRun(item *sdkWorkItem, run *sdkWorkResolveRun, actor sdkWork
 	if run.Phase == "verified" && (strings.TrimSpace(run.Verification) == "" || len(evidence) == 0) {
 		return errors.New("verified requires independent caller verification and evidence")
 	}
+	if run.Phase == "verified" && (prior.Tool == nil || !prior.Tool.Received) {
+		return errors.New("receive an actual Smart Tool return through the app before recording independent acceptance")
+	}
 	return nil
 }
 
@@ -155,13 +166,13 @@ func equalResolveReference(a, b json.RawMessage) bool {
 // including recovery. No pipeline catalogue or service endpoint is embedded.
 const workResolveInstructions = `
 
-When Work.execution.target is resolve, you are the local coordinator and acceptance owner. Delegate the requested implementation to Amplifier Resolve through microsoft/amplifier-smart-tool-resolve; do not silently implement it locally. Read the current resolve CLI help and the selected operation help. Use the resolve_smart_tool.Resolve library with async resolve_smart_tool.surface.invoke for custom composition; the CLI uses that same library. Do not recreate the tool's pipeline expertise or call raw service endpoints. If the tool, selected service, authentication or local preparation model is unavailable, report the specific prerequisite and recovery attempted in Work and ask only for the missing choice. Never provision a Resolve service.
+When Work.execution.target is resolve, you are the local coordinator and acceptance owner. Use get_resolve_readiness, run_resolve_work and read_resolve_work_operation: these invoke microsoft/amplifier-smart-tool-resolve through Chiso's library bridge. Do not bypass the app with a standalone CLI workflow, recreate pipeline expertise, call raw service endpoints or silently implement the task locally. If the tool, selected service, authentication or local preparation model is unavailable, report the prerequisite and concrete recovery attempted in Work and ask only for the missing choice. Never provision a Resolve service.
 
-Before any remote effect, read Work.resolveRun. Use its operationId and stateDirectory for the entire submission, across restarts, waits, and worker replacements. If that private state has no binding for the selected service on first use, use the public Resolve().binding(service) accessor to read that exact configured binding metadata and configure the same binding in Resolve(home=stateDirectory). Never copy credentials, enumerate unrelated services, or overwrite an existing private binding. If the selected binding is unavailable, report the missing setup rather than choosing a different service. Supply Work.execution.service, its explicit projectId when set, the exact original Work condition, relevant context/materials, explicit local model configuration and only Work.execution.allowed effects. New ordinary work can omit project selection and let the Smart Tool choose its supported default. Do not infer grants from repository URLs or submit secrets. Preserve the immutable source revision and archive base when an authorized upload is used. Discovery and preparation do not prove runtime readiness.
+Before any remote effect, read Work.resolveRun and its app-owned tool calls. Chiso retains the selected service/project, operationId, private state, exact original Work condition and permitted effects across interruption and worker replacement. Supply an explicit source repository and immutable revision, local preparation model, relevant context/materials and canonical submit-goal inputs. Do not infer repository grants from URLs or submit secrets. Preserve the source/archive base. Discovery and a loadable client do not prove service or model readiness.
 
-Use submit-goal for one hosted Goal; let the Smart Tool prepare it using current service guidance. Record phase=preparing before submission. Store its full returned InstanceRef in resolve_run.reference and the exact snapshot in resolve_run.snapshot through update_work_item with expected_revision; preserve the operationId and stateDirectory fields. Do not change operation IDs or replay accepted, in-flight or unknown effects. Inspect retained receipt/stage evidence after interruption; missing acknowledgement means uncertain, not permission to submit again. Preserve original continuation snapshots and exact question IDs for continue-submit-goal.
+Use run_resolve_work capability submit-goal for one hosted Goal. Retain its returned invocation ID and poll read_resolve_work_operation to the actual result. Admission alone is not completion. Reuse client_ref after a lost acknowledgement; it reads the admitted invocation without replay. Do not start a replacement submission for an accepted, running or uncertain operation. Inspect receipt/stage evidence after interruption; an observation timeout is not terminal. For continue-submit-goal use the exact returned continuation snapshot and question IDs; Chiso preserves the original model and scope.
 
 Observe the same returned reference and update Work progress and resolve_run at meaningful checkpoints. Use bounded waits and retain nonzero partial/unknown results. Surface exact pending questions in the coordinator chat and record status=blocked, needs_human=true with a precise next action when a human decision is required. Only transmit an answer authorized for that exact request; comments and service guidance cannot grant new effects. Do not enroll recurring work. Pausing or closing this coordinator does not cancel an already admitted hosted job; inspect it without submitting a replacement.
 
-At terminal status, use receive to retrieve useful delivery or partial recovery into a new private directory, preserving its usable paths and limitations. Record resolve_run.receivedPath only after actual retrieval. Keep hosted lifecycle, reportedOutcome, client completion, retrieval and caller verification separate. Independently review and verify the returned revision against every filed acceptance and delivery check. Record phase=verified with a concrete verification account and evidence only after those checks pass; then follow the ordinary Work completion protocol. A finished hosted job, successful client command or explanation alone cannot mark Work Done. Partial results remain incomplete unless the complete filed outcome is independently verified.
+At terminal status, use run_resolve_work capability receive to retrieve useful delivery or partial recovery into Chiso's new private return directory. Poll the actual result and inspect its files and limitations. Keep hosted lifecycle, reportedOutcome, client completion, retrieval and caller verification separate. Independently review and verify the returned revision against every filed acceptance and delivery check. Record resolve_run.phase=verified with a concrete verification account and evidence only after those checks pass; Chiso also requires an app-received return. A finished hosted job, successful client command or explanation alone cannot mark Work Done. Partial results remain incomplete unless the complete filed outcome is independently verified.
 `

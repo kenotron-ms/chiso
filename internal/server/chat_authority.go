@@ -58,6 +58,9 @@ func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
 }
 
 func agentChatPathAllowed(method, path string) bool {
+	if path == "/api/resolve/readiness" {
+		return method == http.MethodGet
+	}
 	if path == "/api/sdk-memory/lenses" {
 		return method == http.MethodGet
 	}
@@ -105,6 +108,7 @@ func agentChatPathAllowed(method, path string) bool {
 	if strings.HasPrefix(path, "/api/sdk-work/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/sdk-work/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
+			(len(parts) == 2 && parts[0] != "" && parts[1] == "resolve" && (method == http.MethodGet || method == http.MethodPost)) ||
 			(len(parts) == 2 && parts[0] != "" && parts[1] == "blockers" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "blockers" || parts[1] == "updates" || parts[1] == "restore" || parts[1] == "comments" || parts[1] == "start") && method == http.MethodPost) ||
 			(len(parts) == 3 && parts[0] != "" && parts[1] == "comments" && ((parts[2] == "unread" && method == http.MethodGet) || (parts[2] == "ack" && method == http.MethodPost))) ||
