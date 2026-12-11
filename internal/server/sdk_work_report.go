@@ -10,10 +10,11 @@ import (
 // waking a chat, or making a historic creator/participant link a notification.
 // The full update/evidence history remains on Work; the feed coalesces by Work.
 type sdkWorkReport struct {
-	Revision int            `json:"revision"`
-	Kind     string         `json:"kind"`
-	At       time.Time      `json:"at"`
-	Targets  []sdkWorkActor `json:"targets"`
+	Revision     int            `json:"revision"`
+	Kind         string         `json:"kind"`
+	At           time.Time      `json:"at"`
+	Targets      []sdkWorkActor `json:"targets"`
+	GoalRevision int            `json:"goalRevision,omitempty"`
 }
 
 func (h *sdkChatHost) recordWorkReportLocked(before, after *sdkWorkItem) {
@@ -32,6 +33,9 @@ func (h *sdkChatHost) recordWorkReportLocked(before, after *sdkWorkItem) {
 		before.Progress != after.Progress || before.Outcome != after.Outcome ||
 		before.BlockedReason != after.BlockedReason || before.NeedsHuman != after.NeedsHuman) {
 		kind = "progress"
+	}
+	if before.GoalCondition != after.GoalCondition && after.Readiness == "draft" && after.Status == "open" {
+		kind = "goal"
 	}
 	if kind == "" {
 		return
@@ -54,6 +58,9 @@ func (h *sdkChatHost) recordWorkReportLocked(before, after *sdkWorkItem) {
 		targets = append(targets, sdkWorkActor{Kind: "chat", SessionID: after.OwnerSessionID, Scope: scope})
 	}
 	after.Report = &sdkWorkReport{Revision: after.Revision, Kind: kind, At: after.UpdatedAt, Targets: targets}
+	if kind == "goal" {
+		after.Report.GoalRevision = after.GoalRevision
+	}
 	// Coalesce for each actual recipient, not just for the current owner. An
 	// owner change must preserve the former owner's already-addressed report
 	// on replay, without addressing future progress to that former owner.
