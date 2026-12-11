@@ -266,7 +266,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}/interrupt`)) return fixtureJSON({ok:true});
     if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}`)) {
       if (id.endsWith('human-steering-pending')) return new Promise<Response>(()=>{});
-      if (id.endsWith('human-steering-rejected')) { const response=fixtureJSON({error:'The native turn changed. Review the draft and send again.'},409); response.headers.set('X-Chiso-Input-Outcome','not-sent'); return response; }
+      if (id.endsWith('human-steering-rejected')) { const response=new Response('The native turn changed. Review the draft and send again.',{status:409}); response.headers.set('X-Chiso-Input-Outcome','not-sent'); return response; }
       return fixtureJSON({ok:true});
     }
     return fixtureJSON({error:`No chat fixture for ${method} ${url.pathname}`},501);
@@ -1211,7 +1211,8 @@ function humanSteeringStory(state:string, phone=false):Story {
       const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
       for(let attempt=0;attempt<100;attempt++) {
         const input=chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
-        if(input) {
+        if(input && chat?.shadowRoot?.querySelector('.block.user')) {
+          await new Promise(resolve=>setTimeout(resolve,100));
           input.value='Include the phone layout in your review.';input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
           await chat!.updateComplete;
           chat?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button.send')?.click();return;

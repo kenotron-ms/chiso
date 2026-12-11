@@ -3,7 +3,7 @@ import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '.
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import type { ChisoSDKChatSettings } from './chiso-sdk-chat-settings.js';
 import './chiso-watch-alert.js';
-import { hasBrowserStorageScope, browserStorageKey } from '../lib/browser-storage.js';
+import { browserStorageKey } from '../lib/browser-storage.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
@@ -106,12 +106,9 @@ const transcriptIdentity = (id:string,host='') => browserStorageKey(JSON.stringi
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);
-  if (hasBrowserStorageScope()) {
-    for (const key of [draftKey(id,'message',host),draftKey(id,'agent',host)]) {
-      draftCache.delete(key);
-      try {localStorage.removeItem(key);} catch { /* Storage unavailable. */ }
-    }
-  }
+  // A missing response invalidates this view, not the user's ordinary draft.
+  // The origin may now address another account/state root.
+
 });
 const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => browserStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`);
 function readDraft(id: string, kind: 'message' | 'agent', host=chatHost(id)): string {
