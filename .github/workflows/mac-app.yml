@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       android_pwa_only:
-        description: Run only the installed Android Chrome PWA offline rehearsal
+        description: Run only the installed Android Chrome PWA recovery rehearsal
         type: boolean
         default: false
       runtime_only:

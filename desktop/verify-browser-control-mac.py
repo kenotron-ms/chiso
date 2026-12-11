@@ -133,15 +133,15 @@ for index, (chat_id, title) in enumerate([
 }) + "\n")
 (chat_dir / f"{'a' * 32}.ndjson").write_text(json.dumps({
     "type":"assistant.delta", "sessionId":"a" * 32,
-    "at":"2026-01-01T00:00:00Z", "itemId":"offline-native-note",
-    "text":"Offline Mac recovery note stays readable.",
+    "at":"2026-01-01T00:00:00Z", "itemId":"native-recovery-note",
+    "text":"Native recovery note comes from the live server.",
 }) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
-from verify_offline_mac import offline_proxy, verify_native_offline
-proxy = offline_proxy(server_url)
+from verify_draft_recovery_mac import recovery_proxy, verify_native_draft_recovery
+proxy = recovery_proxy(server_url)
 settings.write_text(json.dumps({"keepSessionsOnQuit":False,
                                "serverURL":f"http://127.0.0.1:{proxy.server_port}/"})+'\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
@@ -466,10 +466,10 @@ try:
         from verify_recovery_mac import verify_native_recovery
         verify_native_recovery(native, native_ready, select_chat, chat_dir, captures)
         try:
-            verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
+            verify_native_draft_recovery(native, native_ready, select_chat, wait_for, bundle,
                                   home, data_home, server_url, log, captures, proxy)
         except Exception as error:
-            (captures / 'native-offline-failure.json').write_text(json.dumps(
+            (captures / 'native-draft-recovery-failure.json').write_text(json.dumps(
                 {'status':'FAIL','error':str(error),'proxy':proxy.state},indent=2)+'\n')
             raise
     if reduced:

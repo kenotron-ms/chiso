@@ -1,4 +1,4 @@
-name: Android Chrome PWA offline recovery
+name: Android Chrome PWA recovery
 
 on:
   workflow_call:
@@ -40,7 +40,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
             --name chiso-pwa --path "$RUNNER_TEMP/chiso-pwa-avd/chiso-pwa.avd" \
             --package 'system-images;android-36;google_apis_playstore;x86_64' --device pixel_7
-      - name: Install from Chrome and reopen the PWA with the network unavailable
+      - name: Install from Chrome and verify reconnect and online cold launch
         env:
           CHISO_ANDROID_PWA_HOST: ${{ runner.temp }}/chiso-android-pwa-host
         run: bash tools/verify-android-pwa-dtu.sh
