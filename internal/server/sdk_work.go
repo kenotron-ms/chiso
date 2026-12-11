@@ -88,6 +88,8 @@ type sdkWorkItem struct {
 	WaitingOn          []string                 `json:"waitingOn"`
 	Dispatch           *sdkWorkDispatch         `json:"dispatch,omitempty"`
 	Progress           string                   `json:"progress,omitempty"`
+	Report             *sdkWorkReport           `json:"report,omitempty"`
+	Reports            []sdkWorkReport          `json:"reports,omitempty"`
 	Plan               []sdkWorkStep            `json:"plan,omitempty"`
 	CreatePlan         []sdkWorkStep            `json:"createPlan,omitempty"`
 	PlanRevision       int                      `json:"planRevision,omitempty"`
@@ -547,14 +549,17 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		item.Recovery = &recovery
 	}
 	h.stampWorkMemoryLocked(item)
-	data, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
 	path := h.workPath(item.ID)
 	var previous sdkWorkItem
 	if old, readErr := os.ReadFile(path); readErr == nil {
 		_ = json.Unmarshal(old, &previous)
+	}
+	if previous.ID != "" && item.Revision > previous.Revision {
+		h.recordWorkReportLocked(&previous, item)
+	}
+	data, err := json.Marshal(item)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
