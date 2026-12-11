@@ -1,3 +1,4 @@
+import { refreshWorkSnapshot } from '../lib/work-snapshot.js';
 import { initializeOfflineScope } from '../lib/offline-scope.js';
 import { markMissingChat } from '../lib/missing-chats.js';
 import { apiPathForHost } from '../lib/base-path.js';
@@ -216,7 +217,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
           {...chat, id:secondReferenceChatId, title:'Publication', harness:'opencode'}]
         : [chat]);
     }
-    if (review && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) return fixtureJSON({work:[proposedWork]});
+    if (review && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) { const response=fixtureJSON({work:[proposedWork]}); response.headers.set('X-Chiso-Work-Scope','a'.repeat(64)); return response; }
     if (review && method === 'GET' && url.pathname.endsWith(`/api/sdk-work/${proposedWork.id}`)) return fixtureJSON(proposedWork);
     if (showReferences && method === 'GET' && url.pathname.endsWith('/api/sdk-work')) {
       return fixtureJSON({work:[referenceWork, secondReferenceWork]});
@@ -1086,3 +1087,45 @@ export const AllWorkStepsSkipped:Story = {args:{sessionId:'storybook-skipped-pla
 export const ZeroWorkStepsDone:Story = {args:{sessionId:'storybook-zero-plan'},parameters:{apiFixture:planFixture('storybook-zero-plan','zero')},play:({canvasElement})=>showPlan(canvasElement)};
 
 export const AmbiguousWorkOwner:Story = {args:{sessionId:'storybook-ambiguous-owner'},parameters:{apiFixture:planFixture('storybook-ambiguous-owner','ambiguous-owner')},play:({canvasElement})=>showPlan(canvasElement)};
+
+// Attention is a journal/report event, not a property inferred from a catalogue.
+const changedAttentionBase=chatFixture('storybook-chat-work-review-account-change');
+let attentionAccountChanged=false;
+let changedAttentionReads=0;
+export const AttentionAfterAccountChange:Story = {
+  args:{sessionId:'storybook-chat-work-review-account-change'},
+  parameters:{apiFixture:(request:Parameters<ApiFixture>[0])=>{
+    const response=changedAttentionBase(request);
+    if(request.method==='GET' && request.url.pathname.endsWith('/api/sdk-work')) {
+      const patch=(response:Response)=>{response.headers.set('X-Chiso-Work-Scope',(attentionAccountChanged ? 'b' : 'a').repeat(64));if(attentionAccountChanged)changedAttentionReads++;return response;};
+      return response instanceof Promise ? response.then(patch) : patch(response);
+    }
+    return response;
+  }},
+  play:async({canvasElement})=>{
+    await sdkChats.refresh();
+    const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    for(let attempt=0;attempt<100;attempt++){if(chat?.shadowRoot?.querySelector('.work-charm'))break;await new Promise(resolve=>setTimeout(resolve,50));}
+    if(!chat?.shadowRoot?.querySelector('.work-charm'))throw new Error('Initial addressed review did not render');
+    attentionAccountChanged=true;refreshWorkSnapshot('');
+    for(let attempt=0;attempt<100;attempt++){
+      await chat.updateComplete;
+      if(changedAttentionReads && !chat.shadowRoot?.querySelector('.work-charm')){chat.dataset['accountAttentionFenced']='true';return;}
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw new Error('The old account attention was replayed into the new account');
+  },
+};
+const goalReportId='storybook-goal-report-without-journal';
+const goalReportBase=chatFixture(goalReportId);
+export const GoalReportWithoutJournal:Story = {
+  args:{sessionId:goalReportId},
+  parameters:{apiFixture:(request:Parameters<ApiFixture>[0])=>{
+    if(request.method==='GET' && request.url.pathname.endsWith('/api/sdk-work')) {
+      const response=fixtureJSON({work:[{...referenceWork,ownerSessionId:undefined,status:'open',readiness:'draft',revision:8,goalRevision:3,goalFiledRevision:0,
+        report:{revision:8,kind:'goal',goalRevision:3,at:at(30),targets:[{kind:'remote-chat',sessionId:goalReportId,scope:'a'.repeat(64)}]}}]});
+      response.headers.set('X-Chiso-Work-Scope','a'.repeat(64));return response;
+    }
+    return goalReportBase(request);
+  }},
+};

@@ -153,6 +153,7 @@ type sdkEvent struct {
 	GoalControlVersion  *int                   `json:"goalControlVersion,omitempty"`
 	Topic               string                 `json:"topic,omitempty"`
 	WorkID              string                 `json:"workId,omitempty"`
+	WorkScope           string                 `json:"workScope,omitempty"`
 	WorkGoalRevision    int                    `json:"workGoalRevision,omitempty"`
 	Failed              bool                   `json:"failed,omitempty"`
 	Complete            bool                   `json:"complete,omitempty"`
@@ -439,6 +440,11 @@ func (h *sdkChatHost) notifyCatalogLocked(id string) {
 	}
 }
 func (h *sdkChatHost) appendEvent(event sdkEvent) {
+	if event.WorkID != "" && (event.Type == "work.attention" || event.Type == "work.goal.proposed") {
+		// Journal replay must carry the producing account, including when an
+		// SSH alias later resolves to another account with matching chat IDs.
+		event.WorkScope, _ = h.accountScope()
+	}
 	if event.ID == "" {
 		event.ID = sdkID()
 	}
