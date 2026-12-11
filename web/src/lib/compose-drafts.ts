@@ -1,3 +1,4 @@
+import { browserDiagnostics } from './browser-diagnostics.js';
 import { hasBrowserStorageScope } from './browser-storage.js';
 import type { ComposeAttachment } from './compose-attachments.js';
 
@@ -12,5 +13,5 @@ export function saveAuthoredDraft(key:string,value:string):void {
   try {
     if (value) localStorage.setItem(key,value); else localStorage.removeItem(key);
     composeDraftFailures.delete(key);
-  } catch { composeDraftFailures.add(key); }
+  } catch (error) { composeDraftFailures.add(key); void browserDiagnostics.record({component:'chat',operation:'draft-storage',error}); }
 }

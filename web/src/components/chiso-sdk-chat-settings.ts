@@ -1,3 +1,4 @@
+import { browserDiagnostics } from '../lib/browser-diagnostics.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { chatTarget, onMissingChat } from '../lib/missing-chats.js';
 import { readChatChoices } from '../lib/chat-choice-reads.js';
@@ -124,6 +125,7 @@ export class ChisoSDKChatSettings extends LitElement {
     .permission-picker { min-width:calc(5ch + var(--ui-control-sm)); }
   `;
   override updated(changed: Map<string, unknown>) {
+    if (changed.has('error') && this.error) void browserDiagnostics.record({component:'chat-settings',operation:this.failedChange ? 'selection' : 'read',error:this.error});
     if (changed.has('deferLoad') && this.deferLoad) { this.requestVersion++; this.readController?.abort(); this.loading = false; this.pending(false); }
     if (changed.has('sessionId') || changed.has('remoteHost')) {
       this.readController?.abort();

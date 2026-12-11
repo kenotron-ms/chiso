@@ -1016,6 +1016,13 @@ export class ChisoSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    // Preserve local evidence independently of chip eligibility. The diagnostic
+    // ring classifies/redacts messages and never publishes a notification.
+    for (const key of ['error','clipboardError','dictationError','recoveryError','goalNotice','goalifyError','chatActionError','agentHistoryError','detailsError','questionError'] as const) {
+      if (changed.has(key) && this[key]) void browserDiagnostics.record({component:'chat',operation:key,error:this[key]});
+    }
+    if ((changed.has('agentNotice') || changed.has('agentNoticeFailed')) && this.agentNoticeFailed && this.agentNotice)
+      void browserDiagnostics.record({component:'chat',operation:'agent-notice',error:this.agentNotice});
     if (changed.has('compact')) this.resizeUtilityForSpace();
     if (this.isConnected && this.activeSession && changed.has('attachments')) saveComposeAttachments(draftKey(this.activeSession,'message'),this.attachments);
     if (this.sideParentId && !this.sessionId) {
@@ -2499,6 +2506,7 @@ export class ChisoSDKChat extends LitElement {
       if(!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'error' || event.type === 'session.uncertain' || event.type === 'session.recovery-required') {
+      if (!this.replaying) void browserDiagnostics.record({component:'chat',operation:'turn-outcome',error:event.message || event.type});
       this.turnFinished.set(this.currentTurn, eventTime);
       this.unsuccessfulTurns.set(this.currentTurn, this.stopRequests.has(this.currentTurn) ? 'Stop unconfirmed' : event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
       this.stopping = false;
