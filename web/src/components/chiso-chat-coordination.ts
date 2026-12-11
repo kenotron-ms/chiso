@@ -26,6 +26,7 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 
 type WorkExecution = {target:'native'|'resolve';service?:string;projectId?:string;allowed?:string[]};
+type ResolveProject = {project_id:string;name:string;archived?:boolean};
 type ResolveOperation = {id:string;state:string;error?:string;result?:{capability:string;outcome:string;data:Record<string,unknown>;issues?:{id?:string;code?:string;message?:string;question?:unknown}[]}};
 type ResolveRun = {operationId:string;stateDirectory:string;phase:string;reference?:{instance_id?:string;project_id?:string};snapshot?:string;lifecycle?:string;reportedOutcome?:string;receivedPath?:string;verification?:string;tool?:{source:{repository:string;revision:string};model?:{provider?:string;model?:string};calls?:{id:string;capability:string}[]}};
 type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; sessionId?: string };
@@ -114,6 +115,7 @@ export class ChisoChatCoordination extends LitElement {
   @state() private resolveResponse?: {workId:string;callId:string;operation?:ResolveOperation;error?:string};
   @state() private resolveResponseLoading = false;
   @state() private projectExecutionSaving = false;
+  @state() private resolveProjects?: {projectId:string;version:number;projects?:ResolveProject[];loading:boolean;error?:string};
   @state() private selectedTab: DetailTab = 'overview';
   private selectedTabKey = '';
   private commentRef = '';
@@ -365,6 +367,7 @@ export class ChisoChatCoordination extends LitElement {
       this.resolveResponse=undefined;
       this.resolveResponseLoading=false;
       this.projectExecutionSaving=false;
+      this.resolveProjects=undefined;
       this.closeWorkActions();
       this.detail = undefined;
       this.control = undefined;
@@ -379,6 +382,7 @@ export class ChisoChatCoordination extends LitElement {
       this.githubSyncing = false;
       void this.refresh();
     }
+    if(this.control && this.renderRoot.querySelector('.parallel')?.matches(':popover-open'))void this.loadResolveProjects(this.control);
   }
   private path(path: string) { return apiPath(remoteChatPath(this.remoteHost, path)); }
   private async request<T>(path: string, init?: RequestInit, reportErrors = true): Promise<T> {
@@ -612,7 +616,8 @@ export class ChisoChatCoordination extends LitElement {
     </div>`;
   }
   private linkedResolveExecution(item?:WorkItem,control=this.control):WorkExecution|undefined {
-    const execution=item?.execution?.target==='resolve' ? item.execution : control?.resolveExecution || (control?.execution?.target==='resolve' ? control.execution : undefined);
+    const projectControl=!item || item.projectIds?.includes(control?.projectId || '') ? control : undefined;
+    const execution=item?.execution?.target==='resolve' ? item.execution : projectControl?.resolveExecution || (projectControl?.execution?.target==='resolve' ? projectControl.execution : undefined);
     return execution?.service ? {...execution,allowed:[...(execution.allowed || [])]} : undefined;
   }
   private executionFields(draft:WorkExecution,change:(value:Partial<WorkExecution>)=>void,busy:boolean,item?:WorkItem) {
@@ -637,6 +642,7 @@ export class ChisoChatCoordination extends LitElement {
       });
       if(scope!==this.refreshKey)return;
       this.control=updated;this.error='';
+      if(target==='resolve')void this.loadResolveProjects(updated);
     }catch(error){if(scope===this.refreshKey){this.error=String(error);void this.refresh();}}
     finally{if(scope===this.refreshKey)this.projectExecutionSaving=false;}
   }
@@ -647,7 +653,43 @@ export class ChisoChatCoordination extends LitElement {
         .options=${[{value:'native',label:'Chiso'},{value:'resolve',label:'Amplifier Resolve',disabled:!linked}]}
         ?disabled=${this.projectExecutionSaving} @change=${(event:Event)=>void this.changeProjectExecution(control,(event.target as ChisoUISelect).value as WorkExecution['target'])}></chiso-ui-select>
       <p>${linked ? 'Applies to new Work.' : 'Connect Resolve in this project’s chat.'}</p>
+      ${control.execution?.target==='resolve' && linked ? this.resolveProjectPicker(control) : nothing}
     </section>`;
+  }
+  private async loadResolveProjects(control:WorkControl,force=false) {
+    if(control.execution?.target!=='resolve')return;
+    if(!force && this.resolveProjects?.projectId===control.projectId && this.resolveProjects.version===control.version)return;
+    const scope=this.refreshKey;
+    this.resolveProjects={projectId:control.projectId,version:control.version,loading:true};
+    try{
+      const catalog=await this.request<{version:number;projects:ResolveProject[]}>(`/api/sdk-projects/${encodeURIComponent(control.projectId)}/resolve-projects`);
+      if(scope!==this.refreshKey || this.control?.projectId!==control.projectId || this.control.version!==control.version || this.control.execution?.target!=='resolve' || catalog.version!==control.version)return;
+      this.resolveProjects={projectId:control.projectId,version:control.version,projects:catalog.projects,loading:false};
+    }catch{
+      if(scope===this.refreshKey && this.control?.projectId===control.projectId && this.control.version===control.version)this.resolveProjects={projectId:control.projectId,version:control.version,loading:false,error:'Couldn’t load Resolve projects. Your selection is unchanged.'};
+    }
+  }
+  private async chooseResolveProject(control:WorkControl,projectId:string) {
+    const linked=this.linkedResolveExecution(undefined,control);
+    if(!linked || this.projectExecutionSaving)return;
+    this.projectExecutionSaving=true;const scope=this.refreshKey;
+    try{
+      const updated=await this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(control.projectId)}/work-control`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:control.version,execution:{...linked,projectId:projectId || undefined}})});
+      if(scope!==this.refreshKey)return;
+      this.control=updated;this.error='';
+      if(this.resolveProjects?.projectId===control.projectId)this.resolveProjects={...this.resolveProjects,version:updated.version};
+    }catch(error){if(scope===this.refreshKey){this.error=String(error);void this.refresh();}}
+    finally{if(scope===this.refreshKey)this.projectExecutionSaving=false;}
+  }
+  private resolveProjectPicker(control:WorkControl) {
+    const catalog=this.resolveProjects?.projectId===control.projectId && this.resolveProjects.version===control.version ? this.resolveProjects : undefined;
+    const selected=control.execution?.projectId || '';
+    const projects=(catalog?.projects || []).filter(project=>!project.archived);
+    const options=[{value:'',label:'Use default project'},...projects.map(project=>({value:project.project_id,label:project.name}))];
+    if(selected && !options.some(option=>option.value===selected))options.push({value:selected,label:'Current project'});
+    return html`<chiso-ui-select label="Resolve project" .value=${selected} .options=${options} ?disabled=${this.projectExecutionSaving || catalog?.loading || !catalog?.projects}
+      @change=${(event:Event)=>void this.chooseResolveProject(control,(event.target as ChisoUISelect).value)}></chiso-ui-select>
+      ${catalog?.loading ? html`<p role="status">Loading projects…</p>` : catalog?.error ? html`<p role="status">${catalog.error}</p><chiso-ui-button variant="quiet" size="small" @click=${()=>void this.loadResolveProjects(control,true)}>Retry</chiso-ui-button>` : nothing}`;
   }
   private renderExecution(item:WorkItem) {
     const execution=item.execution;
@@ -956,7 +998,10 @@ export class ChisoChatCoordination extends LitElement {
           this.renderRoot.querySelector<HTMLButtonElement>('.capacity')?.focus();
         }}
         @toggle=${(event: ToggleEvent) => {
-          if (event.newState === 'open') (event.target as HTMLElement).querySelector('chiso-ui-range-field')?.focus();
+          if (event.newState === 'open') {
+            (event.target as HTMLElement).querySelector('chiso-ui-range-field')?.focus();
+            void this.loadResolveProjects(control);
+          }
         }}>
         <h3>Work settings</h3><p>${control.active} of ${parallelism} running</p>
         <chiso-ui-range-field label="Parallel work" .min=${1} .max=${8} .value=${parallelism} unit=" at once"

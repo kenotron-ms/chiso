@@ -119,6 +119,9 @@ func agentChatPathAllowed(method, path string) bool {
 	}
 	if strings.HasPrefix(path, "/api/sdk-projects/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/sdk-projects/"), "/")
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "resolve-projects" {
+			return method == http.MethodGet
+		}
 		return len(parts) == 2 && parts[0] != "" && parts[1] == "work-control" && (method == http.MethodGet || method == http.MethodPatch)
 	}
 	if path == "/api/sdk-projects" || path == "/api/sdk-chats/search-content" {

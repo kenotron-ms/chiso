@@ -533,6 +533,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("DELETE /api/work-inbox/{id}", protect(http.HandlerFunc(s.handleWorkInboxSource)))
 	s.mux.Handle("POST /api/work-inbox/{id}/items/{issue}/{action}", protect(http.HandlerFunc(s.handleWorkInboxItem)))
 	s.mux.Handle("GET /api/resolve/readiness", protect(http.HandlerFunc(s.handleSDKResolveReadiness)))
+	s.mux.Handle("GET /api/sdk-projects/{id}/resolve-projects", protect(http.HandlerFunc(s.handleSDKResolveProjects)))
 	s.mux.Handle("GET /api/sdk-work/next", protect(http.HandlerFunc(s.handleSDKNextWork)))
 	s.mux.Handle("POST /api/sdk-work/graph", protect(http.HandlerFunc(s.handleSDKWorkGraph)))
 	s.mux.Handle("POST /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))

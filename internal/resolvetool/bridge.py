@@ -33,6 +33,12 @@ async def main():
                 "client_version": importlib.metadata.version("amplifier-smart-tool-resolve"),
                 "agent_installed": importlib.util.find_spec("amplifier_agent") is not None,
                 "service_checked": False, "model_checked": False}, "issues": []}
+        if capability == "projects":
+            # Catalog reads use the selected current configured binding/account,
+            # never a retained Work binding from a previous connection.
+            with Resolve(envelope.get("bindings_directory")) as client:
+                binding = client.binding(envelope["request"]["service"])
+                return client.projects(binding, member_only=True).model_dump(mode="json")
         with Resolve(envelope["state_directory"]) as client:
             service = envelope.get("service")
             if service:

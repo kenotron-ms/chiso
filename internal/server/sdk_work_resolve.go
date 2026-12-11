@@ -479,7 +479,7 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 			run.Phase = "submitted"
 		}
 	}
-	if data.Continuation != "" {
+	if data.Continuation != "" && len(tool.Reference) == 0 {
 		tool.Continuation = data.Continuation
 		tool.ContinuationParent = operation.Result.OperationID
 		run.Snapshot = data.Continuation
@@ -555,4 +555,74 @@ func (s *Server) handleSDKResolveReadiness(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeSDKJSON(w, http.StatusOK, result)
+}
+
+// Only the project's linked service is inspected. The canonical library owns
+// account authentication and member-project discovery; no model or effects run.
+func (s *Server) handleSDKResolveProjects(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	h := s.sdkChats
+	id := r.PathValue("id")
+	h.mu.Lock()
+	project := h.projects[id]
+	if project == nil {
+		h.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	linked := project.WorkResolveExecution
+	if linked == nil && project.WorkExecution != nil && project.WorkExecution.Target == "resolve" {
+		linked = project.WorkExecution
+	}
+	if linked == nil || linked.Service == "" {
+		h.mu.Unlock()
+		http.Error(w, "Resolve is not connected to this project", http.StatusConflict)
+		return
+	}
+	service, version := linked.Service, project.WorkControlVersion
+	if version == 0 {
+		version = 1
+	}
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	result, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Invoke(ctx, resolvetool.Request{
+		Capability: "projects", StateDirectory: filepath.Join(h.dir, "resolve-projects", id),
+		Arguments: map[string]any{"service": service},
+	})
+	if err != nil || result.Outcome != "completed" {
+		http.Error(w, "Resolve projects could not be loaded. The configured selection is unchanged.", http.StatusServiceUnavailable)
+		return
+	}
+	h.mu.Lock()
+	current := h.projects[id]
+	currentVersion := 0
+	if current != nil {
+		currentVersion = current.WorkControlVersion
+		if currentVersion == 0 {
+			currentVersion = 1
+		}
+	}
+	unchanged := current != nil && currentVersion == version
+	h.mu.Unlock()
+	if !unchanged {
+		http.Error(w, "project configuration changed while loading Resolve projects", http.StatusConflict)
+		return
+	}
+	var catalog struct {
+		Projects []struct {
+			ID       string `json:"project_id"`
+			Name     string `json:"name"`
+			Archived bool   `json:"archived"`
+		} `json:"projects"`
+	}
+	if json.Unmarshal(result.Data, &catalog) != nil {
+		http.Error(w, "Resolve returned an invalid project catalog", http.StatusBadGateway)
+		return
+	}
+	if catalog.Projects == nil {
+		writeSDKJSON(w, http.StatusOK, map[string]any{"version": version, "projects": []any{}})
+		return
+	}
+	writeSDKJSON(w, http.StatusOK, map[string]any{"version": version, "projects": catalog.Projects})
 }

@@ -81,6 +81,7 @@ const fixture: ApiFixture = ({url,method,init}) => {
   if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON([...chats, unloadedChat, archivedChat].find(chat => chat.id === url.pathname.split('/').at(-1)) || {error:'Chat not found'}, [...chats, unloadedChat, archivedChat].some(chat => chat.id === url.pathname.split('/').at(-1)) ? 200 : 404);
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
+  if (url.pathname === `/api/sdk-projects/${projectId}/resolve-projects`) return fixtureJSON({version:control.version,projects:[{project_id:'member-welcome',name:'Member welcome'},{project_id:'project-search',name:'Project search'}]});
   if (url.pathname === `/api/sdk-projects/${projectId}/work-control`) {
     if (method === 'PATCH') {
       const body = JSON.parse(String(init?.body || '{}')) as {paused?:boolean;parallelism?:number;expectedVersion?:number;execution?:typeof control.execution};
@@ -320,3 +321,5 @@ export const ResolveQuestionsPhone:Story = {globals:{viewport:{value:'phone390',
 
 export const ResolveProjectDefaults: Story = {args:{resolveDefault:true},play:openScheduler};
 export const ResolveProjectDefaultsPhone: Story = {args:{resolveDefault:true},globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};
+
+export const ResolveProjectsUnavailable:Story = {args:{resolveDefault:true},parameters:{apiFixture:((request)=>request.url.pathname.endsWith('/resolve-projects') ? fixtureJSON({error:'Service unavailable'},503) : fixture(request)) satisfies ApiFixture},play:openScheduler};

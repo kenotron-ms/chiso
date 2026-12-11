@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,9 @@ func cloneWorkExecution(value *sdkWorkExecution) *sdkWorkExecution {
 	}
 	copy := *value
 	copy.Allowed = slices.Clone(value.Allowed)
+	if len(copy.Allowed) == 0 {
+		copy.Allowed = nil
+	}
 	return &copy
 }
 
@@ -101,6 +105,14 @@ func resolveRunObservation(run *sdkWorkResolveRun) *sdkWorkResolveRun {
 	}
 	observation := *run
 	observation.Tool = nil
+	if len(observation.Reference) != 0 {
+		var reference any
+		decoder := json.NewDecoder(bytes.NewReader(observation.Reference))
+		decoder.UseNumber()
+		if decoder.Decode(&reference) == nil {
+			observation.Reference, _ = json.Marshal(reference)
+		}
+	}
 	return &observation
 }
 

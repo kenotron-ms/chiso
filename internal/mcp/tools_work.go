@@ -79,6 +79,17 @@ func registerWorkTools(srv *Server) {
 			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-projects/"+url.PathEscape(id)+"/work-control", nil)
 			return string(body), err
 		})
+	srv.Register("get_project_resolve_projects", "List member projects from this project's linked Resolve service using the canonical Smart Tool and current account. This read-only catalog does not submit work or change the configured selection. Retain the returned version when selecting a project with set_project_work_execution.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp}), "required": []string{"project_id"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "project_id")
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-projects/"+url.PathEscape(id)+"/resolve-projects", nil)
+			return string(body), err
+		})
+
 	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native} or target resolve with its configured Smart Tool service and the project configuration and requested Work. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp, "execution": executionProp, "expected_version": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"project_id", "execution", "expected_version"}},
 		func(args map[string]any) (string, error) {

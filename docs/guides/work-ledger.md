@@ -224,6 +224,10 @@ selections agree. Conflicting defaults require an explicit per-item execution
 choice. A filing retry retains its original snapshot even if those defaults
 later disagree.
 
+When Resolve is selected, **Resolve project** lists member projects from the linked
+service. Loading or a listing failure preserves the configured selection. The
+project chat can read the same catalog with `get_project_resolve_projects`.
+
 You can also tell a chat to make Resolve the project's preference. It reads
 `get_project_work_settings`, then uses `set_project_work_execution` with the current
 version. A one-off delegation request changes only that Work, not the project.
