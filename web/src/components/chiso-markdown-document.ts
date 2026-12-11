@@ -178,14 +178,18 @@ export class ChisoMarkdownDocument extends LitElement {
       if (chunks[middle].getBoundingClientRect().bottom <= top) low = middle + 1;
       else high = middle;
     }
-    const blocks = Array.from(chunks[low].children);
-    const block = blocks.findIndex(element => {
-      const rect = element.getBoundingClientRect();
-      return rect.height > 0 && rect.bottom > top;
-    });
-    if (block < 0) return;
-    this.position = { chunk:low, block, offset:blocks[block].getBoundingClientRect().top - top,
-      renderedChunks:this.visibleChunks, atEnd:root.scrollTop + root.clientHeight >= root.scrollHeight - 2 };
+    for (let index = low; index < chunks.length; index++) {
+      if (chunks[index].getBoundingClientRect().top >= top + root.clientHeight) break;
+      const blocks = Array.from(chunks[index].children);
+      const block = blocks.findIndex(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.height > 0 && rect.bottom > top;
+      });
+      if (block < 0) continue;
+      this.position = { chunk:index, block, offset:blocks[block].getBoundingClientRect().top - top,
+        renderedChunks:this.visibleChunks, atEnd:root.scrollTop + root.clientHeight >= root.scrollHeight - 2 };
+      return;
+    }
   }
 
   private restorePosition(position: ReadingPosition) {
@@ -196,9 +200,25 @@ export class ChisoMarkdownDocument extends LitElement {
     chunk.setAttribute('data-preview-visible', '');
     const block = chunk.children[position.block] || chunk.lastElementChild;
     if (!block) return;
-    root.scrollTop += block.getBoundingClientRect().top - root.getBoundingClientRect().top - position.offset;
-    if (position.atEnd) root.scrollTop = root.scrollHeight - root.clientHeight;
-    this.scheduleCapture();
+    const epoch = this.viewEpoch;
+    this.restoringPosition = true;
+    const align = () => {
+      if (!this.isConnected || epoch !== this.viewEpoch || root !== this.scrollRoot) return false;
+      root.scrollTop += block.getBoundingClientRect().top - root.getBoundingClientRect().top - position.offset;
+      if (position.atEnd) root.scrollTop = root.scrollHeight - root.clientHeight;
+      return true;
+    };
+    align();
+    // Nearby chunks replace intrinsic placeholder heights as the observer
+    // activates them. Keep the anchor until that first layout has settled.
+    requestAnimationFrame(() => {
+      if (!align()) return;
+      requestAnimationFrame(() => {
+        if (!align()) return;
+        this.restoringPosition = false;
+        this.scheduleCapture();
+      });
+    });
   }
 
   private observeScrollRoot() {

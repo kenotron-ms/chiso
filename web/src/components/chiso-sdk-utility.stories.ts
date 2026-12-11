@@ -274,7 +274,7 @@ function markdownWidthStory(name: string, width: number, source = widthReviewMar
   return {
     args:{sessionId:id},
     parameters:{apiFixture:utilityFixture(id, false, source)},
-    render:(args:UtilityArgs) => html`<div style=${`width:${width}px;max-width:100vw`}>${meta.render(args)}</div>`,
+    render:(args:UtilityArgs) => html`<div data-markdown-width-review style=${`width:${width}px;max-width:100vw`}>${meta.render(args)}</div>`,
     play:FilePreview.play,
   };
 }
@@ -284,6 +284,9 @@ export const MarkdownNarrow: Story = {
   globals:{viewport:{value:'phone390',isRotated:false}},
 };
 export const MarkdownWidth880: Story = markdownWidthStory('880', 880);
+export const MarkdownWidth767: Story = markdownWidthStory('767', 767);
+export const MarkdownWidth768: Story = markdownWidthStory('768', 768);
+export const MarkdownWidth769: Story = markdownWidthStory('769', 769);
 export const MarkdownWide: Story = markdownWidthStory('wide', 1100);
 export const MarkdownHiddenReveal: Story = {
   ...markdownWidthStory('hidden-reveal', 880),
@@ -291,6 +294,14 @@ export const MarkdownHiddenReveal: Story = {
     await FilePreview.play?.(context);
     const utility = target(context.canvasElement);
     if (!utility) throw new Error('Markdown utility did not mount');
+    const wrapper = utility.closest<HTMLElement>('[data-markdown-width-review]');
+    if (!wrapper) throw new Error('Markdown width wrapper did not mount');
+    wrapper.style.width = '767px';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    wrapper.style.width = '880px';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     utility.style.display = 'none';
     await new Promise(requestAnimationFrame);
     await new Promise(requestAnimationFrame);

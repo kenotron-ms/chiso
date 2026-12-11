@@ -133,6 +133,9 @@ focus = home / 'focus-probe'
 subprocess.run(['xcrun','swiftc',str(root/'desktop/preview-window-mac.swift'),'-o',str(helper)],check=True)
 subprocess.run(['xcrun','swiftc',str(root/'desktop/verify-browser-focus-mac.swift'),'-o',str(focus)],check=True)
 display = json.loads(subprocess.check_output([helper,'wide-display'],text=True))
+display['afterHelperExit'] = wait_for('session-wide native display mode', lambda:
+    (lambda value: value if value['width'] >= 1600 else None)(
+        json.loads(subprocess.check_output([helper,'display-info'],text=True))))
 (captures/'display.json').write_text(json.dumps(display,indent=2)+'\n')
 log = captures / 'native.log'
 subprocess.run(['open','-n','--env',f'HOME={home}','--env',f'XDG_DATA_HOME={data}',
@@ -216,6 +219,9 @@ try:
                 pass
         return False
     daemon = wait_for('real native sessiond', daemon_ready)
+    (captures/'environment.json').write_text(json.dumps({'sessiondSocket':daemon,'home':str(home),
+        'platform':platform.platform(),'readmeBytes':readme.stat().st_size,
+        'instrumentedBuildOnly':True},indent=2)+'\n')
     js(f'location.hash="#chat={chat_id}"; return true')
     wait_for('seeded chat', lambda: js(prefix + f'return c?.sessionId==="{chat_id}"'))
     js(prefix + f'await c.navigateUI("file",undefined,undefined,{json.dumps(str(readme))});return true')
@@ -237,7 +243,7 @@ try:
     wait_for('native source editor', lambda: js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
     js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
       e.editor.revealLineInCenter(100);e.editor.focus();return true;''')
-    subprocess.run([focus,'type','Work249 native draft marker'],check=True)
+    subprocess.run([helper,'type-text','Work249 native draft marker'],check=True)
     wait_for('native typed draft', lambda: js(prefix+'return !!u.fileDraft?.text.includes("Work249 native draft marker")'))
     before = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
       cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
@@ -260,9 +266,14 @@ try:
     (captures/'environment.json').write_text(json.dumps({'sessiondSocket':daemon,'home':str(home),
         'platform':platform.platform(),'readmeBytes':readme.stat().st_size,
         'instrumentedBuildOnly':True},indent=2)+'\n')
-    (captures/'result.json').write_text(json.dumps({'expectReadable':expect_readable,'failures':failures},indent=2)+'\n')
+    (captures/'result.json').write_text(json.dumps({'expectReadable':expect_readable,'failures':failures,
+        'status':'failed' if failures else 'passed'},indent=2)+'\n')
     if expect_readable and failures:
         raise AssertionError(f'Native preview verification failed: {failures}')
+except BaseException as error:
+    (captures/'result.json').write_text(json.dumps({'expectReadable':expect_readable,'failures':failures,
+        'status':'failed','error':str(error),'errorType':type(error).__name__},indent=2)+'\n')
+    raise
 finally:
     (captures/'receipts.json').write_text(json.dumps(receipts,indent=2)+'\n')
     # Only the disposable CI app is quit. No host service is installed or touched.
