@@ -57,7 +57,8 @@ func codexInstallMethod(path string) string {
 		codexHome = filepath.Join(home, ".codex")
 	}
 	standalone, _ := filepath.Abs(filepath.Join(codexHome, "packages", "standalone"))
-	if relative, relErr := filepath.Rel(standalone, resolved); relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+	standalone, standaloneErr := filepath.EvalSymlinks(standalone)
+	if relative, relErr := filepath.Rel(standalone, resolved); standaloneErr == nil && relErr == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 		return "standalone"
 	}
 	// Do not turn Homebrew, custom native binaries, or another package manager
@@ -267,9 +268,19 @@ func checkedCodexTarget(expected string, actual codexUpdateTarget) error {
 	if err != nil || json.Unmarshal(data, &prior) != nil {
 		return errors.New("Invalid Codex update selection; refresh Codex before updating")
 	}
-	if prior != actual {
-		return codexUpdateFailure("the selected version, metadata, method, or execution platform changed before installation")
+	if prior.Method != actual.Method {
+		return codexUpdateFailure("the installation method changed; refresh its status before updating")
 	}
+	if prior.OS != actual.OS || prior.CPU != actual.CPU {
+		return codexUpdateFailure("the setup process uses a different platform; open Agent settings on the installation host and refresh there")
+	}
+	if prior.Version != actual.Version {
+		return codexUpdateFailure("the selected channel now resolves to a different version; refresh the available update")
+	}
+	if prior.Digest != actual.Digest {
+		return codexUpdateFailure("package metadata changed between the check and setup; refresh, and if this repeats check the registry configuration used by the setup process")
+	}
+
 	return nil
 }
 

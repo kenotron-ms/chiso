@@ -45,17 +45,36 @@ const base='http://127.0.0.1:8313';
 async function agent(){return page.evaluate(async()=>{const response=await fetch('/api/ai/library');if(!response.ok)throw Error('library '+response.status);return (await response.json()).agents.find(a=>a.id==='codex');});}
 async function reset(version,latest,expectedLatest=latest){
  await install(version);registry.setLatest(latest);
- const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);assert.equal(response.status(),200);
+ const metadataRequests=()=>registry.requests.filter(request=>decodeURIComponent(request.path.split('?')[0])==='/@openai/codex').length;
+ const before=metadataRequests();
+ const refresh=async()=>{
+  const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+  assert.equal(response.status(),200);
+ };
+ await refresh();
+ if(metadataRequests()===before){
+  // Reinstalling the same package need not change its file fingerprint on
+  // every OS. Respect the selected-check cache rather than accepting the
+  // preceding scenario's error as evidence about this registry state.
+  await new Promise(resolve=>setTimeout(resolve,31000));
+  await refresh();
+ }
+ assert.ok(metadataRequests()>before,'Expected an observed registry check for the new fixture');
  return until('fresh target '+expectedLatest,async()=>{const a=await agent();return a.version===version&&(a.latestVersion===expectedLatest||!!a.updateError)&&!a.checking?a:false;});
 }
-async function capture(name){await page.screenshot({path:join(artifacts,name+'.png')});}
+async function capture(name){await page.screenshot({path:join(artifacts,name+'.png'),animations:'disabled'});}
 async function update(expectedCode,expectedVersion){
  const prior=(await agent()).operation?.id;
  await page.getByRole('button',{name:'Update',exact:true}).click();
  const a=await until('setup outcome',async()=>{const a=await agent();return a.operation?.id!==prior&&['complete','failed'].includes(a.operation?.state)?a:false;});
  assert.equal(a.operation.exitCode,expectedCode,JSON.stringify(a));
  assert.equal(await version(),expectedVersion);
- if(expectedCode===0)return until('installed version refresh',async()=>{const a=await agent();return a.version===expectedVersion&&!a.updateAvailable?a:false;});
+ if(expectedCode===0){
+  const settled=await until('installed version refresh',async()=>{const a=await agent();return a.version===expectedVersion&&!a.updateAvailable?a:false;});
+  await until('installed version visible',async()=>{const text=await page.locator('chiso-agent-library .details').innerText();return text.includes('Installed version '+expectedVersion)&&!text.includes('Updating…');});
+  return settled;
+ }
+ await until('failed update visible',async()=>{const text=await page.locator('chiso-agent-library .details').innerText();return text.includes(a.updateError)&&!text.includes('Updating…');});
  return a;
 }
 try{
@@ -89,6 +108,7 @@ try{
  const remote=await page.evaluate(async token=>(await fetch('/api/remote-chat/verification-host/api/ai/library/codex/update',{method:'POST',headers:{'X-Chiso-Connection-Request':'1','X-Chiso-Update-Target':token}})).status,a.updateTarget);
  assert.equal(remote,404);assert.equal((await agent()).operation?.id,originalOperation);assert.equal(await version(),'0.174.0');
  observations.push({case:'unsupported remote-host update cannot fall through to local installation',status:remote});
+ await page.getByRole('button',{name:'Update',exact:true}).waitFor();
  await capture('compatible-update-desktop');a=await update(0,'0.176.0');await capture('compatible-update-complete');
  observations.push({case:'real browser/sessiond wrapper + native alias install',agent:a});
  a=await reset('0.174.0','0.176.1');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible platform payload/);assert.equal(await version(),'0.174.0');
