@@ -2,14 +2,25 @@ name: Markdown preview Mac observation
 
 on:
   workflow_dispatch:
+    inputs:
+      verification_runner:
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
   workflow_call:
+    inputs:
+      verification_runner:
+        type: string
+        default: macos-26
 
 permissions:
   contents: read
 
 jobs:
   native-preview:
-    runs-on: macos-26
+    runs-on: ${{ inputs.verification_runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

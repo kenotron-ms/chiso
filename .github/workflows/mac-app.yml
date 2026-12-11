@@ -50,6 +50,8 @@ jobs:
   markdown-preview-observation:
     if: github.event_name == 'workflow_dispatch' && inputs.native_only && inputs.markdown_preview_only
     uses: ./.github/workflows/markdown-preview-observation.yml
+    with:
+      verification_runner: ${{ inputs.verification_runner || 'macos-26' }}
 
   validate-scope:
     if: github.event_name == 'workflow_dispatch' && ((inputs.android_only && inputs.runtime_only) || (inputs.native_only && (inputs.android_only || inputs.runtime_only || inputs.signed_preview)) || (inputs.android_pwa_only && (inputs.android_only || inputs.runtime_only || inputs.native_only || inputs.signed_preview)))
