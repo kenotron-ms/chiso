@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
-	"github.com/kenotron-ms/chiso/internal/resolvetool"
 )
 
 func resolveCallArchivePath(root, id string) string {
@@ -43,11 +42,11 @@ func retainedResolveCall(root, id string, calls []sdkWorkResolveCall) (sdkWorkRe
 func compactResolveReads(root string, calls []sdkWorkResolveCall) ([]sdkWorkResolveCall, error) {
 	settled := make(map[string]bool)
 	for _, call := range calls {
+		// Applied is set only after the app projects a retained result. These
+		// read-only calls have no unresolved effect to fence. Their potentially
+		// large response bodies need not be decoded again under the chat lock.
 		if call.Applied && slices.Contains([]string{"observe", "wait", "pending", "receipt"}, call.Capability) {
-			operation, err := resolvetool.ReadOperation(root, call.ID)
-			if err == nil && operation.State == "returned" && operation.Result != nil {
-				settled[call.ID] = true
-			}
+			settled[call.ID] = true
 		}
 	}
 	remaining := len(settled)
