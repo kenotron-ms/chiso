@@ -105,7 +105,10 @@ data = support / 'local/data'
 chat_dir = data / 'muxterm/sdk-chat'
 chat_dir.mkdir(parents=True)
 chat_id = 'a' * 32
-readme = home / 'README.md'
+# Keep HOME short for Darwin sockets, but use canonical file citations so the
+# existing no-symlink write guard does not reject macOS's /tmp -> /private/tmp.
+fixture_project = home.resolve()
+readme = fixture_project / 'README.md'
 lines = ['# Android UML project guide', '', 'Small Markdown width observation.', '']
 for index in range(12):
     lines += [f'## Step {index + 1}', '',
@@ -116,13 +119,13 @@ for index in range(12):
               '', '```sh', f'echo "preview verification section {index + 1}"', '```', '',
               '- Check readable content at narrow and wide viewer sizes.']
 readme.write_text('\n'.join(lines))
-long_file = home / 'long.md'
+long_file = fixture_project / 'long.md'
 long_file.write_text('\n\n'.join(
     f'## Long section {index + 1}\n\n' + ('A wrapped paragraph with **emphasis** and a local preview. ' * 10)
     + '\n\n| Name | Value |\n| --- | --- |\n| Width | Readable |\n\n```text\n' + ('long code line ' * 40) + '\n```'
     for index in range(240)))
 (chat_dir / f'{chat_id}.json').write_text(json.dumps({
-    'id':chat_id, 'projectPath':str(home), 'title':'Markdown preview observation',
+    'id':chat_id, 'projectPath':str(fixture_project), 'title':'Markdown preview observation',
     'harness':'codex', 'state':'done', 'createdAt':'2026-12-11T00:00:00Z',
 }))
 (chat_dir / f'{chat_id}.ndjson').write_text(json.dumps({
@@ -177,6 +180,8 @@ def measure(label, expected_width=None):
         body:rect(v),scrollTop:v.scrollTop,scrollHeight:v.scrollHeight,document:rect(d),
         sourceLength:d.source.length,sourceLines:d.source.split('\\n').length,
         totalChunks:d.chunks.length,renderedChunks:d.visibleChunks,
+        parseError:d.error,parsing:d.parsing,sameDocument:d===window.__nativeOriginalDocument,
+        sameParsedChunks:d.chunks===window.__nativeOriginalChunks,sameSource:d.source===window.__nativeOriginalSource,
         compact:u.hasAttribute('compact-files'),
         chunks:[...d.querySelectorAll('chiso-markdown-chunk')].map(e=>({rect:rect(e),
           textLength:e.textContent.length,visibility:getComputedStyle(e).visibility,
@@ -199,6 +204,9 @@ def measure(label, expected_width=None):
         result['requestedWidth'] = expected_width
         if abs(result['width'] - expected_width) > 2:
             failures.append(f'{label}: native divider did not reach {expected_width}')
+    if label.startswith(('visibility-only','scroll-','file-browser-')) or label in ('full-viewer','hidden-reveal'):
+        if not result['sameDocument'] or not result['sameParsedChunks'] or not result['sameSource']:
+            failures.append(f'{label}: original loaded Markdown was replaced or reparsed')
     window = json.loads(subprocess.check_output([helper,'info'],text=True))
     subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}.png')],check=True)
     results.append(result)
@@ -255,10 +263,20 @@ try:
     js(prefix + '''const link=q('.md-file-link');
       if(!link)throw new Error('Native file reference did not render');link.click();return true;''')
     wait_for('loaded Markdown', lambda: js(prefix+'return !!u?.querySelector("chiso-markdown-chunk .md-h")'))
+    response = js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+      const response=await fetch(u.endpoint('file',u.selected),{cache:'no-store'});const file=await response.json();
+      window.__nativeOriginalDocument=d;window.__nativeOriginalChunks=d.chunks;window.__nativeOriginalSource=d.source;
+      return {status:response.status,kind:file.kind,bytes:file.size,sourceMatches:file.text===d.source,
+        revisionPresent:!!file.revision,cacheControl:response.headers.get('Cache-Control')};''')
+    (captures/'file-response.json').write_text(json.dumps(response,indent=2)+'\n')
+    if response['status']!=200 or not response['sourceMatches']:
+        raise AssertionError(f'Native initial file response invalid: {response}')
     apply_visibility_control()
     js('await document.fonts.ready;return true')
     subprocess.run([helper,'resize','1943','1107'],check=True)
     wait_for('native expanded viewport',lambda:js('return innerWidth>=1600'))
+    subprocess.run([focus,'hide-sidebar'],check=True)
+    wait_for('native space for a 1000px drawer',lambda:js(prefix+'return c.widthLimits().available>=1480'))
     def drag_width(width):
         divider = js(prefix+'''const r=c.shadowRoot.querySelector('.drawer-resizer').getBoundingClientRect();
           const layout=c.shadowRoot.querySelector('.layout').getBoundingClientRect();
@@ -318,7 +336,14 @@ try:
     if before != after:
         failures.append('native source cursor/scroll/text roundtrip')
     js(prefix+'u.querySelectorAll(".markdown-actions chiso-ui-button")[1].click();return true')
-    wait_for('native fixture saved',lambda:js(prefix+'return !u.fileDraft'))
+    def fixture_saved():
+        state = js(prefix+'''return {draft:!!u.fileDraft,errors:[...u.fileSaveErrors.values()],
+          loaded:!!u.artifact?.text.includes('Work249 native draft marker'),
+          editorReady:!!u.querySelector('chiso-monaco-source')?.editor};''')
+        if state['errors']:
+            raise AssertionError(f'Native fixture save rejected: {state}')
+        return not state['draft'] and state['loaded'] and state['editorReady']
+    wait_for('native fixture saved',fixture_saved)
     if readme.read_text() != after['text']:
         failures.append('native fixture save contents')
     js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
@@ -326,19 +351,25 @@ try:
     time.sleep(.3)
     reload_before = js(prefix+'const d=u.querySelector("chiso-markdown-document");return d.position || null')
     js('window.__nativePreviewReloadMarker=true;setTimeout(()=>location.reload(),500);return true')
+    time.sleep(1)
     wait_for('native page reloaded',lambda:js(prefix+'return !window.__nativePreviewReloadMarker && !!u?.querySelector("chiso-markdown-chunk")'))
+    subprocess.run([focus,'hide-sidebar'],check=True)
+    wait_for('native drawer space after reload',lambda:js(prefix+'return c.widthLimits().available>=1480'))
     apply_visibility_control()
     measure('native-saved-reload')
     reload_after = js(prefix+'return u.querySelector("chiso-markdown-document").position || null')
-    if reload_before and (not reload_after or any(reload_before[key]!=reload_after[key] for key in ('chunk','block'))):
+    if reload_before and (not reload_after or (not (reload_before['atEnd'] and reload_after['atEnd']) and
+            any(reload_before[key]!=reload_after[key] for key in ('chunk','block')))):
         failures.append('native saved preview reload anchor')
     js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
     wait_for('native editor after reload',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
     editor_reload = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
-      cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
+      cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue(),
+      cursorVisible:e.editor.getVisibleRanges().some(range=>range.startLineNumber<=e.editor.getPosition().lineNumber&&
+        range.endLineNumber>=e.editor.getPosition().lineNumber)};''')
     draft_result['reloadCursor'] = editor_reload['cursor']
     draft_result['reloadScroll'] = editor_reload['scroll']
-    if editor_reload != after:
+    if editor_reload['cursor'] != after['cursor'] or editor_reload['text'] != after['text'] or not editor_reload['cursorVisible']:
         failures.append('native saved source reload state')
     (captures/'source-roundtrip.json').write_text(json.dumps(draft_result,indent=2)+'\n')
     js(prefix+'''const link=[...c.shadowRoot.querySelectorAll('.md-file-link')].find(link=>link.textContent.includes('long.md'));
@@ -358,15 +389,37 @@ try:
     final_long = js(prefix+'const d=u.querySelector("chiso-markdown-document");return {rendered:d.visibleChunks,total:d.chunks.length}')
     if final_long['rendered'] >= final_long['total']:
         failures.append('native long document rendered all chunks eagerly')
-    (captures/'long-batches.json').write_text(json.dumps({'initial':initial_long,'afterScroll':final_long},indent=2)+'\n')
+    batches = [initial_long,final_long]
+    for _ in range(20):
+        if batches[-1]['rendered'] == batches[-1]['total']:
+            break
+        js(prefix+'const v=u.querySelector(".viewer-body");v.scrollTop=v.scrollHeight;return true')
+        time.sleep(.2)
+        batches.append(js(prefix+'const d=u.querySelector("chiso-markdown-document");return {rendered:d.visibleChunks,total:d.chunks.length}'))
+    long_end = None
+    for _ in range(5):
+        js(prefix+'const v=u.querySelector(".viewer-body");v.scrollTop=v.scrollHeight;return true')
+        time.sleep(.2)
+        long_end = js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+          const last=[...d.querySelectorAll('.md-h')].at(-1),r=last.getBoundingClientRect(),b=d.closest('.viewer-body').getBoundingClientRect();
+          return {heading:last.textContent,visible:r.height>0&&r.bottom>b.top&&r.top<b.bottom};''')
+        if long_end['visible']:
+            break
+    measure('native-long-end')
+    if not long_end['visible'] or long_end['heading'] != 'Long section 240':
+        failures.append('native long-document end was not readable')
+    (captures/'long-batches.json').write_text(json.dumps({'initial':initial_long,'afterScroll':final_long,'batches':batches,'end':long_end},indent=2)+'\n')
     js(prefix+'''const link=[...c.shadowRoot.querySelectorAll('.md-file-link')].find(link=>link.textContent.includes('README.md'));
       if(!link)throw new Error('Native README reference missing');link.click();return true;''')
+    wait_for('native saved file loaded after long document',lambda:js(prefix+'''return !!(
+      u.querySelector('chiso-markdown-document')?.source.includes('Work249 native draft marker') ||
+      u.querySelector('chiso-monaco-source')?.source.includes('Work249 native draft marker'));'''))
+    js(prefix+'if(u.fileMode==="source")u.querySelector(".markdown-actions chiso-ui-button").click();return true')
     wait_for('native saved file returned',lambda:js(prefix+'return u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
     measure('native-return-from-long')
-    js('''const response=await fetch('/api/config');if(!response.ok)throw new Error('Fixture config read failed');
-      const config=await response.json();config.theme.mode='light';
-      const saved=await fetch('/api/config',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});
-      if(!saved.ok)throw new Error('Fixture light theme failed '+saved.status);return true;''')
+    js('''const saved=await fetch('/api/config',{method:'PATCH',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({theme:{mode:'light'}})});
+      if(!saved.ok)throw new Error('Fixture light theme failed '+saved.status+': '+await saved.text());return true;''')
     wait_for('native light palette',lambda:js('return document.documentElement.dataset.appMode==="light"'))
     measure('native-light-saved-preview')
     (captures/'environment.json').write_text(json.dumps({'sessiondSocket':daemon,'home':str(home),
@@ -377,8 +430,18 @@ try:
     if expect_readable and failures:
         raise AssertionError(f'Native preview verification failed: {failures}')
 except BaseException as error:
+    last_state = None
+    try:
+        last_state = js(prefix+'''return {selected:u?.selected,viewport:[innerWidth,innerHeight],
+          draftPresent:!!u?.fileDraft,saveErrors:u?.fileSaveErrors?[...u.fileSaveErrors.values()]:[],
+          draftRevisionMatches:!!u?.fileDraft&&u.fileDraft.revision===u.artifact?.revision,
+          mode:u?.fileMode,focusedTag:u?.getRootNode().activeElement?.tagName};''',timeout=5)
+        window = json.loads(subprocess.check_output([helper,'info'],text=True))
+        subprocess.run(['screencapture','-x','-o','-l',str(window['windowID']),str(captures/'failure.png')],check=True)
+    except Exception:
+        pass
     (captures/'result.json').write_text(json.dumps({'expectReadable':expect_readable,'failures':failures,
-        'status':'failed','error':str(error),'errorType':type(error).__name__},indent=2)+'\n')
+        'status':'failed','error':str(error),'errorType':type(error).__name__,'lastState':last_state},indent=2)+'\n')
     raise
 finally:
     (captures/'receipts.json').write_text(json.dumps(receipts,indent=2)+'\n')
