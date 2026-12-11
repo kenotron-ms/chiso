@@ -890,6 +890,12 @@ export class ChisoChatCoordination extends LitElement {
       this.githubRepo = localStorage.getItem(`work-github-repo:${projectId}`) ?? '';
     }
     this.labelProjectId = projectId;
+    this.executionEditor=undefined;
+    this.executionSaving=false;
+    this.resolveResponse=undefined;
+    this.resolveResponseLoading=false;
+    this.projectExecutionSaving=false;
+    this.resolveProjects=undefined;
     this.refreshKey++;
     this.loading = false;
     this.closeWorkActions();

@@ -142,7 +142,16 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	root := item.ResolveRun.StateDirectory
 	if r.Method == http.MethodGet {
 		id := r.URL.Query().Get("call_id")
-		if item.ResolveRun.Tool == nil || !slices.ContainsFunc(item.ResolveRun.Tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == id }) {
+		if item.ResolveRun.Tool == nil {
+			writeError("unknown Resolve invocation", 404)
+			return
+		}
+		_, found, lookupErr := retainedResolveCall(root, id, item.ResolveRun.Tool.Calls)
+		if lookupErr != nil {
+			writeError("private invocation identity is unavailable; no operation was replayed", 500)
+			return
+		}
+		if !found {
 			writeError("unknown Resolve invocation", 404)
 			return
 		}
@@ -166,9 +175,20 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		tool = *run.Tool
 		tool.Calls = slices.Clone(tool.Calls)
 	}
+	digest := sha256.Sum256([]byte(req.ClientRef))
+	callID := run.OperationID + "-" + hex.EncodeToString(digest[:])
+	retained, found, lookupErr := retainedResolveCall(root, callID, tool.Calls)
+	if lookupErr != nil {
+		writeError("private invocation identity is unavailable; no operation was replayed", 500)
+		return
+	}
+	retryCalls := tool.Calls
+	if found {
+		retryCalls = append(slices.Clone(retryCalls), retained)
+	}
 	// Retries return the admitted operation. They never re-evaluate a new default
 	// or re-invoke the library, including after a server restart.
-	for _, call := range tool.Calls {
+	for _, call := range retryCalls {
 		if call.ClientRef == req.ClientRef {
 			if call.Capability != req.Capability {
 				writeError("clientRef already identifies a different capability", 409)
@@ -191,10 +211,6 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError("Work is finished", 409)
 		return
 	}
-	if len(tool.Calls) >= 500 {
-		writeError("Resolve invocation history limit reached; inspect retained operations", 409)
-		return
-	}
 	args := req.Arguments
 	if args == nil {
 		args = map[string]any{}
@@ -210,8 +226,6 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	digest := sha256.Sum256([]byte(req.ClientRef))
-	callID := run.OperationID + "-" + hex.EncodeToString(digest[:])
 	allowedKeys := []string{}
 	capability := req.Capability
 	recoveryOf := ""
@@ -277,8 +291,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	case "recover":
 		allowedKeys = []string{"call_id"}
 		recoveryOf = stringValue(args["call_id"])
-		original := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == recoveryOf && call.Capability != "recover" })
-		if original < 0 {
+		original, found, lookupErr := retainedResolveCall(root, recoveryOf, tool.Calls)
+		if lookupErr != nil {
+			writeError("private invocation identity is unavailable; no operation was replayed", 500)
+			return
+		}
+		if !found || original.Capability == "recover" {
 			writeError("recovery requires one exact original Work invocation", 404)
 			return
 		}
@@ -388,6 +406,11 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			writeError("private Resolve return storage is unavailable; check the Work state directory and its permissions", http.StatusInternalServerError)
 			return
 		}
+	}
+	tool.Calls, err = compactResolveReads(root, tool.Calls)
+	if err != nil {
+		writeError("private observation history could not be retained; no operation was started", 500)
+		return
 	}
 	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
