@@ -45,16 +45,41 @@ func cloneWorkExecution(value *sdkWorkExecution) *sdkWorkExecution {
 
 // Snapshot the project default at filing; later preference changes never retarget
 // queued, drafted or running Work, including after reload or dispatch recovery.
-func (h *sdkChatHost) newWorkExecutionLocked(requested *sdkWorkExecution, projects []string) (*sdkWorkExecution, string) {
+func (h *sdkChatHost) newWorkExecutionLocked(requested *sdkWorkExecution, projects []string) (*sdkWorkExecution, string, error) {
 	if requested != nil {
-		return cloneWorkExecution(requested), "item"
+		return cloneWorkExecution(requested), "item", nil
 	}
-	if len(projects) == 1 {
-		if project := h.projects[projects[0]]; project != nil && project.WorkExecution != nil {
-			return cloneWorkExecution(project.WorkExecution), "project default"
+	var selected, effective *sdkWorkExecution
+	for _, id := range projects {
+		var preference *sdkWorkExecution
+		if project := h.projects[id]; project != nil {
+			preference = project.WorkExecution
+		}
+		if err := validateWorkExecution(preference); err != nil {
+			return nil, "", fmt.Errorf("project execution preference is invalid: %w", err)
+		}
+		current := cloneWorkExecution(preference)
+		if current == nil {
+			current = &sdkWorkExecution{Target: "native"}
+		}
+		// Effects are a set. Compare a normalized copy while retaining the exact
+		// saved preference in the item's immutable filing snapshot.
+		slices.Sort(current.Allowed)
+		if len(current.Allowed) == 0 {
+			current.Allowed = nil
+		}
+		if effective != nil && !reflect.DeepEqual(effective, current) {
+			return nil, "", errors.New("projects have different execution defaults; choose this Work's execution explicitly")
+		}
+		effective = current
+		if selected == nil && preference != nil {
+			selected = cloneWorkExecution(preference)
 		}
 	}
-	return nil, "native default"
+	if selected != nil {
+		return selected, "project default", nil
+	}
+	return nil, "native default", nil
 }
 
 func resolveWork(item *sdkWorkItem) bool {
@@ -64,6 +89,18 @@ func resolveWork(item *sdkWorkItem) bool {
 func resolveAcceptanceReady(item *sdkWorkItem) bool {
 	return resolveWork(item) && item.ResolveRun != nil && item.ResolveRun.Tool != nil && item.ResolveRun.Tool.Received &&
 		item.ResolveRun.Phase == "verified" && strings.TrimSpace(item.ResolveRun.Verification) != ""
+}
+
+// Coordinator observations exclude the app-owned invocation scope. Use the same
+// representation for stored updates and retries, including older updates that
+// embedded a Tool snapshot before this boundary was normalized.
+func resolveRunObservation(run *sdkWorkResolveRun) *sdkWorkResolveRun {
+	if run == nil {
+		return nil
+	}
+	observation := *run
+	observation.Tool = nil
+	return &observation
 }
 
 func validateWorkExecution(execution *sdkWorkExecution) error {
@@ -109,8 +146,6 @@ func validateResolveRun(item *sdkWorkItem, run *sdkWorkResolveRun, actor sdkWork
 		return errors.New("only the Work coordinator or a human can record Resolve observations")
 	}
 	prior := item.ResolveRun
-	// App-owned invocation scope cannot be supplied or erased by an observation.
-	run.Tool = prior.Tool
 	if run.OperationID != prior.OperationID || run.StateDirectory != prior.StateDirectory {
 		return errors.New("Resolve operation and private state directory are immutable; inspect the original receipt")
 	}

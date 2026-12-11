@@ -213,7 +213,11 @@ func (s *Server) handleSDKWorkGraph(w http.ResponseWriter, r *http.Request) {
 		}
 		id := sdkID()
 		ids[node.Key] = id
-		execution, executionSource := h.newWorkExecutionLocked(node.Execution, projects)
+		execution, executionSource, executionErr := h.newWorkExecutionLocked(node.Execution, projects)
+		if executionErr != nil {
+			http.Error(w, fmt.Sprintf("%s: %s", node.Key, executionErr), http.StatusUnprocessableEntity)
+			return
+		}
 		item := &sdkWorkItem{
 			Execution: execution, ExecutionSource: executionSource, CreateExecution: node.Execution, ID: id, Reference: fmt.Sprintf("Work #%d", firstRef+uint64(i)), GraphID: graphID,
 			Title: node.Title, Brief: node.Brief, Acceptance: node.Acceptance, NextAction: node.NextAction,

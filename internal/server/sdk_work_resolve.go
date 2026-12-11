@@ -88,6 +88,24 @@ func resolveEffectCapability(capability string) bool {
 // effect scope and original invocation identity across coordinator recovery.
 func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	var req struct {
+		ClientRef        string               `json:"clientRef"`
+		ExpectedRevision int                  `json:"expectedRevision"`
+		Capability       string               `json:"capability"`
+		Source           sdkWorkResolveSource `json:"source"`
+		Arguments        map[string]any       `json:"arguments"`
+		AnswerAuthorized bool                 `json:"answerAuthorized"`
+	}
+	if r.Method == http.MethodPost {
+		// Body reads may wait for the client. Never hold the shared chat lock
+		// while decoding, even for an otherwise authorized local caller.
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF || req.ClientRef == "" || len(req.ClientRef) > 200 {
+			http.Error(w, "bounded clientRef and canonical capability arguments required", http.StatusBadRequest)
+			return
+		}
+	}
 	h := s.sdkChats
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -124,18 +142,6 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeSDKJSON(w, 200, operation)
-		return
-	}
-	var req struct {
-		ClientRef        string               `json:"clientRef"`
-		ExpectedRevision int                  `json:"expectedRevision"`
-		Capability       string               `json:"capability"`
-		Source           sdkWorkResolveSource `json:"source"`
-		Arguments        map[string]any       `json:"arguments"`
-		AnswerAuthorized bool                 `json:"answerAuthorized"`
-	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) != nil || req.ClientRef == "" || len(req.ClientRef) > 200 {
-		http.Error(w, "bounded clientRef and canonical capability arguments required", 400)
 		return
 	}
 	run := *item.ResolveRun
@@ -352,10 +358,19 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			op, readErr := resolvetool.ReadOperation(root, prior.ID)
-			if readErr != nil || op.State != "returned" && !prior.Reconciled {
+			if readErr != nil || !prior.Reconciled && (op.State != "returned" || op.Result == nil || op.Result.Outcome == "unknown") {
 				http.Error(w, "an earlier invocation is running or uncertain; inspect its retained receipt", 409)
 				return
 			}
+		}
+	}
+	if req.Capability == "submit-goal" || req.Capability == "receive" {
+		// The canonical receiver exclusively creates the destination itself,
+		// but expects its parent to exist. Prepare private storage before any
+		// submission, and also cover runs admitted before this app version.
+		if err := os.MkdirAll(filepath.Join(root, "returns"), 0700); err != nil {
+			http.Error(w, "private Resolve return storage is unavailable; check the Work state directory and its permissions", http.StatusInternalServerError)
+			return
 		}
 	}
 	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, RecoveryOf: recoveryOf}

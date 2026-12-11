@@ -214,6 +214,11 @@ queued and running items keep their selection. Changing the preference later nev
 retargets them. An item can explicitly choose Native goal to override a Resolve
 default, or choose a different Resolve service before dispatch.
 
+Work tagged to several projects inherits their preference when the effective
+selections agree. Conflicting defaults require an explicit per-item execution
+choice. A filing retry retains its original snapshot even if those defaults
+later disagree.
+
 You can also tell a chat to make Resolve the project's preference. It reads
 `get_project_work_settings`, then uses `set_project_work_execution` with the current
 version. A one-off delegation request changes only that Work, not the project.

@@ -932,7 +932,12 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Work reference space exhausted", http.StatusInsufficientStorage)
 		return
 	}
-	execution, executionSource := h.newWorkExecutionLocked(req.Execution, projectIDs)
+	execution, executionSource, executionErr := h.newWorkExecutionLocked(req.Execution, projectIDs)
+	if executionErr != nil {
+		h.mu.Unlock()
+		http.Error(w, executionErr.Error(), http.StatusUnprocessableEntity)
+		return
+	}
 	if execution != nil && execution.Target == "resolve" && req.OwnerSessionID != "" {
 		h.mu.Unlock()
 		http.Error(w, "Resolve Work must select its coordinator through start_work_item", 400)
@@ -1164,6 +1169,7 @@ func (s *Server) handleSDKWorkUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req sdkWorkUpdateRequest, completion *sdkWorkCompletion) {
+	req.ResolveRun = resolveRunObservation(req.ResolveRun)
 	// A Work claim or status transition cannot cross a control send while that
 	// send is entering a harness. The send path takes the same lock first.
 	s.sdkChats.workSendMu.Lock()
@@ -1260,7 +1266,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	}
 	for _, prior := range item.Updates {
 		if prior.ClientRef == req.ClientRef {
-			if !reflect.DeepEqual(prior.Execution, req.Execution) || !reflect.DeepEqual(prior.ResolveRun, req.ResolveRun) || !reflect.DeepEqual(prior.Completion, completion) || (prior.Actor.Kind != "" && prior.Actor != actor) || prior.SessionID != req.SessionID || prior.Summary != req.Summary || prior.Text != req.Text || (prior.Title == nil) != (req.Title == nil) || (prior.Title != nil && *prior.Title != *req.Title) || (prior.Brief == nil) != (req.Brief == nil) || (prior.Brief != nil && *prior.Brief != *req.Brief) || (prior.Harness == nil) != (req.Harness == nil) || (prior.Harness != nil && *prior.Harness != *req.Harness) || (prior.Acceptance == nil) != (req.Acceptance == nil) || (prior.Acceptance != nil && *prior.Acceptance != *req.Acceptance) || (prior.GoalCondition == nil) != (req.GoalCondition == nil) || (prior.GoalCondition != nil && *prior.GoalCondition != *req.GoalCondition) || !reflect.DeepEqual(prior.DesignPreview, req.DesignPreview) || (prior.Readiness == nil) != (req.Readiness == nil) || (prior.Readiness != nil && *prior.Readiness != *req.Readiness) || prior.Status != req.Status || prior.Progress != req.Progress || (prior.NextAction == nil) != (req.NextAction == nil) || (prior.NextAction != nil && *prior.NextAction != *req.NextAction) || prior.Outcome != req.Outcome || prior.LinkedSessionID != req.LinkedSessionID || !slices.Equal(prior.Evidence, req.Evidence) || (prior.ProjectIDs == nil) != (req.ProjectIDs == nil) || (prior.ProjectIDs != nil && !slices.Equal(*prior.ProjectIDs, *req.ProjectIDs)) || (prior.Labels == nil) != (req.Labels == nil) || (prior.Labels != nil && !slices.Equal(*prior.Labels, *req.Labels)) || (prior.DependsOn == nil) != (req.DependsOn == nil) || (prior.DependsOn != nil && !slices.Equal(*prior.DependsOn, *req.DependsOn)) || (prior.OwnerSessionID == nil) != (req.OwnerSessionID == nil) || (prior.OwnerSessionID != nil && *prior.OwnerSessionID != *req.OwnerSessionID) || (prior.ReviewerSessionID == nil) != (req.ReviewerSessionID == nil) || (prior.ReviewerSessionID != nil && *prior.ReviewerSessionID != *req.ReviewerSessionID) || (prior.BlockedReason == nil) != (req.BlockedReason == nil) || (prior.BlockedReason != nil && *prior.BlockedReason != *req.BlockedReason) || (prior.NeedsHuman == nil) != (req.NeedsHuman == nil) || (prior.NeedsHuman != nil && *prior.NeedsHuman != *req.NeedsHuman) || (prior.ExpectedRevision == nil) != (req.ExpectedRevision == nil) || (prior.ExpectedRevision != nil && *prior.ExpectedRevision != *req.ExpectedRevision) || !slices.Equal(prior.StepUpdates, req.StepUpdates) || prior.PlanReason != req.PlanReason || !reflect.DeepEqual(prior.PlanRequest, req.Plan) || (prior.PlanProtocol == nil) != (req.PlanProtocol == nil) || (prior.PlanProtocol != nil && *prior.PlanProtocol != *req.PlanProtocol) {
+			if !reflect.DeepEqual(prior.Execution, req.Execution) || !reflect.DeepEqual(resolveRunObservation(prior.ResolveRun), req.ResolveRun) || !reflect.DeepEqual(prior.Completion, completion) || (prior.Actor.Kind != "" && prior.Actor != actor) || prior.SessionID != req.SessionID || prior.Summary != req.Summary || prior.Text != req.Text || (prior.Title == nil) != (req.Title == nil) || (prior.Title != nil && *prior.Title != *req.Title) || (prior.Brief == nil) != (req.Brief == nil) || (prior.Brief != nil && *prior.Brief != *req.Brief) || (prior.Harness == nil) != (req.Harness == nil) || (prior.Harness != nil && *prior.Harness != *req.Harness) || (prior.Acceptance == nil) != (req.Acceptance == nil) || (prior.Acceptance != nil && *prior.Acceptance != *req.Acceptance) || (prior.GoalCondition == nil) != (req.GoalCondition == nil) || (prior.GoalCondition != nil && *prior.GoalCondition != *req.GoalCondition) || !reflect.DeepEqual(prior.DesignPreview, req.DesignPreview) || (prior.Readiness == nil) != (req.Readiness == nil) || (prior.Readiness != nil && *prior.Readiness != *req.Readiness) || prior.Status != req.Status || prior.Progress != req.Progress || (prior.NextAction == nil) != (req.NextAction == nil) || (prior.NextAction != nil && *prior.NextAction != *req.NextAction) || prior.Outcome != req.Outcome || prior.LinkedSessionID != req.LinkedSessionID || !slices.Equal(prior.Evidence, req.Evidence) || (prior.ProjectIDs == nil) != (req.ProjectIDs == nil) || (prior.ProjectIDs != nil && !slices.Equal(*prior.ProjectIDs, *req.ProjectIDs)) || (prior.Labels == nil) != (req.Labels == nil) || (prior.Labels != nil && !slices.Equal(*prior.Labels, *req.Labels)) || (prior.DependsOn == nil) != (req.DependsOn == nil) || (prior.DependsOn != nil && !slices.Equal(*prior.DependsOn, *req.DependsOn)) || (prior.OwnerSessionID == nil) != (req.OwnerSessionID == nil) || (prior.OwnerSessionID != nil && *prior.OwnerSessionID != *req.OwnerSessionID) || (prior.ReviewerSessionID == nil) != (req.ReviewerSessionID == nil) || (prior.ReviewerSessionID != nil && *prior.ReviewerSessionID != *req.ReviewerSessionID) || (prior.BlockedReason == nil) != (req.BlockedReason == nil) || (prior.BlockedReason != nil && *prior.BlockedReason != *req.BlockedReason) || (prior.NeedsHuman == nil) != (req.NeedsHuman == nil) || (prior.NeedsHuman != nil && *prior.NeedsHuman != *req.NeedsHuman) || (prior.ExpectedRevision == nil) != (req.ExpectedRevision == nil) || (prior.ExpectedRevision != nil && *prior.ExpectedRevision != *req.ExpectedRevision) || !slices.Equal(prior.StepUpdates, req.StepUpdates) || prior.PlanReason != req.PlanReason || !reflect.DeepEqual(prior.PlanRequest, req.Plan) || (prior.PlanProtocol == nil) != (req.PlanProtocol == nil) || (prior.PlanProtocol != nil && *prior.PlanProtocol != *req.PlanProtocol) {
 				h.mu.Unlock()
 				http.Error(w, "clientRef already used for different update", 409)
 				return
@@ -1527,7 +1533,9 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		copy.ExecutionSource = "item"
 	}
 	if req.ResolveRun != nil {
-		copy.ResolveRun = req.ResolveRun
+		run := *req.ResolveRun
+		run.Tool = item.ResolveRun.Tool
+		copy.ResolveRun = &run
 	}
 	if req.Harness != nil {
 		copy.Harness = *req.Harness
