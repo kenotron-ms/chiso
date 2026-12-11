@@ -132,6 +132,8 @@ helper = home / 'window-probe'
 focus = home / 'focus-probe'
 subprocess.run(['xcrun','swiftc',str(root/'desktop/preview-window-mac.swift'),'-o',str(helper)],check=True)
 subprocess.run(['xcrun','swiftc',str(root/'desktop/verify-browser-focus-mac.swift'),'-o',str(focus)],check=True)
+display = json.loads(subprocess.check_output([helper,'wide-display'],text=True))
+(captures/'display.json').write_text(json.dumps(display,indent=2)+'\n')
 log = captures / 'native.log'
 subprocess.run(['open','-n','--env',f'HOME={home}','--env',f'XDG_DATA_HOME={data}',
                 '--stdout',str(log),'--stderr',str(log),'-a',str(bundle)],check=True)
@@ -140,6 +142,8 @@ prefix = 'const q=window.__previewProbe.q; const c=q("chiso-sdk-chat"); const u=
 
 def measure(label):
     time.sleep(.35)
+    window = json.loads(subprocess.check_output([helper,'info'],text=True))
+    subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}-before-layout.png')],check=True)
     result = js(prefix + '''
       const v=u.querySelector('.viewer-body'), d=v.querySelector('chiso-markdown-document');
       const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};
@@ -159,6 +163,26 @@ def measure(label):
     results.append(result)
     (captures/'geometry.json').write_text(json.dumps(results,indent=2)+'\n')
     print(json.dumps(result),flush=True)
+    if not result['visibleText']:
+        override = js(prefix + '''
+          const v=u.querySelector('.viewer-body'), d=v.querySelector('chiso-markdown-document');
+          const b=v.getBoundingClientRect(); const source=d.source; const top=v.scrollTop;
+          let activated=0;
+          for(const chunk of d.querySelectorAll('chiso-markdown-chunk')) {
+            const r=chunk.getBoundingClientRect();
+            if(r.bottom>b.top && r.top<b.bottom) {chunk.style.contentVisibility='visible';activated++;}
+          }
+          await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+          return {activated,sourceUnchanged:d.source===source,scrollBefore:top,scrollAfter:v.scrollTop,
+            visibleText:[...d.querySelectorAll('.md-h,.md-p')].filter(e=>{
+              const r=e.getBoundingClientRect();return r.bottom>b.top&&r.top<b.bottom;
+            }).map(e=>e.textContent.slice(0,80))};
+        ''')
+        result['activeChunkOverride'] = override
+        subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}-active-chunk-override.png')],check=True)
+        (captures/'geometry.json').write_text(json.dumps(results,indent=2)+'\n')
+        print('Active-chunk override:',json.dumps(override),flush=True)
+        js(prefix+'for(const e of u.querySelectorAll("chiso-markdown-chunk"))e.style.removeProperty("content-visibility");return true')
 
 try:
     js('return {ready:!!document.querySelector("chiso-app"),ua:navigator.userAgent}')
