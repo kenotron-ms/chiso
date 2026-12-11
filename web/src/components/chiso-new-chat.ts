@@ -1,10 +1,10 @@
+import { composeDraftMemory as promptMemory, composeDraftFailures as promptStorageFailures, retainedComposeFiles, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { readComposeCreation, saveComposeCreation } from '../lib/compose-creation.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
-import { readOfflineSnapshot, writeOfflineSnapshot } from '../lib/offline-snapshots.js';
-import { readChatChoices, savedChatChoices } from '../lib/chat-choice-reads.js';
-import { hasOfflineIdentity, offlineStorageKey } from '../lib/offline-scope.js';
-import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
+import { readChatChoices } from '../lib/chat-choice-reads.js';
+import { browserStorageKey } from '../lib/browser-storage.js';
+import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
@@ -12,7 +12,7 @@ import { floatPopup } from '../lib/floating-popup.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { sdkChats, sdkHarnessLabel, type FolderListing, type SDKProject, type SDKHarnessName } from '../lib/sdk-chats.js';
-import { apiPath } from '../lib/base-path.js';
+import { apiPath, apiPathForHost } from '../lib/base-path.js';
 import { agentLibraryFor } from '../lib/agent-library-store.js';
 import { store } from '../state.js';
 import { appIconImage } from '../lib/pwa-icon.js';
@@ -43,8 +43,6 @@ import './chiso-folder-picker.js';
 
 type ProviderName = 'openai' | 'anthropic' | 'github' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
-const promptMemory=new Map<string,string>();
-const promptStorageFailures=new Set<string>();
 window.addEventListener('storage',event=>{if(event.key){promptMemory.delete(event.key);promptStorageFailures.delete(event.key);}else{promptMemory.clear();promptStorageFailures.clear();}});
 type ModelOption = { id: string; label: string; efforts: string[]; defaultEffort?: string; vision?: boolean };
 type ChatCatalog = { model: string; effort: string; defaultModel?: string; savedDefaultError?: string; models: ModelOption[]; provider?: string; providers?: string[] };
@@ -104,16 +102,15 @@ export class ChisoNewChat extends LitElement {
     if (!intent || !this.isConnected) return;
     if (intent.target !== this.startTarget() || intent.draft !== this.flushPrompt() || intent.attachments.length !== this.attachments.length || intent.attachments.some((a,i) => a !== this.attachments[i])) { this.cancelQueuedStart(); return; }
     if (intent.harness !== this.harness) { this.cancelQueuedStart('Agent changed. Review the controls and send again.'); return; }
-    if (this.catalogLoading || !this.catalog || this.savedCatalog || this.catalogError || !this.startOptions?.some(option => option.harness === this.harness)) return;
+    if (this.catalogLoading || !this.catalog || this.catalogError || !this.startOptions?.some(option => option.harness === this.harness)) return;
     if (intent.selection && intent.selection !== this.startSelection()) { this.cancelQueuedStart('Chat settings changed. Review the controls and send again.'); return; }
-    if (!navigator.onLine || this.busy || this.folderSelecting || this.creationUncertain || this.savedDefaultError || this.unifiedChoiceIncomplete ||
+    if (this.busy || this.folderSelecting || this.savedDefaultError || this.unifiedChoiceIncomplete ||
         (this.customModel && !this.model.trim()) || this.attachments.some(file => file.uploading || file.error)) return;
     this.queuedStart = undefined;
     void this.send();
   }
   @state() private waitingForAgent = false;
   @state() private catalogError = '';
-  @state() private savedCatalog = false;
   private catalogVersion = 0;
   private catalogController?: AbortController;
   private startOptionsVersion = 0;
@@ -281,11 +278,22 @@ export class ChisoNewChat extends LitElement {
     }
   `;
 
-  private readonly markOffline = () => {if(this.catalog)this.savedCatalog=true;this.requestUpdate();};
-  private readonly resumeSavedChoices = () => {if(this.isConnected && (this.savedCatalog || this.catalogError || this.error)) {if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}};
+  private creationRetry?:number;
+  private creationChecks = 0;
+  private scheduleCreationCheck() {
+    window.clearTimeout(this.creationRetry);
+    if (this.isConnected && this.creationUncertain && this.creationChecks++ < 12) this.creationRetry=window.setTimeout(() => void this.reconcileCreatedChat(),2000);
+  }
+  private readonly retryChoices = () => {
+    if (this.creationUncertain) {this.creationChecks=0;void this.reconcileCreatedChat();}
+    if (this.isConnected && (this.catalogError || this.error)) {
+      if (this.startOptions?.length) void this.loadCatalog(); else void this.loadStartOptions();
+    }
+  };
   override connectedCallback() {
     super.connectedCallback();
-    window.addEventListener('offline',this.markOffline); window.addEventListener('online',this.resumeSavedChoices);
+    window.addEventListener('online',this.retryChoices);
+    window.addEventListener('focus',this.retryChoices);
     window.addEventListener('dragover', this.preventFileNavigation);
     window.addEventListener('drop', this.preventFileNavigation);
     window.addEventListener('drop', this.resetDrop);
@@ -299,7 +307,7 @@ export class ChisoNewChat extends LitElement {
     }
     this.attachments = retainedStartAttachments.get(this.promptKey()) || readComposeAttachments(this.promptKey(),this.initialRemoteHost); retainedStartAttachments.delete(this.promptKey());
     const creation = readComposeCreation(this.promptKey());
-    if (creation) { this.creationId = creation.id; this.creationHost = creation.host; this.creationUncertain = true; }
+    if (creation) { this.creationId = creation.id; this.creationHost = creation.host; this.creationUncertain = true; this.scheduleCreationCheck(); }
     this.remoteHost = this.initialRemoteHost;
     this.observeAgents();
     this.savedDefaultsKey=JSON.stringify(store.config.ai.harnessDefaults[this.harness]);
@@ -316,18 +324,17 @@ export class ChisoNewChat extends LitElement {
     const bootHost = this.remoteHost;
     void sdkChats.folders('', bootHost).then(listing => {
       if(this.remoteHost !== bootHost) return;
-      writeOfflineSnapshot(`new-chat-location:${bootHost}`,listing);
       this.listing = listing; if (!this.folder) { this.folder = listing.base; void this.loadCatalog(); }
     }).catch(error => {
       if(this.remoteHost !== bootHost) return;
-      const saved=isConnectionRecoveryError(error) ? readOfflineSnapshot<FolderListing>(`new-chat-location:${bootHost}`)?.value : undefined;
-      if(saved) {this.listing=saved;if(!this.folder)this.folder=saved.base;void this.loadCatalog();}
-      else this.error=String(error);
+      this.error=String(error);
     });
   }
   override disconnectedCallback() {
     this.cancelQueuedStart();
-    window.removeEventListener('offline',this.markOffline); window.removeEventListener('online',this.resumeSavedChoices);
+    window.removeEventListener('online',this.retryChoices);
+    window.removeEventListener('focus',this.retryChoices);
+    window.clearTimeout(this.creationRetry);
     this.catalogVersion++;
     this.catalogController?.abort();
     window.removeEventListener('pagehide',this.flushPromptOnHide);
@@ -379,7 +386,7 @@ export class ChisoNewChat extends LitElement {
     this.promptTimer = window.setTimeout(() => this.flushPrompt(), 700);
     syncTextareaSizing(textarea);
   }
-  private promptKey() {return offlineStorageKey(`new-chat-draft${this.initialMemoryExcluded ? ":memory-design" : ""}:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
+  private promptKey() {return browserStorageKey(`new-chat-draft${this.initialMemoryExcluded ? ":memory-design" : ""}:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
   private readonly flushPromptOnHide = () => {this.flushPrompt();};
   private flushPrompt(): string {
     if (this.pendingPrompt === undefined) return this.prompt;
@@ -388,9 +395,7 @@ export class ChisoNewChat extends LitElement {
     this.promptTimer = undefined;
     this.pendingPrompt = undefined;
     this.prompt = value;
-    const key=this.promptKey();promptMemory.set(key,value);
-    if (!hasOfflineIdentity()) {promptStorageFailures.add(key); return value;}
-    try {if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);if(hasOfflineIdentity())promptStorageFailures.delete(key);else promptStorageFailures.add(key);} catch {promptStorageFailures.add(key);}
+    saveAuthoredDraft(this.promptKey(),value);
     return value;
   }
   private selectChat() {
@@ -554,19 +559,14 @@ export class ChisoNewChat extends LitElement {
     this.catalog = previous;
     const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     const url=apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`));
-    let status=0;
-    let permanent=false;
     try {
-      if(!navigator.onLine) throw new Error('Offline');
+
       const response = await readChatChoices(url, controller.signal);
-      status=response.status;
-      permanent=['authentication','permission'].includes(response.headers.get('X-Chiso-Error-Code') || '');
       if (!response.ok) throw new Error((await response.text()).trim());
       const catalog = await response.json() as ChatCatalog;
       if (!this.isConnected || version !== this.catalogVersion) return;
       this.catalog = catalog;
       this.waitingForAgent = false;
-      this.savedCatalog = false;
       this.catalogHarness = `${this.remoteHost}:${this.harness}`;
       this.catalogPath = path;
       this.provider = this.harness === 'amplifier-unified' ? catalog.provider || 'configured' : this.provider;
@@ -578,17 +578,10 @@ export class ChisoNewChat extends LitElement {
       }
     } catch (error) {
       if (this.isConnected && version === this.catalogVersion) {
-        const candidate = !permanent && (!status || status >= 500) ? savedChatChoices<ChatCatalog>(url) : undefined;
-        const saved=candidate && typeof candidate.model==='string' && Array.isArray(candidate.models) ? candidate : undefined;
-        if(saved) {this.catalog=saved;this.model=saved.model;this.effort=saved.effort;this.savedCatalog=true;}
-        else if (previous) {
-          this.savedCatalog=true;
-          this.catalog = previous;
-          this.provider = previous.provider || this.provider;
-          this.model = previousModel;
-          this.effort = previousEffort;
-        }
-        this.catalogError = this.savedCatalog && !permanent ? '' : error instanceof Error ? error.message : String(error);
+        this.catalog = previous;
+        this.model = previousModel;
+        this.effort = previousEffort;
+        this.catalogError = error instanceof Error ? error.message : String(error);
       }
     } finally { if (version === this.catalogVersion) this.catalogLoading = false; }
   }
@@ -606,7 +599,7 @@ export class ChisoNewChat extends LitElement {
     if (this.model && ['antigravity', 'opencode'].includes(this.harness)) void this.loadCatalog();
   }
   private pickerChoice(name: string, hint: string, selected: boolean, action: () => void) {
-    return html`<chiso-ui-choice-item .label=${name} .description=${hint} ?selected=${selected} ?disabled=${this.savedCatalog || this.catalogLoading} @click=${() => { this.cancelQueuedStart(); action(); }}></chiso-ui-choice-item>`;
+    return html`<chiso-ui-choice-item .label=${name} .description=${hint} ?selected=${selected} ?disabled=${this.catalogLoading} @click=${() => { this.cancelQueuedStart(); action(); }}></chiso-ui-choice-item>`;
   }
   private renderModelPicker(models: ModelOption[], selectedModel: ModelOption | undefined, efforts: string[]) {
     const unified = this.harness === 'amplifier-unified';
@@ -626,19 +619,17 @@ export class ChisoNewChat extends LitElement {
         </chiso-ui-choice-list>
         ${this.customModel ? html`<chiso-ui-text-field class="custom-model" aria-label="Model ID" placeholder="Model ID" .value=${this.model} @input=${(event:Event) => { this.model = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>` : nothing}
       </chiso-ui-choice-section>
-      ${unified && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.cancelQueuedStart(); this.effort = value; this.explicitChoice = true; }))}</chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.savedCatalog} @input=${(event:Event) => { this.cancelQueuedStart(); this.effort = efforts[(event.target as ChisoUIRangeField).value]; this.explicitChoice = true; }}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
+      ${unified && efforts.length ? html`<chiso-ui-choice-section heading="Thinking" separated>${['', ...efforts].map(value => this.pickerChoice(value || 'Default', '', value === this.effort, () => { this.cancelQueuedStart(); this.effort = value; this.explicitChoice = true; }))}</chiso-ui-choice-section>` : efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} @input=${(event:Event) => { this.cancelQueuedStart(); this.effort = efforts[(event.target as ChisoUIRangeField).value]; this.explicitChoice = true; }}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
 
     </chiso-ui-choice-picker>`;
   }
   private async loadStartOptions() {
     const version = ++this.startOptionsVersion;
     const host = this.remoteHost;
-    const key=`start-options:${host}`;
     try {
-      if (!navigator.onLine) throw new TypeError('Offline');
+
       const options = (await agentLibraryFor(host).startOptions()).filter(option => option.harness !== 'amplifier');
       if (!this.isConnected || version !== this.startOptionsVersion || host !== this.remoteHost) return;
-      writeOfflineSnapshot(key,options);
       this.startOptions = options;
       const selected = options.find(item => item.harness === (this.userSelectedHarness || this.explicitChoice ? this.harness : this.initialHarness)) || options[0];
       if (selected) {
@@ -655,11 +646,7 @@ export class ChisoNewChat extends LitElement {
       }
     } catch (error) {
       if (this.isConnected && version === this.startOptionsVersion && host === this.remoteHost) {
-        const status=(error as {status?:number})?.status;
-        const candidate=(status ? status>=500 : error instanceof TypeError || isConnectionRecoveryError(error)) ? readOfflineSnapshot<StartOption[]>(key)?.value : undefined;
-        const saved=Array.isArray(candidate) && candidate.every(option=>option && typeof option.harness==='string' && typeof option.provider==='string') ? candidate : undefined;
-        if(saved) {this.startOptions=saved;this.savedCatalog=true;const selected=saved.find(item=>item.harness===this.initialHarness)||saved[0];if(selected)this.onHarnessChange(selected.harness);}
-        else this.error = error instanceof Error ? error.message : String(error);
+        this.error = error instanceof Error ? error.message : String(error);
       }
     }
   }
@@ -726,15 +713,15 @@ export class ChisoNewChat extends LitElement {
   private async send() {
     const draft = this.flushPrompt();
     const prompt = this.harness === 'amplifier-unified' ? draft : draft.trim();
-    if (!navigator.onLine || this.creationUncertain) return;
+    if (this.creationUncertain) {this.creationChecks=0;await this.reconcileCreatedChat();return;}
     if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.attachments.some(a => a.uploading || a.error)) return;
-    if (this.catalogLoading || !this.catalog || this.savedCatalog || this.catalogError || !this.startOptions?.some(item => item.harness === this.harness)) {
+    if (this.catalogLoading || !this.catalog || this.catalogError || !this.startOptions?.some(item => item.harness === this.harness)) {
       if (!this.queuedStart) { this.queuedNotice = ''; this.queuedStart = {draft,target:this.startTarget(),attachments:[...this.attachments],harness:this.harness,selection:this.catalog && this.catalogHarness === `${this.remoteHost}:${this.harness}` ? this.startSelection() : undefined}; }
       return;
     }
     if (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim())) return;
     const prior = readComposeCreation(this.promptKey());
-    if (prior) { this.creationId = prior.id; this.creationHost = prior.host; this.creationUncertain = true; return; }
+    if (prior) { this.creationId = prior.id; this.creationHost = prior.host; this.creationUncertain = true; this.creationChecks=0;void this.reconcileCreatedChat();return; }
     this.busy = true; this.error = ''; this.queuedNotice = '';
     this.creationId = crypto.randomUUID().replaceAll('-', ''); this.creationHost = this.remoteHost;
     const target = this.startTarget(), key = this.promptKey(), sent = [...this.attachments];
@@ -742,26 +729,30 @@ export class ChisoNewChat extends LitElement {
     saveComposeCreation(key,{id:this.creationId,host:this.creationHost,draft,attachmentIds:sent.flatMap(item => item.id ? [item.id] : [])});
     try {
       const chat = await sdkChats.create(request);
-      const submittedReceipt = readComposeCreation(key);
-      saveComposeCreation(key,undefined);
-      this.flushPrompt();
-      let savedDraft = promptMemory.get(key);
-      if (savedDraft === undefined) { try { savedDraft = localStorage.getItem(key) ?? undefined; } catch { /* Optional storage. */ } }
-      if (!submittedReceipt?.superseded && target === this.startTarget() && this.prompt === draft && (savedDraft === undefined || savedDraft === draft)) {
-        this.prompt = ''; this.promptHasContent = false;
-        promptMemory.delete(key); promptStorageFailures.delete(key);
-        try {localStorage.removeItem(key);} catch { /* Storage unavailable. */ }
-      }
-      this.attachments = this.attachments.filter(item => !sent.includes(item));
-      const retained = retainedStartAttachments.get(key);
-      const remaining = retained ? retained.filter(item => !sent.includes(item)) : this.attachments;
-      if (retained) retainedStartAttachments.set(key,remaining);
-      saveComposeAttachments(key,remaining);
-      for (const item of sent) if (item.preview) URL.revokeObjectURL(item.preview);
-      if (target === this.startTarget() && this.isConnected) this.dispatchEvent(new CustomEvent('chat-created', { detail:{sessionId:chat.id}, bubbles:true, composed:true }));
-      else this.queuedNotice = 'Message sent to the original chat. Your current draft is preserved.';
-    } catch (error) { this.creationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error); if (!this.creationUncertain) saveComposeCreation(key,undefined); this.error = error instanceof Error ? error.message.trim() : String(error); }
-    finally { this.busy = false; }
+      this.completeCreatedChat(chat,key,target);
+    } catch (error) {
+      this.creationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
+      if (!this.creationUncertain) saveComposeCreation(key,undefined);
+      this.error = this.creationUncertain ? '' : error instanceof Error ? error.message.trim() : String(error);
+    } finally { this.busy = false; this.scheduleCreationCheck(); }
+  }
+  private completeCreatedChat(chat:Awaited<ReturnType<typeof sdkChats.create>>,key:string,target:string) {
+    const receipt=readComposeCreation(key);
+    if (!this.isConnected || target !== this.startTarget()) return;
+    this.flushPrompt();
+    // Finish any newer uploads in their owning composer before handoff.
+    if(this.attachments.some(file=>file.uploading)) {this.creationUncertain=true;return;}
+    const newer=!!receipt?.superseded || this.prompt !== receipt?.draft;
+    const draftKey=browserStorageKey(`chat-draft:message:${JSON.stringify([receipt?.host || this.remoteHost,chat.id])}`);
+    if(newer && this.prompt) saveAuthoredDraft(draftKey,this.prompt);
+    const accepted=new Set(receipt?.attachmentIds || []);
+    const files=this.attachments.filter(file=>!file.id || !accepted.has(file.id));
+    retainedComposeFiles.set(apiPathForHost(receipt?.host || this.remoteHost,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),files);
+    saveComposeAttachments(draftKey,files);
+    for (const file of this.attachments) if (file.id && accepted.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);
+    this.attachments=[]; this.prompt=''; this.promptHasContent=false; saveAuthoredDraft(key,'');
+    saveComposeCreation(key,undefined);this.creationUncertain=false;
+    this.dispatchEvent(new CustomEvent('chat-created',{detail:{sessionId:chat.id},bubbles:true,composed:true}));
   }
   private async reconcileCreatedChat() {
     if (this.busy) return;
@@ -771,40 +762,22 @@ export class ChisoNewChat extends LitElement {
     this.busy = true;
     try {
       const chat = await sdkChats.reconcileCreation(receipt.id,receipt.host);
-      if (!chat) { this.error = 'Opening message acceptance is still unconfirmed. It has not been sent again.'; return; }
-      const currentReceipt = readComposeCreation(key) || receipt;
-      if (this.isConnected && target === this.startTarget()) {
-        this.flushPrompt();
-        if (!currentReceipt.superseded && currentReceipt.draft !== undefined && this.prompt === currentReceipt.draft) {
-          this.prompt = ''; this.promptHasContent = false;
-          promptMemory.delete(key); promptStorageFailures.delete(key);
-          try {localStorage.removeItem(key);} catch { /* Memory retains the cleanup. */ }
-        }
-        const ids = new Set(currentReceipt.attachmentIds || []);
-        this.attachments = this.attachments.filter(item => {
-          if (!item.id || !ids.has(item.id)) return true;
-          if (item.preview) URL.revokeObjectURL(item.preview); return false;
-        });
-        saveComposeAttachments(key,this.attachments);
-      }
-      saveComposeCreation(key,undefined); this.creationUncertain = false;
-      if (this.isConnected && target === this.startTarget()) this.dispatchEvent(new CustomEvent('chat-created', {detail:{sessionId:chat.id},bubbles:true,composed:true}));
-      else this.queuedNotice = 'The opening message was confirmed in the original chat.';
-    } catch (error) { if (target === this.startTarget()) this.error = error instanceof Error ? error.message : String(error); }
-    finally { this.busy = false; }
+      if (chat) this.completeCreatedChat(chat,key,target);
+    } catch { /* Keep the original receipt; reconnect only inspects it. */ }
+    finally { this.busy = false; this.scheduleCreationCheck(); }
   }
+
   private composeActivity() {
     const errors = [this.error,this.catalogError,this.savedDefaultError,this.clipboardError,
-      this.savedCatalog ? 'Chat settings could not be confirmed. Reconnect before sending.' : '',
-      this.creationUncertain ? 'Opening message acceptance needs confirmation.' : '',
       promptStorageFailures.has(this.promptKey()) ? 'This draft could not be saved. Keep this window open.' : '',
       ...this.attachments.flatMap(file => file.error ? [`${file.file.name}: ${file.error}`] : [])].filter(Boolean);
-    return chatActivity({errors:[...new Set(errors)],pending:!!this.queuedStart || this.busy,
+    return chatActivity({errors:[...new Set(errors)],pending:!!this.queuedStart || this.creationUncertain || this.busy,
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}${this.busy ? 'Creating chat' : this.queuedStart ? 'Send pending' : 'Activity'}</span>`,
       content:html`<section aria-label="Activity"><strong>Activity</strong><p class="activity-detail">${this.busy ? 'Confirming the opening message.' : this.queuedStart ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice || 'No turn yet.'}</p>
         <div class="activity-actions">${this.queuedStart ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedStart();this.shadowRoot?.querySelector('textarea')?.focus();}}>Cancel send</chiso-ui-button>` : nothing}
-        ${this.catalogError || this.savedCatalog || this.savedDefaultError ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {if(!this.catalogLoading){if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}}}>Retry settings</chiso-ui-button>` : nothing}
-        ${this.creationUncertain ? html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.busy} @click=${() => void this.reconcileCreatedChat()}>Check status</chiso-ui-button>` : nothing}</div></section>`});
+        ${promptStorageFailures.has(this.promptKey()) ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {saveAuthoredDraft(this.promptKey(),this.flushPrompt());this.requestUpdate();}}>Retry saving draft</chiso-ui-button>` : nothing}
+        ${this.catalogError || this.savedDefaultError ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {if(!this.catalogLoading){if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}}}>Retry settings</chiso-ui-button>` : nothing}
+        </div></section>`});
   }
   private renderTopbar(projectName: string) {
     return html`<chiso-ui-screen-header context="screen" .section=${projectName} heading="New chat" label="New chat" with-section-icon><span slot="section-icon">${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:14})}</span></chiso-ui-screen-header>`;
@@ -843,7 +816,7 @@ export class ChisoNewChat extends LitElement {
             <chiso-ui-choice-section separated><chiso-ui-choice-item label="Add or manage agents…" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); this.openAgentSettings(); }}></chiso-ui-choice-item></chiso-ui-choice-section>
           </chiso-ui-choice-picker>` : nothing}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}</div>
-          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${!navigator.onLine || this.creationUncertain || !!this.queuedStart || (!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
+          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${!!this.queuedStart || (!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
         </div>
 
         ${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}

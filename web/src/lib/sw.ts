@@ -1,6 +1,6 @@
 import { BASE_PATH } from './base-path.js';
 
-// Stable reverse-proxy prefixes get their own bounded, versioned shell cache.
+// Install the network-only replacement at the legacy URL to retire old workers.
 // Ephemeral review tunnels do not accumulate registrations or caches.
 export function registerServiceWorker(): void {
   if (BASE_PATH.startsWith('/t/') || !('serviceWorker' in navigator)) return;

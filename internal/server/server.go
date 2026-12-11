@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -255,9 +256,6 @@ func New(cfg Config) *Server {
 	protect := func(h http.Handler) http.Handler {
 		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.chatPurgeBoundary(h))))
 	}
-
-	s.mux.Handle("GET /api/offline-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
-	s.mux.Handle("GET /api/sdk-chat-scope", protect(http.HandlerFunc(s.handleOfflineScope)))
 
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet
 	// serve an RFC 8414 .well-known/oauth-authorization-server document, an
@@ -622,6 +620,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/terminal/raw", protect(http.HandlerFunc(s.handleTerminalRaw)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/control-send", protect(http.HandlerFunc(s.handleSDKControlSend)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/control-history", protect(http.HandlerFunc(s.handleSDKControlHistory)))
+	s.mux.Handle("GET /api/sdk-chats/{id}/input-receipts", protect(http.HandlerFunc(s.handleSDKInputReceipts)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/goal", protect(http.HandlerFunc(s.handleSDKGoal)))
 	s.mux.Handle("GET /api/sdk-goal-ledger", protect(http.HandlerFunc(s.handleGoalLedger)))
 	s.mux.Handle("PATCH /api/sdk-chats/{id}/goal", protect(http.HandlerFunc(s.handleSDKGoal)))
@@ -631,6 +630,18 @@ func New(cfg Config) *Server {
 	if cfg.StaticFS != nil {
 		static := http.FileServer(http.FS(cfg.StaticFS))
 		s.mux.Handle("/", protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				document, err := fs.ReadFile(cfg.StaticFS, "index.html")
+				if err == nil {
+					if scope, err := s.sdkChats.accountScope(); err == nil {
+						document = bytes.Replace(document, []byte("</head>"), []byte(`<meta name="chiso-account-scope" content="`+scope+`"></head>`), 1)
+					}
+					w.Header().Set("Cache-Control", "no-store")
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					_, _ = w.Write(document)
+					return
+				}
+			}
 			static.ServeHTTP(w, r)
 		})))
 	}

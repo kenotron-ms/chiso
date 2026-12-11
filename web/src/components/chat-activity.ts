@@ -37,7 +37,7 @@ export const chatActivityStyles = css`
 
 `;
 
-export function chatActivity(options: {working?:boolean; stopping?:boolean; parts?:TemplateResult; content?:TemplateResult; errors?:readonly string[]; pending?:boolean} = {}) {
+export function chatActivity(options: {working?:boolean; stopping?:boolean; parts?:TemplateResult; content?:TemplateResult; errors?:readonly string[]; issueDetails?:boolean; pending?:boolean} = {}) {
   return html`<div class="activity-row" @keydown=${(event:KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     const row = event.currentTarget as HTMLElement;
@@ -55,7 +55,7 @@ export function chatActivity(options: {working?:boolean; stopping?:boolean; part
       ${icon(ChevronDown,{size:12})}
     </button>
     <div class="activity-panel" id="chat-activity" popover="auto">
-      ${options.errors?.length ? html`<section aria-label="Errors on this turn"><strong>Errors on this turn</strong><ul class="activity-errors">${options.errors.map(error => html`<li>${error}</li>`)}</ul></section>` : ''}
+      ${options.errors?.length && !options.issueDetails ? html`<section aria-label="Errors on this turn"><strong>Errors on this turn</strong><ul class="activity-errors">${options.errors.map(error => html`<li>${error}</li>`)}</ul></section>` : ''}
       ${options.content ?? html`<section aria-label="Activity"><strong>Activity</strong><p>No turn yet. Usage and cost will appear here when available.</p></section>`}
     </div>
   </div>`;

@@ -1,5 +1,5 @@
 import { browserDiagnostics } from './lib/browser-diagnostics.js';
-import { isOfflineScopeConfirmed } from './lib/offline-scope.js';
+import { hasBrowserStorageScope } from './lib/browser-storage.js';
 import {
   SessiondType,
   encodePaneFrame,
@@ -533,7 +533,6 @@ export class ChisoSocket {
    * choke point all three input paths already pass through.
    */
   sendPaneInput(paneId: number, data: Uint8Array): void {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     // A cached terminal cannot authorize input on a new daemon connection.
     if (!this._attachmentReady) return;
     const attached = this._store.attached;
@@ -560,7 +559,6 @@ export class ChisoSocket {
    * a question that was never asked.
    */
   private sendSessiond(msg: SessiondMessage): boolean {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     if (this._ws && this._ws.readyState === WebSocket.OPEN) {
       this._ws.send(JSON.stringify(msg));
       return true;
@@ -894,13 +892,13 @@ export class ChisoSocket {
   }
 
   get connected(): boolean {
-    return (typeof navigator === 'undefined' || navigator.onLine !== false) && this._ws?.readyState === WebSocket.OPEN;
+    return this._ws?.readyState === WebSocket.OPEN;
   }
 
   /** What the connection is doing right now. See ReconnectState. */
   get connectionState(): ReconnectState {
     const state = this._ws?.readyState;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return {phase:'offline'};
+    if (this._ws?.readyState !== WebSocket.OPEN && typeof navigator !== 'undefined' && navigator.onLine === false) return {phase:'offline'};
     if (state === WebSocket.OPEN) return { phase: 'connected' };
     if (state === WebSocket.CONNECTING) return { phase: 'retrying' };
     if (this._nextAttemptAt > 0) {
@@ -1221,7 +1219,7 @@ export class ChisoSocket {
         if(raw.type==='diagnostics-request') {
           if(raw.windowId!==browserDiagnostics.windowId)return;
           const requestId=raw.requestId;
-          const result=!isOfflineScopeConfirmed() ? Promise.resolve({status:'unavailable',reason:'browser account scope is unconfirmed'}) : raw.action==='clear' ? browserDiagnostics.clear() : browserDiagnostics.inspect({limit:Number(raw.limit)||50,component:typeof raw.component==='string' ? raw.component : undefined,after:typeof raw.after==='string' ? raw.after : undefined});
+          const result=!hasBrowserStorageScope() ? Promise.resolve({status:'unavailable',reason:'browser account scope is unconfirmed'}) : raw.action==='clear' ? browserDiagnostics.clear() : browserDiagnostics.inspect({limit:Number(raw.limit)||50,component:typeof raw.component==='string' ? raw.component : undefined,after:typeof raw.after==='string' ? raw.after : undefined});
           void result.then(result=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'diagnostics-result',requestId,result}));});
           return;
         }

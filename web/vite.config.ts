@@ -1,9 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'path';
 import { execSync } from 'child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { VitePWA } from 'vite-plugin-pwa';
+import { writeFileSync } from 'node:fs';
 
 /**
  * Writes a single sentinel file (dist/build.stamp) after ALL Vite outputs —
@@ -49,57 +47,7 @@ export default defineConfig({
   },
   plugins: [
     rebuildSignal(),
-    VitePWA({
-      strategies: 'injectManifest',
-      srcDir: 'src',
-      filename: 'service-worker.js',
-      // Waiting workers activate after all old pages close, preserving drafts.
-      registerType: 'prompt',
-      injectRegister: null,
-      manifest: false,
-      includeAssets: [],
-      injectManifest: {
-        buildPlugins: {vite:[{
-          name:'shell-worker-revision',
-          transform(code, id) {
-            if (!id.endsWith('/service-worker.js')) return;
-            const graph = JSON.parse(readFileSync('dist/.vite/manifest.json','utf8')) as Record<string,{file:string;imports?:string[];dynamicImports?:string[];css?:string[]}>;
-            const core = new Set<string>(['index.html']);
-            const visited = new Set<string>();
-            const visit = (key:string) => {
-              if (visited.has(key)) return;
-              visited.add(key);
-              const entry = graph[key];
-              if (!entry) throw new Error(`Missing shell dependency ${key}`);
-              core.add(entry.file);
-              for (const css of entry.css || []) core.add(css);
-              for (const dependency of entry.imports || []) visit(dependency);
-            };
-            visit('index.html');
-            // Bootstrap loads app dynamically after identity is checked; that
-            // application is required, editor/diagram grammars are optional.
-            for (const entry of graph['index.html'].dynamicImports || []) visit(entry);
-            const coreBytes = [...core].reduce((sum,file) => sum + readFileSync(`dist/${file}`).byteLength,0);
-            if (coreBytes > 8 * 1024 * 1024 || core.size > 32) throw new Error('Critical offline shell exceeds 8 MiB / 32 files');
-            console.info(`Critical offline shell: ${core.size} files, ${coreBytes} bytes`);
-            return code.replace('__SHELL_WORKER_REVISION__', JSON.stringify(createHash('sha256').update(code).digest('hex').slice(0,16)))
-              .replace('__SHELL_CORE_ASSETS__', JSON.stringify([...core]));
-          },
-        }]},
-        globPatterns: ['index.html', 'assets/*.{js,css}'],
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        manifestTransforms: [async entries => {
-          const bytes = entries.reduce((sum, entry) => sum + (entry.size || 0), 0);
-          if (entries.length > 512 || bytes > 32 * 1024 * 1024) {
-            throw new Error('Offline shell exceeds 512 files / 32 MiB budget');
-          }
-          return {manifest:entries, warnings:[]};
-        }],
-      },
-      // Keep the SW out of `vite dev` and the vitest build so local dev and
-      // tests are unaffected; it is only emitted by `vite build`.
-      devOptions: { enabled: false },
-    }),
+
   ],
   define: {
     // Baked in at build time; also available in vitest since it reads this config.
