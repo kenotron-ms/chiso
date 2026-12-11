@@ -189,7 +189,7 @@ type TurnRecoveryIssue = {
   id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'; scope:string; operation:string;
   text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
 };
-type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
+type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
 @customElement('chiso-sdk-chat')
 export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
@@ -2690,7 +2690,7 @@ export class ChisoSDKChat extends LitElement {
         continue;
       }
       // The upload response is authoritative about image versus generic file.
-      const item: Attachment = { localId: crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading: true };
+      const item: Attachment = { uploadAttempt:crypto.randomUUID(), localId: crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading: true };
       this.attachments = [...this.attachments, item];
       void this.upload(item);
     }
@@ -2704,7 +2704,7 @@ export class ChisoSDKChat extends LitElement {
     const items = () => current() ? this.attachments : retainedComposeAttachments.get(target) || [];
     const update = (change:(item:Attachment)=>Attachment) => {
       if (identity !== offlineStorageKey('attachment-upload')) return;
-      const next = items().map(a => a.localId === item.localId ? change(a) : a);
+      const next = items().map(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt) ? change(a) : a);
       if (current()) this.attachments = next;
       else retainedComposeAttachments.set(target,next);
       saveComposeAttachments(draftKey(session,'message',host),next);
@@ -2719,12 +2719,12 @@ export class ChisoSDKChat extends LitElement {
       try { payload = JSON.parse(body) as typeof payload; } catch { /* Preserve non-JSON server errors below. */ }
       if (!response.ok) throw new Error(payload.reason || body.trim() || `Upload failed (${response.status})`);
       if (!payload.id || !payload.kind) throw new Error('Upload response lacked attachment details');
-      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => a.localId === item.localId)) return;
+      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt))) return;
       if (payload.kind !== 'image' && item.preview) URL.revokeObjectURL(item.preview);
       update(a => ({ ...a, error:undefined, id:payload.id, kind:payload.kind, preview:payload.kind === 'image' ? item.preview : undefined, uploading:false }));
     } catch (error) {
       void browserDiagnostics.record({component:'chat',operation:'attachment-upload',error});
-      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => a.localId === item.localId)) return;
+      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt))) return;
       update(a => ({ ...a, uploading:false, error:error instanceof Error ? error.message : String(error) }));
     }
   }
@@ -3516,10 +3516,10 @@ export class ChisoSDKChat extends LitElement {
     const scope = this.issueScope();
     const issues:TurnRecoveryIssue[] = [];
     for (const file of this.attachments) if (file.error && !file.uploading && !file.id) {
-      issues.push({id:`attachment:${file.localId}`,kind:'attachment',scope,operation:file.localId,
+      issues.push({id:`attachment:${file.localId}`,kind:'attachment',scope,operation:file.uploadAttempt || file.localId,
         text:`${file.file.name}: ${file.error}`,actions:[
           ...([{id:'retry',label:'Retry upload',run:() => {
-            const retry = {...file,error:undefined,uploading:true};
+            const retry = {...file,uploadAttempt:crypto.randomUUID(),error:undefined,uploading:true};
             this.attachments = this.attachments.map(item => item.localId === file.localId ? retry : item);
             return this.upload(retry);
           }}]),
