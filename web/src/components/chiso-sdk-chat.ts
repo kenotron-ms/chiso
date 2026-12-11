@@ -164,7 +164,7 @@ import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, Ch
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
 type TurnRecoveryIssue = {
-  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'unsent-draft'; scope:string; operation:string;
+  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'unsent-draft'|'command-attachments'; scope:string; operation:string;
   text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
 };
 type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
@@ -397,6 +397,7 @@ export class ChisoSDKChat extends LitElement {
   private activeSession = '';
   @state() private unsentIssue?:{id:string;scope:string;draft:string;detail:string};
   private issueFlights = new Set<string>();
+  @state() private commandAttachmentIssue?:{id:string;scope:string;draft:string};
   private commandIssue?: {id:string; scope:string; turn:number; generation:number; version?:number; detail:string};
   private issueScope() {
     return JSON.stringify([browserStorageKey('turn-recovery'),this.activeSession,this.sessionId,this.currentChatHost(),this.chat?.harness,this.historyEpoch,this.selectedAgent]);
@@ -3544,6 +3545,15 @@ export class ChisoSDKChat extends LitElement {
         writeDraft(this.activeSession,kind,value);
         this.requestUpdate();
       }}]});
+    const attachedCommand = this.commandAttachmentIssue;
+    if (attachedCommand && this.commandFailed && attachedCommand.scope === scope && this.attachments.length &&
+        attachedCommand.draft === (this.pendingDraft ?? this.draft)) issues.push({
+      id:attachedCommand.id,kind:'command-attachments',scope,operation:this.attachments.map(file=>file.localId).join(','),
+      text:'Remove attachments before running this chat command.',actions:[{id:'review',label:'Review attachments',run:() => {
+        this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
+        this.shadowRoot?.querySelector('chiso-ui-attachment')?.shadowRoot?.querySelector<ChisoUIButton>('.remove')?.focus();
+      }}],
+    });
     const unsent = this.unsentIssue;
     if (unsent && unsent.scope === scope && unsent.draft === (this.pendingDraft ?? this.draft) &&
         !pendingDrafts(this.activeSession).some(row => row.inputId === unsent.id)) issues.push({
@@ -3671,12 +3681,15 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     if (originalDraft !== undefined && this.attachments.length) {
+      this.commandIssue = undefined;
+      this.commandAttachmentIssue = {id:crypto.randomUUID(),scope:this.issueScope(),draft:originalDraft};
       this.commandFailed = true;
       this.commandNotice = 'Remove attachments before running a chat command.';
       return;
     }
     const sessionId = this.activeSession;
     const generation = ++this.commandGeneration;
+    this.commandAttachmentIssue = undefined;
     this.commandIssue = undefined;
     const issueScope = this.issueScope();
     const goalTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/goal`);

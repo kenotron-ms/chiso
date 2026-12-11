@@ -985,6 +985,21 @@ export const TurnErrorsInStatusChip: Story = {
   },
 };
 export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const CommandWithAttachments:Story = {
+  args:{sessionId:'storybook-command-attachments'},
+  parameters:{apiFixture:chatFixture('storybook-command-attachments')},
+  play:async context => {
+    await attachFile(context);
+    const chat=context.canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    const input=chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+    if (!input) throw new Error('Composer did not render');
+    input.value='/goal';input.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true}));
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true}));
+    await chat?.updateComplete;
+    chat?.shadowRoot?.querySelector<HTMLButtonElement>('.activity-trigger')?.click();
+  },
+};
+export const PhoneCommandWithAttachments:Story = {...CommandWithAttachments,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const MultipleActionableIssues:Story = {
   ...TurnErrorsInStatusChip,
   play:async context => {await TurnErrorsInStatusChip.play?.(context);await attachFile(context,'error');},
