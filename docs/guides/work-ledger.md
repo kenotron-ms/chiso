@@ -206,13 +206,18 @@ than flooding the main transcript.
 
 ## Delegate implementation to Amplifier Resolve
 
-Open the project's Work list and choose **Work settings → Change default** to
-select **Amplifier Resolve**, a configured service and the permitted actions. Save
-with **Save default**. All Work filed into that project from then on snapshots
-that preference, including new graph nodes and Inbox intake. Existing drafted,
-queued and running items keep their selection. Changing the preference later never
-retargets them. An item can explicitly choose Native goal to override a Resolve
-default, or choose a different Resolve service before dispatch.
+Open the project's Work list and choose **Work settings → Run new Work with →
+Amplifier Resolve**. The choice saves immediately and uses the project's linked
+Resolve configuration. Choosing **Chiso** keeps future Work local. Switching back
+to Resolve reuses the connection; it does not repeat setup.
+
+New Work, graph nodes and Inbox intake snapshot the choice. Existing drafted,
+queued and running items keep theirs. An individual Work can choose Chiso or
+Amplifier Resolve in its Execution tab before dispatch.
+
+Connection details and publication/merge policy belong to the project and the
+requested Work. Chiso does not present upload, publication or merge permission
+switches. Only an actual missing connection or another blocker needs a question.
 
 Work tagged to several projects inherits their preference when the effective
 selections agree. Conflicting defaults require an explicit per-item execution
@@ -241,8 +246,7 @@ When filing Work with `create_work_item` (or a `create_work_graph` node), includ
 
 The named service must be configured in `amplifier-smart-tool-resolve` on the
 Chiso host. Set `CHISO_RESOLVE_PYTHON` to a Python environment containing
-`amplifier-smart-tool-resolve[agent]`. The Execution tab's **Check Smart Tool setup**
-and `get_resolve_readiness` check local availability; they do not establish service
+`amplifier-smart-tool-resolve[agent]`. `get_resolve_readiness` checks local availability; they do not establish service
 credentials or model access. Work uses its reserved private state directory for receipts;
 the app imports only the selected service's public binding metadata there without
 copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;
@@ -261,8 +265,8 @@ ordinary default selection. Authentication is configured privately; never put
 credentials in Work, source archives or tool requests.
 
 Before dispatch, open the Work item's Execution tab and choose **Change execution**
-to select **Native goal** or **Amplifier Resolve**, a configured service and permitted
-actions. Save the selection before making the Work eligible to run. Execution freezes
+to select **Chiso** or **Amplifier Resolve** using the linked project configuration.
+Save the selection before making the Work eligible to run. Execution freezes
 at dispatch. Work's normal project pause, dependency and parallelism controls still
 apply. The local coordinator occupies its ordinary Work slot while hosted work runs.
 
@@ -292,6 +296,10 @@ replacement create. If the original call is still running, keep polling its ID.
 The Execution tab separates coordinator-reported lifecycle/outcome, actually received
 files and caller verification. **Read Resolve response** shows the client outcome,
 exact questions/issues and full canonical response without starting another call.
+The received destination is app-owned. Coordinator observations must retain it;
+completion also checks that it matches the destination recorded by receiving.
+Older app records without that destination must recover their canonical receipt
+before independent acceptance can close Work.
 The owner brings exact pending questions into its
 chat, recording the blocker and next action on Work. A comment is context, not new
 submission, publication, merge or answer authority. Hosted completion is not Work

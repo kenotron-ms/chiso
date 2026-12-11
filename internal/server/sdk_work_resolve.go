@@ -45,6 +45,7 @@ type sdkWorkResolveTool struct {
 	Continuation       string               `json:"continuation,omitempty"`
 	ContinuationParent string               `json:"continuationParent,omitempty"`
 	Received           bool                 `json:"received"`
+	ReceivedPath       string               `json:"receivedPath,omitempty"`
 }
 
 var resolveSourceRevision = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -508,8 +509,15 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
 	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
-		sameReturn := tool.Received && run.ReceivedPath == data.Destination
+		recordedDestination := tool.ReceivedPath
+		if recordedDestination == "" {
+			// Older app records must recover through a canonical receipt before
+			// completion can trust their reported destination.
+			recordedDestination = run.ReceivedPath
+		}
+		sameReturn := tool.Received && recordedDestination == data.Destination && run.ReceivedPath == data.Destination
 		tool.Received = true
+		tool.ReceivedPath = data.Destination
 		run.ReceivedPath = data.Destination
 		// Re-reading the canonical receipt for the same material does not undo
 		// the caller's independent decision. A new return requires new proof.

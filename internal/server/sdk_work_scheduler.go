@@ -271,6 +271,14 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 		}
 		previous := *project
 		if req.Execution != nil {
+			// Keep the linked project configuration when choosing Chiso, so the
+			// everyday target switch never becomes a connection setup form.
+			if project.WorkResolveExecution == nil && project.WorkExecution != nil && project.WorkExecution.Target == "resolve" {
+				project.WorkResolveExecution = cloneWorkExecution(project.WorkExecution)
+			}
+			if req.Execution.Target == "resolve" {
+				project.WorkResolveExecution = cloneWorkExecution(req.Execution)
+			}
 			project.WorkExecution = cloneWorkExecution(req.Execution)
 		}
 		if req.Paused != nil {
@@ -296,7 +304,11 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 	if version == 0 {
 		version = 1
 	}
-	result := map[string]any{"projectId": id, "paused": project.WorkPaused, "parallelism": limit, "version": version, "active": h.workActiveCountLocked(id, ""), "execution": project.WorkExecution}
+	resolveExecution := project.WorkResolveExecution
+	if resolveExecution == nil && project.WorkExecution != nil && project.WorkExecution.Target == "resolve" {
+		resolveExecution = project.WorkExecution
+	}
+	result := map[string]any{"projectId": id, "paused": project.WorkPaused, "parallelism": limit, "version": version, "active": h.workActiveCountLocked(id, ""), "execution": project.WorkExecution, "resolveExecution": resolveExecution}
 	h.mu.Unlock()
 	writeSDKJSON(w, 200, result)
 }

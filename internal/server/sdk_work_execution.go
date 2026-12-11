@@ -88,6 +88,7 @@ func resolveWork(item *sdkWorkItem) bool {
 
 func resolveAcceptanceReady(item *sdkWorkItem) bool {
 	return resolveWork(item) && item.ResolveRun != nil && item.ResolveRun.Tool != nil && item.ResolveRun.Tool.Received &&
+		item.ResolveRun.Tool.ReceivedPath != "" && item.ResolveRun.ReceivedPath == item.ResolveRun.Tool.ReceivedPath &&
 		item.ResolveRun.Phase == "verified" && strings.TrimSpace(item.ResolveRun.Verification) != ""
 }
 
@@ -149,6 +150,9 @@ func validateResolveRun(item *sdkWorkItem, run *sdkWorkResolveRun, actor sdkWork
 	if run.OperationID != prior.OperationID || run.StateDirectory != prior.StateDirectory {
 		return errors.New("Resolve operation and private state directory are immutable; inspect the original receipt")
 	}
+	if run.ReceivedPath != prior.ReceivedPath {
+		return errors.New("received destination is app-owned; use Smart Tool receive or recovery and retain its recorded path")
+	}
 	if len(run.Reference) > 16<<10 || len(run.Snapshot) > 512 || len(run.Lifecycle) > 128 || len(run.ReportedOutcome) > 512 || len(run.ReceivedPath) > 4096 || len(run.Verification) > 4096 {
 		return errors.New("Resolve observation exceeds its size limit")
 	}
@@ -186,7 +190,7 @@ func validateResolveRun(item *sdkWorkItem, run *sdkWorkResolveRun, actor sdkWork
 	if run.Phase == "verified" && (strings.TrimSpace(run.Verification) == "" || len(evidence) == 0) {
 		return errors.New("verified requires independent caller verification and evidence")
 	}
-	if run.Phase == "verified" && (prior.Tool == nil || !prior.Tool.Received) {
+	if run.Phase == "verified" && (prior.Tool == nil || !prior.Tool.Received || prior.Tool.ReceivedPath == "" || run.ReceivedPath != prior.Tool.ReceivedPath) {
 		return errors.New("receive an actual Smart Tool return through the app before recording independent acceptance")
 	}
 	return nil

@@ -57,7 +57,7 @@ const work = [
   { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
   {...base,id:'resolve-questions',title:'Answer the exact Resolve question',status:'blocked',readiness:'ready',ownerSessionId:builder,needsHuman:true,blockedReason:'Choose the report format requested by Resolve.',execution:{target:'resolve',service:'team-resolve',allowed:['submit']},resolveRun:{operationId:'storybook-questions',stateDirectory:'/private/chiso/resolve/questions',phase:'needs_input',snapshot:'storybook-continuation',tool:{source:{repository:'example/member-welcome',revision:'a'.repeat(40)},model:{provider:'openai',model:'preparation-model'},received:false,calls:[{id:'storybook-format-question',capability:'submit-goal'}]}}},
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
-let control: {projectId:string;paused:boolean;parallelism:number;version:number;active:number;execution?:{target:'native'|'resolve';service?:string;allowed?:string[]}} = {projectId, paused:false, parallelism:4, version:1, active:1};
+let control: {projectId:string;paused:boolean;parallelism:number;version:number;active:number;execution?:{target:'native'|'resolve';service?:string;allowed?:string[]};resolveExecution?:{target:'native'|'resolve';service?:string;allowed?:string[]}} = {projectId, paused:false, parallelism:4, version:1, active:1};
 const inboxSources:InboxSource[] = [{
   id:'welcome-inbox',provider:'github',projectId,repository:'example/member-welcome',account:'alex',labels:'muxterm:work',assignee:'none',claimLabel:'muxterm:claimed',revision:1,
   lastSync:new Date().toISOString(),nextSync:new Date(Date.now()+120000).toISOString(),requests:8,notModified:6,
@@ -95,16 +95,17 @@ const fixture: ApiFixture = ({url,method,init}) => {
 const meta = {
   title:'Screens/Work', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
-  args:{paused:false,narrow:false},
-  render:({paused,narrow}: {paused:boolean;narrow:boolean}) => {
+  args:{paused:false,narrow:false,resolveDefault:false},
+  render:({paused,narrow,resolveDefault}: {paused:boolean;narrow:boolean;resolveDefault:boolean}) => {
     sdkChats.chats = chats;
     sdkChats.projects = [{id:projectId,name:'Member welcome',path:'/work/member-welcome'}];
-    control = {projectId, paused, parallelism:8, version:1, active:3};
+    const linked={target:'resolve' as const,service:'team-resolve',allowed:['submit','upload']};
+    control = {projectId, paused, parallelism:8, version:1, active:3,resolveExecution:linked,...(resolveDefault?{execution:linked}:{})};
     return html`<div style=${narrow ? "height:100vh;max-width:320px" : "height:100vh"}><chiso-chat-coordination .sessionId=${intake} .projectId=${projectId}></chiso-chat-coordination></div>`;
   },
-} satisfies Meta<{paused:boolean;narrow:boolean}>;
+} satisfies Meta<{paused:boolean;narrow:boolean;resolveDefault:boolean}>;
 export default meta;
-type Story = StoryObj<{paused:boolean;narrow:boolean}>;
+type Story = StoryObj<{paused:boolean;narrow:boolean;resolveDefault:boolean}>;
 
 const activate = (selector:string, text?:string):NonNullable<Story['play']> => async ({canvasElement}) => {
   const view = canvasElement.querySelector<ChisoChatCoordination>('chiso-chat-coordination');
@@ -317,17 +318,5 @@ export const ResolveQuestions:Story = {play:async context=>{
 }};
 export const ResolveQuestionsPhone:Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveQuestions.play};
 
-export const ResolveProjectDefaults: Story = {play:async context => {
-  await openScheduler(context);
-  await activate('.parallel chiso-ui-button','Change default')(context);
-  const view=context.canvasElement.querySelector<ChisoChatCoordination>('chiso-chat-coordination')!;
-  const select=view.shadowRoot!.querySelector<import('../ui/select.js').ChisoUISelect>('.project-execution chiso-ui-select')!;
-  select.value='resolve';
-  select.dispatchEvent(new Event('change',{bubbles:true,composed:true}));
-  await view.updateComplete;
-  const field=view.shadowRoot!.querySelector<import('../ui/text-field.js').ChisoUITextField>('.project-execution chiso-ui-text-field')!;
-  field.value='team-resolve';
-  field.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
-  await view.updateComplete;
-}};
-export const ResolveProjectDefaultsPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};
+export const ResolveProjectDefaults: Story = {args:{resolveDefault:true},play:openScheduler};
+export const ResolveProjectDefaultsPhone: Story = {args:{resolveDefault:true},globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};

@@ -96,17 +96,18 @@ type sdkChat struct {
 	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
 }
 type sdkProject struct {
-	WorkExecution      *sdkWorkExecution `json:"workExecution,omitempty"`
-	LibraryDefaults    *[]string         `json:"libraryDefaults,omitempty"`
-	ID                 string            `json:"id"`
-	Name               string            `json:"name"`
-	Path               string            `json:"path"`
-	ManagedFolder      bool              `json:"managedFolder,omitempty"`
-	SourceFolders      []string          `json:"sourceFolders,omitempty"`
-	Pinned             bool              `json:"pinned,omitempty"`
-	WorkPaused         bool              `json:"workPaused,omitempty"`
-	WorkParallelism    int               `json:"workParallelism,omitempty"`
-	WorkControlVersion int               `json:"workControlVersion,omitempty"`
+	WorkExecution        *sdkWorkExecution `json:"workExecution,omitempty"`
+	WorkResolveExecution *sdkWorkExecution `json:"workResolveExecution,omitempty"`
+	LibraryDefaults      *[]string         `json:"libraryDefaults,omitempty"`
+	ID                   string            `json:"id"`
+	Name                 string            `json:"name"`
+	Path                 string            `json:"path"`
+	ManagedFolder        bool              `json:"managedFolder,omitempty"`
+	SourceFolders        []string          `json:"sourceFolders,omitempty"`
+	Pinned               bool              `json:"pinned,omitempty"`
+	WorkPaused           bool              `json:"workPaused,omitempty"`
+	WorkParallelism      int               `json:"workParallelism,omitempty"`
+	WorkControlVersion   int               `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
 	IncidentKey         string                 `json:"incidentKey,omitempty"`
