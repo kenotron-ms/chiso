@@ -327,12 +327,17 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			// No answer, model, snapshot or effect field may change here.
 		case "receive":
 			destination := stringValue(args["destination"])
-			if info, err := os.Lstat(destination); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				writeError("original receive directory is unavailable; inspect the private invocation before requesting a new return", 409)
+			info, statErr := os.Lstat(destination)
+			if statErr != nil && !os.IsNotExist(statErr) || statErr == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+				writeError("original receive destination cannot be inspected safely", 409)
 				return
 			}
-			// The canonical receive contract verifies its existing private receipt
-			// and files. An incomplete directory is refused, never overwritten.
+			if os.IsNotExist(statErr) && (tool.ReceivedPath == destination || run.ReceivedPath == destination) {
+				invalidateResolveReturn(&run, &tool)
+			}
+			// Let the canonical receiver exclusively create an absent destination
+			// or validate/reuse its existing receipt. It never overwrites an
+			// incomplete directory. Preserve this exact original request.
 		case "observe", "wait", "pending", "receipt":
 		default:
 			writeError("this invocation has no supported recovery operation", 409)
@@ -398,7 +403,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if req.Capability == "submit-goal" || req.Capability == "receive" {
+	if req.Capability == "submit-goal" || req.Capability == "receive" || req.Capability == "recover" && capability == "receive" {
 		// The canonical receiver exclusively creates the destination itself,
 		// but expects its parent to exist. Prepare private storage before any
 		// submission, and also cover runs admitted before this app version.
@@ -433,6 +438,40 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	writeResponse(http.StatusAccepted, operation)
 }
 
+// A canonical refusal of an incomplete local return settles retrieval uncertainty,
+// not hosted execution. Keep the original directory and allow an explicit fresh
+// receive with its own destination; this never authorizes a new hosted create.
+func receiveDestinationRefused(result *resolvetool.Result) bool {
+	if result.Capability != "receive" || result.Outcome != "failed" {
+		return false
+	}
+	var issues []struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(result.Issues, &issues) != nil {
+		return false
+	}
+	for _, issue := range issues {
+		if issue.Code == "destination_exists" {
+			return true
+		}
+	}
+	return false
+}
+
+func invalidateResolveReturn(run *sdkWorkResolveRun, tool *sdkWorkResolveTool) {
+	tool.Received = false
+	tool.ReceivedPath = ""
+	run.ReceivedPath = ""
+	run.Verification = ""
+	if run.Phase == "verified" || run.Phase == "received" {
+		run.Phase = "submitted"
+		if slices.Contains([]string{"completed", "failed", "cancelled"}, run.Lifecycle) {
+			run.Phase = "finished"
+		}
+	}
+}
+
 func stringValue(value any) string { result, _ := value.(string); return result }
 
 func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation resolvetool.Operation) error {
@@ -464,7 +503,12 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 				Destination string `json:"destination"`
 			}
 			_ = json.Unmarshal(operation.Result.Data, &data)
-			settled = operation.Result.Capability == "receive" && data.Destination != "" && data.Destination == stringValue(retained.Arguments["destination"])
+			destinationRefused := receiveDestinationRefused(operation.Result)
+			settled = operation.Result.Capability == "receive" && (data.Destination != "" && data.Destination == stringValue(retained.Arguments["destination"]) || destinationRefused)
+			if destinationRefused &&
+				(tool.ReceivedPath == stringValue(retained.Arguments["destination"]) || run.ReceivedPath == stringValue(retained.Arguments["destination"])) {
+				invalidateResolveReturn(&run, &tool)
+			}
 		default:
 			settled = true
 		}
@@ -488,6 +532,7 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		Destination  string          `json:"destination"`
 		Delivery     string          `json:"delivery"`
 		GoalOutcome  string          `json:"goal_outcome"`
+		Reused       bool            `json:"reused"`
 	}
 	if json.Unmarshal(operation.Result.Data, &data) != nil {
 		return nil
@@ -529,6 +574,12 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	if operation.Result.Outcome == "failed" && len(tool.Reference) == 0 && slices.Contains([]string{"submit-goal", "continue-submit-goal"}, operation.Result.Capability) {
 		run.Phase = "failed"
 	}
+	// A fresh canonical receive at a formerly verified path is new material,
+	// even when a directory disappeared between admission and library entry.
+	if operation.Result.Capability == "receive" && data.Destination != "" && !data.Reused &&
+		(tool.ReceivedPath == data.Destination || run.ReceivedPath == data.Destination) {
+		invalidateResolveReturn(&run, &tool)
+	}
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
 	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
@@ -538,7 +589,7 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 			// completion can trust their reported destination.
 			recordedDestination = run.ReceivedPath
 		}
-		sameReturn := tool.Received && recordedDestination == data.Destination && run.ReceivedPath == data.Destination
+		sameReturn := data.Reused && tool.Received && recordedDestination == data.Destination && run.ReceivedPath == data.Destination
 		tool.Received = true
 		tool.ReceivedPath = data.Destination
 		run.ReceivedPath = data.Destination
