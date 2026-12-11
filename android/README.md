@@ -80,6 +80,12 @@ Stop/Start, guest package downloads and disk-preserving upgrades must be verifie
 on an owned ARM64 emulator/device, with AVF checked on a supported physical phone.
 Use a dedicated fixture, never an unattended reset of a user's daily phone.
 
+In Settings → AI, refresh an installed agent, save its current model/thinking
+selection, and refresh again. Check that the gateway origin stays
+`https://localhost:8314` and that the agent is still ready. After a clean Linux
+Stop/Start, verify the saved selection and existing chat history again. Android
+guest builds keep Chiso metadata in the persistent Linux home directory.
+
 ## Enable AVF
 
 After installing the official APK, grant its declared development permissions:
