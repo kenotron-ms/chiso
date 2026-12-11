@@ -3357,7 +3357,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private pendingWorkGoal(entry: DigestEntry) {
     const work = entry.work;
-    return !entry.error && (entry.proposedRevision || 0)>0 && !!work?.goalRevision &&
+    return !entry.error && entry.proposedRevision !== undefined && entry.proposedRevision>0 && !!work?.goalRevision &&
       work.goalRevision >= entry.proposedRevision && work.status === 'open' && work.readiness === 'draft' &&
       !work.ownerSessionId && !work.dispatch &&
       work.goalRevision !== work.goalFiledRevision && work.goalRevision !== work.goalApprovedRevision;
