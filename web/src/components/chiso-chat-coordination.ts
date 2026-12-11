@@ -5,7 +5,8 @@ import { notificationFetch as fetch, isManagedRequestError } from '../lib/app-no
 import { notifyWorkInbox, type InboxEntry, type InboxSource } from '../lib/work-inbox';
 import { popupPresence } from '../lib/popup-presence.js';
 import { openChatReference, readChatReference, renderChatReference } from '../lib/chat-reference.js';
-import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
+import { LitElement, css, html, nothing, noChange, svg, type PropertyValues } from 'lit';
+import { live } from 'lit/directives/live.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { chatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
@@ -453,7 +454,8 @@ export class ChisoChatCoordination extends LitElement {
     const goal = this.chatGoal;
     const path = this.workChatGoalPath(item);
     if (!path) return nothing;
-    if (item.goalReplacement) {
+    const reservedResolve = item.execution?.target==='resolve' && Boolean(item.resolveRun);
+    if (item.goalReplacement && !reservedResolve) {
       const intent = item.goalReplacement;
       return html`<section class="section">
         <h3>Approved replacement</h3>
@@ -475,11 +477,12 @@ export class ChisoChatCoordination extends LitElement {
     const uncertain = latest?.status === 'uncertain';
     const detail = this.goalError || (uncertain ? latest?.detail : '');
     const applied = goal.document.appliedRevision === goal.document.requestedRevision;
-    const draft = this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
+    const draft = !reservedResolve && this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
     return html`<section class="section" aria-labelledby="work-chat-goal">
       <h3 id="work-chat-goal">Chat goal</h3>
       ${pending || uncertain || paused || goal.document.state !== (item.status === 'done' ? 'complete' : item.status) ? html`<p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>` : nothing}
-      ${paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
+      ${paused && reservedResolve ? html`<p>Create new Work to use a different goal.</p>` : nothing}
+      ${!reservedResolve && paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
         <chiso-ui-button variant="quiet" size="small" @click=${() => {
           this.goalError = '';
           this.replacementDraft = { workId:item.id, revision:item.revision, controlVersion:goal.document.controlVersion, condition:'', clientRef:crypto.randomUUID() };
@@ -648,8 +651,10 @@ export class ChisoChatCoordination extends LitElement {
   }
   private projectExecutionSettings(control:WorkControl) {
     const linked=this.linkedResolveExecution(undefined,control);
+    // Keep the pending choice visible; after settlement, reconcile the select
+    // against persisted state even when a failed save left that value unchanged.
     return html`<section class="execution project-execution">
-      <chiso-ui-select label="Run new Work with" .value=${control.execution?.target || 'native'}
+      <chiso-ui-select label="Run new Work with" .value=${this.projectExecutionSaving ? noChange : live(control.execution?.target || 'native')}
         .options=${[{value:'native',label:'Chiso'},{value:'resolve',label:'Amplifier Resolve',disabled:!linked}]}
         ?disabled=${this.projectExecutionSaving} @change=${(event:Event)=>void this.changeProjectExecution(control,(event.target as ChisoUISelect).value as WorkExecution['target'])}></chiso-ui-select>
       <p>${linked ? 'Applies to new Work.' : 'Connect Resolve in this project’s chat.'}</p>
@@ -687,7 +692,7 @@ export class ChisoChatCoordination extends LitElement {
     const projects=(catalog?.projects || []).filter(project=>!project.archived);
     const options=[{value:'',label:'Use default project'},...projects.map(project=>({value:project.project_id,label:project.name}))];
     if(selected && !options.some(option=>option.value===selected))options.push({value:selected,label:'Current project'});
-    return html`<chiso-ui-select label="Resolve project" .value=${selected} .options=${options} ?disabled=${this.projectExecutionSaving || catalog?.loading || !catalog?.projects}
+    return html`<chiso-ui-select label="Resolve project" .value=${this.projectExecutionSaving ? noChange : live(selected)} .options=${options} ?disabled=${this.projectExecutionSaving || catalog?.loading || !catalog?.projects}
       @change=${(event:Event)=>void this.chooseResolveProject(control,(event.target as ChisoUISelect).value)}></chiso-ui-select>
       ${catalog?.loading ? html`<p role="status">Loading projects…</p>` : catalog?.error ? html`<p role="status">${catalog.error}</p><chiso-ui-button variant="quiet" size="small" @click=${()=>void this.loadResolveProjects(control,true)}>Retry</chiso-ui-button>` : nothing}`;
   }

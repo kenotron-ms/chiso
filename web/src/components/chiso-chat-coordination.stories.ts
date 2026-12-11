@@ -323,3 +323,18 @@ export const ResolveProjectDefaults: Story = {args:{resolveDefault:true},play:op
 export const ResolveProjectDefaultsPhone: Story = {args:{resolveDefault:true},globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};
 
 export const ResolveProjectsUnavailable:Story = {args:{resolveDefault:true},parameters:{apiFixture:((request)=>request.url.pathname.endsWith('/resolve-projects') ? fixtureJSON({error:'Service unavailable'},503) : fixture(request)) satisfies ApiFixture},play:openScheduler};
+
+const pausedGoalFixture = (resolve:boolean):ApiFixture => request => {
+  const url=request.url;
+  const workId=resolve ? 'resolve-return' : 'build-invites';
+  if(url.pathname===`/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId')===workId)return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'paused',humanPaused:true,receipts:[]});
+  if(resolve && request.method==='GET') {
+    const paused={...work.find(item=>item.id===workId)!,dispatch:{clientRef:'paused-resolve-fixture',sessionId:builder,state:'sent',goalMode:'native'}};
+    if(url.pathname===`/api/sdk-work/${workId}`)return fixtureJSON(paused);
+    if(url.pathname==='/api/sdk-work')return fixtureJSON({work:work.map(item=>item.id===workId?paused:item)});
+  }
+  return fixture(request);
+};
+export const PausedResolveGoal:Story = {parameters:{apiFixture:pausedGoalFixture(true)},play:async context=>{await openDetail('Verify the Resolve search implementation')(context);await activate('#work-tab-overview')(context);}};
+export const PausedResolveGoalPhone:Story = {globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:pausedGoalFixture(true)},play:PausedResolveGoal.play};
+export const PausedNativeGoal:Story = {parameters:{apiFixture:pausedGoalFixture(false)},play:async context=>{await openDetail('Build invitation flow')(context);await activate('#work-tab-overview')(context);}};
