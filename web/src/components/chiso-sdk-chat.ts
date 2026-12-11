@@ -186,7 +186,7 @@ import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, Ch
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
 type TurnRecoveryIssue = {
-  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'; scope:string; operation:string;
+  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'unsent-draft'; scope:string; operation:string;
   text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
 };
 type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
@@ -395,6 +395,7 @@ export class ChisoSDKChat extends LitElement {
   private historyAbort?: AbortController;
   private historyEpoch = 0;
   private activeSession = '';
+  @state() private unsentIssue?:{id:string;scope:string;draft:string;detail:string};
   private issueFlights = new Set<string>();
   private commandIssue?: {id:string; scope:string; turn:number; generation:number; version?:number; detail:string};
   private issueScope() {
@@ -1489,6 +1490,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private onDraftInput(event: InputEvent) {
+    this.unsentIssue = undefined;
     if (!this.queuedSend && !this.queuedSide) this.queuedNotice = '';
     this.cancelQueuedSend();
     this.stopDictation();
@@ -3518,11 +3520,11 @@ export class ChisoSDKChat extends LitElement {
     for (const file of this.attachments) if (file.error && !file.uploading && !file.id) {
       issues.push({id:`attachment:${file.localId}`,kind:'attachment',scope,operation:file.uploadAttempt || file.localId,
         text:`${file.file.name}: ${file.error}`,actions:[
-          ...([{id:'retry',label:'Retry upload',run:() => {
+          {id:'retry',label:'Retry upload',run:() => {
             const retry = {...file,uploadAttempt:crypto.randomUUID(),error:undefined,uploading:true};
             this.attachments = this.attachments.map(item => item.localId === file.localId ? retry : item);
             return this.upload(retry);
-          }}]),
+          }},
           {id:'clear',label:'Clear attachment',run:() => this.removeAttachment(file.localId)},
         ]});
     }
@@ -3536,6 +3538,15 @@ export class ChisoSDKChat extends LitElement {
         writeDraft(this.activeSession,kind,value);
         this.requestUpdate();
       }}]});
+    const unsent = this.unsentIssue;
+    if (unsent && unsent.scope === scope && unsent.draft === (this.pendingDraft ?? this.draft) &&
+        !pendingDrafts(this.activeSession).some(row => row.inputId === unsent.id)) issues.push({
+      id:`unsent:${unsent.id}`,kind:'unsent-draft',scope,operation:unsent.id,
+      text:`This message was not sent. ${unsent.detail}`,actions:[{id:'edit',label:'Edit unsent draft',run:() => {
+        this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
+        this.focusComposer();
+      }}],
+    });
     const settings = this.settingsControl()?.recoveryIssue;
     if (settings) issues.push({id:`settings:${settings.id}`,kind:'settings',scope,operation:settings.id,
       text:settings.text,actions:[{id:'retry',label:'Check selected settings',run:settings.retry}]});
@@ -3780,6 +3791,8 @@ export class ChisoSDKChat extends LitElement {
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = '';
     const kind = intent.kind;
     const sessionId = this.activeSession;
+    const issueScope = this.issueScope();
+    this.unsentIssue = undefined;
     this.submittingSessions.add(sessionId);
     const draftRevision = this.draftRevisions.get(draftKey(sessionId, 'message')) || 0;
     const sent = this.attachments;
@@ -3851,6 +3864,7 @@ export class ChisoSDKChat extends LitElement {
       const restored = edited && saved ? `${originalDraft}\n\n${saved}` : originalDraft;
       if (this.activeSession !== sessionId) { writeDraft(sessionId, 'message', restored); return; }
       this.error = String(error); this.setDraft(restored);
+      if (issueScope === this.issueScope()) this.unsentIssue = {id,scope:issueScope,draft:restored,detail:error instanceof Error ? error.message : String(error)};
       this.pendingInputs.delete(id);
       this.blocks = this.blocks.filter(block => block.key !== key && !(block.kind === 'progress' && block.turn === this.currentTurn && !wasBusy));
       if (!wasBusy) { this.busy = false; this.turnStarted.delete(this.currentTurn); }
