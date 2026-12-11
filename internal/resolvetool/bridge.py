@@ -1,6 +1,7 @@
 """Chiso's process boundary to the canonical Resolve library; no service workflow here."""
 
 import asyncio
+import contextlib
 import importlib.metadata
 import importlib.util
 import json
@@ -56,7 +57,9 @@ async def main():
 
 if __name__ == "__main__":
     try:
-        result = asyncio.run(main())
+        # Keep third-party progress/logging out of the structured protocol.
+        with contextlib.redirect_stdout(sys.stderr):
+            result = asyncio.run(main())
     except Exception:
         result = failure("unknown", "bridge_interrupted",
                          "The local bridge did not finish. Inspect the retained operation receipt before any retry.")

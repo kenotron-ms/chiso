@@ -55,6 +55,7 @@ const work = [
   { ...base, id:'goal-review', title:'Plan the member welcome pilot', brief:'Make the first invitation flow understandable and reliable for new members.', status:'open', readiness:'draft', goalCondition:'Finish when the invitation can be sent, accepted, and verified in a real browser on desktop and phone, with the result and any remaining gaps recorded in Work. If access or dependencies prevent verification, record the blocker and stop for a human decision.', goalRevision:1, goalApprovedRevision:0, labels:['onboarding','pilot'] },
   { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', goalCondition:'Verify signup in a **real browser**.', acceptanceCriteria:'- Desktop signup works.\n- Mobile signup works.', labels:['onboarding'] },
   { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
+  {...base,id:'resolve-questions',title:'Answer the exact Resolve question',status:'blocked',readiness:'ready',ownerSessionId:builder,needsHuman:true,blockedReason:'Choose the report format requested by Resolve.',execution:{target:'resolve',service:'team-resolve',allowed:['submit']},resolveRun:{operationId:'storybook-questions',stateDirectory:'/private/chiso/resolve/questions',phase:'needs_input',snapshot:'storybook-continuation',tool:{source:{repository:'example/member-welcome',revision:'a'.repeat(40)},model:{provider:'openai',model:'preparation-model'},received:false,calls:[{id:'storybook-format-question',capability:'submit-goal'}]}}},
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
 let control: {projectId:string;paused:boolean;parallelism:number;version:number;active:number;execution?:{target:'native'|'resolve';service?:string;allowed?:string[]}} = {projectId, paused:false, parallelism:4, version:1, active:1};
 const inboxSources:InboxSource[] = [{
@@ -69,6 +70,8 @@ const inboxSources:InboxSource[] = [{
 const fixture: ApiFixture = ({url,method,init}) => {
   url = new URL(url);
   url.pathname = url.pathname.replace('/api/remote-chat/build-host', '');
+  if(url.pathname==='/api/resolve/readiness')return fixtureJSON({capability:'readiness',outcome:'completed',data:{client_version:'0.1.1 (fixture)',agent_installed:true,service_checked:false,model_checked:false},issues:[]});
+  if(url.pathname==='/api/sdk-work/resolve-questions/resolve' && method==='GET')return fixtureJSON({id:'storybook-format-question',state:'returned',result:{capability:'submit-goal',outcome:'needs_input',operation_id:'storybook-questions',data:{continuation_snapshot:'storybook-continuation'},issues:[{id:'report-format',question:'Which output format should the report use?',answer_shape:'Answer report-format with the requested format.'}]}});
   if (url.pathname === `/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId') === 'build-invites') {
     return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'active',humanPaused:false,receipts:[]});
   }
@@ -307,6 +310,12 @@ export const ResolveExecutionEditor: Story = {play:async context => {
 export const ResolveExecutionPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveExecutionEditor.play};
 export const ResolveReturn: Story = {play:async context => {await openDetail('Verify the Resolve search implementation')(context); await activate('#work-tab-execution')(context);}};
 export const ResolveReturnPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveReturn.play};
+export const ResolveQuestions:Story = {play:async context=>{
+  await openDetail('Answer the exact Resolve question')(context);
+  await activate('#work-tab-execution')(context);
+  await activate('.resolve-response chiso-ui-button','Read Resolve response')(context);
+}};
+export const ResolveQuestionsPhone:Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveQuestions.play};
 
 export const ResolveProjectDefaults: Story = {play:async context => {
   await openScheduler(context);

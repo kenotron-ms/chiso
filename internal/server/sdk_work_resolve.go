@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,7 @@ type sdkWorkResolveSource struct {
 }
 
 type sdkWorkResolveCall struct {
+	RecoveryOf string `json:"recoveryOf,omitempty"`
 	Reconciled bool   `json:"reconciled,omitempty"`
 	Applied    bool   `json:"applied,omitempty"`
 	ID         string `json:"id"`
@@ -46,6 +48,41 @@ type sdkWorkResolveTool struct {
 }
 
 var resolveSourceRevision = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+type resolveLocalModel struct {
+	Provider       string  `json:"provider"`
+	Model          string  `json:"model"`
+	TimeoutSeconds float64 `json:"timeout_seconds"`
+}
+
+func parseResolveLocalModel(value any) (resolveLocalModel, error) {
+	var model resolveLocalModel
+	body, err := json.Marshal(value)
+	if err != nil {
+		return model, fmt.Errorf("explicit local model configuration required")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&model) != nil || !slices.Contains([]string{"openai", "anthropic", "gemini", "copilot"}, model.Provider) || strings.TrimSpace(model.Model) == "" || len(model.Model) > 500 || strings.ContainsAny(model.Model, "\r\n") {
+		return model, fmt.Errorf("local model requires provider and model, with optional timeout_seconds; credentials belong in the provider's private configuration")
+	}
+	if model.TimeoutSeconds == 0 {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(body, &fields)
+		if _, supplied := fields["timeout_seconds"]; supplied {
+			return model, fmt.Errorf("local model timeout_seconds must be greater than zero and at most 600")
+		}
+		model.TimeoutSeconds = 180
+	}
+	if model.TimeoutSeconds <= 0 || model.TimeoutSeconds > 600 {
+		return model, fmt.Errorf("local model timeout_seconds must be greater than zero and at most 600")
+	}
+	return model, nil
+}
+
+func resolveEffectCapability(capability string) bool {
+	return slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive"}, capability)
+}
 
 // Work, rather than the coordinator process, owns the service/source/model,
 // effect scope and original invocation identity across coordinator recovery.
@@ -154,6 +191,9 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	digest := sha256.Sum256([]byte(req.ClientRef))
 	callID := run.OperationID + "-" + hex.EncodeToString(digest[:])
 	allowedKeys := []string{}
+	capability := req.Capability
+	recoveryOf := ""
+	service := ""
 	switch req.Capability {
 	case "submit-goal":
 		if run.Phase != "not_submitted" && run.Phase != "failed" || len(tool.Reference) > 0 {
@@ -169,10 +209,25 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "explicit local preparation model required", 400)
 			return
 		}
+		parsedModel, err := parseResolveLocalModel(model)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 		tool.Source = req.Source
-		tool.Model, _ = json.Marshal(model)
+		if len(tool.Model) > 0 {
+			frozen, err := parseResolveLocalModel(tool.Model)
+			if err != nil || frozen != parsedModel {
+				http.Error(w, "the original preparation model is frozen", 409)
+				return
+			}
+		} else {
+			tool.Model, _ = json.Marshal(parsedModel)
+		}
+		args["model"] = tool.Model
 		allowedKeys = []string{"inputs", "model", "context", "materials", "archive_path", "archive_members", "repository_access", "repository_accesses", "capabilities", "worker_bundle", "service_connections"}
 		args["service"] = item.Execution.Service
+		service = item.Execution.Service
 		args["operation_id"] = run.OperationID
 		args["intent"] = item.GoalCondition
 		args["allowed"] = item.Execution.Allowed
@@ -182,6 +237,10 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		args["context"] = fmt.Sprintf("Explicit source: %s at immutable revision %s.\n%s", req.Source.Repository, req.Source.Revision, stringValue(args["context"]))
 		run.Phase = "preparing"
 	case "continue-submit-goal":
+		if !req.AnswerAuthorized {
+			http.Error(w, "authorization for these exact retained questions and answers is required", 403)
+			return
+		}
 		allowedKeys = []string{"snapshot", "answers"}
 		if tool.Continuation == "" || args["snapshot"] != tool.Continuation {
 			http.Error(w, "use the exact retained continuation and answer its question IDs", 409)
@@ -193,6 +252,52 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	case "receipt":
 		allowedKeys = []string{"include_history"}
 		args["operation_id"] = run.OperationID
+	case "recover":
+		allowedKeys = []string{"call_id"}
+		recoveryOf = stringValue(args["call_id"])
+		original := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == recoveryOf && call.Capability != "recover" })
+		if original < 0 {
+			http.Error(w, "recovery requires one exact original Work invocation", 404)
+			return
+		}
+		previous, err := resolvetool.ReadOperation(root, recoveryOf)
+		if err == nil && previous.State == "running" {
+			http.Error(w, "the original invocation is still running; poll its handle", 409)
+			return
+		}
+		retained, err := resolvetool.ReadRequest(root, recoveryOf)
+		if err != nil {
+			http.Error(w, "original private invocation request is unavailable; no operation was replayed", 409)
+			return
+		}
+		if retained.StateDirectory != root {
+			http.Error(w, "retained invocation has a different private scope", 409)
+			return
+		}
+		args = retained.Arguments
+		capability = retained.Capability
+		switch capability {
+		case "submit-goal", "answer":
+			// Public receipt inspection never reissues a create or answer.
+			capability = "receipt"
+			args = map[string]any{"operation_id": retained.Arguments["operation_id"], "include_history": true}
+		case "continue-submit-goal":
+			// The public continuation contract derives its own append-only attempt
+			// identity and returns retained attempts without replaying effects.
+			// No answer, model, snapshot or effect field may change here.
+		case "receive":
+			destination := stringValue(args["destination"])
+			if info, err := os.Lstat(destination); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				http.Error(w, "original receive directory is unavailable; inspect the private invocation before requesting a new return", 409)
+				return
+			}
+			// The canonical receive contract verifies its existing private receipt
+			// and files. An incomplete directory is refused, never overwritten.
+		case "observe", "wait", "pending", "receipt":
+		default:
+			http.Error(w, "this invocation has no supported recovery operation", 409)
+			return
+		}
 	case "observe", "wait", "pending", "answer", "receive":
 		if len(tool.Reference) == 0 {
 			http.Error(w, "no accepted reference; inspect the original submission receipt", 409)
@@ -241,8 +346,11 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// Mutations and receiving wait for admitted calls to return. Unknown calls
 	// may be inspected by receipt/observe/pending without starting another effect.
-	if slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive"}, req.Capability) {
+	if resolveEffectCapability(req.Capability) {
 		for _, prior := range tool.Calls {
+			if !resolveEffectCapability(prior.Capability) {
+				continue
+			}
 			op, readErr := resolvetool.ReadOperation(root, prior.ID)
 			if readErr != nil || op.State != "returned" && !prior.Reconciled {
 				http.Error(w, "an earlier invocation is running or uncertain; inspect its retained receipt", 409)
@@ -250,7 +358,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability}
+	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
 	run.Tool = &tool
 	copy := *item
@@ -261,12 +369,8 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	service := ""
-	if req.Capability == "submit-goal" {
-		service = item.Execution.Service
-	}
 	operation, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Begin(root, callID, resolvetool.Request{
-		Capability: req.Capability, StateDirectory: root, Service: service, Arguments: args,
+		Capability: capability, StateDirectory: root, Service: service, Arguments: args,
 	})
 	if err != nil {
 		http.Error(w, "Resolve reservation could not be acknowledged; inspect its original receipt before retrying", 409)
@@ -289,6 +393,32 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		return nil
 	}
 	tool.Calls[index].Applied = true
+	if originalID := tool.Calls[index].RecoveryOf; originalID != "" && operation.Result.Outcome != "unknown" {
+		original := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == originalID })
+		retained, err := resolvetool.ReadRequest(run.StateDirectory, originalID)
+		if err != nil {
+			return fmt.Errorf("original recovery scope is unavailable; result retained privately")
+		}
+		settled := false
+		switch retained.Capability {
+		case "submit-goal", "answer":
+			settled = operation.Result.OperationID != "" && operation.Result.OperationID == stringValue(retained.Arguments["operation_id"]) && operation.Result.Capability == retained.Capability
+		case "continue-submit-goal":
+			settled = operation.Result.OperationID != "" && operation.Result.Capability == retained.Capability
+		case "receive":
+			var data struct {
+				Destination string `json:"destination"`
+			}
+			_ = json.Unmarshal(operation.Result.Data, &data)
+			settled = operation.Result.Capability == "receive" && data.Destination != "" && data.Destination == stringValue(retained.Arguments["destination"])
+		default:
+			settled = true
+		}
+		if original >= 0 && settled {
+			tool.Calls[original].Reconciled = true
+			tool.Calls[original].Applied = true
+		}
+	}
 	if tool.Calls[index].Capability == "receipt" && operation.Result.OperationID == run.OperationID && operation.Result.Outcome != "unknown" {
 		for i := range tool.Calls {
 			if tool.Calls[i].Capability == "submit-goal" {
@@ -302,6 +432,8 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		Continuation string          `json:"continuation_snapshot"`
 		Lifecycle    string          `json:"lifecycle"`
 		Destination  string          `json:"destination"`
+		Delivery     string          `json:"delivery"`
+		GoalOutcome  string          `json:"goal_outcome"`
 	}
 	if json.Unmarshal(operation.Result.Data, &data) != nil {
 		return nil
@@ -322,18 +454,30 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		run.Snapshot = data.Continuation
 		run.Phase = "needs_input"
 	}
+	if len(tool.Reference) > 0 {
+		tool.Continuation = ""
+		tool.ContinuationParent = ""
+	}
 	if data.Lifecycle != "" {
 		run.Lifecycle = data.Lifecycle
+		if slices.Contains([]string{"completed", "failed", "cancelled"}, data.Lifecycle) && !slices.Contains([]string{"received", "verified"}, run.Phase) {
+			run.Phase = "finished"
+		}
 	}
-	if operation.Result.Outcome == "unknown" {
+	if data.GoalOutcome != "" {
+		run.ReportedOutcome = data.GoalOutcome
+	}
+	// An inconclusive read is a client observation, not a reversal of received
+	// material or independent caller acceptance. Uncertain effects stay fenced.
+	if operation.Result.Outcome == "unknown" && resolveEffectCapability(operation.Result.Capability) && run.Phase != "verified" {
 		run.Phase = "uncertain"
 	}
-	if operation.Result.Outcome == "failed" && len(tool.Reference) == 0 && slices.Contains([]string{"submit-goal", "continue-submit-goal"}, tool.Calls[index].Capability) {
+	if operation.Result.Outcome == "failed" && len(tool.Reference) == 0 && slices.Contains([]string{"submit-goal", "continue-submit-goal"}, operation.Result.Capability) {
 		run.Phase = "failed"
 	}
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
-	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" {
+	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
 		tool.Received = true
 		run.ReceivedPath = data.Destination
 		run.Phase = "received"

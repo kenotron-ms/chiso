@@ -127,3 +127,17 @@ func ReadOperation(root, id string) (Operation, error) {
 	}
 	return Operation{ID: id, State: state, Started: input.Started}, nil
 }
+
+// ReadRequest is for scoped app recovery only. It never starts a process and
+// must not be exposed as public progress: it includes the caller's private input.
+func ReadRequest(root, id string) (Request, error) {
+	data, err := os.ReadFile(filepath.Join(operationPath(root, id), "input.json"))
+	if err != nil {
+		return Request{}, err
+	}
+	var input operationInput
+	if json.Unmarshal(data, &input) != nil || input.ID != id {
+		return Request{}, errors.New("invalid retained Resolve request")
+	}
+	return input.Request, nil
+}

@@ -27,6 +27,7 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 
 
 type WorkExecution = {target:'native'|'resolve';service?:string;projectId?:string;allowed?:string[]};
+type ResolveOperation = {id:string;state:string;error?:string;result?:{capability:string;outcome:string;data:Record<string,unknown>;issues?:{id?:string;code?:string;message?:string;question?:unknown}[]}};
 type ResolveRun = {operationId:string;stateDirectory:string;phase:string;reference?:{instance_id?:string;project_id?:string};snapshot?:string;lifecycle?:string;reportedOutcome?:string;receivedPath?:string;verification?:string;tool?:{source:{repository:string;revision:string};model?:{provider?:string;model?:string};calls?:{id:string;capability:string}[]}};
 type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; sessionId?: string };
 type WorkDispatch = { clientRef: string; sessionId: string; state: string; detail?: string; selectionReason?: string; choiceSource?: string; goalMode?: 'native' | 'muxterm-work'; contextWorkId?: string; fallback?: string; configuration?: { harness: string; provider: string; bundle?: string; model?: string; effort?: string } };
@@ -113,6 +114,8 @@ export class ChisoChatCoordination extends LitElement {
   @state() private executionSaving = false;
   @state() private resolveChecking = false;
   @state() private resolveReadiness = '';
+  @state() private resolveResponse?: {workId:string;callId:string;operation?:ResolveOperation;error?:string};
+  @state() private resolveResponseLoading = false;
   @state() private projectExecutionDraft?: {projectId:string;version:number;value:WorkExecution};
   @state() private projectExecutionSaving = false;
   @state() private selectedTab: DetailTab = 'overview';
@@ -269,6 +272,8 @@ export class ChisoChatCoordination extends LitElement {
     .session-roles { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:var(--ui-space-3) var(--ui-space-5); margin:0; }
     .session-roles dt { font-weight:650; line-height:max(1.5em,var(--ui-space-8)); }
     .execution .session-roles dd { overflow-wrap:anywhere; display:block; }
+    .resolve-response { margin-block:var(--ui-space-5); }
+    .resolve-response pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--ui-text-sm); }
     .session-roles dd { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--ui-space-3); min-width:0; margin:0; color:var(--ui-text-muted); line-height:max(1.5em,var(--ui-space-8)); }
     .facts { display:flex; flex-wrap:wrap; gap:var(--ui-space-5) var(--ui-space-7); margin-top:var(--ui-space-9); color:var(--ui-text-muted); font-size:var(--ui-text-md); }
     .facts span { display:inline-flex; align-items:center; gap:var(--ui-space-2); }
@@ -361,6 +366,10 @@ export class ChisoChatCoordination extends LitElement {
       this.work = [];
       this.executionEditor=undefined;
       this.executionSaving=false;
+      this.resolveReadiness='';
+      this.resolveChecking=false;
+      this.resolveResponse=undefined;
+      this.resolveResponseLoading=false;
       this.projectExecutionDraft=undefined;
       this.projectExecutionSaving=false;
       this.closeWorkActions();
@@ -592,11 +601,40 @@ export class ChisoChatCoordination extends LitElement {
         : (result.issues || []).map(issue => issue.message).join(' ') || 'Resolve setup is unavailable.';
     } catch (error) {
       if (scope === this.refreshKey) this.resolveReadiness = String(error);
-    } finally { this.resolveChecking = false; }
+    } finally { if(scope===this.refreshKey)this.resolveChecking = false; }
   }
   private renderResolveReadiness() {
     return html`<chiso-ui-button variant="quiet" size="small" ?disabled=${this.resolveChecking} @click=${() => void this.checkResolveReadiness()}>${this.resolveChecking ? 'Checking Smart Tool…' : 'Check Smart Tool setup'}</chiso-ui-button>
       ${this.resolveReadiness ? html`<p role="status">${this.resolveReadiness}</p>` : nothing}`;
+  }
+  private async readResolveResponse(item:WorkItem,callId:string) {
+    if(this.resolveResponseLoading)return;
+    this.resolveResponseLoading=true;
+    const scope=this.refreshKey;
+    try{
+      const operation=await this.request<ResolveOperation>(`/api/sdk-work/${encodeURIComponent(item.id)}/resolve?call_id=${encodeURIComponent(callId)}`);
+      if(scope!==this.refreshKey)return;
+      this.resolveResponse={workId:item.id,callId,operation};
+      void this.refresh();
+    }catch(error){
+      if(scope===this.refreshKey)this.resolveResponse={workId:item.id,callId,error:String(error)};
+    }finally{if(scope===this.refreshKey)this.resolveResponseLoading=false;}
+  }
+  private renderResolveResponse(item:WorkItem) {
+    const call=item.resolveRun?.tool?.calls?.at(-1);
+    if(!call)return nothing;
+    const response=this.resolveResponse?.workId===item.id && this.resolveResponse.callId===call.id ? this.resolveResponse : undefined;
+    const result=response?.operation?.result;
+    return html`<div class="resolve-response">
+      <p>Latest Smart Tool call: ${call.capability}.</p>
+      <chiso-ui-button variant="quiet" size="small" ?disabled=${this.resolveResponseLoading} @click=${()=>void this.readResolveResponse(item,call.id)}>${this.resolveResponseLoading ? 'Reading Resolve response…' : 'Read Resolve response'}</chiso-ui-button>
+      ${response?.error ? html`<p role="status">${response.error}</p>` : nothing}
+      ${response?.operation ? html`<p role="status">Local invocation: ${response.operation.state}.${result ? ` Client outcome: ${result.outcome}.` : ''}</p>
+        ${response.operation.error ? html`<p>${response.operation.error}</p>` : nothing}
+        ${(result?.issues || []).map(issue=>html`<p>${issue.id ? html`<strong>Question ${issue.id}: </strong>` : nothing}${typeof issue.question==='string' ? issue.question : issue.question ? JSON.stringify(issue.question) : issue.message || issue.code}</p>`)}
+        ${result ? html`<details><summary>Exact Resolve response</summary><pre>${JSON.stringify(result,null,2)}</pre></details>` : nothing}
+        <p>Client completion does not establish hosted completion, retrieved materials or caller acceptance.</p>` : nothing}
+    </div>`;
   }
   private executionFields(draft:WorkExecution,change:(value:Partial<WorkExecution>)=>void,busy:boolean,label='Execution target') {
     return html`        <chiso-ui-select .label=${label} .value=${draft.target} .options=${[{value:'native',label:'Native goal'},{value:'resolve',label:'Amplifier Resolve'}]}
@@ -606,8 +644,8 @@ export class ChisoChatCoordination extends LitElement {
             @input=${(event:Event) => change({service:(event.target as ChisoUITextField).value})}></chiso-ui-text-field>
           <chiso-ui-text-field label="Resolve project (optional)" description="Leave empty to use the service’s default project." .value=${draft.projectId || ''} ?disabled=${busy}
             @input=${(event:Event) => change({projectId:(event.target as ChisoUITextField).value})}></chiso-ui-text-field>
-          ${[{effect:'upload',label:'Send source files'},{effect:'publish',label:'Allow pull request publication'},{effect:'merge',label:'Allow merge when required checks pass'}].map(({effect,label}) => html`
-            <chiso-ui-switch layout="row" .label=${label} .checked=${draft.allowed?.includes(effect) || false} ?disabled=${busy || effect==='merge' && !draft.allowed?.includes('publish')}
+          ${[{effect:'upload',label:'Send source files',description:'Upload the selected source files to Resolve.'},{effect:'publish',label:'Allow publication',description:'Allow Resolve to publish a pull request.'},{effect:'merge',label:'Allow merge',description:'Merge only after required checks pass.'}].map(({effect,label,description}) => html`
+            <chiso-ui-switch layout="row" .label=${label} .description=${description} .checked=${draft.allowed?.includes(effect) || false} ?disabled=${busy || effect==='merge' && !draft.allowed?.includes('publish')}
               @change=${(event:CustomEvent<{checked:boolean}>) => {
                 let allowed=(draft.allowed || ['submit']).filter(value => value!==effect);
                 if (event.detail.checked) allowed.push(effect);
@@ -665,6 +703,7 @@ export class ChisoChatCoordination extends LitElement {
         ${remote ? html`<p>Permitted actions: ${(execution.allowed || []).join(', ')}. The Work owner verifies returned work.</p>` : nothing}
         ${editable ? html`<chiso-ui-button variant="quiet" size="small" @click=${() => this.editExecution(item)}>Change execution</chiso-ui-button>` : nothing}`}
       ${remote && !editor ? this.renderResolveReadiness() : nothing}
+      ${remote ? this.renderResolveResponse(item) : nothing}
       ${run ? html`<dl class="session-roles"><dt>Resolve handoff</dt><dd>${run.phase.replaceAll('_',' ')}</dd>
         ${run.tool?.source.repository ? html`<dt>Source repository</dt><dd>${run.tool.source.repository}</dd><dt>Source revision</dt><dd>${run.tool.source.revision}</dd>` : nothing}
         ${run.tool?.model?.model ? html`<dt>Preparation model</dt><dd>${run.tool.model.provider} · ${run.tool.model.model}</dd>` : nothing}

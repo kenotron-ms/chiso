@@ -68,6 +68,9 @@ func (c Client) Invoke(ctx context.Context, request Request) (Result, error) {
 	if python == "" {
 		python = "python3"
 	}
+	if _, err := exec.LookPath(python); err != nil {
+		return Result{Capability: request.Capability, Outcome: "failed", Data: json.RawMessage(`{}`), Issues: json.RawMessage(`[{"code":"python_missing","message":"Set CHISO_RESOLVE_PYTHON to an installed Python environment containing amplifier-smart-tool-resolve[agent]. No process was started."}]`)}, nil
+	}
 	cmd := exec.CommandContext(ctx, python, "-c", bridge)
 	cmd.Stdin = bytes.NewReader(input)
 	var output cappedBuffer

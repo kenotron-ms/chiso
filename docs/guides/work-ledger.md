@@ -276,8 +276,18 @@ including after a Chiso restart or coordinator recovery; an uncertain create mus
 be inspected rather than submitted under a new identity. Hosted goal scope cannot
 be replaced in place; file new Work for a different outcome.
 
+For a lost acknowledgement, call `run_resolve_work` with capability `recover` and
+`arguments: {"call_id": "ORIGINAL_INVOCATION_ID"}`. Recovery reads the exact
+submission/answer receipt. For continuation or receiving, it uses the canonical
+tool's retained request with the original answers, model, scope and destination.
+Receiving verifies existing files and its receipt without overwriting them.
+A missing or unknown receipt never establishes remote absence or authorizes a
+replacement create. If the original call is still running, keep polling its ID.
+
 The Execution tab separates coordinator-reported lifecycle/outcome, actually received
-files and caller verification. The owner brings exact pending questions into its
+files and caller verification. **Read Resolve response** shows the client outcome,
+exact questions/issues and full canonical response without starting another call.
+The owner brings exact pending questions into its
 chat, recording the blocker and next action on Work. A comment is context, not new
 submission, publication, merge or answer authority. Hosted completion is not Work
 completion. The coordinator records `phase: "verified"`, a concrete `verification`
@@ -285,6 +295,12 @@ account and evidence only after an actual app-received return and independent
 acceptance checks pass; both ordinary and automatic completion enforce that gate.
 Human **Mark complete** remains an
 explicit decision that claims no additional verification.
+
+Both `answer` and `continue-submit-goal` require `answer_authorized: true` for the
+human-authorized answers to those exact retained questions. Source, service, model
+and permitted effects cannot be broadened by a clarification. Preparation model
+settings accept only provider, model and an optional bounded timeout; credentials
+remain in the provider's private configuration.
 
 Pausing, archiving or closing a coordinator does **not** cancel an admitted hosted
 job. Inspect the same retained remote reference before any further action. Chiso
