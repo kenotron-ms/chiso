@@ -20,6 +20,7 @@ import (
 )
 
 type libraryOperation struct {
+	UpdateTarget     string    `json:"updateTarget,omitempty"`
 	ID               string    `json:"id"`
 	Kind             string    `json:"kind"`
 	State            string    `json:"state"`
@@ -134,6 +135,9 @@ func saveLibraryOperation(id string, op *libraryOperation) error {
 }
 func libraryOperationArgs(id string, op *libraryOperation) ([]string, error) {
 	command, err := libraryOperationCommand(id, op.Kind, op.Executable)
+	if id == "codex" && op.Kind == "update" && op.UpdateTarget != "" {
+		command += " " + shellLibraryQuote(op.UpdateTarget)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -151,6 +155,11 @@ func (s *Server) failLibraryOperation(id, opID, message string) {
 	if a.Operation == nil || a.Operation.ID != opID {
 		return
 	}
+	if id == "codex" && a.Operation.Kind == "update" {
+		a.UpdateAvailable = false
+		a.UpdateTarget = ""
+		a.UpdateError = "The last Codex update did not finish. Review its setup output, then refresh Codex before trying again."
+	}
 	a.Operation.State = "failed"
 	a.Operation.Error = message
 	a.Error = message
@@ -158,7 +167,7 @@ func (s *Server) failLibraryOperation(id, opID, message string) {
 	a.Revision++
 	_ = saveLibraryOperation(id, a.Operation)
 }
-func (s *Server) startLibraryOperation(_ context.Context, id, kind string) {
+func (s *Server) startLibraryOperation(_ context.Context, id, kind string, selection ...string) {
 	s.reconcileLibraryAgent(id, true)
 	l := s.agentLibrary
 	l.mu.Lock()
@@ -187,7 +196,11 @@ func (s *Server) startLibraryOperation(_ context.Context, id, kind string) {
 		l.mu.Unlock()
 		return
 	}
-	op := &libraryOperation{ID: sdkID(), Kind: kind, State: "running", StartedAt: time.Now().UTC(), Executable: a.executable, Fingerprint: a.fingerprint, admitting: true}
+	if id == "codex" && kind == "update" && (a.UpdateTarget == "" || a.UpdateError != "" || len(selection) == 0 || selection[0] != a.UpdateTarget) {
+		l.mu.Unlock()
+		return
+	}
+	op := &libraryOperation{UpdateTarget: a.UpdateTarget, ID: sdkID(), Kind: kind, State: "running", StartedAt: time.Now().UTC(), Executable: a.executable, Fingerprint: a.fingerprint, admitting: true}
 	if d, ok := libraryDefinition(id); ok {
 		op.AuthBaseline, _ = libraryConfigFacts(d)
 	}

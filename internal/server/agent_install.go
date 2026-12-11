@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -101,7 +100,11 @@ func installCodingAgent(ctx context.Context, harness string) error {
 		if errors.As(err, &download) && ctx.Err() == nil {
 			// The existing npm installer remains the recovery path for a failed
 			// bootstrap download. Never retry after an installer has started.
-			return runAgentInstaller(ctx, "npm", []string{"install", "-g", "@openai/codex@latest"}, nil)
+			target, metadataErr := resolveCodexNPMUpdate(ctx, "")
+			if metadataErr != nil {
+				return metadataErr
+			}
+			return runAgentInstaller(ctx, "npm", []string{"install", "-g", "@openai/codex@" + target.Version}, nil)
 		}
 		return err
 	case "claude":
@@ -132,7 +135,7 @@ func terminalAgentCommand(cmd *exec.Cmd) error {
 
 // RunAgentSetup is the thin CLI adapter used by a sessiond-owned setup PTY.
 // Antigravity and Unified retain their existing installer implementations.
-func RunAgentSetup(ctx context.Context, harness, action, executable string) error {
+func RunAgentSetup(ctx context.Context, harness, action, executable string, selection ...string) error {
 	if _, ok := libraryDefinition(harness); !ok {
 		return errors.New("unsupported coding agent")
 	}
@@ -147,11 +150,26 @@ func RunAgentSetup(ctx context.Context, harness, action, executable string) erro
 	}
 	switch harness {
 	case "codex":
-		resolved, _ := filepath.EvalSymlinks(executable)
-		if strings.Contains(filepath.ToSlash(resolved), "/.codex/packages/standalone/") {
-			return installAgentScript(ctx, "https://chatgpt.com/codex/install.sh")
+		current, err := cachedAgentVersion(ctx, executable)
+		if err != nil {
+			return codexUpdateFailure("the installed version could not be read")
 		}
-		return runAgentInstaller(ctx, "npm", []string{"install", "-g", "@openai/codex@latest"}, nil)
+		target, err := resolveCodexUpdate(ctx, executable, current)
+		if err != nil {
+			return err
+		}
+		expected := ""
+		if len(selection) > 0 {
+			expected = selection[0]
+		}
+		if err = checkedCodexTarget(expected, target); err != nil {
+			return err
+		}
+		if target.Method == "standalone" {
+			return installAgentScript(ctx, "https://chatgpt.com/codex/install.sh", "--release", target.Version)
+		}
+		return installValidatedCodexNPM(ctx, executable, target)
+
 	case "claude":
 		if executable == "" {
 			executable = "claude"

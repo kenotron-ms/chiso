@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,6 +34,8 @@ type codingAgentVersion struct {
 	Installed       bool   `json:"installed"`
 	Version         string `json:"version,omitempty"`
 	InstallMethod   string `json:"installMethod,omitempty"`
+	UpdateError     string `json:"updateError,omitempty"`
+	UpdateTarget    string `json:"-"`
 	LatestVersion   string `json:"latestVersion,omitempty"`
 	UpdateAvailable bool   `json:"updateAvailable"`
 	CheckedAt       string `json:"checkedAt"`
@@ -85,11 +86,7 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 	if err == nil {
 		status.Installed = true
 		if harness == "codex" {
-			if target, err := filepath.EvalSymlinks(path); err == nil && strings.Contains(filepath.ToSlash(target), "/.codex/packages/standalone/") {
-				status.InstallMethod = "standalone"
-			} else {
-				status.InstallMethod = "npm"
-			}
+			status.InstallMethod = codexInstallMethod(path)
 		}
 		if status.Version == "" {
 			if version, err := cachedAgentVersion(ctx, path); err == nil {
@@ -99,6 +96,17 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 		if harness == "opencode" && !strings.HasPrefix(status.Version, "2.") {
 			status.Installed = false
 		}
+	}
+	if harness == "codex" && status.Installed && !c.disabled {
+		target, err := resolveCodexUpdate(ctx, path, status.Version)
+		if err != nil {
+			status.UpdateError = err.Error()
+		} else {
+			status.LatestVersion = codexReleaseVersion(target.Version)
+			status.UpdateTarget = target.token()
+			status.UpdateAvailable = olderAgentVersion(codexReleaseVersion(status.Version), status.LatestVersion)
+		}
+		return status
 	}
 	if npmPackage != "" && !c.disabled {
 		status.LatestVersion = c.latestNPMPackageVersion(ctx, npmPackage)
@@ -175,7 +183,40 @@ func olderAgentVersion(current, latest string) bool {
 			return a < b
 		}
 	}
-	return strings.Contains(current, "-") && !strings.Contains(latest, "-")
+	if len(currentParts) == 1 {
+		return false
+	}
+	if len(latestParts) == 1 {
+		return true
+	}
+	a, b := strings.Split(currentParts[1], "."), strings.Split(latestParts[1], ".")
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] == b[i] {
+			continue
+		}
+		an, bn := true, true
+		for _, c := range a[i] {
+			if c < '0' || c > '9' {
+				an = false
+			}
+		}
+		for _, c := range b[i] {
+			if c < '0' || c > '9' {
+				bn = false
+			}
+		}
+		if an && bn {
+			if len(a[i]) != len(b[i]) {
+				return len(a[i]) < len(b[i])
+			}
+			return a[i] < b[i]
+		}
+		if an != bn {
+			return an
+		}
+		return a[i] < b[i]
+	}
+	return len(a) < len(b)
 }
 
 func (s *Server) handleCodingAgentVersions(w http.ResponseWriter, _ *http.Request) {
@@ -276,10 +317,10 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 		if current.Version == "" {
 			current.Version = previous.Version
 		}
-		if current.LatestVersion == "" {
+		if current.LatestVersion == "" && harness != "codex" {
 			current.LatestVersion = previous.LatestVersion
 		}
-		current.UpdateAvailable = olderAgentVersion(current.Version, current.LatestVersion)
+		current.UpdateAvailable = current.Installed && current.UpdateError == "" && olderAgentVersion(codexReleaseVersion(current.Version), current.LatestVersion)
 		_, _, latestKey, _ := libraryLocalFacts(d)
 		c.refreshMu.Lock()
 		defer c.refreshMu.Unlock()

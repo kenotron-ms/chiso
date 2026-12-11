@@ -97,7 +97,12 @@ func libraryRecoveryFor(a *libraryAgent, favorite *libraryFavorite) *libraryReco
 			title = "Setup was cancelled"
 			message = "Your existing settings are kept. Continue setup when you’re ready."
 		}
-		r := panel("setup-failed", title, message, action(kind, label))
+		retry := action(kind, label)
+		if a.ID == "codex" && op.Kind == "update" {
+			message = "Review the setup output, then refresh Codex to establish a compatible update before trying again."
+			retry = action("refresh", "Refresh Codex")
+		}
+		r := panel("setup-failed", title, message, retry)
 		if op.OutputAvailable {
 			r.Actions = append(r.Actions, action("output", "View setup output"))
 		}

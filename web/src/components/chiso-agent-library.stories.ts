@@ -4,7 +4,7 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { AGENT_LIBRARY_NAMES, type LibraryAgent, type ChisoAgentLibrary } from './chiso-agent-library.js';
 
 type ViewState = 'unknown' | 'absent' | 'installed' | 'enabled-stopped' | 'running' |
-  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed' | 'install-failed' | 'needs-setup' | 'runtime-unavailable' | 'setup-uncertain' | 'setup-not-started' | 'access-denied';
+  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed' | 'install-failed' | 'needs-setup' | 'runtime-unavailable' | 'setup-uncertain' | 'setup-not-started' | 'access-denied' | 'update-incompatible';
 function fixture(state: ViewState): ApiFixture {
   const present = !['unknown', 'absent', 'installing','favoriting','favorite-failed','install-failed','setup-not-started'].includes(state);
   const installation = state === 'unknown' ? 'unknown' : present ? 'present' : 'absent';
@@ -37,6 +37,10 @@ function fixture(state: ViewState): ApiFixture {
     'access-denied':{code:'unconfirmed',title:'Installation needs checking',message:'Chiso couldn’t confirm access to this agent’s files. Check access to the installation, then check again.',actions:[{kind:'refresh',label:'Check again'}]},
   };
   selected.recovery=recovery[state];
+  if(state==='update-incompatible'){
+    selected.version='0.174.0';selected.latestVersion=undefined;selected.updateAvailable=false;
+    selected.updateError='Codex update unavailable: 0.175.0-alpha.9-win32-x64 is incompatible with darwin/arm64. Your current installation is kept. Refresh Codex to check again';
+  }
   if(state==='install-failed'){selected.error='Official command exited with status 1';selected.operation={id:'',kind:'install',state:'failed',workspace:'preview',pane:1};}
   if(state==='setup-uncertain'||state==='setup-not-started')selected.operation={id:'',kind:'install',state:'uncertain',workspace:'preview',commandRequested:state==='setup-uncertain'};
   if(state==='access-denied')selected.uncertainty='Configuration metadata could not be inspected';
@@ -104,3 +108,6 @@ export const AmplifierSessionTools:Story={parameters:{apiFixture:unifiedToolsFix
 export const AmplifierSessionToolsDisabled:Story={parameters:{apiFixture:unifiedToolsFixture(false)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
 export const AmplifierRemoteTools:Story={parameters:{apiFixture:unifiedToolsFixture(false,true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
 export const AmplifierSessionToolsPhone:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:unifiedToolsFixture(true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
+
+export const IncompatibleUpdate:Story={parameters:{apiFixture:fixture('update-incompatible')},play:({canvasElement})=>details(canvasElement)};
+export const PhoneIncompatibleUpdate:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('update-incompatible')},play:({canvasElement})=>details(canvasElement)};

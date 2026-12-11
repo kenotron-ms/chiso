@@ -77,7 +77,7 @@ func main() {
 		}
 	case "agent-setup":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		err := server.RunAgentSetup(ctx, cfg.Args[0], cfg.Args[1], cfg.Args[2])
+		err := server.RunAgentSetup(ctx, cfg.Args[0], cfg.Args[1], cfg.Args[2], cfg.Args[3:]...)
 		cancelled := ctx.Err() != nil
 		stop()
 		if err != nil {
