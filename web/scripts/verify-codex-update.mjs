@@ -1,5 +1,6 @@
 // Actual npm + Chromium + sessiond observation. Never run on a working host.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile, mkdtemp } from 'node:fs/promises';
@@ -27,6 +28,7 @@ await writeFile(config,`@openai:registry=${registry.url}\nprefix=${prefix}\nfetc
 const env={...process.env,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config};
 const command=join(prefix,'bin','codex');
 const observations=[];
+const capabilities={rosetta:process.platform==='darwin'?'not checked':'not applicable'};
 const run=async(program,args,extra={})=>{
  try{const output=await execFile(program,args,{cwd:root,env,maxBuffer:2**22,timeout:120000,...extra});return {code:0,...output};}
  catch(error){return {code:typeof error.code==='number'?error.code:1,stdout:error.stdout||'',stderr:error.stderr||String(error)};}
@@ -99,6 +101,11 @@ try{
  await capture('rejected-update-desktop');await page.setViewportSize({width:390,height:844});await capture('rejected-update-phone');await page.setViewportSize({width:1440,height:1000});
  observations.push({case:'browser rejects Windows-only latest',agent:a});
  a=await reset('0.174.0','0.176.0');assert.equal(a.updateAvailable,true);assert.ok(a.updateTarget);
+ for(const [field,value] of [['os',process.platform==='darwin'?'linux':'darwin'],['cpu',process.arch==='arm64'?'x64':'arm64']]){
+  const overridden=await run(binary,['agent-setup','codex','update',command],{env:{...env,['npm_config_'+field]:value}});
+  assert.notEqual(overridden.code,0);assert.match(overridden.stderr,new RegExp('npm '+field+' override'));assert.equal(await version(),'0.174.0');
+  observations.push({case:'incompatible npm '+field+' override rejected before installation',host:actualPlatform,override:value});
+ }
  const originalOperation=a.operation?.id;
  const altered=JSON.parse(Buffer.from(a.updateTarget,'base64url').toString());altered.cpu=process.arch==='arm64'?'x64':'arm64';
  const alteredToken=Buffer.from(JSON.stringify(altered)).toString('base64url');
@@ -159,6 +166,28 @@ try{
    const other=await run(join(publicPrefix,'bin','dsh'),['--version'],{env:publicEnv});assert.equal(other.code,0,other.stderr);
    observations.push({case:'existing Linux other-harness npm update route',harness:'deepseek',version:other.stdout.trim()});
   }
+  if(process.platform==='darwin'){
+   const translation=await run('arch',['-x86_64','/usr/bin/true']);
+   capabilities.rosetta=translation.code===0?'available':'unavailable';
+   if(translation.code===0){
+    const nodeDirectory=await mkdtemp(join(tmpdir(),'codex-rosetta-node-'));
+    const nodeArchive=join(nodeDirectory,'node.tar.gz');
+    const nodeResponse=await fetch(`https://nodejs.org/dist/${process.version}/node-${process.version}-darwin-x64.tar.gz`,{signal:AbortSignal.timeout(30000)});assert.equal(nodeResponse.status,200);
+    await writeFile(nodeArchive,Buffer.from(await nodeResponse.arrayBuffer()));
+    const extracted=await run('tar',['-xzf',nodeArchive,'-C',nodeDirectory]);assert.equal(extracted.code,0,extracted.stderr);
+    const nodeBin=join(nodeDirectory,`node-${process.version}-darwin-x64`,'bin');
+    const translatedPrefix=await mkdtemp(join(tmpdir(),'codex-rosetta-npm-'));
+    const translatedConfig=join(translatedPrefix,'npmrc');
+    await writeFile(translatedConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${translatedPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+    const translatedEnv={...process.env,PATH:nodeBin+':'+join(translatedPrefix,'bin')+':'+process.env.PATH,npm_config_userconfig:translatedConfig};
+    const nodeArch=await run(join(nodeBin,'node'),['-p','process.arch'],{env:translatedEnv});assert.equal(nodeArch.code,0,nodeArch.stderr);assert.equal(nodeArch.stdout.trim(),'x64');
+    result=await run('npm',['install','-g','@openai/codex@0.175.0'],{env:translatedEnv});assert.equal(result.code,0,result.stderr);
+    const translatedCommand=join(translatedPrefix,'bin','codex');
+    result=await run(binary,['agent-setup','codex','update',translatedCommand],{env:translatedEnv,timeout:180000});assert.equal(result.code,0,result.stderr);
+    const translatedVersion=await run(translatedCommand,['--version'],{env:translatedEnv});assert.equal(translatedVersion.code,0,translatedVersion.stderr);
+    observations.push({case:'actual Rosetta Node x64 selects and runs the compatible npm payload',host:actualPlatform,nodeArch:nodeArch.stdout.trim(),version:translatedVersion.stdout.trim()});
+   }
+  }
   const standalone=await mkdtemp(join(tmpdir(),'codex-public-standalone-'));
   const standaloneBin=join(standalone,'bin');await mkdir(standaloneBin);
   const standaloneEnv={...process.env,CODEX_HOME:join(standalone,'codex-home'),CODEX_INSTALL_DIR:standaloneBin,CODEX_NON_INTERACTIVE:'1',PATH:standaloneBin+':'+process.env.PATH};
@@ -171,12 +200,40 @@ try{
   await writeFile(join(artifacts,'official-standalone-update.log'),result.stdout+result.stderr);assert.equal(result.code,0,result.stderr);
   const native=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(native.code,0,native.stderr);
   observations.push({case:'official standalone update with custom CODEX_HOME runs native executable',platform:actualPlatform,version:native.stdout.trim()});
+  const mismatchDir=await mkdtemp(join(tmpdir(),'codex-wrong-install-dir-'));
+  result=await run(binary,['agent-setup','codex','update',standaloneCommand],{env:{...standaloneEnv,CODEX_INSTALL_DIR:mismatchDir}});
+  assert.notEqual(result.code,0);assert.match(result.stderr,/install directory does not match/);
+  let stillInstalled=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(stillInstalled.stdout,native.stdout);assert.equal(stillInstalled.code,0);
+  observations.push({case:'mismatched standalone install directory rejected before mutation',version:stillInstalled.stdout.trim()});
+  result=await run(binary,['agent-setup','codex','update',standaloneCommand],{env:{...standaloneEnv,CODEX_RELEASE:'0.175.0'},timeout:180000});assert.equal(result.code,0,result.stderr);
+  const pinned=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(pinned.code,0,pinned.stderr);assert.equal(pinned.stdout.trim(),'codex-cli 0.175.0');
+  observations.push({case:'explicit standalone CODEX_RELEASE pin is preserved',version:pinned.stdout.trim()});
+  result=await run(binary,['agent-setup','codex','update',standaloneCommand],{env:{...standaloneEnv,CODEX_RELEASE:'latest'},timeout:180000});assert.equal(result.code,0,result.stderr);
+  stillInstalled=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(stillInstalled.stdout,native.stdout);assert.equal(stillInstalled.code,0);
+  const contacts=[];
+  const unavailable=http.createServer();
+  unavailable.on('connect',(request,socket)=>{contacts.push(request.url);socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');});
+  await new Promise(resolve=>unavailable.listen(0,'127.0.0.1',resolve));
+  try{
+   const proxy='http://127.0.0.1:'+unavailable.address().port;
+   const offlineEnv={...standaloneEnv,HTTPS_PROXY:proxy,https_proxy:proxy,NO_PROXY:'',no_proxy:'',CODEX_INSTALLER_USE_RELEASES_OPENAI_COM:'false'};
+   result=await run(binary,['agent-setup','codex','update',standaloneCommand],{env:offlineEnv});
+   assert.notEqual(result.code,0);assert.deepEqual(contacts,['api.github.com:443']);
+   let preserved=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(preserved.stdout,native.stdout);assert.equal(preserved.code,0);
+   observations.push({case:'explicit GitHub metadata preference fails locally and preserves standalone command',contacts:[...contacts],version:preserved.stdout.trim()});
+   contacts.length=0;offlineEnv.CODEX_INSTALLER_USE_RELEASES_OPENAI_COM='true';
+   result=await run(binary,['agent-setup','codex','update',standaloneCommand],{env:offlineEnv});
+   assert.notEqual(result.code,0);assert.deepEqual(contacts,['releases.openai.com:443','api.github.com:443']);
+   preserved=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(preserved.stdout,native.stdout);assert.equal(preserved.code,0);
+   observations.push({case:'bounded metadata-only official-source fallback preserves standalone command',contacts:[...contacts],version:preserved.stdout.trim()});
+  }finally{await new Promise(resolve=>unavailable.close(resolve));}
+
  }
- await writeFile(join(artifacts,'verification.json'),JSON.stringify({actualPlatform,observations},null,2));
- console.log(JSON.stringify({actualPlatform,cases:observations.length,result:'passed'}));
+ await writeFile(join(artifacts,'verification.json'),JSON.stringify({actualPlatform,capabilities,observations},null,2));
+ console.log(JSON.stringify({actualPlatform,capabilities,cases:observations.length,result:'passed'}));
 }finally{
  await writeFile(join(artifacts,'server.log'),serverLog);
- await writeFile(join(artifacts,'observations-partial.json'),JSON.stringify({actualPlatform,observations},null,2));
+ await writeFile(join(artifacts,'observations-partial.json'),JSON.stringify({actualPlatform,capabilities,observations},null,2));
  await browser?.close();
  if(server&&server.exitCode===null){process.kill(-server.pid,'SIGTERM');await Promise.race([new Promise(resolve=>server.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,5000))]);}
  await new Promise(resolve=>registry.server.close(resolve));

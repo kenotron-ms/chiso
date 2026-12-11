@@ -166,7 +166,7 @@ func RunAgentSetup(ctx context.Context, harness, action, executable string, sele
 			return err
 		}
 		if target.Method == "standalone" {
-			return installAgentScript(ctx, "https://chatgpt.com/codex/install.sh", "--release", target.Version)
+			return installValidatedCodexStandalone(ctx, executable, target)
 		}
 		return installValidatedCodexNPM(ctx, executable, target)
 
