@@ -25,6 +25,7 @@ const registry=await startCodexRegistry(join(artifacts,'registry'));
 const prefix=await mkdtemp(join(tmpdir(),'codex-update-prefix-'));
 const config=join(prefix,'npmrc');
 await writeFile(config,`@openai:registry=${registry.url}\nprefix=${prefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+await mkdir(join(prefix,'codex-home'),{recursive:true});
 const env={...process.env,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
 const command=join(prefix,'bin','codex');
 const observations=[];
@@ -150,6 +151,7 @@ try{
   const publicPrefix=await mkdtemp(join(tmpdir(),'codex-public-npm-'));
   const publicConfig=join(publicPrefix,'npmrc');
   await writeFile(publicConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${publicPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+  await mkdir(join(publicPrefix,'codex-home'),{recursive:true});
   const publicEnv={...process.env,npm_config_userconfig:publicConfig,CODEX_HOME:join(publicPrefix,'codex-home'),PATH:join(publicPrefix,'bin')+':'+process.env.PATH};
   let result=await run('npm',['install','-g','@openai/codex@0.175.0'],{env:publicEnv});
   await writeFile(join(artifacts,'official-npm-bootstrap.log'),result.stdout+result.stderr);assert.equal(result.code,0,result.stderr);
@@ -223,6 +225,8 @@ try{
      const translatedPrefix=await mkdtemp(join(tmpdir(),'codex-rosetta-npm-'));
      const translatedConfig=join(translatedPrefix,'npmrc');
      await writeFile(translatedConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${translatedPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+     await mkdir(join(translatedPrefix,'codex-home'),{recursive:true});
+     await mkdir(join(translatedPrefix,'direct-native-home'),{recursive:true});
      const translatedEnv={...process.env,PATH:nodeBin+':'+join(translatedPrefix,'bin')+':'+process.env.PATH,npm_config_userconfig:translatedConfig,CODEX_HOME:join(translatedPrefix,'codex-home')};
      const nodeArch=await run(join(nodeBin,'node'),['-p','process.arch'],{env:translatedEnv});assert.equal(nodeArch.code,0,nodeArch.stderr);assert.equal(nodeArch.stdout.trim(),'x64');
      result=await run('npm',['install','-g','@openai/codex@'+baseline],{env:translatedEnv});assert.equal(result.code,0,result.stderr);
