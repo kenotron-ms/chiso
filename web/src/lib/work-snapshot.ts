@@ -5,17 +5,35 @@ import { offlineStorageKey } from './offline-scope.js';
 import type { WorkReference } from './chat-markdown-policy.js';
 import type { WorkStep } from '../components/work-plan.js';
 
+export type WorkReport = {revision:number;kind:'plans'|'progress';at:string;targets:{kind:string;sessionId?:string;scope?:string}[]};
 export type WorkSnapshot = Omit<WorkReference,'remoteHost'|'reference'> & {
   reference?:string; revision?:number; plan?:WorkStep[]; planRevision?:number;
+  report?:WorkReport; reports?:WorkReport[];
   createdBy?:{kind:string;sessionId?:string;scope?:string}; sessionIds?:string[];
   readiness?:string; heldByHuman?:boolean; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number;
   needsHuman?:boolean; blockedReason?:string; progress?:string; nextAction?:string; outcome?:string; updatedAt?:string; createdAt?:string;
   dispatch?:{state:string;detail?:string;sessionId?:string};
 };
 type Listener = (items:readonly WorkSnapshot[] | undefined, fresh:boolean, namespace:string) => void;
-type Scope = {host:string; key:string; listeners:Set<Listener>; timer:number; request?:AbortController; dirty:boolean; namespace?:string; items?:readonly WorkSnapshot[]};
+type Scope = {host:string; key:string; listeners:Set<Listener>; timer:number; request?:AbortController; dirty:boolean; error?:boolean; namespace?:string; items?:readonly WorkSnapshot[]};
 const scopes = new Map<string,Scope>();
 const keyFor = (host:string) => offlineStorageKey(`work-snapshot:${JSON.stringify(host)}`);
+
+// Availability belongs to the requested transport; canonical revision belongs
+// to its verified account. A delayed alias must not regress a visible badge's
+// plan or owner when another alias has already returned a newer revision.
+function snapshotFor(scope:Scope):readonly WorkSnapshot[] | undefined {
+  if (!scope.items || !scope.namespace) return scope.items;
+  const latest=new Map(scope.items.map(item=>[item.id,item]));
+  for (const peer of scopes.values()) {
+    if (peer===scope || peer.namespace!==scope.namespace || peer.key!==keyFor(peer.host)) continue;
+    for (const item of peer.items || []) {
+      const current=latest.get(item.id);
+      if (current && (item.revision || 0)>(current.revision || 0)) latest.set(item.id,item);
+    }
+  }
+  return scope.items.map(item=>latest.get(item.id)!);
+}
 
 async function refresh(scope:Scope, invalidate=false) {
   if (scope.request) { scope.dirty ||= invalidate; return; }
@@ -33,8 +51,14 @@ async function refresh(scope:Scope, invalidate=false) {
     if (scope.namespace!==namespace) { scope.items=undefined; scope.namespace=namespace; }
     const previous = new Map(namespace ? scope.items?.map(item => [item.id,item]) : undefined);
     scope.items = work.map(item => (previous.get(item.id)?.revision ?? 0) > (item.revision ?? 0) ? previous.get(item.id)! : item);
-    for (const listener of scope.listeners) listener(scope.items,!scope.dirty,scope.namespace || '');
+    scope.error=false;
+    for (const peer of scopes.values()) {
+      if (peer!==scope && (!scope.namespace || peer.namespace!==scope.namespace)) continue;
+      if (peer.error || peer.key!==keyFor(peer.host)) continue;
+      for (const listener of peer.listeners) listener(snapshotFor(peer),peer!==scope || !scope.dirty,peer.namespace || '');
+    }
   } catch {
+    scope.error=true;
     if (keyFor(scope.host) === scope.key) for (const listener of scope.listeners) listener(undefined,!scope.dirty,scope.namespace || '');
   } finally {
     clearTimeout(timeout);
@@ -55,7 +79,8 @@ export function subscribeWorkSnapshot(host:string, listener:Listener):() => void
     scopes.set(key,scope);
   }
   scope.listeners.add(listener);
-  void refresh(scope);
+  if (scope.items) listener(scope.error ? undefined : snapshotFor(scope),true,scope.namespace || '');
+  else void refresh(scope);
   return () => {
     scope.listeners.delete(listener);
     if (!scope.listeners.size) { clearInterval(scope.timer); scope.request?.abort(); scopes.delete(key); }

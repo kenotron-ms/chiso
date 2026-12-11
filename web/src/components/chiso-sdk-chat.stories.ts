@@ -994,7 +994,7 @@ export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,glo
 
 // These examples exercise the actual chat, shared Work badge, canonical plan
 // renderer and adaptive dialog; they do not inject transcript status messages.
-type PlanExample = 'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held'|'short'|'long';
+type PlanExample = 'ambiguous-owner'|'historical'|'missing-owner'|'skipped'|'zero'|'plans'|'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held'|'short'|'long';
 function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
   const base = chatFixture(id);
   let reads = 0;
@@ -1002,20 +1002,25 @@ function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
   const work = {
     ...referenceWork, title:'Quiet Work progress in chat', revision:7, planRevision:2,
     createdBy:{kind:'chat',sessionId:id}, sessionIds:[],
+    report:{revision:7,kind:example==='plans' ? 'plans' : 'progress',at:at(30),targets:[{kind:'chat',sessionId:id,scope:'a'.repeat(64)}]},
+    ownerSessionId:example==='missing-owner' ? undefined : referenceChatId,
     status:example === 'blocked' ? 'blocked' : example === 'done' ? 'done' : 'active',
     heldByHuman:example === 'held',
     needsHuman:example === 'blocked', blockedReason:example === 'blocked' ? 'A connected verification machine needs account access.' : '',
     nextAction:example === 'done' ? '' : 'Verify the latest plan in a fresh browser workspace.',
-    plan:example === 'empty' ? [] : example === 'short' ? [{id:'review',title:'Review the changes',status:'done'},{id:'verify',title:'Check phone and desktop',status:'in_progress'}] : example === 'long' ? Array.from({length:16},(_,index)=>({id:`step${index}`,title:`${index+1}. Verify the workspace update on a fresh connected browser and shell`,status:statuses[index%statuses.length]})) : statuses.map((status,index) => ({id:`step${index}`,title:['Trace report provenance','Show live plan progress','Verify browser and worker delivery','Check remote account access','Replace the old status cards'][index],status:example === 'done' || example === 'all-steps-done' ? 'done' : status})),
+    plan:example === 'empty' ? [] : example === 'short' ? [{id:'review',title:'Review the changes',status:'done'},{id:'verify',title:'Check phone and desktop',status:'in_progress'}] : example === 'long' ? Array.from({length:16},(_,index)=>({id:`step${index}`,title:`${index+1}. Verify the workspace update on a fresh connected browser and shell`,status:statuses[index%statuses.length]})) : statuses.map((status,index) => ({id:`step${index}`,title:['Trace report provenance','Show live plan progress','Verify browser and worker delivery','Check remote account access','Replace the old status cards'][index],status:example==='skipped' ? 'skipped' : example==='zero' ? 'pending' : example === 'done' || example === 'all-steps-done' ? 'done' : status})),
   };
   return request => {
     if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-work')) {
       if(example === 'unavailable' && ++reads > 1) return new Response('Machine is unavailable',{status:503});
-      return fixtureJSON({work:[work]});
+      const response=fixtureJSON({work:[...(example==='historical' ? Array.from({length:24},(_,index)=>({...work,id:`historic-${index}`,reference:`Work #${index+1}`,report:undefined})) : []),work]});
+      response.headers.set('X-Chiso-Work-Scope','a'.repeat(64));
+      return response;
     }
     if (request.method === 'GET' && request.url.pathname.endsWith('/api/sdk-chats')) return fixtureJSON([
       {id,title:'Plan progress',projectPath:'/home/demo/chiso',harness:'codex',state:'ready',createdAt:at(1)},
       {id:referenceChatId,title:'Quiet progress worker',projectPath:'/home/demo/chiso',harness:'amplifier-unified',state:'working',createdAt:at(1)},
+      ...(example==='ambiguous-owner' ? [{id:referenceChatId,remoteHost:'ssh:other-account',title:'Same ID in another account',projectPath:'/home/other/chiso',harness:'codex',state:'ready',createdAt:at(1)}] : []),
     ]);
     return base(request);
   };
@@ -1024,7 +1029,7 @@ async function showPlan(canvasElement:HTMLElement) {
   await sdkChats.refresh();
   const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
   for(let attempt=0; attempt<100; attempt++) {
-    const trigger = chat?.shadowRoot?.querySelector<HTMLElement>('.plan-trigger');
+    const trigger = chat?.shadowRoot?.querySelector('chiso-work-ref')?.shadowRoot?.querySelector<HTMLElement>('button.action');
     if(trigger) { trigger.focus(); trigger.click(); return; }
     await new Promise(resolve => setTimeout(resolve,50));
   }
@@ -1034,9 +1039,9 @@ export const LiveWorkPlan:Story = {args:{sessionId:'storybook-live-work-plan'},p
 export const LiveWorkPlanPopup:Story = {...LiveWorkPlan,play:({canvasElement}) => showPlan(canvasElement)};
 export const LiveWorkPlanPhone:Story = {...LiveWorkPlanPopup,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const BlockedWorkPlan:Story = {args:{sessionId:'storybook-blocked-work-plan'},parameters:{apiFixture:planFixture('storybook-blocked-work-plan','blocked')},play:({canvasElement}) => showPlan(canvasElement)};
-export const CompletedWorkPlan:Story = {args:{sessionId:'storybook-completed-work-plan'},parameters:{apiFixture:planFixture('storybook-completed-work-plan','done')},play:({canvasElement}) => showPlan(canvasElement)};
+export const CompletedWorkPlan:Story = {args:{sessionId:'storybook-completed-work-plan'},parameters:{apiFixture:planFixture('storybook-completed-work-plan','done')}};
 export const AllStepsDoneWorkActive:Story = {args:{sessionId:'storybook-steps-done-work-active'},parameters:{apiFixture:planFixture('storybook-steps-done-work-active','all-steps-done')},play:({canvasElement}) => showPlan(canvasElement)};
-export const EmptyWorkPlan:Story = {args:{sessionId:'storybook-empty-work-plan'},parameters:{apiFixture:planFixture('storybook-empty-work-plan','empty')},play:({canvasElement}) => showPlan(canvasElement)};
+export const EmptyWorkPlan:Story = {args:{sessionId:'storybook-empty-work-plan'},parameters:{apiFixture:planFixture('storybook-empty-work-plan','empty')}};
 export const UnavailableWorkPlan:Story = {args:{sessionId:'storybook-unavailable-work-plan'},parameters:{apiFixture:planFixture('storybook-unavailable-work-plan','unavailable')},play:({canvasElement}) => showPlan(canvasElement)};
 export const HeldWorkPlan:Story = {args:{sessionId:'storybook-held-work-plan'},parameters:{apiFixture:planFixture('storybook-held-work-plan','held')},play:({canvasElement}) => showPlan(canvasElement)};
 
@@ -1073,3 +1078,11 @@ export const CompactDesktopSideLargeText:Story = {
   ...CompactDesktopSideComposer,
   render:args => html`<div style="position:relative;width:280px;height:100vh;--app-text-scale:1.5"><chiso-sdk-chat side-mode .sessionId=${args.sessionId}></chiso-sdk-chat></div>`,
 };
+
+export const HistoricalWorkCatalogue:Story = {args:{sessionId:'storybook-historical-work'},parameters:{apiFixture:planFixture('storybook-historical-work','historical')}};
+export const WorkPlansReport:Story = {args:{sessionId:'storybook-plans-report'},parameters:{apiFixture:planFixture('storybook-plans-report','plans')}};
+export const MissingWorkOwner:Story = {args:{sessionId:'storybook-missing-owner'},parameters:{apiFixture:planFixture('storybook-missing-owner','missing-owner')},play:({canvasElement})=>showPlan(canvasElement)};
+export const AllWorkStepsSkipped:Story = {args:{sessionId:'storybook-skipped-plan'},parameters:{apiFixture:planFixture('storybook-skipped-plan','skipped')},play:({canvasElement})=>showPlan(canvasElement)};
+export const ZeroWorkStepsDone:Story = {args:{sessionId:'storybook-zero-plan'},parameters:{apiFixture:planFixture('storybook-zero-plan','zero')},play:({canvasElement})=>showPlan(canvasElement)};
+
+export const AmbiguousWorkOwner:Story = {args:{sessionId:'storybook-ambiguous-owner'},parameters:{apiFixture:planFixture('storybook-ambiguous-owner','ambiguous-owner')},play:({canvasElement})=>showPlan(canvasElement)};

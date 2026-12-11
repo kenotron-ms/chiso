@@ -1,5 +1,4 @@
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
-import { renderWorkPlan, workPlanStyles, planCounts } from './work-plan.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { readComposeCreation, saveComposeCreation } from '../lib/compose-creation.js';
 import type { ChisoSDKChatSettings } from './chiso-sdk-chat-settings.js';
@@ -94,7 +93,7 @@ const goalStateLabels: Readonly<Record<string, string>> = {
   cancelled:'Goal cancelled', ended:'Goal ended', cleared:'Goal cleared',
 };
 type DigestWork = WorkSnapshot;
-type DigestEntry = { remoteHost?:string; namespace?:string; workId:string; text:string; at:string; count:number; proposedRevision?:number; work?:DigestWork; error?:boolean };
+type DigestEntry = { remoteHost?:string; namespace?:string; workId:string; text:string; at:string; count:number; proposedRevision?:number; reportKind?:'plans'|'progress'; reportRevision?:number; work?:DigestWork; error?:boolean };
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
@@ -232,8 +231,6 @@ export class ChisoSDKChat extends LitElement {
   private workReferenceTimer?: number;
   private workSubscriptions = new Map<string,() => void>();
   private workSources = new Map<string,{items:readonly WorkSnapshot[]; namespace:string; error:boolean}>();
-  @state() private openPlanId = '';
-  @state() private planLoading = false;
   private chatReferenceBindings = new Map<number, ChatReferenceBindings>();
   private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string; goalRevision?:number};
   @state() private goalDocument?: GoalDocument;
@@ -459,27 +456,8 @@ export class ChisoSDKChat extends LitElement {
   private pendingInputs = new Map<string, number>();
   private parentScrollTop = 0;
   static styles = css`
-    ${workPlanStyles}
-    .work-charms { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); }
-    .work-charm { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-2); max-width:100%; }
-    .plan-trigger::part(button) { gap:var(--ui-space-2); border-radius:var(--ui-radius-pill); }
-    .work-charm[data-tone='attention'] .plan-trigger::part(button) { color:var(--ui-text); }
-    .work-plan-dialog::part(surface) { display:flex; flex-direction:column; }
-    .work-plan-popup { display:flex; flex-direction:column; min-height:0; padding:var(--ui-space-5); box-sizing:border-box; max-height:65dvh; }
-    .work-plan-popup header,.work-plan-popup footer { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); flex:none; }
-    .work-plan-popup h2 { margin:0; font-size:var(--ui-content-font-size); }
-    .work-plan-popup p { margin:var(--ui-space-3) 0; overflow-wrap:anywhere; }
-    .work-plan-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; }
-    .work-plan-popup .plan { margin:0; padding:0; border:0; border-radius:0; background:none; }
-    .work-plan-popup .plan-head { padding-bottom:var(--ui-space-3); }
-    .work-plan-popup footer { padding-top:var(--ui-space-3); }
-    .plan-work-status { color:var(--ui-text-muted); }
-    .plan-next { white-space:pre-wrap; }
-    @media(max-width:700px) {
-      .plan-trigger::part(button),.work-plan-popup chiso-ui-button::part(button) { min-height:var(--ui-row-touch); }
-      .work-plan-dialog::part(surface) { max-height:min(50dvh, calc(var(--ui-sheet-viewport-height,100dvh) * .5)); }
-      .work-plan-popup { max-height:calc(min(50dvh, var(--ui-sheet-viewport-height,100dvh) * .5) - var(--ui-space-5) - env(safe-area-inset-bottom)); padding-bottom:calc(var(--ui-space-5) + env(safe-area-inset-bottom)); }
-    }
+    .work-charms { display:flex; flex-direction:column; align-items:flex-start; gap:var(--ui-space-7); }
+    .work-charm { display:flex; align-items:baseline; gap:var(--ui-space-5); max-width:100%; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     ${subtleScrollbars}
     ${utilityPaneMotion}
     ${scrollEdgeFadeStyles}
@@ -671,18 +649,9 @@ export class ChisoSDKChat extends LitElement {
     .text .md-pre[data-streaming] { border-bottom-color:var(--ui-accent); }
     .text .md-link { color:var(--ui-accent); text-decoration:underline; text-underline-offset:3px; }
     .text .citation-unavailable { color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; border-bottom:1px dotted currentColor; cursor:help; }
-    :is(.text, .bubble, .work-charms) .md-work-badge { display:inline-flex; align-items:baseline; vertical-align:baseline; border-radius:var(--ui-radius-sm); background:color-mix(in srgb,var(--ui-accent) 10%,transparent); }
-    :is(.text, .bubble, .work-charms) .md-work-link,
     .text .md-file-link::part(button) { box-sizing:border-box; display:inline-flex; align-items:baseline; gap:var(--ui-space-2); max-width:100%; margin:0; padding:0 var(--ui-space-3); color:var(--ui-accent); font-weight:650; line-height:max(1.2em,var(--ui-space-8)); text-decoration:none; }
-    .md-work-status { display:inline-flex; flex:none; align-self:center; }
-    :is(.text, .bubble, .work-charms) .md-work-badge { white-space:nowrap; }
-    :is(.text, .bubble, .work-charms) .md-work-badge a { position:relative; margin:0; border-radius:inherit; }
-    :is(.text, .bubble, .work-charms) .md-work-badge a:hover,
     .text .md-file-link::part(button):hover { background:color-mix(in srgb,var(--ui-accent) 14%,transparent); }
-    :is(.text, .bubble, .work-charms) .md-work-badge a:focus-visible,
     .text .md-file-link::part(button):focus-visible { z-index:var(--ui-z-local); outline:var(--ui-space-1) solid var(--ui-accent); outline-offset:calc(-1 * var(--ui-space-1)); }
-    :is(.text, .bubble, .work-charms) .md-work-owner { --chat-reference-background:transparent; position:relative; display:inline-flex; align-self:stretch; align-items:stretch; justify-content:center; min-width:var(--ui-space-8); color:var(--ui-accent); text-decoration:none; }
-    :is(.text, .bubble, .work-charms) .md-work-owner::before { content:""; position:absolute; inset-inline-start:0; inset-block:var(--ui-space-3); width:var(--ui-divider-thickness); background:color-mix(in srgb,var(--ui-accent) 24%,transparent); pointer-events:none; }
     .work-notice-link { color:var(--ui-accent); font-weight:700; white-space:nowrap; text-decoration:underline; text-underline-offset:3px; }
     .work-notice-link:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
     .text .linked-chat-sender .md-chat-link { align-items:center; gap:var(--ui-space-1); padding:var(--ui-space-px) var(--ui-space-2); font-size:var(--ui-text-md); line-height:1.2; }
@@ -1011,7 +980,6 @@ export class ChisoSDKChat extends LitElement {
         this.workSubscriptions.clear(); this.workSources.clear();
         this.workReferences = [];
         this.workDigest = new Map(); this.rowsCache=undefined;
-        this.openPlanId = '';
         if (scope) this.syncWorkSubscriptions();
       }
     }
@@ -1887,23 +1855,31 @@ export class ChisoSDKChat extends LitElement {
   private refreshWorkReferences(host?:string) {
     if (host!==undefined) {
       if (this.workSubscriptions.has(host)) refreshWorkSnapshot(host);
-      else this.planLoading=false;
     } else for (const source of this.workSubscriptions.keys()) refreshWorkSnapshot(source);
   }
-  private acceptWorkSnapshot(host:string,items:readonly WorkSnapshot[] | undefined,fresh:boolean,namespace:string) {
+  private acceptWorkSnapshot(host:string,items:readonly WorkSnapshot[] | undefined,_fresh:boolean,namespace:string) {
     const previous=this.workSources.get(host);
     if (previous && previous.namespace!==namespace) {
-      if (this.workDigest.get(this.openPlanId)?.remoteHost===host) this.openPlanId='';
-      this.workDigest=new Map([...this.workDigest].filter(([,entry])=>entry.remoteHost!==host));
+      this.workDigest=host===(this.chat?.remoteHost || '') ? new Map() : new Map([...this.workDigest].filter(([,entry])=>entry.remoteHost!==host));
     }
     this.workSources.set(host,{items:items || previous?.items || [],namespace,error:!items});
-    if (fresh && this.workDigest.get(this.openPlanId)?.remoteHost===host) this.planLoading=false;
     this.rebuildWorkDigest();
   }
   private rebuildWorkDigest() {
     const selected=this.chat?.remoteHost || '';
     const source=this.workSources.get(selected);
     this.workReferences=source && !source.error ? source.items.flatMap(work=>work.reference ? [{id:work.id,reference:work.reference,title:work.title,remoteHost:selected,status:work.status,ownerSessionId:work.ownerSessionId}] : []) : [];
+    // Reconstruct addressed attention/review events after async chat scope
+    // initialization as well as transcript replay. They must not depend on a
+    // catalogue record being present (nor on the order those reads complete).
+    for (const event of this.loadedEvents) {
+      if (!event.workId || !['work.attention','work.goal.proposed'].includes(event.type)) continue;
+      const key=this.workKey(event.workId,selected);
+      const previous=this.workDigest.get(key);
+      this.workDigest.set(key,{workId:event.workId,text:event.text || previous?.text || '',at:event.at || '',count:0,...previous,
+        remoteHost:selected,namespace:source?.namespace,
+        proposedRevision:event.type==='work.goal.proposed' ? Math.max(previous?.proposedRevision || 0,event.workGoalRevision || 0) : previous?.proposedRevision});
+    }
     type Group={work:WorkSnapshot; namespace:string; paths:{host:string;error:boolean}[]};
     const groups=new Map<string,Group>();
     for (const [host,current] of this.workSources) for (const work of current.items) {
@@ -1919,14 +1895,17 @@ export class ChisoSDKChat extends LitElement {
     // transport preference must never let a delayed alias roll either back.
     for (const group of [...groups.values()].sort((a,b)=>(a.work.createdAt || '').localeCompare(b.work.createdAt || '') || a.work.id.localeCompare(b.work.id))) {
       const {work,namespace,paths}=group;
-      const creator=work.createdBy;
-      const sameAccount=paths.some(path=>path.host===selected) || !!source?.namespace && namespace===source.namespace;
-      const createdHere=creator?.sessionId===this.sessionId && (creator.kind==='remote-chat'
-        ? !!source?.namespace && creator.scope===source.namespace : sameAccount);
-      const linkedHere=sameAccount && (work.ownerSessionId===this.sessionId || work.sessionIds?.includes(this.sessionId));
-      if (!createdHere && !linkedHere) continue;
       const previousPair=[...this.workDigest].find(([,entry])=>entry.workId===work.id &&
-        (namespace ? entry.namespace===namespace : paths.some(path=>path.host===(entry.remoteHost || ''))));
+        (entry.namespace ? entry.namespace===namespace : paths.some(path=>path.host===(entry.remoteHost || ''))));
+      const report=(work.reports || (work.report ? [work.report] : [])).filter(report=>
+        !!source?.namespace && report.revision<=(work.revision || 0) &&
+        (report.kind==='plans' || report.kind==='progress') &&
+        report.targets.some(target=>target.sessionId===this.sessionId && target.scope===source.namespace))
+        .sort((a,b)=>b.revision-a.revision)[0];
+      const addressed=!!report;
+      // Metadata is never feed eligibility. Only a server-addressed report or
+      // an actual attention/goal event in this chat may create a feed entry.
+      if (!addressed && !previousPair) continue;
       const transport=paths.find(path=>path.host===selected && !path.error) ||
         paths.find(path=>path.host===previousPair?.[1].remoteHost && !path.error) ||
         paths.find(path=>!path.error) || paths.find(path=>path.host===selected) || paths[0];
@@ -1934,10 +1913,11 @@ export class ChisoSDKChat extends LitElement {
       const key=this.workKey(work.id,host);
       const old=this.workDigest.get(key);
       const previous=previousPair?.[1] || (old?.namespace===undefined || old.namespace===namespace ? old : undefined);
-      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace,at:work.updatedAt || '',work,error:transport.error,proposedRevision:previous?.proposedRevision ?? (work.status==='open' && work.readiness==='draft' && !work.ownerSessionId && !work.dispatch && work.goalRevision!==work.goalFiledRevision && work.goalRevision!==work.goalApprovedRevision ? work.goalRevision : undefined)});
-      if (previousPair && this.openPlanId===previousPair[0] && previousPair[0]!==key) {
-        this.openPlanId=key;this.planLoading=false;
-      }
+      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace,at:addressed ? report!.at : previous?.at || '',work,error:transport.error,reportKind:addressed ? report!.kind : previous?.reportKind,reportRevision:addressed ? report!.revision : previous?.reportRevision,proposedRevision:previous?.proposedRevision});
+    }
+    for (const [key,entry] of this.workDigest) if (!next.has(key) && ![...next.values()].some(current=>current.workId===entry.workId && current.namespace===entry.namespace)) {
+      const current=this.workSources.get(entry.remoteHost || '');
+      if (!current || entry.namespace===undefined || current.namespace===entry.namespace) next.set(key,{...entry,error:true});
     }
     this.workDigest=next;this.rowsCache=undefined;this.requestUpdate();
   }
@@ -3353,28 +3333,6 @@ export class ChisoSDKChat extends LitElement {
       if (this.activeSession === sessionId && this.answeringQuestion === block.id) this.answeringQuestion = '';
     }
   }
-  private digestState(entry: DigestEntry): {tone:'attention'|'done'|'progress'; label:string; action:string; description:string; title:string} {
-    const work = entry.work;
-    const title = work?.title || entry.text.split(': ').slice(1).join(': ').replace(/\. Open the Work tab for details\.$/, '') || 'Work item';
-    const kickoff = work ? !['done','cancelled'].includes(work.status) && (work.dispatch?.state === 'uncertain' || work.dispatch?.state === 'failed') : entry.text.startsWith('Work kickoff needs inspection:');
-    const stoppedWorker = work ? !!work.blockedReason?.startsWith('Worker chat stopped') : entry.text.startsWith('Work needs inspection:');
-    const clip = (value:string) => {
-      const plain = value.replace(/\s+/g, ' ').trim();
-      return plain.length > 165 ? `${plain.slice(0, 162).trimEnd()}…` : plain;
-    };
-    const detail = work?.blockedReason || work?.dispatch?.detail || work?.outcome || work?.progress || work?.nextAction || '';
-    if (work?.status === 'done') return {tone:'done',label:'Completed',action:'Review outcome',title,description:clip(work.outcome || work.progress || 'Work completed. Open the record for the outcome.')};
-    if (kickoff) return {tone:'attention',label:'Inspect kickoff',action:'Inspect kickoff',title,description:clip(detail || 'Chat acceptance was not confirmed. Inspect the worker chat before retrying.')};
-    if (stoppedWorker) return {tone:'attention',label:'Worker stopped',action:'Inspect worker',title,description:clip(detail || 'The worker chat stopped. Inspect its transcript before deciding what to do next.')};
-    if (work?.status === 'review') return {tone:'attention',label:'Ready for review',action:'Review work',title,description:clip(work.outcome || work.progress || work.nextAction || 'Review the reported work and evidence.')};
-    if (work && (work.status === 'blocked' || work.needsHuman)) return {tone:'attention',label:work.needsHuman ? 'Needs a decision' : 'Blocked',action:work.needsHuman ? 'Decide next step' : 'Inspect blocker',title,description:clip(detail || 'Open the Work record to inspect the blocker.')};
-    if (!work && entry.text.startsWith('Work completed:')) return {tone:'done',label:'Completed',action:'Review outcome',title,description:'Work completed. Open the record for the outcome.'};
-    if (work?.status === 'cancelled' || (!work && entry.text.startsWith('Work stopped:'))) return {tone:'attention',label:'Stopped',action:'Review stopped work',title,description:clip(detail || 'Work stopped. Open the record for details.')};
-    if (work?.status === 'open') return {tone:'progress',label:'Open',action:'Open Work item',title,description:clip(detail || 'Work has not started.')};
-    const owner = work?.ownerSessionId || work?.dispatch?.sessionId;
-    const worker = owner ? sdkChats.chats.find(chat => chat.id === owner && (chat.remoteHost || '') === (entry.remoteHost || ''))?.title || owner.slice(0, 8) : '';
-    return {tone:'progress',label:'In progress',action:'Open Work item',title,description:clip(`${worker ? `Worker: ${worker}${detail ? ' · ' : ''}` : ''}${detail || (entry.error ? 'Details unavailable; open the Work record.' : 'Work claimed.')}`)};
-  }
   private pendingWorkGoal(entry: DigestEntry) {
     const work = entry.work;
     return !entry.error && entry.proposedRevision !== undefined && !!work?.goalRevision &&
@@ -3383,45 +3341,14 @@ export class ChisoSDKChat extends LitElement {
       work.goalRevision !== work.goalFiledRevision && work.goalRevision !== work.goalApprovedRevision;
   }
   private workDigestView() {
-    const host = this.chat?.remoteHost || '';
-    return html`<section class="work-charms" aria-label="Work progress">${[...this.workDigest.values()].map(entry => {
-      const work = entry.work;
-      const state = this.digestState(entry);
-      const {done,total} = planCounts(work?.plan);
+    const host=this.chat?.remoteHost || '';
+    return html`<section class="work-charms" aria-label="Work progress">${[...this.workDigest.values()].map(entry=>{
+      const work=entry.work;
       const workHost=entry.remoteHost || '';
-      const key=this.workKey(entry.workId,workHost);
-      const place=workHost ? ` on ${sdkChats.remoteHosts.find(host=>host.id===workHost)?.name || workHost}` : '';
-      const reference = !entry.error && work?.reference ? {id:work.id,reference:work.reference,title:work.title,remoteHost:workHost,status:work.status,ownerSessionId:work.ownerSessionId} : undefined;
-      const goalRevision = this.pendingWorkGoal(entry) ? work?.goalRevision : undefined;
-      const label = entry.error ? 'Plan unavailable' : goalRevision ? 'Review goal' : `${work?.heldByHuman || work?.readiness === 'held' ? 'On hold' : work?.status === 'open' ? 'Open' : state.label} · ${work?.plan?.length ? `${done}/${total} steps` : 'No plan'}`;
-      return keyed(key,html`<div class="work-charm" data-work-id=${entry.workId} data-work-host=${workHost} data-tone=${state.tone}>
-        ${reference ? renderWorkReference(reference,this.sessionId,host,(item,trigger,ownerOnly) => this.openWorkItem(item.id,trigger,item.title,item.remoteHost,ownerOnly)) : html`<a href=${this.workHref(entry.workId,undefined,workHost)} @click=${(event:MouseEvent) => { if(event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(entry.workId,event.currentTarget as HTMLElement,work?.title,workHost); }}>${work?.reference || 'Work item'}</a>`}
-        <chiso-ui-button class="plan-trigger" variant="secondary" tone="muted" size="small" haspopup="dialog" .expanded=${this.openPlanId === key} accessible-label=${`${work?.reference || 'Work item'}${place}: ${label}. ${work?.title || 'Open current plan'}`} @click=${(event:MouseEvent) => {
-          if(goalRevision) { this.openWorkItem(entry.workId,event.currentTarget as HTMLElement,work?.title,workHost,false,goalRevision); return; }
-          this.openPlanId = key;
-          this.planLoading = true;
-          this.refreshWorkReferences(workHost);
-        }}>${label}${icon(ChevronDown,{size:14})}</chiso-ui-button>
-      </div>`);
+      const reference:WorkReference={id:entry.workId,reference:work?.reference || 'Work item',title:work?.title || 'Work item',remoteHost:workHost,status:work?.status || 'open',ownerSessionId:work?.ownerSessionId};
+      const goalRevision=this.pendingWorkGoal(entry) ? work?.goalRevision : undefined;
+      return keyed(this.workKey(entry.workId,workHost),html`<div class="work-charm" data-work-id=${entry.workId} data-work-host=${workHost}>${renderWorkReference(reference,this.sessionId,host,(item,trigger,ownerOnly)=>this.openWorkItem(item.id,trigger,item.title,item.remoteHost,ownerOnly,ownerOnly ? undefined : goalRevision))}<span>${goalRevision ? 'has a goal to review' : entry.reportKind ? `has updated ${entry.reportKind}` : 'needs attention'}</span></div>`);
     })}</section>`;
-  }
-  private workPlanPopup() {
-    if (!this.openPlanId) return nothing;
-    const [planHost,planID]=JSON.parse(this.openPlanId) as [string,string];
-    const entry = this.workDigest.get(this.openPlanId);
-    const work = entry?.work;
-    const available = !!work && !entry?.error && !this.planLoading;
-    const place=entry?.remoteHost ? sdkChats.remoteHosts.find(host=>host.id===entry.remoteHost)?.name || entry.remoteHost : '';
-    return html`<chiso-ui-dialog class="work-plan-dialog" open size="compact" presentation="adaptive" label=${`${work?.reference || 'Work'} plan`} @dismiss=${() => { this.openPlanId = ''; }}>
-      <div class="work-plan-popup"><header><h2>${work?.reference || 'Work'} plan</h2><chiso-ui-button variant="quiet" size="small" accessible-label="Close plan" @click=${() => { this.openPlanId = ''; }}>Close</chiso-ui-button></header>
-      <div class="work-plan-scroll">
-        ${place ? html`<p class="plan-work-status">On ${place}</p>` : nothing}
-        ${available ? html`
-          ${work.heldByHuman || work.readiness === 'held' || ['blocked','cancelled'].includes(work.status) || work.needsHuman || work.blockedReason ? html`<p class="plan-work-status">${work.heldByHuman || work.readiness === 'held' ? 'On hold' : this.digestState(entry!).label}</p>${work.blockedReason ? html`<p class="plan-next"><strong>Blocker:</strong> ${work.blockedReason}</p>` : nothing}${work.nextAction ? html`<p class="plan-next"><strong>Next:</strong> ${work.nextAction}</p>` : nothing}` : nothing}
-          ${renderWorkPlan(work.plan,true)}` : html`<p role="status">${this.planLoading ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}
-      </div>
-      <footer><chiso-ui-button variant="secondary" @click=${(event:MouseEvent) => { this.openPlanId=''; this.openWorkItem(planID,event.currentTarget as HTMLElement,work?.title,planHost); }}>Open Work</chiso-ui-button></footer></div>
-    </chiso-ui-dialog>`;
   }
   private transcript(agents: AgentView[]) {
     const rows = this.transcriptRows();
@@ -4135,7 +4062,6 @@ export class ChisoSDKChat extends LitElement {
     ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
       .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.submittingSessions.has(this.activeSession) || !!this.chat.goal}
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
-    ${popupPresence(this.workPlanPopup())}
     ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''} ${this.utilityOverlay ? 'utility-overlay' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
     <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} ?below-window-chrome=${this.standalone} class="chat-screen-header ${this.utilityOverlay ? 'utility-overlay-header' : ''} ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''}" .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>

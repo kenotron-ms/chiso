@@ -1,8 +1,7 @@
+import './work-reference.js';
 import { isMissingChat } from './missing-chats.js';
 import { renderChatReference } from './chat-reference.js';
-import { html, nothing, type TemplateResult } from 'lit';
-import { Circle, CircleAlert, CircleCheck, CirclePause, CirclePlay, Clock } from 'lucide';
-import { icon } from './icons.js';
+import { html, type TemplateResult } from 'lit';
 import { apiPath, apiPathForHost } from './base-path.js';
 import type { MdLinkPolicy } from './markdown-view.js';
 import { sdkChats, type SDKChat } from './sdk-chats.js';
@@ -23,39 +22,10 @@ export function renderWorkReference(
   item: WorkReference, sessionId: string, chatHost: string,
   open: (item: WorkReference, trigger: HTMLElement, ownerOnly?: boolean) => void,
 ): TemplateResult {
-    const hash = new URLSearchParams({chat:sessionId, work:item.id});
-    if (chatHost) hash.set('host', chatHost);
-    if ((item.remoteHost || '') !== chatHost) hash.set('workHost', item.remoteHost || '');
-    const hostLabel = item.remoteHost ? ` on ${item.remoteHost}` : '';
-    const status = workStatuses[item.status as keyof typeof workStatuses] || workStatuses.open;
-    const owner = sdkChats.chats.find(chat => chat.id === item.ownerSessionId &&
-      (chat.remoteHost || '') === item.remoteHost && !chat.archived);
-    return html`<span class="md-work-badge">
-      <a class="md-work-link" href=${`#${hash}`} draggable="false"
-        title=${`Open ${item.reference}${hostLabel}: ${item.title} (${status.label})`}
-        aria-label=${`Open ${item.reference}${hostLabel} in Work pane: ${item.title}, ${status.label}`}
-        @click=${(event: MouseEvent) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          open(item, event.currentTarget as HTMLElement);
-        }}><span class="md-work-status" data-status=${item.status} aria-hidden="true">${icon(status.icon, {size:15})}</span><span class="md-work-reference">${item.reference}</span></a>
-      ${owner ? renderChatReference({sessionId:owner.id, host:item.remoteHost || ''}, owner.title, {
-        variant:'icon', className:'md-work-owner',
-        label:title => `Open owner chat for ${item.reference}: ${title}`,
-        activate:source => open(item, source, true),
-      }) : nothing}</span>`;
+  return html`<chiso-work-ref .item=${item} .sessionId=${sessionId} .chatHost=${chatHost} .openWork=${open}></chiso-work-ref>`;
 }
 
 export type WorkReference = { id: string; reference: string; title: string; remoteHost: string; status: string; ownerSessionId?: string };
-
-const workStatuses = {
-  open: {label: 'Open', icon: Circle},
-  active: {label: 'In progress', icon: CirclePlay},
-  blocked: {label: 'Blocked', icon: CircleAlert},
-  review: {label: 'In review', icon: Clock},
-  done: {label: 'Done', icon: CircleCheck},
-  cancelled: {label: 'Cancelled', icon: CirclePause},
-};
 
 function uniqueChat(matches: SDKChat[]): SDKChat | undefined {
   if (matches.length !== 1) return undefined;

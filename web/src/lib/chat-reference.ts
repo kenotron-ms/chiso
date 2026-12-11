@@ -39,13 +39,13 @@ export function openChatReference(source: HTMLElement, target: ChatReferenceTarg
   if (source.dispatchEvent(open)) location.hash = chatReferenceHref(target);
 }
 
-function ambiguousTarget({sessionId, host}: ChatReferenceTarget): boolean {
+export function isAmbiguousChatReferenceTarget({sessionId, host}: ChatReferenceTarget): boolean {
   // The main chat view currently keys its routing table by session ID.
   return sdkChats.chats.some(chat => chat.id === sessionId && (chat.remoteHost || '') !== host);
 }
 
 export async function readChatReference(target: ChatReferenceTarget, signal?: AbortSignal): Promise<SDKChat | undefined> {
-  if (ambiguousTarget(target)) return;
+  if (isAmbiguousChatReferenceTarget(target)) return;
   const {sessionId, host} = target;
   const response = await fetch(apiPathForHost(host, `/api/sdk-chats/${encodeURIComponent(sessionId)}`), {cache:'no-store', signal});
   if (!response.ok) return;
@@ -109,7 +109,7 @@ export class ChisoChatReference extends LitElement {
   }
 
   private async open(event: MouseEvent) {
-    if (ambiguousTarget(this.target)) { event.preventDefault(); return; }
+    if (isAmbiguousChatReferenceTarget(this.target)) { event.preventDefault(); return; }
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     await this.openTarget();
@@ -132,7 +132,7 @@ export class ChisoChatReference extends LitElement {
 
   private showMenu(event: MouseEvent | KeyboardEvent) {
     if (event instanceof KeyboardEvent && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-    if (ambiguousTarget(this.target)) return;
+    if (isAmbiguousChatReferenceTarget(this.target)) return;
     event.preventDefault();
     event.stopPropagation();
     const anchor = event.currentTarget as HTMLElement;
@@ -218,7 +218,7 @@ export class ChisoChatReference extends LitElement {
     const menuChat = chat ?? this.menuChat;
     const renameTarget = this.renameTarget;
     const mark = chat && harnessMarks[chat.harness];
-    const ambiguous = ambiguousTarget(this.target) || isMissingChat(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(sessionId)}`));
+    const ambiguous = isAmbiguousChatReferenceTarget(this.target) || isMissingChat(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(sessionId)}`));
     const label = this.label(title) + (host ? ` on ${host}` : '') + (ambiguous ? ' · Unavailable' : '');
     return html`<a href=${ambiguous ? nothing : chatReferenceHref(this.target)}
       role=${ambiguous ? 'link' : nothing} aria-disabled=${ambiguous ? 'true' : nothing} draggable="false"
