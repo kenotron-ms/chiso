@@ -88,6 +88,12 @@ try{
  assert.notEqual(baseline.code,0);assert.match(baseline.stderr,/EBADPLATFORM/);assert.equal(await version(),'0.174.0');
  await writeFile(join(artifacts,'baseline-ebadplatform.log'),baseline.stderr);
  observations.push({case:'actual npm incompatible Windows package',platform:actualPlatform,result:'EBADPLATFORM',preserved:await version()});
+ // The controlled command intentionally implements version inspection only.
+ // Seed the normal disabled intent before startup so unrelated provider/model
+ // discovery cannot become a prerequisite for this update verification.
+ const fixtureData=join(tmpdir(),'chiso-'+runtimeName,'data','chiso','sdk-chat');
+ await mkdir(fixtureData,{recursive:true});
+ await writeFile(join(fixtureData,'agent-library.json'),JSON.stringify({codex:false}));
  server=spawn('make',['-o','web-public','-o','sdk-chat-deps','dev-local','AIR='+air,'DEV_LOCAL_NAME='+runtimeName],{cwd:root,env,detached:true,stdio:['ignore','pipe','pipe']});
  server.stdout.on('data',data=>{serverLog+=data});server.stderr.on('data',data=>{serverLog+=data});
  await until('dev-local server',async()=>{if(server.exitCode!==null)throw Error('dev-local exited: '+serverLog);try{return (await fetch(base+'/api/ai/library')).ok}catch{return false}});
