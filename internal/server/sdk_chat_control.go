@@ -52,35 +52,21 @@ func (h *sdkChatHost) saveControlLocked(receipt sdkControlReceipt) error {
 	return atomicfile.Write(path, data, 0600)
 }
 
-func (h *sdkChatHost) inputObservation(id, inputID string) (*sdkEvent, error) {
+func (h *sdkChatHost) acceptedEventLocked(id, inputID string) bool {
 	f, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
 	if err != nil {
-		return nil, err
+		return false
 	}
 	defer f.Close()
 	scan := bufio.NewScanner(f)
-	scan.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	var observed *sdkEvent
+	scan.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for scan.Scan() {
 		var event sdkEvent
-		if json.Unmarshal(scan.Bytes(), &event) == nil && event.InputID == inputID {
-			if event.Type == "input.accepted" {
-				return &event, nil
-			}
-			if event.Type == "input.submitted" || event.Type == "input.rejected" {
-				observed = &event
-			}
+		if json.Unmarshal(scan.Bytes(), &event) == nil && event.Type == "input.accepted" && event.InputID == inputID {
+			return true
 		}
 	}
-	return observed, scan.Err()
-}
-
-func (h *sdkChatHost) acceptedEventLocked(id, inputID string) bool {
-	event, err := h.inputObservation(id, inputID)
-	return err == nil && event != nil && event.Type == "input.accepted"
+	return false
 }
 
 // A harness can acknowledge an input before its next model request. Work must
@@ -103,7 +89,7 @@ func (h *sdkChatHost) unresolvedPeerControlLocked(id string) (bool, error) {
 	}
 	if err == nil {
 		scan := bufio.NewScanner(f)
-		scan.Buffer(make([]byte, 64*1024), 16*1024*1024)
+		scan.Buffer(make([]byte, 64*1024), 8*1024*1024)
 		for scan.Scan() {
 			var event sdkEvent
 			if json.Unmarshal(scan.Bytes(), &event) != nil {

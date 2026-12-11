@@ -35,8 +35,6 @@ func (s *Server) handleSDKInputReceipts(w http.ResponseWriter, r *http.Request) 
 		wanted[inputID] = true
 	}
 	accepted := []string{}
-	observations := []sdkEvent{}
-	positions := map[string]int{}
 	file, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		http.Error(w, "acceptance journal unavailable", 503)
@@ -51,15 +49,11 @@ func (s *Server) handleSDKInputReceipts(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			var event sdkEvent
-			if json.Unmarshal(scan.Bytes(), &event) == nil && wanted[event.InputID] &&
-				(event.Type == "input.accepted" || event.Type == "input.rejected" || event.Type == "input.submitted") {
-				if index, exists := positions[event.InputID]; exists {
-					if observations[index].Type != "input.accepted" {
-						observations[index] = event
-					}
-				} else {
-					positions[event.InputID] = len(observations)
-					observations = append(observations, event)
+			if json.Unmarshal(scan.Bytes(), &event) == nil && event.Type == "input.accepted" && wanted[event.InputID] {
+				accepted = append(accepted, event.InputID)
+				delete(wanted, event.InputID)
+				if len(wanted) == 0 {
+					break
 				}
 			}
 		}
@@ -68,11 +62,6 @@ func (s *Server) handleSDKInputReceipts(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	for _, event := range observations {
-		if event.Type == "input.accepted" {
-			accepted = append(accepted, event.InputID)
-		}
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeSDKJSON(w, 200, map[string]any{"accepted": accepted, "events": observations})
+	writeSDKJSON(w, 200, map[string]any{"accepted": accepted})
 }

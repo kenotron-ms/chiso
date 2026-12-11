@@ -244,18 +244,10 @@ transcript paging are not yet mapped into Chiso. Use Unified's own client for
 those controls. Accepted sends use stable command IDs and are never replayed
 automatically after an uncertain transport result.
 
-Human steering uses each adapter's native admission: Codex `turn/steer`, Copilot
-`send` with `mode: immediate`, Pi `steer`, advertised ACP injection, and Unified
-`conversation.send` with native generation and interruption fences. Chiso records
-submission observations and native acceptance receipts by stable input ID. These
-journal records never schedule or replay inputs. The browser keeps every human
-correction in the main transcript; activity disclosure and cached views cannot
-hide it. A lost acknowledgement is reconciled by ID, and a recorded submission
-is never automatically executed again.
-
-Browser Send makes a live native admission request immediately. It does not write
-submitted payloads or pending-input receipts to localStorage, queue sends behind
-settings reads or earlier receipts, or replay sends on reconnect. Only unsent
-composer drafts use draft storage. In-flight opening requests retain their native
+Human sends use the existing native adapter admission and accepted-event journal.
+Browser Send does not persist submitted payloads/receipts or defer requests behind
+settings reads or earlier acknowledgements. Reconnect reads native history without
+replaying sends. Human steering uses the normal user bubble and original input ID.
+Only unsent composer drafts use draft storage. Opening requests retain their native
 creation ID in the current component for status inspection, without persisting a
 prompt or scheduling another native submission.

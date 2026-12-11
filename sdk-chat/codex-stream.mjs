@@ -482,14 +482,12 @@ export class CodexStream {
   async steer(input) {
     await this.ready;
     const turn = this.activeTurn;
-    if (!turn || !this.turnId || turn.completed || !this.session.busy) throw Object.assign(new Error('No active Codex turn to steer'), { notSent:true });
-    if (input.expectedGenerationId && input.expectedGenerationId !== this.turnId)
-      throw Object.assign(new Error('The running Codex turn changed. Review your draft and send again.'), { notSent:true });
+    if (!turn || !this.turnId || turn.completed || !this.session.busy) throw new Error('No active Codex turn to steer');
     const turnId = this.turnId;
     turn.pending++;
     turn.pendingIds.add(input.id);
     try {
-      const result = await this.request('turn/steer', { threadId: this.session.nativeId, expectedTurnId: turnId,
+      const result = await this.request('turn/steer', { threadId: this.session.nativeId, expectedTurnId: input.expectedGenerationId || turnId,
         clientUserMessageId: input.id, input: codexInput(input) });
       if (result?.turnId !== turnId) throw new Error('Codex returned an unexpected steer turn ID; inspect the native session before retrying');
       turn.inputIds.push(input.id);

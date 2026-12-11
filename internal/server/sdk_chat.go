@@ -1288,10 +1288,6 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 // callNode sends a control command to an already-running sidecar. Lifecycle
 // actions use it while holding runtimeGate exclusively, so no new input can be
 // admitted between the busy check and process shutdown.
-type sdkInputNotSentError struct{ message string }
-
-func (e *sdkInputNotSentError) Error() string { return e.message }
-
 func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]any) (json.RawMessage, error) {
 	socket := h.socket
 	var conn net.Conn
@@ -1337,15 +1333,11 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 			RequestID string          `json:"requestId"`
 			Result    json.RawMessage `json:"result"`
 			Error     string          `json:"error"`
-			NotSent   bool            `json:"notSent"`
 		}
 		if json.Unmarshal(line, &reply) != nil || reply.RequestID != id {
 			continue
 		}
 		if reply.Error != "" {
-			if reply.NotSent {
-				return nil, &sdkInputNotSentError{message: reply.Error}
-			}
 			return nil, errors.New(reply.Error)
 		}
 		return reply.Result, nil
@@ -3293,19 +3285,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "direct input source must be browser-owned", http.StatusForbidden)
 			return
 		}
-		h.workSendMu.RLock()
-		defer h.workSendMu.RUnlock()
-		adapterLock := h.adapterLock(id)
-		adapterLock.Lock()
-		defer adapterLock.Unlock()
-		prior, receiptErr := h.inputObservation(id, req.ID)
-		if receiptErr != nil {
-			http.Error(w, "Cannot inspect the saved input receipt", 503)
-			return
-		}
-		h.mu.Lock()
-		chatState = c.State
-		h.mu.Unlock()
 		if req.Source == "side-chat" {
 			h.mu.Lock()
 			side := h.chats[req.SideChatID]
@@ -3332,85 +3311,63 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "recovery requires a human browser action without message content or attachments", http.StatusForbidden)
 			return
 		}
-		if prior != nil {
-			if prior.Type != "input.accepted" {
-				if prior.Type == "input.submitted" {
-					w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
-				}
-				http.Error(w, "This submission is already recorded. Inspect its receipt before sending again.", http.StatusConflict)
-				return
-			}
-			if (prior.Text != req.Content && !(req.Source == "goalify" && prior.Text == "Refine goal with goalify")) || (req.Source != "side-chat" && prior.Kind != req.Kind) || prior.Source != req.Source || len(prior.Attachments) != len(req.Attachments) {
-				http.Error(w, "This input ID already belongs to another message", http.StatusConflict)
-				return
-			}
-			for i, attachment := range prior.Attachments {
-				if attachment.ID != req.Attachments[i] {
-					http.Error(w, "This input ID already belongs to another message", http.StatusConflict)
-					return
-				}
-			}
-			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
-			writeSDKJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "inputId": req.ID, "event": prior})
-			return
-		}
-		var displayAttachments []sdkDisplayAttachment
-		reject := func(message string, status int) {
-			if w.Header().Get("X-Chiso-Input-Outcome") == "not-sent" && (req.Kind == "user" || req.Kind == "steer") && req.Source != "recovery" {
-				text := req.Content
-				if req.Source == "goalify" {
-					text = "Refine goal with goalify"
-				}
-				h.appendEvent(sdkEvent{SessionID: id, Type: "input.rejected", InputID: req.ID, GenerationID: req.ExpectedGenerationID, Kind: req.Kind, Source: req.Source, Text: text, Attachments: displayAttachments, Message: message})
-			}
-			http.Error(w, message, status)
-		}
 		if req.Kind == "service" && c.Harness == "codex" {
-			reject("unsupported: attributed service input", 422)
+			http.Error(w, "unsupported: attributed service input", 422)
 			return
 		}
 		if req.Kind != "user" && req.Kind != "service" && req.Kind != "steer" && !(c.Harness == "amplifier" && (req.Kind == "cancel_job" || req.Kind == "stop")) {
-			reject("unsupported input kind", 422)
+			http.Error(w, "unsupported input kind", 422)
 			return
 		}
 		if req.Kind == "user" && s.sdkJobs.activeChat(id) {
-			reject("A scheduled job run is active in this chat. Steer it or wait for completion.", http.StatusConflict)
+			http.Error(w, "A scheduled job run is active in this chat. Steer it or wait for completion.", http.StatusConflict)
 			return
 		}
 		if req.Kind == "service" && c.Harness == "amplifier" && (req.Source == "" || req.Source == "browser" || req.Source == "user" || req.Source == "system" || req.Source == "developer") {
-			reject("service input requires a distinct source", 422)
+			http.Error(w, "service input requires a distinct source", 422)
 			return
 		}
 		if len(req.Attachments) > 0 && req.Kind != "user" {
-			reject("attachments require a user message", 422)
+			http.Error(w, "attachments require a user message", 422)
+			return
+		}
+		if h.acceptedEventLocked(id, req.ID) {
+			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
+			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
 			return
 		}
 		if req.Kind == "steer" && chatState != "working" {
-			reject("No active turn to steer", 409)
+			http.Error(w, "No active turn to steer", 409)
 			return
 		}
 		attachments, err := s.resolveSDKAttachments(req.Attachments)
 		if err != nil {
-			reject(err.Error(), 422)
+			http.Error(w, err.Error(), 422)
 			return
 		}
-		displayAttachments = make([]sdkDisplayAttachment, 0, len(attachments))
-		for _, attachment := range attachments {
-			displayAttachments = append(displayAttachments, sdkDisplayAttachment{ID: attachment.ID, Name: attachment.Name, Kind: attachment.Kind})
-		}
 		if req.Source != "recovery" && strings.TrimSpace(req.Content) == "" && len(attachments) == 0 {
-			reject("message or attachment required", 422)
+			http.Error(w, "message or attachment required", 422)
 			return
 		}
 		// A cold Amplifier resume can take longer than ten seconds before it can
 		// accept the input. Keep the HTTP request open until the harness returns
 		// its receipt so the browser does not invite a duplicate retry.
+		h.workSendMu.RLock()
+		defer h.workSendMu.RUnlock()
+		adapterLock := h.adapterLock(id)
+		adapterLock.Lock()
+		defer adapterLock.Unlock()
+		if h.acceptedEventLocked(id, req.ID) {
+			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
+			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
+			return
+		}
 		if req.AdmissionConfiguration != "" {
 			h.mu.Lock()
 			matches := h.chats[id] == c && req.AdmissionConfiguration == sdkComposeConfiguration(c)
 			h.mu.Unlock()
 			if !matches {
-				reject("Chat settings changed. Review controls before sending again.", http.StatusConflict)
+				http.Error(w, "Chat settings changed. Review controls before sending again.", http.StatusConflict)
 				return
 			}
 		}
@@ -3419,7 +3376,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			uncertain := c.State == "uncertain"
 			h.mu.Unlock()
 			if !uncertain {
-				reject("This turn is no longer interrupted. Refresh the chat to see its current state.", http.StatusConflict)
+				http.Error(w, "This turn is no longer interrupted. Refresh the chat to see its current state.", http.StatusConflict)
 				return
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
@@ -3442,7 +3399,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				return nil
 			})
 			if err != nil {
-				reject(err.Error(), http.StatusBadGateway)
+				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
 			}
 			writeSDKJSON(w, http.StatusAccepted, result)
@@ -3457,7 +3414,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 			notice, err := h.recordGoalResumeIntent(id, req.ID, source, s.goalHumanActor(r), req.Content)
 			if err != nil {
-				reject("record human goal intent: "+err.Error(), http.StatusServiceUnavailable)
+				http.Error(w, "record human goal intent: "+err.Error(), http.StatusServiceUnavailable)
 				return
 			}
 			content += notice
@@ -3468,7 +3425,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		if err := h.resume(ctx, c); err != nil {
-			reject(err.Error(), 502)
+			http.Error(w, err.Error(), 502)
 			return
 		}
 		h.mu.Lock()
@@ -3478,7 +3435,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			if branchContext == "" {
 				contextData, readErr := os.ReadFile(filepath.Join(h.dir, id+".branch-context"))
 				if readErr != nil {
-					reject("branch history is unavailable", 500)
+					http.Error(w, "branch history is unavailable", 500)
 					return
 				}
 				branchContext = string(contextData)
@@ -3512,34 +3469,20 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				inputEffort = req.EffectiveEffort
 			}
 		}
-		// A submitted record is an observation, never an outbox or a replay command.
-		// It preserves an unknown native outcome across reload without resending it.
-		h.appendEvent(sdkEvent{SessionID: id, Type: "input.submitted", InputID: req.ID, GenerationID: req.ExpectedGenerationID, Kind: req.Kind, Source: req.Source, Text: displayContent, Attachments: displayAttachments})
-		if observed, err := h.inputObservation(id, req.ID); err != nil || observed == nil {
-			w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
-			http.Error(w, "Cannot persist the submission record. Inspect history before retrying.", 503)
-			return
-		}
 		w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
 		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
 		if err != nil {
-			var notSent *sdkInputNotSentError
-			if errors.As(err, &notSent) {
-				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
-				reject(err.Error(), http.StatusConflict)
-				return
-			}
 			// These adapter-owned checks run before staging or native send.
 			// Other harness errors and transport failures remain uncertain.
 			if c.Harness == "amplifier-unified" && (err.Error() == "Chat settings changed. Review controls before sending again." || err.Error() == "Access policy changed. Review controls before sending again.") {
 				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
-				reject(err.Error(), http.StatusConflict)
+				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
 			if req.Kind == "steer" && err.Error() == "No active turn to steer" {
 				h.clearStaleChatActivity(id, steerTurnStartedAt)
 			}
-			reject(err.Error(), 422)
+			http.Error(w, err.Error(), 422)
 			return
 		}
 		var accepted struct {
@@ -3547,12 +3490,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			InputID string
 		}
 		if json.Unmarshal(result, &accepted) != nil || accepted.Status != "accepted" || accepted.InputID != req.ID {
-			reject("Message acceptance was not confirmed. Check status before sending again.", http.StatusBadGateway)
-			return
-		}
-		receipt, receiptErr := h.inputObservation(id, req.ID)
-		if receiptErr != nil || receipt == nil || receipt.Type != "input.accepted" {
-			http.Error(w, "Native admission returned but its durable receipt is not yet available. Check history before retrying.", 503)
+			http.Error(w, "Message acceptance was not confirmed. Check status before sending again.", http.StatusBadGateway)
 			return
 		}
 		w.Header().Set("X-Chiso-Input-Outcome", "accepted")
@@ -3562,7 +3500,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				h.markWorkBoundaryNotices(boundaryTokens)
 			}
 		}
-		writeSDKJSON(w, 202, map[string]any{"status": "accepted", "inputId": req.ID, "event": receipt})
+		writeSDKJSON(w, 202, result)
 	default:
 		http.Error(w, "method not allowed", 405)
 	}

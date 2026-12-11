@@ -82,7 +82,7 @@ type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: st
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputState?:'pending'|'accepted'|'unknown'|'rejected'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -533,7 +533,6 @@ export class ChisoSDKChat extends LitElement {
     .work-current-tool .work-line { flex:1; }
     .work-current-tool.failed { color:var(--ui-danger); }
     .user { position:relative; display:flex; flex-direction:column; align-items:flex-end; }
-    .input-status { color:var(--ui-text-muted); font-size:var(--ui-text-sm); margin-top:var(--ui-space-2); }
     .bubble { max-width:min(82%,var(--ui-chat-bubble-width)); padding:var(--ui-space-5) var(--ui-space-6); border-radius:var(--ui-radius-2xl) var(--ui-radius-sm) var(--ui-radius-2xl) var(--ui-radius-2xl); background:var(--ui-chat-user-surface); white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--ui-text-lg); line-height:1.55; }
     .bubble img { display:block; max-width:min(100%,var(--ui-chat-inline-image-width)); max-height:var(--ui-chat-inline-image-height); border-radius:var(--ui-radius-lg); margin-top:var(--ui-space-4); object-fit:contain; }
     .bubble a { display:block; margin-top:var(--ui-space-4); color:var(--ui-accent); }
@@ -1611,14 +1610,14 @@ export class ChisoSDKChat extends LitElement {
   private persistTranscriptCache = () => {
     if (this.missingChat || !this.activeSession) return;
     const pending = new Set(this.pendingInputs.values());
-    const messages = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key));
+    const messages = this.blocks.filter(block => (block.kind === 'user' || block.kind === 'assistant') && !pending.has(block.key) && !block.failed);
     const scroll = this.selectedAgent ? readTranscriptCache(this.activeSession,this.currentChatHost(this.activeSession))?.scroll : this.detachingScroll ?? this.captureScrollPosition();
     const anchor = scroll?.anchor;
     const anchorIndex = anchor ? messages.findIndex(block => this.matchesScrollAnchor(block, anchor)) : -1;
     // Keep the reading window within the existing bounded cache. Its pixel
     // offset in a longer transcript cannot be applied to a truncated tail.
     const start = Math.max(0, anchorIndex < 0 ? messages.length-80 : Math.min(messages.length-80, anchorIndex-10));
-    const blocks = messages.slice(start,start+80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, inputKind:block.inputKind, inputState:block.inputState, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
+    const blocks = messages.slice(start,start+80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, inputKind:block.inputKind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
     if (!blocks.length) return;
     const chat = this.chat?.id === this.activeSession ? this.chat : undefined;
     let encoded = JSON.stringify({ blocks, chat, scroll });
@@ -2246,17 +2245,6 @@ export class ChisoSDKChat extends LitElement {
       this.busy = true;
       markStart(this.currentTurn);
     }
-    else if (event.type === 'input.submitted' || event.type === 'input.rejected') {
-      if (event.source === 'recovery' || !event.inputId || event.inputId.startsWith('question-answer:')) return;
-      const index = blocks.findIndex(block => block.kind === 'user' && block.id === event.inputId);
-      if (index >= 0 && blocks[index].inputState === 'accepted') return;
-      const turn = (event.generationId ? this.generationTurns.get(event.generationId) : undefined) ?? (index >= 0 ? blocks[index].turn : this.currentTurn);
-      const inputState = event.type === 'input.rejected' ? 'rejected' as const : 'unknown' as const;
-      if (index >= 0) blocks[index] = {...blocks[index],turn,inputState,at:event.at || blocks[index].at};
-      else blocks.push({key:++this.nextBlockKey,turn,kind:'user',inputKind:event.kind,inputState,
-        id:event.inputId,text:event.text ?? '',source:event.source,at:event.at,attachments:event.attachments});
-      if (inputState === 'rejected') this.pendingInputs.delete(event.inputId);
-    }
     else if (event.type === 'input.accepted') {
       this.recoveryRequired = false;
       this.recoveryError = '';
@@ -2265,9 +2253,10 @@ export class ChisoSDKChat extends LitElement {
         this.busy = true;
         markStart(this.currentTurn);
       } else {
-        // Acceptance is immutable by input ID. Duplicate stream/history receipts
-        // must not create another bubble or merge distinct identical messages.
-        if (event.inputId && !this.pendingInputs.has(event.inputId) && blocks.some(block => block.kind === 'user' && block.id === event.inputId && block.inputState === 'accepted')) return;
+        if (event.inputId) {
+          for (let i=blocks.length-1;i>=0;i--) if (blocks[i].kind==='error' && blocks[i].id===event.inputId) blocks.splice(i,1);
+          if (this.unsentIssue?.id===event.inputId) { const detail=this.unsentIssue.detail; this.unsentIssue=undefined; if(this.error===detail)this.error=''; }
+        }
         const pendingKey = event.inputId ? this.pendingInputs.get(event.inputId) : undefined;
         if (event.inputId) this.pendingInputs.delete(event.inputId);
         const pendingIndex = pendingKey === undefined ? blocks.findIndex(block => block.kind === 'user' && block.id === event.inputId) : blocks.findIndex(block => block.key === pendingKey);
@@ -2281,13 +2270,13 @@ export class ChisoSDKChat extends LitElement {
         }
         if (pendingIndex >= 0) {
           inputTurn = blocks[pendingIndex].turn;
-          blocks[pendingIndex] = { ...blocks[pendingIndex], kind:'user', inputKind:event.kind, inputState:'accepted', text:event.text ?? blocks[pendingIndex].text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
+          blocks[pendingIndex] = { ...blocks[pendingIndex], kind:'user', inputKind:event.kind, failed:false, text:event.text ?? blocks[pendingIndex].text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
         } else
         if (event.kind === 'steer') {
-          inputTurn = this.currentTurn;
+          inputTurn = (event.generationId ? this.generationTurns.get(event.generationId) : undefined) ?? this.currentTurn;
           const last = blocks[blocks.length - 1];
-          if (last?.kind === 'assistant') blocks[blocks.length - 1] = { ...last, done:true };
-          blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'user', inputKind:'steer', inputState:'accepted', source:event.source, id:event.inputId, at:event.at, text:event.text ?? '', attachments:event.attachments || [] });
+          if (last?.kind === 'assistant' && last.turn === inputTurn) blocks[blocks.length - 1] = { ...last, done:true };
+          blocks.push({ key:++this.nextBlockKey, turn:inputTurn, kind:'user', inputKind:'steer', failed:false, source:event.source, id:event.inputId, at:event.at, text:event.text ?? '', attachments:event.attachments || [] });
         } else {
           // The harness can stream a fast reply before its send receipt arrives.
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
@@ -2296,7 +2285,7 @@ export class ChisoSDKChat extends LitElement {
           while (blocks[at]?.kind === 'user') at++;
           const turn = anchoredTurn ?? blocks[at]?.turn ?? this.currentTurn;
           inputTurn = turn;
-          blocks.splice(at, 0, { key:++this.nextBlockKey, turn, kind:'user', inputKind:event.kind, inputState:'accepted', source:event.source, id:event.inputId, at:event.at, text:event.text || '', attachments:event.attachments || [] });
+          blocks.splice(at, 0, { key:++this.nextBlockKey, turn, kind:'user', inputKind:event.kind, failed:false, source:event.source, id:event.inputId, at:event.at, text:event.text || '', attachments:event.attachments || [] });
           if (at < this.turnStart) this.turnStart++;
         }
         if (event.kind !== 'steer' && event.generationId && inputTurn === this.currentTurn) this.turnGeneration = event.generationId;
@@ -2608,12 +2597,6 @@ export class ChisoSDKChat extends LitElement {
       </chiso-ui-button>`;
     };
     return policy;
-  }
-  private inputStatus(block:Block) {
-    const text = block.inputState === 'pending' ? 'Sending…'
-      : block.inputState === 'unknown' ? 'Delivery unconfirmed · Check the conversation before retrying'
-      : block.inputState === 'rejected' ? 'Not sent · Copy or edit your draft to retry' : '';
-    return text ? html`<div class="input-status" role="status">${text}</div>` : nothing;
   }
   private userBubble(block: Block) {
     const text = this.workMarkdownPolicy(true, block).sentText(block.text);
@@ -3111,7 +3094,7 @@ export class ChisoSDKChat extends LitElement {
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
         if (block.kind === 'user') latestActiveUser.set(block.turn, block.key);
-        else if (block.kind === 'work-digest') continue;
+        else if (block.kind === 'work-digest' || block.kind === 'error' && block.id) continue;
         else {
           const items = work.get(block.turn) || [];
           items.push(block);
@@ -3130,7 +3113,7 @@ export class ChisoSDKChat extends LitElement {
     const rows: TranscriptRow[] = [];
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
-        if (block.kind === 'user') rows.push({ key:`block-${block.key}`, block });
+        if (block.kind === 'user' || block.kind === 'error' && block.id) rows.push({ key:`block-${block.key}`, block });
         else if (block.kind === 'work-digest') rows.push({ key:`block-${block.key}`, block });
         if (!shown.has(block.turn) && (block.key === latestActiveUser.get(block.turn) || latestActiveUser.get(block.turn) === undefined)) {
           const items = work.get(block.turn);
@@ -3383,7 +3366,7 @@ export class ChisoSDKChat extends LitElement {
         const timeline = open && row.work.some(item => item.kind !== 'progress') ? this.workTimeline(block.turn, row.work, agents) : nothing;
         return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${timeline}</div>` : nothing}</details></div>`;
       }
-      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'watch-alert' ? html`<chiso-watch-alert .alert=${block.output}></chiso-watch-alert>` : block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.inputStatus(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
+      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'watch-alert' ? html`<chiso-watch-alert .alert=${block.output}></chiso-watch-alert>` : block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
   }
   private toggleWorkDisclosure(turn: number, event: MouseEvent) {
@@ -3727,7 +3710,7 @@ export class ChisoSDKChat extends LitElement {
     const key = ++this.nextBlockKey;
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = ''; this.unsentIssue = undefined;
     this.pendingInputs.set(id,key);
-    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,inputState:'pending',id,source:'browser',text:originalDraft,
+    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,
       attachments:sent.filter(item=>item.id).map(item=>({id:item.id!,name:item.file.name,kind:item.kind || ''}))},
       ...(!wasBusy ? [{key:++this.nextBlockKey,turn:this.currentTurn,kind:'progress' as const,text:'Sending message…'}] : [])];
     if (!wasBusy) { this.busy = true; this.turnStarted.set(this.currentTurn,Date.now()); }
@@ -3745,9 +3728,8 @@ export class ChisoSDKChat extends LitElement {
         notSent = response.headers.get('X-Chiso-Input-Outcome') === 'not-sent';
         throw new Error(await response.text());
       }
-      const receipt = await response.json() as {event?:SDKEvent};
       if (!current()) return;
-      if (this.activeSession === sessionId && receipt.event?.inputId === id) this.onEvent(receipt.event);
+      this.pendingInputs.delete(id);
       releaseFiles();
     } catch (error) {
       if (!current()) return;
@@ -3758,26 +3740,25 @@ export class ChisoSDKChat extends LitElement {
         try {
           const response = await fetch(receiptTarget,{cache:'no-store'},{reportErrors:false});
           if (response.ok) {
-            const receipt = await response.json() as {accepted:string[];events?:SDKEvent[]};
+            const receipt = await response.json() as {accepted:string[]};
             if (!current()) return;
-            if (this.activeSession === sessionId) for (const event of receipt.events || []) this.onEvent(event);
             accepted = receipt.accepted.includes(id);
-            notSent = !accepted && !!receipt.events?.some(event=>event.type==='input.rejected' && event.inputId===id);
           }
         } catch { /* The server journal and reconnect remain authoritative. */ }
       }
-      if (accepted) { releaseFiles(); return; }
+      if (accepted) { this.pendingInputs.delete(id); releaseFiles(); return; }
       if (this.activeSession !== sessionId) return;
       this.pendingInputs.delete(id);
-      this.blocks = this.blocks.map(block=>block.key === key ? {...block,inputState:notSent ? 'rejected' : 'unknown'} : block);
-      if (!notSent) return;
-      // A newer composition owns both its text and files. The rejected input
-      // remains in its own human row and must not acquire a Clear action on it.
+      const detail = error instanceof Error ? error.message : String(error);
+      const message = notSent ? detail : `Delivery could not be confirmed. Check the conversation before sending again. ${detail}`;
+      const failed = this.blocks.findIndex(block=>block.key===key);
+      const blocks = this.blocks.map(block=>block.key===key ? {...block,failed:true} : block);
+      if (failed>=0) blocks.splice(failed+1,0,{key:++this.nextBlockKey,turn:blocks[failed].turn,kind:'error',id,text:message});
+      this.blocks = blocks;
+      // Restore an ordinary draft only when no newer composition owns the form.
       if (!this.flushDraft() && !this.attachments.length) {
-        this.setDraft(originalDraft);
-        this.attachments = sent;
-        this.error = error instanceof Error ? error.message : String(error);
-        if (scope === this.issueScope()) this.unsentIssue = {id,scope,draft:originalDraft,detail:this.error};
+        this.setDraft(originalDraft); this.attachments=sent; this.error=message;
+        if (scope===this.issueScope()) this.unsentIssue={id,scope,draft:originalDraft,detail:message};
       }
       if (!wasBusy && this.chat?.state !== 'working') this.busy = false;
     } finally {
