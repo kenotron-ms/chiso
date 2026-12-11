@@ -202,3 +202,81 @@ stale assignment or approval from silently replacing newer work. Sparse
 `work.goal.proposed` and `work.attention` notices reach the relevant chat;
 ordinary Work updates remain on the record and in topic subscriptions rather
 than flooding the main transcript.
+
+
+## Delegate implementation to Amplifier Resolve
+
+Open the project's Work list and choose **Work settings → Change default** to
+select **Amplifier Resolve**, a configured service and the permitted actions. Save
+with **Save default**. All Work filed into that project from then on snapshots
+that preference, including new graph nodes and Inbox intake. Existing drafted,
+queued and running items keep their selection. Changing the preference later never
+retargets them. An item can explicitly choose Native goal to override a Resolve
+default, or choose a different Resolve service before dispatch.
+
+You can also tell a chat to make Resolve the project's preference. It reads
+`get_project_work_settings`, then uses `set_project_work_execution` with the current
+version. A one-off delegation request changes only that Work, not the project.
+
+Work can use `execution.target: "resolve"` independently of its `harness`.
+The harness selects the local coordinator; the Resolve smart-tool owns hosted
+preparation, submission, observation, questions and receiving. The coordinator
+reviews and verifies the returned work against the filed condition before normal
+Work completion. Projects without a saved preference and existing items without an execution selection retain native execution.
+
+When filing Work with `create_work_item` (or a `create_work_graph` node), include:
+
+```json
+"execution": {
+  "target": "resolve",
+  "service": "my-configured-service",
+  "allowed": ["submit", "upload"]
+}
+```
+
+The named service must be configured in `amplifier-smart-tool-resolve` on the
+coordinator's machine. Work uses its reserved private state directory for receipts;
+the coordinator retains the selected service's binding metadata there without
+copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;
+Chiso does not deploy a Resolve service or silently install the client. Model-backed
+preparation also needs explicit local Agent model configuration. A missing client,
+service, credential or required choice is recorded as a Work blocker. Coordination
+supports Codex, Claude, Copilot, OpenCode and Amplifier Unified. An unsupported
+selected coordinator blocks visibly without falling back to local implementation.
+
+`allowed` is the effect ceiling, not a service grant. `submit` is required;
+`upload` permits sending selected source files. Add `publish` only for authorized
+publication and both `publish` and `merge` for authorized merge. Repository access,
+immutable source revision and service policy still apply. Optional `projectId`
+preserves a caller-selected Resolve project; otherwise the smart-tool handles
+ordinary default selection. Authentication is configured privately; never put
+credentials in Work, source archives or tool requests.
+
+Before dispatch, open the Work item's Execution tab and choose **Change execution**
+to select **Native goal** or **Amplifier Resolve**, a configured service and permitted
+actions. Save the selection before making the Work eligible to run. Execution freezes
+at dispatch. Work's normal project pause, dependency and parallelism controls still
+apply. The local coordinator occupies its ordinary Work slot while hosted work runs.
+
+Dispatch reserves `resolveRun.operationId` and a private `stateDirectory` before
+starting the coordinator. The owner records `resolve_run` through `update_work_item`
+with `expected_revision`, preserving both fields and the complete returned Smart
+Tool `InstanceRef` in `reference`. Updates replace that observation as a whole,
+including its existing reference. The operation, state directory and first returned
+reference cannot be replaced. Receipt-safe continuation uses that same private state,
+including after a Chiso restart or coordinator recovery; an uncertain create must
+be inspected rather than submitted under a new identity. Hosted goal scope cannot
+be replaced in place; file new Work for a different outcome.
+
+The Execution tab separates coordinator-reported lifecycle/outcome, actually received
+files and caller verification. The owner brings exact pending questions into its
+chat, recording the blocker and next action on Work. A comment is context, not new
+submission, publication, merge or answer authority. Hosted completion is not Work
+completion. The coordinator records `phase: "verified"`, a concrete `verification`
+account and evidence only after independent acceptance checks pass; both ordinary
+and automatic completion enforce that gate. Human **Mark complete** remains an
+explicit decision that claims no additional verification.
+
+Pausing, archiving or closing a coordinator does **not** cancel an admitted hosted
+job. Inspect the same retained remote reference before any further action. Chiso
+does not supply remote cancellation or recurring enrollment through this selection.

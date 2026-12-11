@@ -26,17 +26,20 @@ import type { ChisoUITextArea } from '../ui/text-area.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
 
 
+type WorkExecution = {target:'native'|'resolve';service?:string;projectId?:string;allowed?:string[]};
+type ResolveRun = {operationId:string;stateDirectory:string;phase:string;reference?:{instance_id?:string;project_id?:string};snapshot?:string;lifecycle?:string;reportedOutcome?:string;receivedPath?:string;verification?:string};
 type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; sessionId?: string };
 type WorkDispatch = { clientRef: string; sessionId: string; state: string; detail?: string; selectionReason?: string; choiceSource?: string; goalMode?: 'native' | 'muxterm-work'; contextWorkId?: string; fallback?: string; configuration?: { harness: string; provider: string; bundle?: string; model?: string; effort?: string } };
 type WorkCompletion = {reason: string; resolutions?: {id: string; status: string; reason: string}[]; reviewedUnreadComments?: boolean};
 type WorkUpdate = { completion?: WorkCompletion; id: string; at: string; actor?: WorkActor; sessionId?: string; linkedSessionId?: string; summary?: string; text: string; harness?: string; comment?: boolean; commentPriority?: 'normal' | 'high'; commentSource?: string; commentReadThrough?: string; commentNoticeState?: string; title?: string; brief?: string; acceptanceCriteria?: string; goalCondition?: string; goalApproved?: boolean; status?: string; readiness?: string; progress?: string; nextAction?: string; outcome?: string; evidence?: string[]; ownerSessionId?: string; blockedReason?: string; needsHuman?: boolean; planBefore?: WorkStep[]; planAfter?: WorkStep[]; planReason?: string; stepUpdates?: {id:string;status:WorkStep['status']}[] };
 type WorkChatGoal = { requestedRevision:number; appliedRevision:number; controlVersion:number; state:string; humanPaused:boolean; receipts:{id:string; action:string; status:string; detail?:string}[] };
 type GitHubWorkSource = {id:number; owner:string; repo:string; number:number};
-type WorkItem = { purgedSessionIds?: string[]; githubSource?: GitHubWorkSource; githubResultUrl?: string; id: string; reference?: string; title: string; brief: string; harness?: string; source?: string; status: string; readiness?: string; heldByHuman?: boolean; needsHuman?: boolean; progress?: string; nextAction?: string; outcome?: string; createdBy: WorkActor; ownerSessionId: string; reviewerSessionId?: string; acceptanceCriteria?: string; goalCondition?: string; goalRevision?: number; goalFiledRevision?: number; goalReplacement?: { clientRef:string; condition:string; workRevision:number; controlVersion:number }; goalObservation?: { eventId:string; state:string; summary?:string; at:string }; goalApprovedRevision?: number; blockedReason?: string; completionGate?: string; plan?: WorkStep[]; planRevision?: number; planProtocol?: string; dependsOn: string[]; waitingOn: string[]; graphId?: string; graphIntegrationId?: string; graphLinks?: string[]; labels: string[]; dispatch?: WorkDispatch; commentReadBy?: Record<string,string>; commentNotice?: {ownerSessionId:string; anchorId:string; state:string}; commentBoundary?: {ownerSessionId:string; anchorId:string; state:string}; revision: number; sessionIds: string[]; projectIds: string[]; updatedAt: string; createdAt: string; updates?: WorkUpdate[] };
-type WorkControl = { projectId: string; paused: boolean; parallelism: number; version: number; active: number };
+type WorkItem = { executionSource?:string; execution?:WorkExecution; resolveRun?:ResolveRun; purgedSessionIds?: string[]; githubSource?: GitHubWorkSource; githubResultUrl?: string; id: string; reference?: string; title: string; brief: string; harness?: string; source?: string; status: string; readiness?: string; heldByHuman?: boolean; needsHuman?: boolean; progress?: string; nextAction?: string; outcome?: string; createdBy: WorkActor; ownerSessionId: string; reviewerSessionId?: string; acceptanceCriteria?: string; goalCondition?: string; goalRevision?: number; goalFiledRevision?: number; goalReplacement?: { clientRef:string; condition:string; workRevision:number; controlVersion:number }; goalObservation?: { eventId:string; state:string; summary?:string; at:string }; goalApprovedRevision?: number; blockedReason?: string; completionGate?: string; plan?: WorkStep[]; planRevision?: number; planProtocol?: string; dependsOn: string[]; waitingOn: string[]; graphId?: string; graphIntegrationId?: string; graphLinks?: string[]; labels: string[]; dispatch?: WorkDispatch; commentReadBy?: Record<string,string>; commentNotice?: {ownerSessionId:string; anchorId:string; state:string}; commentBoundary?: {ownerSessionId:string; anchorId:string; state:string}; revision: number; sessionIds: string[]; projectIds: string[]; updatedAt: string; createdAt: string; updates?: WorkUpdate[] };
+type WorkControl = { execution?:WorkExecution; projectId: string; paused: boolean; parallelism: number; version: number; active: number };
 const detailTabs = [
   { id: 'overview', label: 'Overview' },
   { id: 'plan', label: 'Plan' },
+  { id: 'execution', label: 'Execution' },
   { id: 'sessions', label: 'Sessions' },
   { id: 'activity', label: 'Activity' },
 ] as const;
@@ -106,6 +109,10 @@ export class ChisoChatCoordination extends LitElement {
   @state() private commentSending = false;
   @state() private ackSending = false;
   @state() private harnessSaving = false;
+  @state() private executionEditor?: {workId:string;revision:number;value:WorkExecution;clientRef:string};
+  @state() private executionSaving = false;
+  @state() private projectExecutionDraft?: {projectId:string;version:number;value:WorkExecution};
+  @state() private projectExecutionSaving = false;
   @state() private selectedTab: DetailTab = 'overview';
   private selectedTabKey = '';
   private commentRef = '';
@@ -142,7 +149,7 @@ export class ChisoChatCoordination extends LitElement {
     .capacity:hover { background:var(--ui-surface-hover); }
     .capacity:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
     .capacity:has(+ :is(:popover-open, .\\:popover-open)) .icon { transform:rotate(180deg); }
-    .parallel { position:fixed; position-anchor:--work-capacity; inset:auto; top:calc(anchor(bottom) + var(--ui-space-2)); right:anchor(right); margin:0; width:min(calc(var(--ui-work-parallel-width) + var(--ui-control-md)), calc(100vw - 2 * var(--ui-space-7))); padding:var(--ui-space-4); border:1px solid var(--ui-border-strong); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
+    .parallel { max-height:calc(100dvh - 2 * var(--ui-space-7)); overflow-y:auto; position:fixed; position-anchor:--work-capacity; inset:auto; top:calc(anchor(bottom) + var(--ui-space-2)); right:anchor(right); margin:0; width:min(calc(var(--ui-work-parallel-width) + 3 * var(--ui-control-md)), calc(100vw - 2 * var(--ui-space-7))); padding:var(--ui-space-4); border:1px solid var(--ui-border-strong); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); color:var(--ui-text); }
     .parallel p { padding:0 var(--ui-space-5) var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .work-tabs,.filters { display:flex; align-items:center; gap:var(--ui-space-4); border-bottom:1px solid var(--ui-border); }
     .work-tabs { margin-top:var(--ui-space-6); }
@@ -194,7 +201,8 @@ export class ChisoChatCoordination extends LitElement {
     .status.done { color:var(--ui-success); }
     .detail-view { min-width:0; max-width:var(--ui-work-detail-width); overflow-wrap:anywhere; }
     .detail-view h2 { font-size:var(--ui-text-2xl); line-height:1.25; }
-    .detail-tabs { display:flex; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
+    .detail-tabs { display:flex; overflow-x:auto; gap:var(--ui-space-2); margin-top:var(--ui-space-5); border-bottom:1px solid var(--ui-border); }
+    .detail-tab { flex:none; }
     .detail-tab::part(button) { min-height:var(--ui-control-lg); padding-inline:var(--ui-space-4); border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--ui-text-muted); font:600 var(--ui-text-sm)/1.25 var(--ui-font-sans); white-space:nowrap; }
     .detail-tab:first-child::part(button) { padding-inline-start:0; }
     .detail-tab[tab-selected]::part(button) { color:var(--ui-accent); border-bottom-color:var(--ui-accent); }
@@ -220,6 +228,9 @@ export class ChisoChatCoordination extends LitElement {
     ${workPlanStyles}
     .plan-protocol { margin-top:var(--ui-space-5); color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:pre-wrap; }
     chiso-work-goal-review { display:block; min-width:0; }
+    .project-execution { border-top:1px solid var(--ui-border); margin-top:var(--ui-space-5); padding-top:var(--ui-space-5); }
+    .project-execution h3 { margin-block:0 var(--ui-space-4); }
+    .execution chiso-ui-text-field, .execution chiso-ui-select { margin-bottom:var(--ui-space-5); }
     .section { margin-top:var(--ui-space-9); }
     .github-sync form { display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:var(--ui-space-3); margin-bottom:var(--ui-space-4); }
     .inbox-heading { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-4); }
@@ -255,6 +266,7 @@ export class ChisoChatCoordination extends LitElement {
     .section p { color:var(--ui-text-muted); white-space:pre-wrap; overflow-wrap:anywhere; }
     .session-roles { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:var(--ui-space-3) var(--ui-space-5); margin:0; }
     .session-roles dt { font-weight:650; line-height:max(1.5em,var(--ui-space-8)); }
+    .execution .session-roles dd { overflow-wrap:anywhere; display:block; }
     .session-roles dd { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--ui-space-3); min-width:0; margin:0; color:var(--ui-text-muted); line-height:max(1.5em,var(--ui-space-8)); }
     .facts { display:flex; flex-wrap:wrap; gap:var(--ui-space-5) var(--ui-space-7); margin-top:var(--ui-space-9); color:var(--ui-text-muted); font-size:var(--ui-text-md); }
     .facts span { display:inline-flex; align-items:center; gap:var(--ui-space-2); }
@@ -345,6 +357,10 @@ export class ChisoChatCoordination extends LitElement {
       this.refreshFailures = 0;
       this.loading = false;
       this.work = [];
+      this.executionEditor=undefined;
+      this.executionSaving=false;
+      this.projectExecutionDraft=undefined;
+      this.projectExecutionSaving=false;
       this.closeWorkActions();
       this.detail = undefined;
       this.control = undefined;
@@ -536,6 +552,106 @@ export class ChisoChatCoordination extends LitElement {
       void this.refresh();
     }
   }
+  private editExecution(item:WorkItem) {
+    this.executionEditor = {workId:item.id,revision:item.revision,clientRef:crypto.randomUUID(),value:item.execution ? {...item.execution,allowed:[...(item.execution.allowed || [])]} : {target:'native'}};
+  }
+  private updateExecution(changes:Partial<WorkExecution>) {
+    if (!this.executionEditor || this.executionSaving) return;
+    this.executionEditor = {...this.executionEditor,clientRef:crypto.randomUUID(),value:{...this.executionEditor.value,...changes}};
+  }
+  private async saveExecution() {
+    const draft=this.executionEditor;
+    if (!draft || this.executionSaving) return;
+    this.executionSaving=true;
+    const scope=this.refreshKey;
+    try {
+      const execution=draft.value.target==='native' ? {target:'native'} : {...draft.value,service:draft.value.service?.trim(),projectId:draft.value.projectId?.trim() || undefined};
+      const updated=await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(draft.workId)}/updates`,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({clientRef:draft.clientRef,expectedRevision:draft.revision,execution,summary:execution.target==='resolve' ? 'Selected Amplifier Resolve execution' : 'Selected native goal execution'}),
+      });
+      if (scope!==this.refreshKey) return;
+      if (this.detail?.id===draft.workId) this.detail=updated;
+      if (this.executionEditor===draft) this.executionEditor=undefined;
+      this.error='';
+      void this.refresh();
+    } catch(error) {if(scope===this.refreshKey) {this.error=String(error); void this.refresh();}}
+    finally {if(scope===this.refreshKey) this.executionSaving=false;}
+  }
+  private executionFields(draft:WorkExecution,change:(value:Partial<WorkExecution>)=>void,busy:boolean,label='Execution target') {
+    return html`        <chiso-ui-select .label=${label} .value=${draft.target} .options=${[{value:'native',label:'Native goal'},{value:'resolve',label:'Amplifier Resolve'}]}
+          ?disabled=${busy} @change=${(event:Event) => change({target:(event.target as ChisoUISelect).value as WorkExecution['target'],allowed:['submit','upload']})}></chiso-ui-select>
+        ${draft.target==='resolve' ? html`
+          <chiso-ui-text-field label="Resolve service" description="The service name configured in the Resolve smart-tool." .value=${draft.service || ''} ?disabled=${busy}
+            @input=${(event:Event) => change({service:(event.target as ChisoUITextField).value})}></chiso-ui-text-field>
+          <chiso-ui-text-field label="Resolve project (optional)" description="Leave empty to use the service’s default project." .value=${draft.projectId || ''} ?disabled=${busy}
+            @input=${(event:Event) => change({projectId:(event.target as ChisoUITextField).value})}></chiso-ui-text-field>
+          ${[{effect:'upload',label:'Send source files'},{effect:'publish',label:'Allow pull request publication'},{effect:'merge',label:'Allow merge when required checks pass'}].map(({effect,label}) => html`
+            <chiso-ui-switch layout="row" .label=${label} .checked=${draft.allowed?.includes(effect) || false} ?disabled=${busy || effect==='merge' && !draft.allowed?.includes('publish')}
+              @change=${(event:CustomEvent<{checked:boolean}>) => {
+                let allowed=(draft.allowed || ['submit']).filter(value => value!==effect);
+                if (event.detail.checked) allowed.push(effect);
+                if (!allowed.includes('publish')) allowed=allowed.filter(value => value!=='merge');
+                change({allowed});
+              }}></chiso-ui-switch>`)}
+          <p>The Work owner sends the task, brings back questions and results, and verifies the return.</p>
+        ` : nothing}
+`;
+  }
+  private async saveProjectExecution() {
+    const draft=this.projectExecutionDraft;
+    if (!draft || this.projectExecutionSaving) return;
+    this.projectExecutionSaving=true;
+    const scope=this.refreshKey;
+    try {
+      const execution=draft.value.target==='native' ? {target:'native'} : {...draft.value,service:draft.value.service?.trim(),projectId:draft.value.projectId?.trim() || undefined};
+      const updated=await this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(draft.projectId)}/work-control`,{
+        method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:draft.version,execution}),
+      });
+      if(scope!==this.refreshKey) return;
+      this.control=updated;
+      this.projectExecutionDraft=undefined;
+      this.error='';
+    } catch(error) {if(scope===this.refreshKey){this.error=String(error);void this.refresh();}}
+    finally {if(scope===this.refreshKey)this.projectExecutionSaving=false;}
+  }
+  private projectExecutionSettings(control:WorkControl) {
+    const draft=this.projectExecutionDraft?.projectId===control.projectId ? this.projectExecutionDraft : undefined;
+    return html`<section class="execution project-execution"><h3>Default execution</h3>
+      ${draft ? html`
+        ${this.executionFields(draft.value,changes=>{if(!this.projectExecutionSaving)this.projectExecutionDraft={...draft,value:{...draft.value,...changes}};},this.projectExecutionSaving,'Default execution')}
+        <div class="actions"><chiso-ui-button ?disabled=${this.projectExecutionSaving || draft.value.target==='resolve' && !draft.value.service?.trim()} @click=${() => void this.saveProjectExecution()}>${this.projectExecutionSaving ? 'Saving…' : 'Save default'}</chiso-ui-button>
+          <chiso-ui-button variant="quiet" ?disabled=${this.projectExecutionSaving} @click=${()=>{this.projectExecutionDraft=undefined;}}>Cancel</chiso-ui-button></div>
+      ` : html`<p>${control.execution?.target==='resolve' ? `Amplifier Resolve · ${control.execution.service}` : 'Native goal'}</p>
+        <chiso-ui-button variant="quiet" size="small" @click=${()=>{this.projectExecutionDraft={projectId:control.projectId,version:control.version,value:control.execution ? {...control.execution,allowed:[...(control.execution.allowed || [])]} : {target:'native'}};}}>Change default</chiso-ui-button>`}
+      <p>Applies to Work filed after you save. Existing Work keeps its execution.</p>
+    </section>`;
+  }
+  private renderExecution(item:WorkItem) {
+    const execution=item.execution;
+    const remote=execution?.target==='resolve';
+    const editable=!item.ownerSessionId && !item.dispatch && !item.resolveRun && (item.status==='open' || item.status==='blocked');
+    const editor=this.executionEditor?.workId===item.id ? this.executionEditor : undefined;
+    const draft=editor?.value;
+    const run=item.resolveRun;
+    return html`<section class="section execution"><h3>Execution</h3>
+      ${draft && editable ? html`
+        ${this.executionFields(draft,changes=>this.updateExecution(changes),this.executionSaving)}
+        <div class="actions"><chiso-ui-button ?disabled=${this.executionSaving || draft.target==='resolve' && !draft.service?.trim()} @click=${() => void this.saveExecution()}>${this.executionSaving ? 'Saving…' : 'Save execution'}</chiso-ui-button>
+          <chiso-ui-button variant="quiet" ?disabled=${this.executionSaving} @click=${() => {this.executionEditor=undefined;}}>Cancel</chiso-ui-button></div>
+      ` : html`<p>${remote ? 'Amplifier Resolve' : 'Native goal'}${remote ? html` · ${execution.service}${execution.projectId ? ` · project ${execution.projectId}` : ''}` : nothing}</p>
+        ${item.executionSource==='project default' ? html`<p>Selected from the project default when this Work was filed.</p>` : nothing}
+        ${remote ? html`<p>Permitted actions: ${(execution.allowed || []).join(', ')}. The Work owner verifies returned work.</p>` : nothing}
+        ${editable ? html`<chiso-ui-button variant="quiet" size="small" @click=${() => this.editExecution(item)}>Change execution</chiso-ui-button>` : nothing}`}
+      ${run ? html`<dl class="session-roles"><dt>Resolve handoff</dt><dd>${run.phase.replaceAll('_',' ')}</dd>
+        ${run.reference?.instance_id ? html`<dt>Hosted job</dt><dd>${run.reference.instance_id}</dd>` : nothing}
+        ${run.lifecycle ? html`<dt>Reported lifecycle</dt><dd>${run.lifecycle}</dd>` : nothing}
+        ${run.reportedOutcome ? html`<dt>Reported outcome</dt><dd>${run.reportedOutcome}</dd>` : nothing}
+        ${run.receivedPath ? html`<dt>Received files</dt><dd>${run.receivedPath}</dd>` : nothing}
+        <dt>Caller verification</dt><dd>${run.phase==='verified' ? run.verification : 'Pending'}</dd></dl>
+        <p>Pausing or closing this Work owner does not cancel an admitted hosted job.</p>` : nothing}
+    </section>`;
+  }
   private async changeHarness(item: WorkItem, harness: string) {
     if (this.harnessSaving || item.harness === harness) return;
     this.harnessSaving = true;
@@ -664,6 +780,7 @@ export class ChisoChatCoordination extends LitElement {
   }
   private selectTab(tab: DetailTab) {
     this.selectedTab = tab;
+    void this.updateComplete.then(() => this.renderRoot.querySelector(`#work-tab-${tab}`)?.scrollIntoView({block:'nearest',inline:'nearest'}));
     if (this.selectedTabKey) { try { localStorage.setItem(this.selectedTabKey, tab); } catch { /* Storage may be disabled. */ } }
   }
   private onDetailTabKeydown(event: KeyboardEvent, tab: DetailTab) {
@@ -803,8 +920,8 @@ export class ChisoChatCoordination extends LitElement {
       <chiso-ui-button class="play" icon-only variant="quiet" accessible-label=${action} title=${action}
         @click=${() => void this.changeControl({paused: !paused})}>${icon(paused ? 'play' : 'pause')}</chiso-ui-button>
       <button class="capacity" type="button" popovertarget="parallel-work"
-        aria-label=${`Parallel work, ${control.active} of ${parallelism} running${paused ? ', paused' : ''}`}>
-        ${control.active} of ${parallelism} running ${icon('chevron')}
+        title="Work settings" aria-label=${`Work settings, ${control.active} of ${parallelism} running${paused ? ', paused' : ''}`}>
+        Work settings ${icon('chevron')}
       </button>
       <div class="parallel" id="parallel-work" popover
         @keydown=${(event: KeyboardEvent) => {
@@ -817,10 +934,12 @@ export class ChisoChatCoordination extends LitElement {
         @toggle=${(event: ToggleEvent) => {
           if (event.newState === 'open') (event.target as HTMLElement).querySelector('chiso-ui-range-field')?.focus();
         }}>
+        <h3>Work settings</h3><p>${control.active} of ${parallelism} running</p>
         <chiso-ui-range-field label="Parallel work" .min=${1} .max=${8} .value=${parallelism} unit=" at once"
           min-label="1" max-label="8" @change=${(event: Event) => void this.changeControl({parallelism: (event.target as ChisoUIRangeField).value})}>
         </chiso-ui-range-field>
-        <p>Changes apply to new starts.</p>
+        <p>Parallelism changes apply to new starts.</p>
+        ${this.projectExecutionSettings(control)}
       </div>
     </div>`;
   }
@@ -1065,6 +1184,8 @@ export class ChisoChatCoordination extends LitElement {
           </dl>
         </section>
         ${this.dependencies(item)}
+      ` : tab === 'execution' ? html`
+        ${this.renderExecution(item)}
         <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<chiso-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness})), ...(item.harness && !workHarnesses.includes(item.harness) ? [{value:item.harness,label:item.harness === 'amplifier' ? 'Amplifier (legacy)' : item.harness}] : [])]} ?disabled=${this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as ChisoUISelect).value)}></chiso-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
         ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Chiso-owned Work goal' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
       ` : tab === 'plan' ? html`

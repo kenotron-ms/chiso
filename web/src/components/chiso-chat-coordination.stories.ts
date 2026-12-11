@@ -29,6 +29,8 @@ const unloadedChat: SDKChat = {...chats[0]!, id:unloadedSession, title:'Unloaded
 const archivedChat: SDKChat = {...chats[0]!, id:archivedSession, title:'Archived launch discussion', archived:true};
 const base = { createdBy:{kind:'chat',sessionId:intake}, reviewerSessionId:'', sessionIds:[], projectIds:[projectId], labels:[], dependsOn:[], waitingOn:[], ownerSessionId:'', revision:2, createdAt:now, updatedAt:now, updates:[] };
 const work = [
+  {...base, id:'resolve-ready', title:'Delegate project search to Resolve', status:'open', readiness:'draft', execution:{target:'resolve',service:'team-resolve',allowed:['submit','upload']}, nextAction:'Select execution, then file the checked goal.'},
+  {...base, id:'resolve-return', title:'Verify the Resolve search implementation', status:'active', readiness:'ready', ownerSessionId:builder, execution:{target:'resolve',service:'team-resolve',allowed:['submit','upload']}, resolveRun:{operationId:'chiso-work-resolve-return-goal-1',stateDirectory:'/private/chiso/resolve/resolve-return',phase:'received',reference:{instance_id:'search-implementation',project_id:'project-search'},lifecycle:'completed',reportedOutcome:'Implementation returned',receivedPath:'/private/chiso/returns/project-search'}, progress:'Source received; browser verification is pending.'},
   {...base, id:'confirmed-dispatch', title:'Continue after delayed startup confirmation', status:'active', readiness:'ready', ownerSessionId:builder, goalCondition:'Verify the invitation flow.', goalRevision:1, goalFiledRevision:1, progress:'The original startup receipt is confirmed. Verification continues.', dispatch:{clientRef:'confirmed-attempt',sessionId:builder,state:'sent',goalMode:'native'}, updates:[{id:'uncertain-history',at:now,actor:{kind:'external-tool'},status:'blocked',text:'Native goal activation could not be confirmed.'},{id:'owner-checkpoint',at:now,actor:{kind:'chat',sessionId:builder},status:'active',text:'Implementation is in progress.'},{id:'confirmed-history',at:now,actor:{kind:'external-tool'},status:'active',text:'Confirmed the original worker received kickoff; no command was replayed.'}]},
   {...base, id:'unconfirmed-dispatch', title:'Inspect startup awaiting its receipt', status:'active', readiness:'ready', ownerSessionId:builder, dispatch:{clientRef:'pending-attempt',sessionId:builder,state:'uncertain',goalMode:'native',detail:'Native goal activation could not be confirmed.'}},
   {...base, id:'confirmed-human-blocker', title:'Choose the invitation sender account', status:'active', readiness:'ready', ownerSessionId:builder, needsHuman:true, blockedReason:'Choose which account should send invitations.', dispatch:{clientRef:'confirmed-human-attempt',sessionId:builder,state:'sent',goalMode:'native'}},
@@ -54,7 +56,7 @@ const work = [
   { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', goalCondition:'Verify signup in a **real browser**.', acceptanceCriteria:'- Desktop signup works.\n- Mobile signup works.', labels:['onboarding'] },
   { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
-let control = {projectId, paused:false, parallelism:4, version:1, active:1};
+let control: {projectId:string;paused:boolean;parallelism:number;version:number;active:number;execution?:{target:'native'|'resolve';service?:string;allowed?:string[]}} = {projectId, paused:false, parallelism:4, version:1, active:1};
 const inboxSources:InboxSource[] = [{
   id:'welcome-inbox',provider:'github',projectId,repository:'example/member-welcome',account:'alex',labels:'muxterm:work',assignee:'none',claimLabel:'muxterm:claimed',revision:1,
   lastSync:new Date().toISOString(),nextSync:new Date(Date.now()+120000).toISOString(),requests:8,notModified:6,
@@ -78,9 +80,9 @@ const fixture: ApiFixture = ({url,method,init}) => {
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
   if (url.pathname === `/api/sdk-projects/${projectId}/work-control`) {
     if (method === 'PATCH') {
-      const body = JSON.parse(String(init?.body || '{}')) as {paused?:boolean;parallelism?:number;expectedVersion?:number};
+      const body = JSON.parse(String(init?.body || '{}')) as {paused?:boolean;parallelism?:number;expectedVersion?:number;execution?:typeof control.execution};
       if (body.expectedVersion !== control.version) return fixtureJSON({error:'Project work controls changed; refresh.'},409);
-      control = {...control, paused:body.paused ?? control.paused, parallelism:body.parallelism ?? control.parallelism, version:control.version+1};
+      control = {...control,execution:body.execution ?? control.execution, paused:body.paused ?? control.paused, parallelism:body.parallelism ?? control.parallelism, version:control.version+1};
     }
     return fixtureJSON(control);
   }
@@ -296,3 +298,27 @@ const markHumanComplete:NonNullable<Story['play']> = async context => {
 export const HumanGraphCompletion:Story = {parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanGraphCompletionPhone:Story = {args:{narrow:true},parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanCompletionFailure:Story = {parameters:{apiFixture:humanCompletionFixture(true)},play:markHumanComplete};
+
+export const ResolveExecution: Story = {play:async context => {await openDetail('Delegate project search to Resolve')(context); await activate('#work-tab-execution')(context);}};
+export const ResolveExecutionEditor: Story = {play:async context => {
+  await ResolveExecution.play!(context);
+  await activate('.execution chiso-ui-button','Change execution')(context);
+}};
+export const ResolveExecutionPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveExecutionEditor.play};
+export const ResolveReturn: Story = {play:async context => {await openDetail('Verify the Resolve search implementation')(context); await activate('#work-tab-execution')(context);}};
+export const ResolveReturnPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveReturn.play};
+
+export const ResolveProjectDefaults: Story = {play:async context => {
+  await openScheduler(context);
+  await activate('.parallel chiso-ui-button','Change default')(context);
+  const view=context.canvasElement.querySelector<ChisoChatCoordination>('chiso-chat-coordination')!;
+  const select=view.shadowRoot!.querySelector<import('../ui/select.js').ChisoUISelect>('.project-execution chiso-ui-select')!;
+  select.value='resolve';
+  select.dispatchEvent(new Event('change',{bubbles:true,composed:true}));
+  await view.updateComplete;
+  const field=view.shadowRoot!.querySelector<import('../ui/text-field.js').ChisoUITextField>('.project-execution chiso-ui-text-field')!;
+  field.value='team-resolve';
+  field.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+  await view.updateComplete;
+}};
+export const ResolveProjectDefaultsPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};

@@ -16,16 +16,17 @@ import (
 )
 
 type workGraphNode struct {
-	Key          string        `json:"key"`
-	Title        string        `json:"title"`
-	Brief        string        `json:"brief"`
-	Acceptance   string        `json:"acceptanceCriteria"`
-	Goal         string        `json:"goalCondition"`
-	DependsOn    []string      `json:"dependsOn"`
-	NextAction   string        `json:"nextAction"`
-	Plan         []sdkWorkStep `json:"plan"`
-	PlanProtocol string        `json:"planProtocol"`
-	UIWork       bool          `json:"uiWork"`
+	Execution    *sdkWorkExecution `json:"execution,omitempty"`
+	Key          string            `json:"key"`
+	Title        string            `json:"title"`
+	Brief        string            `json:"brief"`
+	Acceptance   string            `json:"acceptanceCriteria"`
+	Goal         string            `json:"goalCondition"`
+	DependsOn    []string          `json:"dependsOn"`
+	NextAction   string            `json:"nextAction"`
+	Plan         []sdkWorkStep     `json:"plan"`
+	PlanProtocol string            `json:"planProtocol"`
+	UIWork       bool              `json:"uiWork"`
 }
 
 type workGraphFiling struct {
@@ -187,6 +188,10 @@ func (s *Server) handleSDKWorkGraph(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	for i, node := range ordered {
+		if err := validateWorkExecution(node.Execution); err != nil {
+			http.Error(w, err.Error(), 422)
+			return
+		}
 		if err := validWorkSteps(node.Plan, true); err != nil {
 			http.Error(w, fmt.Sprintf("%s: %s", node.Key, err), http.StatusUnprocessableEntity)
 			return
@@ -208,8 +213,9 @@ func (s *Server) handleSDKWorkGraph(w http.ResponseWriter, r *http.Request) {
 		}
 		id := sdkID()
 		ids[node.Key] = id
+		execution, executionSource := h.newWorkExecutionLocked(node.Execution, projects)
 		item := &sdkWorkItem{
-			ID: id, Reference: fmt.Sprintf("Work #%d", firstRef+uint64(i)), GraphID: graphID,
+			Execution: execution, ExecutionSource: executionSource, CreateExecution: node.Execution, ID: id, Reference: fmt.Sprintf("Work #%d", firstRef+uint64(i)), GraphID: graphID,
 			Title: node.Title, Brief: node.Brief, Acceptance: node.Acceptance, NextAction: node.NextAction,
 			Source: strings.TrimSpace(req.Source), Status: "open", Readiness: "ready", CreatedBy: creator,
 			ProjectIDs: projects, DependsOn: deps, UIWork: node.UIWork, GoalCondition: goal,

@@ -48,6 +48,8 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 		return nil, goalDocument{}, nil, "Authorize the current filed Work goal."
 	case item.Dispatch != nil && item.Dispatch.State != "claimed" && item.Dispatch.State != "sent":
 		return nil, goalDocument{}, nil, "Resolve the worker dispatch before closing Work."
+	case resolveWork(item) && (item.ResolveRun == nil || item.ResolveRun.Phase != "verified" || item.ResolveRun.Verification == ""):
+		return nil, goalDocument{}, nil, "Verify the Resolve return independently and record its reference, verification and evidence."
 	case len(h.workWaitingOnLocked(item)) != 0:
 		return nil, goalDocument{}, nil, "Finish the prerequisite Work."
 	}

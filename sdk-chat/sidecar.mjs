@@ -216,7 +216,7 @@ async function runClaude(s) {
     ...(preallocated ? { sessionId: s.nativeId } : { resume: s.nativeId || undefined }),
     pathToClaudeCodeExecutable: agentCommand('claude', 'MUXTERM_CLAUDE_COMMAND'),
     model: s.model || undefined,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + reference },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + (s.developerInstructions ? `\n\n${s.developerInstructions}` : '') + reference },
     mcpServers: { chiso: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], env: { ...chisoMcpEnv, CHISO_CHAT_ORIGIN_FILE: s.originFile, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
       ...(existsSync(githubMarker) ? { github: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'github'], env: githubMcpEnv } } : {}),
       ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
