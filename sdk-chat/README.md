@@ -163,8 +163,8 @@ remote connector servers. The remote server carries authorized Google tools.
 
 ACP v1 has no general live input method for steering an active prompt. When an
 agent advertises the ACP steering extension, chiso sends an injected steer.
-Otherwise, a steer cancels the current prompt and immediately sends the new
-instruction in the same ACP session, keeping the partial answer visible. Image uploads use their
+Unsupported ACP steering is rejected without cancelling or restarting the prompt.
+Antigravity uses its verified concurrent native `session/prompt` correction. Image uploads use their
 detected MIME type in ACP image blocks when the agent advertises image prompts;
 the filename extension does not determine the type. ACP chats currently use chiso's
 existing `approval=never` policy: one-shot agent permission options may be
@@ -243,3 +243,19 @@ worker progress, attachments, provider/model controls, and full historical
 transcript paging are not yet mapped into Chiso. Use Unified's own client for
 those controls. Accepted sends use stable command IDs and are never replayed
 automatically after an uncertain transport result.
+
+Human steering uses each adapter's native admission: Codex `turn/steer`, Copilot
+`send` with `mode: immediate`, Pi `steer`, advertised ACP injection, and Unified
+`conversation.send` with native generation and interruption fences. Chiso records
+submission observations and native acceptance receipts by stable input ID. These
+journal records never schedule or replay inputs. The browser keeps every human
+correction in the main transcript; activity disclosure and cached views cannot
+hide it. A lost acknowledgement is reconciled by ID, and a recorded submission
+is never automatically executed again.
+
+Browser Send makes a live native admission request immediately. It does not write
+submitted payloads or pending-input receipts to localStorage, queue sends behind
+settings reads or earlier receipts, or replay sends on reconnect. Only unsent
+composer drafts use draft storage. In-flight opening requests retain their native
+creation ID in the current component for status inspection, without persisting a
+prompt or scheduling another native submission.

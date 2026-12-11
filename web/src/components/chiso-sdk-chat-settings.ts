@@ -89,6 +89,7 @@ export class ChisoSDKChatSettings extends LitElement {
       }};
   }
   get readinessIssue() { return !this.loading && !!this.error; }
+  get sendIssue() { return this.failedChange || this.previewingProvider ? this.loading ? 'Chat settings are being saved. Send again when the change finishes.' : this.issue || 'Confirm the selected chat settings before sending.' : ''; }
   get admission() {
     if (this.confirmedTarget !== this.target() || !this.settings || this.loading || this.error || this.previewingProvider || !this.settings.admissionConfiguration) return undefined;
     return { admissionConfiguration:this.settings.admissionConfiguration, configurationRevision:this.settings.configurationRevision,

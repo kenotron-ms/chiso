@@ -256,7 +256,7 @@ export class CopilotStream {
   accept(input) {
     this.inputIds.push(input.id);
     this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: input.kind,
-      source: input.source, text: input.displayContent || input.content,
+      source: input.source, text: input.displayContent ?? input.content,
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 

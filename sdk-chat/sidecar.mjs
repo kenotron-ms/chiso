@@ -67,6 +67,11 @@ const microsoftMcpEnv = Object.fromEntries([
 ]);
 const emit = (sessionId, type, data = {}) => {
   const session = sessions.get(sessionId);
+  if (session && type === 'turn.started' && data.generationId) session.inputGeneration = data.generationId;
+  if (session && type === 'input.accepted') {
+    if (data.kind === 'user') session.inputGeneration = data.generationId || data.inputId;
+    data = {...data, generationId: data.kind === 'steer' ? session.inputGeneration : data.generationId || session.inputGeneration};
+  }
   if (type === 'memory.compacted' && session) session.memoryRevision = '';
   if (type === 'input.accepted' && session?.memoryPending?.has(data.inputId)) {
     const receipt = session.memoryPending.get(data.inputId);
@@ -154,7 +159,7 @@ async function* claudeInputs(s) {
       if (pending && pending.input.kind !== 'steer') {
         s.pendingInputs.delete(input.uuid);
         emit(s.id, 'input.accepted', { inputId: input.uuid, kind: pending.input.kind,
-          source: pending.input.source, text: pending.input.displayContent || pending.input.content,
+          source: pending.input.source, text: pending.input.displayContent ?? pending.input.content,
           attachments: (pending.input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
         pending.resolve();
       }
@@ -170,7 +175,7 @@ function confirmClaudeSteer(s, ids) {
   s.steerOriginalId = null;
   if (!pending) return;
   emit(s.id, 'input.accepted', { inputId: pending.input.id, kind: 'steer', source: pending.input.source,
-    text: pending.input.displayContent || pending.input.content,
+    text: pending.input.displayContent ?? pending.input.content,
     attachments: (pending.input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   pending.resolve();
 }
@@ -806,8 +811,10 @@ async function command(cmd) {
     if (!input?.id || (!input?.content && !input?.attachments?.length) || !['user', 'service', 'steer'].includes(input.kind)) throw new Error('Invalid input');
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');
+    if (input.kind === 'steer' && input.expectedGenerationId && s.inputGeneration && input.expectedGenerationId !== s.inputGeneration)
+      throw Object.assign(new Error('The running turn changed. Review your draft and send again.'), {notSent:true});
     if (input.kind === 'steer' && !(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
-      throw new Error('No active turn to steer');
+      throw Object.assign(new Error('No active turn to steer'), {notSent:true});
     if (s.busy && input.kind !== 'steer' && !capabilities(s.harness).live_input) throw new Error('unsupported: live input');
     // Preserve native slash-command syntax. The next ordinary prompt gets a
     // fresh snapshot after any command that could compact/reset native context.
@@ -815,7 +822,7 @@ async function command(cmd) {
     if (input.memoryOrientation?.revision && !input.content?.trimStart().startsWith('/')) {
       const memory = input.memoryOrientation;
       const included = s.memoryRevision !== memory.revision;
-      input.displayContent ||= input.content;
+      input.displayContent ??= input.content;
       const indexes = JSON.parse(memory.text);
       const pointers = (indexes || []).map(({ source, revision, path, citation, truncated }) => ({ source, revision, path, citation, truncated }));
       const reference = included ? memory.text : `The index text is unchanged; use the most recent delivered index with these current pinned revision pointers: ${JSON.stringify(pointers)}`;
@@ -930,7 +937,7 @@ const server = net.createServer(client => {
       try { cmd = JSON.parse(line); } catch { client.write(JSON.stringify({ v: 1, error: 'invalid JSON' }) + '\n'); continue; }
       if (cmd.v !== 1 || !cmd.requestId) { client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: 'unsupported protocol' }) + '\n'); continue; }
       Promise.resolve().then(() => command(cmd)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
-        .catch(error => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: String(error.message || error) }) + '\n'));
+        .catch(error => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: String(error.message || error), ...(error.notSent ? {notSent:true} : {}) }) + '\n'));
     }
   });
   client.on('close', () => clients.delete(client));

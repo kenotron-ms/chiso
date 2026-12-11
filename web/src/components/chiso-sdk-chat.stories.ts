@@ -207,6 +207,23 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     events=[...running,{at:at(27),type:'session.uncertain',recovery:'checking'}];
     if(id.includes('recovery-reconciled')) events.push({at:at(28),type:'assistant.delta',text:'The phone composer follows the shared controls.'},{at:at(29),type:'turn.completed',inputIds:['message-3'],recovery:'reconciled'});
   }
+  if (id.includes('-human-steering-')) {
+    const rejected = id.endsWith('-rejected'), pending = id.endsWith('-pending');
+    events = [
+      {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'human-start',generationId:'human-generation',text:'Inspect the release assets, then report the result.'},
+      {at:at(2),type:'turn.started',generationId:'human-generation'},
+      {at:at(3),type:'tool.started',toolId:'asset-check',name:'Command',raw:{command:'verify-release-assets'}},
+      {at:at(4),type:'input.submitted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'},
+      ...(!pending ? [{at:at(5),type:rejected ? 'input.rejected' : 'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'}] : []),
+      ...(!pending && !rejected ? [
+        {at:at(6),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-b',text:'Include the phone layout in your review.'},
+        {at:at(7),type:'tool.completed',toolId:'asset-check',name:'Command',raw:{exitCode:0,output:'Desktop and phone assets verified.'}},
+        {at:at(8),type:'assistant.delta',text:'The release assets and both layouts passed verification.'},
+        {at:at(9),type:'turn.completed',inputIds:['human-start','human-steer-a','human-steer-b']},
+        ...(id.endsWith('-late') ? [{at:at(10),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'}] : []),
+      ] : []),
+    ];
+  }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -1180,3 +1197,15 @@ export const GoalReportWithoutJournal:Story = {
     return goalReportBase(request);
   }},
 };
+
+function humanSteeringStory(state:string, phone=false):Story {
+  const id = `storybook-human-steering-${state}`;
+  return {args:{sessionId:id},parameters:{apiFixture:chatFixture(id,state === 'pending' ? 'working' : 'ready')},
+    ...(phone ? {globals:{viewport:{value:'phone390',isRotated:false}}} : {})};
+}
+export const HumanSteeringPending = humanSteeringStory('pending');
+export const HumanSteeringAccepted = humanSteeringStory('accepted');
+export const HumanSteeringLateReceipt = humanSteeringStory('late');
+export const HumanSteeringReplayed = humanSteeringStory('replayed');
+export const HumanSteeringRejected = humanSteeringStory('rejected');
+export const PhoneHumanSteeringAccepted = humanSteeringStory('accepted',true);

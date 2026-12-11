@@ -464,7 +464,7 @@ export class CodexStream {
       if (model) this.threadModel = model;
       if (!turn.completed) this.turnId = result.turn.id;
       this.emit(this.session.id, 'input.accepted', { inputId: input.id, generationId: turn.id, kind: input.kind, source: input.source,
-        text: input.displayContent || input.content,
+        text: input.displayContent ?? input.content,
         attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
     } catch (error) {
       if (!turn.completed) {
@@ -482,7 +482,9 @@ export class CodexStream {
   async steer(input) {
     await this.ready;
     const turn = this.activeTurn;
-    if (!turn || !this.turnId || turn.completed || !this.session.busy) throw new Error('No active Codex turn to steer');
+    if (!turn || !this.turnId || turn.completed || !this.session.busy) throw Object.assign(new Error('No active Codex turn to steer'), { notSent:true });
+    if (input.expectedGenerationId && input.expectedGenerationId !== this.turnId)
+      throw Object.assign(new Error('The running Codex turn changed. Review your draft and send again.'), { notSent:true });
     const turnId = this.turnId;
     turn.pending++;
     turn.pendingIds.add(input.id);
@@ -491,8 +493,8 @@ export class CodexStream {
         clientUserMessageId: input.id, input: codexInput(input) });
       if (result?.turnId !== turnId) throw new Error('Codex returned an unexpected steer turn ID; inspect the native session before retrying');
       turn.inputIds.push(input.id);
-      this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: 'steer', source: input.source,
-        text: input.displayContent || input.content,
+      this.emit(this.session.id, 'input.accepted', { inputId: input.id, generationId: turnId, kind: 'steer', source: input.source,
+        text: input.displayContent ?? input.content,
         attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
     } finally {
       turn.pendingIds.delete(input.id);
