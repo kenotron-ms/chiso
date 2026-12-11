@@ -144,3 +144,17 @@ be attached to the change review, using screenshots taken from this worktree.
 The scale ratchet now scans adjacent CSS declarations correctly. Recounting
 raised the recorded legacy counts in unchanged Connections, New Chat, chat settings, Sidebar and Skills styles; those numbers are a corrected
 inventory, not newly introduced declarations.
+
+## Android Linux setup (native surface)
+
+`LocalRuntimeActivity` provides welcome, unpacking progress, ready, stopped and
+retry states before the Linux-hosted web app is available. Native Android views
+are necessary for this pre-server surface; the installer does not create a second
+web design system or alter the post-boot Chiso interface. Its header, terminal
+preview, progress steps, primary action and expandable diagnostics use Android
+string resources, system-bar insets and native accessibility semantics.
+
+This is a scoped exception to web `--ui-*` tokens and Storybook. The native
+palette matches the Chiso launcher, while the working web app continues using the
+existing component library. Real Android screenshots of the welcome, install and
+ready states are in [Android setup](../images/android-linux-setup.png).

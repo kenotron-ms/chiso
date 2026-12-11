@@ -1,145 +1,107 @@
-# Chiso Android wrapper
+# Chiso for Android
 
-A plain WebView that loads chiso and grants it the capabilities the web app needs.
-It implements **no** chiso feature: voice and remote sessions all
-already work in the web app. This wrapper exists to give that page a microphone that
-keeps working when the screen goes off.
+The Android APK runs Chiso and a Debian Linux workspace on the phone. First launch
+shows the native Linux installer; setup unpacks the bundled filesystem and tools
+without a download. Supported devices prefer AVF / pKVM after the one-time per-app
+ADB grants. Other supported ARM64 devices use UML. No Termux or PRoot is required.
 
-Reference: `docs/design/webview-wrapper.md` on branch `design/webview-wrapper`.
+The app includes the terminal, files, agent setup, persistent projects, and the
+same Chiso web interface as desktop. The private Linux transport needs no user
+login; Android Keystore mutual TLS restricts access to this installation.
 
-## Build
+![Android Linux setup](../docs/images/android-linux-setup.png)
 
-```sh
-export JAVA_HOME=/home/ken/android-toolchain/jdk-17.0.20+8
-export ANDROID_HOME=/home/ken/android-toolchain/android-sdk
-cd android && ./gradlew assemblePhone
-```
+## Build locally
 
-Output: `android/app/build/outputs/apk/phone/app-phone.apk` (debug-signed, sideloadable).
-The `assembleDebug` variant also includes an Android Automotive OS launcher for
-emulator verification. Do not install that variant on a phone.
-
-## GitHub releases
-
-Every `vMAJOR.MINOR.PATCH` tag builds a signed phone APK and attaches
-`Muxterm-MAJOR.MINOR.PATCH-android.apk` to the existing GitHub Release. The tag
-sets the Android version name and a monotonically increasing version code.
-The release job uses repository secrets `ANDROID_RELEASE_KEYSTORE_BASE64` and
-`ANDROID_RELEASE_KEYSTORE_PASSWORD`; the key alias is `muxterm-android`.
-Release APKs use a different signing key from local debug and phone builds, so
-installing the first release over a debug build requires uninstalling the debug
-build once. Later release APKs can update each other in place.
-
-## Pointing it at a different server
-
-Three ways, in precedence order:
-
-1. In-app: press **back** at the root of history -> **Change URL**.
-2. Intent: `adb shell am start -n io.ampbox.muxterm/.MainActivity -e url https://host`
-3. Build time: `./gradlew assemblePhone -PchisoUrl=https://host`
-
-(1) and (2) persist in SharedPreferences; **Reset to default** clears the override.
-
-## Toolchain
-
-Gradle 8.5, AGP 8.2.2, Kotlin 1.9.22, compileSdk 34, minSdk 26, targetSdk 34,
-build-tools 34.0.0.
-
-## Diagnostics
-
-The wrapper, notification watcher and car client retain their diagnostic tags so
-one filter captures both sides of an upgrade:
+Requires JDK 17, Android SDK 34/build-tools 34.0.0, Python 3.11+, Node 22 and Docker
+with Linux ARM64 support. Set `JAVA_HOME` and `ANDROID_HOME` for your machine.
 
 ```sh
-adb logcat -s muxterm:* muxterm-notify:* muxterm-car:*
+# Development package io.ampbox.muxterm.dev, isolated from the released app.
+bash android/build-apk.sh phone /absolute/path/to/artifacts/android
+
+# Signed release, using the existing Android release identity (alias muxterm-android).
+export ANDROID_RELEASE_KEYSTORE_FILE=/secure/path/release.p12
+export ANDROID_RELEASE_KEYSTORE_PASSWORD=...
+CHISO_ANDROID_VERSION=0.60.57 bash android/build-apk.sh release /absolute/path/to/artifacts/android
 ```
 
-These tags identify log streams. They do not determine the displayed app name,
-application package, signing identity or private Kotlin class names.
+The build always rebuilds the frontend and packages the current Go executable and
+locked Linux SDK dependencies. Images and downloaded binaries are generated build
+outputs, never committed. `CHISO_ANDROID_NPM_REGISTRY` selects a registry proxy
+for the container's Linux SDK dependencies when required by the build network.
 
-## Historical verification, before the Chiso rename
+`assembleRelease` and `assemblePhone` both contain the full Linux runtime. The
+historical `assembleUml` developer variant retains the `.uml` application ID and
+version-code mapping for existing prototype installations. Its private `uml/`
+data directory and Android Keystore aliases are retained for compatibility;
+those names do not select the runtime. `assembleDebug` additionally includes the
+Automotive OS verification launcher and is not the phone distribution.
 
-Verified on an Android 14 (API 34) Pixel 6 emulator, `google_apis x86_64`.
+See [runtime architecture and manual image preparation](runtime/README.md) for
+AVF, UML, disk layout, troubleshooting, and the lower-level build commands.
 
-| | Result | Evidence |
-|---|---|---|
-| Installs and launches | pass | `adb install` -> `Success`; app process starts, no crash |
-| Loads muxterm over https | pass | muxterm login page renders in the WebView |
-| JavaScript + DOM storage | pass | probe page reports `localStorage=v` and renders |
-| Secure context | pass | probe page reports `secureContext=true` |
-| Cookies survive process death | pass | see below |
-| App holds RECORD_AUDIO | pass | both runtime dialogs shown and granted |
-| WebView grants page's audio request | pass | `granting RESOURCE_AUDIO_CAPTURE to <origin>` |
-| `getUserMedia` returns a track | pass, with a fake device | `GETUSERMEDIA OK tracks=1 label=Fake Default Audio Input` |
-| Foreground service starts, correctly typed | pass | `isForeground=true foregroundId=1 types=00000082` |
-| Notification appears | pass | shade shows `muxterm` / `Connecting...` |
-| Real microphone audio | **not verifiable here** | build host has no `/dev/snd`, no audio hardware at all |
-| Capture survives screen off | **physical device only** | it is Android *policy*, and vendor battery managers differ |
+## CI and releases
 
-`types=00000082` is `FOREGROUND_SERVICE_TYPE_MICROPHONE` (0x80) or
-`FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` (0x02) - exactly what the manifest
-declares. On Android 14 a mismatch between manifest and `startForeground()` throws,
-so a clean start is itself the proof the declaration is right.
+[Android Linux](../.github/workflows/android-linux.yml) builds Linux images on a
+native ARM64 runner, then packages the APK on an Android SDK runner. Pull requests
+that change Android and pushes to `main` produce a development APK artifact;
+manual workflow dispatch is also available. These preview artifacts are debug
+signed and use `.dev`; ephemeral CI debug keys are not an update channel.
 
-### Reproducing the probe
+Every `vMAJOR.MINOR.PATCH` release tag invokes the same pipeline with the permanent
+repository signing key. The normal Android download is now the local Linux app:
 
-The probe points the wrapper at a local page over `adb reverse`, which is also a
-secure context, so it exercises the same code paths as production:
+- `Chiso-MAJOR.MINOR.PATCH-android.apk`
+- `android-checksums.txt`
+- `android-runtime-manifest.json` with version, commit and payload hashes
+- `android-third-party-notices.md` and runtime source materials
+
+The released application ID remains **io.ampbox.muxterm** and uses the existing
+`ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets,
+with key alias `muxterm-android`. Version codes preserve the existing release
+mapping (`major × 1000000 + minor × 1000 + patch`). APK and bundled backend versions
+must agree or packaging fails. Signed builds are verified for the local launcher,
+ARM64 payload, image digests, signature, alignment and disabled debugging.
+
+A published remote-client APK upgrades under the same identity to the local
+installer. Existing remote URL preferences do not bypass the installer; opening
+the local workspace selects the private app gateway. The separately installed
+`.uml` prototype remains independent; installing the official package does not
+move or erase its Linux disk. Development keys and release keys differ.
+
+[Android signed upgrade identity](../.github/workflows/chiso-android-migration.yml)
+compares the new APK's signer and package with a published baseline. This replaces
+the old x86 remote-wrapper rehearsal: the new Linux payload is ARM64-only. Build
+and signature checks do not claim to exercise AVF. Fresh install, real terminal,
+Stop/Start, guest package downloads and disk-preserving upgrades must be verified
+on an owned ARM64 emulator/device, with AVF checked on a supported physical phone.
+Use a dedicated fixture, never an unattended reset of a user's daily phone.
+
+## Enable AVF
+
+After installing the official APK, grant its declared development permissions:
 
 ```sh
-adb reverse tcp:8090 tcp:8090        # probe page served on the host
-adb shell am start -n io.ampbox.muxterm/.MainActivity -e url http://localhost:8090/
-adb logcat -s muxterm:*
+adb -s DEVICE shell pm grant io.ampbox.muxterm android.permission.MANAGE_VIRTUAL_MACHINE
+adb -s DEVICE shell pm grant io.ampbox.muxterm android.permission.USE_CUSTOM_VIRTUAL_MACHINE
 ```
 
-Cookie persistence was checked against a cookie with the same attributes muxterm
-uses for `muxterm_session` (`Path=/; HttpOnly; SameSite=Lax; Max-Age=...`, see
-`internal/server/authclient.go`): load the page, `adb shell am force-stop`, relaunch,
-and confirm the server sees the cookie on the first request of the new process.
+Stop and Start Linux to apply them. Without support or grants, the app uses UML
+and records the reason in installation details. The runtime screen reports the
+backend that actually passed its health check. AVF does not require root or a
+bootloader unlock. Custom-image system APIs vary between Android/OEM versions.
 
-Because the host has no audio hardware, `getUserMedia` was exercised with
-Chromium's fake capture device:
+## Data and updates
 
-```sh
-adb shell 'echo "webview --use-fake-device-for-media-stream" > /data/local/tmp/webview-command-line'
-```
+Projects, installed agents and sign-ins live on the 4 GiB writable Linux disk.
+APK updates replace the read-only application image and preserve that disk.
+Obsolete immutable application/kernel images are pruned only after a successful
+boot. Clearing app data or uninstalling deletes the Linux workspace and sign-ins.
+The APK does not upgrade an existing Debian installation; Linux package maintenance
+remains inside that workspace. The initial install needs at least 8 GB free;
+upgrades also need temporary space for the new application image and APK.
 
-That proves the permission chain delivers a working `MediaStream` to the page. It
-does **not** prove real capture, which needs a device with a microphone.
-
-### The screen-off run, and what it did and did not show
-
-The emulator was put to sleep (`mWakefulness=Asleep`) for six unbroken minutes with a
-capture active and the probe page sampling its `AnalyserNode` every five seconds.
-JavaScript kept running the whole time - 74 consecutive samples, every interval 5.000s,
-no gap:
-
-```
-09-08 04:30:32.831  console: rms_sum=0.0000 t=1788841832830
-...
-09-08 04:36:37.830  console: rms_sum=0.0000 t=1788842197829
-```
-
-Read this carefully, because it is not the result it looks like. The foreground service
-had already stopped before the window began (the fake capture device registers no
-`AudioRecordingConfiguration`, so the "capture never started" guard fired), which means
-**the visibility pin was OFF for this entire run**. It is a control, not a test.
-
-What it shows: unpinned, with no foreground service, this WebView did not freeze in six
-minutes of screen-off. The emulator therefore does not reproduce the failure W1.4b
-describes, and running the pinned case would prove nothing that this run has not already
-made unfalsifiable. The pin stays in, unverified, exactly as the design doc leaves it.
-
-What it does show positively: the app was not killed, the WebView kept executing, and
-the page kept its `MediaStream` across six minutes of screen-off.
-
-## What a physical device still has to settle
-
-- Whether the microphone actually keeps producing audio with the screen off. The
-  foreground service is the documented fix, but the policy is the OS's.
-- Whether the visibility pin (`MuxtermWebView`, design doc W1.4b) really prevents
-  Blink freezing the page during a long conversational pause. The doc marks the
-  mechanism `[INFERENCE]` from Chromium sources and `[UNSETTLED]` pending exactly
-  this measurement.
-- Vendor battery managers. The doc rates several manufacturers 5/5 for killing
-  background apps beyond AOSP policy. Plan for a Pixel-class device first.
+App-only transport restricts other Android app UIDs. Code running inside the guest
+can access the local Chiso backend; root on the host device is outside this boundary.
+Microphone and background battery behavior still depend on Android policy.

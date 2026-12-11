@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -15,6 +16,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.ClientCertRequest
+import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -25,6 +28,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.ampbox.muxterm.notify.FleetWatchService
+import io.ampbox.muxterm.local.LocalRuntimeActivity
+import io.ampbox.muxterm.local.LocalRuntimeGateway
 
 /**
  * A plain WebView that hosts Chiso and grants it capabilities.
@@ -222,6 +227,18 @@ class MainActivity : android.app.Activity() {
         webView.addJavascriptInterface(NativeBridge(), "muxtermNative")
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+                LocalRuntimeGateway.supplyClientCertificate(request)
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                // A self-signed certificate is accepted only for the exact
+                // local endpoint and the exact key owned by this installation.
+                if (LocalRuntimeGateway.trustsServer(error.url, error.certificate)) {
+                    handler.proceed()
+                } else handler.cancel()
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest,
@@ -397,14 +414,17 @@ class MainActivity : android.app.Activity() {
         // where the user can reach it by long-pressing the notification itself.
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
+        val items = mutableListOf("Reload", "Change URL", alertsItem, "Exit")
+        if (BuildConfig.LOCAL_RUNTIME) items += getString(R.string.local_runtime_title)
         AlertDialog.Builder(this)
             .setTitle("Chiso")
-            .setItems(arrayOf("Reload", "Change URL", alertsItem, "Exit")) { _, which ->
+            .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> webView.reload()
                     1 -> showUrlDialog()
                     2 -> toggleLaneAlerts(alertsOn)
                     3 -> finish()
+                    4 -> startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
                 }
             }
             .show()

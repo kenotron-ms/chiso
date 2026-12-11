@@ -35,7 +35,13 @@ curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh |
 chiso
 ```
 
-The local command opens Chiso in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`. Prebuilt binaries, the macOS desktop app, and the Android client are on [GitHub Releases](https://github.com/kenotron-ms/chiso/releases/latest). You can use terminals and workspaces immediately; agent chats need the corresponding harness installed and signed in.
+The local command opens Chiso in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`. Prebuilt binaries, the macOS desktop app, and the Android app are on [GitHub Releases](https://github.com/kenotron-ms/chiso/releases/latest). You can use terminals and workspaces immediately; agent chats need the corresponding harness installed and signed in.
+
+**Android**
+
+The [Android app](android/README.md) installs a local Debian workspace with
+Node.js, Python, Go and Git. It uses AVF on supported phones with the one-time
+development grants, and UML otherwise. Projects and agents stay on the phone.
 
 | To use | Set up your existing account |
 | --- | --- |

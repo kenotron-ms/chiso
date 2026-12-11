@@ -3,6 +3,7 @@ package io.ampbox.muxterm.car
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import io.ampbox.muxterm.local.LocalRuntimeGateway
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -75,8 +76,8 @@ object FleetRepository {
     fun start(url: String) {
         wsUrl = url
         if (client != null) return
-        client = OkHttpClient.Builder()
-            .pingInterval(20, TimeUnit.SECONDS)
+        client = LocalRuntimeGateway.configureClient(OkHttpClient.Builder()
+            .pingInterval(20, TimeUnit.SECONDS), url)
             .build()
         connect()
     }

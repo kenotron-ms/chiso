@@ -721,9 +721,12 @@ func runServe(cfg Config) error {
 	// the file.
 	resolved.Server = srvCfg
 
-	authSrv, err := newAuthServer(addr, srvCfg)
-	if err != nil {
-		log.Printf("chiso: login backend unavailable (%v) — non-loopback access will be denied; local access is unaffected", err)
+	var authSrv *authserver.AuthServer
+	if !cfg.NoAuth {
+		authSrv, err = newAuthServer(addr, srvCfg)
+		if err != nil {
+			log.Printf("chiso: login backend unavailable (%v) — non-loopback access will be denied; local access is unaffected", err)
+		}
 	}
 
 	rt := newSSHRemoteTransport()

@@ -1002,7 +1002,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 			_ = cmd.Process.Kill()
 		}
 		return err
-	case <-time.After(3 * time.Second):
+	case <-time.After(sdkSidecarStartupTimeout):
 		h.running = false
 		h.process = nil
 		_ = cmd.Process.Kill()
@@ -1148,7 +1148,8 @@ func (h *sdkChatHost) close() {
 }
 func (h *sdkChatHost) observe(cmd *exec.Cmd, socket string, ready chan error) {
 	var conn net.Conn
-	for i := 0; i < 40; i++ {
+	deadline := time.Now().Add(sdkSidecarStartupTimeout)
+	for time.Now().Before(deadline) {
 		c, err := net.Dial("unix", socket)
 		if err == nil {
 			conn = c

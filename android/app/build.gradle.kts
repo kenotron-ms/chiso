@@ -1,19 +1,25 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-// Default URL the wrapper loads. Override at build time with:
+// The local Linux gateway is the default origin. Override at build time with:
 //   ./gradlew assemblePhone -PchisoUrl=https://your.host
 val chisoUrl: String = (project.findProperty("chisoUrl") as String?)
     ?: (project.findProperty("muxtermUrl") as String?)
-    ?: "https://muxterm.ampbox.io"
+    ?: "https://localhost:8314"
 val releaseVersion: String? = (project.findProperty("chisoVersion") as String?)
     ?: (project.findProperty("muxtermVersion") as String?)
 val releaseVersionCode: Int? = ((project.findProperty("chisoVersionCode") as String?)
     ?: (project.findProperty("muxtermVersionCode") as String?))?.toIntOrNull()
 if ((releaseVersion == null) != (releaseVersionCode == null)) {
     error("chisoVersion and chisoVersionCode must be provided together")
+}
+val umlVersion = Properties().apply {
+    val generated = layout.buildDirectory.file("uml/version.properties").get().asFile
+    if (generated.isFile) generated.inputStream().use { load(it) }
 }
 
 android {
@@ -24,10 +30,12 @@ android {
         applicationId = "io.ampbox.muxterm"
         minSdk = 26
         targetSdk = 34
-        versionCode = releaseVersionCode ?: 2
-        versionName = releaseVersion ?: "0.1.1"
+        versionCode = releaseVersionCode ?: umlVersion.getProperty("version_code", "3").toInt()
+        versionName = releaseVersion ?: umlVersion.getProperty("version", "unprepared")
+        ndk { abiFilters += "arm64-v8a" }
 
         buildConfigField("String", "CHISO_URL", "\"$chisoUrl\"")
+        buildConfigField("boolean", "LOCAL_RUNTIME", "true")
     }
 
     buildFeatures {
@@ -60,12 +68,20 @@ android {
                 ?.let { applicationIdSuffix = it }
         }
 
-        // Sideloadable phone build: debug-signed, with only MainActivity as a
+        // Sideloadable Linux build: debug-signed, with only LocalRuntimeActivity as a
         // launcher. A separate build type keeps src/debug's Automotive OS
         // emulator overlay and dependency out of the phone APK.
         create("phone") {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug")
+            applicationIdSuffix = ".dev"
+        }
+
+        // Retain the original prototype package only for developer upgrades.
+        create("uml") {
+            initWith(getByName("phone"))
+            matchingFallbacks += listOf("phone", "debug")
+            applicationIdSuffix = ".uml"
         }
 
         getByName("release") {
@@ -85,9 +101,49 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    sourceSets.getByName("main") {
+        assets.srcDir(layout.buildDirectory.dir("uml/assets"))
+        jniLibs.srcDir(layout.buildDirectory.dir("uml/jniLibs"))
+    }
+
+    // UML and the network helpers are executable ELF files. Android permits
+    // executing packaged native libraries, not downloaded app-data files.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    // Android's asset merger automatically expands .gz inputs. Keep the disk
+    // compressed under an opaque extension until the first app start.
+    androidResources { noCompress += listOf("imgz", "bundle") }
+}
+
+// Preserve the original prototype's version-code mapping for in-place developer updates.
+androidComponents.onVariants(androidComponents.selector().withBuildType("uml")) { variant ->
+    val parts = umlVersion.getProperty("version", "0.0.3").substringBefore('+').split('.').map { it.toInt() }
+    variant.outputs.forEach { it.versionCode.set(parts[0] * 1000000 + parts[1] * 10000 + parts[2]) }
+}
+
+tasks.register("checkLocalRuntime") {
+    doLast {
+        val generated = layout.buildDirectory.dir("uml").get().asFile
+        val required = listOf("assets/uml/rootfs.imgz", "assets/uml/manifest.json", "assets/uml/boot.imgz",
+            "assets/uml/application.imgz", "assets/uml/avf-kernel", "version.properties",
+            "jniLibs/arm64-v8a/libchiso-uml-supervisor.so", "jniLibs/arm64-v8a/libchiso-uml.so",
+            "jniLibs/arm64-v8a/libchiso-uml-stub.so", "jniLibs/arm64-v8a/libchiso-uml-router.so",
+            "jniLibs/arm64-v8a/libslirp.so")
+        check(required.all { generated.resolve(it).isFile }) {
+            "Prepare the Android Linux runtime first: python3 android/runtime/prepare.py --help"
+        }
+        val manifest = groovy.json.JsonSlurper().parse(generated.resolve("assets/uml/manifest.json")) as Map<*, *>
+        check(manifest["version"] == (releaseVersion ?: umlVersion.getProperty("version"))) {
+            "The APK version must match the bundled Chiso application; rebuild the Linux images for this version"
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "preBuild") dependsOn("checkLocalRuntime")
 }
 
 dependencies {
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     implementation("androidx.core:core-ktx:1.12.0")
 
     // Android Auto projection screen. 1.7.0 is current stable at compileSdk 34;

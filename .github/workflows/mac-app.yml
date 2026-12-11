@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       android_only:
-        description: Run only the isolated Android migration rehearsal
+        description: Build the signed Android Linux APK and verify its upgrade identity
         type: boolean
         default: false
       android_pwa_only:
