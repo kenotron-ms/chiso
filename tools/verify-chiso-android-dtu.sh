@@ -86,8 +86,8 @@ root=Path(os.environ.get('XDG_DATA_HOME',str(Path.home()/'.local/share')))/'chis
 root.mkdir(parents=True,exist_ok=True)
 chat='22000000000000000000000000000013'
 now=datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z')
-(root/(chat+'.json')).write_text(json.dumps({'id':chat,'nativeOwned':True,'title':'Android offline recovery','harness':'codex','state':'ready','createdAt':now,'updatedAt':now,'lastTurnOutcome':'completed'}))
-events=[{'type':'input.accepted','kind':'user','source':'browser','inputId':'android-fixture-input','text':'Keep this Android recovery note.'},{'type':'assistant.delta','text':'Android recovery content stays readable offline.'},{'type':'turn.completed','inputIds':['android-fixture-input']}]
+(root/(chat+'.json')).write_text(json.dumps({'id':chat,'nativeOwned':True,'title':'Android draft recovery','harness':'codex','state':'ready','createdAt':now,'updatedAt':now,'lastTurnOutcome':'completed'}))
+events=[{'type':'input.accepted','kind':'user','source':'browser','inputId':'android-fixture-input','text':'Keep this Android recovery note.'},{'type':'assistant.delta','text':'Android recovery content comes from the live server.'},{'type':'turn.completed','inputIds':['android-fixture-input']}]
 (root/(chat+'.ndjson')).write_text(''.join(json.dumps({'id':'android-event-'+str(i),'sessionId':chat,'harness':'codex','generationId':'android-fixture-generation','at':now,**event})+'\n'for i,event in enumerate(events)))
 PY
 "$CHISO_DTU_BINARY" install --addr 127.0.0.1:8340

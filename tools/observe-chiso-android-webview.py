@@ -56,9 +56,9 @@ JSON.stringify((()=>{
     body:describe(document.body),bodyHtml:document.body.innerHTML.slice(0,12000),
     appDefined:!!customElements.get(app?.localName||'chiso-app'),
     terminalHook:typeof(window.__chiso||window.__muxterm),
-    offline:{controlled:!!navigator.serviceWorker?.controller,chatId:chat?.sessionId,
+    draftRecovery:{controlled:!!navigator.serviceWorker?.controller,chatId:chat?.sessionId,
       draft:chat?.shadowRoot?.querySelector('textarea[aria-label="Message"]')?.value,
-      cachedNote:!!chat?.shadowRoot?.textContent.includes('Android recovery content stays readable offline.')},roots};
+      serverNote:!!chat?.shadowRoot?.textContent.includes('Android recovery content comes from the live server.')},roots};
 })())
 """
 

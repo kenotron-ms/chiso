@@ -392,12 +392,12 @@ def verify_authenticated_logout(session):
     pw(session,'run-code',"async(page)=>{await page.getByLabel('Device password').waitFor();}")
     cleared=evaluate(session,'''async()=>({
       origin:location.origin,
-      privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
+      privateKeys:Object.keys(localStorage).filter(key=>key.startsWith('chiso.browser.data:')||key.startsWith('chiso.offline.data:')||key.startsWith('chiso.offline.identity:')).length,
       caches:(await caches.keys()).length,
       workers:(await navigator.serviceWorker.getRegistrations()).length
     })''')
     if cleared['origin']!=origin or any(cleared[key] for key in ('privateKeys','caches','workers')):
-        raise RuntimeError('Logout did not clear private offline state: '+json.dumps(cleared))
+        raise RuntimeError('Logout did not clear private browser state: '+json.dumps(cleared))
     return {**receipt,**cleared,'sameProfileReopen':True}
 
 

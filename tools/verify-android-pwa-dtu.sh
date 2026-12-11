@@ -61,7 +61,7 @@ root.mkdir(parents=True,exist_ok=True)
 chat='22000000000000000000000000000021'
 now=datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z')
 (root/(chat+'.json')).write_text(json.dumps({'id':chat,'nativeOwned':True,'title':'Android PWA recovery','harness':'codex','state':'ready','createdAt':now,'updatedAt':now,'lastTurnOutcome':'completed'}))
-events=[{'type':'input.accepted','kind':'user','source':'browser','inputId':'android-pwa-fixture-input','text':'Keep these PWA recovery notes.'},{'type':'assistant.delta','text':'Android Chrome PWA recovery notes stay readable offline.'},{'type':'turn.completed','inputIds':['android-pwa-fixture-input']}]
+events=[{'type':'input.accepted','kind':'user','source':'browser','inputId':'android-pwa-fixture-input','text':'Keep these PWA recovery notes.'},{'type':'assistant.delta','text':'Android Chrome PWA recovery notes come from the live server.'},{'type':'turn.completed','inputIds':['android-pwa-fixture-input']}]
 (root/(chat+'.ndjson')).write_text(''.join(json.dumps({'id':'pwa-event-'+str(i),'sessionId':chat,'harness':'codex','generationId':'android-pwa-fixture-generation','at':now,**event})+'\n'for i,event in enumerate(events)))
 PY
 task_pwa_installed=true

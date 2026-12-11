@@ -1,4 +1,4 @@
-"""Cold offline recovery in the signed app, only on a disposable Mac runner."""
+"""Cold transport refusal and online draft recovery on a disposable Mac runner."""
 
 import http.client
 import http.server
@@ -12,9 +12,9 @@ import time
 from urllib.parse import urlsplit
 
 
-def offline_proxy(server_url):
+def recovery_proxy(server_url):
     if os.environ.get('GITHUB_ACTIONS') != 'true':
-        raise RuntimeError('Native offline verification requires a disposable runner')
+        raise RuntimeError('Native draft recovery verification requires a disposable runner')
     state = {'offline': False, 'dropped': 0, 'documents': 0}
 
     class Proxy(http.server.BaseHTTPRequestHandler):
@@ -70,12 +70,12 @@ def offline_proxy(server_url):
     return server
 
 
-def verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
+def verify_native_draft_recovery(native, native_ready, select_chat, wait_for, bundle,
                           home, data_home, server_url, log, captures, proxy):
     if os.environ.get('GITHUB_ACTIONS') != 'true' or not home.name.startswith('mb-'):
         raise RuntimeError('Refusing a non-fixture Mac app')
     marker = 'ZcabZcabZcab!'
-    result = {'scenario': 'native Mac main view, full process close, proxy TCP refusal'}
+    result = {'scenario': 'native Mac cold transport refusal, origin isolation, online draft recovery'}
 
     def show_chat():
         if native_ready('has-control', 'Show sidebar'): native('press', 'Show sidebar')
@@ -125,7 +125,7 @@ def verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
     open_remote()
     show_chat()
     wait_for('saved remote draft', has_draft)
-    subprocess.run(['screencapture', '-x', str(captures / 'native-offline-warm.png')], check=True)
+    subprocess.run(['screencapture', '-x', str(captures / 'native-draft-warm.png')], check=True)
     app = str(bundle / 'Contents/MacOS/muxterm')
     processes = [line.split(None, 2)[0] for line in subprocess.check_output(
         ['ps', '-axo', 'pid=,command='], text=True).splitlines()
@@ -146,21 +146,42 @@ def verify_native_offline(native, native_ready, select_chat, wait_for, bundle,
     terminal_ready()
     show_chat()
     if has_draft(): raise AssertionError('Proxy draft was restored from the wrong local origin')
+    refused_before = proxy.state['dropped']
+    open_remote()
+    wait_for('cold remote request refusal', lambda: proxy.state['dropped'] > refused_before, timeout=15)
+    # A cold page cannot authenticate or restore a protected remote view while
+    # its origin is unreachable. A later successful online probe proves that
+    # absent state here was not an accessibility-controller failure.
+    unavailable_until = time.monotonic() + 5
+    while time.monotonic() < unavailable_until:
+        try:
+            if has_draft(): raise AssertionError('Protected remote draft restored while its origin was unreachable')
+        except subprocess.CalledProcessError:
+            pass  # Navigation may remove the composer between the two probes.
+        time.sleep(0.25)
+    subprocess.run(['screencapture', '-x', str(captures / 'native-network-cold-unavailable.png')], check=True)
+    result['coldUnreachableDraftRestored'] = False
+    result['refusedRequests'] = proxy.state['dropped'] - refused_before
+
+    proxy.state['offline'] = False
+    # The native menu remains available when the remote document cannot load.
+    native('open-settings')
+    wait_for('native settings after transport recovery', lambda: native_ready('settings-ready'))
+    native('press', 'Open local Chiso')
+    show_chat()
+    if has_draft(): raise AssertionError('Remote draft leaked into the local origin after reconnect')
     requested = time.monotonic()
     open_remote()
-    def cold_draft_ready():
-        # Navigation can remove the composer between the visibility and state
-        # probes. Keep polling within the same deadline; the draft must still
-        # restore exactly, and the strict origin-isolation checks stay above.
+    show_chat()
+    def online_draft_ready():
         try:
             return has_draft()
         except subprocess.CalledProcessError:
             return False
-    wait_for('cold offline native draft', cold_draft_ready, timeout=45)
-    if not proxy.state['dropped']: raise AssertionError('Offline proxy received no refused requests')
-    subprocess.run(['screencapture', '-x', str(captures / 'native-offline-cold.png')], check=True)
-    result.update(status='PASS', realSessiond=True, draft=marker, refusedRequests=proxy.state['dropped'],
+    wait_for('cold online native draft', online_draft_ready, timeout=45)
+    subprocess.run(['screencapture', '-x', str(captures / 'native-network-cold-online.png')], check=True)
+    result.update(status='PASS', realSessiond=True, draft=marker, onlineDraftRestored=True,
                   remoteRestoreSeconds=round(time.monotonic()-requested, 3),
                   fullReopenSeconds=round(time.monotonic()-reopened, 3))
-    (captures / 'native-offline.json').write_text(json.dumps(result, indent=2)+'\n')
-    print('Native cold offline evidence:', json.dumps(result), flush=True)
+    (captures / 'native-network-recovery.json').write_text(json.dumps(result, indent=2)+'\n')
+    print('Native cold network recovery evidence:', json.dumps(result), flush=True)
