@@ -5,6 +5,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import '../ui/button.js';
 import { parseMarkdown, type MdSegment } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
+import { browserStorageKey, hasBrowserStorageScope } from '../lib/browser-storage.js';
 
 const SEGMENTS_PER_CHUNK = 32;
 const CHUNKS_PER_BATCH = 4;
@@ -12,6 +13,17 @@ const WORKER_THRESHOLD = 128 * 1024;
 type ReadingPosition = { chunk: number; block: number; offset: number; renderedChunks: number; atEnd: boolean };
 const readingPositions = new Map<string, ReadingPosition>();
 const MAX_READING_POSITIONS = 8;
+const readingStorageKey = browserStorageKey('markdown-reading-positions:v1');
+try {
+  const saved: unknown = hasBrowserStorageScope() ? JSON.parse(sessionStorage.getItem(readingStorageKey) || '[]') : [];
+  if (Array.isArray(saved)) for (const entry of saved.slice(-MAX_READING_POSITIONS)) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[1]) continue;
+    const position = entry[1] as Partial<ReadingPosition>;
+    if (![position.chunk, position.block, position.renderedChunks].every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) ||
+        typeof position.offset !== 'number' || !Number.isFinite(position.offset) || typeof position.atEnd !== 'boolean') continue;
+    readingPositions.set(entry[0], position as ReadingPosition);
+  }
+} catch { /* Position restoration remains available in memory. */ }
 
 @customElement('chiso-markdown-chunk')
 class ChisoMarkdownChunk extends LitElement {
@@ -52,12 +64,14 @@ export class ChisoMarkdownDocument extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('pagehide', this.rememberBeforePageHide);
     if (this.parsing && !this.worker && this.source) { this.parseSource(); this.requestUpdate(); }
     // Reattaching the same document need not trigger a Lit update.
     void this.updateComplete.then(() => this.observeDocument());
   }
 
   override disconnectedCallback() {
+    window.removeEventListener('pagehide', this.rememberBeforePageHide);
     this.rememberPosition();
     this.scrollRoot?.removeEventListener('scroll', this.scheduleCapture);
     this.scrollRoot = undefined;
@@ -157,7 +171,13 @@ export class ChisoMarkdownDocument extends LitElement {
     readingPositions.delete(this.positionKey);
     readingPositions.set(this.positionKey, this.position);
     if (readingPositions.size > MAX_READING_POSITIONS) readingPositions.delete(readingPositions.keys().next().value!);
+    if (hasBrowserStorageScope()) {
+      try { sessionStorage.setItem(readingStorageKey, JSON.stringify([...readingPositions])); }
+      catch { /* Storage restrictions must not interrupt reading or editing. */ }
+    }
   }
+
+  private readonly rememberBeforePageHide = () => { this.capturePosition(); this.rememberPosition(); };
 
   private readonly scheduleCapture = () => {
     if (this.captureFrame) return;

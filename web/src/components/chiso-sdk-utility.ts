@@ -1278,12 +1278,12 @@ export class ChisoSDKUtility extends LitElement {
     return this.endpoint('markdown', path);
   }
   private get fileDraft(): FileDraft | undefined {
-    return this.fileEditingEnabled && this.selected ? fileDrafts.get(this.fileWriteURL()) : undefined;
+    return this.fileEditingEnabled && this.selected ? fileDrafts.get(this.fileIdentity(this.selected)) : undefined;
   }
   private changeFileDraft(text: string) {
     const revision = this.fileDraft?.revision || this.artifact?.revision;
     if (!revision) return;
-    const key = this.fileWriteURL();
+    const key = this.fileIdentity(this.selected);
     if (!fileSaves.has(key) && revision === this.artifact?.revision && text === this.artifact.text) {
       fileDrafts.delete(key);
       this.fileSaveErrors.delete(key);
@@ -1303,23 +1303,24 @@ export class ChisoSDKUtility extends LitElement {
     const draft = this.fileDraft;
     const path = this.selected;
     const url = this.fileWriteURL(path);
-    if (!draft || draft.revision !== this.artifact?.revision || fileSaves.has(url)) return;
-    fileSaves.add(url);
-    this.fileSaveErrors.delete(url);
+    const key = this.fileIdentity(path);
+    if (!draft || draft.revision !== this.artifact?.revision || fileSaves.has(key)) return;
+    fileSaves.add(key);
+    this.fileSaveErrors.delete(key);
     this.paintAll();
     try {
       const revision = await this.writeTextFile(url, draft.text, draft.revision);
-      const current = fileDrafts.get(url);
-      if (current === draft || current?.text === draft.text) fileDrafts.delete(url);
-      else if (current) fileDrafts.set(url, {...current, revision});
-      if (this.fileWriteURL(path) === url) {
+      const current = fileDrafts.get(key);
+      if (current === draft || current?.text === draft.text) fileDrafts.delete(key);
+      else if (current) fileDrafts.set(key, {...current, revision});
+      if (this.fileIdentity(path) === key) {
         this.fileSnapshots.delete(path);
         if (this.selected === path) await this.loadFile(path, true);
       }
     } catch (error) {
-      this.fileSaveErrors.set(url, error instanceof Error ? error.message : 'Could not save. Try again.');
+      this.fileSaveErrors.set(key, error instanceof Error ? error.message : 'Could not save. Try again.');
     } finally {
-      fileSaves.delete(url);
+      fileSaves.delete(key);
       this.paintAll();
     }
   }
@@ -1381,7 +1382,7 @@ export class ChisoSDKUtility extends LitElement {
   private fileEditingToolbar() {
     const draft = this.fileDraft;
     if (!this.fileEditingEnabled || (!this.artifact?.revision && !draft)) return nothing;
-    const key = this.fileWriteURL();
+    const key = this.fileIdentity(this.selected);
     const saving = fileSaves.has(key);
     const error = this.fileSaveErrors.get(key);
     const stale = draft && draft.revision !== this.artifact?.revision;
@@ -1403,7 +1404,7 @@ export class ChisoSDKUtility extends LitElement {
     </div>`;
   }
   private sourceView(source: string, editable = false): TemplateResult {
-    return html`<chiso-monaco-source .scope=${JSON.stringify([this.fileContext.remoteHost, this.fileContext.sessionId || this.projectId])} .path=${this.selected} .source=${source} .editable=${editable} .line=${this.currentTab.fileLine}
+    return html`<chiso-monaco-source .scope=${this.fileIdentity(this.selected)} .path=${this.selected} .source=${source} .editable=${editable} .line=${this.currentTab.fileLine}
       aria-label=${`Source of ${this.artifact?.name || this.selected}`}
       @source-change=${(event: CustomEvent<string>) => this.changeFileDraft(event.detail)}
       @source-save=${() => void this.saveFileDraft()}></chiso-monaco-source>`;

@@ -1,7 +1,41 @@
 import AppKit
 import ApplicationServices
 
+guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
+    fatalError("Native preview helper requires a disposable GitHub Actions runner")
+}
+
 let args = CommandLine.arguments
+if args[1] == "paint" {
+    guard let data = FileManager.default.contents(atPath:args[2]), let bitmap = NSBitmapImageRep(data:data) else { fatalError("No native preview capture") }
+    let scaleX = Double(bitmap.pixelsWide) / Double(args[7])!
+    let scaleY = Double(bitmap.pixelsHigh) / Double(args[8])!
+    let left = max(0, Int((Double(args[3])! + 12) * scaleX))
+    let top = max(0, Int((Double(args[4])! + 8) * scaleY))
+    let right = min(bitmap.pixelsWide, Int((Double(args[3])! + Double(args[5])! - 20) * scaleX))
+    let bottom = min(bitmap.pixelsHigh, Int((Double(args[4])! + Double(args[6])! - 8) * scaleY))
+    var buckets: [Int:Int] = [:]
+    var samples: [(Double,Double,Double)] = []
+    if right > left && bottom > top {
+        for y in stride(from:top,to:bottom,by:2) {
+            for x in stride(from:left,to:right,by:2) {
+                guard let color = bitmap.colorAt(x:x,y:y)?.usingColorSpace(.deviceRGB) else { continue }
+                let r=Double(color.redComponent), g=Double(color.greenComponent), b=Double(color.blueComponent)
+                let bucket = (Int(r*31)<<10) | (Int(g*31)<<5) | Int(b*31)
+                buckets[bucket,default:0] += 1
+                samples.append((r,g,b))
+            }
+        }
+    }
+    let background = buckets.max(by:{$0.value < $1.value})?.key ?? 0
+    let r=Double((background>>10)&31)/31, g=Double((background>>5)&31)/31, b=Double(background&31)/31
+    let ink = samples.filter { max(abs($0.0-r),abs($0.1-g),abs($0.2-b)) > 0.22 }.count
+    let result: [String:Any] = ["inkPixels":ink,"sampledPixels":samples.count,"backgroundBucket":background,
+                              "imageWidth":bitmap.pixelsWide,"imageHeight":bitmap.pixelsHigh]
+    print(String(data:try! JSONSerialization.data(withJSONObject:result),encoding:.utf8)!)
+    exit(0)
+}
+
 if args[1] == "wide-display" || args[1] == "display-info" {
     let display = CGMainDisplayID()
     let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []

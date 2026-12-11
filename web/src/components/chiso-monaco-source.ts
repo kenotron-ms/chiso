@@ -1,11 +1,21 @@
 import type * as Monaco from 'monaco-editor';
 import { applyMuxMonacoTheme, chisoMonacoThemeKey } from './chiso-monaco-theme.js';
+import { browserStorageKey, hasBrowserStorageScope } from '../lib/browser-storage.js';
 
 type Runtime = typeof Monaco;
 let runtime: Promise<{ monaco: Runtime; stylesheet: string }> | null = null;
 const styledRoots = new WeakSet<ShadowRoot | Document>();
 const savedViews = new Map<string, { state: Monaco.editor.ICodeEditorViewState; line?: number }>();
 const MAX_SAVED_VIEWS = 32;
+const viewStorageKey = browserStorageKey('file-source-views:v1');
+try {
+  const saved: unknown = hasBrowserStorageScope() ? JSON.parse(sessionStorage.getItem(viewStorageKey) || '[]') : [];
+  if (Array.isArray(saved)) for (const entry of saved.slice(-MAX_SAVED_VIEWS)) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !entry[1]?.state || !Array.isArray(entry[1].state.cursorState) ||
+        !entry[1].state.viewState || (entry[1].line !== undefined && !Number.isSafeInteger(entry[1].line))) continue;
+    savedViews.set(entry[0], entry[1]);
+  }
+} catch { /* Editor state still survives view changes in memory. */ }
 
 /** Load the editor and Vite workers only when a chat opens source. */
 export function loadMonaco(): Promise<{ monaco: Runtime; stylesheet: string }> {
@@ -74,6 +84,7 @@ export class ChisoMonacoSource extends HTMLElement {
   private themeObserver: MutationObserver | null = null;
   private themeColors = '';
   private generation = 0;
+  private readonly rememberBeforePageHide = () => this.rememberView();
 
   set source(value: string) { if (value !== this.sourceText) { this.sourceText = value; this.syncModel(); } }
   get source() { return this.sourceText; }
@@ -88,6 +99,7 @@ export class ChisoMonacoSource extends HTMLElement {
   }
 
   connectedCallback(): void {
+    window.addEventListener('pagehide', this.rememberBeforePageHide);
     const generation = ++this.generation;
     const host = document.createElement('div');
     host.className = 'monaco-host';
@@ -132,6 +144,7 @@ export class ChisoMonacoSource extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    window.removeEventListener('pagehide', this.rememberBeforePageHide);
     this.generation++;
     this.themeObserver?.disconnect();
     this.themeObserver = null;
@@ -156,6 +169,10 @@ export class ChisoMonacoSource extends HTMLElement {
     savedViews.delete(key);
     savedViews.set(key, { state, line:this.targetLine });
     if (savedViews.size > MAX_SAVED_VIEWS) savedViews.delete(savedViews.keys().next().value!);
+    if (hasBrowserStorageScope()) {
+      try { sessionStorage.setItem(viewStorageKey, JSON.stringify([...savedViews])); }
+      catch { /* Editing remains available when session storage is restricted. */ }
+    }
   }
 
   private restoreView(): boolean {
@@ -163,8 +180,8 @@ export class ChisoMonacoSource extends HTMLElement {
     const view = savedViews.get(this.model.uri.toString());
     // A new line citation takes precedence over the previous reading position.
     if (!view || view.line !== this.targetLine) return false;
-    this.editor.restoreViewState(view.state);
-    return true;
+    try { this.editor.restoreViewState(view.state); return true; }
+    catch { savedViews.delete(this.model.uri.toString()); return false; }
   }
 
   private syncModel(): void {

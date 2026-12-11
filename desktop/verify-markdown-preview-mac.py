@@ -116,17 +116,27 @@ for index in range(12):
               '', '```sh', f'echo "preview verification section {index + 1}"', '```', '',
               '- Check readable content at narrow and wide viewer sizes.']
 readme.write_text('\n'.join(lines))
+long_file = home / 'long.md'
+long_file.write_text('\n\n'.join(
+    f'## Long section {index + 1}\n\n' + ('A wrapped paragraph with **emphasis** and a local preview. ' * 10)
+    + '\n\n| Name | Value |\n| --- | --- |\n| Width | Readable |\n\n```text\n' + ('long code line ' * 40) + '\n```'
+    for index in range(240)))
 (chat_dir / f'{chat_id}.json').write_text(json.dumps({
     'id':chat_id, 'projectPath':str(home), 'title':'Markdown preview observation',
     'harness':'codex', 'state':'done', 'createdAt':'2026-12-11T00:00:00Z',
 }))
 (chat_dir / f'{chat_id}.ndjson').write_text(json.dumps({
     'type':'assistant.delta', 'sessionId':chat_id, 'at':'2026-12-11T00:00:00Z',
-    'itemId':'preview-reference', 'text':f'Read [README.md]({readme}).',
+    'itemId':'preview-reference', 'text':f'Read [README.md]({readme}) and [long.md]({long_file}).',
 }) + '\n')
 (support / 'settings.json').write_text(json.dumps({'keepSessionsOnQuit':False}))
 captures = Path(os.environ['RUNNER_TEMP']) / 'markdown-preview-captures'
-captures.mkdir(exist_ok=True)
+phase = os.environ.get('CHISO_PREVIEW_PHASE', '')
+if phase:
+    if phase not in ('auto-visibility-control', 'candidate'):
+        raise SystemExit('Unknown native observation phase')
+    captures /= phase
+captures.mkdir(parents=True,exist_ok=True)
 bundle = root / 'desktop/bin/Muxterm.app'
 helper = home / 'window-probe'
 focus = home / 'focus-probe'
@@ -145,16 +155,28 @@ failures = []
 expect_readable = os.environ.get('CHISO_PREVIEW_EXPECT_READABLE') == '1'
 prefix = 'const q=window.__previewProbe.q; const c=q("chiso-sdk-chat"); const u=q("chiso-sdk-utility");'
 
+def apply_visibility_control():
+    if os.environ.get('CHISO_PREVIEW_FORCE_AUTO') != '1':
+        return
+    js(prefix+'''const root=u.getRootNode();let style=root.querySelector('#native-auto-visibility-control');
+      if(!style){style=document.createElement('style');style.id='native-auto-visibility-control';
+        if(root instanceof Document)root.head.append(style);else root.append(style);}
+      // Restore the original chunk contract, including implicit containment.
+      style.textContent='chiso-sdk-utility chiso-markdown-chunk { content-visibility:auto !important; contain:none !important; }';
+      const cv=getComputedStyle(u.querySelector('chiso-markdown-chunk')).contentVisibility;
+      if(cv!=='auto')throw new Error('Automatic-visibility control did not apply');return true;''')
+
 def measure(label, expected_width=None):
     time.sleep(.35)
     window = json.loads(subprocess.check_output([helper,'info'],text=True))
-    subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}-before-layout.png')],check=True)
+    subprocess.run(['screencapture','-x','-o','-l',str(window['windowID']),str(captures/f'{label}-before-layout.png')],check=True)
     result = js(prefix + '''
       const v=u.querySelector('.viewer-body'), d=v.querySelector('chiso-markdown-document');
       const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};
       return {ua:navigator.userAgent, viewport:[innerWidth,innerHeight],width:u.clientWidth,
         body:rect(v),scrollTop:v.scrollTop,scrollHeight:v.scrollHeight,document:rect(d),
         sourceLength:d.source.length,sourceLines:d.source.split('\\n').length,
+        totalChunks:d.chunks.length,renderedChunks:d.visibleChunks,
         compact:u.hasAttribute('compact-files'),
         chunks:[...d.querySelectorAll('chiso-markdown-chunk')].map(e=>({rect:rect(e),
           textLength:e.textContent.length,visibility:getComputedStyle(e).visibility,
@@ -163,10 +185,16 @@ def measure(label, expected_width=None):
           firstBlock:e.firstElementChild ? {rect:rect(e.firstElementChild),
             display:getComputedStyle(e.firstElementChild).display,connected:e.firstElementChild.isConnected} : null})),
         visibleText:[...d.querySelectorAll('.md-h,.md-p')].filter(e=>{
-          const r=e.getBoundingClientRect(),b=v.getBoundingClientRect();return r.height>0&&r.bottom>b.top&&r.top<b.bottom;
+          const r=e.getBoundingClientRect(),b=v.getBoundingClientRect(),c=e.closest('chiso-markdown-chunk').getBoundingClientRect();
+          return r.height>0&&c.bottom>b.top&&c.top<b.bottom&&r.bottom>b.top&&r.top<b.bottom;
         }).map(e=>e.textContent.slice(0,80))};
     ''')
     result['label'] = label
+    body = result['body']
+    result['paint'] = json.loads(subprocess.check_output([helper,'paint',str(captures/f'{label}-before-layout.png'),
+        *[str(body[key]) for key in ('x','y','width','height')],*[str(value) for value in result['viewport']]],text=True))
+    if result['paint']['inkPixels'] < 20:
+        failures.append(f'{label}: native viewport has no readable paint')
     if expected_width is not None:
         result['requestedWidth'] = expected_width
         if abs(result['width'] - expected_width) > 2:
@@ -176,7 +204,7 @@ def measure(label, expected_width=None):
     results.append(result)
     (captures/'geometry.json').write_text(json.dumps(results,indent=2)+'\n')
     print(json.dumps(result),flush=True)
-    if not result['visibleText']:
+    if not result['visibleText'] or result['paint']['inkPixels'] < 20:
         failures.append(label)
         override = js(prefix + '''
           const v=u.querySelector('.viewer-body'), d=v.querySelector('chiso-markdown-document');
@@ -224,17 +252,47 @@ try:
         'instrumentedBuildOnly':True},indent=2)+'\n')
     js(f'location.hash="#chat={chat_id}"; return true')
     wait_for('seeded chat', lambda: js(prefix + f'return c?.sessionId==="{chat_id}"'))
-    js(prefix + f'await c.navigateUI("file",undefined,undefined,{json.dumps(str(readme))});return true')
+    js(prefix + '''const link=q('.md-file-link');
+      if(!link)throw new Error('Native file reference did not render');link.click();return true;''')
     wait_for('loaded Markdown', lambda: js(prefix+'return !!u?.querySelector("chiso-markdown-chunk .md-h")'))
+    apply_visibility_control()
+    js('await document.fonts.ready;return true')
     subprocess.run([helper,'resize','1943','1107'],check=True)
+    wait_for('native expanded viewport',lambda:js('return innerWidth>=1600'))
+    def drag_width(width):
+        divider = js(prefix+'''const r=c.shadowRoot.querySelector('.drawer-resizer').getBoundingClientRect();
+          const layout=c.shadowRoot.querySelector('.layout').getBoundingClientRect();
+          return {x:r.x+.5,y:r.y+Math.min(250,r.height/2),right:layout.right};''')
+        subprocess.run([helper,'drag',str(divider['x']),str(divider['y']),str(divider['right']-width)],check=True)
+    # Isolate visibility from the reading-anchor correction before exercising
+    # the complete product behavior below. This uses the same native divider.
+    js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+      d.resizeObserver?.disconnect();d.position=undefined;return true;''')
+    for width in [700,768,880]:
+        drag_width(width)
+        js(prefix+'const v=u.querySelector(".viewer-body");v.scrollTop=(v.scrollHeight-v.clientHeight)/2;return true')
+        measure(f'visibility-only-width-{width}',width)
+    js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+      if(d.resizeObserver&&d.scrollRoot)d.resizeObserver.observe(d.scrollRoot);return true;''')
     for position in [0,.5,1]:
         js(prefix+f'const v=u.querySelector(".viewer-body");v.scrollTop=(v.scrollHeight-v.clientHeight)*{position};return true')
         for width in [700,767,768,769,820,880,1000,700]:
-            divider = js(prefix+'''const r=c.shadowRoot.querySelector('.drawer-resizer').getBoundingClientRect();
-              const layout=c.shadowRoot.querySelector('.layout').getBoundingClientRect();
-              return {x:r.x+.5,y:r.y+Math.min(250,r.height/2),right:layout.right};''')
-            subprocess.run([helper,'drag',str(divider['x']),str(divider['y']),str(divider['right']-width)],check=True)
+            drag_width(width)
             measure(f'scroll-{position}-width-{width}-{len(results)}', width)
+    drag_width(880)
+    js(prefix+'''const button=u.querySelector('chiso-ui-button[accessible-label="Show file browser"]');
+      if(!button)throw new Error('Native file browser toggle missing');button.click();return true;''')
+    js(prefix+'''const d=u.querySelector('chiso-markdown-document');d.resizeObserver?.disconnect();d.position=undefined;
+      const v=u.querySelector('.viewer-body');v.scrollTop=(v.scrollHeight-v.clientHeight)/2;return true;''')
+    for width in [700,767,768,820,880,700]:
+        drag_width(width)
+        measure(f'file-browser-width-{width}',width)
+    js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+      if(d.resizeObserver&&d.scrollRoot)d.resizeObserver.observe(d.scrollRoot);return true;''')
+    drag_width(880)
+    js(prefix+'''const button=u.querySelector('chiso-ui-button[accessible-label="Hide file browser"]');
+      if(!button)throw new Error('Native file browser close toggle missing');button.click();return true;''')
+    measure('file-browser-closed')
     js(prefix+'c.setPaneMode("preview");await c.updateComplete;return true')
     measure('full-viewer')
     js(prefix+'c.setPaneMode("chat");await c.updateComplete;c.setPaneMode("split");await c.updateComplete;return true')
@@ -263,6 +321,54 @@ try:
     wait_for('native fixture saved',lambda:js(prefix+'return !u.fileDraft'))
     if readme.read_text() != after['text']:
         failures.append('native fixture save contents')
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('saved native preview', lambda: js(prefix+'return !!u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
+    time.sleep(.3)
+    reload_before = js(prefix+'const d=u.querySelector("chiso-markdown-document");return d.position || null')
+    js('window.__nativePreviewReloadMarker=true;setTimeout(()=>location.reload(),500);return true')
+    wait_for('native page reloaded',lambda:js(prefix+'return !window.__nativePreviewReloadMarker && !!u?.querySelector("chiso-markdown-chunk")'))
+    apply_visibility_control()
+    measure('native-saved-reload')
+    reload_after = js(prefix+'return u.querySelector("chiso-markdown-document").position || null')
+    if reload_before and (not reload_after or any(reload_before[key]!=reload_after[key] for key in ('chunk','block'))):
+        failures.append('native saved preview reload anchor')
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native editor after reload',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
+    editor_reload = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
+      cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
+    draft_result['reloadCursor'] = editor_reload['cursor']
+    draft_result['reloadScroll'] = editor_reload['scroll']
+    if editor_reload != after:
+        failures.append('native saved source reload state')
+    (captures/'source-roundtrip.json').write_text(json.dumps(draft_result,indent=2)+'\n')
+    js(prefix+'''const link=[...c.shadowRoot.querySelectorAll('.md-file-link')].find(link=>link.textContent.includes('long.md'));
+      if(!link)throw new Error('Native long-file reference missing');link.click();return true;''')
+    wait_for('native worker-parsed long document',lambda:js(prefix+'''const d=u.querySelector('chiso-markdown-document');
+      return !!d && d.source.length>131072 && !d.parsing && d.chunks.length>4 && d.visibleChunks>=4;'''))
+    measure('native-long-initial')
+    initial_long = js(prefix+'const d=u.querySelector("chiso-markdown-document");return {rendered:d.visibleChunks,total:d.chunks.length}')
+    if initial_long['rendered'] != 4:
+        failures.append('native long document was not initially batched')
+    for width in [767,768,880]:
+        drag_width(width)
+        measure(f'native-long-width-{width}',width)
+    js(prefix+'const v=u.querySelector(".viewer-body");v.scrollTop=v.scrollHeight;return true')
+    wait_for('native next long-document batch',lambda:js(prefix+'return u.querySelector("chiso-markdown-document").visibleChunks>4'))
+    measure('native-long-next-batch')
+    final_long = js(prefix+'const d=u.querySelector("chiso-markdown-document");return {rendered:d.visibleChunks,total:d.chunks.length}')
+    if final_long['rendered'] >= final_long['total']:
+        failures.append('native long document rendered all chunks eagerly')
+    (captures/'long-batches.json').write_text(json.dumps({'initial':initial_long,'afterScroll':final_long},indent=2)+'\n')
+    js(prefix+'''const link=[...c.shadowRoot.querySelectorAll('.md-file-link')].find(link=>link.textContent.includes('README.md'));
+      if(!link)throw new Error('Native README reference missing');link.click();return true;''')
+    wait_for('native saved file returned',lambda:js(prefix+'return u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
+    measure('native-return-from-long')
+    js('''const response=await fetch('/api/config');if(!response.ok)throw new Error('Fixture config read failed');
+      const config=await response.json();config.theme.mode='light';
+      const saved=await fetch('/api/config',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)});
+      if(!saved.ok)throw new Error('Fixture light theme failed '+saved.status);return true;''')
+    wait_for('native light palette',lambda:js('return document.documentElement.dataset.appMode==="light"'))
+    measure('native-light-saved-preview')
     (captures/'environment.json').write_text(json.dumps({'sessiondSocket':daemon,'home':str(home),
         'platform':platform.platform(),'readmeBytes':readme.stat().st_size,
         'instrumentedBuildOnly':True},indent=2)+'\n')
@@ -279,3 +385,4 @@ finally:
     # Only the disposable CI app is quit. No host service is installed or touched.
     subprocess.run(['osascript','-e','tell application id "io.ampbox.muxterm.desktop" to quit'],timeout=20)
     server.shutdown()
+    server.server_close()

@@ -6,6 +6,9 @@ on:
       expect_readable:
         type: boolean
         default: false
+      compare_auto_visibility:
+        type: boolean
+        default: false
       verification_runner:
         type: choice
         default: macos-26
@@ -15,6 +18,9 @@ on:
   workflow_call:
     inputs:
       expect_readable:
+        type: boolean
+        default: false
+      compare_auto_visibility:
         type: boolean
         default: false
       verification_runner:
@@ -40,14 +46,38 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Build observation app (never distribute this binary)
+        id: native-build
         run: |
           python3 desktop/verify-markdown-preview-mac.py --instrument
           trap 'python3 desktop/verify-markdown-preview-mac.py --restore' EXIT
           desktop/build-mac.sh
-      - name: Observe native Markdown geometry and paint
+      - name: Observe automatic-visibility control in a fresh native app
+        if: inputs.compare_auto_visibility
         env:
+          CHISO_PREVIEW_PHASE: auto-visibility-control
+          CHISO_PREVIEW_FORCE_AUTO: '1'
+        run: python3 desktop/verify-markdown-preview-mac.py
+      - name: Observe native Markdown geometry and paint
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+        env:
+          CHISO_PREVIEW_PHASE: candidate
           CHISO_PREVIEW_EXPECT_READABLE: ${{ inputs.expect_readable && '1' || '0' }}
         run: python3 desktop/verify-markdown-preview-mac.py
+      - name: Require a reproduced control and a readable candidate
+        if: ${{ !cancelled() && inputs.compare_auto_visibility }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'markdown-preview-captures'
+          control = json.loads((root/'auto-visibility-control/geometry.json').read_text())
+          requested = [row for row in control if 'requestedWidth' in row]
+          assert requested and all(abs(row['width']-row['requestedWidth'])<=2 for row in requested), 'Control did not reach the real native divider widths'
+          assert any(not row['visibleText'] or row['paint']['inkPixels']<20 for row in requested), 'Automatic-visibility control did not reproduce the blank preview'
+          candidate = json.loads((root/'candidate/result.json').read_text())
+          assert candidate['status']=='passed' and not candidate['failures'], candidate
+          print('Native automatic-visibility control reproduced blank; candidate stayed readable with preserved source state')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
