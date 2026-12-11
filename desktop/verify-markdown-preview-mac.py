@@ -138,9 +138,11 @@ log = captures / 'native.log'
 subprocess.run(['open','-n','--env',f'HOME={home}','--env',f'XDG_DATA_HOME={data}',
                 '--stdout',str(log),'--stderr',str(log),'-a',str(bundle)],check=True)
 results = []
+failures = []
+expect_readable = os.environ.get('CHISO_PREVIEW_EXPECT_READABLE') == '1'
 prefix = 'const q=window.__previewProbe.q; const c=q("chiso-sdk-chat"); const u=q("chiso-sdk-utility");'
 
-def measure(label):
+def measure(label, expected_width=None):
     time.sleep(.35)
     window = json.loads(subprocess.check_output([helper,'info'],text=True))
     subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}-before-layout.png')],check=True)
@@ -150,39 +152,54 @@ def measure(label):
       return {ua:navigator.userAgent, viewport:[innerWidth,innerHeight],width:u.clientWidth,
         body:rect(v),scrollTop:v.scrollTop,scrollHeight:v.scrollHeight,document:rect(d),
         sourceLength:d.source.length,sourceLines:d.source.split('\\n').length,
+        compact:u.hasAttribute('compact-files'),
         chunks:[...d.querySelectorAll('chiso-markdown-chunk')].map(e=>({rect:rect(e),
           textLength:e.textContent.length,visibility:getComputedStyle(e).visibility,
-          contentVisibility:getComputedStyle(e).contentVisibility})),
+          contentVisibility:getComputedStyle(e).contentVisibility,contain:getComputedStyle(e).contain,
+          active:e.hasAttribute('data-preview-visible'),inlineStyle:e.getAttribute('style'),
+          firstBlock:e.firstElementChild ? {rect:rect(e.firstElementChild),
+            display:getComputedStyle(e.firstElementChild).display,connected:e.firstElementChild.isConnected} : null})),
         visibleText:[...d.querySelectorAll('.md-h,.md-p')].filter(e=>{
-          const r=e.getBoundingClientRect(),b=v.getBoundingClientRect();return r.bottom>b.top&&r.top<b.bottom;
+          const r=e.getBoundingClientRect(),b=v.getBoundingClientRect();return r.height>0&&r.bottom>b.top&&r.top<b.bottom;
         }).map(e=>e.textContent.slice(0,80))};
     ''')
     result['label'] = label
+    if expected_width is not None:
+        result['requestedWidth'] = expected_width
+        if abs(result['width'] - expected_width) > 2:
+            failures.append(f'{label}: native divider did not reach {expected_width}')
     window = json.loads(subprocess.check_output([helper,'info'],text=True))
     subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}.png')],check=True)
     results.append(result)
     (captures/'geometry.json').write_text(json.dumps(results,indent=2)+'\n')
     print(json.dumps(result),flush=True)
     if not result['visibleText']:
+        failures.append(label)
         override = js(prefix + '''
           const v=u.querySelector('.viewer-body'), d=v.querySelector('chiso-markdown-document');
           const b=v.getBoundingClientRect(); const source=d.source; const top=v.scrollTop;
           let activated=0;
           for(const chunk of d.querySelectorAll('chiso-markdown-chunk')) {
             const r=chunk.getBoundingClientRect();
-            if(r.bottom>b.top && r.top<b.bottom) {chunk.style.contentVisibility='visible';activated++;}
+            if(r.bottom>b.top && r.top<b.bottom) {
+              chunk.style.setProperty('content-visibility','visible','important');
+              chunk.style.setProperty('contain','layout style paint','important');activated++;
+            }
           }
           await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
           return {activated,sourceUnchanged:d.source===source,scrollBefore:top,scrollAfter:v.scrollTop,
+            computed:[...d.querySelectorAll('chiso-markdown-chunk')].map(e=>({style:e.getAttribute('style'),
+              cv:getComputedStyle(e).contentVisibility,contain:getComputedStyle(e).contain,
+              childHeight:e.firstElementChild?.getBoundingClientRect().height})),
             visibleText:[...d.querySelectorAll('.md-h,.md-p')].filter(e=>{
-              const r=e.getBoundingClientRect();return r.bottom>b.top&&r.top<b.bottom;
+              const r=e.getBoundingClientRect();return r.height>0&&r.bottom>b.top&&r.top<b.bottom;
             }).map(e=>e.textContent.slice(0,80))};
         ''')
         result['activeChunkOverride'] = override
         subprocess.run(['screencapture','-x','-l',str(window['windowID']),str(captures/f'{label}-active-chunk-override.png')],check=True)
         (captures/'geometry.json').write_text(json.dumps(results,indent=2)+'\n')
         print('Active-chunk override:',json.dumps(override),flush=True)
-        js(prefix+'for(const e of u.querySelectorAll("chiso-markdown-chunk"))e.style.removeProperty("content-visibility");return true')
+        js(prefix+'for(const e of u.querySelectorAll("chiso-markdown-chunk")){e.style.removeProperty("content-visibility");e.style.removeProperty("contain");}return true')
 
 try:
     js('return {ready:!!document.querySelector("chiso-app"),ua:navigator.userAgent}')
@@ -206,16 +223,46 @@ try:
     subprocess.run([helper,'resize','1943','1107'],check=True)
     for position in [0,.5,1]:
         js(prefix+f'const v=u.querySelector(".viewer-body");v.scrollTop=(v.scrollHeight-v.clientHeight)*{position};return true')
-        for width in [440,700,820,880,920,1000,700,440]:
-            js(prefix+f'c.drawerWidth={width};c.requestUpdate();await c.updateComplete;return true')
-            measure(f'scroll-{position}-width-{width}-{len(results)}')
+        for width in [700,767,768,769,820,880,1000,700]:
+            divider = js(prefix+'''const r=c.shadowRoot.querySelector('.drawer-resizer').getBoundingClientRect();
+              const layout=c.shadowRoot.querySelector('.layout').getBoundingClientRect();
+              return {x:r.x+.5,y:r.y+Math.min(250,r.height/2),right:layout.right};''')
+            subprocess.run([helper,'drag',str(divider['x']),str(divider['y']),str(divider['right']-width)],check=True)
+            measure(f'scroll-{position}-width-{width}-{len(results)}', width)
     js(prefix+'c.setPaneMode("preview");await c.updateComplete;return true')
     measure('full-viewer')
     js(prefix+'c.setPaneMode("chat");await c.updateComplete;c.setPaneMode("split");await c.updateComplete;return true')
     measure('hidden-reveal')
+    js(prefix+'c.setPaneMode("split");await c.updateComplete;u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native source editor', lambda: js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
+    js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
+      e.editor.revealLineInCenter(100);e.editor.focus();return true;''')
+    subprocess.run([focus,'type','Work249 native draft marker'],check=True)
+    wait_for('native typed draft', lambda: js(prefix+'return !!u.fileDraft?.text.includes("Work249 native draft marker")'))
+    before = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
+      cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native unsaved draft preview', lambda: js(prefix+'return !!u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
+    measure('native-unsaved-preview')
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native source return', lambda: js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
+    after = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
+      cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
+    draft_result = {'cursorBefore':before['cursor'],'cursorAfter':after['cursor'],
+                    'scrollBefore':before['scroll'],'scrollAfter':after['scroll'],'textPreserved':before['text']==after['text']}
+    (captures/'source-roundtrip.json').write_text(json.dumps(draft_result,indent=2)+'\n')
+    if before != after:
+        failures.append('native source cursor/scroll/text roundtrip')
+    js(prefix+'u.querySelectorAll(".markdown-actions chiso-ui-button")[1].click();return true')
+    wait_for('native fixture saved',lambda:js(prefix+'return !u.fileDraft'))
+    if readme.read_text() != after['text']:
+        failures.append('native fixture save contents')
     (captures/'environment.json').write_text(json.dumps({'sessiondSocket':daemon,'home':str(home),
         'platform':platform.platform(),'readmeBytes':readme.stat().st_size,
         'instrumentedBuildOnly':True},indent=2)+'\n')
+    (captures/'result.json').write_text(json.dumps({'expectReadable':expect_readable,'failures':failures},indent=2)+'\n')
+    if expect_readable and failures:
+        raise AssertionError(f'Native preview verification failed: {failures}')
 finally:
     (captures/'receipts.json').write_text(json.dumps(receipts,indent=2)+'\n')
     # Only the disposable CI app is quit. No host service is installed or touched.

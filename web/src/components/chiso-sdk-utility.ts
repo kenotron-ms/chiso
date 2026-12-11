@@ -1415,7 +1415,7 @@ export class ChisoSDKUtility extends LitElement {
     const file = this.artifact;
     const draft = this.fileDraft;
     if (draft && (this.fileMode === 'source' || file?.kind === 'text')) return this.sourceView(draft.text, true);
-    if (draft && file?.kind === 'markdown') return html`<chiso-markdown-document .source=${draft.text} .name=${this.selected}></chiso-markdown-document>`;
+    if (draft && file?.kind === 'markdown') return html`<chiso-markdown-document .source=${draft.text} .name=${this.selected} .viewKey=${this.fileIdentity(this.selected)}></chiso-markdown-document>`;
     if (!file && this.fileError && this.selected.startsWith('/')) return html`<chiso-ui-feedback class="file-empty" kind="error" align="center">
       <div>${this.fileError}</div><code style="overflow-wrap:anywhere">${this.selected}</code>
       <chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.copyFilePath()}>Copy file path</chiso-ui-button>
@@ -1445,7 +1445,7 @@ export class ChisoSDKUtility extends LitElement {
       const data = tableRows(file.text, extension === 'tsv' ? '\t' : ',');
       return html`<div class="table-view"><table><tbody>${data.rows.map((row, index) => html`<tr>${row.map(value => index === 0 ? html`<th>${value}</th>` : html`<td>${value}</td>`)}</tr>`)}</tbody></table>${data.truncated ? html`<p class="empty">Showing the first 200 rows.</p>` : nothing}</div>`;
     }
-    if (file.kind === 'markdown') return html`<chiso-markdown-document .source=${file.text} .name=${file.name}></chiso-markdown-document>`;
+    if (file.kind === 'markdown') return html`<chiso-markdown-document .source=${file.text} .name=${file.name} .viewKey=${this.fileIdentity(this.selected)}></chiso-markdown-document>`;
     return this.sourceView(draft?.text ?? file.text, this.fileEditingEnabled && !!file.revision);
   }
   private treeRows(folder: string, depth = 0): TemplateResult[] {
@@ -2234,7 +2234,8 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility kbd { border:1px solid var(--ui-border); border-radius:var(--ui-radius-sm); padding:calc(var(--ui-space-1) / 2) var(--ui-space-2); color:var(--ui-text-muted); font:var(--ui-text-xs) var(--ui-font-mono); }
     chiso-sdk-utility .document-view { box-sizing:border-box; width:100%; max-width:var(--ui-utility-document-width); margin:0 auto; padding:clamp(var(--ui-space-7),4vw,var(--ui-space-11)) clamp(var(--ui-space-7),5vw,var(--ui-space-12)) var(--ui-space-13); color:var(--ui-text); font:var(--ui-text-xl)/1.65 var(--ui-font-sans); overflow-wrap:break-word; }
     chiso-sdk-utility chiso-markdown-document { display:block; width:100%; }
-    chiso-sdk-utility chiso-markdown-chunk { display:block; content-visibility:auto; contain-intrinsic-size:auto 300px; }
+    chiso-sdk-utility chiso-markdown-chunk { display:block; contain:layout style paint; content-visibility:auto; contain-intrinsic-size:auto 300px; }
+    chiso-sdk-utility chiso-markdown-chunk[data-preview-visible] { content-visibility:visible; }
     chiso-sdk-utility .markdown-more { display:flex; justify-content:center; padding:var(--ui-space-5); }
     chiso-sdk-utility .document-view > :first-child { margin-top:0; }
     chiso-sdk-utility .document-view > :last-child { margin-bottom:0; }

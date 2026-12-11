@@ -4,6 +4,8 @@ import { applyMuxMonacoTheme, chisoMonacoThemeKey } from './chiso-monaco-theme.j
 type Runtime = typeof Monaco;
 let runtime: Promise<{ monaco: Runtime; stylesheet: string }> | null = null;
 const styledRoots = new WeakSet<ShadowRoot | Document>();
+const savedViews = new Map<string, { state: Monaco.editor.ICodeEditorViewState; line?: number }>();
+const MAX_SAVED_VIEWS = 32;
 
 /** Load the editor and Vite workers only when a chat opens source. */
 export function loadMonaco(): Promise<{ monaco: Runtime; stylesheet: string }> {
@@ -123,7 +125,7 @@ export class ChisoMonacoSource extends HTMLElement {
       this.themeObserver = new MutationObserver(() => this.syncTheme());
       this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-app-mode'] });
       this.syncTheme();
-      this.revealLine();
+      if (!this.restoreView()) this.revealLine();
     }).catch(() => {
       if (this.isConnected && generation === this.generation) host.textContent = 'Could not load source viewer.';
     });
@@ -133,6 +135,7 @@ export class ChisoMonacoSource extends HTMLElement {
     this.generation++;
     this.themeObserver?.disconnect();
     this.themeObserver = null;
+    this.rememberView();
     this.editor?.dispose();
     this.editor = null;
     this.model?.dispose();
@@ -146,15 +149,39 @@ export class ChisoMonacoSource extends HTMLElement {
     return monaco.Uri.file(`/chiso-chat/${encodeURIComponent(this.chatId)}/${encodeURIComponent(this.filePath)}/${name}`);
   }
 
+  private rememberView(): void {
+    const state = this.editor?.saveViewState();
+    if (!state || !this.model) return;
+    const key = this.model.uri.toString();
+    savedViews.delete(key);
+    savedViews.set(key, { state, line:this.targetLine });
+    if (savedViews.size > MAX_SAVED_VIEWS) savedViews.delete(savedViews.keys().next().value!);
+  }
+
+  private restoreView(): boolean {
+    if (!this.editor || !this.model) return false;
+    const view = savedViews.get(this.model.uri.toString());
+    // A new line citation takes precedence over the previous reading position.
+    if (!view || view.line !== this.targetLine) return false;
+    this.editor.restoreViewState(view.state);
+    return true;
+  }
+
   private syncModel(): void {
     const monaco = this.monaco;
     if (!monaco || !this.editor) return;
     const uri = this.modelURI(monaco);
     if (this.model?.uri.toString() !== uri.toString()) {
+      this.rememberView();
       this.model?.dispose();
       this.model = monaco.editor.createModel(this.sourceText, undefined, uri);
       this.editor.setModel(this.model);
-      this.revealLine();
+      const model = this.model;
+      // Lit assigns path, source and line in the same turn. Restore only after
+      // all three describe the incoming file, without retaining its old model.
+      queueMicrotask(() => {
+        if (this.model === model && !this.restoreView()) this.revealLine();
+      });
     } else if (this.model.getValue(monaco.editor.EndOfLinePreference.TextDefined, true) !== this.sourceText) {
       this.model.setValue(this.sourceText);
       this.revealLine();

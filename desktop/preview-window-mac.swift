@@ -5,9 +5,9 @@ let args = CommandLine.arguments
 if args[1] == "wide-display" {
     let display = CGMainDisplayID()
     let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
-    let candidates = modes.filter { $0.width >= 1943 && $0.width <= 2560 && $0.height >= 1107 && $0.height <= 1600 }
+    let candidates = modes.filter { $0.width >= 1600 && $0.width <= 2560 && $0.height >= 900 && $0.height <= 1600 }
     var result: [String: Any] = ["modes":modes.map { ["width":$0.width,"height":$0.height] }]
-    if let mode = candidates.sorted(by: { $0.width < $1.width }).first {
+    if let mode = candidates.sorted(by: { $0.width > $1.width }).first {
         result["setModeResult"] = CGDisplaySetDisplayMode(display, mode, nil).rawValue
     }
     result["width"] = CGDisplayPixelsWide(display)

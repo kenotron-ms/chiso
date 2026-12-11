@@ -15,6 +15,10 @@ on:
         description: Observe Markdown geometry and paint in a disposable native app (use with native_only)
         type: boolean
         default: false
+      markdown_preview_expect_readable:
+        description: Fail the focused Markdown observation if a preview is blank or editor state is lost
+        type: boolean
+        default: false
       signed_preview:
         description: Build a Developer ID signed and notarized DMG
         type: boolean
@@ -52,6 +56,7 @@ jobs:
     uses: ./.github/workflows/markdown-preview-observation.yml
     with:
       verification_runner: ${{ inputs.verification_runner || 'macos-26' }}
+      expect_readable: ${{ inputs.markdown_preview_expect_readable }}
 
   validate-scope:
     if: github.event_name == 'workflow_dispatch' && ((inputs.android_only && inputs.runtime_only) || (inputs.native_only && (inputs.android_only || inputs.runtime_only || inputs.signed_preview)) || (inputs.android_pwa_only && (inputs.android_only || inputs.runtime_only || inputs.native_only || inputs.signed_preview)))

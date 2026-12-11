@@ -3,6 +3,9 @@ name: Markdown preview Mac observation
 on:
   workflow_dispatch:
     inputs:
+      expect_readable:
+        type: boolean
+        default: false
       verification_runner:
         type: choice
         default: macos-26
@@ -11,6 +14,9 @@ on:
           - macos-26-intel
   workflow_call:
     inputs:
+      expect_readable:
+        type: boolean
+        default: false
       verification_runner:
         type: string
         default: macos-26
@@ -39,6 +45,8 @@ jobs:
           trap 'python3 desktop/verify-markdown-preview-mac.py --restore' EXIT
           desktop/build-mac.sh
       - name: Observe native Markdown geometry and paint
+        env:
+          CHISO_PREVIEW_EXPECT_READABLE: ${{ inputs.expect_readable && '1' || '0' }}
         run: python3 desktop/verify-markdown-preview-mac.py
       - uses: actions/upload-artifact@v4
         if: always()
