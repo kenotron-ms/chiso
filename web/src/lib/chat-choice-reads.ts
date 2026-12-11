@@ -1,16 +1,12 @@
 import { notificationFetch } from './app-notifications.js';
-import { readOfflineSnapshot, writeOfflineSnapshot, removeOfflineSnapshots } from './offline-snapshots.js';
-import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
+import { isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 
 type Read = { promise: Promise<Response>; controller: AbortController; consumers: number };
 const reads = new Map<string, Read>();
-onMissingChat(target => {
-  removeOfflineSnapshots(key => {if(!key.startsWith('choices:')) return false;const value=chatTarget(key.slice(8));return value?.id===target.id && value.host===target.host;});
+onMissingChat(() => {
   for (const [url, read] of reads) if (isMissingChat(url)) { reads.delete(url); read.controller.abort(); }
 });
 
-export function rememberChatChoices(url:string,value:unknown):void {writeOfflineSnapshot('choices:'+url,value);}
-export function savedChatChoices<T>(url:string):T | undefined {return readOfflineSnapshot<T>('choices:'+url)?.value;}
 
 // A read failure belongs beside its picker. Never report these as global
 // internet loss: an application 502 and a proxy 502 are distinct receipts.
@@ -39,15 +35,12 @@ export async function readChatChoices(url: string, signal?: AbortSignal): Promis
           if (attempt || permanent || ![502, 503, 504].includes(response.status)) {
             const body = await response.arrayBuffer();
             if (isMissingChat(url)) return missingChatResponse();
-            if(response.ok) {
-              try {writeOfflineSnapshot('choices:'+url,JSON.parse(new TextDecoder().decode(body)));} catch { /* Invalid JSON never becomes a snapshot. */ }
-            }
             return new Response(body, {status:response.status, statusText:response.statusText, headers:response.headers});
           }
           delay = Math.min(5000, Math.max(750, Number(response.headers.get('Retry-After') || 0) * 1000));
           await response.body?.cancel();
         } catch (error) {
-          if (controller.signal.aborted || attempt || !navigator.onLine) throw error;
+          if (controller.signal.aborted || attempt) throw error;
         }
         await new Promise<void>((resolve, reject) => {
           const abort = () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };

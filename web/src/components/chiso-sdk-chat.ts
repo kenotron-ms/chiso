@@ -1,16 +1,17 @@
+import { composeDraftMemory as draftCache, composeDraftFailures as draftStorageFailures, retainedComposeFiles as retainedComposeAttachments, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { readComposeCreation, saveComposeCreation } from '../lib/compose-creation.js';
 import type { ChisoSDKChatSettings } from './chiso-sdk-chat-settings.js';
 import './chiso-watch-alert.js';
-import { hasOfflineIdentity, isOfflineScopeConfirmed, offlineStorageKey } from '../lib/offline-scope.js';
-import { readOfflineSnapshot, writeOfflineSnapshot, removeOfflineSnapshots } from '../lib/offline-snapshots.js';
+import { hasBrowserStorageScope, browserStorageKey } from '../lib/browser-storage.js';
 import { isMissingChat, onMissingChat } from '../lib/missing-chats.js';
 import { notificationFetch as fetch, isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { mobileUtilityViewport } from '../ui/utility-pane-geometry.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
+import { browserDiagnostics } from '../lib/browser-diagnostics.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
@@ -102,24 +103,18 @@ type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor
 type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
 const transcriptCache = new Map<string, CachedTranscript>();
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
-const transcriptIdentity = (id:string,host='') => offlineStorageKey(JSON.stringify([BASE_PATH,host,id]));
-const transcriptCacheKey = (id:string,host='') => offlineStorageKey(`muxterm-chat-transcript:v4:${JSON.stringify([host,id])}`);
-const transcriptAliases = (id:string,host='') => [transcriptCacheKey(id,host),offlineStorageKey(`chat-transcript:v4:${JSON.stringify([BASE_PATH,host,id])}`,!host ? `muxterm-chat-transcript:v3:${id}` : undefined),offlineStorageKey(`chat-transcript:v3:${JSON.stringify([host,id])}`)];
+const transcriptIdentity = (id:string,host='') => browserStorageKey(JSON.stringify([BASE_PATH,host,id]));
 onMissingChat(({id,host})=>{
   const identity=transcriptIdentity(id,host);
   transcriptCache.delete(identity);retainedChatViews.delete(identity);
-  removeOfflineSnapshots(key => transcriptAliases(id,host).includes(key));
-  if (isOfflineScopeConfirmed()) {
-    for (const key of [...transcriptAliases(id,host),draftKey(id,'message',host),draftKey(id,'agent',host),pendingDraftKey(id,host)]) {
+  if (hasBrowserStorageScope()) {
+    for (const key of [draftKey(id,'message',host),draftKey(id,'agent',host),pendingDraftKey(id,host)]) {
       draftCache.delete(key);pendingDraftMemory.delete(key);
       try {localStorage.removeItem(key);} catch { /* Storage unavailable. */ }
     }
   }
 });
-const retainedComposeAttachments = new Map<string, Attachment[]>();
-const draftCache = new Map<string, string>();
-const draftStorageFailures = new Set<string>();
-const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => offlineStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`, !host ? `muxterm-chat-draft:${kind}:${id}` : undefined);
+const draftKey = (id: string, kind: 'message' | 'agent', host=chatHost(id)) => browserStorageKey(`chat-draft:${kind}:${JSON.stringify([host,id])}`);
 function readDraft(id: string, kind: 'message' | 'agent'): string {
   const key = draftKey(id, kind);
   if(draftCache.has(key))return draftCache.get(key)!;
@@ -129,17 +124,11 @@ function readDraft(id: string, kind: 'message' | 'agent'): string {
 function writeDraft(id: string, kind: 'message' | 'agent', value: string) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   const key = draftKey(id, kind);
-  draftCache.set(key, value);
-  if (!hasOfflineIdentity()) {draftStorageFailures.add(key); return;}
-  try {
-    if (value) localStorage.setItem(key, value);
-    else localStorage.removeItem(key);
-    if(hasOfflineIdentity())draftStorageFailures.delete(key);else draftStorageFailures.add(key);
-  } catch {draftStorageFailures.add(key); /* Keep the newest text in this tab. */ }
+  saveAuthoredDraft(key,value);
 }
 type PendingDraftReceipt = { inputId:string; draft:string; superseded?:boolean; attachmentIds?:string[] };
 const pendingDraftMemory = new Map<string, PendingDraftReceipt[]>();
-const pendingDraftKey = (id:string,host=chatHost(id)) => offlineStorageKey(`pending-inputs:${JSON.stringify([host,id])}`, !host ? `chiso.chat.pending-inputs:${id}` : undefined);
+const pendingDraftKey = (id:string,host=chatHost(id)) => browserStorageKey(`pending-inputs:${JSON.stringify([host,id])}`);
 function pendingDrafts(id:string): PendingDraftReceipt[] {
   if(pendingDraftMemory.has(pendingDraftKey(id)))return pendingDraftMemory.get(pendingDraftKey(id))!;
   try {
@@ -151,7 +140,7 @@ function pendingDrafts(id:string): PendingDraftReceipt[] {
 function savePendingDrafts(id:string, rows:PendingDraftReceipt[]) {
   if(isMissingChat(apiPathForHost(chatHost(id),`/api/sdk-chats/${encodeURIComponent(id)}`))) return;
   pendingDraftMemory.set(pendingDraftKey(id), rows.slice(-16));
-  if (!hasOfflineIdentity()) return;
+  if (!hasBrowserStorageScope()) return;
   try {
     if (rows.length) localStorage.setItem(pendingDraftKey(id), JSON.stringify(rows.slice(-16)));
     else localStorage.removeItem(pendingDraftKey(id));
@@ -165,17 +154,7 @@ function readTranscriptCache(id:string,host=''):CachedTranscript | undefined {
   const identity=transcriptIdentity(id,host);
   const memory=transcriptCache.get(identity);
   if(memory)return memory;
-  for(const key of transcriptAliases(id,host)) {
-    try {
-      const parsed=readOfflineSnapshot<CachedTranscript>(key)?.value ?? JSON.parse(localStorage.getItem(key)||'null') as CachedTranscript|null;
-      if(parsed && (!parsed.chat || parsed.chat.id===id && (parsed.chat.remoteHost||'')===host) && Array.isArray(parsed.blocks) && parsed.blocks.every(block=>
-        (block.kind==='user'||block.kind==='assistant') && typeof block.text==='string' && Number.isSafeInteger(block.turn) && Number.isSafeInteger(block.key))) {
-        transcriptCache.set(identity,parsed);
-        while(transcriptCache.size>8)transcriptCache.delete(transcriptCache.keys().next().value!);
-        return parsed;
-      }
-    } catch { /* A malformed legacy entry must not hide another valid version. */ }
-  }
+
   return undefined;
 }
 
@@ -184,7 +163,11 @@ import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, Ch
 
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
-type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
+type TurnRecoveryIssue = {
+  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'unsent-draft'|'command-attachments'; scope:string; operation:string;
+  text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
+};
+type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
 @customElement('chiso-sdk-chat')
 export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
@@ -311,6 +294,28 @@ export class ChisoSDKChat extends LitElement {
   @state() private queuedSend?: { id:string; target:string; draft:string; attachments:Attachment[]; kind:'user' | 'steer'; harness:string; generation?:string; selection?:Record<string,string> };
   @state() private queuedNotice = '';
   @state() private queuedSide?: {target:string;draft:string};
+  private sideCreationRetry?:number;
+  private sideCreationChecks = 0;
+  private sideCreationFlight = false;
+  private async recoverSideCreation() {
+    if (!this.isConnected || this.sessionId || !this.sideParentId || this.startingSideChat || this.sideCreationFlight) return;
+    const key = this.sideCreationKey(), tab = this.sideTabId;
+    const receipt = readComposeCreation(key);
+    if (!receipt) return;
+    this.sideCreationUncertain = true;
+    this.sideCreationFlight = true;
+    try {
+      const chat = await sdkChats.reconcileCreation(receipt.id,receipt.host);
+      if (chat && this.isConnected && !this.sessionId && key === this.sideCreationKey()) this.completeSideCreation(tab,chat,key,receipt.host);
+    } catch { /* A transport failure cannot authorize another creation. */ }
+    finally {
+      this.sideCreationFlight = false;
+      if (this.isConnected && !this.sessionId && key === this.sideCreationKey() && readComposeCreation(key) && this.sideCreationChecks++ < 12) {
+        window.clearTimeout(this.sideCreationRetry);
+        this.sideCreationRetry = window.setTimeout(() => {this.sideCreationRetry=undefined;void this.recoverSideCreation();},2000);
+      }
+    }
+  }
   private sideCreationKey() { return `side:${this.sideStartTarget()}`; }
   private sideStartTarget() { return JSON.stringify([this.sideRemoteHost,this.sideParentId,this.sideTabId]); }
   private settingsControl() { return this.shadowRoot?.querySelector<ChisoSDKChatSettings>('chiso-sdk-chat-settings'); }
@@ -322,7 +327,7 @@ export class ChisoSDKChat extends LitElement {
     if (this.queuedSide) {
       const pending = this.queuedSide;
       if (pending.target !== this.sideStartTarget() || pending.draft !== this.flushDraft() || this.sessionId) { this.cancelQueuedSend(); return; }
-      if (this.sideSelection && this.isConnected && navigator.onLine) { this.queuedSide = undefined; void this.startSideChat(pending.draft.trim()); }
+      if (this.sideSelection && this.isConnected) { this.queuedSide = undefined; void this.startSideChat(pending.draft.trim()); }
       return;
     }
     const intent = this.queuedSend;
@@ -341,10 +346,10 @@ export class ChisoSDKChat extends LitElement {
     if (!admission) {
       // Provider catalogs are previews; confirm the effective saved selection
       // before a preview read can authorize this queued input.
-      if (navigator.onLine && control?.requiresEffectiveConfirmation) control.requestReady();
+      if (control?.requiresEffectiveConfirmation) control.requestReady();
       return;
     }
-    if (!navigator.onLine || this.stopPending() || this.continuationOpen || this.recoveryPending || this.submittingSessions.has(this.activeSession)) return;
+    if (this.stopPending() || this.continuationOpen || this.recoveryPending || this.submittingSessions.has(this.activeSession)) return;
     const current = this.settingsControl()?.intendedSelection;
     if (intent.selection && (!current || Object.entries(intent.selection).some(([key,value]) => current[key] !== value))) {
       this.cancelQueuedSend('Chat settings changed. Review the controls and send again.'); return;
@@ -390,6 +395,14 @@ export class ChisoSDKChat extends LitElement {
   private historyAbort?: AbortController;
   private historyEpoch = 0;
   private activeSession = '';
+  @state() private unsentIssue?:{id:string;scope:string;draft:string;detail:string};
+  private issueFlights = new Set<string>();
+  @state() private commandAttachmentIssue?:{id:string;scope:string;draft:string};
+  private commandIssue?: {id:string; scope:string; turn:number; generation:number; version?:number; detail:string};
+  private issueScope() {
+    return JSON.stringify([browserStorageKey('turn-recovery'),this.activeSession,this.sessionId,this.currentChatHost(),this.chat?.harness,this.historyEpoch,this.selectedAgent]);
+  }
+
   private draftRevisions = new Map<string, number>();
   private submittingSessions = new Set<string>();
   private historyFrom = 0;
@@ -837,6 +850,7 @@ export class ChisoSDKChat extends LitElement {
     });
   }
   override disconnectedCallback() {
+    window.clearTimeout(this.sideCreationRetry);
     if (this.workDigestTimer) window.clearTimeout(this.workDigestTimer);
     this.workDigestTimer = undefined;
     if (this.workReferenceTimer) window.clearTimeout(this.workReferenceTimer);
@@ -962,8 +976,10 @@ export class ChisoSDKChat extends LitElement {
   private readonly onOffline = () => {this.requestUpdate();};
   private readonly onOnline = () => {
     this.requestUpdate();
+    this.sideCreationChecks = 0; void this.recoverSideCreation();
     if (!this.isConnected || !this.activeSession || document.hidden) return;
     this.idleSuspended = false;
+    void this.reconcileInputReceipts();
     this.retryConnection();
   };
   override willUpdate(changed: Map<string, unknown>) {
@@ -974,7 +990,7 @@ export class ChisoSDKChat extends LitElement {
     if (changed.has('sessionId')) { this.drawerMounted = false; this.connect(); void this.loadScheduledJob(); }
     if (this.drawerOpen) this.drawerMounted = true;
     if (changed.has('chat') || changed.has('sessionId')) {
-      const scope = this.chat?.id === this.sessionId ? offlineStorageKey(JSON.stringify([this.sessionId,this.chat.remoteHost || ''])) : '';
+      const scope = this.chat?.id === this.sessionId ? browserStorageKey(JSON.stringify([this.sessionId,this.chat.remoteHost || ''])) : '';
       if (scope !== this.workReferenceScope) {
         this.workReferenceScope = scope;
         for (const unsubscribe of this.workSubscriptions.values()) unsubscribe();
@@ -1001,11 +1017,18 @@ export class ChisoSDKChat extends LitElement {
     } catch { /* Chat remains usable if job metadata is unavailable. */ }
   }
   override updated(changed: Map<string, unknown>) {
+    // Preserve local evidence independently of chip eligibility. The diagnostic
+    // ring classifies/redacts messages and never publishes a notification.
+    for (const key of ['error','clipboardError','dictationError','recoveryError','goalNotice','goalifyError','chatActionError','agentHistoryError','detailsError','questionError'] as const) {
+      if (changed.has(key) && this[key]) void browserDiagnostics.record({component:'chat',operation:key,error:this[key]});
+    }
+    if ((changed.has('agentNotice') || changed.has('agentNoticeFailed')) && this.agentNoticeFailed && this.agentNotice)
+      void browserDiagnostics.record({component:'chat',operation:'agent-notice',error:this.agentNotice});
     if (changed.has('compact')) this.resizeUtilityForSpace();
     if (this.isConnected && this.activeSession && changed.has('attachments')) saveComposeAttachments(draftKey(this.activeSession,'message'),this.attachments);
     if (this.sideParentId && !this.sessionId) {
       const prior = readComposeCreation(this.sideCreationKey());
-      if (prior && !this.startingSideChat) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; }
+      if (prior && !this.startingSideChat) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; if (!this.sideCreationRetry) void this.recoverSideCreation(); }
     }
     if (this.standalone && changed.has('chat') && this.chat) {
       document.title = `${this.chat.title || 'Chat'} · Chiso`;
@@ -1273,7 +1296,6 @@ export class ChisoSDKChat extends LitElement {
     this.loadedEvents=[];this.liveEvents=[];this.resetTranscript();
     const id=this.sessionId, host=this.currentChatHost();
     transcriptCache.delete(transcriptIdentity(id,host));retainedChatViews.delete(transcriptIdentity(id,host));
-    if(isOfflineScopeConfirmed()) {try {localStorage.removeItem(transcriptCacheKey(id,host));} catch { /* storage unavailable */ }}
     this.chat=undefined;
   }
   private connect() {
@@ -1297,6 +1319,7 @@ export class ChisoSDKChat extends LitElement {
     this.clipboardError = '';
     this.amplifierVision = undefined;
     this.activeSession = this.sessionId;
+    void this.reconcileInputReceipts();
     this.drawerOpen = false;
     this.previewFocused = false;
     try {
@@ -1478,6 +1501,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private onDraftInput(event: InputEvent) {
+    this.unsentIssue = undefined;
     if (!this.queuedSend && !this.queuedSide) this.queuedNotice = '';
     this.cancelQueuedSend();
     this.stopDictation();
@@ -1666,11 +1690,7 @@ export class ChisoSDKChat extends LitElement {
     const snapshot = { blocks, chat, scroll } as CachedTranscript;
     transcriptCache.set(transcriptIdentity(this.activeSession,this.currentChatHost(this.activeSession)), snapshot);
     while (transcriptCache.size > 8) transcriptCache.delete(transcriptCache.keys().next().value!);
-    if(writeOfflineSnapshot(transcriptCacheKey(this.activeSession,this.currentChatHost(this.activeSession)),snapshot)) {
-      for(const key of transcriptAliases(this.activeSession,this.currentChatHost(this.activeSession))) {
-        try {localStorage.removeItem(key);} catch { /* The successful bounded copy owns restoration. */ }
-      }
-    }
+
   };
   private queueTranscriptCache() {
     if (this.cacheTimer) return;
@@ -1789,7 +1809,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private scheduleReconnect(epoch: number, retry: () => void) {
     if (epoch !== this.historyEpoch) return;
-    if (document.hidden || !navigator.onLine) { this.idleSuspended = true; return; }
+    if (document.hidden) { this.idleSuspended = true; return; }
     this.reconnectFailures = Math.min(this.reconnectFailures + 1, 8);
     if (this.reconnectFailures >= 7) {
       this.reconnectFailed = true;
@@ -2365,6 +2385,7 @@ export class ChisoSDKChat extends LitElement {
         input:completed ? previous?.input : event.raw ?? previous?.input,
         output:completed ? event.raw ?? previous?.output : previous?.output,
       };
+      if (!this.replaying && completed && this.toolFailed(tool)) void browserDiagnostics.record({component:'chat',operation:'tool-result',error:'tool-failed'});
       if (index >= 0) blocks[index] = tool;
       else if (input) {
         // Recovered activity can arrive after its turn has already been journaled.
@@ -2395,7 +2416,10 @@ export class ChisoSDKChat extends LitElement {
       else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'delegate', text:event.failed ? 'Failed' : 'Completed', name:event.agent || 'Agent', id:event.childSessionId, done:true, failed:event.failed });
     } else if (event.type === 'tool.result') {
       let index = -1; for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].kind === 'tool' && blocks[i].id === event.toolId) { index = i; break; }
-      if (index >= 0) blocks[index] = { ...blocks[index], output:event.raw, done:true };
+      if (index >= 0) {
+        blocks[index] = { ...blocks[index], output:event.raw, done:true };
+        if (!this.replaying && this.toolFailed(blocks[index])) void browserDiagnostics.record({component:'chat',operation:'tool-result',error:'tool-failed'});
+      }
     } else if (event.type === 'turn.continued') {
       for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
     } else if (event.type === 'turn.completed') {
@@ -2483,6 +2507,7 @@ export class ChisoSDKChat extends LitElement {
       if(!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'error' || event.type === 'session.uncertain' || event.type === 'session.recovery-required') {
+      if (!this.replaying) void browserDiagnostics.record({component:'chat',operation:'turn-outcome',error:event.message || event.type});
       this.turnFinished.set(this.currentTurn, eventTime);
       this.unsuccessfulTurns.set(this.currentTurn, this.stopRequests.has(this.currentTurn) ? 'Stop unconfirmed' : event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
       this.stopping = false;
@@ -2675,15 +2700,28 @@ export class ChisoSDKChat extends LitElement {
         continue;
       }
       // The upload response is authoritative about image versus generic file.
-      const item: Attachment = { localId: crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading: true };
+      const item: Attachment = { uploadAttempt:crypto.randomUUID(), localId: crypto.randomUUID(), file, preview:file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined, uploading: true };
       this.attachments = [...this.attachments, item];
       void this.upload(item);
     }
   }
   private async upload(item: Attachment) {
+    const identity = browserStorageKey('attachment-upload');
+    const session = this.activeSession;
+    const host = this.currentChatHost();
+    const target = this.chatPath(`/api/sdk-chats/${encodeURIComponent(session)}`,session);
+    const current = () => this.isConnected && session === this.activeSession && host === this.currentChatHost();
+    const items = () => current() ? this.attachments : retainedComposeAttachments.get(target) || [];
+    const update = (change:(item:Attachment)=>Attachment) => {
+      if (identity !== browserStorageKey('attachment-upload')) return;
+      const next = items().map(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt) ? change(a) : a);
+      if (current()) this.attachments = next;
+      else retainedComposeAttachments.set(target,next);
+      saveComposeAttachments(draftKey(session,'message',host),next);
+    };
     const form = new FormData(); form.append('file', item.file);
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.chat?.remoteHost || '', '/api/sdk-chat-attachments')), {
+      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chat-attachments')), {
         method: 'POST', headers: { 'X-Chiso-Chat-Attachment': '1' }, body: form,
       });
       const body = await response.text();
@@ -2691,14 +2729,13 @@ export class ChisoSDKChat extends LitElement {
       try { payload = JSON.parse(body) as typeof payload; } catch { /* Preserve non-JSON server errors below. */ }
       if (!response.ok) throw new Error(payload.reason || body.trim() || `Upload failed (${response.status})`);
       if (!payload.id || !payload.kind) throw new Error('Upload response lacked attachment details');
-      if (!this.attachments.some(a => a.localId === item.localId)) return;
+      if (identity !== browserStorageKey('attachment-upload') || !items().some(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt))) return;
       if (payload.kind !== 'image' && item.preview) URL.revokeObjectURL(item.preview);
-      this.attachments = this.attachments.map(a => a.localId === item.localId
-        ? { ...a, id: payload.id, kind: payload.kind, preview:payload.kind === 'image' ? item.preview : undefined, uploading: false } : a);
+      update(a => ({ ...a, error:undefined, id:payload.id, kind:payload.kind, preview:payload.kind === 'image' ? item.preview : undefined, uploading:false }));
     } catch (error) {
-      if (!this.attachments.some(a => a.localId === item.localId)) return;
-      this.attachments = this.attachments.map(a => a.localId === item.localId
-        ? { ...a, uploading: false, error: error instanceof Error ? error.message : String(error) } : a);
+      void browserDiagnostics.record({component:'chat',operation:'attachment-upload',error});
+      if (identity !== browserStorageKey('attachment-upload') || !items().some(a => (a.localId === item.localId && a.uploadAttempt === item.uploadAttempt))) return;
+      update(a => ({ ...a, uploading:false, error:error instanceof Error ? error.message : String(error) }));
     }
   }
   private removeAttachment(localId: string) {
@@ -2890,7 +2927,6 @@ export class ChisoSDKChat extends LitElement {
     </div>`;
   }
   private async steerAgent() {
-    if (navigator.onLine === false) {this.flushAgentDraft(); return;}
     this.stopDictation();
     const agent = this.agents().find(item => item.id === this.selectedAgent);
     const originalDraft = this.flushAgentDraft();
@@ -3482,37 +3518,92 @@ export class ChisoSDKChat extends LitElement {
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
     </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
   }
-  private turnErrors(turn:number):string[] {
-    const settings = this.settingsControl()?.issue;
-    const sideSettings = this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue;
-    const errors = [this.error,settings,sideSettings,this.clipboardError,this.dictationError,this.recoveryError,this.goalNotice,
-      this.commandFailed ? this.commandNotice : '',this.goalifyError,this.chatActionError,this.agentHistoryError,this.agentNoticeFailed ? this.agentNotice : ''];
-    for (const block of this.blocks) if (block.turn === turn) {
-      if (block.kind === 'error') errors.push(block.text);
-      else if (block.kind === 'tool' && this.toolFailed(block)) errors.push(`${block.name || 'Tool'} failed.`);
+  // Eligibility comes from an unresolved operation with a real scoped handler.
+  // Native tool failures and transport/receipt diagnostics never enter this list.
+  private turnIssues(turn:number):TurnRecoveryIssue[] {
+    if (!this.isConnected || this.sessionId !== this.activeSession || this.missingChat) return [];
+    const scope = this.issueScope();
+    const issues:TurnRecoveryIssue[] = [];
+    for (const file of this.attachments) if (file.error && !file.uploading && !file.id) {
+      issues.push({id:`attachment:${file.localId}`,kind:'attachment',scope,operation:file.uploadAttempt || file.localId,
+        text:`${file.file.name}: ${file.error}`,actions:[
+          {id:'retry',label:'Retry upload',run:() => {
+            const retry = {...file,uploadAttempt:crypto.randomUUID(),error:undefined,uploading:true};
+            this.attachments = this.attachments.map(item => item.localId === file.localId ? retry : item);
+            return this.upload(retry);
+          }},
+          {id:'clear',label:'Clear attachment',run:() => this.removeAttachment(file.localId)},
+        ]});
     }
-    const outcome = this.unsuccessfulTurns.get(turn);
-    if (outcome && /failed|unknown|unconfirmed|interrupted/i.test(outcome)) errors.push(outcome);
-    if (this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused') errors.push('This turn was interrupted. Partial output is preserved.');
-    if (this.sideCreationUncertain || (pendingDrafts(this.activeSession).length && !this.submittingSessions.has(this.activeSession))) errors.push('Message acceptance needs confirmation before another send.');
-    if (draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message'))) errors.push('This draft could not be saved. Keep this window open.');
-    for (const file of this.attachments) if (file.error) errors.push(`${file.file.name}: ${file.error}`);
-    return [...new Set(errors.filter((error):error is string => !!error))];
+    const kind = this.selectedAgent ? 'agent' : 'message';
+    const key = draftKey(this.activeSession,kind);
+    const draft = kind === 'agent' ? this.agentDraft : this.draft;
+    if (draft && draftStorageFailures.has(key)) issues.push({id:`draft:${key}`,kind:'draft-storage',scope,operation:key,
+      text:'This draft is only in this window. Retry saving before closing it.',actions:[{id:'retry',label:'Retry saving draft',run:() => {
+        // Read the current editor, never restore an older captured draft.
+        const value = kind === 'agent' ? this.flushAgentDraft() : this.flushDraft();
+        writeDraft(this.activeSession,kind,value);
+        this.requestUpdate();
+      }}]});
+    const attachedCommand = this.commandAttachmentIssue;
+    if (attachedCommand && this.commandFailed && attachedCommand.scope === scope && this.attachments.length &&
+        attachedCommand.draft === (this.pendingDraft ?? this.draft)) issues.push({
+      id:attachedCommand.id,kind:'command-attachments',scope,operation:this.attachments.map(file=>file.localId).join(','),
+      text:'Remove attachments before running this chat command.',actions:[{id:'review',label:'Review attachments',run:() => {
+        this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
+        this.shadowRoot?.querySelector('chiso-ui-attachment')?.shadowRoot?.querySelector<ChisoUIButton>('.remove')?.focus();
+      }}],
+    });
+    const unsent = this.unsentIssue;
+    if (unsent && unsent.scope === scope && unsent.draft === (this.pendingDraft ?? this.draft) &&
+        !pendingDrafts(this.activeSession).some(row => row.inputId === unsent.id)) issues.push({
+      id:`unsent:${unsent.id}`,kind:'unsent-draft',scope,operation:unsent.id,
+      text:`This message was not sent. ${unsent.detail}`,actions:[{id:'edit',label:'Edit unsent draft',run:() => {
+        this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
+        this.focusComposer();
+      }}],
+    });
+    const settings = this.settingsControl()?.recoveryIssue;
+    if (settings) issues.push({id:`settings:${settings.id}`,kind:'settings',scope,operation:settings.id,
+      text:settings.text,actions:[{id:'retry',label:'Check selected settings',run:settings.retry}]});
+    const command = this.commandIssue;
+    if (command && command.scope === scope && command.turn === turn && command.generation === this.commandGeneration && this.commandFailed && !this.commandPending) {
+      issues.push({id:command.id,kind:'goal-command',scope,operation:String(command.generation),text:command.detail,
+        actions:[{id:'inspect',label:'Review goal',run:() => {
+          // An uncertain mutation is inspected, never blindly rerun or cleared.
+          this.openGoalTab(); void this.refreshGoal();
+        }}]});
+    }
+    return issues;
+  }
+  private async runIssueAction(issue:TurnRecoveryIssue, actionId:string) {
+    if (issue.scope !== this.issueScope() || this.issueFlights.has(issue.id)) return;
+    const current = this.turnIssues(this.activityTurn()).find(item => item.id === issue.id && item.scope === issue.scope && item.operation === issue.operation);
+    const action = current?.actions.find(item => item.id === actionId);
+    if (!action) return;
+    this.issueFlights.add(issue.id); this.requestUpdate();
+    try { await action.run(); }
+    catch (error) { void browserDiagnostics.record({component:'chat',operation:'issue-recovery',error}); }
+    finally { this.issueFlights.delete(issue.id); this.requestUpdate(); }
+  }
+  private issueDetails(issues:TurnRecoveryIssue[]) {
+    return html`${issues.map(issue => html`<section aria-label="Recovery issue" data-issue-kind=${issue.kind}>
+      <p class="activity-detail">${issue.text}</p><div class="activity-actions">${issue.actions.map(action => html`
+        <chiso-ui-button size="small" variant="quiet" ?disabled=${this.issueFlights.has(issue.id)}
+          @click=${() => void this.runIssueAction(issue,action.id)}>${action.label}</chiso-ui-button>`)}
+      </div></section>`)}`;
   }
   private sendStatusDetails() {
+    const scope = this.issueScope();
+    const guard = (run:()=>unknown) => () => { if (this.isConnected && scope === this.issueScope()) return run(); };
     const pending = !!this.queuedSend || !!this.queuedSide;
-    const unconfirmed = pendingDrafts(this.activeSession).length > 0 && !this.submittingSessions.has(this.activeSession);
-    return html`${pending || this.queuedNotice ? html`<section aria-label="Pending send"><strong>${pending ? 'Pending send' : 'Send'}</strong><p class="activity-detail">${pending ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice}</p>${pending ? html`<div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedSend();this.focusComposer();}}>Cancel send</chiso-ui-button>${this.settingsControl()?.readinessIssue ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady()}>Retry settings</chiso-ui-button>` : nothing}</div>` : nothing}</section>` : nothing}
-      ${unconfirmed || this.sideCreationUncertain ? html`<section aria-label="Message confirmation"><strong>Message confirmation</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${async () => {
-        if (this.sideCreationUncertain) { const tab=this.sideTabId;const chat=await sdkChats.reconcileCreation(this.sideCreationId,this.sideCreationHost).catch(()=>undefined);if(chat&&tab===this.sideTabId)this.completeSideCreation(tab,chat,this.sideCreationKey(),this.sideCreationHost); }
-        else await this.reconcileInputReceipts();
-      }}>Check status</chiso-ui-button></div></section>` : nothing}
-      ${this.settingsControl()?.issue && !pending ? html`<section aria-label="Chat settings"><strong>Chat settings</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.settingsControl()?.requestReady(true)}>Retry settings</chiso-ui-button></div></section>` : nothing}
-      ${this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue ? html`<section aria-label="Side chat settings"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${() => this.shadowRoot?.querySelector<HTMLElement & {requestReady():void}>('chiso-side-chat-start-settings')?.requestReady()}>Retry settings</chiso-ui-button></div></section>` : nothing}
-      ${this.agentHistoryError ? html`<section aria-label="Agent history"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryAgentHistory}>Retry agent history</chiso-ui-button></div></section>` : nothing}
-      ${this.reconnectFailed ? html`<section aria-label="Connection"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${this.retryConnection}>Retry connection</chiso-ui-button></div></section>` : nothing}
+    return html`${pending || this.queuedNotice ? html`<section aria-label="Pending send"><strong>${pending ? 'Pending send' : 'Send'}</strong><p class="activity-detail">${pending ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice}</p>${pending ? html`<div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => {this.cancelQueuedSend();this.focusComposer();})}>Cancel send</chiso-ui-button>${this.settingsControl()?.readinessIssue ? html`<chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.settingsControl()?.requestReady())}>Retry settings</chiso-ui-button>` : nothing}</div>` : nothing}</section>` : nothing}
+      ${this.settingsControl()?.issue && !pending ? html`<section aria-label="Chat settings"><strong>Chat settings</strong><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.settingsControl()?.requestReady(true))}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue ? html`<section aria-label="Side chat settings"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.shadowRoot?.querySelector<HTMLElement & {requestReady():void}>('chiso-side-chat-start-settings')?.requestReady())}>Retry settings</chiso-ui-button></div></section>` : nothing}
+      ${this.agentHistoryError ? html`<section aria-label="Agent history"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.retryAgentHistory())}>Retry agent history</chiso-ui-button></div></section>` : nothing}
+      ${this.reconnectFailed ? html`<section aria-label="Connection"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.retryConnection())}>Retry connection</chiso-ui-button></div></section>` : nothing}
       ${this.chat?.recoveryChecking ? html`<section><p class="activity-detail">Checking the interrupted turn.</p></section>` : nothing}
-      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused' && !this.stopPending() ? html`<section aria-label="Interrupted turn"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" ?disabled=${this.recoveryPending} @click=${() => void this.continueInterruptedTurn()}>Continue interrupted turn</chiso-ui-button></div></section>` : nothing}`;
+      ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused' && !this.stopPending() ? html`<section aria-label="Interrupted turn"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" ?disabled=${this.recoveryPending} @click=${guard(() => void this.continueInterruptedTurn())}>Continue interrupted turn</chiso-ui-button></div></section>` : nothing}`;
   }
   private activity() {
     const goal = this.activityGoal();
@@ -3523,14 +3614,16 @@ export class ChisoSDKChat extends LitElement {
     const usage = this.turnUsage.get(turn);
     const cost = typeof usage === 'object' ? formatUsageCost(usage.reportedCostUsd ?? usage.estimatedCostUsd) : undefined;
     const label = elapsed || (this.queuedSend || this.queuedSide ? 'Send pending' : 'Activity');
-    const errors = this.turnErrors(turn);
-    return keyed(this.sessionId, chatActivity({errors,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
+    const issues = this.turnIssues(turn);
+    const errors = issues.map(issue => issue.text);
+    return keyed(this.sessionId, chatActivity({errors,issueDetails:true,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}<span role=${this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? 'status' : 'timer'}>${label}</span></span>
         ${cost ? html`<span class="activity-chip-part activity-cost">${typeof usage === 'object' && usage.partial ? 'Partial ' : ''}${typeof usage === 'object' && usage.reportedCostUsd === undefined ? 'Est. ' : ''}${cost}</span>` : nothing}
         ${!goal && this.unsuccessfulTurns.get(turn)?.startsWith('Stopped') ? html`<span class="activity-chip-part">${icon(Square,{size:13})}Stopped</span>` : nothing}
         ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone} title=${goal.label}>${icon(goal.glyph,{size:13})}</span><span class="activity-goal-label">${goal.label}</span></span>` : nothing}
 `,
       content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
+        ${this.issueDetails(issues)}
         ${this.sendStatusDetails()}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           ${this.activityGoalControls()}
@@ -3553,9 +3646,10 @@ export class ChisoSDKChat extends LitElement {
     const {action,label} = goalControl(record.state,record.humanPaused);
     const finished = label === 'Reset';
     const primaryLabel = action === 'pause' ? 'Pause goal' : 'Resume goal';
-    const disabled = navigator.onLine === false || pending || uncertain || !supported;
+    const disabled = pending || uncertain || !supported;
     const target = {version:record.controlVersion, revision:record.requestedRevision};
-    const run = (action:'pause'|'resume'|'clear') => void this.executeChatCommand({name:'goal',action}, undefined, target);
+    const scope = this.issueScope();
+    const run = (action:'pause'|'resume'|'clear') => {if (scope === this.issueScope()) void this.executeChatCommand({name:'goal',action}, undefined, target);};
     const feedback = this.goalNotice || (this.commandFailed ? this.commandNotice : '') ||
       (pending ? 'Waiting for goal control confirmation…' : uncertain ? 'Delivery is uncertain. Open Goal to inspect before trying again.' :
         control && ['failed','unsupported'].includes(control.status) ? control.detail || 'Goal change failed. Open Goal to inspect, then try again.' : '');
@@ -3587,21 +3681,30 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     if (originalDraft !== undefined && this.attachments.length) {
+      this.commandIssue = undefined;
+      this.commandAttachmentIssue = {id:crypto.randomUUID(),scope:this.issueScope(),draft:originalDraft};
       this.commandFailed = true;
       this.commandNotice = 'Remove attachments before running a chat command.';
       return;
     }
     const sessionId = this.activeSession;
     const generation = ++this.commandGeneration;
+    this.commandAttachmentIssue = undefined;
+    this.commandIssue = undefined;
+    const issueScope = this.issueScope();
+    const goalTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/goal`);
+    const issueTurn = this.activityTurn();
+    let issueVersion:number|undefined;
     this.commandPending = true;
     this.commandFailed = false;
     this.commandNotice = '';
     try {
-      const read = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/goal`), { cache:'no-store' });
+      const read = await fetch(goalTarget, { cache:'no-store' });
       if (!read.ok) throw new Error((await read.text()).trim());
       const current = await read.json() as GoalDocument;
-      if (generation !== this.commandGeneration || sessionId !== this.activeSession) return;
+      if (generation !== this.commandGeneration || sessionId !== this.activeSession || issueScope !== this.issueScope()) return;
       this.goalDocument = current;
+      issueVersion = current.controlVersion;
       if (target && (current.controlVersion !== target.version || current.requestedRevision !== target.revision)) throw new Error('The goal changed. Review the current goal before trying again.');
       if (target && current.receipts.some(receipt => ['dispatching','uncertain'].includes(receipt.status))) throw new Error('A goal change needs confirmation. Open Goal to inspect before trying again.');
       if (command.action === 'inspect') {
@@ -3609,22 +3712,24 @@ export class ChisoSDKChat extends LitElement {
         if (this.currentGoalText(current)) this.openGoalTab();
         else this.commandNotice = 'No goal is set for this chat. Type /goal followed by a condition.';
       } else {
-        const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/goal`), {
+        const response = await fetch(goalTarget, {
           method:'PATCH', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({ action:command.action, objective:command.condition || '', clientRef:crypto.randomUUID(), expectedVersion:current.controlVersion }),
         });
         if (!response.ok) throw new Error((await response.text()).trim());
         const record = await response.json() as GoalDocument;
-        if (generation !== this.commandGeneration || sessionId !== this.activeSession) return;
+        if (generation !== this.commandGeneration || sessionId !== this.activeSession || issueScope !== this.issueScope()) return;
         this.goalDocument = record;
         this.commandFailed = false;
       }
       if (generation === this.commandGeneration && sessionId === this.activeSession && originalDraft !== undefined && this.flushDraft() === originalDraft) this.setDraft('');
-      if (generation === this.commandGeneration && sessionId === this.activeSession) void this.scrollToBottom();
+      if (generation === this.commandGeneration && sessionId === this.activeSession && issueScope === this.issueScope()) void this.scrollToBottom();
     } catch (error) {
-      if (generation === this.commandGeneration && sessionId === this.activeSession) {
+      if (generation === this.commandGeneration && sessionId === this.activeSession && issueScope === this.issueScope()) {
         this.commandFailed = true;
         this.commandNotice = String(error instanceof Error ? error.message : error);
+        if (issueScope === this.issueScope()) this.commandIssue = {id:crypto.randomUUID(),scope:issueScope,turn:issueTurn,generation,version:issueVersion,detail:this.commandNotice};
+        void browserDiagnostics.record({component:'chat',operation:'goal-command',error});
       }
     } finally {
       if (generation === this.commandGeneration) this.commandPending = false;
@@ -3632,15 +3737,18 @@ export class ChisoSDKChat extends LitElement {
   }
   private async reconcileInputReceipts() {
     const sessionId = this.activeSession;
-    const url = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`, sessionId);
+    const receipts = pendingDrafts(sessionId);
+    if (!receipts.length) return;
     try {
+      const ids = receipts.map(row => row.inputId).join(',');
+      const url = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/input-receipts?${new URLSearchParams({ids})}`,sessionId);
       const response = await fetch(url, {cache:'no-store'}, {reportErrors:false});
-      if (!response.ok) throw new Error('Could not check message acceptance. Try again.');
-      const page = await response.json() as HistoryPage;
-      for (const event of page.events) if (event.type === 'input.accepted' && event.inputId) this.settleInputDraft(sessionId, event.inputId);
-      if (sessionId === this.activeSession) { this.error = pendingDrafts(sessionId).length ? 'Acceptance is still unconfirmed. The message has not been replayed.' : ''; this.requestUpdate(); }
-    } catch (error) { if (sessionId === this.activeSession) this.error = String(error); }
+      if (!response.ok) return;
+      const {accepted} = await response.json() as {accepted:string[]};
+      for (const id of accepted) this.settleInputDraft(sessionId,id);
+    } catch { /* Stream/reconnect will inspect the same receipt; never resend. */ }
   }
+
   private settleInputDraft(sessionId:string, inputId:string): void {
     const receipts = pendingDrafts(sessionId);
     const receipt = receipts.find(row => row.inputId === inputId);
@@ -3661,7 +3769,6 @@ export class ChisoSDKChat extends LitElement {
   }
 
   private async send(intent?: NonNullable<ChisoSDKChat['queuedSend']>, admission?: ChisoSDKChatSettings['admission']) {
-    if (navigator.onLine === false) {this.flushDraft(); return;}
     if (this.continuationOpen || this.stopPending()) return;
     this.stopDictation();
     const originalDraft = this.flushDraft();
@@ -3686,7 +3793,7 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     const content = this.chat?.harness === 'amplifier-unified' ? originalDraft : trimmed;
-    if ((!trimmed && !this.attachments.length) || this.stopPending() || this.recoveryPending || pendingDrafts(this.activeSession).length > 0 || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
+    if ((!trimmed && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || a.error) || (this.busy && this.attachments.length > 0)) return;
     if (!intent) {
       if (this.queuedSend) return;
       this.queuedNotice = '';
@@ -3700,12 +3807,14 @@ export class ChisoSDKChat extends LitElement {
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = '';
     const kind = intent.kind;
     const sessionId = this.activeSession;
+    const issueScope = this.issueScope();
+    this.unsentIssue = undefined;
     this.submittingSessions.add(sessionId);
     const draftRevision = this.draftRevisions.get(draftKey(sessionId, 'message')) || 0;
     const sent = this.attachments;
     const id = intent.id;
     const target = intent.target;
-    const historyTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/history?view=messages`, sessionId);
+    const receiptTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/input-receipts?${new URLSearchParams({ids:intent.id})}`, sessionId);
     savePendingDrafts(sessionId, [...pendingDrafts(sessionId), {inputId:id, draft:originalDraft, attachmentIds:sent.flatMap(item => item.id ? [item.id] : [])}]);
     let definitivelyRejected = false;
     const wasBusy = this.busy;
@@ -3746,8 +3855,8 @@ export class ChisoSDKChat extends LitElement {
       let accepted=this.activeSession===sessionId && this.loadedEvents.some(event=>event.type==='input.accepted' && event.inputId===id);
       if(!accepted && isConnectionRecoveryError(error)) {
         try {
-          const response=await fetch(historyTarget,{cache:'no-store'},{reportErrors:false});
-          if(response.ok) {const history=await response.json() as HistoryPage;accepted=history.events.some(event=>event.type==='input.accepted' && event.inputId===id);}
+          const response=await fetch(receiptTarget,{cache:'no-store'},{reportErrors:false});
+          if(response.ok) {const receipt=await response.json() as {accepted:string[]};accepted=receipt.accepted.includes(id);}
         } catch { /* An unknown outcome keeps the original intervention path. */ }
       }
       if(accepted) {
@@ -3759,7 +3868,8 @@ export class ChisoSDKChat extends LitElement {
       }
       if (!definitivelyRejected) {
         if (this.activeSession === sessionId) {
-          this.error = 'Message acceptance is unconfirmed. Check status before sending again.';
+          this.error = '';
+          void this.reconcileInputReceipts();
           this.requestUpdate();
         }
         return;
@@ -3771,6 +3881,7 @@ export class ChisoSDKChat extends LitElement {
       const restored = edited && saved ? `${originalDraft}\n\n${saved}` : originalDraft;
       if (this.activeSession !== sessionId) { writeDraft(sessionId, 'message', restored); return; }
       this.error = String(error); this.setDraft(restored);
+      if (issueScope === this.issueScope()) this.unsentIssue = {id,scope:issueScope,draft:restored,detail:error instanceof Error ? error.message : String(error)};
       this.pendingInputs.delete(id);
       this.blocks = this.blocks.filter(block => block.key !== key && !(block.kind === 'progress' && block.turn === this.currentTurn && !wasBusy));
       if (!wasBusy) { this.busy = false; this.turnStarted.delete(this.currentTurn); }
@@ -3780,14 +3891,14 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private async startSideChat(prompt: string) {
-    if (!prompt || this.startingSideChat || this.sideCreationUncertain || !this.sideSelection) return;
+    if (!prompt || this.startingSideChat || !this.sideSelection) return;
     const tabId = this.sideTabId;
     const parentId = this.sideParentId;
     const remoteHost = this.sideRemoteHost;
     const selection = this.sideSelection;
     const creationKey = this.sideCreationKey();
     const prior = readComposeCreation(creationKey);
-    if (prior) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; return; }
+    if (prior) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; this.sideCreationChecks = 0; void this.recoverSideCreation(); return; }
     this.startingSideChat = true;
     this.error = '';
     try {
@@ -3803,10 +3914,12 @@ export class ChisoSDKChat extends LitElement {
       }
     } finally {
       if (this.sideTabId === tabId) this.startingSideChat = false;
+      if (this.sideCreationUncertain) void this.recoverSideCreation();
     }
   }
   private completeSideCreation(tabId:string, chat:SDKChat, key:string, host:string) {
     const receipt = readComposeCreation(key);
+    window.clearTimeout(this.sideCreationRetry);this.sideCreationRetry=undefined;
     rememberChatHost(chat.id,host);
     if (receipt?.superseded && receipt.recoveryDraft !== undefined) writeDraft(chat.id,'message',receipt.recoveryDraft);
     saveComposeCreation(key,undefined);
@@ -3934,11 +4047,11 @@ export class ChisoSDKChat extends LitElement {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
     const mode = this.stopPending() ? 'task-stop' : this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
-    const disabled = navigator.onLine === false ? true : sideStart ? !this.draftHasContent || this.startingSideChat || this.sideCreationUncertain || !!this.queuedSide
+    const disabled = sideStart ? !this.draftHasContent || this.startingSideChat || !!this.queuedSide
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending()
       : this.chat?.recoveryChecking ? true
-      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || pendingDrafts(this.activeSession).length > 0 || !!this.queuedSend || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
+      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || !!this.queuedSend || this.submittingSessions.has(this.activeSession) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'voice-open' ? this.showVoice() : mode === 'task-stop' ? void this.stop() : void this.send()}>${keyed(mode, html`<span class="send-icon">${glyph}</span>`)}</chiso-ui-button>`;
@@ -3949,7 +4062,7 @@ export class ChisoSDKChat extends LitElement {
   private sendAgentButton() {
     const mode = this.stopPending() ? 'task-stop' : this.agentDraftHasContent ? 'steer' : this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop root turn and delegated agent' : this.voiceOpenLabel();
-    const disabled = navigator.onLine === false ? true : mode === 'steer' ? this.stopPending() || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
+    const disabled = mode === 'steer' ? this.stopPending() || this.submittingSessions.has(this.activeSession) : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'steer' ? void this.steerAgent() : mode === 'task-stop' ? void this.stop() : this.showVoice()}>${mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'steer' ? ArrowUp : Square,{size:16})}</chiso-ui-button>`;
   }
   private readonly onGoalChanged = (event: Event) => {
@@ -3965,6 +4078,10 @@ export class ChisoSDKChat extends LitElement {
       if (id !== this.activeSession) return;
       if (this.goalDocument && record.version < this.goalDocument.version) return;
       this.goalDocument = record;
+      if (this.commandIssue?.scope === this.issueScope() && (this.commandIssue.version === undefined || record.controlVersion > this.commandIssue.version) &&
+          !['uncertain','dispatching','failed','unsupported'].includes(record.receipts.findLast(receipt => ['pause','resume','set','approve','start','clear'].includes(receipt.action))?.status || '')) {
+        this.commandIssue = undefined; this.commandFailed = false; this.commandNotice = '';
+      }
       this.goalNotice = '';
     } catch (error) { if (id === this.activeSession && !isConnectionRecoveryError(error)) this.goalNotice = String(error); }
   }

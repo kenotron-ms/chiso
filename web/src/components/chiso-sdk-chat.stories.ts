@@ -1,5 +1,4 @@
 import { refreshWorkSnapshot } from '../lib/work-snapshot.js';
-import { initializeOfflineScope } from '../lib/offline-scope.js';
 import { markMissingChat } from '../lib/missing-chats.js';
 import { apiPathForHost } from '../lib/base-path.js';
 import { renderChatReference } from '../lib/chat-reference.js';
@@ -210,7 +209,6 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
-    if (method === 'GET' && url.pathname.endsWith('/api/offline-scope')) return fixtureJSON({scope:'a'.repeat(64)});
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
       return fixtureJSON(showReferences
         ? [chat, {...chat, id:referenceChatId, title:'Field notes'},
@@ -960,7 +958,6 @@ export const QuietComposeReadiness: Story = {
 export const QueuedComposeSend: Story = {
   ...QuietComposeReadiness,
   play:async ({canvasElement}) => {
-    await initializeOfflineScope();
     await sdkChats.refresh();
     const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
     for (let attempt=0; attempt<60; attempt++) {
@@ -978,19 +975,73 @@ export const QueuedComposeSend: Story = {
 };
 export const QueuedComposeSendPhone: Story = {...QueuedComposeSend,globals:{viewport:{value:'phone390',isRotated:false}}};
 
+// Exercise the actual recovery handlers, not a generic component error flag.
 export const TurnErrorsInStatusChip: Story = {
-  args:{sessionId:'storybook-status-chip-error'},
-  parameters:{apiFixture:chatFixture('storybook-status-chip-error','ready','paused')},
-  play:async ({canvasElement}) => {
-    await sdkChats.refresh();
-    const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
-    if (!chat) throw new Error('Chat did not render');
-    await chat.updateComplete;
-    (chat as unknown as {error:string}).error='The selected settings could not be confirmed. Your draft is preserved.';
-    await chat.updateComplete;
+  args:{sessionId:'storybook-actionable-attachment'},
+  parameters:{apiFixture:failedAttachmentFixture('storybook-actionable-attachment')},
+  play:async context => {
+    await attachFile(context,'error');
+    context.canvasElement.querySelector('chiso-sdk-chat')?.shadowRoot?.querySelector<HTMLButtonElement>('.activity-trigger')?.click();
   },
 };
 export const TurnErrorsInStatusChipPhone: Story = {...TurnErrorsInStatusChip,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const CommandWithAttachments:Story = {
+  args:{sessionId:'storybook-command-attachments'},
+  parameters:{apiFixture:chatFixture('storybook-command-attachments')},
+  play:async context => {
+    await attachFile(context);
+    const chat=context.canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    const input=chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+    if (!input) throw new Error('Composer did not render');
+    input.value='/goal';input.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true}));
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,composed:true}));
+    await chat?.updateComplete;
+    chat?.shadowRoot?.querySelector<HTMLButtonElement>('.activity-trigger')?.click();
+  },
+};
+export const PhoneCommandWithAttachments:Story = {...CommandWithAttachments,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const MultipleActionableIssues:Story = {
+  ...TurnErrorsInStatusChip,
+  play:async context => {await TurnErrorsInStatusChip.play?.(context);await attachFile(context,'error');},
+};
+export const RecoveredAttachmentIssue:Story = {
+  ...TurnErrorsInStatusChip,
+  play:async context => {
+    await TurnErrorsInStatusChip.play?.(context);
+    const chat=context.canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    const button=chat?.shadowRoot?.querySelector<HTMLElement>('[data-issue-kind="attachment"] chiso-ui-button:last-child');
+    button?.click(); await chat?.updateComplete;
+  },
+};
+export const HandledCommandFailure:Story = {
+  args:{sessionId:'storybook-handled-command-failure'},
+  parameters:{apiFixture:chatFixture('storybook-handled-command-failure')},
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    await chat?.updateComplete;
+    if (!chat) throw new Error('Chat did not render');
+    const state=chat as unknown as {onEvent:(event:Record<string,unknown>)=>void;error:string};
+    state.onEvent({type:'tool.started',toolId:'handled-failure',name:'Command',raw:{command:'false'}});
+    state.onEvent({type:'tool.completed',toolId:'handled-failure',name:'Command',raw:{exitCode:1,output:'Handled command failure'},failed:true});
+    state.error='Chat connection interrupted. Reconnecting automatically…';
+    await chat.updateComplete;
+  },
+};
+export const StaleRecoveryAction:Story = {
+  ...TurnErrorsInStatusChip,
+  play:async context => {
+    await TurnErrorsInStatusChip.play?.(context);
+    const chat=context.canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    if (!chat) return;
+    const state=chat as unknown as {turnIssues:(turn:number)=>Array<{scope:string}>;activityTurn:()=>number;runIssueAction:(issue:unknown,id:string)=>Promise<void>;attachments:unknown[]};
+    const issue=state.turnIssues(state.activityTurn())[0];
+    if (!issue) throw new Error('No attachment recovery issue');
+    // A popup handler captured by a different context must be inert.
+    await state.runIssueAction({...issue,scope:'previous-chat-context'},'clear');
+    if (!state.attachments.length) throw new Error('Stale action removed current attachment');
+  },
+};
 
 
 // These examples exercise the actual chat, shared Work badge, canonical plan

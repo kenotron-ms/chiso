@@ -109,9 +109,11 @@ const captures = [
   { file: 'chat-work-plan-held.png', id: 'screens-chat--held-work-plan', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-activity-phone.png', id: 'screens-chat--phone-activity-open', width: 390, height: 844, ready: 'chiso-sdk-chat .activity-panel:popover-open [role=timer]' },
   { file: 'chat-scroll-bottom.png', id: 'screens-chat--scroll-to-bottom', width: 1200, height: 700, ready: 'chiso-ui-button.scroll-bottom' },
-  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
-  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', width: 390, height: 844, ready: '.activity-errors-indicator' },
-  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', width: 1200, height: 800, ready: '.activity-errors-indicator' },
+  { file: 'chat-recovery-desktop.png', id: 'screens-chat--recovery-required', openActivity: true, readyText: 'Continue interrupted turn', noActivityErrors: true, noNotifications: true, width: 1200, height: 800, ready: '.activity-trigger' },
+  { file: 'chat-recovery-phone.png', id: 'screens-chat--phone-recovery-required', openActivity: true, readyText: 'Continue interrupted turn', noActivityErrors: true, noNotifications: true, width: 390, height: 844, ready: '.activity-trigger' },
+  { file: 'chat-recovery-light.png', id: 'screens-chat--light-recovery-required', openActivity: true, readyText: 'Continue interrupted turn', noActivityErrors: true, noNotifications: true, width: 1200, height: 800, ready: '.activity-trigger' },
+  { file: 'chat-actionable-recovery-desktop.png', id: 'screens-chat--turn-errors-in-status-chip', width: 1200, height: 800, ready: '[data-issue-kind=attachment]', readyText: 'Retry upload', noNotifications: true },
+  { file: 'chat-actionable-recovery-phone.png', id: 'screens-chat--turn-errors-in-status-chip-phone', width: 390, height: 844, ready: '[data-issue-kind=attachment]', readyText: 'Retry upload', noNotifications: true },
   { file: 'chat-attachment-desktop.png', id: 'screens-chat--file-attached', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-phone.png', id: 'screens-chat--phone-file-attached', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-attachment[state="ready"]' },
   { file: 'chat-attachment-error.png', id: 'screens-chat--file-upload-failed', width: 1200, height: 800, ready: 'chiso-sdk-chat chiso-ui-attachment[state="error"]' },
@@ -214,6 +216,9 @@ try {
       if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
+      if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
+        throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
+      }
       if (capture.noNotifications) {
         const active = await page.evaluate(() => {
           return Object.keys(localStorage).filter(key => key.endsWith(':muxterm:notifications:v2')).flatMap(key => {

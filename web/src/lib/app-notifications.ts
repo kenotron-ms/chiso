@@ -1,5 +1,5 @@
 import { browserDiagnostics } from './browser-diagnostics.js';
-import { isOfflineScopeConfirmed, offlineStorageKey } from './offline-scope.js';
+import { hasBrowserStorageScope, browserStorageKey } from './browser-storage.js';
 import { chatTarget, isMissingChat, markMissingChat, missingChatResponse, onMissingChat } from './missing-chats.js';
 import { remotesStore } from './remotes-store.js';
 import { remoteChatPath } from './remote-chat-routes.js';
@@ -39,7 +39,7 @@ export function notificationDescription(n:AppNotification):string | undefined {
   return [notificationOriginLabel(n),n.detail].filter(Boolean).join('\n') || undefined;
 }
 export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
-const key = offlineStorageKey('muxterm:notifications:v2');
+const key = browserStorageKey('muxterm:notifications:v2');
 const windowIdKey = key + ':window';
 let windowId = crypto.randomUUID() as string;
 try { windowId=sessionStorage.getItem(windowIdKey) || windowId; sessionStorage.setItem(windowIdKey,windowId); } catch { /* Private browser modes may deny storage. */ }
@@ -103,7 +103,7 @@ export const appNotifications = {
     await transaction(() => {
       const rows = read();
       if(!n.workId && n.sessionId && isMissingChat(`${BASE_PATH}${remoteChatPath(n.host || '',`/api/sdk-chats/${encodeURIComponent(n.sessionId)}`).slice(1)}`)) {
-        if(!isOfflineScopeConfirmed()) return;
+        if(!hasBrowserStorageScope()) return;
         n={...n,resolved:true};
       }
       if(dismissedIds.has(n.id)) {
@@ -180,7 +180,7 @@ export const appNotifications = {
   },
 };
 onMissingChat(target => {
-  if(!isOfflineScopeConfirmed()) return;
+  if(!hasBrowserStorageScope()) return;
   void transaction(() => {
     const rows=read();
     for(const row of rows) {
@@ -225,12 +225,12 @@ async function fetchRead(input:RequestInfo|URL,init?:RequestInit):Promise<Respon
   for(let attempt=0;;attempt++) {
     let response:Response | undefined;
     try {response=await globalThis.fetch(input,init);} catch(error) {
-      if(attempt || navigator.onLine===false || init?.signal?.aborted || (error as Error).name==='AbortError') throw error;
+      if(attempt || init?.signal?.aborted || (error as Error).name==='AbortError') throw error;
     }
     if(response) {
       const permanent=['authentication','permission'].includes(response.headers.get('X-Chiso-Error-Code') || '');
       const transient=[408,425,429,500,502,503,504].includes(response.status) || response.status===403 && response.headers.has('Retry-After');
-      if(attempt || permanent || !transient || navigator.onLine===false) return response;
+      if(attempt || permanent || !transient) return response;
       await response.body?.cancel();
     }
     // One shared, bounded retry keeps a non-polling view useful after a brief
@@ -267,8 +267,8 @@ export async function notificationFetch(input: RequestInfo | URL, init?: Request
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const readOnly=['GET','HEAD'].includes(method);
   if(isMissingChat(url)) {quietTransportDetails.add('This chat is no longer available.');return missingChatResponse();}
-  if (readOnly && (!navigator.onLine || (readCooldown.get(url)?.until || 0) > Date.now())) {
-    void browserDiagnostics.record({component:'fetch',operation:method,route:url,error:'offline'});
+  if (readOnly && ((readCooldown.get(url)?.until || 0) > Date.now())) {
+    void browserDiagnostics.record({component:'fetch',operation:method,route:url,error:'retry-backoff'});
     throw new ConnectionRecoveryError('Chiso is reconnecting. The last confirmed state is retained.',{cause:new Error('Read is waiting for connectivity or its bounded retry window')});
   }
   let response:Response;

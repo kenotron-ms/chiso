@@ -1,5 +1,4 @@
 import { browserDiagnostics } from './browser-diagnostics.js';
-import { readOfflineSnapshot, writeOfflineSnapshot } from './offline-snapshots.js';
 import { isMissingChat, markMissingChat, onMissingChat } from './missing-chats.js';
 import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath, apiPathForHost } from './base-path.js';
@@ -18,35 +17,14 @@ export interface SDKRemoteHost { id: string; name: string; state: string }
 export interface FolderListing { path: string; base: string; parent: string; folders: string[] }
 class SDKChatStore {
   constructor() {
-    const saved = readOfflineSnapshot<{chats:SDKChat[];projects:SDKProject[];hosts:SDKRemoteHost[]}>('chat-inventory')?.value;
-    if (saved && Array.isArray(saved.chats) && Array.isArray(saved.projects) && Array.isArray(saved.hosts)) {
-      this.chats = saved.chats;
-      this.projects = saved.projects;
-      this.remoteHosts = saved.hosts.map(host => ({...host,state:'unreachable'}));
-      for (const chat of this.chats) rememberChatHost(chat.id,chat.remoteHost || '');
-      for (const project of this.projects) rememberProjectHost(project.id,project.remoteHost || '');
-    }
-    window.addEventListener('offline', () => this.suspend());
     onMissingChat(({id,host}) => {
       this.refreshGeneration++;
       this.chats=this.chats.filter(chat=>chat.id!==id || (chat.remoteHost || '')!==host);
       for(const [key,chat] of this.archivedCache) if(chat.id===id && (chat.remoteHost || '')===host) this.archivedCache.delete(key);
       this.archiveSearchDirty=true;
       this.archiveSearchRevision++;
-      this.persistInventory();
       for(const fn of this.listeners) fn();
     });
-  }
-  private persistInventory() {
-    const saved={chats:this.chats.slice(0,200),projects:this.projects.slice(0,100),hosts:[...this.remoteHosts]};
-    // Keep the navigation index small enough to coexist with a maximum-size
-    // selected transcript; other read snapshots may be evicted before it.
-    while(JSON.stringify(saved).length>100_000) {
-      const groups=[saved.chats,saved.projects,saved.hosts].filter(rows=>rows.length);
-      if(!groups.length)break;
-      groups.sort((a,b)=>JSON.stringify(b).length-JSON.stringify(a).length)[0].pop();
-    }
-    writeOfflineSnapshot('chat-inventory',saved);
   }
   private available(chat:SDKChat) {return !isMissingChat(apiPathForHost(chat.remoteHost || '',`/api/sdk-chats/${encodeURIComponent(chat.id)}`));}
   chats: SDKChat[] = [];
@@ -89,7 +67,7 @@ class SDKChatStore {
     };
   }
   resume() {
-    if (!this.listeners.size || document.hidden || !navigator.onLine || Date.now()-this.lastResumeAt < 250) return;
+    if (!this.listeners.size || document.hidden || Date.now()-this.lastResumeAt < 250) return;
     this.lastResumeAt = Date.now();
     this.reconcileArchived = true;
     this.connectNameEvents();
@@ -104,7 +82,7 @@ class SDKChatStore {
   }
   subscribe(fn: () => void) {
     this.listeners.add(fn);
-    if (!this.nameEvents && !document.hidden && navigator.onLine) this.connectNameEvents();
+    if (!this.nameEvents && !document.hidden) this.connectNameEvents();
     this.remoteUnsub ??= remotesStore.subscribe(() => { void this.refresh(); });
     return () => {
       this.listeners.delete(fn);
@@ -115,11 +93,10 @@ class SDKChatStore {
   private refreshFlight?:Promise<void>;
   private refreshFailures = 0;
   private scheduleRefresh() {
-    if (!this.listeners.size || document.hidden || !navigator.onLine || this.refreshRetry) return;
+    if (!this.listeners.size || document.hidden || this.refreshRetry) return;
     this.refreshRetry = window.setTimeout(() => { this.refreshRetry=undefined; void this.refresh(); },Math.min(30_000,1500 * 2 ** Math.min(this.refreshFailures,5)) * (0.8 + Math.random()*0.4));
   }
   async refresh() {
-    if (!navigator.onLine) return;
     if (this.refreshFlight) return this.refreshFlight;
     this.refreshFlight = this.runRefresh();
     try { await this.refreshFlight; } finally { this.refreshFlight = undefined; }
@@ -213,7 +190,6 @@ class SDKChatStore {
     }
     for (const chat of this.chats) rememberChatHost(chat.id, chat.remoteHost || '');
     for (const project of this.projects) rememberProjectHost(project.id, project.remoteHost || '');
-    this.persistInventory();
     for (const fn of this.listeners) fn();
   }
   async archived(page = 0, query = ''): Promise<{ chats: SDKChat[]; total: number }> {
@@ -283,7 +259,7 @@ class SDKChatStore {
       if (!definitive && request.creationId) {
         const accepted = await this.reconcileCreation(request.creationId, host).catch(() => undefined);
         if (accepted) return accepted;
-        throw Object.assign(new Error('Chat creation or opening message acceptance is unconfirmed. Check status before starting another chat.'), {creationUncertain:true});
+        throw Object.assign(new Error('The opening message is still being checked. Your draft is kept.'), {creationUncertain:true});
       }
       throw error;
     }
@@ -293,10 +269,10 @@ class SDKChatStore {
     const response = await globalThis.fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}`)), {cache:'no-store'});
     if (!response.ok) return undefined;
     const chat = {...await response.json() as SDKChat, remoteHost:host || undefined};
-    const history = await fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}/history?view=messages`)), {cache:'no-store'}, {reportErrors:false});
-    if (!history.ok) return undefined;
-    const page = await history.json() as {events:{type:string;inputId?:string}[]};
-    if (!page.events.some(event => event.type === 'input.accepted' && event.inputId === id + ':opening')) return undefined;
+    const receipt = await fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}/input-receipts?${new URLSearchParams({ids:id+':opening'})}`)), {cache:'no-store'}, {reportErrors:false});
+    if (!receipt.ok) return undefined;
+    const {accepted} = await receipt.json() as {accepted:string[]};
+    if (!accepted.includes(id+':opening')) return undefined;
     rememberChatHost(id,host); void this.refresh(); return chat;
   }
   async rename(id: string, title: string) {

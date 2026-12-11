@@ -296,17 +296,3 @@ const markHumanComplete:NonNullable<Story['play']> = async context => {
 export const HumanGraphCompletion:Story = {parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanGraphCompletionPhone:Story = {args:{narrow:true},parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanCompletionFailure:Story = {parameters:{apiFixture:humanCompletionFixture(true)},play:markHumanComplete};
-
-
-export const SavedWork: Story = {play:async context => {
-  await showAll(context);
-  const view = context.canvasElement.querySelector<ChisoChatCoordination>('chiso-chat-coordination');
-  if (!view) return;
-  const state = view as unknown as {savedWorkAt:number; control:unknown; poll?:number; loading:boolean};
-  if (state.poll) window.clearInterval(state.poll);
-  for(let attempt=0;attempt<80 && state.loading;attempt++) await new Promise(resolve=>setTimeout(resolve,25));
-  state.control = undefined;
-  state.savedWorkAt = Date.now();
-  await view.updateComplete;
-}};
-export const SavedWorkPhone: Story = {...SavedWork,globals:{viewport:{value:'phone390',isRotated:false}}};

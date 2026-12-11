@@ -1,4 +1,4 @@
-import { offlineStorageKey, hasOfflineIdentity } from './offline-scope.js';
+import { browserStorageKey, hasBrowserStorageScope } from './browser-storage.js';
 
 export const DIAGNOSTIC_LIMITS = {records:250, bytes:1_048_576, recordBytes:8192, stack:6000, burstMs:5000} as const;
 interface DiagnosticInput { component:string; operation:string; error?:unknown; route?:string; status?:number }
@@ -47,11 +47,11 @@ class BrowserDiagnostics {
   private storage=true;
   private queue:PendingDiagnostic[]=[];
   private draining=false;
-  private namespace=offlineStorageKey('diagnostics:v1');
+  private namespace=browserStorageKey('diagnostics:v1');
   private database?:Promise<IDBDatabase>;
   private flight:Promise<void>=Promise.resolve();
   private scope() {
-    const next=offlineStorageKey('diagnostics:v1');
+    const next=browserStorageKey('diagnostics:v1');
     if(next!==this.namespace) {
       void this.database?.then(db=>db.close(),()=>{});
       for(const pending of this.queue)pending.done();
@@ -84,13 +84,13 @@ class BrowserDiagnostics {
     return run;
   }
   private async perform<T>(fn:()=>T,write:boolean,scope:string):Promise<T> {
-    if(scope!==offlineStorageKey('diagnostics:v1')){this.scope();this.memory=[];this.storage=false;return fn();}
-    if(!this.storage || !hasOfflineIdentity())return fn();
+    if(scope!==browserStorageKey('diagnostics:v1')){this.scope();this.memory=[];this.storage=false;return fn();}
+    if(!this.storage || !hasBrowserStorageScope())return fn();
     let entered=false;
     let result:T;
     try {
       const db=await this.open();
-      if(scope!==offlineStorageKey('diagnostics:v1'))throw new Error('Diagnostic scope changed');
+      if(scope!==browserStorageKey('diagnostics:v1'))throw new Error('Diagnostic scope changed');
       return await new Promise<T>((resolve,reject)=>{
         const transaction=db.transaction('records',write ? 'readwrite' : 'readonly');
         const records=transaction.objectStore('records');
@@ -99,7 +99,7 @@ class BrowserDiagnostics {
         const request=records.getAll(undefined,DIAGNOSTIC_LIMITS.records+1);
         request.onsuccess=()=>{
           try {
-            if(scope!==offlineStorageKey('diagnostics:v1'))throw new Error('Diagnostic scope changed');
+            if(scope!==browserStorageKey('diagnostics:v1'))throw new Error('Diagnostic scope changed');
             this.memory=(request.result as BrowserDiagnostic[]).filter(row=>row && typeof row.id==='string' && typeof row.component==='string' && typeof row.operation==='string' && typeof row.firstAt==='string' && typeof row.lastAt==='string' && typeof row.error==='string' && Number.isFinite(row.repeats) && bytes(row)<=DIAGNOSTIC_LIMITS.recordBytes);
             this.trim();entered=true;result=fn();
             if(write) {
@@ -108,12 +108,12 @@ class BrowserDiagnostics {
             }
           } catch(error) {transaction.abort();reject(error);}
         };
-        transaction.oncomplete=()=>{if(scope!==offlineStorageKey('diagnostics:v1'))reject(new Error('Diagnostic scope changed'));else resolve(result!);};
+        transaction.oncomplete=()=>{if(scope!==browserStorageKey('diagnostics:v1'))reject(new Error('Diagnostic scope changed'));else resolve(result!);};
         transaction.onabort=()=>reject(transaction.error || new Error('Diagnostic storage unavailable'));
         transaction.onerror=()=>{ /* onabort owns the bounded fallback. */ };
       });
     } catch {
-      if(scope!==offlineStorageKey('diagnostics:v1')){this.scope();this.memory=[];this.storage=false;return fn();}
+      if(scope!==browserStorageKey('diagnostics:v1')){this.scope();this.memory=[];this.storage=false;return fn();}
       this.storage=false;
       // A failed commit keeps the captured record in bounded memory. Never
       // replay an already-applied capture or recursively report storage errors.
@@ -150,9 +150,9 @@ class BrowserDiagnostics {
       while(this.queue.length) {
         const capture=this.queue.shift()!;
         try {
-          if(capture.scope!==offlineStorageKey('diagnostics:v1'))continue;
+          if(capture.scope!==browserStorageKey('diagnostics:v1'))continue;
           await this.transact(()=>{
-            if(capture.scope!==offlineStorageKey('diagnostics:v1'))return;
+            if(capture.scope!==browserStorageKey('diagnostics:v1'))return;
             const existing=this.memory.findIndex(row=>Date.parse(capture.firstAt)-Date.parse(row.lastAt)<=DIAGNOSTIC_LIMITS.burstMs && JSON.stringify({component:row.component,operation:row.operation,error:row.error,route:row.route,status:row.status,stack:row.stack})===capture.fingerprint);
             if(existing>=0) {
               const row=this.memory.splice(existing,1)[0];
@@ -178,14 +178,14 @@ class BrowserDiagnostics {
       while(bytes(records)>131072)records.shift();
       return {source:{origin:location.origin,windowId:this.windowId,capturedAt:new Date().toISOString()},total:this.memory.length,bytes:bytes(this.memory),limits:DIAGNOSTIC_LIMITS,records:structuredClone(records)};
     });
-    const persistent=this.storage && hasOfflineIdentity();
+    const persistent=this.storage && hasBrowserStorageScope();
     return {...snapshot,status:snapshot.records.length ? 'available' : !this.storage ? 'unavailable' : 'empty',persistence:persistent ? 'local' : 'memory',...(!this.storage ? {storageUnavailable:true} : {})};
   }
   async clear() {
     this.scope();
     for(const pending of this.queue)pending.done();this.queue=[];
     await this.transact(()=>{this.memory=[];},true);
-    const persistent=this.storage && hasOfflineIdentity();
+    const persistent=this.storage && hasBrowserStorageScope();
     return {status:persistent ? 'cleared' : 'memory-cleared',windowId:this.windowId,persistence:persistent ? 'local' : 'unavailable'};
   }
   readonly windowId=crypto.randomUUID();

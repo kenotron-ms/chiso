@@ -1,7 +1,7 @@
 import { notificationFetch as fetch } from './app-notifications.js';
 import { apiPath } from './base-path.js';
 import { remoteChatPath } from './remote-chat-routes.js';
-import { offlineStorageKey } from './offline-scope.js';
+import { browserStorageKey } from './browser-storage.js';
 import type { WorkReference } from './chat-markdown-policy.js';
 import type { WorkStep } from '../components/work-plan.js';
 
@@ -17,7 +17,7 @@ export type WorkSnapshot = Omit<WorkReference,'remoteHost'|'reference'> & {
 type Listener = (items:readonly WorkSnapshot[] | undefined, fresh:boolean, namespace:string) => void;
 type Scope = {host:string; key:string; listeners:Set<Listener>; timer:number; request?:AbortController; dirty:boolean; error?:boolean; namespace?:string; items?:readonly WorkSnapshot[]};
 const scopes = new Map<string,Scope>();
-const keyFor = (host:string) => offlineStorageKey(`work-snapshot:${JSON.stringify(host)}`);
+const keyFor = (host:string) => browserStorageKey(`work-snapshot:${JSON.stringify(host)}`);
 
 // Availability belongs to the requested transport; canonical revision belongs
 // to its verified account. A delayed alias must not regress a visible badge's

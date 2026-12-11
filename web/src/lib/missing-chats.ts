@@ -1,4 +1,4 @@
-import { offlineStorageKey } from './offline-scope.js';
+import { browserStorageKey } from './browser-storage.js';
 // Deliberately document-local: deletion knowledge never crosses an account
 // change/reload without another authenticated observation from that host.
 import { BASE_PATH } from './base-path.js';
@@ -12,7 +12,7 @@ export function chatTarget(input:string):MissingChat | undefined {
   const match=/^(?:\/api\/remote-chat\/([^/]+))?\/api\/sdk-chats\/([^/]+)(?:\/|$)/.exec(path);
   if(!match || ['search-content','archive-finished-work'].includes(match[2])) return;
   const host=decodeURIComponent(match[1] || ''), id=decodeURIComponent(match[2]);
-  return {id,host,key:offlineStorageKey(JSON.stringify([url.origin,BASE_PATH,host,id]))};
+  return {id,host,key:browserStorageKey(JSON.stringify([url.origin,BASE_PATH,host,id]))};
 }
 export function isMissingChat(input:string):boolean {const target=chatTarget(input);return !!target && missing.has(target.key);}
 export function markMissingChat(input:string) {
