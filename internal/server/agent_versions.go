@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -35,6 +34,8 @@ type codingAgentVersion struct {
 	Installed       bool   `json:"installed"`
 	Version         string `json:"version,omitempty"`
 	InstallMethod   string `json:"installMethod,omitempty"`
+	UpdateError     string `json:"updateError,omitempty"`
+	UpdateTarget    string `json:"-"`
 	LatestVersion   string `json:"latestVersion,omitempty"`
 	UpdateAvailable bool   `json:"updateAvailable"`
 	CheckedAt       string `json:"checkedAt"`
@@ -48,6 +49,7 @@ type codingAgentVersionCache struct {
 	registry     map[string]*agentRegistryCheck
 	flights      map[string]*agentVersionFlight
 	fingerprints map[string]string
+	generations  map[string]uint64
 	slots        chan struct{}
 }
 
@@ -85,20 +87,31 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 	if err == nil {
 		status.Installed = true
 		if harness == "codex" {
-			if target, err := filepath.EvalSymlinks(path); err == nil && strings.Contains(filepath.ToSlash(target), "/.codex/packages/standalone/") {
-				status.InstallMethod = "standalone"
-			} else {
-				status.InstallMethod = "npm"
-			}
+			status.InstallMethod = codexInstallMethod(path)
 		}
 		if status.Version == "" {
-			if version, err := cachedAgentVersion(ctx, path); err == nil {
+			probe := cachedAgentVersion
+			if harness == "codex" {
+				probe = cachedCodexVersion
+			}
+			if version, err := probe(ctx, path); err == nil {
 				status.Version = version
 			}
 		}
 		if harness == "opencode" && !strings.HasPrefix(status.Version, "2.") {
 			status.Installed = false
 		}
+	}
+	if harness == "codex" && status.Installed && !c.disabled {
+		target, err := resolveCodexUpdate(ctx, path, status.Version)
+		if err != nil {
+			status.UpdateError = err.Error()
+		} else {
+			status.LatestVersion = codexReleaseVersion(target.Version)
+			status.UpdateTarget = target.token()
+			status.UpdateAvailable = olderAgentVersion(codexReleaseVersion(status.Version), status.LatestVersion)
+		}
+		return status
 	}
 	if npmPackage != "" && !c.disabled {
 		status.LatestVersion = c.latestNPMPackageVersion(ctx, npmPackage)
@@ -175,7 +188,40 @@ func olderAgentVersion(current, latest string) bool {
 			return a < b
 		}
 	}
-	return strings.Contains(current, "-") && !strings.Contains(latest, "-")
+	if len(currentParts) == 1 {
+		return false
+	}
+	if len(latestParts) == 1 {
+		return true
+	}
+	a, b := strings.Split(currentParts[1], "."), strings.Split(latestParts[1], ".")
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] == b[i] {
+			continue
+		}
+		an, bn := true, true
+		for _, c := range a[i] {
+			if c < '0' || c > '9' {
+				an = false
+			}
+		}
+		for _, c := range b[i] {
+			if c < '0' || c > '9' {
+				bn = false
+			}
+		}
+		if an && bn {
+			if len(a[i]) != len(b[i]) {
+				return len(a[i]) < len(b[i])
+			}
+			return a[i] < b[i]
+		}
+		if an != bn {
+			return an
+		}
+		return a[i] < b[i]
+	}
+	return len(a) < len(b)
 }
 
 func (s *Server) handleCodingAgentVersions(w http.ResponseWriter, _ *http.Request) {
@@ -198,6 +244,28 @@ type agentVersionFlight struct {
 	value codingAgentVersion
 }
 
+// A failed selected operation invalidates both its cached offer and any older
+// in-flight result. The next explicit refresh verifies metadata again.
+func (c *codingAgentVersionCache) invalidate(harness string) {
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if c.generations == nil {
+		c.generations = map[string]uint64{}
+	}
+	c.generations[harness]++
+	delete(c.fingerprints, harness)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.agents {
+		if c.agents[i].Harness == harness {
+			c.agents[i].LatestVersion = ""
+			c.agents[i].UpdateTarget = ""
+			c.agents[i].UpdateAvailable = false
+			c.agents[i].CheckedAt = ""
+		}
+	}
+}
+
 func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string) codingAgentVersion {
 	d, ok := libraryDefinition(harness)
 	if !ok {
@@ -215,7 +283,8 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 	if c.registry == nil {
 		c.registry = map[string]*agentRegistryCheck{}
 	}
-	flightKey := harness + ":" + key
+	generation := c.generations[harness]
+	flightKey := harness + ":" + key + ":" + strconv.FormatUint(generation, 10)
 	if f := c.flights[flightKey]; f != nil {
 		c.refreshMu.Unlock()
 		select {
@@ -263,7 +332,11 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 			c.refreshMu.Unlock()
 			close(f.done)
 		}()
-		checkCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		bound := 25 * time.Second
+		if harness == "codex" {
+			bound = 90 * time.Second
+		}
+		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		select {
 		case c.slots <- struct{}{}:
@@ -276,14 +349,14 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 		if current.Version == "" {
 			current.Version = previous.Version
 		}
-		if current.LatestVersion == "" {
+		if current.LatestVersion == "" && harness != "codex" {
 			current.LatestVersion = previous.LatestVersion
 		}
-		current.UpdateAvailable = olderAgentVersion(current.Version, current.LatestVersion)
+		current.UpdateAvailable = current.Installed && current.UpdateError == "" && olderAgentVersion(codexReleaseVersion(current.Version), current.LatestVersion)
 		_, _, latestKey, _ := libraryLocalFacts(d)
 		c.refreshMu.Lock()
 		defer c.refreshMu.Unlock()
-		if latestKey != key {
+		if latestKey != key || c.generations[harness] != generation {
 			return
 		}
 		c.mu.Lock()

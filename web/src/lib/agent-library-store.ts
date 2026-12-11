@@ -7,7 +7,7 @@ export interface AgentRecovery { code:string; title:string; message:string; acti
 export interface LibraryAgent {
   id:string; name:string; installation:'unknown'|'absent'|'present'; enabled:boolean;
   auth:string; runtime:string; revision:number; ready?:boolean; checking?:boolean;
-  version?:string; latestVersion?:string; updateAvailable:boolean; uncertainty?:string; error?:string;
+  version?:string; latestVersion?:string; updateError?:string; updateTarget?:string; updateAvailable:boolean; uncertainty?:string; error?:string;
   operation?:AgentOperation;
   recovery?:AgentRecovery;
 }

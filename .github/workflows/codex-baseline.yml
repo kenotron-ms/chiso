@@ -1,0 +1,55 @@
+name: Original Codex update reproduction
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify-original-codex-update.mjs'
+      - '.github/workflows/codex-baseline.yml'
+      - 'web/scripts/codex-update-registry.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-mac-path:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build frozen pre-fix application
+        run: |
+          test "$(uname -s)/$(uname -m)" = Darwin/arm64
+          npm --prefix web ci --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
+          git fetch --depth=1 origin 19bb9f6a351304b68f332ea58f769e808b19d0e9
+          mkdir "$RUNNER_TEMP/codex-baseline-source"
+          git archive 19bb9f6a351304b68f332ea58f769e808b19d0e9 | tar -x -C "$RUNNER_TEMP/codex-baseline-source"
+          cmp web/package-lock.json "$RUNNER_TEMP/codex-baseline-source/web/package-lock.json"
+          cmp sdk-chat/package-lock.json "$RUNNER_TEMP/codex-baseline-source/sdk-chat/package-lock.json"
+          ln -s "$GITHUB_WORKSPACE/web/node_modules" "$RUNNER_TEMP/codex-baseline-source/web/node_modules"
+          ln -s "$GITHUB_WORKSPACE/sdk-chat/node_modules" "$RUNNER_TEMP/codex-baseline-source/sdk-chat/node_modules"
+          npm --prefix "$RUNNER_TEMP/codex-baseline-source/web" run build
+          cd "$RUNNER_TEMP/codex-baseline-source"
+          go build -o "$RUNNER_TEMP/chiso-codex-baseline" ./cmd/chiso
+          cd "$GITHUB_WORKSPACE/web"
+          npx playwright install chromium
+      - name: Observe original offer, actual npm argv and platform failure
+        env:
+          CHISO_BASELINE_ROOT: ${{ runner.temp }}/codex-baseline-source
+          CHISO_BASELINE_BINARY: ${{ runner.temp }}/chiso-codex-baseline
+          CHISO_BASELINE_EVIDENCE: ${{ runner.temp }}/codex-baseline-evidence
+        run: node scripts/verify-original-codex-update.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codex-original-darwin-arm64
+          path: ${{ runner.temp }}/codex-baseline-evidence
+          if-no-files-found: warn

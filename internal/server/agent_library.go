@@ -53,6 +53,8 @@ type libraryAgent struct {
 	Revision         uint64            `json:"revision"`
 	Version          string            `json:"version,omitempty"`
 	LatestVersion    string            `json:"latestVersion,omitempty"`
+	UpdateError      string            `json:"updateError,omitempty"`
+	UpdateTarget     string            `json:"updateTarget,omitempty"`
 	UpdateAvailable  bool              `json:"updateAvailable"`
 	Error            string            `json:"error,omitempty"`
 	Uncertainty      string            `json:"uncertainty,omitempty"`
@@ -773,7 +775,18 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 			s.wakeLibraryOperationRecovery(id)
 		}
 	} else if action == "install" || action == "update" || action == "reinstall" {
-		s.startLibraryOperation(r.Context(), id, action)
+		target := r.Header.Get("X-Chiso-Update-Target")
+		if id == "codex" && action == "update" {
+			l := s.agentLibrary
+			l.mu.Lock()
+			valid := target != "" && target == l.records[id].UpdateTarget && l.records[id].UpdateAvailable
+			l.mu.Unlock()
+			if !valid {
+				http.Error(w, "The selected Codex update changed; refresh Codex before updating", http.StatusConflict)
+				return
+			}
+		}
+		s.startLibraryOperation(r.Context(), id, action, target)
 	} else {
 		http.NotFound(w, r)
 		return
@@ -806,7 +819,11 @@ func (s *Server) refreshLibraryAgent(ctx context.Context, id string) {
 			close(f.done)
 			l.mu.Unlock()
 		}()
-		checkCtx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+		bound := 50 * time.Second
+		if id == "codex" {
+			bound = 120 * time.Second
+		}
+		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		s.checkLibraryAgent(checkCtx, id, true)
 		s.refreshLibraryVersion(checkCtx, id)
@@ -832,10 +849,12 @@ func (s *Server) refreshLibraryVersion(ctx context.Context, id string) {
 	if version.Version != "" {
 		a.Version = version.Version
 	}
-	if version.LatestVersion != "" {
+	if version.LatestVersion != "" || id == "codex" {
 		a.LatestVersion = version.LatestVersion
 	}
-	a.UpdateAvailable = olderAgentVersion(a.Version, a.LatestVersion)
+	a.UpdateError = version.UpdateError
+	a.UpdateTarget = version.UpdateTarget
+	a.UpdateAvailable = version.UpdateAvailable
 }
 func (s *Server) prepareLibraryAgent(ctx context.Context, id string) {
 	if s.checkLibraryAgent(ctx, id, false) {

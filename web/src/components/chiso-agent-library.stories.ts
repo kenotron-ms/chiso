@@ -4,7 +4,7 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import { AGENT_LIBRARY_NAMES, type LibraryAgent, type ChisoAgentLibrary } from './chiso-agent-library.js';
 
 type ViewState = 'unknown' | 'absent' | 'installed' | 'enabled-stopped' | 'running' |
-  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed' | 'install-failed' | 'needs-setup' | 'runtime-unavailable' | 'setup-uncertain' | 'setup-not-started' | 'access-denied';
+  'failure' | 'loading' | 'starting' | 'installing' | 'signing-in' | 'updating' | 'update' | 'favoriting' | 'favorite-failed' | 'install-failed' | 'needs-setup' | 'runtime-unavailable' | 'setup-uncertain' | 'setup-not-started' | 'access-denied' | 'update-incompatible' | 'update-failed';
 function fixture(state: ViewState): ApiFixture {
   const present = !['unknown', 'absent', 'installing','favoriting','favorite-failed','install-failed','setup-not-started'].includes(state);
   const installation = state === 'unknown' ? 'unknown' : present ? 'present' : 'absent';
@@ -37,6 +37,16 @@ function fixture(state: ViewState): ApiFixture {
     'access-denied':{code:'unconfirmed',title:'Installation needs checking',message:'Chiso couldn’t confirm access to this agent’s files. Check access to the installation, then check again.',actions:[{kind:'refresh',label:'Check again'}]},
   };
   selected.recovery=recovery[state];
+  if(state==='update-incompatible'){
+    selected.version='0.174.0';selected.latestVersion=undefined;selected.updateAvailable=false;
+    selected.updateError='Codex update unavailable: 0.175.0-alpha.9-win32-x64 is incompatible with darwin/arm64. Your current installation is kept. Refresh Codex to check again';
+  }
+  if(state==='update-failed'){
+    selected.version='0.174.0';selected.latestVersion='0.177.0';selected.updateAvailable=false;
+    selected.updateError='The last Codex update did not finish. Review its setup output, then refresh Codex before trying again.';
+    selected.operation={id:'failed-update-preview',kind:'update',state:'failed',workspace:'preview',pane:1,outputAvailable:true};
+    selected.recovery={code:'setup-failed',title:'Update didn’t finish',message:'Review the setup output, then refresh Codex to establish a compatible update before trying again.',actions:[{kind:'refresh',label:'Refresh Codex'},{kind:'output',label:'View setup output'}]};
+  }
   if(state==='install-failed'){selected.error='Official command exited with status 1';selected.operation={id:'',kind:'install',state:'failed',workspace:'preview',pane:1};}
   if(state==='setup-uncertain'||state==='setup-not-started')selected.operation={id:'',kind:'install',state:'uncertain',workspace:'preview',commandRequested:state==='setup-uncertain'};
   if(state==='access-denied')selected.uncertainty='Configuration metadata could not be inspected';
@@ -104,3 +114,9 @@ export const AmplifierSessionTools:Story={parameters:{apiFixture:unifiedToolsFix
 export const AmplifierSessionToolsDisabled:Story={parameters:{apiFixture:unifiedToolsFixture(false)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
 export const AmplifierRemoteTools:Story={parameters:{apiFixture:unifiedToolsFixture(false,true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
 export const AmplifierSessionToolsPhone:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:unifiedToolsFixture(true)},play:({canvasElement})=>unifiedToolsDetails(canvasElement)};
+
+export const IncompatibleUpdate:Story={parameters:{apiFixture:fixture('update-incompatible')},play:({canvasElement})=>details(canvasElement)};
+export const PhoneIncompatibleUpdate:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('update-incompatible')},play:({canvasElement})=>details(canvasElement)};
+
+export const UpdateFailed:Story={parameters:{apiFixture:fixture('update-failed')},play:({canvasElement})=>details(canvasElement)};
+export const PhoneUpdateFailed:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('update-failed')},play:({canvasElement})=>details(canvasElement)};

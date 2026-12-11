@@ -299,7 +299,7 @@ export class ChisoAgentLibrary extends LitElement {
     this.actionStatuses.delete(a.id);this.actionKinds.set(a.id,action);
     try {
       const path=action==='repair-runtime'?`/api/ai/agents/${a.id}/runtime/restart`:`/api/ai/library/${a.id}/${action}`;
-      let response = await fetch(apiPath(path), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1','X-Chiso-Operation':a.operation?.id||'' } });
+      let response = await fetch(apiPath(path), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1','X-Chiso-Operation':a.operation?.id||'',...(a.id==='codex'&&action==='update'?{'X-Chiso-Update-Target':a.updateTarget||''}:{}) } });
       this.actionStatuses.set(a.id,response.status);
       if (!response.ok) throw new Error((await response.text()).trim() || 'Agent operation failed');
       if(action==='repair-runtime')response=await fetch(apiPath(`/api/ai/library/${a.id}/refresh`),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}});
@@ -449,6 +449,7 @@ export class ChisoAgentLibrary extends LitElement {
           <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name}`} ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
         </div>
         <p class="versions">${installed ? `Installed version ${a.version || 'unknown'} · ` : ''}Latest version ${a.latestVersion || 'not checked'}</p>
+        ${a.updateError?html`<chiso-ui-feedback kind="warning" local>${a.updateError}</chiso-ui-feedback>`:nothing}
         ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
         ${this.renderRecovery(a)}
         ${a.id==='amplifier-unified'&&!this.showConnection?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.openConnection(a)}>Connection settings</chiso-ui-button>`:nothing}
