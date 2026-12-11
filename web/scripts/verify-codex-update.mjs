@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile, mkdtemp } from 'node:fs/promises';
+import { mkdir, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,7 @@ const run=async(program,args,extra={})=>{
 async function version(){const result=await run(command,['--version']);assert.equal(result.code,0,result.stderr);return result.stdout.trim().replace('codex-cli ','');}
 async function install(targetVersion){const result=await run('npm',['install','-g','@openai/codex@'+targetVersion]);assert.equal(result.code,0,result.stderr);assert.equal(await version(),targetVersion);}
 const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
-const runtimeName='codex-update-'+process.pid;
+const runtimeName='v'+process.pid;
 const air=join(artifacts,'air');
 await writeFile(air,`#!/bin/bash\nexec ${quote(binary)} serve --addr 127.0.0.1:8313 --no-auth\n`,{mode:0o755});
 let server,browser,page,serverLog='';
@@ -123,6 +123,16 @@ try{
  await page.getByRole('button',{name:'Update',exact:true}).waitFor();
  await capture('compatible-update-desktop');a=await update(0,'0.176.0');await capture('compatible-update-complete');
  observations.push({case:'real browser/sessiond wrapper + native alias install',agent:a});
+ a=await reset('0.174.0','0.176.0');assert.equal(a.updateAvailable,true);
+ const setupDirectory=join(tmpdir(),'chiso-'+runtimeName,'data','chiso','sdk-chat','agent-setup','codex');
+ await mkdir(setupDirectory,{recursive:true});
+ await writeFile(join(setupDirectory,'package.json'),JSON.stringify({name:'codex-update-project-scope-fixture',private:true}));
+ await writeFile(join(setupDirectory,'.npmrc'),`@openai:registry=${registry.url}project-only/\n`);
+ try{
+  const projectOnly=await run('npm',['view','@openai/codex@latest','version','--json'],{cwd:setupDirectory});assert.notEqual(projectOnly.code,0);
+  a=await update(0,'0.176.0');
+  observations.push({case:'setup project npmrc cannot change global update registry scope',agent:a});
+ }finally{await rm(join(setupDirectory,'.npmrc'),{force:true});await rm(join(setupDirectory,'package.json'),{force:true});}
  a=await reset('0.174.0','0.176.1');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible platform payload/);assert.equal(await version(),'0.174.0');
  observations.push({case:'mis-tagged applicable payload rejected',agent:a});
  a=await reset('0.174.0','0.176.2');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/no payload/);
@@ -130,6 +140,11 @@ try{
  a=await reset('0.174.0','0.175.0');assert.equal(a.updateAvailable,true);registry.setLatest('0.175.0-alpha.9-win32-x64');
  a=await update(1,'0.174.0');assert.equal(a.updateAvailable,false);
  observations.push({case:'changed tag between display and setup rejected before mutation',agent:a});
+ const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+ assert.equal(failedRefresh[0].status(),200);
+ a=await agent();assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible with/);
+ observations.push({case:'immediate refresh cannot re-offer invalidated cached target',agent:a});
+
  registry.setLatest('0.175.0-alpha.9-win32-x64');registry.setCacheAge(86400);
  const cached=await run('npm',['view','@openai/codex@latest','version','--json','--prefer-online']);assert.equal(cached.code,0,cached.stderr);
  a=await reset('0.174.0','0.175.0');assert.equal(a.updateAvailable,true);assert.equal(a.latestVersion,'0.175.0');registry.setCacheAge(0);

@@ -59,11 +59,11 @@ func installValidatedCodexNPM(ctx context.Context, executable string, target cod
 	// The snapshot is complete before npm can remove or replace any files.
 	installErr := runAgentInstaller(ctx, "npm", []string{"install", "-g", "@openai/codex@" + target.Version}, nil)
 	if installErr == nil {
-		version, probeErr := cachedCodexVersion(ctx, command)
-		if probeErr != nil || codexReleaseVersion(version) != codexReleaseVersion(target.Version) {
-			installErr = fmt.Errorf("npm completed but the selected Codex version could not be confirmed")
+		if probeErr := confirmCodexInstallation(ctx, command, target.Version); probeErr != nil {
+			installErr = fmt.Errorf("npm completed but %w", probeErr)
 		}
 	}
+
 	if installErr == nil {
 		_ = os.RemoveAll(backup)
 		return nil

@@ -156,6 +156,10 @@ func (s *Server) failLibraryOperation(id, opID, message string) {
 		return
 	}
 	if id == "codex" && a.Operation.Kind == "update" {
+		invalidateAgentVersion(a.Operation.Executable)
+		if s.agentVersions != nil {
+			s.agentVersions.invalidate(id)
+		}
 		a.UpdateAvailable = false
 		a.UpdateTarget = ""
 		a.UpdateError = "The last Codex update did not finish. Review its setup output, then refresh Codex before trying again."
@@ -394,6 +398,19 @@ func (s *Server) observeLibraryOperation(ctx context.Context, id, opID string) {
 				}
 			}
 			if err == nil {
+				if id == "codex" && kind == "update" {
+					invalidateAgentVersion(op.Executable)
+					if s.agentVersions != nil {
+						s.agentVersions.invalidate(id)
+					}
+					a.UpdateAvailable = false
+					a.UpdateTarget = ""
+					a.UpdateError = ""
+					// A successful current adapter has freshly confirmed this receipt.
+					if selected, decodeErr := decodeCodexTarget(op.UpdateTarget); decodeErr == nil {
+						a.Version = codexReleaseVersion(selected.Version)
+					}
+				}
 				op.State = "complete"
 				op.Error = ""
 				if a.errorLayer != "runtime" {

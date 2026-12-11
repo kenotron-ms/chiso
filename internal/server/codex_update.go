@@ -102,6 +102,9 @@ func codexNPMOutput(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	request, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// Global installs ignore project npmrc files. Read the same effective
+	// user/global registry, auth and platform configuration as install -g.
+	args = append([]string{"--global"}, args...)
 	output, err := exec.CommandContext(request, npm, args...).Output()
 	if err != nil {
 		return output, codexUpdateFailure("npm could not verify metadata using your configured registry; check its connection and sign-in")
@@ -259,14 +262,21 @@ func resolveCodexNPMUpdate(ctx context.Context, current string) (codexUpdateTarg
 	target.Digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	return target, nil
 }
+func decodeCodexTarget(token string) (codexUpdateTarget, error) {
+	data, err := base64.RawURLEncoding.DecodeString(token)
+	var target codexUpdateTarget
+	if err != nil || json.Unmarshal(data, &target) != nil || target.Version == "" || agentSemver.FindString(target.Version) != target.Version {
+		return target, errors.New("Invalid Codex update selection; refresh Codex before updating")
+	}
+	return target, nil
+}
 func checkedCodexTarget(expected string, actual codexUpdateTarget) error {
 	if expected == "" {
 		return nil
 	}
-	data, err := base64.RawURLEncoding.DecodeString(expected)
-	var prior codexUpdateTarget
-	if err != nil || json.Unmarshal(data, &prior) != nil {
-		return errors.New("Invalid Codex update selection; refresh Codex before updating")
+	prior, err := decodeCodexTarget(expected)
+	if err != nil {
+		return err
 	}
 	if prior.Method != actual.Method {
 		return codexUpdateFailure("the installation method changed; refresh its status before updating")

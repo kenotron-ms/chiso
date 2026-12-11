@@ -181,9 +181,8 @@ func installValidatedCodexStandalone(ctx context.Context, executable string, tar
 	if err = installAgentScript(ctx, "https://chatgpt.com/codex/install.sh", "--release", target.Version); err != nil {
 		return err
 	}
-	version, err := cachedCodexVersion(ctx, executable)
-	if err != nil || codexReleaseVersion(version) != target.Version {
-		return fmt.Errorf("The official installer finished but the selected Codex command did not report %s; check its command link before retrying", target.Version)
+	if err = confirmCodexInstallation(ctx, executable, target.Version); err != nil {
+		return fmt.Errorf("official installer finished but %w; check the selected command link before retrying", err)
 	}
 	return nil
 }

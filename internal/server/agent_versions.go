@@ -49,6 +49,7 @@ type codingAgentVersionCache struct {
 	registry     map[string]*agentRegistryCheck
 	flights      map[string]*agentVersionFlight
 	fingerprints map[string]string
+	generations  map[string]uint64
 	slots        chan struct{}
 }
 
@@ -243,6 +244,28 @@ type agentVersionFlight struct {
 	value codingAgentVersion
 }
 
+// A failed selected operation invalidates both its cached offer and any older
+// in-flight result. The next explicit refresh verifies metadata again.
+func (c *codingAgentVersionCache) invalidate(harness string) {
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if c.generations == nil {
+		c.generations = map[string]uint64{}
+	}
+	c.generations[harness]++
+	delete(c.fingerprints, harness)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.agents {
+		if c.agents[i].Harness == harness {
+			c.agents[i].LatestVersion = ""
+			c.agents[i].UpdateTarget = ""
+			c.agents[i].UpdateAvailable = false
+			c.agents[i].CheckedAt = ""
+		}
+	}
+}
+
 func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string) codingAgentVersion {
 	d, ok := libraryDefinition(harness)
 	if !ok {
@@ -260,7 +283,8 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 	if c.registry == nil {
 		c.registry = map[string]*agentRegistryCheck{}
 	}
-	flightKey := harness + ":" + key
+	generation := c.generations[harness]
+	flightKey := harness + ":" + key + ":" + strconv.FormatUint(generation, 10)
 	if f := c.flights[flightKey]; f != nil {
 		c.refreshMu.Unlock()
 		select {
@@ -310,7 +334,7 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 		}()
 		bound := 25 * time.Second
 		if harness == "codex" {
-			bound = 60 * time.Second
+			bound = 90 * time.Second
 		}
 		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
@@ -332,7 +356,7 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 		_, _, latestKey, _ := libraryLocalFacts(d)
 		c.refreshMu.Lock()
 		defer c.refreshMu.Unlock()
-		if latestKey != key {
+		if latestKey != key || c.generations[harness] != generation {
 			return
 		}
 		c.mu.Lock()

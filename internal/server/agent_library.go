@@ -821,7 +821,7 @@ func (s *Server) refreshLibraryAgent(ctx context.Context, id string) {
 		}()
 		bound := 50 * time.Second
 		if id == "codex" {
-			bound = 90 * time.Second
+			bound = 120 * time.Second
 		}
 		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
