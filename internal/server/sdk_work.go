@@ -1324,7 +1324,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			return
 		}
 	}
-	if resolveWork(item) && item.ResolveRun == nil && req.OwnerSessionID != nil && *req.OwnerSessionID != "" {
+	effectiveExecution := item.Execution
+	if req.Execution != nil {
+		effectiveExecution = req.Execution
+	}
+	if effectiveExecution != nil && effectiveExecution.Target == "resolve" && item.ResolveRun == nil && req.OwnerSessionID != nil && *req.OwnerSessionID != "" {
 		h.mu.Unlock()
 		http.Error(w, "use start_work_item to reserve the Resolve coordinator and submission identity", 409)
 		return

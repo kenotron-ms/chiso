@@ -108,40 +108,55 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	h := s.sdkChats
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			h.mu.Unlock()
+		}
+	}
+	defer unlock()
+	writeError := func(message string, status int) {
+		unlock()
+		http.Error(w, message, status)
+	}
+	writeResponse := func(status int, value any) {
+		unlock()
+		writeSDKJSON(w, status, value)
+	}
 	item, err := h.resolveWorkReferenceLocked(r.PathValue("id"))
 	if err != nil || item == nil {
-		http.Error(w, "unknown Work reference", 404)
+		writeError("unknown Work reference", 404)
 		return
 	}
 	actor := h.requestWorkActorLocked(r)
 	if actor.Kind != "human" && actor.Kind != "external-tool" && (actor.Kind != "chat" || actor.SessionID != item.OwnerSessionID) {
-		http.Error(w, "only the Work coordinator or a human can access its private Resolve operations", 403)
+		writeError("only the Work coordinator or a human can access its private Resolve operations", 403)
 		return
 	}
 	if !resolveWork(item) || item.ResolveRun == nil {
-		http.Error(w, "start Resolve Work to reserve its submission identity first", 409)
+		writeError("start Resolve Work to reserve its submission identity first", 409)
 		return
 	}
 	root := item.ResolveRun.StateDirectory
 	if r.Method == http.MethodGet {
 		id := r.URL.Query().Get("call_id")
 		if item.ResolveRun.Tool == nil || !slices.ContainsFunc(item.ResolveRun.Tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == id }) {
-			http.Error(w, "unknown Resolve invocation", 404)
+			writeError("unknown Resolve invocation", 404)
 			return
 		}
 		operation, err := resolvetool.ReadOperation(root, id)
 		if err != nil {
-			http.Error(w, "Resolve invocation has no durable acknowledgement; inspect its private reservation before retrying", 409)
+			writeError("Resolve invocation has no durable acknowledgement; inspect its private reservation before retrying", 409)
 			return
 		}
 		if operation.Result != nil {
 			if err = h.projectResolveResultLocked(item, operation); err != nil {
-				http.Error(w, err.Error(), 500)
+				writeError(err.Error(), 500)
 				return
 			}
 		}
-		writeSDKJSON(w, 200, operation)
+		writeResponse(200, operation)
 		return
 	}
 	run := *item.ResolveRun
@@ -155,28 +170,28 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	for _, call := range tool.Calls {
 		if call.ClientRef == req.ClientRef {
 			if call.Capability != req.Capability {
-				http.Error(w, "clientRef already identifies a different capability", 409)
+				writeError("clientRef already identifies a different capability", 409)
 				return
 			}
 			op, err := resolvetool.ReadOperation(root, call.ID)
 			if err != nil {
-				http.Error(w, "retained invocation needs receipt inspection; it was not replayed", 409)
+				writeError("retained invocation needs receipt inspection; it was not replayed", 409)
 				return
 			}
-			writeSDKJSON(w, 200, op)
+			writeResponse(200, op)
 			return
 		}
 	}
 	if req.ExpectedRevision != item.Revision {
-		http.Error(w, "Work changed; read its current revision", 409)
+		writeError("Work changed; read its current revision", 409)
 		return
 	}
 	if item.Status == "done" || item.Status == "cancelled" {
-		http.Error(w, "Work is finished", 409)
+		writeError("Work is finished", 409)
 		return
 	}
 	if len(tool.Calls) >= 500 {
-		http.Error(w, "Resolve invocation history limit reached; inspect retained operations", 409)
+		writeError("Resolve invocation history limit reached; inspect retained operations", 409)
 		return
 	}
 	args := req.Arguments
@@ -190,7 +205,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	// Never accept a caller-substituted binding/reference, effect scope or ID.
 	for _, key := range []string{"service", "ref", "allowed", "operation_id", "intent", "project_id", "project_name", "destination"} {
 		if _, present := args[key]; present {
-			http.Error(w, "Chiso supplies the frozen "+key+" field", 400)
+			writeError("Chiso supplies the frozen "+key+" field", 400)
 			return
 		}
 	}
@@ -203,28 +218,28 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	switch req.Capability {
 	case "submit-goal":
 		if run.Phase != "not_submitted" && run.Phase != "failed" || len(tool.Reference) > 0 {
-			http.Error(w, "submission already reserved; inspect its original receipt", 409)
+			writeError("submission already reserved; inspect its original receipt", 409)
 			return
 		}
 		if strings.TrimSpace(req.Source.Repository) == "" || len(req.Source.Repository) > 2048 || !resolveSourceRevision.MatchString(req.Source.Revision) {
-			http.Error(w, "explicit source repository and immutable 40-character revision required", 400)
+			writeError("explicit source repository and immutable 40-character revision required", 400)
 			return
 		}
 		model, ok := args["model"]
 		if !ok {
-			http.Error(w, "explicit local preparation model required", 400)
+			writeError("explicit local preparation model required", 400)
 			return
 		}
 		parsedModel, err := parseResolveLocalModel(model)
 		if err != nil {
-			http.Error(w, err.Error(), 400)
+			writeError(err.Error(), 400)
 			return
 		}
 		tool.Source = req.Source
 		if len(tool.Model) > 0 {
 			frozen, err := parseResolveLocalModel(tool.Model)
 			if err != nil || frozen != parsedModel {
-				http.Error(w, "the original preparation model is frozen", 409)
+				writeError("the original preparation model is frozen", 409)
 				return
 			}
 		} else {
@@ -244,12 +259,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		run.Phase = "preparing"
 	case "continue-submit-goal":
 		if !req.AnswerAuthorized {
-			http.Error(w, "authorization for these exact retained questions and answers is required", 403)
+			writeError("authorization for these exact retained questions and answers is required", 403)
 			return
 		}
 		allowedKeys = []string{"snapshot", "answers"}
 		if tool.Continuation == "" || args["snapshot"] != tool.Continuation {
-			http.Error(w, "use the exact retained continuation and answer its question IDs", 409)
+			writeError("use the exact retained continuation and answer its question IDs", 409)
 			return
 		}
 		args["operation_id"] = tool.ContinuationParent
@@ -263,21 +278,21 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		recoveryOf = stringValue(args["call_id"])
 		original := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == recoveryOf && call.Capability != "recover" })
 		if original < 0 {
-			http.Error(w, "recovery requires one exact original Work invocation", 404)
+			writeError("recovery requires one exact original Work invocation", 404)
 			return
 		}
 		previous, err := resolvetool.ReadOperation(root, recoveryOf)
 		if err == nil && previous.State == "running" {
-			http.Error(w, "the original invocation is still running; poll its handle", 409)
+			writeError("the original invocation is still running; poll its handle", 409)
 			return
 		}
 		retained, err := resolvetool.ReadRequest(root, recoveryOf)
 		if err != nil {
-			http.Error(w, "original private invocation request is unavailable; no operation was replayed", 409)
+			writeError("original private invocation request is unavailable; no operation was replayed", 409)
 			return
 		}
 		if retained.StateDirectory != root {
-			http.Error(w, "retained invocation has a different private scope", 409)
+			writeError("retained invocation has a different private scope", 409)
 			return
 		}
 		args = retained.Arguments
@@ -294,19 +309,19 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		case "receive":
 			destination := stringValue(args["destination"])
 			if info, err := os.Lstat(destination); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				http.Error(w, "original receive directory is unavailable; inspect the private invocation before requesting a new return", 409)
+				writeError("original receive directory is unavailable; inspect the private invocation before requesting a new return", 409)
 				return
 			}
 			// The canonical receive contract verifies its existing private receipt
 			// and files. An incomplete directory is refused, never overwritten.
 		case "observe", "wait", "pending", "receipt":
 		default:
-			http.Error(w, "this invocation has no supported recovery operation", 409)
+			writeError("this invocation has no supported recovery operation", 409)
 			return
 		}
 	case "observe", "wait", "pending", "answer", "receive":
 		if len(tool.Reference) == 0 {
-			http.Error(w, "no accepted reference; inspect the original submission receipt", 409)
+			writeError("no accepted reference; inspect the original submission receipt", 409)
 			return
 		}
 		args["ref"] = tool.Reference
@@ -319,7 +334,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			allowedKeys = []string{"request_id"}
 		case "answer":
 			if !req.AnswerAuthorized {
-				http.Error(w, "authorization for this exact presented request and answer is required", 403)
+				writeError("authorization for this exact presented request and answer is required", 403)
 				return
 			}
 			allowedKeys = []string{"request_id", "presented", "answer"}
@@ -331,12 +346,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			args["model"] = tool.Model
 		}
 	default:
-		http.Error(w, "unsupported Work Resolve capability", 400)
+		writeError("unsupported Work Resolve capability", 400)
 		return
 	}
 	for _, key := range originalKeys {
 		if !slices.Contains(allowedKeys, key) {
-			http.Error(w, "unsupported capability argument: "+key, 400)
+			writeError("unsupported capability argument: "+key, 400)
 			return
 		}
 	}
@@ -345,7 +360,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		digest := sha256.Sum256(body)
 		fingerprint := hex.EncodeToString(digest[:])
 		if tool.SubmissionDigest != "" && tool.SubmissionDigest != fingerprint {
-			http.Error(w, "submission source/model/materials and scope are frozen; recover the original setup", 409)
+			writeError("submission source/model/materials and scope are frozen; recover the original setup", 409)
 			return
 		}
 		tool.SubmissionDigest = fingerprint
@@ -359,7 +374,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			}
 			op, readErr := resolvetool.ReadOperation(root, prior.ID)
 			if readErr != nil || !prior.Reconciled && (op.State != "returned" || op.Result == nil || op.Result.Outcome == "unknown") {
-				http.Error(w, "an earlier invocation is running or uncertain; inspect its retained receipt", 409)
+				writeError("an earlier invocation is running or uncertain; inspect its retained receipt", 409)
 				return
 			}
 		}
@@ -369,7 +384,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		// but expects its parent to exist. Prepare private storage before any
 		// submission, and also cover runs admitted before this app version.
 		if err := os.MkdirAll(filepath.Join(root, "returns"), 0700); err != nil {
-			http.Error(w, "private Resolve return storage is unavailable; check the Work state directory and its permissions", http.StatusInternalServerError)
+			writeError("private Resolve return storage is unavailable; check the Work state directory and its permissions", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -381,17 +396,17 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	copy.Revision++
 	copy.UpdatedAt = time.Now().UTC()
 	if err = h.saveWorkLocked(&copy); err != nil {
-		http.Error(w, err.Error(), 500)
+		writeError(err.Error(), 500)
 		return
 	}
 	operation, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Begin(root, callID, resolvetool.Request{
 		Capability: capability, StateDirectory: root, Service: service, Arguments: args,
 	})
 	if err != nil {
-		http.Error(w, "Resolve reservation could not be acknowledged; inspect its original receipt before retrying", 409)
+		writeError("Resolve reservation could not be acknowledged; inspect its original receipt before retrying", 409)
 		return
 	}
-	writeSDKJSON(w, http.StatusAccepted, operation)
+	writeResponse(http.StatusAccepted, operation)
 }
 
 func stringValue(value any) string { result, _ := value.(string); return result }
@@ -493,9 +508,17 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
 	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
+		sameReturn := tool.Received && run.ReceivedPath == data.Destination
 		tool.Received = true
 		run.ReceivedPath = data.Destination
-		run.Phase = "received"
+		// Re-reading the canonical receipt for the same material does not undo
+		// the caller's independent decision. A new return requires new proof.
+		if run.Phase != "verified" || !sameReturn {
+			run.Phase = "received"
+			if !sameReturn {
+				run.Verification = ""
+			}
+		}
 	}
 	run.Tool = &tool
 	if reflect.DeepEqual(item.ResolveRun, &run) {
