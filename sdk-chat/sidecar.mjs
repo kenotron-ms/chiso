@@ -154,7 +154,7 @@ async function* claudeInputs(s) {
       if (pending && pending.input.kind !== 'steer') {
         s.pendingInputs.delete(input.uuid);
         emit(s.id, 'input.accepted', { inputId: input.uuid, kind: pending.input.kind,
-          source: pending.input.source, text: pending.input.displayContent || pending.input.content,
+          source: pending.input.source, text: pending.input.displayContent ?? pending.input.content,
           attachments: (pending.input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
         pending.resolve();
       }
@@ -170,7 +170,7 @@ function confirmClaudeSteer(s, ids) {
   s.steerOriginalId = null;
   if (!pending) return;
   emit(s.id, 'input.accepted', { inputId: pending.input.id, kind: 'steer', source: pending.input.source,
-    text: pending.input.displayContent || pending.input.content,
+    text: pending.input.displayContent ?? pending.input.content,
     attachments: (pending.input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   pending.resolve();
 }
@@ -815,7 +815,7 @@ async function command(cmd) {
     if (input.memoryOrientation?.revision && !input.content?.trimStart().startsWith('/')) {
       const memory = input.memoryOrientation;
       const included = s.memoryRevision !== memory.revision;
-      input.displayContent ||= input.content;
+      input.displayContent ??= input.content;
       const indexes = JSON.parse(memory.text);
       const pointers = (indexes || []).map(({ source, revision, path, citation, truncated }) => ({ source, revision, path, citation, truncated }));
       const reference = included ? memory.text : `The index text is unchanged; use the most recent delivered index with these current pinned revision pointers: ${JSON.stringify(pointers)}`;

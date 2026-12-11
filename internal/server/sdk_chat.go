@@ -3266,6 +3266,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			Kind, Source, ID, Content, SideChatID string
 			AdmissionConfiguration                string `json:"admissionConfiguration"`
 			EffectiveModel, EffectiveEffort       string
+			ExpectedGenerationID                  string   `json:"expectedGenerationId"`
 			ConfigurationRevision                 *int     `json:"configurationRevision"`
 			AccessRevision                        string   `json:"accessRevision"`
 			Attachments                           []string `json:"attachments"`
@@ -3330,6 +3331,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "attachments require a user message", 422)
 			return
 		}
+		if h.acceptedEventLocked(id, req.ID) {
+			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
+			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
+			return
+		}
 		if req.Kind == "steer" && chatState != "working" {
 			http.Error(w, "No active turn to steer", 409)
 			return
@@ -3351,6 +3357,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		adapterLock := h.adapterLock(id)
 		adapterLock.Lock()
 		defer adapterLock.Unlock()
+		if h.acceptedEventLocked(id, req.ID) {
+			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
+			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
+			return
+		}
 		if req.AdmissionConfiguration != "" {
 			h.mu.Lock()
 			matches := h.chats[id] == c && req.AdmissionConfiguration == sdkComposeConfiguration(c)
@@ -3459,7 +3470,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
-		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
+		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
 		if err != nil {
 			// These adapter-owned checks run before staging or native send.
 			// Other harness errors and transport failures remain uncertain.

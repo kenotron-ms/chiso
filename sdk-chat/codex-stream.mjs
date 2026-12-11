@@ -464,7 +464,7 @@ export class CodexStream {
       if (model) this.threadModel = model;
       if (!turn.completed) this.turnId = result.turn.id;
       this.emit(this.session.id, 'input.accepted', { inputId: input.id, generationId: turn.id, kind: input.kind, source: input.source,
-        text: input.displayContent || input.content,
+        text: input.displayContent ?? input.content,
         attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
     } catch (error) {
       if (!turn.completed) {
@@ -487,12 +487,12 @@ export class CodexStream {
     turn.pending++;
     turn.pendingIds.add(input.id);
     try {
-      const result = await this.request('turn/steer', { threadId: this.session.nativeId, expectedTurnId: turnId,
+      const result = await this.request('turn/steer', { threadId: this.session.nativeId, expectedTurnId: input.expectedGenerationId || turnId,
         clientUserMessageId: input.id, input: codexInput(input) });
       if (result?.turnId !== turnId) throw new Error('Codex returned an unexpected steer turn ID; inspect the native session before retrying');
       turn.inputIds.push(input.id);
-      this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: 'steer', source: input.source,
-        text: input.displayContent || input.content,
+      this.emit(this.session.id, 'input.accepted', { inputId: input.id, generationId: turnId, kind: 'steer', source: input.source,
+        text: input.displayContent ?? input.content,
         attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
     } finally {
       turn.pendingIds.delete(input.id);
