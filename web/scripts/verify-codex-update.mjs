@@ -25,10 +25,10 @@ const registry=await startCodexRegistry(join(artifacts,'registry'));
 const prefix=await mkdtemp(join(tmpdir(),'codex-update-prefix-'));
 const config=join(prefix,'npmrc');
 await writeFile(config,`@openai:registry=${registry.url}\nprefix=${prefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
-const env={...process.env,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config};
+const env={...process.env,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
 const command=join(prefix,'bin','codex');
 const observations=[];
-const capabilities={rosetta:process.platform==='darwin'?'not checked':'not applicable'};
+const capabilities={rosetta:process.platform==='darwin'&&process.arch==='arm64'?'not checked':'not applicable'};
 const run=async(program,args,extra={})=>{
  try{const output=await execFile(program,args,{cwd:root,env,maxBuffer:2**22,timeout:120000,...extra});return {code:0,...output};}
  catch(error){return {code:typeof error.code==='number'?error.code:1,signal:error.signal,killed:error.killed,stdout:error.stdout||'',stderr:error.stderr||String(error)};}
@@ -150,7 +150,7 @@ try{
   const publicPrefix=await mkdtemp(join(tmpdir(),'codex-public-npm-'));
   const publicConfig=join(publicPrefix,'npmrc');
   await writeFile(publicConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${publicPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
-  const publicEnv={...process.env,npm_config_userconfig:publicConfig,PATH:join(publicPrefix,'bin')+':'+process.env.PATH};
+  const publicEnv={...process.env,npm_config_userconfig:publicConfig,CODEX_HOME:join(publicPrefix,'codex-home'),PATH:join(publicPrefix,'bin')+':'+process.env.PATH};
   let result=await run('npm',['install','-g','@openai/codex@0.175.0'],{env:publicEnv});
   await writeFile(join(artifacts,'official-npm-bootstrap.log'),result.stdout+result.stderr);assert.equal(result.code,0,result.stderr);
   const publicCommand=join(publicPrefix,'bin','codex');
@@ -205,7 +205,7 @@ try{
    preserved=await run(standaloneCommand,['--version'],{env:standaloneEnv});assert.equal(preserved.stdout,native.stdout);assert.equal(preserved.code,0);
    observations.push({case:'bounded metadata-only official-source fallback preserves standalone command',contacts:[...contacts],version:preserved.stdout.trim()});
   }finally{await new Promise(resolve=>unavailable.close(resolve));}
-  if(process.platform==='darwin'){
+  if(process.platform==='darwin'&&process.arch==='arm64'){
    const translation=await run('arch',['-x86_64','/usr/bin/true']);
    capabilities.rosetta=translation.code===0?'available':'unavailable';
    if(translation.code===0){
@@ -215,27 +215,38 @@ try{
     await writeFile(nodeArchive,Buffer.from(await nodeResponse.arrayBuffer()));
     const extracted=await run('tar',['-xzf',nodeArchive,'-C',nodeDirectory]);assert.equal(extracted.code,0,extracted.stderr);
     const nodeBin=join(nodeDirectory,`node-${process.version}-darwin-x64`,'bin');
-    const translatedPrefix=await mkdtemp(join(tmpdir(),'codex-rosetta-npm-'));
-    const translatedConfig=join(translatedPrefix,'npmrc');
-    await writeFile(translatedConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${translatedPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
-    const translatedEnv={...process.env,PATH:nodeBin+':'+join(translatedPrefix,'bin')+':'+process.env.PATH,npm_config_userconfig:translatedConfig};
-    const nodeArch=await run(join(nodeBin,'node'),['-p','process.arch'],{env:translatedEnv});assert.equal(nodeArch.code,0,nodeArch.stderr);assert.equal(nodeArch.stdout.trim(),'x64');
-    result=await run('npm',['install','-g','@openai/codex@0.175.0'],{env:translatedEnv});assert.equal(result.code,0,result.stderr);
-    const translatedCommand=join(translatedPrefix,'bin','codex');
-    const coldStarted=Date.now();
-    const cold=await run(translatedCommand,['--version'],{env:translatedEnv,timeout:60000});
-    const coldElapsedMs=Date.now()-coldStarted;
-    const packages=await run('npm',['ls','--global','--depth=1','--json'],{env:translatedEnv});
-    const found=await run('find',[join(translatedPrefix,'lib','node_modules','@openai','codex'),'-type','f','-name','codex']);
-    const nativePaths=found.stdout.trim().split('\n').filter(path=>path.startsWith(translatedPrefix+'/'));
-    const architectures=nativePaths.length?await run('file',nativePaths):{stdout:'No native codex file found'};
-    await writeFile(join(artifacts,'rosetta-cold-command.json'),JSON.stringify({actualPlatform,nodeArch:nodeArch.stdout.trim(),elapsedMs:coldElapsedMs,cold,packages,architectures},null,2));
-    assert.equal(cold.code,0,cold.stderr);assert.equal(cold.stdout.trim(),'codex-cli 0.175.0');
-    observations.push({case:'direct Rosetta baseline native command',version:cold.stdout.trim(),elapsedMs:coldElapsedMs});
-    result=await run(binary,['agent-setup','codex','update',translatedCommand],{env:translatedEnv,timeout:180000});
+    const trials=[];let working;
+    // Independent, fresh public prefixes/homes distinguish an unavailable
+    // baseline artifact from the updater. Never repair or replace a live
+    // user's install, and never reinterpret a stalled command as success.
+    for(const baseline of ['0.175.0','0.176.0','0.177.0']){
+     const translatedPrefix=await mkdtemp(join(tmpdir(),'codex-rosetta-npm-'));
+     const translatedConfig=join(translatedPrefix,'npmrc');
+     await writeFile(translatedConfig,`@openai:registry=https://registry.npmjs.org/\nprefix=${translatedPrefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+     const translatedEnv={...process.env,PATH:nodeBin+':'+join(translatedPrefix,'bin')+':'+process.env.PATH,npm_config_userconfig:translatedConfig,CODEX_HOME:join(translatedPrefix,'codex-home')};
+     const nodeArch=await run(join(nodeBin,'node'),['-p','process.arch'],{env:translatedEnv});assert.equal(nodeArch.code,0,nodeArch.stderr);assert.equal(nodeArch.stdout.trim(),'x64');
+     result=await run('npm',['install','-g','@openai/codex@'+baseline],{env:translatedEnv});assert.equal(result.code,0,result.stderr);
+     const translatedCommand=join(translatedPrefix,'bin','codex');
+     const found=await run('find',[join(translatedPrefix,'lib','node_modules','@openai','codex'),'-type','f','-name','codex']);
+     const nativePaths=found.stdout.trim().split('\n').filter(path=>path.startsWith(translatedPrefix+'/'));
+     const architectures=nativePaths.length?await run('file',nativePaths):{stdout:'No native codex file found'};
+     const nativeStarted=Date.now();
+     const direct=nativePaths.length?await run(nativePaths[0],['--version'],{env:{...translatedEnv,CODEX_HOME:join(translatedPrefix,'direct-native-home')},timeout:30000}):{code:1,stderr:'No native command'};
+     const nativeElapsedMs=Date.now()-nativeStarted;
+     const coldStarted=Date.now();
+     const cold=await run(translatedCommand,['--version'],{env:translatedEnv,timeout:60000});
+     const coldElapsedMs=Date.now()-coldStarted;
+     const packages=await run('npm',['ls','--global','--depth=1','--json'],{env:translatedEnv});
+     trials.push({baseline,actualPlatform,nodeArch:nodeArch.stdout.trim(),nativeElapsedMs,direct,elapsedMs:coldElapsedMs,cold,packages,architectures});
+     await writeFile(join(artifacts,'rosetta-cold-command.json'),JSON.stringify(trials,null,2));
+     if(baseline!=='0.177.0'&&direct.code===0&&cold.code===0&&cold.stdout.trim()==='codex-cli '+baseline){working={baseline,translatedEnv,translatedCommand};break;}
+    }
+    assert.ok(working,'No runnable older stable Rosetta baseline; inspect direct/wrapper evidence before attributing a cause');
+    observations.push({case:'direct Rosetta baseline native command',baseline:working.baseline});
+    result=await run(binary,['agent-setup','codex','update',working.translatedCommand],{env:working.translatedEnv,timeout:180000});
     await writeFile(join(artifacts,'rosetta-update.log'),result.stdout+result.stderr);assert.equal(result.code,0,result.stderr);
-    const translatedVersion=await run(translatedCommand,['--version'],{env:translatedEnv});assert.equal(translatedVersion.code,0,translatedVersion.stderr);
-    observations.push({case:'actual Rosetta Node x64 selects and runs the compatible npm payload',host:actualPlatform,nodeArch:nodeArch.stdout.trim(),version:translatedVersion.stdout.trim()});
+    const translatedVersion=await run(working.translatedCommand,['--version'],{env:working.translatedEnv});assert.equal(translatedVersion.code,0,translatedVersion.stderr);
+    observations.push({case:'actual Rosetta Node x64 selects and runs the compatible npm payload',host:actualPlatform,nodeArch:'x64',baseline:working.baseline,version:translatedVersion.stdout.trim()});
    }
   }
 

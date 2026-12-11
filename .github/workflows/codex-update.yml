@@ -19,8 +19,21 @@ permissions:
   contents: read
 
 jobs:
-  apple-silicon:
-    runs-on: macos-26
+  mac-update:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            platform: darwin/arm64
+            uname: Darwin/arm64
+            artifact: darwin-arm64
+          - runner: macos-26-intel
+            platform: darwin/x64
+            uname: Darwin/x86_64
+            artifact: darwin-x64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -36,16 +49,16 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Prepare actual application and browser
         run: |
-          test "$(uname -s)/$(uname -m)" = Darwin/arm64
+          test "$(uname -s)/$(uname -m)" = "${{ matrix.uname }}"
           npm --prefix web ci --prefer-offline
           npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
           npm --prefix web run build
           go build -o "$RUNNER_TEMP/chiso-codex-update" ./cmd/chiso
           cd web
           npx playwright install chromium
-      - name: Observe real Darwin arm64 npm and browser/sessiond update flow
+      - name: Observe real native npm and browser/sessiond update flow
         env:
-          CHISO_VERIFY_PLATFORM: darwin/arm64
+          CHISO_VERIFY_PLATFORM: ${{ matrix.platform }}
           CHISO_VERIFY_PUBLIC: '1'
           CHISO_CODEX_VERIFY_BINARY: ${{ runner.temp }}/chiso-codex-update
           CHISO_CODEX_VERIFY_DIR: ${{ runner.temp }}/codex-update-evidence
@@ -53,6 +66,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: codex-update-darwin-arm64
+          name: codex-update-${{ matrix.artifact }}
           path: ${{ runner.temp }}/codex-update-evidence
           if-no-files-found: warn

@@ -17,7 +17,7 @@ function add(version,{os,cpu,bin=true,optionalDependencies,scripts}={}){
 add('0.174.0');add('0.175.0');add('0.175.0-alpha.9');add('0.175.0-alpha.9-win32-x64',{os:['win32'],cpu:['x64'],bin:false});
 for(const os of ['linux','darwin','win32'])for(const cpu of ['x64','arm64'])add(`0.176.0-${os}-${cpu}`,{os:[os],cpu:[cpu],bin:false});
 add('0.176.0',{optionalDependencies:Object.fromEntries(['linux','darwin','win32'].flatMap(os=>['x64','arm64'].map(cpu=>[`@openai/codex-${os}-${cpu}`,`npm:@openai/codex@0.176.0-${os}-${cpu}`])))});
-add('0.176.1',{optionalDependencies:{'@openai/codex-linux-x64':'npm:@openai/codex@0.175.0-alpha.9-win32-x64','@openai/codex-darwin-arm64':'npm:@openai/codex@0.175.0-alpha.9-win32-x64'}});
+add('0.176.1',{optionalDependencies:Object.fromEntries(['linux','darwin'].flatMap(os=>['x64','arm64'].map(cpu=>[`@openai/codex-${os}-${cpu}`,'npm:@openai/codex@0.175.0-alpha.9-win32-x64'])))});
 add('0.177.0',{scripts:{postinstall:"node -e \"require('fs').writeFileSync('bin/codex.js', 'broken');process.exit(41)\""}});
 add('0.178.0-alpha.2');
 add('0.176.2',{optionalDependencies:{'@openai/codex-win32-x64':'npm:@openai/codex@0.176.0-win32-x64'}});
