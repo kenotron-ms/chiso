@@ -150,7 +150,7 @@ func RunAgentSetup(ctx context.Context, harness, action, executable string, sele
 	}
 	switch harness {
 	case "codex":
-		current, err := cachedAgentVersion(ctx, executable)
+		current, err := cachedCodexVersion(ctx, executable)
 		if err != nil {
 			return codexUpdateFailure("the installed version could not be read")
 		}

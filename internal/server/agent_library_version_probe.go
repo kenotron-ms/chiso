@@ -26,6 +26,15 @@ var agentVersionProbes = struct {
 // No rendering/background path calls this. File identity invalidates an update
 // immediately; errors expire quickly, while registry failures remain separate.
 func cachedAgentVersion(ctx context.Context, path string) (string, error) {
+	return cachedAgentVersionWithin(ctx, path, 4*time.Second)
+}
+
+// Real Mac/Rosetta observations show the supported npm wrapper returning a
+// version after12-18s. Keep a finite Codex bound without slowing other agents.
+func cachedCodexVersion(ctx context.Context, path string) (string, error) {
+	return cachedAgentVersionWithin(ctx, path, 30*time.Second)
+}
+func cachedAgentVersionWithin(ctx context.Context, path string, bound time.Duration) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
@@ -38,7 +47,7 @@ func cachedAgentVersion(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	key := fmt.Sprintf("%s:%s:%v:%d:%d:%d", absolute, resolved, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info))
+	key := fmt.Sprintf("%s:%s:%v:%d:%d:%d:%d", absolute, resolved, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info), bound)
 	cache := &agentVersionProbes
 	cache.Lock()
 	if previous := cache.entries[key]; previous != nil {
@@ -64,7 +73,7 @@ func cachedAgentVersion(ctx context.Context, path string) (string, error) {
 	cache.Unlock()
 	go func() {
 		defer close(probe.done)
-		checkCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		cmd := exec.CommandContext(checkCtx, absolute, "--version")
 		cmd.Dir = os.TempDir()

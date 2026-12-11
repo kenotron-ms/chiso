@@ -89,7 +89,11 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 			status.InstallMethod = codexInstallMethod(path)
 		}
 		if status.Version == "" {
-			if version, err := cachedAgentVersion(ctx, path); err == nil {
+			probe := cachedAgentVersion
+			if harness == "codex" {
+				probe = cachedCodexVersion
+			}
+			if version, err := probe(ctx, path); err == nil {
 				status.Version = version
 			}
 		}
@@ -304,7 +308,11 @@ func (c *codingAgentVersionCache) refreshOne(ctx context.Context, harness string
 			c.refreshMu.Unlock()
 			close(f.done)
 		}()
-		checkCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		bound := 25 * time.Second
+		if harness == "codex" {
+			bound = 60 * time.Second
+		}
+		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		select {
 		case c.slots <- struct{}{}:

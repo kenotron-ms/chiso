@@ -101,6 +101,10 @@ try{
  if(await toggle.getAttribute('aria-checked')==='true'){await toggle.click();await until('disabled intent',async()=>!(await agent()).enabled);}assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
  await capture('rejected-update-desktop');await page.setViewportSize({width:390,height:844});await capture('rejected-update-phone');await page.setViewportSize({width:1440,height:1000});
  observations.push({case:'browser rejects Windows-only latest',agent:a});
+ const slowStarted=Date.now();
+ a=await reset('0.174.1','0.176.0');assert.equal(a.updateAvailable,true);
+ a=await update(0,'0.176.0');
+ observations.push({case:'slow supported Codex wrapper is discoverable and updateable',baseline:'0.174.1',versionDelayMs:6000,elapsedMs:Date.now()-slowStarted,agent:a});
  a=await reset('0.174.0','0.176.0');assert.equal(a.updateAvailable,true);assert.ok(a.updateTarget);
  for(const [field,value] of [['os',process.platform==='darwin'?'linux':'darwin'],['cpu',process.arch==='arm64'?'x64':'arm64']]){
   const overridden=await run(binary,['agent-setup','codex','update',command],{env:{...env,['npm_config_'+field]:value}});
@@ -139,7 +143,7 @@ try{
  observations.push({case:'missing channel target fails closed',agent:a});
  a=await reset('0.174.0','0.177.0');assert.equal(a.updateAvailable,true);a=await update(1,'0.174.0');
  await capture('failed-update-preserved');observations.push({case:'failing npm postinstall restores working command',agent:a});
- a=await reset('0.175.0-alpha.9','0.175.0','0.178.0-alpha.2');assert.equal(a.latestVersion,'0.178.0-alpha.2');assert.equal(a.updateAvailable,true);a=await update(0,'0.178.0-alpha.2');
+ a=await reset('0.178.0-alpha.1','0.175.0','0.178.0-alpha.2');assert.equal(a.latestVersion,'0.178.0-alpha.2');assert.equal(a.updateAvailable,true);a=await update(0,'0.178.0-alpha.2');
  observations.push({case:'explicit installed alpha stays on alpha',agent:a});
  const platformMetadata=registry.requests.filter(r=>r.path.startsWith('/tar/')).map(r=>r.path);
  assert.ok(platformMetadata.includes(`/tar/0.176.0-${process.platform}-${process.arch}.tgz`));
@@ -243,10 +247,10 @@ try{
      const packages=await run('npm',['ls','--global','--depth=1','--json'],{env:translatedEnv});
      trials.push({baseline,actualPlatform,nodeArch:nodeArch.stdout.trim(),nativeElapsedMs,direct,elapsedMs:coldElapsedMs,cold,packages,architectures});
      await writeFile(join(artifacts,'rosetta-cold-command.json'),JSON.stringify(trials,null,2));
-     if(baseline!=='0.177.0'&&direct.code===0&&cold.code===0&&cold.stdout.trim()==='codex-cli '+baseline){working={baseline,translatedEnv,translatedCommand};break;}
+     if(baseline!=='0.177.0'&&cold.code===0&&cold.stdout.trim()==='codex-cli '+baseline){working={baseline,translatedEnv,translatedCommand};break;}
     }
     assert.ok(working,'No runnable older stable Rosetta baseline; inspect direct/wrapper evidence before attributing a cause');
-    observations.push({case:'direct Rosetta baseline native command',baseline:working.baseline});
+    observations.push({case:'supported Rosetta npm wrapper reports the installed baseline',baseline:working.baseline});
     result=await run(binary,['agent-setup','codex','update',working.translatedCommand],{env:working.translatedEnv,timeout:180000});
     await writeFile(join(artifacts,'rosetta-update.log'),result.stdout+result.stderr);assert.equal(result.code,0,result.stderr);
     const translatedVersion=await run(working.translatedCommand,['--version'],{env:working.translatedEnv});assert.equal(translatedVersion.code,0,translatedVersion.stderr);

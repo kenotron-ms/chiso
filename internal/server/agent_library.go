@@ -819,7 +819,11 @@ func (s *Server) refreshLibraryAgent(ctx context.Context, id string) {
 			close(f.done)
 			l.mu.Unlock()
 		}()
-		checkCtx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+		bound := 50 * time.Second
+		if id == "codex" {
+			bound = 90 * time.Second
+		}
+		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		s.checkLibraryAgent(checkCtx, id, true)
 		s.refreshLibraryVersion(checkCtx, id)
