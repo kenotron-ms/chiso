@@ -421,6 +421,34 @@ try:
     js(prefix+'if(u.fileMode==="source")u.querySelector(".markdown-actions chiso-ui-button").click();return true')
     wait_for('native saved file returned',lambda:js(prefix+'return u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
     measure('native-return-from-long')
+    js(prefix+f'await u.showCitation({json.dumps(str(readme))},12,u.fileContext);return true')
+    wait_for('native line citation',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor?.getVisibleRanges().length'))
+    warm_citation = js(prefix+'return u.querySelector("chiso-monaco-source").editor.getPosition()')
+    js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
+      e.editor.revealLineInCenter(100);return true;''')
+    js(prefix+f'await u.showFile({json.dumps(str(long_file))});return true')
+    wait_for('native preview before cold citation',lambda:js(prefix+'return !!u.querySelector("chiso-markdown-chunk")'))
+    js('window.__nativeCitationReloadMarker=true;setTimeout(()=>location.reload(),500);return true')
+    time.sleep(1)
+    wait_for('native cold-citation page',lambda:js(prefix+'return !window.__nativeCitationReloadMarker && !!u?.querySelector("chiso-markdown-chunk")'))
+    cold_state = js(prefix+f'''await u.showCitation({json.dumps(str(readme))},12,u.fileContext);
+      const e=u.querySelector('chiso-monaco-source');return {{editorReady:!!e?.editor,targetLine:e?.line}};''')
+    wait_for('native cold citation editor',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor?.getVisibleRanges().length'))
+    cold_citation = js(prefix+'return u.querySelector("chiso-monaco-source").editor.getPosition()')
+    js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
+      e.editor.revealLineInCenter(100);u.querySelector('.markdown-actions chiso-ui-button').click();return true;''')
+    wait_for('native citation preview',lambda:js(prefix+'return !!u.querySelector("chiso-markdown-chunk")'))
+    apply_visibility_control()
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native citation mode return',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor?.getVisibleRanges().length'))
+    citation_mode_return = js(prefix+'return u.querySelector("chiso-monaco-source").editor.getPosition()')
+    citation_result = {'warm':warm_citation,'coldStart':cold_state,'cold':cold_citation,'modeReturn':citation_mode_return}
+    (captures/'line-citations.json').write_text(json.dumps(citation_result,indent=2)+'\n')
+    if warm_citation['lineNumber']!=12 or cold_citation['lineNumber']!=12 or citation_mode_return['lineNumber']!=100:
+        failures.append('native explicit citation/cursor restoration ordering')
+    js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
+    wait_for('native final citation preview',lambda:js(prefix+'return !!u.querySelector("chiso-markdown-chunk")'))
+    measure('native-citation-preview')
     js('''const saved=await fetch('/api/config',{method:'PATCH',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({theme:{mode:'light'}})});
       if(!saved.ok)throw new Error('Fixture light theme failed '+saved.status+': '+await saved.text());return true;''')

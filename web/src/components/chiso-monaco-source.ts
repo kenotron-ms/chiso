@@ -51,13 +51,18 @@ export function ensureMonacoStyles(root: Node, stylesheet: string): void {
   styledRoots.add(root);
 }
 
-/** Chat Files' source surface. Models are scoped by chat and path. */
+/** File source surface; view state follows the caller's file scope and path. */
 export class ChisoMonacoSource extends HTMLElement {
   private sourceText = '';
   private allowEditing = false;
   private targetLine?: number;
+  private pendingLineRequest = false;
 
   set line(value: number | undefined) {
+    // Citation navigation reissues the bound line after Lit updates. Preserve
+    // that explicit request while the editor's lazy import is still pending.
+    if (value !== this.targetLine || value === undefined) this.pendingLineRequest = false;
+    else if (!this.editor) this.pendingLineRequest = true;
     this.targetLine = value;
     this.editor?.updateOptions({ renderLineHighlight: value ? 'line' : 'none' });
     this.revealLine();
@@ -137,7 +142,8 @@ export class ChisoMonacoSource extends HTMLElement {
       this.themeObserver = new MutationObserver(() => this.syncTheme());
       this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-app-mode'] });
       this.syncTheme();
-      if (!this.restoreView()) this.revealLine();
+      if (this.pendingLineRequest || !this.restoreView()) this.revealLine();
+      this.pendingLineRequest = false;
     }).catch(() => {
       if (this.isConnected && generation === this.generation) host.textContent = 'Could not load source viewer.';
     });
