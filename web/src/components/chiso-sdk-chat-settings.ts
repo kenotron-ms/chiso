@@ -77,6 +77,18 @@ export class ChisoSDKChatSettings extends LitElement {
          (this.settings.model && !this.settings.models.some(model => model.id === this.settings!.model)))) return 'The selected provider or model is unavailable.';
     return '';
   }
+  // Only a human selection failure qualifies; background reads stay diagnostic.
+  get recoveryIssue() {
+    if (!this.failedChange || !this.error || this.loading || !this.isConnected) return undefined;
+    const target = this.target();
+    const version = this.requestVersion;
+    return {id:JSON.stringify([target,version,this.failedChange]),text:this.issue,
+      retry:async () => {
+        if (target !== this.target() || version !== this.requestVersion || this.loading) return;
+        // Reconcile first. A lost settings ACK must not replay a permission change.
+        await this.load(this.sessionId);
+      }};
+  }
   get readinessIssue() { return !this.loading && (!!this.error || this.savedSettings); }
   get admission() {
     if (this.confirmedTarget !== this.target() || !this.settings || this.loading || this.savedSettings || this.error || this.previewingProvider || !this.settings.admissionConfiguration) return undefined;

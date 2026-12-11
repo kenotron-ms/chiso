@@ -11,6 +11,7 @@ import { utilityPaneMotion } from '../ui/utility-pane-motion.js';
 import { mobileUtilityViewport } from '../ui/utility-pane-geometry.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { fileReferenceOpen, type FileReferenceNavigation } from '../lib/file-reference.js';
+import { browserDiagnostics } from '../lib/browser-diagnostics.js';
 import { chatActivity, chatActivityStyles } from './chat-activity.js';
 import { chatPopoutOpening, openChatPopout } from '../lib/chat-popout.js';
 import { renderChatReference, type ChatReferenceTarget } from '../lib/chat-reference.js';
@@ -184,6 +185,10 @@ import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, Ch
 
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
+type TurnRecoveryIssue = {
+  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'; scope:string; operation:string;
+  text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
+};
 type Attachment = { localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
 @customElement('chiso-sdk-chat')
 export class ChisoSDKChat extends LitElement {
@@ -390,6 +395,12 @@ export class ChisoSDKChat extends LitElement {
   private historyAbort?: AbortController;
   private historyEpoch = 0;
   private activeSession = '';
+  private issueFlights = new Set<string>();
+  private commandIssue?: {id:string; scope:string; turn:number; generation:number; version?:number; detail:string};
+  private issueScope() {
+    return JSON.stringify([offlineStorageKey('turn-recovery'),this.activeSession,this.sessionId,this.currentChatHost(),this.chat?.harness,this.historyEpoch,this.selectedAgent]);
+  }
+
   private draftRevisions = new Map<string, number>();
   private submittingSessions = new Set<string>();
   private historyFrom = 0;
@@ -2395,7 +2406,10 @@ export class ChisoSDKChat extends LitElement {
       else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'delegate', text:event.failed ? 'Failed' : 'Completed', name:event.agent || 'Agent', id:event.childSessionId, done:true, failed:event.failed });
     } else if (event.type === 'tool.result') {
       let index = -1; for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].kind === 'tool' && blocks[i].id === event.toolId) { index = i; break; }
-      if (index >= 0) blocks[index] = { ...blocks[index], output:event.raw, done:true };
+      if (index >= 0) {
+        blocks[index] = { ...blocks[index], output:event.raw, done:true };
+        if (!this.replaying && this.toolFailed(blocks[index])) void browserDiagnostics.record({component:'chat',operation:'tool-result',error:'tool-failed'});
+      }
     } else if (event.type === 'turn.continued') {
       for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
     } else if (event.type === 'turn.completed') {
@@ -2681,9 +2695,22 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private async upload(item: Attachment) {
+    const identity = offlineStorageKey('attachment-upload');
+    const session = this.activeSession;
+    const host = this.currentChatHost();
+    const target = this.chatPath(`/api/sdk-chats/${encodeURIComponent(session)}`,session);
+    const current = () => this.isConnected && session === this.activeSession && host === this.currentChatHost();
+    const items = () => current() ? this.attachments : retainedComposeAttachments.get(target) || [];
+    const update = (change:(item:Attachment)=>Attachment) => {
+      if (identity !== offlineStorageKey('attachment-upload')) return;
+      const next = items().map(a => a.localId === item.localId ? change(a) : a);
+      if (current()) this.attachments = next;
+      else retainedComposeAttachments.set(target,next);
+      saveComposeAttachments(draftKey(session,'message',host),next);
+    };
     const form = new FormData(); form.append('file', item.file);
     try {
-      const response = await fetch(apiPath(remoteChatPath(this.chat?.remoteHost || '', '/api/sdk-chat-attachments')), {
+      const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chat-attachments')), {
         method: 'POST', headers: { 'X-Chiso-Chat-Attachment': '1' }, body: form,
       });
       const body = await response.text();
@@ -2691,14 +2718,13 @@ export class ChisoSDKChat extends LitElement {
       try { payload = JSON.parse(body) as typeof payload; } catch { /* Preserve non-JSON server errors below. */ }
       if (!response.ok) throw new Error(payload.reason || body.trim() || `Upload failed (${response.status})`);
       if (!payload.id || !payload.kind) throw new Error('Upload response lacked attachment details');
-      if (!this.attachments.some(a => a.localId === item.localId)) return;
+      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => a.localId === item.localId)) return;
       if (payload.kind !== 'image' && item.preview) URL.revokeObjectURL(item.preview);
-      this.attachments = this.attachments.map(a => a.localId === item.localId
-        ? { ...a, id: payload.id, kind: payload.kind, preview:payload.kind === 'image' ? item.preview : undefined, uploading: false } : a);
+      update(a => ({ ...a, error:undefined, id:payload.id, kind:payload.kind, preview:payload.kind === 'image' ? item.preview : undefined, uploading:false }));
     } catch (error) {
-      if (!this.attachments.some(a => a.localId === item.localId)) return;
-      this.attachments = this.attachments.map(a => a.localId === item.localId
-        ? { ...a, uploading: false, error: error instanceof Error ? error.message : String(error) } : a);
+      void browserDiagnostics.record({component:'chat',operation:'attachment-upload',error});
+      if (identity !== offlineStorageKey('attachment-upload') || !items().some(a => a.localId === item.localId)) return;
+      update(a => ({ ...a, uploading:false, error:error instanceof Error ? error.message : String(error) }));
     }
   }
   private removeAttachment(localId: string) {
@@ -3482,22 +3508,62 @@ export class ChisoSDKChat extends LitElement {
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
     </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
   }
-  private turnErrors(turn:number):string[] {
-    const settings = this.settingsControl()?.issue;
-    const sideSettings = this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue;
-    const errors = [this.error,settings,sideSettings,this.clipboardError,this.dictationError,this.recoveryError,this.goalNotice,
-      this.commandFailed ? this.commandNotice : '',this.goalifyError,this.chatActionError,this.agentHistoryError,this.agentNoticeFailed ? this.agentNotice : ''];
-    for (const block of this.blocks) if (block.turn === turn) {
-      if (block.kind === 'error') errors.push(block.text);
-      else if (block.kind === 'tool' && this.toolFailed(block)) errors.push(`${block.name || 'Tool'} failed.`);
+  // Eligibility comes from an unresolved operation with a real scoped handler.
+  // Native tool failures and transport/receipt diagnostics never enter this list.
+  private turnIssues(turn:number):TurnRecoveryIssue[] {
+    if (!this.isConnected || this.sessionId !== this.activeSession || this.missingChat) return [];
+    const scope = this.issueScope();
+    const issues:TurnRecoveryIssue[] = [];
+    for (const file of this.attachments) if (file.error && !file.uploading && !file.id) {
+      issues.push({id:`attachment:${file.localId}`,kind:'attachment',scope,operation:file.localId,
+        text:`${file.file.name}: ${file.error}`,actions:[
+          ...(navigator.onLine === false ? [] : [{id:'retry',label:'Retry upload',run:() => {
+            const retry = {...file,error:undefined,uploading:true};
+            this.attachments = this.attachments.map(item => item.localId === file.localId ? retry : item);
+            return this.upload(retry);
+          }}]),
+          {id:'clear',label:'Clear attachment',run:() => this.removeAttachment(file.localId)},
+        ]});
     }
-    const outcome = this.unsuccessfulTurns.get(turn);
-    if (outcome && /failed|unknown|unconfirmed|interrupted/i.test(outcome)) errors.push(outcome);
-    if (this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused') errors.push('This turn was interrupted. Partial output is preserved.');
-    if (this.sideCreationUncertain || (pendingDrafts(this.activeSession).length && !this.submittingSessions.has(this.activeSession))) errors.push('Message acceptance needs confirmation before another send.');
-    if (draftStorageFailures.has(draftKey(this.activeSession,this.selectedAgent ? 'agent' : 'message'))) errors.push('This draft could not be saved. Keep this window open.');
-    for (const file of this.attachments) if (file.error) errors.push(`${file.file.name}: ${file.error}`);
-    return [...new Set(errors.filter((error):error is string => !!error))];
+    const kind = this.selectedAgent ? 'agent' : 'message';
+    const key = draftKey(this.activeSession,kind);
+    const draft = kind === 'agent' ? this.agentDraft : this.draft;
+    if (draft && draftStorageFailures.has(key)) issues.push({id:`draft:${key}`,kind:'draft-storage',scope,operation:key,
+      text:'This draft is only in this window. Retry saving before closing it.',actions:[{id:'retry',label:'Retry saving draft',run:() => {
+        // Read the current editor, never restore an older captured draft.
+        const value = kind === 'agent' ? this.flushAgentDraft() : this.flushDraft();
+        writeDraft(this.activeSession,kind,value);
+        this.requestUpdate();
+      }}]});
+    const settings = this.settingsControl()?.recoveryIssue;
+    if (settings && navigator.onLine !== false) issues.push({id:`settings:${settings.id}`,kind:'settings',scope,operation:settings.id,
+      text:settings.text,actions:[{id:'retry',label:'Check selected settings',run:settings.retry}]});
+    const command = this.commandIssue;
+    if (command && command.scope === scope && command.turn === turn && command.generation === this.commandGeneration && this.commandFailed && !this.commandPending) {
+      issues.push({id:command.id,kind:'goal-command',scope,operation:String(command.generation),text:command.detail,
+        actions:[{id:'inspect',label:'Review goal',run:() => {
+          // An uncertain mutation is inspected, never blindly rerun or cleared.
+          this.openGoalTab(); void this.refreshGoal();
+        }}]});
+    }
+    return issues;
+  }
+  private async runIssueAction(issue:TurnRecoveryIssue, actionId:string) {
+    if (issue.scope !== this.issueScope() || this.issueFlights.has(issue.id)) return;
+    const current = this.turnIssues(this.activityTurn()).find(item => item.id === issue.id && item.scope === issue.scope && item.operation === issue.operation);
+    const action = current?.actions.find(item => item.id === actionId);
+    if (!action) return;
+    this.issueFlights.add(issue.id); this.requestUpdate();
+    try { await action.run(); }
+    catch (error) { void browserDiagnostics.record({component:'chat',operation:'issue-recovery',error}); }
+    finally { this.issueFlights.delete(issue.id); this.requestUpdate(); }
+  }
+  private issueDetails(issues:TurnRecoveryIssue[]) {
+    return html`${issues.map(issue => html`<section aria-label="Recovery issue" data-issue-kind=${issue.kind}>
+      <p class="activity-detail">${issue.text}</p><div class="activity-actions">${issue.actions.map(action => html`
+        <chiso-ui-button size="small" variant="quiet" ?disabled=${this.issueFlights.has(issue.id)}
+          @click=${() => void this.runIssueAction(issue,action.id)}>${action.label}</chiso-ui-button>`)}
+      </div></section>`)}`;
   }
   private sendStatusDetails() {
     const pending = !!this.queuedSend || !!this.queuedSide;
@@ -3523,14 +3589,16 @@ export class ChisoSDKChat extends LitElement {
     const usage = this.turnUsage.get(turn);
     const cost = typeof usage === 'object' ? formatUsageCost(usage.reportedCostUsd ?? usage.estimatedCostUsd) : undefined;
     const label = elapsed || (this.queuedSend || this.queuedSide ? 'Send pending' : 'Activity');
-    const errors = this.turnErrors(turn);
-    return keyed(this.sessionId, chatActivity({errors,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
+    const issues = this.turnIssues(turn);
+    const errors = issues.map(issue => issue.text);
+    return keyed(this.sessionId, chatActivity({errors,issueDetails:true,pending:!!this.queuedSend || !!this.queuedSide,working:this.busy, stopping:this.stopPending(turn) || this.unsuccessfulTurns.has(turn),
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}<span role=${this.stopPending(turn) || this.unsuccessfulTurns.has(turn) ? 'status' : 'timer'}>${label}</span></span>
         ${cost ? html`<span class="activity-chip-part activity-cost">${typeof usage === 'object' && usage.partial ? 'Partial ' : ''}${typeof usage === 'object' && usage.reportedCostUsd === undefined ? 'Est. ' : ''}${cost}</span>` : nothing}
         ${!goal && this.unsuccessfulTurns.get(turn)?.startsWith('Stopped') ? html`<span class="activity-chip-part">${icon(Square,{size:13})}Stopped</span>` : nothing}
         ${goal ? html`<span class="activity-chip-part"><span class="activity-goal-icon" data-tone=${goal.tone} title=${goal.label}>${icon(goal.glyph,{size:13})}</span><span class="activity-goal-label">${goal.label}</span></span>` : nothing}
 `,
       content:html`<section aria-label=${this.busy ? 'This turn' : 'Last turn'}><strong>${this.busy ? 'This turn' : started === undefined ? 'Activity' : 'Last turn'}</strong>${this.turnMetrics(turn)}</section>
+        ${this.issueDetails(issues)}
         ${this.sendStatusDetails()}
         ${goal ? html`<section aria-label="Goal"><strong class="activity-goal-status">${goal.label}</strong><p title=${goal.preview}>${goal.preview}</p>
           ${this.activityGoalControls()}
@@ -3593,6 +3661,10 @@ export class ChisoSDKChat extends LitElement {
     }
     const sessionId = this.activeSession;
     const generation = ++this.commandGeneration;
+    this.commandIssue = undefined;
+    const issueScope = this.issueScope();
+    const issueTurn = this.activityTurn();
+    let issueVersion:number|undefined;
     this.commandPending = true;
     this.commandFailed = false;
     this.commandNotice = '';
@@ -3602,6 +3674,7 @@ export class ChisoSDKChat extends LitElement {
       const current = await read.json() as GoalDocument;
       if (generation !== this.commandGeneration || sessionId !== this.activeSession) return;
       this.goalDocument = current;
+      issueVersion = current.controlVersion;
       if (target && (current.controlVersion !== target.version || current.requestedRevision !== target.revision)) throw new Error('The goal changed. Review the current goal before trying again.');
       if (target && current.receipts.some(receipt => ['dispatching','uncertain'].includes(receipt.status))) throw new Error('A goal change needs confirmation. Open Goal to inspect before trying again.');
       if (command.action === 'inspect') {
@@ -3625,6 +3698,8 @@ export class ChisoSDKChat extends LitElement {
       if (generation === this.commandGeneration && sessionId === this.activeSession) {
         this.commandFailed = true;
         this.commandNotice = String(error instanceof Error ? error.message : error);
+        if (issueScope === this.issueScope()) this.commandIssue = {id:crypto.randomUUID(),scope:issueScope,turn:issueTurn,generation,version:issueVersion,detail:this.commandNotice};
+        void browserDiagnostics.record({component:'chat',operation:'goal-command',error});
       }
     } finally {
       if (generation === this.commandGeneration) this.commandPending = false;
@@ -3965,6 +4040,10 @@ export class ChisoSDKChat extends LitElement {
       if (id !== this.activeSession) return;
       if (this.goalDocument && record.version < this.goalDocument.version) return;
       this.goalDocument = record;
+      if (this.commandIssue?.scope === this.issueScope() && this.commandIssue.version !== undefined &&
+          record.controlVersion > this.commandIssue.version && !record.receipts.some(receipt => ['uncertain','dispatching','failed','unsupported'].includes(receipt.status))) {
+        this.commandIssue = undefined; this.commandFailed = false; this.commandNotice = '';
+      }
       this.goalNotice = '';
     } catch (error) { if (id === this.activeSession && !isConnectionRecoveryError(error)) this.goalNotice = String(error); }
   }
