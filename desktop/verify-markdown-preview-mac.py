@@ -316,13 +316,17 @@ try:
     js(prefix+'c.setPaneMode("chat");await c.updateComplete;c.setPaneMode("split");await c.updateComplete;return true')
     measure('hidden-reveal')
     js(prefix+'c.setPaneMode("split");await c.updateComplete;u.querySelector(".markdown-actions chiso-ui-button").click();return true')
-    wait_for('native source editor', lambda: js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
-    js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
-      e.editor.revealLineInCenter(100);e.editor.focus();return true;''')
+    wait_for('native source editor', lambda: js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor?.getVisibleRanges().length'))
+    typing_offset = js(prefix+'''const e=u.querySelector('chiso-monaco-source');e.editor.setPosition({lineNumber:100,column:1});
+      e.editor.revealLineInCenter(100);e.editor.focus();return e.model.getOffsetAt(e.editor.getPosition());''')
+    original_text = readme.read_text()
     subprocess.run([helper,'type-text','Work249 native draft marker'],check=True)
     wait_for('native typed draft', lambda: js(prefix+'return !!u.fileDraft?.text.includes("Work249 native draft marker")'))
     before = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
       cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue()};''')
+    expected_text = original_text[:typing_offset] + 'Work249 native draft marker' + original_text[typing_offset:]
+    if before['text'] != expected_text:
+        failures.append('native typing changed unrelated source text')
     js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
     wait_for('native unsaved draft preview', lambda: js(prefix+'return !!u.querySelector("chiso-markdown-document")?.source.includes("Work249 native draft marker")'))
     measure('native-unsaved-preview')
@@ -362,7 +366,7 @@ try:
             any(reload_before[key]!=reload_after[key] for key in ('chunk','block')))):
         failures.append('native saved preview reload anchor')
     js(prefix+'u.querySelector(".markdown-actions chiso-ui-button").click();return true')
-    wait_for('native editor after reload',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor'))
+    wait_for('native editor after reload',lambda:js(prefix+'return !!u.querySelector("chiso-monaco-source")?.editor?.getVisibleRanges().length'))
     editor_reload = js(prefix+'''const e=u.querySelector('chiso-monaco-source');return {
       cursor:e.editor.getPosition(),scroll:e.editor.getScrollTop(),text:e.model.getValue(),
       cursorVisible:e.editor.getVisibleRanges().some(range=>range.startLineNumber<=e.editor.getPosition().lineNumber&&
