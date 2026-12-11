@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - 'android/**'
+      - 'cmd/chiso/**'
+      - 'internal/**'
+      - 'sdk-chat/**'
+      - 'web/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/android-linux.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/chiso-android-migration.yml'
@@ -11,6 +17,12 @@ on:
     branches: [main]
     paths:
       - 'android/**'
+      - 'cmd/chiso/**'
+      - 'internal/**'
+      - 'sdk-chat/**'
+      - 'web/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/android-linux.yml'
   workflow_dispatch:
   workflow_call:
@@ -29,6 +41,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: android-linux-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
 jobs:
   linux-images:

@@ -44,8 +44,9 @@ AVF, UML, disk layout, troubleshooting, and the lower-level build commands.
 ## CI and releases
 
 [Android Linux](../.github/workflows/android-linux.yml) builds Linux images on a
-native ARM64 runner, then packages the APK on an Android SDK runner. Pull requests
-that change Android and pushes to `main` produce a development APK artifact;
+native ARM64 runner, then packages the APK on an Android SDK runner. Changes to
+Android, the bundled backend, SDK or web assets produce development APK artifacts
+on pull requests and pushes to `main`;
 manual workflow dispatch is also available. These preview artifacts are debug
 signed and use `.dev`; ephemeral CI debug keys are not an update channel.
 
