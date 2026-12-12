@@ -34,7 +34,8 @@ async function observe(name,action) {
 function child(program,args,env,label) {
   const log=createWriteStream('/home/twin/logs/'+label+'.log');
   const process=spawn(program,args,{cwd:root,env,detached:true,stdio:['ignore','pipe','pipe']});
-  process.stdout.pipe(log);process.stderr.pipe(log);
+  process.stdout.pipe(log,{end:false});process.stderr.pipe(log,{end:false});
+  process.once('close',()=>log.end());
   process.on('error',error=>log.write(safe(error.message)));
   return process;
 }
@@ -229,7 +230,7 @@ async function reply(ctx) {
   await until('settled New Chat catalog',()=>page.locator('chiso-new-chat').evaluate(el=>!!el.catalog&&!el.catalogLoading&&!el.catalogError&&!el.savedDefaultError&&!el.folderSelecting));
   const marker='CHISO_DTU_'+ctx.name.toUpperCase()+'_OK';
   const requests=[];page.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname==='/api/sdk-chats'){requests.push(r.postDataJSON());ctx.attempt=requests.at(-1).creationId;}});
-  await page.getByRole('textbox',{name:'First message',exact:true}).fill('Call the read-only Chiso get_chat_goal tool with session_id=self exactly once, then reply '+marker+'. Do not modify anything.');
+  await page.getByRole('textbox',{name:'First message',exact:true}).fill('Call the read-only Chiso get_chat_goal tool with session_id=self exactly once. Emit no text before the tool. Then reply only '+marker+'. Do not modify anything.');
   const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/sdk-chats'&&r.request().method()==='POST',{timeout:180000});
   await page.getByRole('button',{name:'Send message',exact:true}).click();
   const created=await response,text=await created.text();assert.equal(created.status(),201,safe(text));
