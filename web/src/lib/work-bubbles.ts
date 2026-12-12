@@ -12,6 +12,7 @@ export function selectedBubbles(key:string):string[] {
   return memory.get(key)!;
 }
 export function selectBubble(key:string,id:string,selected:boolean) {
+  if(selectedBubbles(key).includes(id)===selected)return;
   const ids=selectedBubbles(key).filter(value=>value!==id);
   if(selected) ids.push(id);
   if(ids.length>5) throw new Error('Up to five Work bubbles can be shown. Remove a bubble first.');
@@ -20,7 +21,7 @@ export function selectBubble(key:string,id:string,selected:boolean) {
   window.dispatchEvent(new Event(workBubbleChange));
 }
 /** Resolve explicit human selection against a fresh, authenticated shared snapshot. */
-export async function showWorkBubble(host:string,project:string,reference:string,selected=true):Promise<void> {
+export async function showWorkBubble(host:string,project:string,reference:string,selected=true, stillCurrent:()=>boolean=()=>true, expectedNamespace=''):Promise<void> {
   await new Promise<void>((resolve,reject)=>{
     let stop=()=>{}, subscribed=false;
     const timeout=window.setTimeout(()=>{stop();reject(new Error('Work is unavailable. Try again when connected.'));},16_000);
@@ -28,6 +29,8 @@ export async function showWorkBubble(host:string,project:string,reference:string
       if(!subscribed) return;
       stop(); clearTimeout(timeout);
       try {
+        if(!stillCurrent()) throw new Error('The Work selection scope changed. Try again in the current project.');
+        if(expectedNamespace && namespace!==expectedNamespace) throw new Error('The authenticated Work scope changed.');
         if(!items || !namespace) throw new Error('Work is unavailable. Try again when connected.');
         const matches=items.filter(item=>(item.id===reference || item.reference?.toLowerCase()===reference.toLowerCase()) && inBubbleProject(item,project));
         if(matches.length!==1) throw new Error('That Work is unavailable in this project. Open Work to select an item.');

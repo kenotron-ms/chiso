@@ -159,6 +159,7 @@ type Server struct {
 
 	sdkChats              *sdkChatHost
 	workWake              chan struct{}
+	workBubbleActionMu    sync.Mutex
 	workGitHubMu          sync.Mutex
 	workInbox             *workInbox
 	pagesMu               sync.Map // chat ID -> *sync.Mutex; page writes never hold the global chat lock
@@ -522,6 +523,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/notifications", protect(http.HandlerFunc(s.handleSendNotification)))
 	s.mux.Handle("GET /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
 	s.mux.Handle("POST /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
+	s.mux.Handle("POST /api/work-bubbles", protect(http.HandlerFunc(s.handleWorkBubbleAction)))
 	s.mux.Handle("GET /api/notifications", protect(http.HandlerFunc(s.handleAppNotifications)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
 	s.mux.Handle("POST /api/feedback/github", protect(http.HandlerFunc(s.handleGitHubFeedback)))

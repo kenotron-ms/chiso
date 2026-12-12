@@ -67,6 +67,9 @@ func agentChatPathAllowed(method, path string) bool {
 	if path == "/api/sdk-chat-scope" {
 		return method == http.MethodGet
 	}
+	if path == "/api/work-bubbles" {
+		return method == http.MethodPost
+	}
 	if path == "/api/browser-diagnostics" {
 		return method == http.MethodGet || method == http.MethodPost
 	}

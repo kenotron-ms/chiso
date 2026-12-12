@@ -1,5 +1,4 @@
 import './chiso-work-bubbles.js';
-import { showWorkBubble } from '../lib/work-bubbles.js';
 import { composeDraftMemory as draftCache, composeDraftFailures as draftStorageFailures, retainedComposeFiles as retainedComposeAttachments, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
@@ -328,7 +327,6 @@ export class ChisoSDKChat extends LitElement {
   private historyAbort?: AbortController;
   private historyEpoch = 0;
   private activeSession = '';
-  @state() private workBubbleIssue?:{id:string;scope:string;draft:string;detail:string};
   @state() private unsentIssue?:{id:string;scope:string;draft:string;detail:string};
   private issueFlights = new Set<string>();
   @state() private commandAttachmentIssue?:{id:string;scope:string;draft:string};
@@ -1439,7 +1437,6 @@ export class ChisoSDKChat extends LitElement {
   }
   private onDraftInput(event: InputEvent) {
     this.unsentIssue = undefined;
-    this.workBubbleIssue = undefined;
 
     this.stopDictation();
     const textarea = event.currentTarget as HTMLTextAreaElement;
@@ -3371,16 +3368,6 @@ export class ChisoSDKChat extends LitElement {
         this.focusComposer();
       }}],
     });
-    const bubble = this.workBubbleIssue;
-    if (bubble && bubble.scope === scope && bubble.draft === (this.pendingDraft ?? this.draft)) issues.push({
-      id:bubble.id,kind:'work-selection',scope,operation:bubble.id,text:bubble.detail,actions:[
-        {id:'edit',label:'Edit Watch request',run:()=>{
-          this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
-          this.focusComposer();
-        }},
-        {id:'clear',label:'Clear issue',run:()=>{this.workBubbleIssue=undefined;}},
-      ],
-    });
     const settings = this.settingsControl()?.recoveryIssue;
     if (settings) issues.push({id:`settings:${settings.id}`,kind:'settings',scope,operation:settings.id,
       text:settings.text,actions:[{id:'retry',label:'Check selected settings',run:settings.retry}]});
@@ -3559,27 +3546,6 @@ export class ChisoSDKChat extends LitElement {
       if (!trimmed || this.startingSideChat) return;
       if (!this.sideSelection) { this.error = 'Choose the side chat settings, then send again.'; return; }
       await this.startSideChat(originalDraft);
-      return;
-    }
-    const bubbleRequest = /^(?:(?:please|can you)\s+)?(watch|unwatch)\s+work\s*#(\d+)[.!?]?$/i.exec(trimmed);
-    if (bubbleRequest && !this.attachments.length && this.chat) {
-      const sessionId=this.activeSession, key=this.draftKey(sessionId,'message');
-      const draftRevision=this.draftRevisions.get(key) || 0, scope=this.issueScope();
-      this.workBubbleIssue=undefined;
-      try {
-        await showWorkBubble(this.chat.remoteHost || '',this.chat.workspaceId || '',`Work #${bubbleRequest[2]}`,bubbleRequest[1].toLowerCase()==='watch');
-        if(this.activeSession===sessionId) {
-          const currentDraft=this.flushDraft();
-          if((this.draftRevisions.get(key) || 0)===draftRevision && currentDraft===originalDraft) this.setDraft('');
-        }
-      } catch(error) {
-        if(this.activeSession===sessionId && this.issueScope()===scope) {
-          const currentDraft=this.flushDraft();
-          if((this.draftRevisions.get(key) || 0)===draftRevision && currentDraft===originalDraft) {
-            this.workBubbleIssue={id:crypto.randomUUID(),scope,draft:originalDraft,detail:error instanceof Error ? error.message : String(error)};
-          }
-        }
-      }
       return;
     }
     const sideCommand = /^\/side(?:\s+([\s\S]*))?$/.exec(trimmed);
