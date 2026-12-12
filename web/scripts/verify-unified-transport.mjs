@@ -17,6 +17,7 @@ const {Agent,fetch}=createRequire(new URL('../../sdk-chat/unified-stream.mjs',im
 const root=resolve(new URL('../..',import.meta.url).pathname);
 const evidence='/evidence', base='http://127.0.0.1:8313';
 const results=[];
+let activePage;
 const secret=process.env.ANTHROPIC_API_KEY || '';
 const redactions=new Set([secret].filter(Boolean));
 const safe=value=>{let text=String(value);for(const secret of redactions)text=text.replaceAll(secret,'[REDACTED]');return text;};
@@ -28,7 +29,10 @@ async function until(label,inspect,timeout=120000) {
 }
 async function observe(name,action) {
   try {const detail=await action();results.push({name,passed:true,...detail});}
-  catch(error){results.push({name,passed:false,error:safe(error.message)});}
+  catch(error){
+    results.push({name,passed:false,error:safe(error.message)});
+    if(activePage&&!activePage.isClosed())try{await activePage.screenshot({path:join(evidence,name.replace(/[^a-z0-9]+/gi,'-')+'-failed.png')});}catch{}
+  }
   await writeFile(join(evidence,'summary.json'),JSON.stringify({commit:process.env.CHISO_VERIFY_COMMIT,release:process.env.CHISO_VERIFY_RELEASE_TAG || null,results},null,2));
 }
 function child(program,args,env,label) {
@@ -49,6 +53,14 @@ async function api(page,path,method='GET',body) {
     return {status:response.status,text,data};
   },{path,method,body});
 }
+async function newChat(page) {
+  // Settings is restored by history navigation. Dismiss its real dialog before
+  // using the sidebar, rather than forcing a click through the modal.
+  for(let attempt=0;attempt<3&&await page.getByRole('dialog',{name:'Settings',exact:true}).isVisible();attempt++)await page.keyboard.press('Escape');
+  await page.getByRole('dialog',{name:'Settings',exact:true}).waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'New Chat',exact:true}).click();
+  await page.getByRole('textbox',{name:'First message',exact:true}).waitFor();
+}
 async function native(ctx,path,client) {
   const response=await fetch(ctx.origin+path,{dispatcher:ctx.agent,headers:{Authorization:'Bearer '+ctx.token,...(client?{'X-Amplifier-Client':'chiso-'+client}:{})}});
   assert.equal(response.status,200,'Native read '+path);
@@ -56,6 +68,7 @@ async function native(ctx,path,client) {
 }
 async function stop(ctx) {
   await ctx.browser?.close();
+  if(activePage===ctx.page)activePage=undefined;
   terminate(ctx.chiso);
   if(ctx.runtime)for(const pid of await readdir('/proc')){
     if(!/^\d+$/.test(pid))continue;
@@ -105,14 +118,14 @@ async function start(name,tls) {
     await until('make dev-local',async()=>{if(ctx.chiso.exitCode!==null)throw Error('make dev-local exited');try{return (await fetch(base+'/api/config')).ok;}catch{return false;}});
     ctx.browser=await chromium.launch({headless:true});
     ctx.page=await ctx.browser.newPage({viewport:{width:1440,height:1000}});
+    activePage=ctx.page;
     await ctx.page.goto(base);
     await ctx.page.getByRole('button',{name:'Terminal',exact:true}).click();
     await ctx.page.getByRole('textbox',{name:'Terminal input'}).waitFor();
     await ctx.page.getByRole('textbox',{name:'Terminal input'}).fill('printf CHISO_DTU_SESSIOND_OK');
     await ctx.page.getByRole('textbox',{name:'Terminal input'}).press('Enter');
     await ctx.page.screenshot({path:join(evidence,name+'-terminal.png')});
-    await ctx.page.getByRole('button',{name:'New Chat',exact:true}).click();
-    await ctx.page.getByRole('textbox',{name:'First message',exact:true}).waitFor();
+    await newChat(ctx.page);
     return ctx;
   } catch(error){await stop(ctx);throw error;}
 }
@@ -172,8 +185,7 @@ async function failures(ctx) {
     await writeFile(tokenFile,ctx.token,{mode:0o600});
     if(ctx.ca)await writeFile(caFile,ctx.ca);
     assert.equal((await api(page,'/api/ai/unified/connection','PUT',{mode:'local',sessionMcp:true})).status,200);
-    await page.reload();await page.getByRole('button',{name:'New Chat',exact:true}).click();
-    await page.getByRole('textbox',{name:'First message',exact:true}).waitFor();
+    await page.reload();await newChat(page);
     assert.equal(await page.getByRole('textbox',{name:'First message',exact:true}).inputValue(),draft);
   }
   await observe(ctx.name+' rejected credentials',async()=>{
@@ -219,7 +231,7 @@ async function reply(ctx) {
   const catalog=await until('real provider catalog',async()=>{const r=await api(page,'/api/sdk-chat-catalog?'+query);return r.status===200&&r.data?.models?.length?r.data:false;},180000);
   const model=catalog.models.find(row=>/haiku/i.test(row.id)) || catalog.models.find(row=>/sonnet/i.test(row.id)) || catalog.models[0];
   assert.equal((await api(page,'/api/config','PATCH',{ai:{default_harness:'amplifier-unified',harness_defaults:{'amplifier-unified':{provider:'ci-anthropic',model:model.id,effort:''}}}})).status,200);
-  await page.reload();await page.getByRole('button',{name:'New Chat',exact:true}).click();
+  await page.reload();await newChat(page);
   const workspace=ctx.workspace+'/fresh-chat';await mkdir(workspace,{recursive:true});
   await page.getByRole('button',{name:'Session location',exact:true}).click();
   await page.getByRole('menuitem',{name:'Add local folder…',exact:true}).click();
