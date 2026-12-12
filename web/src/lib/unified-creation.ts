@@ -40,11 +40,21 @@ export function setAsideUnifiedCreation(key:string, receipt:UnifiedCreation) {
   const receipts = [...readSavedUnifiedOpenings(key).filter(item => item.id !== receipt.id),receipt];
   savedOpenings.set(scoped,receipts);
   try { localStorage.setItem(scoped,JSON.stringify(receipts)); } catch { return false; }
-  saveUnifiedCreation(key,undefined);
+  saveUnifiedCreation(key,undefined,receipt.id);
   return true;
 }
-export function saveUnifiedCreation(key:string, value:UnifiedCreation | undefined) {
+export function saveUnifiedCreation(key:string, value:UnifiedCreation | undefined, expectedId?:string) {
   const scoped = storageKey(key);
+  try {
+    // Another tab may have started a separate opening while this one checked
+    // its receipt. Stale updates and cleanup only affect this tab's cache.
+    if (!expectedId || JSON.parse(localStorage.getItem(scoped) || 'null')?.id === expectedId) {
+      if (value) localStorage.setItem(scoped,JSON.stringify(value)); else localStorage.removeItem(scoped);
+    }
+  } catch {
+    if (expectedId && value) memory.set(scoped,value);
+    return false;
+  }
   if (value) memory.set(scoped,value); else memory.delete(scoped);
-  try { if (value) localStorage.setItem(scoped,JSON.stringify(value)); else localStorage.removeItem(scoped); } catch { /* Memory remains authoritative in this tab. */ }
+  return true;
 }
