@@ -3001,7 +3001,8 @@ export class ChisoSDKChat extends LitElement {
       if (item.kind === 'tool') run.push(item);
       else {
         flush();
-        if (item.kind === 'commentary') steps.push(this.commentaryEntry(item));
+        if (item.kind === 'user' && item.inputKind === 'steer') steps.push(html`<div class="block user" aria-label="Your steering message">${this.userBubble(item)}${this.messageActions(item)}</div>`);
+        else if (item.kind === 'commentary') steps.push(this.commentaryEntry(item));
         else if (item.kind === 'assistant') steps.push(html`<div class="text work-assistant" aria-label=${this.chat?.harness === 'opencode' ? 'Progress update' : 'Streaming reply'}>${this.markdown(item, item.key)}</div>`);
         else if (item.kind === 'question') steps.push(this.questionCard(item));
         else if (item.kind === 'delegate') steps.push(this.agentCard(item, agents));
@@ -3083,14 +3084,18 @@ export class ChisoSDKChat extends LitElement {
         }
       }
     }
+    // Steering keeps its durable human role, but belongs to the current
+    // turn's activity rather than becoming a new prompt or moving its anchor.
+    const isPrompt = (block: Block) => block.kind === 'user' && block.inputKind !== 'steer';
     const isWork = (block: Block) =>
+      (block.kind === 'user' && block.inputKind === 'steer') ||
       (orderedAssistantText && block.kind === 'assistant' && block.channel !== 'voice' &&
         ((activityOrder.get(block.key) ?? block.key) <= (activityBoundary.get(block.turn) ?? -1) ||
           (block.turn === workingTurn && runningTools.has(block.turn)))) ||
       block.kind === 'commentary' || block.kind === 'tool' || block.kind === 'progress' || block.kind === 'voice-input' || block.kind === 'voice-output' || block.kind === 'question' || block.kind === 'delegate';
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
-        if (block.kind === 'user') latestActiveUser.set(block.turn, block.key);
+        if (isPrompt(block)) latestActiveUser.set(block.turn, block.key);
         else if (block.kind === 'work-digest' || block.kind === 'error' && block.id) continue;
         else {
           const items = work.get(block.turn) || [];
@@ -3099,7 +3104,7 @@ export class ChisoSDKChat extends LitElement {
         }
         continue;
       }
-      if (!orderedAssistantText && (block.kind === 'user' || block.kind === 'chat-message')) latestInput.set(block.turn, block.key);
+      if (!orderedAssistantText && (isPrompt(block) || block.kind === 'chat-message')) latestInput.set(block.turn, block.key);
       if (isWork(block)) {
         const items = work.get(block.turn) || [];
         items.push(block);
@@ -3110,7 +3115,7 @@ export class ChisoSDKChat extends LitElement {
     const rows: TranscriptRow[] = [];
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
-        if (block.kind === 'user' || block.kind === 'error' && block.id) rows.push({ key:`block-${block.key}`, block });
+        if (isPrompt(block) || block.kind === 'error' && block.id) rows.push({ key:`block-${block.key}`, block });
         else if (block.kind === 'work-digest') rows.push({ key:`block-${block.key}`, block });
         if (!shown.has(block.turn) && (block.key === latestActiveUser.get(block.turn) || latestActiveUser.get(block.turn) === undefined)) {
           const items = work.get(block.turn);
@@ -3744,10 +3749,14 @@ export class ChisoSDKChat extends LitElement {
         } catch { /* The server journal and reconnect remain authoritative. */ }
       }
       if (accepted) { this.pendingInputs.delete(id); releaseFiles(); return; }
+      // An unknown receipt leaves the human message optimistic in place.
+      // It is not a rejection and must not become another composer draft.
+      // Native events/history can still reconcile this same input ID later.
+      if (!notSent) { this.pendingInputs.delete(id); releaseFiles(); return; }
       if (this.activeSession !== sessionId) return;
       this.pendingInputs.delete(id);
       const detail = error instanceof Error ? error.message : String(error);
-      const message = notSent ? detail : `Delivery could not be confirmed. Check the conversation before sending again. ${detail}`;
+      const message = detail;
       const failed = this.blocks.findIndex(block=>block.key===key);
       const blocks = this.blocks.map(block=>block.key===key ? {...block,failed:true} : block);
       if (failed>=0) blocks.splice(failed+1,0,{key:++this.nextBlockKey,turn:blocks[failed].turn,kind:'error',id,text:message});
