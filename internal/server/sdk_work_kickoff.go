@@ -2,15 +2,12 @@ package server
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +15,7 @@ import (
 	"time"
 )
 
-const maxWorkKickoffAttempts = 3
+const maxNativeGoalAdmissionAttempts = 3
 
 type workKickoffAdmission struct {
 	ref     string
@@ -40,7 +37,7 @@ func workStarting(item *sdkWorkItem) bool {
 }
 
 func (h *sdkChatHost) workKickoffEligibleLocked(item *sdkWorkItem) bool {
-	if !workStarting(item) || item.Dispatch.WorkGoalRevision != 0 && item.Dispatch.WorkGoalRevision != item.GoalRevision || item.Readiness != "ready" || item.HeldByHuman || !workGoalDispatchAuthorized(item) ||
+	if !workStarting(item) || item.Dispatch.GoalMode != "native" || item.Dispatch.WorkGoalRevision != 0 && item.Dispatch.WorkGoalRevision != item.GoalRevision || item.Readiness != "ready" || item.HeldByHuman || !workGoalDispatchAuthorized(item) ||
 		len(h.workWaitingOnLocked(item)) != 0 {
 		return false
 	}
@@ -60,22 +57,10 @@ func (h *sdkChatHost) workKickoffEligibleLocked(item *sdkWorkItem) bool {
 	return h.workActiveCountLocked(projects[0], item.ID) < limit
 }
 
+// Historical application kickoff admissions can never send new input.
+// Native goal control and its observed generation are the only Work start.
 func (h *sdkChatHost) checkWorkKickoffLocked(workID, chatID, ref string, admission workKickoffAdmission) bool {
-	item := h.workItems[workID]
-	if !h.workKickoffEligibleLocked(item) || item.Dispatch.SessionID != chatID ||
-		item.Dispatch.ClientRef != admission.ref || item.Dispatch.KickoffAttempts != admission.attempt || workKickoffRef(item) != ref {
-		return false
-	}
-	goal, err := h.goals.update(*h.chats[chatID], nil)
-	if err != nil || goal.HumanPaused || goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision ||
-		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || len(goal.Revisions) == 0 ||
-		goal.Revisions[len(goal.Revisions)-1].Condition != item.GoalCondition {
-		return false
-	}
-	receiptID := "work-start-goal:" + workID + ":" + admission.ref
-	return slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool {
-		return receipt.ID == receiptID && receipt.Status == "acknowledged" && receipt.Revision == goal.RequestedRevision
-	})
+	return false
 }
 
 // A missing receipt proves the control send did not reach the sidecar.
@@ -138,7 +123,7 @@ func (h *sdkChatHost) workKickoffEventLocked(chatID, inputID string) bool {
 // checkpoint. A receipt can settle that attempt without overriding a later
 // Work decision. Terminal records and changed assignments are never repaired.
 func awaitingLateWorkKickoff(item *sdkWorkItem) bool {
-	if item == nil || item.Dispatch == nil || item.Dispatch.State != "uncertain" ||
+	if item == nil || item.Dispatch == nil || item.Dispatch.GoalMode != "native" || item.Dispatch.State != "uncertain" ||
 		item.OwnerSessionID != item.Dispatch.SessionID || item.Dispatch.SessionID == "" ||
 		(item.Status != "active" && item.Status != "blocked") || item.HeldByHuman || item.Readiness != "ready" ||
 		item.Dispatch.WorkGoalRevision != item.GoalRevision || item.Dispatch.AssignmentRevision < 1 ||
@@ -227,111 +212,9 @@ func (s *Server) reconcileWorkKickoff(ctx context.Context, id string) {
 	h := s.sdkChats
 	h.mu.Lock()
 	item := h.workItems[id]
-	if item != nil && item.Dispatch != nil && item.Dispatch.GoalMode == "native" {
-		h.mu.Unlock()
+	native := item != nil && item.Dispatch != nil && item.Dispatch.GoalMode == "native"
+	h.mu.Unlock()
+	if native {
 		s.reconcileNativeWorkKickoff(ctx, id)
-		return
 	}
-	if item != nil && awaitingLateWorkKickoff(item) {
-		_, accepted, _ := h.workKickoffReceiptLocked(item)
-		worker := h.chats[item.Dispatch.SessionID]
-		if accepted && worker != nil && !worker.Archived {
-			goal, err := h.goals.update(*worker, nil)
-			if err == nil && !goal.HumanPaused && goal.AgentPauseRevision == 0 && workGoalMatches(item, worker.ID, goal) &&
-				goal.ExecutionAuthorizedRevision == goal.RequestedRevision {
-				h.recoverLateWorkKickoffLocked(item)
-			}
-		}
-		h.mu.Unlock()
-		return
-	}
-	if !workStarting(item) {
-		h.mu.Unlock()
-		return
-	}
-	dispatch := *item.Dispatch
-	exists, accepted, receiptErr := h.workKickoffReceiptLocked(item)
-	elapsed := time.Since(dispatch.UpdatedAt)
-	automatic := automaticRecoveryFailure(dispatch.Detail) || receiptErr != nil && automaticRecoveryFailure(receiptErr.Error())
-	state, detail := "", ""
-	switch {
-	case accepted:
-		state = "sent"
-	case exists && elapsed >= 4*time.Minute && !automatic:
-		state, detail = "uncertain", "Kickoff delivery could not be confirmed. Open the selected chat and inspect its transcript before resolving the dispatch."
-		if receiptErr != nil {
-			detail += " Receipt error: " + receiptErr.Error()
-		}
-	case !exists && (h.chats[dispatch.SessionID] == nil || h.chats[dispatch.SessionID].Archived):
-		state, detail = "failed", "The selected chat is missing or archived."
-	case !exists && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute && !automatic:
-		state, detail = "failed", "The selected chat could not receive kickoff after three attempts. Check its availability and reopen Work to retry."
-	}
-	if state != "" {
-		result, err := h.finishWorkDispatchLocked(id, dispatch.ClientRef, state, detail)
-		h.mu.Unlock()
-		if err != nil {
-			log.Printf("reconcile Work kickoff %s: %v", id, err)
-		} else if state != "sent" {
-			h.notifyWorkKickoffFailure(result)
-		}
-		return
-	}
-	backoff := time.Duration(min(dispatch.KickoffAttempts, 4)) * 15 * time.Second
-	admission := workKickoffAdmission{ref: dispatch.ClientRef, attempt: dispatch.KickoffAttempts}
-	if exists || dispatch.KickoffAttempts >= maxWorkKickoffAttempts && !automatic || elapsed < backoff || !h.checkWorkKickoffLocked(id, dispatch.SessionID, workKickoffRef(item), admission) {
-		h.mu.Unlock()
-		return
-	}
-	copy := *item
-	dispatch.KickoffAttempts++
-	dispatch.UpdatedAt = time.Now().UTC()
-	copy.Dispatch = &dispatch
-	if copy.OwnerSessionID == "" {
-		// Older servers persisted this reservation before binding an owner.
-		assignWorkWorker(&copy, &dispatch)
-		copy.Revision++
-		copy.UpdatedAt = dispatch.UpdatedAt
-	}
-	// An attempt is internal progress. Keep the revision stable for a worker
-	// that races its first Work update against receipt reconciliation.
-	if err := h.saveWorkLocked(&copy); err != nil {
-		h.mu.Unlock()
-		log.Printf("reserve Work kickoff attempt %s: %v", id, err)
-		return
-	}
-	h.mu.Unlock()
-
-	admission.attempt = dispatch.KickoffAttempts
-	payload, _ := json.Marshal(map[string]string{"clientRef": workKickoffRef(&copy), "content": workKickoffPrompt(&copy)})
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	ctx = context.WithValue(ctx, sdkWorkKickoffContextKey{}, id)
-	ctx = context.WithValue(ctx, workKickoffAdmission{}, admission)
-	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/sdk-chats/"+dispatch.SessionID+"/control-send", bytes.NewReader(payload))
-	request.SetPathValue("id", dispatch.SessionID)
-	response := httptest.NewRecorder()
-	s.handleSDKControlSend(response, request)
-
-	h.mu.Lock()
-	current := h.workItems[id]
-	if current != nil && current.Dispatch != nil && current.Dispatch.ClientRef == dispatch.ClientRef &&
-		current.Dispatch.State == "starting" && current.Dispatch.KickoffAttempts == admission.attempt {
-		_, accepted, _ := h.workKickoffReceiptLocked(current)
-		if !accepted && response.Code >= 400 {
-			next := *current
-			outcome := *current.Dispatch
-			outcome.Detail = fmt.Sprintf("HTTP %d: %s", response.Code, sdkTail(response.Body.String(), 4000))
-			next.Dispatch = &outcome
-			if err := h.saveWorkLocked(&next); err != nil {
-				log.Printf("record Work kickoff attempt %s: %v", id, err)
-			}
-		}
-		if accepted {
-			if _, err := h.finishWorkDispatchLocked(id, dispatch.ClientRef, "sent", ""); err != nil {
-				log.Printf("confirm Work kickoff %s: %v", id, err)
-			}
-		}
-	}
-	h.mu.Unlock()
 }

@@ -85,6 +85,7 @@ func (s *Server) workLoop(ctx context.Context) {
 }
 
 func (s *Server) reconcileWork(ctx context.Context) {
+	s.reconcileRetiredWorkGoals()
 	s.reconcileWorkKickoffs(ctx)
 	s.reconcileWorkGoalCompletion(ctx)
 	s.reconcileOperationalResumeFailures()
@@ -92,7 +93,6 @@ func (s *Server) reconcileWork(ctx context.Context) {
 	s.reconcileWorkRecoveries(ctx)
 	s.reconcileWorkFailures()
 	s.reconcileOperationalDependencies(ctx)
-	s.reconcileWorkOwnedGoals(ctx)
 	attempted := make(map[string]bool)
 	for ctx.Err() == nil {
 		h := s.sdkChats
@@ -169,24 +169,6 @@ func (s *Server) reconcileWorkFailures() {
 			item.Dispatch.GoalMode == "native" && worker != nil && !worker.Archived &&
 			worker.State == "uncertain" && time.Since(item.Dispatch.UpdatedAt) < 30*time.Second {
 			continue
-		}
-		if item.OwnerSessionID == "" && item.Dispatch != nil && item.Dispatch.State == "sent" &&
-			item.Dispatch.GoalMode == "muxterm-work" && worker != nil && worker.State == "ready" && worker.LastTurnOutcome == "cancelled" {
-			// A human pause can cancel kickoff before the agent claims Work.
-			// The explicit human resume path owns the next input receipt.
-			goal, err := h.goals.currentState(*worker)
-			if err == nil && goal.Mode == "muxterm-work" && (goal.HumanPaused || goal.State == "active" || goal.State == "paused") {
-				continue
-			}
-		}
-		if worker != nil && worker.State == "uncertain" && item.GraphID != "" && item.OwnerSessionID == workerID {
-			goal, err := h.goals.currentState(*worker)
-			if err == nil && workGoalMatches(item, workerID, goal) {
-				event := h.workRestartEventLocked(item, worker, goal)
-				if goal.HumanPaused || worker.UpdateRecoveryUnix != 0 || (event != "" && (item.Dispatch.ContinuationEventID != event || item.Dispatch.ContinuationState == "preparing")) {
-					continue
-				}
-			}
 		}
 		if workerID == "" || (worker != nil && worker.State != "failed" && worker.State != "uncertain" && !(item.OwnerSessionID == "" && worker.State == "ready" && item.Dispatch != nil && time.Since(item.Dispatch.UpdatedAt) >= 30*time.Second)) {
 			continue

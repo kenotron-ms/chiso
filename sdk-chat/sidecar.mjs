@@ -78,7 +78,11 @@ const emit = (sessionId, type, data = {}) => {
   broadcast({ v: 1, event: { sessionId, type, ...data } });
 };
 const globalEmit = emit;
-const codexStream = s => new CodexStream(s, emit, () => {
+const boundEmit = session => (id,type,data={}) => {
+  if(sessions.get(id)!==session)return;
+  emit(id,type,{...data,runtimeScope:session.scope});
+};
+const codexStream = s => new CodexStream(s, boundEmit(s), () => {
   if (sessions.get(s.id) === s) { sessions.delete(s.id); forgetOriginFile(s.originFile); }
 });
 function broadcast(message) {
@@ -187,13 +191,20 @@ async function runClaude(s) {
     const goal = type === 'goal.progress' || type === 'goal.snapshot';
     const now = new Date().toISOString();
     if (goal && typeof data.goal === 'string') s.goalNativeHint = {condition:data.goal,state:data.goalState,at:Date.parse(now)};
-    globalEmit(id,type,{...data,...(type === 'session.started' || goal ? {goalSourceId:sourceId} : {}),
+    globalEmit(id,type,{...data,runtimeScope:s.scope,...(type === 'session.started' || goal ? {goalSourceId:sourceId} : {}),
       ...(goal ? {goalNativeId:s.nativeId,goalSequence:++s.goalSequence,at:now} : {})});
   };
   const toolNames = new Map();
   const agentTools = new Set();
   const delegateUsage = new Map();
   const turnModels = new Set();
+  let nativeTurnStarted = false;
+  const observeNativeTurnStart = (generationId, source) => {
+    s.busy = true;
+    if (nativeTurnStarted) return;
+    nativeTurnStarted = true;
+    emit(s.id,'turn.started',{...(generationId ? {generationId} : {}),raw:{source}});
+  };
   const claudeTokens = usage => {
     const inputs = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens];
     return {
@@ -216,7 +227,7 @@ async function runClaude(s) {
     ...(preallocated ? { sessionId: s.nativeId } : { resume: s.nativeId || undefined }),
     pathToClaudeCodeExecutable: agentCommand('claude', 'MUXTERM_CLAUDE_COMMAND'),
     model: s.model || undefined,
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + reference },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + reference + (s.developerInstructions ? '\n\n'+s.developerInstructions : '') },
     mcpServers: { chiso: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], env: { ...chisoMcpEnv, CHISO_CHAT_ORIGIN_FILE: s.originFile, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
       ...(existsSync(githubMarker) ? { github: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'github'], env: githubMcpEnv } } : {}),
       ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
@@ -257,11 +268,16 @@ async function runClaude(s) {
         s.goalState = snapshot.goalState;
         emit(s.id, 'goal.progress', { ...snapshot, raw: msg });
       } else if (msg.type === 'system' && msg.subtype === 'session_state_changed') {
-        if (msg.state === 'running') { s.busy = true; emit(s.id, 'turn.started'); }
+        if (msg.state === 'running') observeNativeTurnStart(undefined,'claude-native-session-state');
         if (msg.state === 'idle') s.busy = false;
       } else if (msg.type === 'stream_event') {
         confirmClaudeSteer(s, msg.user_message_uuids || (msg.user_message_uuid ? [msg.user_message_uuid] : []));
         const event = msg.event;
+        // Installed CLI versions may omit session_state_changed. A native
+        // top-level message_start is physical execution evidence; command
+        // admission and active_goal notifications are not.
+        if (!msg.parent_tool_use_id && event?.type === 'message_start')
+          observeNativeTurnStart(event.message?.id,'claude-native-message-start');
         if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta')
           emit(s.id, msg.parent_tool_use_id ? 'delegate.message' : 'assistant.delta',
             { text: event.delta.text, ...(msg.parent_tool_use_id ? { childSessionId: msg.parent_tool_use_id } : {}) });
@@ -302,6 +318,7 @@ async function runClaude(s) {
             agent: toolNames.get(block.tool_use_id) || 'Agent', toolId: block.tool_use_id, failed: !!block.is_error });
         }
       } else if (msg.type === 'result') {
+        nativeTurnStarted = false;
         s.claudeResultSeen = true;
         // The SDK's result echoes the UUIDs of user inputs the native turn
         // consumed. A local input queue is not proof that a turn was accepted.
@@ -426,7 +443,7 @@ async function prepareContinuation(cmd) {
     throw new Error('Finish pending input and approvals before switching');
   if (source?.harness === harness) throw new Error('Choose a different harness');
   const target = {
-    id: sessionId, runtimeKey: randomUUID(), harness, cwd, sourceFolders: cmd.sourceFolders || [],
+    id: sessionId, scope: cmd.scope, runtimeKey: randomUUID(), harness, cwd, sourceFolders: cmd.sourceFolders || [],
     model: cmd.model || '', effort: cmd.effort || '', permission: cmd.permission,
     mode: cmd.mode, provider: cmd.provider || '', bundle: cmd.bundle || '', openingTitle: cmd.title, approval: 'never', originFile: originFile(sessionId, cmd.originToken),
   };
@@ -467,6 +484,9 @@ async function prepareContinuation(cmd) {
 
 async function command(cmd) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
+  const existing=sessions.get(sessionId);
+  if(existing&&cmd.scope&&existing.scope!==cmd.scope)
+    throw new Error('The native chat belongs to another account/state-root scope; no input or goal control was delivered');
   if (op === 'process-memory') {
     if (!['claude', 'codex'].includes(harness) || !['learn','dream'].includes(cmd.purpose) || typeof cmd.content !== 'string' || Buffer.byteLength(cmd.content) > 192 * 1024)
       throw new Error('Invalid bounded learning request');
@@ -518,6 +538,19 @@ async function command(cmd) {
       return { output: result, model: actualModel };
     } finally { clearTimeout(timer); abortController.abort(); run.close?.(); }
   }
+  if (op === 'goal-snapshot' && harness === 'amplifier-unified') {
+    const resident = sessions.get(sessionId)?.native;
+    if (resident) return await resident.goals.read();
+    if (!nativeId) throw new Error('A saved native Unified identity is required for goal observation');
+    const observer = new UnifiedStream({id:sessionId,harness,cwd,nativeId,sourceFolders:[]}, () => {}, {mountMcp:false});
+    try {
+      await observer.ready;
+      const result = await observer.goals.read();
+      delete result.goalSourceId;
+      delete result.goalSequence;
+      return result;
+    } finally { await observer.close(); }
+  }
   if (op === 'goal-snapshot' && ['claude', 'antigravity'].includes(harness)) {
     const receipt = readGoalReceipt(cmd);
     if (harness === 'claude') {
@@ -537,7 +570,14 @@ async function command(cmd) {
       if (resident && (!hint || nativeAt > hint.at)) resident.goalNativeHint = {condition:snapshot.goal,state:snapshot.goalState,at:nativeAt};
       return sourceId ? {...snapshot,goalSourceId:sourceId,goalSequence:sequence,at:started} : snapshot;
     }
-    if (receipt) return receipt;
+    if (receipt) {
+      if(['active','awaiting-native-observation'].includes(receipt.goalState)) {
+        const adapter=sessions.get(sessionId)?.acp;
+        if(!adapter?.busy||adapter.exitError||adapter.nativeGoal?.inputId!==receipt.raw?.controlInputId)
+          throw new Error('The last Antigravity activation receipt is historical; no live native goal handle confirms current execution');
+      }
+      return receipt;
+    }
     throw new Error('No native goal receipt matches the current session and control revision');
   }
   if (op === 'antigravity-login-status') return antigravityLoginStatus();
@@ -603,7 +643,7 @@ async function command(cmd) {
       !['pi', 'deepseek', 'amplifier-unified'].includes(harness) && !isACPHarness(harness)) throw new Error(`Unsupported harness: ${harness}`);
     if (sessions.has(sessionId)) return { sessionId, capabilities: capabilities(harness) };
     if (cmd.approval !== 'never') throw new Error('Invalid chat approval policy');
-    const s = { id: sessionId, harness, cwd, sourceFolders: cmd.sourceFolders || [], nativeId,
+    const s = { id: sessionId, scope: cmd.scope, harness, cwd, sourceFolders: cmd.sourceFolders || [], nativeId,
       migrationTranscript: cmd.migrationTranscript || '', approval: cmd.approval,
       catalog: cmd.catalog === true, originFile: cmd.catalog === true ? '' : originFile(sessionId, cmd.originToken),
       openingTitle: cmd.openingTitle, goalControlVersion: cmd.goalControlVersion,
@@ -617,7 +657,7 @@ async function command(cmd) {
       try {
         const Adapter = { pi: PiStream, deepseek: DeepSeekStream,
           'amplifier-unified': UnifiedStream }[harness];
-        s.native = new Adapter(s, emit);
+        s.native = new Adapter(s, boundEmit(s));
         await s.native.ready; s.prepared=true;
       }
       catch (error) {
@@ -628,7 +668,7 @@ async function command(cmd) {
     }
     if (harness === 'copilot') {
       try {
-        s.copilot = new CopilotStream(s, emit, () => {
+        s.copilot = new CopilotStream(s, boundEmit(s), () => {
           if (sessions.get(sessionId) === s) { sessions.delete(sessionId); forgetOriginFile(s.originFile); }
         });
         await s.copilot.ready;
@@ -640,7 +680,7 @@ async function command(cmd) {
     }
     if (isACPHarness(harness)) {
       try {
-        s.acp = new ACPStream(s, emit, () => {
+        s.acp = new ACPStream(s, boundEmit(s), () => {
           // A dead ACP child must be replaced on the next resume, even when
           // it exited between turns and no uncertain delivery event was needed.
           if (sessions.get(sessionId) === s) { sessions.delete(sessionId); forgetOriginFile(s.originFile); }
@@ -684,6 +724,9 @@ async function command(cmd) {
   }
   if (!s) throw new Error('Session is not resident; resume it first');
   if (op === 'goal-snapshot') {
+    if (s.harness === 'amplifier-unified') return await s.native.goals.read();
+    if (s.harness === 'deepseek') return await s.native.readGoal();
+    if (s.harness === 'opencode') return await s.acp.readOpenCodeGoal();
     if (s.harness === 'copilot' && s.copilot) {
       return await s.copilot.readGoalSnapshot();
     }
@@ -694,14 +737,18 @@ async function command(cmd) {
     throw new Error('Native goal snapshot unavailable for this adapter');
   }
   if (op === 'goal') {
-    if (s.acp && s.harness === 'antigravity') return await s.acp.goal(cmd);
+    if (s.harness === 'amplifier-unified') return await s.native.goals.control(cmd);
+    if (s.harness === 'deepseek') return await s.native.goal(cmd);
+    if (s.acp && ['antigravity','opencode'].includes(s.harness)) return await s.acp.goal(cmd);
     if (s.copilot) return await s.copilot.goal(cmd);
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
-      const snapshot = await s.codex.goal(cmd.action, cmd.objective, cmd.paused);
+      const snapshot = await s.codex.goal(cmd.action, cmd.objective, cmd.paused, cmd.origin);
       return snapshot;
     }
     if (s.harness === 'claude') {
+      if (cmd.action === 'set' && cmd.paused) return { unsupported:true,
+        message:'Claude cannot install a new native objective while paused. Its filed condition and human pause were preserved.' };
       const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
       // Native /goal owns its continuation loop. Interrupt that query before
       // queuing /goal clear; an idle-looking SDK stream may still be waiting

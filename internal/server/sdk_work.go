@@ -491,11 +491,9 @@ func (h *sdkChatHost) loadWorkItems() {
 			case accepted:
 				dispatch.ContinuationState = "accepted"
 			case !exists:
-				dispatch.ContinuationState = ""
-				dispatch.ContinuationEventID = ""
-				if dispatch.ContinuationCount > 0 {
-					dispatch.ContinuationCount--
-				}
+				// Keep the retired reservation's identity and counters as history.
+				// Missing admission evidence is never permission to regenerate input.
+				dispatch.ContinuationState = "retired"
 			default:
 				dispatch.ContinuationState = "uncertain"
 				copy.Status = "blocked"
@@ -590,7 +588,7 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 			h.publishRecoveryIncidentLocked(incident)
 		}
 	}
-	h.syncWorkOwnedTerminalGoalLocked(item)
+	h.syncHumanCompletedWorkGoalLocked(item)
 	if h.onWorkChange != nil {
 		h.onWorkChange()
 	}
@@ -1265,6 +1263,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if humanCompletedWork(item) && actor.Kind != "human" {
 		h.mu.Unlock()
 		http.Error(w, "Work was completed by a human; worker updates cannot change it", http.StatusConflict)
+		return
+	}
+	if completion == nil && req.Status == "done" && item.Status != "done" && item.GoalCondition != "" && (actor.Kind == "chat" || actor.Kind == "remote-chat") {
+		h.mu.Unlock()
+		http.Error(w, "Record the completed plan steps, concrete outcome and verification evidence together with status=active. Only verified native goal completion can close this Work; a worker report is not native completion.", http.StatusConflict)
 		return
 	}
 	if completion != nil {

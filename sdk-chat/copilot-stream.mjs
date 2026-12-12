@@ -104,6 +104,7 @@ export class CopilotStream {
       onPermissionRequest: (_request, invocation) => invocation?.managedSettingsEnabled
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
+    if (this.session.developerInstructions) config.systemMessage = {mode:'append',content:this.session.developerInstructions};
     this.native = this.session.nativeId
       ? await this.client.resumeSession(this.session.nativeId, config)
       : await this.client.createSession({ sessionId: this.session.id, ...config });
@@ -168,6 +169,8 @@ export class CopilotStream {
 
   async goal(cmd) {
     await this.ready;
+    if (cmd.action === 'set' && cmd.paused) return { unsupported:true,
+      message:'Copilot /goal off pauses the existing objective; it cannot install a different paused objective. No native command was sent.' };
     if (cmd.action === 'clear') return { unsupported: true,
       message: 'This Copilot runtime removed /goal clear. Pause the objective with /goal off instead.' };
     if (this.goalControlPending || this.admitting)
@@ -196,18 +199,19 @@ export class CopilotStream {
         throw new Error('Native Copilot goal was not activated');
       }
       if (!pausing && !wasRunning) {
-        // /goal produces a prompt on first start; refocusing an existing goal
-        // only updates native state, so explicitly resume its next turn.
-        const prompt = result.kind === 'agent-prompt' ? result.prompt
-          : `Continue the active autopilot objective: ${args}`;
+        // Use only a prompt returned by the native command, or the runtime's
+        // zero-message turn API. Chiso never authors a continuation prompt.
         this.session.busy = true;
         this.session.cancelRequested = false;
         this.admitting = true;
         this.pendingIdle = null;
         try {
-          await this.native.send({ prompt,
-            displayPrompt: result.kind === 'agent-prompt' ? result.displayPrompt : `Autopilot objective: ${args}`,
-            agentMode: 'autopilot' });
+          if (result.kind === 'agent-prompt') {
+            await this.native.send({ prompt: result.prompt,
+              displayPrompt: result.displayPrompt, agentMode: 'autopilot' });
+          } else {
+            await this.native.rpc.sendMessages({ messages: [], agentMode: 'autopilot' });
+          }
           this.admitting = false;
           if (this.pendingIdle) void this.finishTurn(this.pendingIdle);
         } catch (error) {
@@ -313,7 +317,11 @@ export class CopilotStream {
   async onEvent(event) {
     const data = event.data || {};
     const id = this.session.id;
-    if (event.type === 'assistant.usage' && this.session.busy) {
+    if (event.type === 'assistant.turn_start' && !event.agentId && !data.parentToolCallId) {
+      this.session.busy = true;
+      this.emit(id,'turn.started',{id:event.id,generationId:event.id,at:event.timestamp,
+        raw:{source:'copilot-native-turn-start',turnId:data.turnId,interactionId:data.interactionId}});
+    } else if (event.type === 'assistant.usage' && this.session.busy) {
       const receiptId = data.apiCallId || event.id;
       if (receiptId) this.usageCalls.set(receiptId, { data, agentId: event.agentId });
     } else if (event.type === 'assistant.message_delta') {

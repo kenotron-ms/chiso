@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -356,27 +357,48 @@ func (ledger *goalLedger) updateGoal(chat sdkChat, change func(*goalDocument) er
 	return document, nil
 }
 
+func nativePausedGoalInstallGap(harness string) string {
+	switch harness {
+	case "claude", "copilot", "amplifier", "antigravity", "opencode":
+		return "The " + harness + " native runtime cannot install a different objective while paused. The filed condition and human pause were preserved. Use an explicit separate native assignment."
+	}
+	return ""
+}
+
+func nativeCompletedGoalResumeGap(harness string) string {
+	if harness == "opencode" || harness == "amplifier-unified" {
+		return "This native runtime resumes saved pauses; it cannot reset a completed objective through Resume. Set a new goal explicitly."
+	}
+	return ""
+}
+
 func goalCapabilityGap(harness string) string {
 	switch harness {
 	case "codex":
 		return "Experimental native goal API; execution and continuation belong to Codex."
 	case "amplifier-unified":
-		return "Amplifier Unified does not expose native goal controls to Chiso. Scheduled Work uses a Chiso-owned goal."
+		return "Native Unified durable tasks. Pause stops future continuation; native frame suspension requires runtime support. Clear is unavailable. Idle resume arms the task without generating an input."
 	case "amplifier":
-		return "Native loop-live goals; pause prevents future continuation, not rollback of current tool effects."
+		return "Native CLI /goal and loop-live continuation. Pause stops future continuation. Live resume preserves counters; explicit human reactivation uses the native CLI and resets its counters. Automatic settled resume is unsupported."
 	case "claude":
 		return "Native /goal commands. Suspend clears the native goal; reactivation resets native goal counters. Application awaits native observation."
 	case "copilot":
 		return "Native Copilot /goal objective and autopilot mode. Pause uses /goal off; resume refocuses the objective and resets native counters. This runtime does not support /goal clear."
+	case "opencode":
+		return "OpenCode built-in native /goal owns continuation and completion. Qualified scoped state is required; retained shared sessions are not migrated. Native paused installation is unavailable, and resume resets the native round budget."
+	case "deepseek":
+		return "Native DeepSeek goal service and round driver, with revision-fenced controls. Restart restores history with continuation disarmed; explicit resume is required."
+	case "pi":
+		return "Pi has no native goal lifecycle in its installed SDK. Goal-backed execution is unsupported; ordinary chat remains available."
 	case "antigravity":
-		return "Native agy ACP /goal. Pause and Clear wait for native ACP cancellation. Completion uses CLI lifecycle markers; independent native goal reads are unavailable."
+		return "Native agy ACP /goal. Pause and Clear wait for native ACP cancellation. Completion requires both the terminal CLI marker and the settled native ACP result. Historical activation receipts cannot prove current execution; independent native goal reads are unavailable."
 	default:
 		return "Native goal controls are unavailable for this harness."
 	}
 }
 
 func supportsNativeGoalControl(harness string) bool {
-	return harness == "codex" || harness == "claude" || harness == "copilot" || harness == "amplifier" || harness == "antigravity"
+	return harness == "opencode" || harness == "deepseek" || harness == "amplifier-unified" || harness == "codex" || harness == "claude" || harness == "copilot" || harness == "amplifier" || harness == "antigravity"
 }
 
 func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
@@ -389,19 +411,7 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 		if event.Type == "goal.progress" || event.Type == "goal.snapshot" {
 			document.Observations = append(document.Observations, goalObservation{At: time.Now().UTC(), NativeID: chat.NativeID, Event: event})
 			previous := *document
-			if document.Mode == "muxterm-work" {
-				if event.GoalControlVersion == nil || *event.GoalControlVersion != document.ControlVersion {
-					staleSnapshot = true
-					return nil
-				}
-				document.State = event.GoalState
-				if event.Goal != nil {
-					document.AppliedRevision = 0
-					if *event.Goal == currentGoalCondition(*document) {
-						document.AppliedRevision = document.RequestedRevision
-					}
-				}
-			} else if !adoptNativeGoal(chat, document, event) {
+			if document.Mode == "muxterm-work" || !adoptNativeGoal(chat, document, event) {
 				staleSnapshot = true
 				return nil
 			}
@@ -436,6 +446,10 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 			document.State = "uncertain"
 		} else if event.Type == "goal.capability" {
 			document.Gap = event.Message
+			if slices.Contains([]string{"active", "continuing", "awaiting-native-observation"}, document.State) {
+				document.State = "uncertain"
+				chat.GoalState, chat.GoalReason = "uncertain", event.Message
+			}
 		} else {
 			document.ExecutionState = event.Type
 		}

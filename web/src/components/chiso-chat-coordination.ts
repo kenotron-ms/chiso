@@ -32,7 +32,7 @@ type WorkActor = { kind: 'chat' | 'remote-chat' | 'human' | 'external-tool'; ses
 type WorkDispatch = { clientRef: string; sessionId: string; state: string; detail?: string; selectionReason?: string; choiceSource?: string; goalMode?: 'native' | 'muxterm-work'; contextWorkId?: string; fallback?: string; configuration?: { harness: string; provider: string; bundle?: string; model?: string; effort?: string } };
 type WorkCompletion = {reason: string; resolutions?: {id: string; status: string; reason: string}[]; reviewedUnreadComments?: boolean};
 type WorkUpdate = { completion?: WorkCompletion; id: string; at: string; actor?: WorkActor; sessionId?: string; linkedSessionId?: string; summary?: string; text: string; harness?: string; comment?: boolean; commentPriority?: 'normal' | 'high'; commentSource?: string; commentReadThrough?: string; commentNoticeState?: string; title?: string; brief?: string; acceptanceCriteria?: string; goalCondition?: string; goalApproved?: boolean; status?: string; readiness?: string; progress?: string; nextAction?: string; outcome?: string; evidence?: string[]; ownerSessionId?: string; blockedReason?: string; needsHuman?: boolean; planBefore?: WorkStep[]; planAfter?: WorkStep[]; planReason?: string; stepUpdates?: {id:string;status:WorkStep['status']}[] };
-type WorkChatGoal = { requestedRevision:number; appliedRevision:number; controlVersion:number; state:string; humanPaused:boolean; receipts:{id:string; action:string; status:string; detail?:string}[] };
+type WorkChatGoal = { supported?:boolean; pausedEditSupported?:boolean; mode?:string; gap?:string; requestedRevision:number; appliedRevision:number; controlVersion:number; state:string; humanPaused:boolean; receipts:{id:string; action:string; status:string; detail?:string}[] };
 type GitHubWorkSource = {id:number; owner:string; repo:string; number:number};
 type WorkItem = { purgedSessionIds?: string[]; githubSource?: GitHubWorkSource; githubResultUrl?: string; id: string; reference?: string; title: string; brief: string; harness?: string; source?: string; status: string; readiness?: string; heldByHuman?: boolean; needsHuman?: boolean; progress?: string; nextAction?: string; outcome?: string; createdBy: WorkActor; ownerSessionId: string; reviewerSessionId?: string; acceptanceCriteria?: string; goalCondition?: string; goalRevision?: number; goalFiledRevision?: number; goalReplacement?: { clientRef:string; condition:string; workRevision:number; controlVersion:number }; goalObservation?: { eventId:string; state:string; summary?:string; at:string }; goalApprovedRevision?: number; blockedReason?: string; completionGate?: string; plan?: WorkStep[]; planRevision?: number; planProtocol?: string; dependsOn: string[]; waitingOn: string[]; graphId?: string; graphIntegrationId?: string; graphLinks?: string[]; labels: string[]; dispatch?: WorkDispatch; commentReadBy?: Record<string,string>; commentNotice?: {ownerSessionId:string; anchorId:string; state:string}; commentBoundary?: {ownerSessionId:string; anchorId:string; state:string}; revision: number; sessionIds: string[]; projectIds: string[]; updatedAt: string; createdAt: string; updates?: WorkUpdate[] };
 type WorkControl = { projectId: string; paused: boolean; parallelism: number; version: number; active: number };
@@ -395,7 +395,7 @@ export class ChisoChatCoordination extends LitElement {
   }
   private async controlWorkChatGoal(action: 'pause' | 'resume') {
     const goal = this.chatGoal;
-    if (!goal || this.goalSending || goal.path !== this.workChatGoalPath(this.detail)) return;
+    if (!goal || goal.document.supported === false || goal.document.mode === 'muxterm-work' || this.detail?.dispatch && this.detail.dispatch.goalMode !== 'native' || this.goalSending || goal.path !== this.workChatGoalPath(this.detail)) return;
     this.goalSending = true;
     this.navigationNotice = '';
     try {
@@ -414,6 +414,10 @@ export class ChisoChatCoordination extends LitElement {
   private async approveGoalReplacement() {
     const draft = this.replacementDraft;
     if (!draft || this.detail?.id !== draft.workId || this.goalSending) return;
+    if (this.chatGoal?.document.supported === false || this.chatGoal?.document.pausedEditSupported === false || this.detail.dispatch?.goalMode !== 'native') {
+      this.goalError = 'Native paused replacement is unavailable for this assignment. Its filed condition and human pause are preserved.';
+      return;
+    }
     this.goalSending = true;
     this.goalError = '';
     try {
@@ -434,13 +438,15 @@ export class ChisoChatCoordination extends LitElement {
     const goal = this.chatGoal;
     const path = this.workChatGoalPath(item);
     if (!path) return nothing;
+    const supported = !!goal && goal.path === path && goal.document.supported !== false && goal.document.mode !== 'muxterm-work' && (!item.dispatch || item.dispatch.goalMode === 'native');
+    const replacementSupported = supported && goal?.document.pausedEditSupported !== false;
     if (item.goalReplacement) {
       const intent = item.goalReplacement;
       return html`<section class="section">
         <h3>Approved replacement</h3>
         <p>${intent.condition}</p>
         <p>The goal remains paused. Finish filing the approved condition before resuming.</p>
-        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending} @click=${() => {
+        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !replacementSupported} @click=${() => {
           this.replacementDraft = { workId:item.id, revision:intent.workRevision, controlVersion:intent.controlVersion, condition:intent.condition, clientRef:intent.clientRef };
           void this.approveGoalReplacement();
         }}>Finish replacement</chiso-ui-button>
@@ -459,17 +465,18 @@ export class ChisoChatCoordination extends LitElement {
     const draft = this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
     return html`<section class="section" aria-labelledby="work-chat-goal">
       <h3 id="work-chat-goal">Chat goal</h3>
+      ${!supported ? html`<p role="status">${goal.document.gap || 'Native goal controls are unavailable for this retained assignment. Its filed condition and history are preserved.'}</p>` : paused && !replacementSupported ? html`<p role="status">This native runtime cannot replace an objective while paused. The filed condition and pause are preserved.</p>` : nothing}
       ${pending || uncertain || paused || goal.document.state !== (item.status === 'done' ? 'complete' : item.status) ? html`<p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>` : nothing}
-      ${paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
+      ${replacementSupported && paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
         <chiso-ui-button variant="quiet" size="small" @click=${() => {
           this.goalError = '';
           this.replacementDraft = { workId:item.id, revision:item.revision, controlVersion:goal.document.controlVersion, condition:'', clientRef:crypto.randomUUID() };
         }}>Replace goal</chiso-ui-button>` : nothing}
       ${draft ? html`<form class="section" @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.approveGoalReplacement(); }}>
-        <chiso-ui-text-area label="Replacement goal condition" .rows=${8} .maxLength=${4000} required .value=${draft.condition}
+        <chiso-ui-text-area label="Replacement goal condition" .rows=${8} .maxLength=${4000} required .value=${draft.condition} ?disabled=${this.goalSending || !replacementSupported}
           @input=${(event: Event) => { this.replacementDraft = { ...draft, condition:(event.target as ChisoUITextArea).value }; }}></chiso-ui-text-area>
         <p>The owning chat and Work history are retained. The new condition stays paused until you resume it.</p>
-        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !draft.condition.trim()} @click=${() => void this.approveGoalReplacement()}>Approve replacement</chiso-ui-button>
+        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !replacementSupported || !draft.condition.trim()} @click=${() => void this.approveGoalReplacement()}>Approve replacement</chiso-ui-button>
         <chiso-ui-button variant="quiet" ?disabled=${this.goalSending} @click=${() => { this.replacementDraft = undefined; }}>Cancel</chiso-ui-button>
       </form>` : nothing}
       ${detail ? html`<p role="status">${detail}</p>` : nothing}
@@ -984,7 +991,7 @@ export class ChisoChatCoordination extends LitElement {
     const path = this.workChatGoalPath(item);
     const goal = path && this.chatGoal?.path === path && !item.goalReplacement ? this.chatGoal.document : undefined;
     const paused = goal?.humanPaused;
-    const goalUnavailable = this.goalSending || this.replacementDraft?.workId === item.id
+    const goalUnavailable = goal?.supported === false || goal?.mode === 'muxterm-work' || item.dispatch && item.dispatch.goalMode !== 'native' || this.goalSending || this.replacementDraft?.workId === item.id
       || goal?.receipts.some(receipt => receipt.status === 'dispatching')
       || (goal?.humanPaused && goal.appliedRevision !== goal.requestedRevision);
 
@@ -1077,7 +1084,7 @@ export class ChisoChatCoordination extends LitElement {
         </section>
         ${this.dependencies(item)}
         <section class="section"><h3>Worker agent</h3>${(item.status === 'open' || item.status === 'blocked') && !item.ownerSessionId && (!item.dispatch || item.dispatch.state === 'failed') ? html`<chiso-ui-select label="Work harness" .value=${item.harness || ''} .options=${[{value:'',label:'AI default at dispatch'},...workHarnesses.map(harness => ({value:harness,label:harness})), ...(item.harness && !workHarnesses.includes(item.harness) ? [{value:item.harness,label:item.harness === 'amplifier' ? 'Amplifier (legacy)' : item.harness}] : [])]} ?disabled=${this.harnessSaving} @change=${(event: Event) => void this.changeHarness(item, (event.target as ChisoUISelect).value)}></chiso-ui-select><p>The selected agent must be available and able to run this Work goal.</p>` : html`<p>${item.harness ? `Selected on item: ${item.harness}` : 'AI default at dispatch'}${item.dispatch?.choiceSource ? ` · source: ${item.dispatch.choiceSource}` : ''}</p>`}</section>
-        ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Chiso-owned Work goal' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
+        ${item.dispatch ? html`<section class="section"><h3>Dispatch</h3><p>${item.dispatch.state === 'starting' ? 'Checking kickoff delivery' : item.dispatch.state}${item.dispatch.sessionId ? html` · ${this.chatLink(item.dispatch.sessionId)}` : nothing}${item.dispatch.choiceSource ? ` · ${item.dispatch.choiceSource}` : ''}</p>${item.dispatch.selectionReason ? html`<p>${item.dispatch.selectionReason}</p>` : nothing}${item.dispatch.configuration ? html`<p>${item.dispatch.configuration.harness} · ${item.dispatch.configuration.provider || 'none'} · bundle ${item.dispatch.configuration.bundle || 'none'} · model ${item.dispatch.configuration.model || 'none'} · effort ${item.dispatch.configuration.effort || 'none'}</p>` : nothing}${item.dispatch.goalMode ? html`<p>Goal control: ${item.dispatch.goalMode === 'muxterm-work' ? 'Retained application goal · execution unsupported' : 'Native agent goal'}</p>` : nothing}${item.dispatch.detail ? html`<p>${item.dispatch.detail}</p>` : nothing}</section>` : nothing}
       ` : tab === 'plan' ? html`
         ${move && item.status !== 'done' ? html`<section class=${`next ${item.status === 'blocked' ? 'blocked' : ''}`}><h3>${item.status === 'blocked' ? 'What is needed' : 'Next move'}</h3><p>${move}</p></section>` : nothing}
         ${renderWorkPlan(planSteps)}

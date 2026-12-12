@@ -48,7 +48,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	receiptID := "work-start-goal:" + id + ":" + dispatch.ClientRef
 	index := slices.IndexFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.ID == receiptID })
-	if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) &&
+	if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index], &chat) &&
 		goal.Receipts[index].Status != "acknowledged" && goal.Receipts[index].Status != "observed" {
 		// Reconcile receipt metadata, never goal authority or control. Keep
 		// the original failed acknowledgement and its diagnostics inspectable.
@@ -65,7 +65,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 				// the full read only under the exact durable version fence.
 				proof := *current
 				proof.Observations = goal.Observations
-				if !nativeWorkStartObserved(item, proof, *receipt) {
+				if !nativeWorkStartObserved(item, proof, *receipt, &chat) {
 					return errGoalConflict
 				}
 				if receipt.ReconciledFrom == "" {
@@ -86,7 +86,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		goal = confirmed
 	}
 	if awaitingLateWorkKickoff(item) {
-		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) {
+		if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index], &chat) {
 			h.recoverLateWorkKickoffLocked(item)
 		}
 		h.mu.Unlock()
@@ -132,11 +132,11 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	state, detail := "", ""
 	switch {
-	case index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]):
+	case index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index], &chat):
 		state = "sent"
 	case accessGate || index >= 0 && (goal.Receipts[index].Status == "unsupported" || elapsed >= 4*time.Minute):
 		state, detail = "uncertain", "Native goal activation could not be confirmed. Open the selected chat and inspect its goal before resolving this dispatch."
-	case index < 0 && dispatch.KickoffAttempts >= maxWorkKickoffAttempts && elapsed >= time.Minute && !automaticRecoveryFailure(dispatch.Detail):
+	case index < 0 && dispatch.KickoffAttempts >= maxNativeGoalAdmissionAttempts && elapsed >= time.Minute && !automaticRecoveryFailure(dispatch.Detail):
 		state, detail = "failed", "The selected native goal could not be started after three attempts."
 	}
 	if state != "" {
@@ -154,7 +154,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		return
 	}
 	if goal.HumanPaused || !h.workKickoffEligibleLocked(item) ||
-		dispatch.KickoffAttempts >= maxWorkKickoffAttempts && !automaticRecoveryFailure(dispatch.Detail) || elapsed < time.Duration(min(dispatch.KickoffAttempts, 4))*15*time.Second {
+		dispatch.KickoffAttempts >= maxNativeGoalAdmissionAttempts && !automaticRecoveryFailure(dispatch.Detail) || elapsed < time.Duration(min(dispatch.KickoffAttempts, 4))*15*time.Second {
 		h.mu.Unlock()
 		return
 	}
@@ -192,13 +192,24 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 }
 
-func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalReceipt) bool {
+func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalReceipt, chat *sdkChat) bool {
+	if chat == nil || chat.ID != goal.ChatID {
+		return false
+	}
+	physical := chat.NativeExecutionNativeID == chat.NativeID && !chat.NativeExecutionAt.Before(receipt.At)
+	terminal := goal.NativeGoal != nil && goal.NativeGoal.NativeID == chat.NativeID && goal.NativeGoal.Condition == item.GoalCondition && workGoalAchievedState(goal.NativeGoal.State) && !goal.NativeGoal.At.Before(receipt.At)
+	if terminal && chat.Harness == "antigravity" {
+		terminal = persistedWorkAntigravityGoal(item.GoalCondition, goal, chat) != nil
+	}
+	if !physical && !terminal {
+		return false
+	}
 	if item.Dispatch == nil || goal.ChatID != item.Dispatch.SessionID ||
 		item.Dispatch.WorkGoalRevision != item.GoalRevision ||
 		receipt.ID != "work-start-goal:"+item.ID+":"+item.Dispatch.ClientRef || receipt.Action != "set" ||
 		receipt.At.Before(item.Dispatch.CreatedAt) ||
 		(receipt.WorkID != "" && (receipt.WorkID != item.ID || receipt.WorkAssignmentRevision != item.Dispatch.AssignmentRevision || receipt.WorkGoalRevision != item.GoalRevision)) ||
-		goal.HumanPaused || goal.AgentPauseRevision != 0 || !slices.Contains([]string{"active", "continuing", "complete"}, goal.State) ||
+		goal.HumanPaused || goal.AgentPauseRevision != 0 || !(goal.State == "active" || goal.State == "continuing" || workGoalAchievedState(goal.State)) ||
 		goal.ExecutionAuthorizedRevision != goal.RequestedRevision || !workGoalMatches(item, goal.ChatID, goal) ||
 		receipt.Revision == 0 || !nativeWorkStartRevisionMatches(item, goal, receipt) || goal.AppliedRevision != goal.RequestedRevision ||
 		receipt.Objective != item.GoalCondition {
@@ -211,7 +222,7 @@ func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalR
 	// Raw observation history can contain superseded or rejected events.
 	observed := goal.NativeGoal
 	return observed != nil && !observed.At.Before(receipt.At) && observed.Condition == item.GoalCondition &&
-		(observed.State == "active" || observed.State == "continuing" || observed.State == "complete")
+		(observed.State == "active" || observed.State == "continuing" || workGoalAchievedState(observed.State))
 }
 
 // Older ledgers can adopt an empty startup snapshot after a lost set ACK,

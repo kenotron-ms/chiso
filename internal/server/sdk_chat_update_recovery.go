@@ -14,7 +14,7 @@ import (
 const updateRecoveryWindow = 15 * time.Minute
 
 func activeUpdateRecoveryGoal(goal goalDocument) bool {
-	return goal.RequestedRevision > 0 && !goal.HumanPaused && goal.AppliedRevision == goal.RequestedRevision &&
+	return goal.Mode != "muxterm-work" && goal.RequestedRevision > 0 && !goal.HumanPaused && goal.AppliedRevision == goal.RequestedRevision &&
 		goal.ExecutionAuthorizedRevision == goal.RequestedRevision &&
 		slices.Contains([]string{"active", "continuing", "awaiting-native-observation", "uncertain"}, goal.State)
 }
@@ -213,8 +213,38 @@ func (s *Server) recoverUpdateChats(ctx context.Context) {
 // The caller holds the Work admission and chat adapter locks and has checked the chat state.
 func (s *Server) sendSDKRecovery(ctx context.Context, chat *sdkChat, inputID string, goalOnly bool, beforeSend func() error) (json.RawMessage, error) {
 	h := s.sdkChats
-	content := "Chiso updated while your approved goal was active. Inspect the conversation and current work. Continue only unfinished work toward the approved goal, and verify before repeating an action. Briefly note the update in your response."
-	displayContent := "Continue goal after update"
+	document, err := h.goals.currentState(*chat)
+	if err != nil {
+		return nil, err
+	}
+	if goalOnly || document.RequestedRevision > 0 {
+		if document.Mode == "muxterm-work" || !activeUpdateRecoveryGoal(document) ||
+			(chat.Harness != "codex" && chat.Harness != "copilot" && chat.Harness != "amplifier-unified") {
+			return nil, fmt.Errorf("Native goal reattachment is unavailable or held; no recovery prompt was sent")
+		}
+		if beforeSend != nil {
+			if err := beforeSend(); err != nil {
+				return nil, err
+			}
+		}
+		recoveryCtx := context.WithValue(ctx, nativeGoalRecoveryContextKey{}, true)
+		if err := h.resume(recoveryCtx, chat); err != nil {
+			return nil, err
+		}
+		if err := h.refreshNativeGoal(recoveryCtx, *chat); err != nil {
+			return nil, err
+		}
+		current, err := h.goals.currentState(*chat)
+		if err != nil {
+			return nil, err
+		}
+		if current.NativeGoal == nil || current.HumanPaused || current.NativeGoal.Condition != currentGoalCondition(current) ||
+			(current.NativeGoal.State != "active" && current.NativeGoal.State != "continuing") {
+			return nil, fmt.Errorf("Native runtime did not report the existing goal active; no input was sent")
+		}
+		return json.Marshal(map[string]any{"status": "attached", "nativeGoal": current.NativeGoal})
+	}
+	content, displayContent := "", ""
 	if !goalOnly {
 		lastRequest, err := sdkLastRecoverableInput(filepath.Join(h.dir, chat.ID+".ndjson"))
 		if err != nil {

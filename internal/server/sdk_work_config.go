@@ -33,14 +33,16 @@ type workModelOption struct {
 }
 
 type workCatalog struct {
-	Bundle       string            `json:"bundle"`
-	Provider     string            `json:"provider"`
-	Model        string            `json:"model"`
-	Effort       string            `json:"effort"`
-	DefaultModel string            `json:"defaultModel"`
-	Bundles      []string          `json:"bundles"`
-	Providers    []string          `json:"providers"`
-	Models       []workModelOption `json:"models"`
+	NativeGoal       *bool             `json:"nativeGoal,omitempty"`
+	NativeGoalReason string            `json:"nativeGoalReason,omitempty"`
+	Bundle           string            `json:"bundle"`
+	Provider         string            `json:"provider"`
+	Model            string            `json:"model"`
+	Effort           string            `json:"effort"`
+	DefaultModel     string            `json:"defaultModel"`
+	Bundles          []string          `json:"bundles"`
+	Providers        []string          `json:"providers"`
+	Models           []workModelOption `json:"models"`
 }
 
 // Work starts from the available New Chat configurations and requires a
@@ -61,7 +63,7 @@ func (s *Server) workHarnessOptions(ctx context.Context) ([]workHarnessOption, e
 }
 
 func supportsWorkGoalControl(harness string) bool {
-	return supportsNativeGoalControl(harness) || supportsManagedWorkGoal(harness)
+	return supportsNativeGoalControl(harness)
 }
 
 func (s *Server) workModelCatalog(ctx context.Context, harness, provider, bundle, projectPath, model string) (workCatalog, error) {
@@ -186,10 +188,13 @@ func (s *Server) workDefaultHarness() string {
 }
 
 func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPath string) (sdkWorkConfiguration, error) {
+	if !supportsNativeGoalControl(chosen) {
+		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q cannot execute native goals: %s", chosen, goalCapabilityGap(chosen))
+	}
 	if chosen == "amplifier-unified" {
 		settings := unifiedStatus()
 		if !settings.SessionMCPLocal || !settings.SessionMCP {
-			return sdkWorkConfiguration{}, errors.New("Amplifier Unified Work requires session tools on a loopback Unified host. Enable session tools in AI Settings, then retry.")
+			return sdkWorkConfiguration{}, errors.New("Amplifier Unified Work requires enabled session tools on its loopback native host; preserve the selected harness and enable its tools before retrying")
 		}
 	}
 	options, err := s.workHarnessOptions(ctx)
@@ -214,13 +219,12 @@ func (s *Server) selectWorkConfiguration(ctx context.Context, chosen, projectPat
 	if err != nil {
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q has no available configuration: %w; fix its setup, then retry", chosen, err)
 	}
+	if chosen == "opencode" && (catalog.NativeGoal == nil || !*catalog.NativeGoal) {
+		return sdkWorkConfiguration{}, fmt.Errorf("selected OpenCode runtime cannot execute native goals: %s; ordinary chat remains available and the selected harness was preserved", catalog.NativeGoalReason)
+	}
 	selected, err := workCatalogConfig(option, catalog, saved)
 	if err != nil {
 		return sdkWorkConfiguration{}, fmt.Errorf("selected Work harness %q has incompatible settings: %w; update its model settings, then retry", chosen, err)
 	}
 	return selected, nil
-}
-
-func supportsManagedWorkGoal(harness string) bool {
-	return harness == "opencode" || harness == "amplifier-unified"
 }

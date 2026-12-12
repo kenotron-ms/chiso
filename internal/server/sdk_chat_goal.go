@@ -2,12 +2,15 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +64,36 @@ func (s *Server) handleGoalLedger(w http.ResponseWriter, r *http.Request) {
 	writeSDKJSON(w, 200, documents)
 }
 
+// A retained native pointer is not authority to move its history or start a
+// shared native goal database. Check the existing isolation marker before any
+// attachment, condition mutation or release of a human pause.
+func (h *sdkChatHost) nativeGoalScopeGap(chat sdkChat) string {
+	if chat.NativeID == "" {
+		return ""
+	}
+	scope, err := h.accountScope()
+	if err != nil {
+		return "Native account scope could not be verified."
+	}
+	scopeHash := fmt.Sprintf("%x", sha256.Sum256([]byte(scope)))
+	chatHash := fmt.Sprintf("%x", sha256.Sum256([]byte(chat.ID)))
+	marker := ""
+	switch chat.Harness {
+	case "opencode":
+		marker = filepath.Join(h.dir, "opencode-state", scopeHash, chatHash, ".chiso-native-goals-v1")
+	case "deepseek":
+		marker = filepath.Join(h.dir, "deepseek-state", scope, chat.ID, ".chiso-native-goals-v1")
+	case "amplifier":
+		marker = filepath.Join(h.dir, "amplifier-native-goals", scopeHash, chatHash+".marker")
+	default:
+		return ""
+	}
+	if info, err := os.Lstat(marker); err != nil || !info.Mode().IsRegular() {
+		return "This retained " + chat.Harness + " chat keeps its original native state. Native goals require a qualified scoped chat; its history, filed condition and pause were not migrated or replayed. Ordinary chat remains available."
+	}
+	return ""
+}
+
 func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	h := s.sdkChats
 	id := r.PathValue("id")
@@ -75,7 +108,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	chat := *current
 	h.mu.Unlock()
 	if r.Method == http.MethodGet {
-		if supportsNativeGoalControl(chat.Harness) {
+		scopeGap := h.nativeGoalScopeGap(chat)
+		if supportsNativeGoalControl(chat.Harness) && scopeGap == "" {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			if err := h.refreshNativeGoal(ctx, chat); err != nil {
 				h.appendEvent(sdkEvent{SessionID: id, Type: "goal.capability", Message: "Native goal snapshot unavailable: " + err.Error()})
@@ -84,7 +118,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Lock()
 		document, err := h.goals.update(chat, nil)
-		matched := workID == "" || (err == nil && h.workGoalControlMatchesLocked(workID, id, document))
+		matched := workID == "" || (err == nil && h.workGoalReadMatchesLocked(workID, id, document))
+		workControlSupported := workID == "" || (err == nil && h.workGoalControlMatchesLocked(workID, id, document))
 		h.mu.Unlock()
 		if err == nil && !matched {
 			http.Error(w, "Work has no matching current goal in this chat", http.StatusConflict)
@@ -94,10 +129,20 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 503)
 			return
 		}
+		if scopeGap != "" {
+			document.Gap = scopeGap
+		}
+		if document.Mode == "muxterm-work" || !workControlSupported {
+			document.Gap = "Retained application-owned goal; execution is unsupported. The condition, history and human pause are preserved. Explicitly authorize a native assignment."
+		}
 		if document.Gap == "" {
 			document.Gap = goalCapabilityGap(chat.Harness)
 		}
-		writeSDKJSON(w, 200, document)
+		writeSDKJSON(w, 200, struct {
+			goalDocument
+			Supported           bool `json:"supported"`
+			PausedEditSupported bool `json:"pausedEditSupported"`
+		}{document, supportsNativeGoalControl(chat.Harness) && scopeGap == "" && document.Mode != "muxterm-work" && workControlSupported, nativePausedGoalInstallGap(chat.Harness) == ""})
 		return
 	}
 	var req struct {
@@ -175,7 +220,13 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "goal ledger unavailable: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	workOwned := supportsManagedWorkGoal(chat.Harness) && currentGoal.Mode == "muxterm-work"
+	if slices.Contains([]string{"set", "approve", "start", "pause", "resume", "clear"}, req.Action) {
+		if gap := h.nativeGoalScopeGap(chat); gap != "" {
+			http.Error(w, gap, http.StatusUnprocessableEntity)
+			return
+		}
+	}
+	workOwned := currentGoal.Mode == "muxterm-work"
 	if workOwned || human || (req.Action != "evidence" && req.Action != "propose") {
 		// Work sends hold the read side through admission. A human pause
 		// waits for in-flight admission, then closes the gate before another
@@ -190,8 +241,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !supportsNativeGoalControl(chat.Harness) && !workOwned && slices.Contains([]string{"set", "approve", "start", "pause", "resume", "clear"}, req.Action) {
-		http.Error(w, goalCapabilityGap(chat.Harness), http.StatusUnprocessableEntity)
+	if (workOwned || !supportsNativeGoalControl(chat.Harness)) && slices.Contains([]string{"set", "approve", "start", "pause", "resume", "clear"}, req.Action) {
+		http.Error(w, "Native goal control unavailable: "+goalCapabilityGap(chat.Harness)+" Retained application-owned goals require an explicit native assignment.", http.StatusUnprocessableEntity)
 		return
 	}
 	if req.StartBy != "" && req.StartBy != "human" {
@@ -245,6 +296,18 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
+		}
+		if (req.Action == "resume" || req.Action == "start") && workGoalAchievedState(document.State) {
+			if gap := nativeCompletedGoalResumeGap(chat.Harness); gap != "" {
+				return &goalRequestError{http.StatusUnprocessableEntity, gap}
+			}
+		}
+		// Check the current hold under the mutation fence, after idempotent
+		// receipt lookup. A pause cannot race a replacement into the ledger.
+		if (req.Action == "set" || req.Action == "approve") && (document.HumanPaused || document.State == "paused") {
+			if gap := nativePausedGoalInstallGap(chat.Harness); gap != "" {
+				return &goalRequestError{http.StatusUnprocessableEntity, gap}
+			}
 		}
 		if intent != nil {
 			if time.Since(intent.At) > 30*time.Minute || document.RequestedRevision != intent.GoalRevision || document.HumanPaused != intent.HumanPaused || document.AppliedRevision != intent.GoalRevision ||
@@ -493,6 +556,11 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	currentChat := h.chats[chat.ID]
 	archived := currentChat == nil || currentChat.Archived
 	fenceErr := h.checkGoalResumeDispatchLocked(chat, receiptID, revision, controlVersion)
+	if document, readErr := h.goals.currentState(chat); readErr != nil {
+		fenceErr = readErr
+	} else if document.Mode == "muxterm-work" || !supportsNativeGoalControl(chat.Harness) {
+		fenceErr = errors.New("application-owned goal execution is retired; no native command was sent")
+	}
 	h.mu.Unlock()
 	if archived {
 		return
@@ -512,16 +580,6 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		})
 		h.reconcileGoalResumeFailure(chat, receiptID)
 		return
-	}
-	if supportsManagedWorkGoal(chat.Harness) {
-		if document, err := h.goals.update(chat, nil); err == nil && document.Mode == "muxterm-work" {
-			managedAction := action
-			if action == "set" && paused {
-				managedAction = "pause"
-			}
-			h.dispatchChisoWorkGoal(chat, receiptID, managedAction, objective, revision, controlVersion)
-			return
-		}
 	}
 	ctx, cancel := context.WithTimeout(h.goalDispatch.ctx, 45*time.Second)
 	defer cancel()
@@ -550,7 +608,19 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		h.mu.Unlock()
 	}
 	if err == nil {
-		result, err = h.call(ctx, "goal", map[string]any{"sessionId": chat.ID, "action": action, "objective": objective, "paused": paused, "revision": revision, "goalControlVersion": controlVersion})
+		params := map[string]any{"sessionId": chat.ID, "action": action, "objective": objective, "paused": paused, "revision": revision, "goalControlVersion": controlVersion}
+		params["origin"] = "automatic"
+		if document, readErr := h.goals.currentState(chat); readErr == nil {
+			for _, receipt := range document.Receipts {
+				if receipt.ID == receiptID && (strings.HasPrefix(receipt.Actor, "human") || strings.HasPrefix(receipt.Actor, "filed-work:")) {
+					params["origin"] = "user"
+				}
+			}
+		}
+		if workID != "" {
+			params["instructions"] = nativeWorkInstructions
+		}
+		result, err = h.call(ctx, "goal", params)
 	}
 	if err == nil && action == "pause" && strings.HasPrefix(receiptID, "human-work-complete:") {
 		h.mu.Lock()
@@ -569,8 +639,10 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		}
 	}
 	var native struct {
-		Unsupported bool   `json:"unsupported"`
-		Message     string `json:"message"`
+		Unsupported bool    `json:"unsupported"`
+		Message     string  `json:"message"`
+		GoalState   string  `json:"goalState"`
+		Goal        *string `json:"goal"`
 	}
 	if err == nil && len(result) > 0 {
 		_ = json.Unmarshal(result, &native)
@@ -583,6 +655,11 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			}
 			receipt.Status = "acknowledged"
 			receipt.Native = result
+			if err == nil && !native.Unsupported && action == "clear" && native.GoalState == "cleared" && native.Goal != nil && *native.Goal == "" && document.ControlVersion == controlVersion && strings.HasPrefix(receipt.Actor, "human") {
+				// A confirmed explicit human Clear ends the old goal's hold.
+				// A failed Clear or a newer Pause never releases it.
+				document.HumanPaused = false
+			}
 			if native.Unsupported {
 				receipt.Status = "unsupported"
 				receipt.Detail = native.Message

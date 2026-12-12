@@ -36,60 +36,62 @@ type sdkChat struct {
 	WorkParentChats    []sdkWorkParentChat `json:"workParentChats,omitempty"` // Inherited authenticated Work parent policy across SSH delegation.
 	ControlParentScope string              `json:"controlParentScope,omitempty"`
 
-	PurgedSideParentID  string     `json:"purgedSideParentId,omitempty"`
-	Purging             string     `json:"purging,omitempty"`
-	NativeOwned         bool       `json:"nativeOwned,omitempty"`
-	ArchivedAt          time.Time  `json:"archivedAt,omitzero"`
-	ArchiveCancellation string     `json:"archiveCancellation,omitempty"`
-	ID                  string     `json:"id"`
-	SideParentID        string     `json:"sideParentId,omitempty"`
-	WorkspaceID         string     `json:"workspaceId,omitempty"`
-	TerminalWorkspaceID string     `json:"terminalWorkspaceId,omitempty"`
-	ProjectPath         string     `json:"projectPath"`
-	SourceFolders       []string   `json:"sourceFolders,omitempty"`
-	Title               string     `json:"title"`
-	TitleSource         string     `json:"titleSource,omitempty"`
-	TitleCheckedTurn    int        `json:"titleCheckedTurn,omitempty"`
-	UserTurns           int        `json:"userTurns,omitempty"`
-	Harness             string     `json:"harness"`
-	RuntimeFlavor       string     `json:"runtimeFlavor,omitempty"`
-	LegacyNativeID      string     `json:"legacyNativeId,omitempty"`
-	MigrationPending    bool       `json:"migrationPending,omitempty"`
-	Approval            string     `json:"approval,omitempty"`
-	Goal                string     `json:"goal,omitempty"`
-	GoalState           string     `json:"goalState,omitempty"`
-	GoalReason          string     `json:"goalReason,omitempty"`
-	GoalSummary         string     `json:"goalSummary,omitempty"`
-	Bundle              string     `json:"bundle,omitempty"`
-	Provider            string     `json:"provider,omitempty"`
-	Model               string     `json:"model,omitempty"`
-	Effort              string     `json:"effort,omitempty"`
-	Permission          string     `json:"permission,omitempty"`
-	Mode                string     `json:"mode,omitempty"`
-	NativeID            string     `json:"nativeId,omitempty"`
-	GoalSourceID        string     `json:"goalSourceId,omitempty"`
-	State               string     `json:"state"`
-	RecoveryChecking    bool       `json:"recoveryChecking,omitempty"`
-	UpdateRecoveryUnix  int64      `json:"updateRecoveryUnix,omitempty"`
-	UpdateRecoveryGoal  bool       `json:"updateRecoveryGoal,omitempty"`
-	Archived            bool       `json:"archived,omitempty"`
-	Pinned              bool       `json:"pinned,omitempty"`
-	WorkMode            string     `json:"workMode,omitempty"`
-	MemoryExcluded      bool       `json:"memoryExcluded,omitempty"`
-	MemoryChangedAt     *time.Time `json:"memoryChangedAt,omitempty"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	UpdatedAt           time.Time  `json:"updatedAt,omitempty"`
-	TurnStartedAt       time.Time  `json:"turnStartedAt,omitempty"`
-	LastTurnSeconds     int        `json:"lastTurnSeconds,omitempty"`
-	LastTurnOutcome     string     `json:"lastTurnOutcome,omitempty"`
-	LastTurnEventID     string     `json:"lastTurnEventId,omitempty"`
-	LastActivity        string     `json:"lastActivity,omitempty"`
-	LastOutput          string     `json:"lastOutput,omitempty"`
-	HasVoiceHistory     bool       `json:"hasVoiceHistory,omitempty"`
-	VoiceHandoff        bool       `json:"voiceHandoff,omitempty"`
-	BranchContext       string     `json:"-"`
-	BranchPending       bool       `json:"branchPending,omitempty"`
-	LibrarySources      *[]string  `json:"librarySources,omitempty"`
+	PurgedSideParentID      string     `json:"purgedSideParentId,omitempty"`
+	Purging                 string     `json:"purging,omitempty"`
+	NativeOwned             bool       `json:"nativeOwned,omitempty"`
+	ArchivedAt              time.Time  `json:"archivedAt,omitzero"`
+	ArchiveCancellation     string     `json:"archiveCancellation,omitempty"`
+	ID                      string     `json:"id"`
+	SideParentID            string     `json:"sideParentId,omitempty"`
+	WorkspaceID             string     `json:"workspaceId,omitempty"`
+	TerminalWorkspaceID     string     `json:"terminalWorkspaceId,omitempty"`
+	ProjectPath             string     `json:"projectPath"`
+	SourceFolders           []string   `json:"sourceFolders,omitempty"`
+	Title                   string     `json:"title"`
+	TitleSource             string     `json:"titleSource,omitempty"`
+	TitleCheckedTurn        int        `json:"titleCheckedTurn,omitempty"`
+	UserTurns               int        `json:"userTurns,omitempty"`
+	Harness                 string     `json:"harness"`
+	RuntimeFlavor           string     `json:"runtimeFlavor,omitempty"`
+	LegacyNativeID          string     `json:"legacyNativeId,omitempty"`
+	MigrationPending        bool       `json:"migrationPending,omitempty"`
+	Approval                string     `json:"approval,omitempty"`
+	Goal                    string     `json:"goal,omitempty"`
+	GoalState               string     `json:"goalState,omitempty"`
+	GoalReason              string     `json:"goalReason,omitempty"`
+	GoalSummary             string     `json:"goalSummary,omitempty"`
+	Bundle                  string     `json:"bundle,omitempty"`
+	Provider                string     `json:"provider,omitempty"`
+	Model                   string     `json:"model,omitempty"`
+	Effort                  string     `json:"effort,omitempty"`
+	Permission              string     `json:"permission,omitempty"`
+	Mode                    string     `json:"mode,omitempty"`
+	NativeID                string     `json:"nativeId,omitempty"`
+	NativeExecutionAt       time.Time  `json:"nativeExecutionAt,omitzero"`
+	NativeExecutionNativeID string     `json:"nativeExecutionNativeId,omitempty"`
+	GoalSourceID            string     `json:"goalSourceId,omitempty"`
+	State                   string     `json:"state"`
+	RecoveryChecking        bool       `json:"recoveryChecking,omitempty"`
+	UpdateRecoveryUnix      int64      `json:"updateRecoveryUnix,omitempty"`
+	UpdateRecoveryGoal      bool       `json:"updateRecoveryGoal,omitempty"`
+	Archived                bool       `json:"archived,omitempty"`
+	Pinned                  bool       `json:"pinned,omitempty"`
+	WorkMode                string     `json:"workMode,omitempty"`
+	MemoryExcluded          bool       `json:"memoryExcluded,omitempty"`
+	MemoryChangedAt         *time.Time `json:"memoryChangedAt,omitempty"`
+	CreatedAt               time.Time  `json:"createdAt"`
+	UpdatedAt               time.Time  `json:"updatedAt,omitempty"`
+	TurnStartedAt           time.Time  `json:"turnStartedAt,omitempty"`
+	LastTurnSeconds         int        `json:"lastTurnSeconds,omitempty"`
+	LastTurnOutcome         string     `json:"lastTurnOutcome,omitempty"`
+	LastTurnEventID         string     `json:"lastTurnEventId,omitempty"`
+	LastActivity            string     `json:"lastActivity,omitempty"`
+	LastOutput              string     `json:"lastOutput,omitempty"`
+	HasVoiceHistory         bool       `json:"hasVoiceHistory,omitempty"`
+	VoiceHandoff            bool       `json:"voiceHandoff,omitempty"`
+	BranchContext           string     `json:"-"`
+	BranchPending           bool       `json:"branchPending,omitempty"`
+	LibrarySources          *[]string  `json:"librarySources,omitempty"`
 
 	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
 	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
@@ -108,6 +110,7 @@ type sdkProject struct {
 	WorkControlVersion int       `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
+	RuntimeScope        string                 `json:"runtimeScope,omitempty"`
 	IncidentKey         string                 `json:"incidentKey,omitempty"`
 	IncidentOccurrence  string                 `json:"incidentOccurrence,omitempty"`
 	Recovery            string                 `json:"recovery,omitempty"`
@@ -239,7 +242,6 @@ type sdkChatHost struct {
 	workItems         map[string]*sdkWorkItem
 	workInterrupted   map[string]struct{}
 	onWorkChange      func()
-	onWorkResume      func(string, int)
 	onHumanGoalResume func(context.Context, goalResumeIntent) (json.RawMessage, error)
 	nameStreams       map[chan string]struct{}
 	naming            map[string]bool
@@ -469,6 +471,13 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	h.mu.Lock()
+	if event.RuntimeScope != "" {
+		scope, err := h.accountScope()
+		if err != nil || scope != event.RuntimeScope {
+			h.mu.Unlock()
+			return
+		}
+	}
 	c := h.chats[event.SessionID]
 	if c == nil || c.Archived {
 		if c != nil && c.ArchiveCancellation == "unconfirmed" && event.Type == "turn.cancelled" && !event.At.Before(c.ArchivedAt) && (event.CancelReason == "user" || event.Message == "Stopped by user") {
@@ -549,6 +558,21 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	if event.Type == "goal.snapshot" || event.Type == "goal.progress" {
 		goalSnapshotCurrent = h.observeGoalLocked(c, event)
 		goalSnapshotObserved = true
+		if goalSnapshotCurrent && event.RuntimeScope != "" && c.Harness == "amplifier-unified" && event.GoalState == "active" {
+			var proof struct {
+				Source    string `json:"source"`
+				Execution struct {
+					Generation struct {
+						ID       string `json:"id"`
+						Terminal bool   `json:"terminal"`
+					} `json:"generation"`
+				} `json:"execution"`
+			}
+			if json.Unmarshal(event.Raw, &proof) == nil && proof.Source == "unified-native-task" && proof.Execution.Generation.ID != "" && !proof.Execution.Generation.Terminal {
+				c.NativeExecutionAt = event.At
+				c.NativeExecutionNativeID = c.NativeID
+			}
+		}
 		if !goalSnapshotCurrent {
 			event.Type = "goal.observation-rejected"
 		}
@@ -559,6 +583,10 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		delete(h.workInterrupted, c.ID)
 		c.State = "working"
 		c.TurnStartedAt = event.At
+		if event.RuntimeScope != "" && c.Harness != "amplifier-unified" {
+			c.NativeExecutionAt = event.At
+			c.NativeExecutionNativeID = c.NativeID
+		}
 	case "input.accepted":
 		c.RecoveryChecking = false
 		if event.ContinuationContext && c.Harness == "amplifier-unified" {
@@ -1193,6 +1221,16 @@ func (h *sdkChatHost) call(ctx context.Context, op string, args map[string]any) 
 }
 
 func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]any, archive bool) (json.RawMessage, error) {
+	scope, scopeErr := h.accountScope()
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	scopedArgs := make(map[string]any, len(args)+1)
+	for key, value := range args {
+		scopedArgs[key] = value
+	}
+	scopedArgs["scope"] = scope
+	args = scopedArgs
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1433,7 +1471,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		return errNativeGoalRecoveryHeld
 	}
 	controlVersion := document.ControlVersion
-	needsReconciliation := document.Mode != "muxterm-work" && supportsNativeGoalControl(c.Harness) && ctx.Value(goalControlContextKey{}) != true
+	needsReconciliation := document.Mode != "muxterm-work" && supportsNativeGoalControl(c.Harness) && ctx.Value(goalControlContextKey{}) != true && ctx.Value(nativeGoalObservationContextKey{}) != true
 	resumeHarness, resumeNativeID := c.Harness, c.NativeID
 	legacyNativeID := c.NativeID
 	if legacyAntigravity {
@@ -1444,6 +1482,11 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		resumeModel, resumeEffort = "", ""
 	}
 	resumeParams := map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}
+	scope, scopeErr := h.accountScope()
+	if scopeErr != nil {
+		return scopeErr
+	}
+	resumeParams["scope"] = scope
 	if resumeHarness == "amplifier-unified" && c.ContinuationAttachment != "" {
 		resumeParams["continuationAttachment"] = c.ContinuationAttachment
 	}
@@ -1454,12 +1497,15 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		}
 		resumeParams["claudeContinuationHistory"] = history
 	}
-	if resumeHarness == "codex" {
+	if resumeHarness == "codex" || resumeHarness == "deepseek" {
 		resumeParams["developerInstructions"] = goalResumeToolInstructions
-		h.mu.Lock()
-		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
-		h.mu.Unlock()
-		if isWorkOwner {
+	}
+	h.mu.Lock()
+	isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
+	h.mu.Unlock()
+	if isWorkOwner {
+		resumeParams["developerInstructions"] = nativeWorkInstructions
+		if resumeHarness == "codex" || resumeHarness == "deepseek" {
 			resumeParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
 		}
 	}
@@ -1490,7 +1536,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if !needsReconciliation {
 		return nil
 	}
-	if err := h.refreshNativeGoal(ctx, *c); err != nil {
+	if err := h.refreshNativeGoal(context.WithValue(ctx, nativeGoalObservationContextKey{}, true), *c); err != nil {
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "goal.capability", Message: "Native goal snapshot unavailable after loading: " + err.Error()})
 	}
 	return nil
@@ -2910,9 +2956,18 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
-	if c.Harness == "codex" {
+	scope, scopeErr := h.accountScope()
+	if scopeErr != nil {
+		http.Error(w, scopeErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	startParams["scope"] = scope
+	if c.Harness == "codex" || c.Harness == "deepseek" {
 		startParams["developerInstructions"] = goalResumeToolInstructions
-		if r.Context().Value(workStartIdleChatKey{}) == true {
+	}
+	if r.Context().Value(workStartIdleChatKey{}) == true {
+		startParams["developerInstructions"] = nativeWorkInstructions
+		if c.Harness == "codex" || c.Harness == "deepseek" {
 			startParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
 		}
 	}

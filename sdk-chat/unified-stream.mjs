@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
+import { UnifiedGoal } from './unified-goal.mjs';
 import { attachChisoMcp } from './unified-mcp.mjs';
 import { isUnifiedLoopbackOrigin } from './unified-loopback.mjs';
 import { chisoEnv, instanceMcpEnv, instanceStateDir } from './instance-xdg.mjs';
@@ -14,8 +15,8 @@ const policy = JSON.parse(readFileSync(new URL('./unified-policy.json', import.m
 const capabilities = { approvals: false, transcript_read: false, interrupt: true,
   live_input: true, attributed_service_input: false, native_steering: true };
 
-function nativeSessionId(chisoId) {
-  const bytes = createHash('sha256').update('muxterm-amplifier-unified-v1:').update(chisoId).digest();
+function nativeSessionId(chisoId, scope, cwd) {
+  const bytes = createHash('sha256').update('muxterm-amplifier-unified-v1:').update(scope ? `${scope}:${cwd}:${chisoId}` : chisoId).digest();
   bytes[6] = (bytes[6] & 0x0f) | 0x80; // deterministic UUIDv8
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = bytes.subarray(0, 16).toString('hex');
@@ -120,10 +121,10 @@ export class UnifiedStream {
     this.emit = emit;
     this.closed = false;
     this.clientId = `chiso-${session.id}`;
-    this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id);
+    this.nativeId = session.nativeId || session.continuationNativeId || nativeSessionId(session.id, session.scope, session.cwd);
     this.currentInputId = '';
     this.usageSnapshot = '';
-    this.inputDir = join(instanceStateDir(), 'sdk-chat', 'unified-inputs', session.id);
+    this.inputDir = join(instanceStateDir(), 'sdk-chat', 'unified-inputs', createHash('sha256').update(session.scope || 'local').digest('hex'), session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
     this.emittedToolEvents = new Set();
@@ -133,6 +134,7 @@ export class UnifiedStream {
     this.controller = null;
     this.connection = connection();
     this.mountMcp = mountMcp;
+    this.goals = new UnifiedGoal(this);
     this.ready = this.initialize();
   }
 
@@ -237,7 +239,7 @@ export class UnifiedStream {
     if (this.closed) { initialStream.controller.abort(); return; }
     this.session.nativeId = this.nativeId;
     this.emit(this.session.id, 'session.started', { id: `unified:session:${this.nativeId}`,
-      nativeId: this.nativeId, capabilities });
+      nativeId: this.nativeId, capabilities, goalSourceId: this.goals.source });
     this.applySnapshot(first);
     this.followPromise = this.follow(initialStream);
     // Observation and steering remain live while setup waits for the host's
@@ -925,6 +927,7 @@ export class UnifiedStream {
       this.lastRevision = frame.revision;
     }
     this.lastRow = row;
+    this.goals.observe();
     const messages = row.messages || [];
     const toolsAfterMessages = this.toolsAfterMessages(row, messages);
     let replyCommitted = !this.currentInputId;

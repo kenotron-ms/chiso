@@ -21,6 +21,9 @@ func (h *sdkChatHost) eligibleWorkChatLocked(chat *sdkChat, item *sdkWorkItem, p
 	if chat == nil || chat.Archived || chat.VoiceHandoff || chat.SideParentID != "" || chat.State != "ready" && !(fresh && chat.State == "starting") {
 		return false
 	}
+	if h.nativeGoalScopeGap(*chat) != "" {
+		return false
+	}
 	if chat.ID == h.workCreatorLocked(item).SessionID {
 		return false
 	}
@@ -261,9 +264,6 @@ func (s *Server) handleSDKWorkStart(w http.ResponseWriter, r *http.Request) {
 	reason := "Created a fresh worker chat for this Work item."
 	configuration := config
 	goalMode := "native"
-	if supportsManagedWorkGoal(config.Harness) {
-		goalMode = "muxterm-work"
-	}
 	copy.Dispatch = &sdkWorkDispatch{ClientRef: req.ClientRef, SessionID: workerID, State: "preparing", SelectionReason: reason, Configuration: &configuration, ChoiceSource: choiceSource, GoalMode: goalMode, CreatedAt: now, UpdatedAt: now}
 	setting := func(value string) string {
 		if value == "" {
@@ -308,19 +308,14 @@ func (s *Server) handleSDKWorkStart(w http.ResponseWriter, r *http.Request) {
 				Capabilities struct {
 					NativeSteering bool `json:"native_steering"`
 					NativeHistory  bool `json:"native_history"`
+					NativeGoal     bool `json:"native_goal"`
 				} `json:"capabilities"`
 			}
 			if capErr != nil || json.Unmarshal(raw, &reported) != nil {
 				state, detail = "uncertain", "selected OpenCode ACP capability receipt was not confirmed; inspect the chat before retrying"
-			} else if !reported.Capabilities.NativeSteering || !reported.Capabilities.NativeHistory {
-				state, detail = "failed", "selected OpenCode ACP does not advertise both live steering and resumed history; update or qualify this runtime before retrying Work"
+			} else if !reported.Capabilities.NativeSteering || !reported.Capabilities.NativeHistory || !reported.Capabilities.NativeGoal {
+				state, detail = "failed", "selected OpenCode ACP does not advertise native goals, live steering and resumed history; update or qualify this runtime before retrying Work"
 			}
-		}
-	}
-	if state == "sent" && goalMode == "muxterm-work" {
-		goalState, err := s.installWorkGoal(workerID, &copy)
-		if err != nil {
-			state, detail = goalState, err.Error()
 		}
 	}
 	if state == "sent" {
@@ -356,30 +351,6 @@ const workExecutionGuidance = "\n\nCarry every filed deliverable through verific
 
 const nativeWorkInstructions = "For the assigned Work goal, use the Chiso get_work_item tool with work_id=assigned and read the current record before executing. Confirm ownership, then update that item through update_work_item using its current expected_revision. Keep the exact filed condition. Once all required checks pass, record the concrete outcome and evidence together, finish the plan steps, and keep Work active unless review is expressly required. Chiso closes documented Work when the matched goal finishes. When a required action is genuinely blocked, record status=blocked with blocked_reason, observed evidence, and next_action in Work. Complete authorized preparation first and leave the goal incomplete." + workExecutionGuidance
 
-func workKickoffPrompt(item *sdkWorkItem) string {
-	id, workerID, goalMode := item.ID, item.Dispatch.SessionID, item.Dispatch.GoalMode
-	prompt := "Chiso selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". The filed Work condition has been installed as your native Chat Goal. Read the record with get_work_item. Confirm this chat owns the item before executing the plan. Use the Work plan as execution guidance and the goal as the completion contract. On the first turn, each meaningful milestone, blocker, replan, and completion, call update_work_item with expected_revision to move relevant step_updates and update summary, progress, next_action, and status together. A replan sends the full plan and a reason; keep completed steps. Each update response includes unread commentAttention: review any comments for required follow-up. Then carry out next_action, keep the Work record current, and report evidence or blockers in both the Work record and your goal."
-	if goalMode == "muxterm-work" {
-		prompt = "Chiso selected this chat for Work item " + id + ". Your chat ID is " + workerID + ". Chiso owns this Work goal and controls its lifecycle. The exact filed condition is below. Continue until Work is done or blocked; Chiso may send a continuation after each completed turn. Read the Work record, confirm this chat is the owner, then use the latest expected_revision to update its plan, summary, progress, next_action, and status at each milestone. Review Work comments for required follow-up. Report evidence or blockers in the Work record.\n\nFiled Work condition:\n" + item.GoalCondition
-	}
-	if item.PlanProtocol != "" {
-		prompt += " Filed plan update protocol: " + item.PlanProtocol
-	}
-	if item.GraphID != "" {
-		prompt += "\n\nThe final integration item must account for all filed verification and delivery checks."
-	}
-	if goalMode == "muxterm-work" || (item.Dispatch.Configuration != nil &&
-		slices.Contains([]string{"codex", "copilot", "antigravity"}, item.Dispatch.Configuration.Harness)) {
-		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references together in update_work_item with the current expected_revision. Leave the status active unless a separate review or external decision is required. Chiso marks documented Work Done after the matched goal finishes."
-	} else {
-		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references in the Work done update."
-	}
-	prompt += workExecutionGuidance
-	return prompt
-}
-
-// An uncertain kickoff needs an explicit, revision-fenced resolution after the
-// caller inspects the selected chat. It is never silently retried.
 func (s *Server) handleSDKWorkDispatchReset(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ClientRef        string `json:"clientRef"`
