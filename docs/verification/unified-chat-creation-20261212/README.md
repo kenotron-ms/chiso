@@ -1,3 +1,3 @@
-Final Chromium captures from isolated dev-local with a real sessiond and Unified 0.141.0. Initial, reload and clean-restart creation streamed replies and completed scoped tools; disabled-tools and retained-draft recovery were also observed.
+Final Chromium captures from isolated dev-local with real sessiond and Unified 0.141.0. Initial, reload and clean-restart creation streamed replies and completed scoped tools. Review corrections additionally verified prefilled-draft recovery, empty/invalid-model receipt checks, separate creation without replay, two-tab accepted-input cleanup, and safe retention when saving an opening fails.
 
-HTTP loopback success, rejected credentials, negative TLS cases and release-artifact verification remain pending a working DTU; these screenshots do not establish release completion.
+HTTP loopback success, rejected credentials, negative TLS cases and release-artifact verification remain pending a working DTU; these screenshots do not establish release completion. Full commands, receipts and limitations are in the PR description.
