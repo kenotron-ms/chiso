@@ -1,4 +1,5 @@
-import { renderWorkPlan, workPlanStyles, type WorkStep } from './work-plan.js';
+import { visuallyHidden } from '../ui/visually-hidden.js';
+import { planCompletion, renderWorkPlan, workPlanStyles, type WorkStep } from './work-plan.js';
 import { isConnectionRecoveryError } from '../lib/app-notifications.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch, isManagedRequestError } from '../lib/app-notifications.js';
@@ -120,6 +121,7 @@ export class ChisoChatCoordination extends LitElement {
   private readonly resumeWorkReads = () => {this.nextRefreshAt = 0; void this.refresh();};
 
   static styles = css`
+    .visually-hidden { ${visuallyHidden} }
     :host { display:block; container-type:inline-size; height:100%; overflow:auto; box-sizing:border-box; background:var(--ui-surface-base); color:var(--ui-text); font:var(--ui-text-lg)/1.55 var(--ui-font-sans); }
     * { box-sizing:border-box; }
 
@@ -160,7 +162,7 @@ export class ChisoChatCoordination extends LitElement {
     .group-head .count { margin-left:auto; color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-weight:500; }
     .group-head .chevron { color:var(--ui-text-muted); }
     .group-head:not([expanded]) .chevron { transform:rotate(-90deg); }
-    .row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--ui-space-2); border-top:1px solid var(--ui-border); padding-block:var(--ui-space-5); }
+    .row { display:grid; grid-template-columns:minmax(0,1fr) 4ch var(--ui-control-md); align-items:start; gap:var(--ui-space-2); border-top:1px solid var(--ui-border); padding-block:var(--ui-space-5); }
     .row:hover { background:var(--ui-surface-hover); }
     .row-detail { display:block; grid-column:1; min-width:0; }
     .row-detail::part(button) { display:block; width:100%; padding:0; min-height:0; font-size:inherit; text-align:start; white-space:normal; }
@@ -168,6 +170,8 @@ export class ChisoChatCoordination extends LitElement {
     .row-ref { white-space:nowrap; color:var(--ui-accent); font-weight:650; }
     .row-title,.row-preview,.row-meta { overflow-wrap:anywhere; }
     .row-title { font-weight:650; }
+    .row-percent { grid-column:2; padding-top:var(--ui-space-2); text-align:right; color:var(--ui-text-muted); font-size:var(--ui-text-sm); font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .row-owner { grid-column:3; }
     .row-preview,.row-meta { grid-column:2; display:block; margin-top:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     .row-preview,.row-meta { font-weight:400; }
     .row-meta { font-size:var(--ui-text-xs); }
@@ -851,6 +855,9 @@ export class ChisoChatCoordination extends LitElement {
 
   private row(item: WorkItem, group: string) {
     const reference = item.reference || 'Work item';
+    const {done,total,skipped,percent:completion} = planCompletion(item.plan);
+    const percent = completion === undefined ? '—' : `${completion}%`;
+    const planLabel = completion !== undefined ? `${reference} plan: ${percent}, ${done} of ${total} steps done${skipped ? `, ${skipped} skipped` : ''}` : `${reference}: ${!item.plan?.length ? 'No plan steps filed' : skipped === item.plan.length ? 'All plan steps skipped' : 'Plan progress unavailable'}`;
     const preview = this.kickoffProgress(item) || item.blockedReason || item.nextAction || item.progress || item.outcome;
     const status = this.status(item);
     const state = ['In motion', 'Ready to start', 'Finished'].includes(status) || (group === 'waiting' && status === 'Waiting for other work') ? '' : status;
@@ -866,6 +873,7 @@ export class ChisoChatCoordination extends LitElement {
           ${metadata ? html`<span class="row-meta">${metadata}</span>` : nothing}
         </span>
       </chiso-ui-button>
+      <span class="row-percent" title=${planLabel}><span aria-hidden="true">${percent}</span><span class="visually-hidden">${planLabel}</span></span>
       ${owner ? renderChatReference({sessionId:owner.id, host:this.remoteHost}, owner.title, {
         variant:'icon', className:'row-owner', label:title => `Open owner chat for ${reference}: ${title}`,
         activate:source => void this.openOwner(item.id, source),

@@ -7,6 +7,13 @@ export const planCounts = (steps:readonly WorkStep[] = []) => ({
   skipped:steps.filter(step => step.status === 'skipped').length,
 });
 
+/** Completion comes only from filed step states; unavailable plans have no percentage. */
+export function planCompletion(steps:readonly WorkStep[] = []) {
+  const counts = planCounts(steps);
+  const known = steps.every(step => ['pending','in_progress','done','blocked','skipped'].includes(step.status));
+  return {...counts, percent:known && counts.total ? Math.round(counts.done / counts.total * 100) : undefined};
+}
+
 export const workPlanStyles = css`
   .plan { margin-top:var(--ui-space-9); padding:var(--ui-space-7) var(--ui-space-8); border:1px solid var(--ui-border); border-radius:var(--ui-radius-xl); background:var(--ui-surface-raised); }
   .plan-head { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:var(--ui-space-3); }
@@ -21,7 +28,7 @@ export const workPlanStyles = css`
   .plan-list .step-title { min-width:0; overflow-wrap:anywhere; }
 `;
 
-/** Canonical read-only plan presentation, shared by Work detail and chat. */
+/** Canonical read-only plan presentation, shared by Work detail surfaces. */
 export function renderWorkPlan(steps:readonly WorkStep[] = [], compact = false) {
   if (!steps.length) return html`<section class="section" aria-label="Work plan">${compact ? nothing : html`<h3>Plan</h3>`}<p>No steps filed yet.</p></section>`;
   const {done,total,skipped} = planCounts(steps);
