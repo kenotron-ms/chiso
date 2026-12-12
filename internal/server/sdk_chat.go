@@ -1868,7 +1868,7 @@ func sdkACPExecutable(harness string) string {
 	return ""
 }
 
-func sdkOpenCodeV2Executable(ctx context.Context) (string, string, error) {
+func sdkOpenCodeExecutable(ctx context.Context) (string, string, error) {
 	home, _ := os.UserHomeDir()
 	candidates := []string{identity.Getenv("MUXTERM_ACP_OPENCODE_COMMAND")}
 	if home != "" {
@@ -1881,12 +1881,14 @@ func sdkOpenCodeV2Executable(ctx context.Context) (string, string, error) {
 		if path == "" {
 			continue
 		}
-		version, err := cachedAgentVersion(ctx, path)
-		if err == nil && strings.HasPrefix(version, "2.") {
-			return path, version, nil
+		absolute, err := sdkExecutablePath(path)
+		if err != nil {
+			continue
 		}
+		version, _ := cachedAgentVersion(ctx, absolute)
+		return absolute, version, nil
 	}
-	return "", "", errors.New("OpenCode 2 CLI is unavailable; install it from https://opencode.ai/docs/ and refresh agent scan")
+	return "", "", errors.New("OpenCode CLI is unavailable; install it from https://opencode.ai/docs/ and refresh agent scan")
 }
 func sdkContains(values []string, value string) bool {
 	for _, item := range values {
@@ -2291,7 +2293,7 @@ func (s *Server) inspectNewChatHarness(parent context.Context, harness string) b
 		}
 		return json.Unmarshal(result, &auth) == nil && auth.Authenticated
 	case "opencode":
-		_, _, err := sdkOpenCodeV2Executable(ctx)
+		_, _, err := sdkOpenCodeExecutable(ctx)
 		return err == nil
 	case "antigravity":
 		if _, err := sdkExecutablePath(antigravityCLIPath()); err != nil {
@@ -2736,7 +2738,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	// writing a chat record or creating a worktree.
 	if isSDKACPHarness(req.Harness) || req.Harness == "opencode" {
 		if req.Harness == "opencode" {
-			if _, _, err := sdkOpenCodeV2Executable(r.Context()); err != nil {
+			if _, _, err := sdkOpenCodeExecutable(r.Context()); err != nil {
 				http.Error(w, err.Error(), 503)
 				return
 			}

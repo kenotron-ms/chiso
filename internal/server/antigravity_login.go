@@ -175,7 +175,7 @@ func (s *Server) handleAntigravityLogin(w http.ResponseWriter, r *http.Request) 
 		s.antigravityLoginSidecar(w, r, "antigravity-login-status")
 	case http.MethodPost:
 		if !antigravityAvailable() {
-			http.Error(w, "Install the verified Antigravity CLI before signing in", http.StatusConflict)
+			http.Error(w, "Install Antigravity CLI before signing in", http.StatusConflict)
 			return
 		}
 		if antigravityMode() == "google" {
@@ -242,7 +242,7 @@ func (s *Server) startAntigravityLogin(w http.ResponseWriter) {
 	}
 	cmd := exec.Command("sh", "-c", `stty -echo && exec "$@"`, "agy-login", command, "acp", "--login")
 	cmd.Env = make([]string, 0, len(os.Environ()))
-	for _, entry := range antigravityCLIEnvironment(os.Environ()) {
+	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "GEMINI_API_KEY=") && !strings.HasPrefix(entry, "GOOGLE_API_KEY=") {
 			cmd.Env = append(cmd.Env, entry)
 		}

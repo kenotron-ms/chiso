@@ -14,27 +14,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
-// This exact CLI release was verified with concurrent ACP prompts and /goal.
-// New versions fail closed until their behavior is checked again.
-const antigravityCLIVersion = "1.5.15"
-
-// Chiso qualifies a specific ACP version. Even a status or login process must
-// not replace that executable with a newer release in the background.
-func antigravityCLIEnvironment(env []string) []string {
-	result := make([]string, 0, len(env)+1)
-	for _, entry := range env {
-		if !strings.HasPrefix(entry, "AGY_CLI_DISABLE_AUTO_UPDATE=") {
-			result = append(result, entry)
-		}
-	}
-	return append(result, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
-}
+// Bootstrap archive and historical installation directory. Installed releases
+// may update normally; ACP capabilities determine runtime compatibility.
+const antigravityBootstrapVersion = "1.5.15"
 
 type antigravityCLIArchive struct{ url, sha512 string }
 
@@ -50,7 +37,7 @@ func antigravityCLIManagedDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(path), "antigravity-cli", antigravityCLIVersion, runtime.GOOS+"-"+runtime.GOARCH), nil
+	return filepath.Join(filepath.Dir(path), "antigravity-cli", antigravityBootstrapVersion, runtime.GOOS+"-"+runtime.GOARCH), nil
 }
 
 func antigravityCLIPath() string {
@@ -73,20 +60,12 @@ func antigravityCLIPath() string {
 }
 
 func antigravityCLIAvailable() bool {
-	return antigravityCLIMatchesVersion(antigravityCLIPath())
+	return antigravityCLIUsable(antigravityCLIPath())
 }
 
-func antigravityCLIMatchesVersion(command string) bool {
+func antigravityCLIUsable(command string) bool {
 	path, err := exec.LookPath(command)
-	if err != nil || !antigravityBinaryMatchesHost(path) {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version")
-	cmd.Env = antigravityCLIEnvironment(os.Environ())
-	output, err := cmd.Output()
-	return err == nil && strings.TrimSpace(string(output)) == antigravityCLIVersion
+	return err == nil && antigravityBinaryMatchesHost(path)
 }
 
 func installAntigravityCLI(ctx context.Context) error {
@@ -101,7 +80,7 @@ func installAntigravityCLI(ctx context.Context) error {
 		return err
 	}
 	managed := filepath.Join(dest, "agy")
-	if antigravityCLIMatchesVersion(managed) {
+	if antigravityCLIUsable(managed) {
 		return exposeAntigravityCLI(managed)
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {

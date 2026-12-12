@@ -77,9 +77,6 @@ func cachedAgentVersionWithin(ctx context.Context, path string, bound time.Durat
 		checkCtx, cancel := context.WithTimeout(context.Background(), bound)
 		defer cancel()
 		cmd := exec.CommandContext(checkCtx, absolute, "--version")
-		if filepath.Base(absolute) == "agy" || filepath.Base(resolved) == "agy" {
-			cmd.Env = antigravityCLIEnvironment(os.Environ())
-		}
 		cmd.Dir = os.TempDir()
 		cmd.WaitDelay = 2 * time.Second
 		output, err := cmd.CombinedOutput()
