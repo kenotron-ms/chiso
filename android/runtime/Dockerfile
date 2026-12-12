@@ -37,6 +37,7 @@ RUN cd /application/sdk-chat \
 COPY --from=builder /chiso /application/bin/chiso
 COPY android/runtime/guest-init.sh /application/guest-init
 COPY android/runtime/vsock-service.py /application/vsock-service.py
+COPY android/runtime/unified-supervisor.py /application/unified-supervisor.py
 COPY android/runtime/udhcpc-script.sh /application/udhcpc-script
 ARG CHISO_VERSION
 ARG CHISO_COMMIT

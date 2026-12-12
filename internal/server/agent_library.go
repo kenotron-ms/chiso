@@ -123,6 +123,11 @@ func (l *agentLibrary) saveIntentsLocked() error {
 }
 
 func libraryCommand(d libraryAgentDefinition) string {
+	if d.ID == "amplifier-unified" {
+		if path, err := unifiedExecutable(); err == nil {
+			return path
+		}
+	}
 	key := map[string]string{"codex": "MUXTERM_CODEX_COMMAND", "claude": "MUXTERM_CLAUDE_COMMAND", "opencode": "MUXTERM_ACP_OPENCODE_COMMAND", "antigravity": "MUXTERM_ACP_ANTIGRAVITY_COMMAND"}[d.ID]
 	if key != "" {
 		if command := identity.Getenv(key); command != "" {

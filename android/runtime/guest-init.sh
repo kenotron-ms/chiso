@@ -16,11 +16,20 @@ export USER=chiso LOGNAME=chiso CHISO_DISABLE_UPDATE_CHECK=1
 export CHISO_SDK_CHAT_SIDECAR=/opt/chiso/runtime/sdk-chat/sidecar.mjs
 export GOMAXPROCS=2 MAKEFLAGS=-j2
 server_pid=
+unified_pid=
 shutdown_guest() {
     trap - EXIT INT TERM
     if [ -n "$server_pid" ]; then
         kill -TERM "$server_pid" 2>/dev/null || true
+    fi
+    if [ -n "$unified_pid" ]; then
+        kill -TERM "$unified_pid" 2>/dev/null || true
+    fi
+    if [ -n "$server_pid" ]; then
         wait "$server_pid" 2>/dev/null || true
+    fi
+    if [ -n "$unified_pid" ]; then
+        wait "$unified_pid" 2>/dev/null || true
     fi
     sync
     /bin/busybox poweroff -f
@@ -45,6 +54,8 @@ else
     address=0.0.0.0:8313
 fi
 cd /home/chiso/projects
+setpriv --reuid=chiso --regid=chiso --init-groups python3 /opt/chiso/runtime/unified-supervisor.py &
+unified_pid=$!
 setpriv --reuid=chiso --regid=chiso --init-groups chiso serve --addr "$address" --no-auth \
     --behind-reverse-proxy --public-origin https://localhost:8314 &
 server_pid=$!

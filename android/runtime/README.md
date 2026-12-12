@@ -97,6 +97,12 @@ Existing preview tunnels expose guest servers through the authenticated app URL.
 
 ## Agent setup and limits
 
+Amplifier Unified uses the official installer for its Python package. The guest
+supervisor runs its foreground host on guest loopback, so installation does not
+require systemd. Once local setup is requested, the supervisor starts Unified
+again on subsequent Linux boots and stops it before the guest powers off. The
+host retains its own authentication and data under `~/.amplifier-unified`.
+
 Install and sign in to the desired agent inside the guest. Configure project
 registries for the phone's network and use Python virtual environments. The APK
 never imports the Mac's agent sessions. Signing in is separate from enabling AVF.
