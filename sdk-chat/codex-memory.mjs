@@ -5,8 +5,6 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentCommand } from './agent-command.mjs';
 
-const qualifiedVersion = 'codex-cli 0.174.0';
-
 function metadata(text) {
   try { return JSON.parse(text); }
   catch { throw new Error('Codex returned invalid capability metadata'); }
@@ -51,12 +49,8 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
   let directory;
   try {
     await mkdir(cmd.cwd, { recursive: true, mode: 0o700 });
-    const version = await run(command, ['--version'], options);
-    if (version.stdout.trim() !== qualifiedVersion)
-      throw new Error('Background memory requires a qualified Codex version (0.174.0)');
-
-    // Read native metadata, never credentials or native conversations. Unknown
-    // versions fail before receiving any project evidence.
+    // Confirm the native capabilities and isolation controls before supplying
+    // project evidence. The CLI release number does not determine support.
     const [{ stdout: rawCatalog }, { stdout: rawFeatures }, { stdout: rawMcp }] = await Promise.all([
       run(command, ['debug', 'models'], options),
       run(command, ['features', 'list'], options),
@@ -137,7 +131,7 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
     { ...options, cwd: directory, input: cmd.content, limit: 512 * 1024 });
     // This header precedes all untrusted prompt/model text and is emitted by
     // the native CLI. Do not attribute a configured alias as an observed model.
-    const header = /^OpenAI Codex v0\.174\.0\r?\n--------\r?\nworkdir: [^\r\n]+\r?\nmodel: ([^\r\n]+)\r?\nprovider: openai\r?\n/.exec(result.stderr);
+    const header = /^OpenAI Codex v[^\r\n]+\r?\n--------\r?\nworkdir: [^\r\n]+\r?\nmodel: ([^\r\n]+)\r?\nprovider: openai\r?\n/.exec(result.stderr);
     if (!header || !catalog.models.some(model => model.slug === header[1]) || cmd.model && cmd.model !== header[1])
       throw new Error('Codex did not report the selected memory model');
     const answer = await readFile(answerPath, 'utf8');

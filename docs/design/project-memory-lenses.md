@@ -168,7 +168,7 @@ per-project model fields do not overwrite the person's global AI default.
 The draft now contains the default resolver, seven presets, versioned custom
 definitions, list/propose/preview/save MCP tools and asynchronous default-AI
 dreaming. These changes are undergoing real browser/native-agent verification.
-Claude Code and Codex (native CLI 0.174.0, standard OpenAI connection) have
+Claude Code and Codex (standard OpenAI connection) have
 bounded tools-disabled utility adapters. Other default harnesses report an
 explicit capability block without fallback. Codex uses a separate ephemeral
 process, ignores user/rule instructions, disables native feature gates and MCP
@@ -176,7 +176,8 @@ servers, and reads back a startup catalogue with shell/patch/search/experimental
 tools disabled before admitting evidence. Extraction instructions use the
 developer-instruction surface; the source packet stays untrusted input. Its
 85-second deadline includes metadata preparation, with bounded input/output and
-private temporary-file cleanup. Unknown versions or custom routes fail closed;
+private temporary-file cleanup. Missing isolation capabilities or unsupported
+custom routes fail closed; release versions are informational, and
 foreground Codex threads and their settings are unchanged. Index summaries
 preserve operative wording and format constraints rather than vague topic labels.
 The server retains prior citation history; new model proposals cite only current

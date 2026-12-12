@@ -30,6 +30,11 @@ func differentListenPort(addr, installedAddr string) bool {
 // runtime tree. Keep that scope so their CLI tools continue to find the same
 // daemon as the browser.
 func alreadyIsolatedServeInstance() bool {
+	if androidLocalGuest {
+		// The APK owns the whole Linux VM. Keep durable state in the guest's
+		// home directory instead of relocating it onto the temporary /tmp disk.
+		return true
+	}
 	if identity.Getenv("MUXTERM_DEV_INSTANCE") != "1" {
 		return false
 	}

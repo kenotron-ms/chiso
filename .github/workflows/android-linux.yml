@@ -1,0 +1,173 @@
+name: Android Linux
+
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'cmd/chiso/**'
+      - 'internal/**'
+      - 'sdk-chat/**'
+      - 'web/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/android-linux.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/chiso-android-migration.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'cmd/chiso/**'
+      - 'internal/**'
+      - 'sdk-chat/**'
+      - 'web/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/android-linux.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      signed:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: ''
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_BASE64:
+        required: false
+      ANDROID_RELEASE_KEYSTORE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-linux-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+
+jobs:
+  linux-images:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      version_code: ${{ steps.metadata.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Resolve the application and APK version together
+        id: metadata
+        env:
+          CHISO_ANDROID_VERSION: ${{ inputs.version }}
+        run: python3 android/runtime/metadata.py --version "$CHISO_ANDROID_VERSION" --github-output "$GITHUB_OUTPUT"
+      - name: Build frontend and credential-free image context
+        run: |
+          npm ci --prefix web
+          npm run build --prefix web
+          mkdir -p "$RUNNER_TEMP/android-linux-context"
+          python3 android/runtime/build-context.py | tar -x -C "$RUNNER_TEMP/android-linux-context"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 Debian, application and boot images
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/android-linux-context
+          platforms: linux/arm64
+          target: artifacts
+          outputs: type=local,dest=${{ runner.temp }}/android-linux-images
+          build-args: |
+            CHISO_VERSION=${{ steps.metadata.outputs.version }}
+            CHISO_COMMIT=${{ steps.metadata.outputs.commit }}
+          cache-from: type=gha,scope=chiso-android-linux
+          cache-to: type=gha,mode=max,scope=chiso-android-linux
+      - name: Verify and prepare the pinned AVF and UML runtime
+        run: |
+          python3 android/runtime/prepare.py --rootfs "$RUNNER_TEMP/android-linux-images/rootfs.ext4.gz" --cache "$RUNNER_TEMP/android-linux-downloads"
+      - name: Collect matching Debian and Go sources for signed distribution
+        if: inputs.signed && github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/android-linux-context
+          platforms: linux/arm64
+          target: source-artifacts
+          outputs: type=local,dest=${{ runner.temp }}/android-linux-sources
+          build-args: |
+            CHISO_VERSION=${{ steps.metadata.outputs.version }}
+            CHISO_COMMIT=${{ steps.metadata.outputs.commit }}
+          cache-from: type=gha,scope=chiso-android-linux
+      - name: Mirror pinned kernel and native runtime sources
+        if: inputs.signed && github.event_name != 'pull_request'
+        run: python3 android/runtime/collect-sources.py --cache "$RUNNER_TEMP/android-source-downloads" --output "$RUNNER_TEMP/android-linux-sources"
+      - uses: actions/upload-artifact@v4
+        if: inputs.signed && github.event_name != 'pull_request'
+        with:
+          name: android-linux-sources
+          path: ${{ runner.temp }}/android-linux-sources
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-linux-runtime
+          path: android/app/build/uml
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  apk:
+    needs: linux-images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-linux-runtime
+          path: android/app/build/uml
+      - uses: actions/download-artifact@v4
+        if: inputs.signed && github.event_name != 'pull_request'
+        with:
+          name: android-linux-sources
+          path: ${{ runner.temp }}/android-linux-package
+      - name: Restore permanent signing identity for trusted release builds
+        if: inputs.signed && github.event_name != 'pull_request'
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$ANDROID_RELEASE_KEYSTORE_BASE64"
+          test -n "$ANDROID_RELEASE_KEYSTORE_PASSWORD"
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chiso-android-release.p12"
+          chmod 600 "$RUNNER_TEMP/chiso-android-release.p12"
+          echo "ANDROID_RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/chiso-android-release.p12" >> "$GITHUB_ENV"
+      - name: Build and verify the Linux APK
+        env:
+          CHISO_ANDROID_SIGNED: ${{ inputs.signed && github.event_name != 'pull_request' }}
+          CHISO_ANDROID_VERSION: ${{ needs.linux-images.outputs.version }}
+          CHISO_ANDROID_VERSION_CODE: ${{ needs.linux-images.outputs.version_code }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ inputs.signed && github.event_name != 'pull_request' && secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD || '' }}
+        run: bash android/package-apk.sh "$RUNNER_TEMP/android-linux-package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chiso-android-linux-apk
+          path: ${{ runner.temp }}/android-linux-package
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/chiso-android-release.p12"

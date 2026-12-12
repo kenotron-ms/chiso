@@ -19,7 +19,7 @@ Source: `SDK_HARNESSES` in `web/src/lib/sdk-chats.ts`, sidecar admission in `sdk
 | Pi | Retain native session files, including its namespaced Pi directory: the installed SDK has no permanent-delete API. Remove Muxterm records independently. |
 | OpenCode | Supported CLI `session delete --standalone`, reconciled with a complete bounded `session list` (its default is only 100 records); preserve the shared database and project. |
 | DeepSeek | Retain native history: no supported deletion adapter; remove only the Muxterm-owned connector patch. |
-| Antigravity | Retain native history. The ACP SDK contains `session/delete`, but the pinned 1.5.15 agent does not advertise verified deletion; its CLI exposes no permanent-delete command. |
+| Antigravity | Retain native history unless the connected ACP agent advertises the supported deletion capability. Availability follows the agent's capabilities rather than its release number. |
 | Legacy Amplifier/Gemini/Antigravity SDK | Retain native history; remove Muxterm-owned records independently. |
 
 A native resume pointer by itself does not prove exclusive ownership. Old records without ownership provenance retain native history. A native failure is reported as retained/uncertain and does not prevent Muxterm cleanup. Additional native segments remain retained. Runtime verification receipts and per-harness PASS/FAIL/BLOCKED results belong in the PR description; this design document is not verification evidence.

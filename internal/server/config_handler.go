@@ -95,6 +95,11 @@ func (s *Server) persistConfigPatchLocked(patch chisocfg.Patch, expectedDefault 
 			}
 		}
 	}
+	// Listener and origin settings are resolved once at startup, including CLI
+	// overrides. A preference save must neither drop those overrides nor apply
+	// a file-only server change to the running listener. Keep the disk settings
+	// for the next start and publish the current server's effective settings.
+	persisted.Server = s.cfg.Server
 	s.cfg = persisted
 	s.hub.BroadcastConfig(s.cfg)
 	return persisted, nil

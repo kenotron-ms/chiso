@@ -89,7 +89,7 @@ connectors through Pi's SDK extension loader with the chat's origin token, and
 uses Pi's native streaming, tool events, model and thinking controls, steering,
 and cancellation.
 
-OpenCode 2 uses the documented `opencode acp` transport. Each chat owns an
+OpenCode uses the documented `opencode acp` transport. Each chat owns an
 ACP process because OpenCode shares MCP servers across sessions in one process's
 directory. The process stops when the chat is archived; the saved session ID
 resumes in a new process. ACP supplies model choices, streamed text, tool
@@ -127,13 +127,14 @@ identified a supported raster MIME type.
 
 ## Antigravity ACP agents
 
-Google chats use the verified Antigravity `agy` ACP adapter. Existing
+Google chats use the Antigravity `agy` ACP adapter. Existing
 Antigravity SDK chats migrate to ACP when resumed; their recorded history is
 preserved. Command presence does not prove that a provider is ready.
 
 Settings → AI shows agent installation and management separately from the
-new-chat default. Only available adapters verified for live steering, native
-goals, and resumable native history are offered for new chats.
+new-chat default. Adapters negotiate their protocol and capabilities at runtime.
+Harness release numbers are informational and do not block newer releases or
+disable their normal update behavior.
 
 In **Settings → AI**, choose **Google sign-in** or **Detected API key**.
 The managed installer makes `agy` available in `~/.local/bin` on Linux and

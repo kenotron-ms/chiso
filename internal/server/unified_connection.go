@@ -151,6 +151,22 @@ func unifiedExecutable() (string, error) {
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
 		return path, nil
 	}
+	// Current Unified wheels expose `amplifier`. Only accept that generic
+	// name when its resolved entry point belongs to the amplifier-unified uv
+	// tool environment; the separately installed Amplifier CLI uses it too.
+	candidates := []string{filepath.Join(home, ".local", "bin", "amplifier")}
+	if candidate, err := exec.LookPath("amplifier"); err == nil {
+		candidates = append(candidates, candidate)
+	}
+	for _, candidate := range candidates {
+		target, err := filepath.EvalSymlinks(candidate)
+		if err != nil || filepath.Base(filepath.Dir(filepath.Dir(target))) != "amplifier-unified" {
+			continue
+		}
+		if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
+			return candidate, nil
+		}
+	}
 	return "", errors.New("Amplifier Unified is not installed")
 }
 
@@ -367,29 +383,18 @@ func installUnifiedConnection(ctx context.Context, run func(*exec.Cmd) error) er
 		}
 		cmd = exec.CommandContext(ctx, "bash", installerPath, "--no-open")
 		cmd.Env = append(os.Environ(), "UV_LINK_MODE=copy")
-		if runErr := run(cmd); runErr != nil {
+		installErr := run(cmd)
+		bin, err = unifiedExecutable()
+		// The official installer installs the wheel before asking systemd to
+		// start its service. The private Android guest supplies that lifecycle
+		// itself. A usable installed entry point is still required, and the
+		// guest supervisor must subsequently establish authenticated health.
+		if installErr != nil && (!unifiedGuestSupervised || err != nil) {
 			return errors.New("Could not install Amplifier Unified")
 		}
-		bin, err = unifiedExecutable()
 		if err != nil {
 			return errors.New("Unified was installed but its command was not found")
 		}
 	}
-	if !freshInstall {
-		check := exec.CommandContext(ctx, bin, "service", "status", "--wait", "1")
-		if run(check) != nil {
-			start := exec.CommandContext(ctx, bin, "service", "start")
-			if run(start) != nil {
-				install := exec.CommandContext(ctx, bin, "service", "install")
-				if run(install) != nil {
-					return errors.New("Unified is installed, but its background service could not start")
-				}
-			}
-		}
-	}
-	cmd := exec.CommandContext(ctx, bin, "service", "status", "--wait", "60")
-	if runErr := run(cmd); runErr != nil {
-		return errors.New("Unified service was installed but did not become ready; check its service status")
-	}
-	return nil
+	return finishUnifiedInstallation(ctx, bin, freshInstall, run)
 }
