@@ -1,6 +1,6 @@
 import { composeDraftMemory as promptMemory, composeDraftFailures as promptStorageFailures, retainedComposeFiles, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
-import { readUnifiedCreation, saveUnifiedCreation, readSavedUnifiedOpenings, setAsideUnifiedCreation, type UnifiedCreation } from '../lib/unified-creation.js';
+import { beginUnifiedCreation, readUnifiedCreation, saveUnifiedCreation, readSavedUnifiedOpenings, setAsideUnifiedCreation, type UnifiedCreation } from '../lib/unified-creation.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { browserStorageKey } from '../lib/browser-storage.js';
@@ -284,7 +284,8 @@ export class ChisoNewChat extends LitElement {
     window.addEventListener('drop', this.resetDrop);
     window.addEventListener('dragend', this.resetDrop);
     this.harness = this.initialHarness;
-    if (!this.initialPrompt) {try {this.prompt=promptMemory.get(this.promptKey()) ?? localStorage.getItem(this.promptKey()) ?? '';this.promptHasContent=!!this.prompt.trim();} catch { /* Storage unavailable. */ }}
+    const authored = this.savedPrompt(this.promptKey());
+    if (!this.initialPrompt) {this.prompt=authored ?? '';this.promptHasContent=!!this.prompt.trim();}
     window.addEventListener('pagehide',this.flushPromptOnHide);
     if (this.initialPrompt) {
       this.prompt = this.initialPrompt;
@@ -293,10 +294,8 @@ export class ChisoNewChat extends LitElement {
     this.attachments = retainedStartAttachments.get(this.promptKey()) || readComposeAttachments(this.promptKey(),this.initialRemoteHost); retainedStartAttachments.delete(this.promptKey());
     const recovery = readUnifiedCreation(this.promptKey());
     if (recovery) {
-      if (!recovery.superseded) {
-        this.prompt = recovery.draft; this.promptHasContent = !!this.prompt.trim();
-        saveAuthoredDraft(this.promptKey(),this.prompt);
-      }
+      this.prompt = recovery.superseded ? recovery.editedDraft ?? authored ?? '' : recovery.draft;
+      this.promptHasContent = !!this.prompt.trim();
       this.creationAttempt = {key:this.promptKey(),...recovery};
       this.creationId = recovery.id; this.creationHost = recovery.host; this.creationUncertain = true;
       this.harness = 'amplifier-unified'; this.userSelectedHarness = true;
@@ -368,10 +367,10 @@ export class ChisoNewChat extends LitElement {
     }
   }
   private onPromptInput(event: InputEvent) {
-    const recovery = readUnifiedCreation(this.promptKey());
-    if (recovery) saveUnifiedCreation(this.promptKey(),{...recovery,superseded:true},recovery.id);
     const textarea = event.currentTarget as HTMLTextAreaElement;
     const value = textarea.value;
+    const recovery = this.creationAttempt ? readUnifiedCreation(this.promptKey()) : undefined;
+    if (recovery?.id === this.creationAttempt?.id && recovery) saveUnifiedCreation(this.promptKey(),{...recovery,superseded:true,editedDraft:value},recovery.id);
     this.pendingPrompt = value;
     this.promptHasContent = !!value.trim();
     if (this.promptTimer) window.clearTimeout(this.promptTimer);
@@ -379,6 +378,10 @@ export class ChisoNewChat extends LitElement {
     syncTextareaSizing(textarea);
   }
   private promptKey() {return browserStorageKey(`new-chat-draft${this.initialMemoryExcluded ? ":memory-design" : ""}:${JSON.stringify([this.initialRemoteHost,this.initialProject,this.initialFolder])}`);}
+  private savedPrompt(key:string, fresh = false):string | undefined {
+    if (!fresh && promptMemory.has(key)) return promptMemory.get(key);
+    try {return localStorage.getItem(key) ?? promptMemory.get(key);} catch {return promptMemory.get(key);}
+  }
   private readonly flushPromptOnHide = () => {this.flushPrompt();};
   private flushPrompt(): string {
     if (this.pendingPrompt === undefined) return this.prompt;
@@ -726,11 +729,17 @@ export class ChisoNewChat extends LitElement {
       // Native creation and MCP setup can fail before opening input admission.
       // Keep this draft and identity until its receipt confirms acceptance.
       saveAuthoredDraft(key,draft);
-      if (!saveUnifiedCreation(key,{id:this.creationId,host:this.creationHost,draft,attachmentIds:this.creationAttempt.attachmentIds})) {
+      const recovery:UnifiedCreation = {id:this.creationId,host:this.creationHost,draft,attachmentIds:this.creationAttempt.attachmentIds};
+      const saved = await beginUnifiedCreation(key,recovery);
+      if (saved !== 'saved') {
         this.creationAttempt = undefined; this.busy = false;
-        this.error = 'The opening message was not submitted because its recovery receipt could not be saved. Free browser storage, then send again. Your draft is kept.';
+        this.error = saved === 'conflict'
+          ? 'The opening message was not submitted because another window has an unresolved opening. Check or set it aside in that window, then send this separate draft. Your draft is kept.'
+          : 'The opening message was not submitted because its recovery receipt could not be saved. Check browser storage and use HTTPS or localhost in a current browser, then send again. Your draft is kept.';
         return;
       }
+      const currentDraft = this.flushPrompt();
+      if (currentDraft !== draft) saveUnifiedCreation(key,{...recovery,superseded:true,editedDraft:currentDraft},recovery.id);
     } else {
       this.prompt = ''; this.pendingPrompt = undefined; this.promptHasContent = false; saveAuthoredDraft(key,'');
     }
@@ -761,7 +770,8 @@ export class ChisoNewChat extends LitElement {
     retainedComposeFiles.set(apiPathForHost(receipt?.host || this.remoteHost,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),files);
     saveComposeAttachments(draftKey,files);
     for (const file of this.attachments) if (file.id && accepted.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);
-    this.attachments=[]; this.prompt=''; this.promptHasContent=false; saveAuthoredDraft(key,'');
+    if (!recovery || this.savedPrompt(key,true) === this.prompt) saveAuthoredDraft(key,'');
+    this.attachments=[]; this.prompt=''; this.promptHasContent=false;
     if (recovery) saveUnifiedCreation(key,undefined,chat.id);
     this.creationAttempt=undefined;this.creationUncertain=false;
     this.dispatchEvent(new CustomEvent('chat-created',{detail:{sessionId:chat.id},bubbles:true,composed:true}));
@@ -791,7 +801,10 @@ export class ChisoNewChat extends LitElement {
     window.clearTimeout(this.creationRetry);
     this.creationAttempt = undefined; this.creationUncertain = false; this.error = '';
     if (!receipt.superseded && draft === receipt.draft) {
-      this.prompt = ''; this.promptHasContent = false; saveAuthoredDraft(key,'');
+      const authored = this.savedPrompt(key,true);
+      this.prompt = authored !== draft ? authored ?? '' : '';
+      this.promptHasContent = !!this.prompt.trim();
+      if (authored === draft) saveAuthoredDraft(key,'');
     }
     const sent = new Set(receipt.attachmentIds);
     for (const file of this.attachments) if (file.id && sent.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);

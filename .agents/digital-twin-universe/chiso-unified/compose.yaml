@@ -1,0 +1,26 @@
+name: chiso-unified
+x-dtu:
+  description: Real Unified, Chromium and sessiond transport/release verification on a disposable runner
+  twin_machine: twin
+services:
+  twin:
+    build: .
+    init: true
+    user: "1001:1001"
+    working_dir: /workspace
+    command: [sleep, infinity]
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CHISO_VERIFY_RELEASE_TAG: ${CHISO_VERIFY_RELEASE_TAG:-}
+      CHISO_VERIFY_COMMIT: ${GITHUB_SHA:-}
+      GITHUB_ACTIONS: "true"
+    volumes:
+      - ${CHISO_UNIFIED_WORKSPACE:?set workspace}:/workspace
+      - ${CHISO_UNIFIED_EVIDENCE:?set evidence}:/evidence
+    healthcheck:
+      test: [CMD, node, -e, "process.exit(0)"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    mem_limit: 5g
+    cpus: 2

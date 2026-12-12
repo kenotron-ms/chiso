@@ -1,6 +1,6 @@
 import { browserStorageKey } from './browser-storage.js';
 
-export type UnifiedCreation = { id:string; host:string; draft:string; attachmentIds:string[]; superseded?:boolean; error?:string };
+export type UnifiedCreation = { id:string; host:string; draft:string; attachmentIds:string[]; superseded?:boolean; editedDraft?:string; error?:string };
 const memory = new Map<string, UnifiedCreation>();
 const storageKey = (key:string) => browserStorageKey(`unified-creation:${key}`);
 
@@ -43,12 +43,27 @@ export function setAsideUnifiedCreation(key:string, receipt:UnifiedCreation) {
   saveUnifiedCreation(key,undefined,receipt.id);
   return true;
 }
-export function saveUnifiedCreation(key:string, value:UnifiedCreation | undefined, expectedId?:string) {
+export async function beginUnifiedCreation(key:string, value:UnifiedCreation):Promise<'saved'|'conflict'|'unavailable'> {
+  const scoped = storageKey(key);
+  if (!navigator.locks) return 'unavailable';
+  try {
+    // Both already-open composers must check and persist under the same lock.
+    // A lost acknowledgement can only be reconciled with its original identity.
+    return await navigator.locks.request(scoped,() => {
+      const current = JSON.parse(localStorage.getItem(scoped) || 'null');
+      if (current !== null) return validReceipt(current) ? 'conflict' : 'unavailable';
+      localStorage.setItem(scoped,JSON.stringify(value));
+      memory.set(scoped,value);
+      return 'saved';
+    });
+  } catch { return 'unavailable'; }
+}
+export function saveUnifiedCreation(key:string, value:UnifiedCreation | undefined, expectedId:string) {
   const scoped = storageKey(key);
   try {
     // Another tab may have started a separate opening while this one checked
     // its receipt. Stale updates and cleanup only affect this tab's cache.
-    if (!expectedId || JSON.parse(localStorage.getItem(scoped) || 'null')?.id === expectedId) {
+    if (JSON.parse(localStorage.getItem(scoped) || 'null')?.id === expectedId) {
       if (value) localStorage.setItem(scoped,JSON.stringify(value)); else localStorage.removeItem(scoped);
     }
   } catch {
