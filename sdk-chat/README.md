@@ -89,7 +89,7 @@ connectors through Pi's SDK extension loader with the chat's origin token, and
 uses Pi's native streaming, tool events, model and thinking controls, steering,
 and cancellation.
 
-OpenCode 2 uses the documented `opencode acp` transport. Each chat owns an
+OpenCode uses the documented `opencode acp` transport. Each chat owns an
 ACP process because OpenCode shares MCP servers across sessions in one process's
 directory. The process stops when the chat is archived; the saved session ID
 resumes in a new process. ACP supplies model choices, streamed text, tool
