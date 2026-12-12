@@ -2754,7 +2754,7 @@ export class ChisoSDKChat extends LitElement {
     const agent = this.agents().find(item => item.id === this.selectedAgent);
     const originalDraft = this.flushAgentDraft();
     const message = originalDraft.trim();
-    if (!agent || !message || this.stopPending()) return;
+    if (!agent || !message) return;
     const sessionId = this.activeSession;
     const draftRevision = this.draftRevisions.get(this.draftKey(sessionId, 'agent')) || 0;
     const content = `Please steer delegated agent ${agent.name} (${agent.id}) with this instruction: ${message}`;
@@ -3320,7 +3320,7 @@ export class ChisoSDKChat extends LitElement {
       <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens (partial)' : 'Tokens'}</dt><dd>${tokens}</dd>
       <dt>${estimated !== undefined ? 'Est. cost' : typeof usage === 'object' && usage.reportedCostUsd !== undefined ? 'Reported cost' : 'Cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}${cost && typeof usage === 'object' && usage.partial ? ' (partial)' : nothing}</dd>
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
-    </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. Check its state before sending another message.' : 'Waiting for the runtime to confirm the stop.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
+    </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. You can still send messages.' : 'Waiting for the runtime to confirm the stop. You can still send messages.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
   }
   // Eligibility comes from an unresolved operation with a real scoped handler.
   // Native tool failures and transport/receipt diagnostics never enter this list.
@@ -3537,7 +3537,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   private async send() {
-    if (this.continuationOpen || this.stopPending()) return;
+    if (this.continuationOpen) return;
     this.stopDictation();
     const originalDraft = this.flushDraft(), trimmed = originalDraft.trim();
     if (this.sideParentId && !this.sessionId) {
@@ -3556,7 +3556,7 @@ export class ChisoSDKChat extends LitElement {
     }
     const command = parseChatCommand(trimmed);
     if (command) { await this.executeChatCommand(command, originalDraft); return; }
-    if ((!trimmed && !this.attachments.length) || this.recoveryPending ||
+    if ((!trimmed && !this.attachments.length) ||
         this.attachments.some(a => a.uploading || a.error) ||
         (this.busy && this.attachments.length > 0)) return;
     const control = this.settingsControl();
@@ -3790,13 +3790,13 @@ export class ChisoSDKChat extends LitElement {
   }
   private sendVoiceButton() {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
-    const mode = this.stopPending() ? 'task-stop' : this.sideMode ? this.busy && !this.draftHasContent ? 'task-stop' : 'send' : this.draftHasContent || this.attachments.length ? this.busy ? 'steer' : 'send' : this.busy ? 'task-stop' : 'voice-open';
+    const hasMessage = this.draftHasContent || this.attachments.length > 0;
+    const mode = hasMessage ? this.busy ? 'steer' : 'send' : this.stopPending() || this.busy ? 'task-stop' : this.sideMode ? 'send' : 'voice-open';
     const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
     const disabled = sideStart ? !this.draftHasContent || this.startingSideChat
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending()
-      : this.chat?.recoveryChecking ? true
-      : mode === 'send' || mode === 'steer' ? (this.sideMode && !this.draftHasContent && !this.attachments.length) || this.stopPending() || this.recoveryPending || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
+      : mode === 'send' || mode === 'steer' ? (this.sideMode && !hasMessage) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'voice-open' ? this.showVoice() : mode === 'task-stop' ? void this.stop() : void this.send()}>${keyed(mode, html`<span class="send-icon">${glyph}</span>`)}</chiso-ui-button>`;
@@ -3805,9 +3805,9 @@ export class ChisoSDKChat extends LitElement {
     this.shadowRoot?.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.setVoiceLevels(levels);
   }
   private sendAgentButton() {
-    const mode = this.stopPending() ? 'task-stop' : this.agentDraftHasContent ? 'steer' : this.busy ? 'task-stop' : 'voice-open';
+    const mode = this.agentDraftHasContent ? 'steer' : this.stopPending() || this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop root turn and delegated agent' : this.voiceOpenLabel();
-    const disabled = mode === 'steer' ? this.stopPending() : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
+    const disabled = mode === 'steer' ? false : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'steer' ? void this.steerAgent() : mode === 'task-stop' ? void this.stop() : this.showVoice()}>${mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'steer' ? ArrowUp : Square,{size:16})}</chiso-ui-button>`;
   }
   private readonly onGoalChanged = (event: Event) => {

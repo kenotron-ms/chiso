@@ -3319,10 +3319,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unsupported input kind", 422)
 			return
 		}
-		if req.Kind == "user" && s.sdkJobs.activeChat(id) {
-			http.Error(w, "A scheduled job run is active in this chat. Steer it or wait for completion.", http.StatusConflict)
-			return
-		}
 		if req.Kind == "service" && c.Harness == "amplifier" && (req.Source == "" || req.Source == "browser" || req.Source == "user" || req.Source == "system" || req.Source == "developer") {
 			http.Error(w, "service input requires a distinct source", 422)
 			return
@@ -3334,10 +3330,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		if h.acceptedEventLocked(id, req.ID) {
 			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
 			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
-			return
-		}
-		if req.Kind == "steer" && chatState != "working" {
-			http.Error(w, "No active turn to steer", 409)
 			return
 		}
 		attachments, err := s.resolveSDKAttachments(req.Attachments)
@@ -3470,7 +3462,21 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
-		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
+		// Browser activity is advisory: recovery or a completed turn can make
+		// its send/steer choice stale before this request reaches the adapter.
+		// Only this authenticated direct-input route may follow the live turn;
+		// agent and scheduler sends retain their explicit admission fences.
+		directHuman := (req.Kind == "user" || req.Kind == "steer") && (req.Source == "" || req.Source == "browser" || req.Source == "side-chat")
+		sendArgs := map[string]any{"sessionId": id, "directHuman": directHuman, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}}
+		result, err := h.call(ctx, "send", sendArgs)
+		if directHuman && err != nil && err.Error() == "Session is not resident; resume it first" {
+			// The sidecar rejects this before entering send admission. A runtime
+			// replacement between resume and send therefore permits one fresh
+			// attachment, using the same input identity. Never retry uncertainty.
+			if err = h.resume(ctx, c); err == nil {
+				result, err = h.call(ctx, "send", sendArgs)
+			}
+		}
 		if err != nil {
 			// These adapter-owned checks run before staging or native send.
 			// Other harness errors and transport failures remain uncertain.

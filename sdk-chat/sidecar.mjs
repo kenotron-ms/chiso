@@ -804,6 +804,19 @@ async function command(cmd) {
     if (cmd.idleOnly && (s.busy || s.acp?.busy || s.acp?.preparingPrompt || s.pendingInputs.size || s.inFlightInputs.size))
       return { status: 'deferred', inputId: input?.id };
     if (!input?.id || (!input?.content && !input?.attachments?.length) || !['user', 'service', 'steer'].includes(input.kind)) throw new Error('Invalid input');
+    if (cmd.directHuman && (input.kind === 'user' || input.kind === 'steer')) {
+      // Reattach before choosing the live native operation. A persisted goal
+      // snapshot or the browser's busy flag is not evidence of a running turn.
+      if (s.harness === 'codex') { s.codex ||= codexStream(s); await s.codex.ready; }
+      else if (s.copilot) await s.copilot.ready;
+      else if (s.native) await s.native.ready;
+      const active = s.harness === 'claude' ? s.inFlightInputs.size > 0 : s.acp ? s.acp.busy : s.busy;
+      if (active && input.attachments?.length) throw new Error('Attachments require a new turn; send the text now or retry the files after this turn finishes');
+      input.kind = active ? 'steer' : 'user';
+      // A direct message addresses this chat's current turn. Explicit agent
+      // steering continues to require its originally addressed generation.
+      delete input.expectedGenerationId;
+    }
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');
     if (input.kind === 'steer' && !(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
