@@ -7,7 +7,7 @@ import type { WorkStep } from '../components/work-plan.js';
 
 export type WorkReport = {revision:number;kind:'plans'|'progress'|'goal';goalRevision?:number;at:string;targets:{kind:string;sessionId?:string;scope?:string}[]};
 export type WorkSnapshot = Omit<WorkReference,'remoteHost'|'reference'> & {
-  reference?:string; revision?:number; plan?:WorkStep[]; planRevision?:number;
+  reference?:string; projectIds?:string[]; revision?:number; plan?:WorkStep[]; planRevision?:number;
   report?:WorkReport; reports?:WorkReport[];
   createdBy?:{kind:string;sessionId?:string;scope?:string}; sessionIds?:string[];
   readiness?:string; heldByHuman?:boolean; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number;

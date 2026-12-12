@@ -1,3 +1,4 @@
+import { showWorkBubble } from '../lib/work-bubbles.js';
 import { visuallyHidden } from '../ui/visually-hidden.js';
 import { planCompletion, renderWorkPlan, workPlanStyles, type WorkStep } from './work-plan.js';
 import { isConnectionRecoveryError } from '../lib/app-notifications.js';
@@ -1036,6 +1037,9 @@ export class ChisoChatCoordination extends LitElement {
       <div class="detail-identity" @keydown=${this.onWorkActionsKeydown}>
         ${item.reference ? html`<span class="work-reference">${item.reference}</span>` : nothing}
         <div class=${`status ${stateClass}`}>${icon(this.statusIcon(item))}${state}</div>
+        <chiso-ui-button variant="quiet" size="small" @click=${async()=>{
+          try { await showWorkBubble(this.remoteHost,this.workProjectId,item.id); } catch(error) { this.error=String(error); }
+        }}>Show floating bubble</chiso-ui-button>
         ${this.renderWorkActions(item)}
         ${this.remoteHost ? html`<span class="work-reference-host">on ${this.remoteHost}</span>` : nothing}
       </div>
