@@ -28,13 +28,15 @@ jobs:
     timeout-minutes: 75
     env:
       CHISO_UNIFIED_WORKSPACE: ${{ github.workspace }}
-      CHISO_UNIFIED_EVIDENCE: ${{ runner.temp }}/unified-evidence
       CHISO_VERIFY_RELEASE_TAG: ${{ inputs.release_tag }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+      - name: Prepare isolated evidence path
+        run: echo "CHISO_UNIFIED_EVIDENCE=$RUNNER_TEMP/unified-evidence" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
