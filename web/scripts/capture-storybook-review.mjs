@@ -6,6 +6,14 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file:'markdown-preview-phone.png', id:'screens-utility--markdown-narrow', width:390, height:844, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-767.png', id:'screens-utility--markdown-width-767', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-768.png', id:'screens-utility--markdown-width-768', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-769.png', id:'screens-utility--markdown-width-769', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-880.png', id:'screens-utility--markdown-width-880', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-wide.png', id:'screens-utility--markdown-wide', width:1440, height:1000, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-hidden-reveal.png', id:'screens-utility--markdown-hidden-reveal', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-long.png', id:'screens-utility--markdown-long-document', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file: 'notification-inline-error.png', id: 'ui-notifications--inline-error', width: 1200, height: 800, ready: 'chiso-inline-diagnostic-example [role="alert"]', noNotifications: true },
   { file: 'notification-work-only.png', id: 'ui-notifications--work-only', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="success"]' },
   { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },

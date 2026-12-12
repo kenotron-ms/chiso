@@ -207,6 +207,24 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     events=[...running,{at:at(27),type:'session.uncertain',recovery:'checking'}];
     if(id.includes('recovery-reconciled')) events.push({at:at(28),type:'assistant.delta',text:'The phone composer follows the shared controls.'},{at:at(29),type:'turn.completed',inputIds:['message-3'],recovery:'reconciled'});
   }
+  if (id.includes('-human-steering-')) {
+    const draftState = id.endsWith('-rejected') || id.endsWith('-pending') || id.endsWith('-uncertain');
+    const running = id.endsWith('-running');
+    events = [
+      {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'human-start',generationId:'human-generation',text:'Inspect the release assets, then report the result.'},
+      {at:at(2),type:'turn.started',generationId:'human-generation'},
+      {at:at(3),type:'tool.started',toolId:'asset-check',name:'Command',raw:{command:'verify-release-assets'}},
+      ...(!draftState ? [
+        {at:at(5),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'},
+        {at:'2026-10-22T10:00:05.500Z',type:'commentary.delta',text:'The desktop assets are present; checking the phone layout next.'},
+        {at:at(6),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-b',text:'Include the phone layout in your review.'},
+        ...(!running ? [{at:at(7),type:'tool.completed',toolId:'asset-check',name:'Command',raw:{exitCode:0,output:'Desktop and phone assets verified.'}},
+        {at:at(8),type:'assistant.delta',text:'The release assets and both layouts passed verification.'},
+        {at:at(9),type:'turn.completed',inputIds:['human-start','human-steer-a','human-steer-b']}] : []),
+        ...(id.endsWith('-late') ? [{at:at(10),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'}] : []),
+      ] : []),
+    ];
+  }
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -246,9 +264,15 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       if (id.endsWith('-history-error') || (id.endsWith('-history-recovery') && historyRequests++ < 2)) return fixtureJSON({error:'History unavailable'},503);
       return fixtureJSON({from:0,to:100,hasMore:false,events:url.searchParams.get('view') === 'messages' ? messages : events});
     }
+    if (method === 'GET' && url.pathname.endsWith(`/api/sdk-chats/${id}/input-receipts`)) return fixtureJSON({accepted:[]});
     if (method === 'POST' && url.pathname.endsWith('/api/sdk-chat-attachments')) return fixtureJSON({id:'story-attachment',kind:'file'});
     if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}/interrupt`)) return fixtureJSON({ok:true});
-    if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}`)) return fixtureJSON({ok:true});
+    if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}`)) {
+      if (id.endsWith('human-steering-uncertain')) { const response=new Response('The native acknowledgement was lost.',{status:503}); response.headers.set('X-Chiso-Input-Outcome','uncertain'); return response; }
+      if (id.endsWith('human-steering-pending')) return new Promise<Response>(()=>{});
+      if (id.endsWith('human-steering-rejected')) { const response=new Response('The native turn changed. Review the draft and send again.',{status:409}); response.headers.set('X-Chiso-Input-Outcome','not-sent'); return response; }
+      return fixtureJSON({ok:true});
+    }
     return fixtureJSON({error:`No chat fixture for ${method} ${url.pathname}`},501);
   };
 }
@@ -1180,3 +1204,44 @@ export const GoalReportWithoutJournal:Story = {
     return goalReportBase(request);
   }},
 };
+
+function humanSteeringStory(state:string, phone=false):Story {
+  const id = `storybook-human-steering-${state}`;
+  const active = state === 'pending' || state === 'rejected' || state === 'uncertain';
+  const running = active || state === 'running';
+  return {args:{sessionId:id},parameters:{apiFixture:chatFixture(id,running ? 'working' : 'ready')},
+    ...(phone ? {globals:{viewport:{value:'phone390',isRotated:false}}} : {}),
+    play:async context=>{
+      const {canvasElement}=context;
+      await sdkChats.refresh();
+      const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+      const view=chat as unknown as {busy:boolean;restoringView:boolean;historyTo:number;loadDetails:()=>Promise<void>};
+      for(let attempt=0;attempt<100;attempt++) {
+        const input=chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+        if(input && chat?.shadowRoot?.querySelector('.block.user') && !view.restoringView && view.historyTo>0) {
+          await view.loadDetails();
+          await new Promise(resolve=>setTimeout(resolve,100));
+          if(running) { (chat as unknown as {busy:boolean}).busy=true; await chat!.updateComplete; }
+          if(!active) return;
+          input.value='Include the phone layout in your review.';input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+          await chat!.updateComplete;
+          chat?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button.send')?.click();return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      throw new Error('Steering composer did not render');
+    }};
+}
+export const HumanSteeringPending = humanSteeringStory('pending');
+export const HumanSteeringAccepted = humanSteeringStory('accepted');
+export const HumanSteeringLateReceipt = humanSteeringStory('late');
+export const HumanSteeringReplayed = humanSteeringStory('replayed');
+export const HumanSteeringRejected = humanSteeringStory('rejected');
+export const PhoneHumanSteeringAccepted = humanSteeringStory('accepted',true);
+
+export const HumanSteeringDuringTool = humanSteeringStory('running');
+export const PhoneHumanSteeringDuringTool = humanSteeringStory('running',true);
+
+export const HumanSteeringUncertain = humanSteeringStory('uncertain');
+export const PhoneHumanSteeringUncertain = humanSteeringStory('uncertain',true);
+export const PhoneHumanSteeringPending = humanSteeringStory('pending',true);

@@ -31,7 +31,7 @@ const artifacts: Record<string, {kind:'markdown'|'text'; text:string; contentTyp
   'package.json': {kind:'text',text:'{"name":"chiso-demo","scripts":{"storybook":"storybook dev"}}'},
 };
 
-function utilityFixture(id: string, emptyPages = false): ApiFixture {
+function utilityFixture(id: string, emptyPages = false, markdownSource?: string): ApiFixture {
   let fileRequests = 0;
   let rawRequests = 0;
   let treeRequests = 0;
@@ -50,7 +50,8 @@ function utilityFixture(id: string, emptyPages = false): ApiFixture {
       if (id.endsWith('-file-error') || (id.endsWith('-file-recovery') && fileRequests++ === 0)) return fixtureJSON({error:'File unavailable'},503);
       const artifact = artifacts[path];
       if (!artifact) return fixtureJSON({error:'File not found'},404);
-      return fixtureJSON({path,name:path.split('/').pop(),size:artifact.text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text:artifact.text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false,revision:(id.includes('-markdown-') && artifact.kind === 'markdown') || (id.endsWith('-text-edit') && path === 'src/app.ts') ? 'story-revision' : undefined});
+      const text = path === 'README.md' ? markdownSource ?? artifact.text : artifact.text;
+      return fixtureJSON({path,name:path.split('/').pop(),size:text.length,modified:1761120000,kind:artifact.kind,contentType:artifact.contentType || (artifact.kind === 'markdown' ? 'text/markdown' : 'text/plain'),text,tooLarge:id.endsWith('-file-large'),maxBytes:2097152,binary:false,revision:(id.includes('-markdown-') && artifact.kind === 'markdown') || (id.endsWith('-text-edit') && path === 'src/app.ts') ? 'story-revision' : undefined});
     }
     if (method === 'GET' && url.pathname === `${base}raw`) {
       if (id.endsWith('-raw-error') || (id.endsWith('-raw-recovery') && rawRequests++ === 0)) return fixtureJSON({error:'Preview unavailable'},503);
@@ -245,6 +246,72 @@ export const MarkdownPreview: Story = {
   parameters:{apiFixture:utilityFixture(sessionId('markdown-preview'))},
   play:FilePreview.play,
 };
+
+const widthReviewMarkdown = `# Android project guide
+
+A file preview should stay readable when its viewer changes width. Wrapped paragraphs, tables and code blocks exercise different layout paths.
+
+## Build and inspect
+
+Keep this paragraph visible while moving the divider, focusing the viewer, or returning from the source editor. The document keeps its content and useful reading position as the available line width changes.
+
+| Surface | Expected result |
+| --- | --- |
+| Narrow viewer | Paragraphs wrap and the table scrolls when needed |
+| Wide viewer | The document stays centered and readable |
+
+\`\`\`sh
+echo "a long code line that can scroll independently without widening the entire file viewer or hiding the following paragraph"
+\`\`\`
+
+## Continue reading
+
+The last paragraph remains visible after hiding and revealing the same file tab.
+`;
+
+function markdownWidthStory(name: string, width: number, source = widthReviewMarkdown): Story {
+  const id = sessionId(`markdown-width-${name}`);
+  return {
+    args:{sessionId:id},
+    parameters:{apiFixture:utilityFixture(id, false, source)},
+    render:(args:UtilityArgs) => html`<div data-markdown-width-review style=${`width:${width}px;max-width:100vw`}>${meta.render(args)}</div>`,
+    play:FilePreview.play,
+  };
+}
+
+export const MarkdownNarrow: Story = {
+  ...markdownWidthStory('narrow', 390),
+  globals:{viewport:{value:'phone390',isRotated:false}},
+};
+export const MarkdownWidth880: Story = markdownWidthStory('880', 880);
+export const MarkdownWidth767: Story = markdownWidthStory('767', 767);
+export const MarkdownWidth768: Story = markdownWidthStory('768', 768);
+export const MarkdownWidth769: Story = markdownWidthStory('769', 769);
+export const MarkdownWide: Story = markdownWidthStory('wide', 1100);
+export const MarkdownHiddenReveal: Story = {
+  ...markdownWidthStory('hidden-reveal', 880),
+  play:async context => {
+    await FilePreview.play?.(context);
+    const utility = target(context.canvasElement);
+    if (!utility) throw new Error('Markdown utility did not mount');
+    const wrapper = utility.closest<HTMLElement>('[data-markdown-width-review]');
+    if (!wrapper) throw new Error('Markdown width wrapper did not mount');
+    wrapper.style.width = '767px';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    wrapper.style.width = '880px';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    utility.style.display = 'none';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    utility.style.display = '';
+    await new Promise(requestAnimationFrame);
+  },
+};
+export const MarkdownLongDocument: Story = markdownWidthStory('long', 880,
+  Array.from({length:240}, (_, index) => `# Chapter ${index + 1}\n\n${widthReviewMarkdown}`).join('\n\n'));
+
 export const MarkdownEdit: Story = {
   args:{sessionId:sessionId('markdown-edit')},
   parameters:{apiFixture:utilityFixture(sessionId('markdown-edit'))},

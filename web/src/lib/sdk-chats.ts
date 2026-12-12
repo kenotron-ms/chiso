@@ -260,7 +260,8 @@ class SDKChatStore {
         const accepted = await this.reconcileCreation(request.creationId, host).catch(() => undefined);
         if (accepted) return accepted;
         const detail = error instanceof Error ? error.message.trim() : '';
-        throw Object.assign(new Error([detail, 'The opening message is still being checked. Your draft is kept. Check the existing chat before sending again.'].filter(Boolean).join(' ')), {creationUncertain:true});
+        const draftStatus = request.harness === 'amplifier-unified' ? 'Your draft is kept. ' : '';
+        throw Object.assign(new Error([detail, 'The opening message is still being checked.', draftStatus + 'Check the existing chat before sending again.'].filter(Boolean).join(' ')), {creationUncertain:true});
       }
       throw error;
     }

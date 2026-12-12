@@ -737,7 +737,7 @@ export class ACPStream {
     if (this.session.harness === 'antigravity' && this.session.migrationTranscript)
       this.session.migrationTranscript = '';
     this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: input.kind, source: input.source,
-      text: input.displayContent || input.content,
+      text: input.displayContent ?? input.content,
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 

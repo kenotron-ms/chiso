@@ -163,8 +163,8 @@ remote connector servers. The remote server carries authorized Google tools.
 
 ACP v1 has no general live input method for steering an active prompt. When an
 agent advertises the ACP steering extension, chiso sends an injected steer.
-Otherwise, a steer cancels the current prompt and immediately sends the new
-instruction in the same ACP session, keeping the partial answer visible. Image uploads use their
+Unsupported ACP steering is rejected without cancelling or restarting the prompt.
+Antigravity uses its verified concurrent native `session/prompt` correction. Image uploads use their
 detected MIME type in ACP image blocks when the agent advertises image prompts;
 the filename extension does not determine the type. ACP chats currently use chiso's
 existing `approval=never` policy: one-shot agent permission options may be
@@ -243,3 +243,11 @@ worker progress, attachments, provider/model controls, and full historical
 transcript paging are not yet mapped into Chiso. Use Unified's own client for
 those controls. Accepted sends use stable command IDs and are never replayed
 automatically after an uncertain transport result.
+
+Human sends use the existing native adapter admission and accepted-event journal.
+Browser Send does not persist submitted payloads/receipts or defer requests behind
+settings reads or earlier acknowledgements. Reconnect reads native history without
+replaying sends. Human steering uses the normal user bubble and original input ID.
+Only unsent composer drafts use draft storage. Opening requests retain their native
+creation ID in the current component for status inspection, without persisting a
+prompt or scheduling another native submission.
