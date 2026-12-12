@@ -33,12 +33,16 @@
          silently by the platform, which is why the app checks for it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.MANAGE_VIRTUAL_MACHINE" />
+    <uses-permission android:name="android.permission.USE_CUSTOM_VIRTUAL_MACHINE" />
+    <uses-feature android:name="android.software.virtualization_framework" android:required="false" />
+
     <!-- Deliberately NOT declared (design doc W1.2/W1.4):
            REQUEST_IGNORE_BATTERY_OPTIMIZATIONS - would help against vendor
              battery managers, needs a reviewable justification. Add it when a
              real device shows it is needed.
-           WAKE_LOCK - the foreground service is what keeps the process alive;
-             a partial wake lock on top is cargo cult until proven otherwise.
            CAMERA / READ_MEDIA_* - not until attachments are actually built. -->
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -57,6 +61,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Chiso">
 
+        <uses-library android:name="android.system.virtualmachine" android:required="false" />
+        <activity android:name=".local.LocalRuntimeActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".local.LocalRuntimeService" android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started local Linux development environment and agent tasks" />
+        </service>
+
         <!-- Android Auto host discovery. -->
         <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="6" />
         <meta-data android:name="com.google.android.gms.car.application"
@@ -64,14 +81,10 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
 
         <!-- foregroundServiceType MUST list every type ever passed to

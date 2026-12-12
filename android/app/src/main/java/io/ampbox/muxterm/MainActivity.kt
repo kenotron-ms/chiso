@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -15,6 +16,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.ClientCertRequest
+import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -25,6 +28,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import io.ampbox.muxterm.notify.FleetWatchService
+import io.ampbox.muxterm.local.LocalRuntimeActivity
+import io.ampbox.muxterm.local.LocalRuntimeGateway
+import io.ampbox.muxterm.local.LocalRuntimeService
 
 /**
  * A plain WebView that hosts Chiso and grants it capabilities.
@@ -50,6 +56,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: ChisoWebView
     private lateinit var chromeClient: ChisoChromeClient
+    private lateinit var terminalSelection: TerminalSelection
     private var currentUrl: String = ""
 
     /** Origin of the page actually committed in the WebView. Read by NativeBridge
@@ -59,6 +66,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (openRuntimeWhenNeeded()) return
 
         // Allow `adb shell am start -n io.ampbox.muxterm/.MainActivity -e url https://host`
         // to repoint the wrapper without a rebuild.
@@ -103,7 +111,8 @@ class MainActivity : android.app.Activity() {
 
         requestStartupPermissions()
 
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null || LocalRuntimeGateway.isLocalUrl(currentUrl)) {
+            // A restored legacy WebView must not override the local gateway URL.
             Log.i(TAG, "loading $currentUrl")
             webView.loadUrl(currentUrl)
         } else {
@@ -130,6 +139,15 @@ class MainActivity : android.app.Activity() {
         CookieManager.getInstance().flush()
     }
 
+    /** Recents and old notification intents can restore this activity directly. */
+    private fun openRuntimeWhenNeeded(): Boolean {
+        if (!BuildConfig.LOCAL_RUNTIME || LocalRuntimeService.ready) return false
+        startActivity(Intent(this, LocalRuntimeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+        return true
+    }
+
     /**
      * Two jobs. The service must be started from a visible Activity (Android
      * 12+ forbids starting a while-in-use foreground service from the
@@ -139,12 +157,14 @@ class MainActivity : android.app.Activity() {
      */
     override fun onResume() {
         super.onResume()
+        if (!::webView.isInitialized) return
         FleetWatchService.appInForeground = true
         if (FleetWatchService.isEnabled(this)) FleetWatchService.start(this)
     }
 
     override fun onPause() {
         super.onPause()
+        if (::terminalSelection.isInitialized) terminalSelection.dismiss()
         FleetWatchService.appInForeground = false
         // Deliberately NOT calling webView.onPause() or pauseTimers(): design
         // doc W1.4 calls that "the single most likely way to build the whole
@@ -163,6 +183,7 @@ class MainActivity : android.app.Activity() {
      */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (openRuntimeWhenNeeded()) return
         intent?.getStringExtra("url")?.let {
             UrlResolver.saveUrl(this, it)
             currentUrl = it
@@ -203,11 +224,14 @@ class MainActivity : android.app.Activity() {
             mediaPlaybackRequiresUserGesture = false
             loadWithOverviewMode = true
             useWideViewPort = true
+            setSupportMultipleWindows(true)
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
+        terminalSelection = TerminalSelection(this, webView, ::openWebLink)
         chromeClient = ChisoChromeClient(this).apply {
+            onOpenWindowUrl = { url -> openWebLink(url) }
             onAudioGranted = {
                 // The web app has no native bridge yet, so this is the honest
                 // signal that a voice session is starting: the page just asked
@@ -222,16 +246,35 @@ class MainActivity : android.app.Activity() {
         webView.addJavascriptInterface(NativeBridge(), "muxtermNative")
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+                LocalRuntimeGateway.supplyClientCertificate(request)
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                // A self-signed certificate is accepted only for the exact
+                // local endpoint and the exact key owned by this installation.
+                if (LocalRuntimeGateway.trustsServer(error.url, error.certificate)) {
+                    handler.proceed()
+                } else handler.cancel()
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest,
             ): Boolean {
                 val url = request.url
                 val scheme = url.scheme?.lowercase()
-                // Every http(s) navigation stays in the app. Login is an
-                // OAuth 2.1 + PKCE redirect chain; bouncing any hop of it into
-                // the system browser would strand the cookie in the wrong jar.
-                if (scheme == "http" || scheme == "https") return false
+                if (scheme == "http" || scheme == "https") {
+                    // Local Linux has no browser login. External sites belong
+                    // in the system browser, while app routes keep their mTLS
+                    // WebView. Remote-wrapper login redirects retain their jar.
+                    if (request.isForMainFrame && LocalRuntimeGateway.isLocalUrl(currentUrl) &&
+                        UrlResolver.originOf(url.toString()) != origin) {
+                        openWebLink(url.toString())
+                        return true
+                    }
+                    return false
+                }
                 return runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     true
@@ -270,6 +313,8 @@ class MainActivity : android.app.Activity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 Log.e(TAG, "renderer gone (crashed=${detail.didCrash()}), rebuilding")
                 root.removeView(view)
+                terminalSelection.dismiss()
+                chromeClient.dispose()
                 view.destroy()
                 attachWebView()
                 webView.pinVisible = VoiceSessionService.running
@@ -281,10 +326,12 @@ class MainActivity : android.app.Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        if (::webView.isInitialized) webView.saveState(outState)
     }
 
     override fun onDestroy() {
+        if (::terminalSelection.isInitialized) terminalSelection.dismiss()
+        if (::chromeClient.isInitialized) chromeClient.dispose()
         VoiceSessionService.onRunningChanged = null
         VoiceSessionService.events = null
         if (isFinishing && VoiceSessionService.running) VoiceSessionService.stop(this)
@@ -338,7 +385,7 @@ class MainActivity : android.app.Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        chromeClient.onRuntimePermissionResult(requestCode, permissions, grantResults)
+        if (::chromeClient.isInitialized) chromeClient.onRuntimePermissionResult(requestCode, permissions, grantResults)
     }
 
     // -----------------------------------------------------------------------
@@ -346,12 +393,10 @@ class MainActivity : android.app.Activity() {
     // -----------------------------------------------------------------------
 
     /**
-     * Not required by anything today: the Chiso web app does not know this
-     * exists, and changing the web app is out of scope. It is here so a voice
-     * session can be pinned explicitly once the page does know, and so the
-     * behaviour can be exercised by hand from the console. Every method
-     * re-checks the origin, because addJavascriptInterface exposes to whatever
-     * page happens to be loaded.
+     * Platform capabilities for the configured Chiso page. Every action checks
+     * the committed origin because addJavascriptInterface remains attached
+     * while the WebView navigates. Clipboard writes require a native Copy
+     * action; terminal output never gains clipboard-reading capabilities.
      */
     inner class NativeBridge {
         private fun allowed(): Boolean =
@@ -373,8 +418,41 @@ class MainActivity : android.app.Activity() {
         fun isVoiceServiceRunning(): Boolean = VoiceSessionService.running
 
         @JavascriptInterface
+        fun openLink(url: String): Boolean {
+            if (!allowed() || !isWebLink(url)) return false
+            runOnUiThread { if (!isFinishing && !isDestroyed) openWebLink(url) }
+            return true
+        }
+
+        @JavascriptInterface
+        fun showTerminalSelection(payload: String) {
+            if (!allowed()) return
+            runOnUiThread { if (!isFinishing && !isDestroyed) terminalSelection.show(payload) }
+        }
+
+        @JavascriptInterface
         fun capabilities(): String =
-            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true}"""
+            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true,"terminalLinks":true,"terminalSelection":true}"""
+    }
+
+    private fun isWebLink(value: String): Boolean = runCatching {
+        val uri = Uri.parse(value)
+        uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrEmpty()
+    }.getOrDefault(false)
+
+    private fun openWebLink(value: String): Boolean {
+        if (!isWebLink(value)) return false
+        if (UrlResolver.originOf(value) == origin) {
+            webView.loadUrl(value)
+            return true
+        }
+        return runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        }.getOrElse {
+            Toast.makeText(this, R.string.terminal_could_not_open_link, Toast.LENGTH_SHORT).show()
+            false
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -397,14 +475,17 @@ class MainActivity : android.app.Activity() {
         // where the user can reach it by long-pressing the notification itself.
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
+        val items = mutableListOf("Reload", "Change URL", alertsItem, "Exit")
+        if (BuildConfig.LOCAL_RUNTIME) items += getString(R.string.local_runtime_title)
         AlertDialog.Builder(this)
             .setTitle("Chiso")
-            .setItems(arrayOf("Reload", "Change URL", alertsItem, "Exit")) { _, which ->
+            .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> webView.reload()
                     1 -> showUrlDialog()
                     2 -> toggleLaneAlerts(alertsOn)
                     3 -> finish()
+                    4 -> startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
                 }
             }
             .show()

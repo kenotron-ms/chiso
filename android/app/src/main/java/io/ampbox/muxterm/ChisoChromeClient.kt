@@ -4,8 +4,15 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.util.Log
+import android.os.Message
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Bitmap
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
@@ -34,6 +41,47 @@ class ChisoChromeClient(private val activity: Activity) : WebChromeClient() {
 
     /** Invoked after audio capture has actually been granted to the page. */
     var onAudioGranted: (() -> Unit)? = null
+    var onOpenWindowUrl: ((String) -> Unit)? = null
+    private val popups = mutableMapOf<WebView, Runnable>()
+    private val popupHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+        if (!isUserGesture || onOpenWindowUrl == null) return false
+        val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+        // Some linkifiers open about:blank, then assign the URL. Wait for that
+        // navigation without displaying another WebView or launching a blank tab.
+        val popup = WebView(activity)
+        val expire = Runnable { closePopup(popup) }
+        popups[popup] = expire
+        var dispatched = false
+        fun navigate(url: String): Boolean {
+            if (url.isBlank() || url == "about:blank") return false
+            if (popup !in popups || dispatched) return true
+            dispatched = true
+            onOpenWindowUrl?.invoke(url)
+            popupHandler.post { closePopup(popup) }
+            return true
+        }
+        popup.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame && navigate(request.url.toString())
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { navigate(url) }
+        }
+        transport.webView = popup
+        resultMsg.sendToTarget()
+        popupHandler.postDelayed(expire, 15_000)
+        return true
+    }
+
+    override fun onCloseWindow(window: WebView) { closePopup(window) }
+
+    private fun closePopup(popup: WebView) {
+        val expiry = popups.remove(popup) ?: return
+        popupHandler.removeCallbacks(expiry)
+        popup.stopLoading()
+        popup.destroy()
+    }
+
+    fun dispose() { popups.keys.toList().forEach(::closePopup) }
 
     override fun onPermissionRequest(request: PermissionRequest) {
         // 1. Origin check FIRST.

@@ -1,0 +1,27 @@
+[
+  {
+    "name": "uml-source-32e5e10b8.tar.zst",
+    "url": "https://github.com/ExTV/Podroid/releases/download/v1.3.0/uml-source-32e5e10b8.tar.zst",
+    "sha256": "39942ab94caad6bd6bd10eceeadd39d8cd66ef09d7682f407c90c8460007c281"
+  },
+  {
+    "name": "podroid-7f2fa7bbb66ffc23c1b77add95b19f4ab892d295.tar.gz",
+    "url": "https://codeload.github.com/ExTV/Podroid/tar.gz/7f2fa7bbb66ffc23c1b77add95b19f4ab892d295",
+    "sha256": "2457935d8ded187fb9425c66e0b318b505ec2a4236a11c9c1c42de921fed0bfa"
+  },
+  {
+    "name": "linux-7.3.tar.xz",
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.tar.xz",
+    "sha256": "87363c24f10e06321eb362765521094e94471f6bff8bce2d6b3e40f39f004953"
+  },
+  {
+    "name": "qemu-11.1.2.tar.xz",
+    "url": "https://download.qemu.org/qemu-11.1.2.tar.xz",
+    "sha256": "731b5681e4bb18be313231579b8efd0296c5b015fa36dc533874b639ba838016"
+  },
+  {
+    "name": "node-v22.24.0.tar.xz",
+    "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0.tar.xz",
+    "sha256": "96126a642227a60dc2c2b30d8ded771141da9e126903618e6ce2a6ac6d452102"
+  }
+]

@@ -175,7 +175,7 @@ func (s *Server) handleAntigravityLogin(w http.ResponseWriter, r *http.Request) 
 		s.antigravityLoginSidecar(w, r, "antigravity-login-status")
 	case http.MethodPost:
 		if !antigravityAvailable() {
-			http.Error(w, "Install the verified Antigravity CLI before signing in", http.StatusConflict)
+			http.Error(w, "Install Antigravity CLI before signing in", http.StatusConflict)
 			return
 		}
 		if antigravityMode() == "google" {
