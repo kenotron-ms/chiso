@@ -11,6 +11,7 @@ import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '.
 import { renderWorkPlan, planCounts, workPlanStyles } from '../components/work-plan.js';
 import type { WorkReference } from './chat-markdown-policy.js';
 import '../ui/menu.js';
+import '../components/work-watch.js';
 
 const statuses = {
   open:{label:'Open',icon:Circle}, active:{label:'In progress',icon:CirclePlay},
@@ -18,8 +19,8 @@ const statuses = {
   done:{label:'Done',icon:CircleCheck}, cancelled:{label:'Cancelled',icon:CirclePause},
 };
 
-/** Shared by authored Markdown and addressed reports. Exactly two visible
- * segments; current canonical data controls the conditional second action. */
+/** Shared by authored Markdown and addressed reports. Canonical Work data
+ * controls navigation, the current plan and the scoped watch action. */
 @customElement('chiso-work-ref')
 export class ChisoWorkReference extends LitElement {
   @property({attribute:false}) item!: WorkReference;
@@ -30,6 +31,7 @@ export class ChisoWorkReference extends LitElement {
   @state() private availability:'loading'|'ready'|'unavailable' = 'loading';
   @state() private expanded = false;
   private scope = '';
+  private infoTrigger?:HTMLElement;
   private namespace?: string;
   private unsubscribe?: () => void;
   private unsubscribeChats?: () => void;
@@ -51,7 +53,7 @@ export class ChisoWorkReference extends LitElement {
     .edge[data-blocked] span { background:var(--ui-danger); }
     chiso-ui-menu { --ui-menu-width:var(--ui-picker-width); white-space:normal; }
     .work-plan-popup { padding:var(--ui-space-5); }
-    header,footer { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-5); }
+    header,footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ui-space-5); }
     h2 { margin:0; font-size:var(--ui-content-font-size); overflow-wrap:anywhere; }
     .title { color:var(--ui-text-muted); overflow-wrap:anywhere; }
     .plan { margin:var(--ui-space-5) 0; padding:0; border:0; border-radius:0; background:none; }
@@ -66,7 +68,7 @@ export class ChisoWorkReference extends LitElement {
     super.disconnectedCallback();
   }
   protected override updated() {
-    if (this.expanded && this.availability==='ready' && (['done','cancelled'].includes(this.current?.status || '') || !this.current?.plan?.length)) this.close();
+
     const scope=JSON.stringify([this.item.remoteHost,this.item.id]);
     if (scope===this.scope) return;
     this.unsubscribe?.(); this.scope=scope; this.namespace=undefined;
@@ -89,7 +91,7 @@ export class ChisoWorkReference extends LitElement {
   }
   private close(restore=true) {
     this.expanded=false; document.removeEventListener('pointerdown',this.outside,true);
-    if(restore) this.renderRoot.querySelector<HTMLElement>('.action')?.focus();
+    if(restore) (this.infoTrigger?.isConnected ? this.infoTrigger : this.renderRoot.querySelector<HTMLElement>('.action'))?.focus();
   }
   private readonly outside=(event:PointerEvent)=>{
     if (!event.composedPath().includes(this)) this.close(false);
@@ -120,11 +122,16 @@ export class ChisoWorkReference extends LitElement {
     if(this.item.remoteHost!==this.chatHost) hash.set('workHost',this.item.remoteHost);
     const {done,total,skipped}=planCounts(work?.plan);
     const progress=`${done} of ${total} steps done${skipped ? `, ${skipped} skipped` : ''}`;
-    const label=dropdown ? `${accessibleReference}: ${ready ? 'Open current plan, '+progress : this.availability==='loading' ? 'Loading current plan' : 'Plan unavailable'}` : owner ? `Open owner chat for ${accessibleReference}: ${owner.title}` : `${accessibleReference}: owner chat unavailable`;
-    return html`<span class="badge"><a class="segment work" href=${`#${hash}`} title=${`${work?.title || this.item.title}${hostLabel}`} aria-label=${`Open ${accessibleReference} in Work pane: ${work?.title || this.item.title}, ${statusLabel}`} @click=${(event:MouseEvent)=>this.navigate(event)}>${icon(status.icon,{size:15})}${reference}</a>${dropdown ? html`<button class="segment action" aria-label=${label} aria-haspopup="dialog" aria-expanded=${String(this.expanded)} @click=${()=>{
+    const label=dropdown ? `${accessibleReference}: ${ready ? (hasPlan ? 'Open current plan, '+progress : 'Open Work info') : this.availability==='loading' ? 'Loading current plan' : 'Plan unavailable'}` : owner ? `Open owner chat for ${accessibleReference}: ${owner.title}` : `${accessibleReference}: owner chat unavailable`;
+    const project=sdkChats.chats.find(chat=>chat.id===this.sessionId && (chat.remoteHost || '')===this.chatHost)?.workspaceId;
+    const watchHost=this.item.remoteHost, watchNamespace=this.namespace, watchSession=this.sessionId;
+    const infoLabel=`Open Work info for ${accessibleReference}`;
+    const openInfo=(event:Event)=>{event.preventDefault();this.infoTrigger=event.composedPath()[0] as HTMLElement;this.expanded=true;document.addEventListener('pointerdown',this.outside,true);refreshWorkSnapshot(this.item.remoteHost);};
+    return html`<span class="badge" @contextmenu=${openInfo} @keydown=${(event:KeyboardEvent)=>{if(event.key==='ContextMenu' || (event.shiftKey && event.key==='F10'))openInfo(event);}}><a class="segment work" href=${`#${hash}`} title=${`${work?.title || this.item.title}${hostLabel}`} aria-label=${`Open ${accessibleReference} in Work pane: ${work?.title || this.item.title}, ${statusLabel}`} @click=${(event:MouseEvent)=>this.navigate(event)}>${icon(status.icon,{size:15})}${reference}</a>${dropdown ? html`<button class="segment action" aria-label=${label} aria-haspopup="dialog" aria-expanded=${String(this.expanded)} @click=${(event:MouseEvent)=>{
+      this.infoTrigger=event.currentTarget as HTMLElement;
       this.expanded=!this.expanded;
       if(this.expanded) { document.addEventListener('pointerdown',this.outside,true); refreshWorkSnapshot(this.item.remoteHost); }
       else this.close();
-    }}>${icon(ChevronDown,{size:14})}</button>` : html`<a class="segment action" href=${owner ? chatReferenceHref({sessionId:owner.id,host:this.item.remoteHost}) : nothing} role="link" tabindex="0" aria-disabled=${owner ? nothing : 'true'} aria-label=${label} title=${label} @click=${(event:MouseEvent)=>this.navigate(event,true)}>${icon(MessageSquare,{size:14})}</a>`}${hasPlan ? html`<span class="edge" data-blocked=${work?.status==='blocked' || work?.plan?.some(step=>step.status==='blocked') ? '' : nothing} role="img" aria-label=${`Plan: ${progress}`}><span style=${`width:${total ? done/total*100 : 0}%`}></span></span>` : nothing}</span>${popupPresence(this.expanded && dropdown ? html`<chiso-ui-menu content .reference=${this.renderRoot.querySelector<HTMLElement>('.action')} placement="bottom-start" label=${`${reference} plan`} @menu-dismiss=${(event:CustomEvent)=>{event.stopPropagation();this.close(event.detail?.restoreFocus!==false);}}><div class="work-plan-popup"><header><h2>${reference} plan</h2><button class="popup-action" @click=${()=>this.close()}>Close</button></header>${ready ? html`<p class="title">${work!.title} · ${statusLabel}</p>${work!.blockedReason ? html`<p>${work!.blockedReason}</p>` : nothing}${work!.nextAction && (work!.needsHuman || work!.heldByHuman || work!.status==='blocked') ? html`<p>${work!.nextAction}</p>` : nothing}${renderWorkPlan(work!.plan,true)}` : html`<p role="status">${this.availability==='loading' ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}<footer><button class="popup-action" @click=${(event:MouseEvent)=>this.navigate(event)}>Open Work</button><button class="popup-action" ?disabled=${!owner} @click=${(event:MouseEvent)=>this.navigate(event,true)}>${owner ? 'Open chat' : 'Owner chat unavailable'}</button></footer></div></chiso-ui-menu>` : nothing)}`;
+    }}>${icon(ChevronDown,{size:14})}</button>` : html`<a class="segment action" href=${owner ? chatReferenceHref({sessionId:owner.id,host:this.item.remoteHost}) : nothing} role="link" tabindex="0" aria-disabled=${owner ? nothing : 'true'} aria-label=${label} title=${label} @click=${(event:MouseEvent)=>this.navigate(event,true)}>${icon(MessageSquare,{size:14})}</a><button class="segment action info" aria-label=${infoLabel} aria-haspopup="dialog" aria-expanded=${String(this.expanded)} @click=${openInfo}>${icon(ChevronDown,{size:14})}</button>`}${hasPlan ? html`<span class="edge" data-blocked=${work?.status==='blocked' || work?.plan?.some(step=>step.status==='blocked') ? '' : nothing} role="img" aria-label=${`Plan: ${progress}`}><span style=${`width:${total ? done/total*100 : 0}%`}></span></span>` : nothing}</span>${popupPresence(this.expanded ? html`<chiso-ui-menu content .reference=${this.renderRoot.querySelector<HTMLElement>('.info,.action')} placement="bottom-start" label=${`${reference} info`} @menu-dismiss=${(event:CustomEvent)=>{event.stopPropagation();this.close(event.detail?.restoreFocus!==false);}}><div class="work-plan-popup"><header><h2>${reference} ${hasPlan ? 'plan' : 'info'}</h2><button class="popup-action" @click=${()=>this.close()}>Close</button></header>${ready ? html`<p class="title">${work!.title} · ${statusLabel}</p>${work!.blockedReason ? html`<p>${work!.blockedReason}</p>` : nothing}${work!.nextAction && (work!.needsHuman || work!.heldByHuman || work!.status==='blocked') ? html`<p>${work!.nextAction}</p>` : nothing}${renderWorkPlan(work!.plan,true)}` : html`<p role="status">${this.availability==='loading' ? 'Loading current plan…' : 'The current plan is unavailable. Open Work for details or retry when the machine is connected.'}</p>`}<footer>${project!==undefined && this.item.remoteHost===this.chatHost ? html`<chiso-work-watch text .hostId=${this.item.remoteHost} .projectId=${project} .workId=${this.item.id} .scopeIsCurrent=${()=>this.isConnected && this.item.remoteHost===watchHost && this.namespace===watchNamespace && this.sessionId===watchSession && sdkChats.chats.find(chat=>chat.id===this.sessionId && (chat.remoteHost || '')===this.chatHost)?.workspaceId===project}></chiso-work-watch>` : nothing}<button class="popup-action" @click=${(event:MouseEvent)=>this.navigate(event)}>Open Work</button><button class="popup-action" ?disabled=${!owner} @click=${(event:MouseEvent)=>this.navigate(event,true)}>${owner ? 'Open chat' : 'Owner chat unavailable'}</button></footer></div></chiso-ui-menu>` : nothing)}`;
   }
 }

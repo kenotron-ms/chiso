@@ -11,6 +11,34 @@ func registerWorkTools(srv *Server) {
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}
+
+	srv.Register("set_work_watched", "Watch or unwatch an existing Work bubble on the human's explicit request. Resolve natural language to work_id first. Uses the SAME scoped browser selection as Work details and menus; never changes Work execution or posts chat progress. The caller chat must be open in a connected browser in this project/account. Returns applied only after browser acknowledgement; unavailable/unsupported is not success. Reuse client_ref after lost acknowledgement: receipts never replay an old action. With unavailable/uncertain status inspect the actual browser before a new request. session_id is required only for standalone tools; chat callers cannot target another chat. Remote-browser selection is unsupported; call on that browser's local server.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{
+			"work_id": stringProp, "watched": map[string]any{"type": "boolean"}, "client_ref": stringProp, "session_id": stringProp, "window_id": stringProp,
+		}), "required": []string{"work_id", "watched", "client_ref"}}, func(args map[string]any) (string, error) {
+			if err := refuseRemote(args, "watch selection belongs to browsers on the local authenticated server"); err != nil {
+				return `{"status":"unsupported","reason":"Call on the browser's local server/account."}`, nil
+			}
+			payload := map[string]any{}
+			for _, pair := range [][2]string{{"work_id", "workId"}, {"client_ref", "clientRef"}, {"session_id", "sessionId"}, {"window_id", "windowId"}} {
+				value, present, err := argStringOptional(args, pair[0])
+				if err != nil {
+					return "", err
+				}
+				if present {
+					payload[pair[1]] = value
+				}
+			}
+			watched, ok := args["watched"].(bool)
+			if !ok {
+				return "", fmt.Errorf("watched must be a boolean")
+			}
+			payload["watched"] = watched
+			body, _ := json.Marshal(payload)
+			result, err := pt.doRequest(http.MethodPost, "/api/work-bubbles", body)
+			return string(result), err
+		})
+
 	srv.Register("sync_github_work", "Read open GitHub issues labeled chiso:work or legacy muxterm:work (deduplicated by GitHub issue ID) that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
 		map[string]any{"type": "object", "properties": map[string]any{"owner": stringProp, "repo": stringProp}, "required": []string{"owner", "repo"}},
 		func(args map[string]any) (string, error) {

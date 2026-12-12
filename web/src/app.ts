@@ -1,5 +1,7 @@
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
+import { showWorkBubble } from './lib/work-bubbles.js';
+import { hasBrowserStorageScope } from './lib/browser-storage.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
 import './ui/notification-host.js';
 import { startAppNotifications, reportAppError, type AppNotification } from './lib/app-notifications.js';
@@ -2187,11 +2189,31 @@ export class ChisoApp extends LitElement {
     if ('aiStatus' in msg) {
       store.setAIStatus(parseAIStatus(msg['aiStatus']));
     }
+    if (msg.type==='work-bubble-request') void this._applyWorkBubbleAction(msg);
     if ('chatUINavigation' in msg) {
       const nav = msg['chatUINavigation'] as { action: 'chat' | 'panel' | 'tab' | 'file' | 'note'; session_id: string; mode?: string; tab?: string; path?: string; note_id?: string };
       void this._navigateChatUI(nav);
     }
   };
+
+  private async _applyWorkBubbleAction(request:Record<string,unknown>):Promise<void> {
+    const socket=this._appSocket;
+    const current=()=>{
+      const view=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+      return !document.hidden && typeof request.expiresAt==='number' && Date.now()<request.expiresAt && view?.sessionId===request.sessionId && sdkChats.chats.some(chat=>chat.id===request.sessionId && !chat.remoteHost && (chat.workspaceId || '')===request.projectId);
+    };
+    let result:Record<string,unknown>={status:'scope-mismatch'};
+    if(current()) {
+      result={status:'unavailable',reason:'The browser account scope is unconfirmed.'};
+      if(hasBrowserStorageScope() && typeof request.workId==='string' && typeof request.projectId==='string' && typeof request.namespace==='string' && typeof request.watched==='boolean') {
+        try {
+          await showWorkBubble('',request.projectId,request.workId,request.watched,()=>current() && socket===this._appSocket,request.namespace);
+          result={status:'applied',workId:request.workId,watched:request.watched};
+        } catch(error) {result={status:'unavailable',reason:error instanceof Error ? error.message : String(error)};}
+      }
+    }
+    socket?.workBubbleResult(String(request.requestId),result);
+  }
 
   private async _navigateChatUI(nav: { action: 'chat' | 'panel' | 'tab' | 'file' | 'note'; session_id: string; mode?: string; tab?: string; path?: string; note_id?: string }): Promise<void> {
     this._onChatOpen(new CustomEvent('chat-open', { detail: { sessionId: nav.session_id } }));

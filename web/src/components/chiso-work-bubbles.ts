@@ -1,12 +1,11 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
-import { X } from 'lucide';
-import { icon } from '../lib/icons.js';
 import { planCompletion, renderWorkPlan, workPlanStyles } from './work-plan.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
 import { bubbleKey, inBubbleProject, selectedBubbles, selectBubble, workBubbleChange } from '../lib/work-bubbles.js';
 import '../ui/button.js';
+import './work-watch.js';
 import { sdkChats } from '../lib/sdk-chats.js';
 
 /** An app-contained, nonmodal plan surface. Only explicit selections are rendered. */
@@ -102,7 +101,11 @@ export class ChisoWorkBubbles extends LitElement {
   private readonly selectionChanged=()=>{this.changed();this.connectSnapshot();};
   private readonly changed=()=>{
     this.ids=this.key ? [...selectedBubbles(this.key)] : [];
-    if(!this.ids.includes(this.active)) this.active='';
+    if(!this.ids.includes(this.active)) {
+      const restore=!!this.renderRoot.querySelector('.card') && !!this.shadowRoot?.activeElement;
+      this.active='';
+      if(restore)void this.updateComplete.then(()=>(this.renderRoot.querySelector<HTMLElement>('.bubble') || this.parentElement?.querySelector<HTMLElement>('.composer-wrap textarea'))?.focus({preventScroll:true}));
+    }
     this.requestUpdate();
   };
   private collapse() {
@@ -203,6 +206,7 @@ export class ChisoWorkBubbles extends LitElement {
   }
   override render() {
     if(!this.ids.length) return nothing;
+    const watchKey=this.key;
     const work=this.items.find(item=>item.id===this.active);
     const percent=work && this.available ? planCompletion(work.plan).percent : undefined;
     const owner=work?.ownerSessionId && sdkChats.chats.find(chat=>chat.id===work.ownerSessionId && (chat.remoteHost||'')===this.hostId && !chat.archived);
@@ -216,7 +220,7 @@ export class ChisoWorkBubbles extends LitElement {
       ${this.active ? keyed(this.active,html`<section id="bubble-plan" class="card" aria-label=${`${work?.reference || 'Unavailable Work'} plan`}>
         <header>${work && this.available ? html`<chiso-ui-button class="ref-action" variant="quiet" size="small" accessible-label="Open Work" @click=${()=>this.navigate(work)}>${work.reference}</chiso-ui-button>` : html`<span>Work unavailable</span>`}<span>${this.planLabel(work,percent)}</span></header>
         <div class="details">${work && this.available ? html`<h3>${work.title}</h3><p>${work.readiness==='draft' ? 'Draft' : work.heldByHuman || work.readiness==='held' ? 'On hold' : work.status==='active' ? 'In progress' : work.status.charAt(0).toUpperCase()+work.status.slice(1)}${work.needsHuman ? ' · Needs a decision' : ''}</p>${percent===undefined ? nothing : html`<progress aria-label="Plan completion" max="100" .value=${percent}></progress>`}${renderWorkPlan(work.plan,true)}` : html`<p>The current Work is unavailable. Reconnect or select it again from Work.</p>`}</div>
-        <footer>${work && this.available ? html`<chiso-ui-button variant="quiet" size="small" class="action" ?disabled=${!owner} @click=${()=>this.navigate(work,true)}>Open chat</chiso-ui-button>` : nothing}<chiso-ui-button variant="quiet" size="small" icon-only class="action remove" accessible-label="Remove selected Work bubble" @click=${()=>this.dismissBubble(this.active)}>${icon(X,{size:16})}</chiso-ui-button></footer>
+        <footer>${work && this.available ? html`<chiso-ui-button variant="quiet" size="small" class="action" ?disabled=${!owner} @click=${()=>this.navigate(work,true)}>Open chat</chiso-ui-button>` : nothing}<chiso-work-watch text class="remove" .hostId=${this.hostId} .projectId=${this.projectId} .workId=${this.active} .scopeIsCurrent=${()=>this.isConnected && this.key===watchKey}></chiso-work-watch></footer>
       </section>`) : nothing}
     </div>${this.dragging ? html`<div class=${`drop ${this.overDrop?'over':''}`} aria-label="Remove dragged bubble">Remove bubble</div>` : nothing}`;
   }
