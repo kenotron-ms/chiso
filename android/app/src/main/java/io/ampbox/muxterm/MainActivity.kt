@@ -56,6 +56,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: ChisoWebView
     private lateinit var chromeClient: ChisoChromeClient
+    private lateinit var terminalSelection: TerminalSelection
     private var currentUrl: String = ""
 
     /** Origin of the page actually committed in the WebView. Read by NativeBridge
@@ -163,6 +164,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (::terminalSelection.isInitialized) terminalSelection.dismiss()
         FleetWatchService.appInForeground = false
         // Deliberately NOT calling webView.onPause() or pauseTimers(): design
         // doc W1.4 calls that "the single most likely way to build the whole
@@ -222,11 +224,14 @@ class MainActivity : android.app.Activity() {
             mediaPlaybackRequiresUserGesture = false
             loadWithOverviewMode = true
             useWideViewPort = true
+            setSupportMultipleWindows(true)
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
+        terminalSelection = TerminalSelection(this, webView, ::openWebLink)
         chromeClient = ChisoChromeClient(this).apply {
+            onOpenWindowUrl = { url -> openWebLink(url) }
             onAudioGranted = {
                 // The web app has no native bridge yet, so this is the honest
                 // signal that a voice session is starting: the page just asked
@@ -259,10 +264,17 @@ class MainActivity : android.app.Activity() {
             ): Boolean {
                 val url = request.url
                 val scheme = url.scheme?.lowercase()
-                // Every http(s) navigation stays in the app. Login is an
-                // OAuth 2.1 + PKCE redirect chain; bouncing any hop of it into
-                // the system browser would strand the cookie in the wrong jar.
-                if (scheme == "http" || scheme == "https") return false
+                if (scheme == "http" || scheme == "https") {
+                    // Local Linux has no browser login. External sites belong
+                    // in the system browser, while app routes keep their mTLS
+                    // WebView. Remote-wrapper login redirects retain their jar.
+                    if (request.isForMainFrame && LocalRuntimeGateway.isLocalUrl(currentUrl) &&
+                        UrlResolver.originOf(url.toString()) != origin) {
+                        openWebLink(url.toString())
+                        return true
+                    }
+                    return false
+                }
                 return runCatching {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     true
@@ -301,6 +313,8 @@ class MainActivity : android.app.Activity() {
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 Log.e(TAG, "renderer gone (crashed=${detail.didCrash()}), rebuilding")
                 root.removeView(view)
+                terminalSelection.dismiss()
+                chromeClient.dispose()
                 view.destroy()
                 attachWebView()
                 webView.pinVisible = VoiceSessionService.running
@@ -316,6 +330,8 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        if (::terminalSelection.isInitialized) terminalSelection.dismiss()
+        if (::chromeClient.isInitialized) chromeClient.dispose()
         VoiceSessionService.onRunningChanged = null
         VoiceSessionService.events = null
         if (isFinishing && VoiceSessionService.running) VoiceSessionService.stop(this)
@@ -377,12 +393,10 @@ class MainActivity : android.app.Activity() {
     // -----------------------------------------------------------------------
 
     /**
-     * Not required by anything today: the Chiso web app does not know this
-     * exists, and changing the web app is out of scope. It is here so a voice
-     * session can be pinned explicitly once the page does know, and so the
-     * behaviour can be exercised by hand from the console. Every method
-     * re-checks the origin, because addJavascriptInterface exposes to whatever
-     * page happens to be loaded.
+     * Platform capabilities for the configured Chiso page. Every action checks
+     * the committed origin because addJavascriptInterface remains attached
+     * while the WebView navigates. Clipboard writes require a native Copy
+     * action; terminal output never gains clipboard-reading capabilities.
      */
     inner class NativeBridge {
         private fun allowed(): Boolean =
@@ -404,8 +418,41 @@ class MainActivity : android.app.Activity() {
         fun isVoiceServiceRunning(): Boolean = VoiceSessionService.running
 
         @JavascriptInterface
+        fun openLink(url: String): Boolean {
+            if (!allowed() || !isWebLink(url)) return false
+            runOnUiThread { if (!isFinishing && !isDestroyed) openWebLink(url) }
+            return true
+        }
+
+        @JavascriptInterface
+        fun showTerminalSelection(payload: String) {
+            if (!allowed()) return
+            runOnUiThread { if (!isFinishing && !isDestroyed) terminalSelection.show(payload) }
+        }
+
+        @JavascriptInterface
         fun capabilities(): String =
-            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true}"""
+            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true,"terminalLinks":true,"terminalSelection":true}"""
+    }
+
+    private fun isWebLink(value: String): Boolean = runCatching {
+        val uri = Uri.parse(value)
+        uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrEmpty()
+    }.getOrDefault(false)
+
+    private fun openWebLink(value: String): Boolean {
+        if (!isWebLink(value)) return false
+        if (UrlResolver.originOf(value) == origin) {
+            webView.loadUrl(value)
+            return true
+        }
+        return runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        }.getOrElse {
+            Toast.makeText(this, R.string.terminal_could_not_open_link, Toast.LENGTH_SHORT).show()
+            false
+        }
     }
 
     // -----------------------------------------------------------------------

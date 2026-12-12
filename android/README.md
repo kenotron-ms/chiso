@@ -9,6 +9,12 @@ The app includes the terminal, files, agent setup, persistent projects, and the
 same Chiso web interface as desktop. The private Linux transport needs no user
 login; Android Keystore mutual TLS restricts access to this installation.
 
+Tap an external HTTP(S) link in the terminal to open its complete address in
+Android's browser. Long-press or double-tap a URL for native **Copy**, **Select
+text**, and **Open link** actions. Copy includes every soft-wrapped row; **Select
+text** opens Android's selectable text field so you can adjust the selection
+across lines. These actions are shared by workspace and agent setup terminals.
+
 ![Android Linux setup](../docs/images/android-linux-setup.png)
 
 ## Build locally

@@ -61,4 +61,9 @@
     <string name="local_setup_transfer">%1$s / %2$s</string>
     <string name="local_setup_almost">Almost there</string>
     <string name="local_setup_check">✓</string>
+    <string name="terminal_select_text">Select text</string>
+    <string name="terminal_open_link">Open link</string>
+    <string name="terminal_text">Terminal text</string>
+    <string name="terminal_copied">Copied</string>
+    <string name="terminal_could_not_open_link">Could not open this link. You can copy it instead.</string>
 </resources>
