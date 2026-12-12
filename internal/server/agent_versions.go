@@ -80,8 +80,8 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 	}
 	path, err := sdkExecutablePath(executable)
 	if harness == "opencode" {
-		if v2Path, v2Version, v2Err := sdkOpenCodeV2Executable(ctx); v2Err == nil {
-			path, status.Version, err = v2Path, v2Version, nil
+		if selectedPath, selectedVersion, selectedErr := sdkOpenCodeExecutable(ctx); selectedErr == nil {
+			path, status.Version, err = selectedPath, selectedVersion, nil
 		}
 	}
 	if err == nil {
@@ -97,9 +97,6 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 			if version, err := probe(ctx, path); err == nil {
 				status.Version = version
 			}
-		}
-		if harness == "opencode" && !strings.HasPrefix(status.Version, "2.") {
-			status.Installed = false
 		}
 	}
 	if harness == "codex" && status.Installed && !c.disabled {

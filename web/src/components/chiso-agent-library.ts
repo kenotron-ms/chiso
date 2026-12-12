@@ -16,7 +16,7 @@ import '../ui/select.js';
 import '../ui/range-field.js';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { WebLinksAddon } from '@xterm/addon-web-links';
+import { TerminalActionsAddon } from '../lib/terminal-actions.js';
 import xtermCSS from '@xterm/xterm/css/xterm.css?inline';
 import '../ui/dialog.js';
 import '../ui/button.js';
@@ -509,7 +509,7 @@ export class ChisoAgentTerminal extends LitElement {
     terminal.parser.registerOscHandler(11, value => value === '?');
     this.terminal = terminal;
     const fit = new FitAddon(); terminal.loadAddon(fit);
-    terminal.loadAddon(new WebLinksAddon());
+    terminal.loadAddon(new TerminalActionsAddon(this.renderRoot.querySelector<HTMLElement>('#terminal')!));
     terminal.open(this.renderRoot.querySelector('#terminal') as HTMLElement);
     const resize = (): void => { fit.fit(); this.send({ cols: terminal.cols, rows: terminal.rows }); };
     this.resizeTerminal=resize;

@@ -221,6 +221,7 @@ export function antigravityCommand() {
   if (chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND')) return chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND');
   const stateDir = instanceStateDir();
   const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch] || process.arch;
+  // Historical installation directory; self-updates keep using this location.
   const managed = join(stateDir, 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
   try { accessSync(managed, constants.X_OK); return managed; } catch { /* Try the user's CLI. */ }
   for (const directory of (process.env.PATH || '').split(delimiter)) {
@@ -340,9 +341,6 @@ export class ACPStream {
 
   async initialize() {
     const result = await this.withExit(this.runtime.ready);
-    if (this.session.harness === 'antigravity' &&
-        (result.agentInfo?.name !== 'Antigravity ACP Server' || result.agentInfo?.version !== '1.5.15'))
-      throw new Error('This Antigravity CLI version has not been verified for live steering and native /goal');
     this.agentCapabilities = result.agentCapabilities || {};
     if (this.session.harness === 'antigravity' &&
         !this.agentCapabilities.sessionCapabilities?.resume && !this.agentCapabilities.loadSession)
@@ -826,7 +824,7 @@ export class ACPStream {
   }
 
   async steerAntigravity(input, prompt) {
-    // agy acp 1.5.15 accepts a concurrent session/prompt as a correction to
+    // Antigravity accepts a concurrent session/prompt as a correction to
     // the running turn. Keep Chiso's turn open until the steering RPC settles.
     this.antigravitySteering = true;
     this.antigravityStopEmitted = false;

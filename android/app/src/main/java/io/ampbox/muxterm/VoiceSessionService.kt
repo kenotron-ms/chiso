@@ -230,6 +230,7 @@ class VoiceSessionService : Service() {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val cb = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
                 val list = configs.orEmpty()
 
                 if (list.isEmpty()) {
