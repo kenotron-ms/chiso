@@ -47,6 +47,8 @@ func sidecarFilesReady(dir string) bool {
 		"node_modules/@agentclientprotocol/sdk/package.json",
 		"node_modules/@github/copilot-sdk/package.json",
 		"node_modules/@modelcontextprotocol/sdk/package.json",
+		"node_modules/undici/package.json",
+		"node_modules/yaml/package.json",
 		"node_modules/ws/package.json",
 		"node_modules/@earendil-works/pi-coding-agent/package.json",
 		"node_modules/@deepseek-ai/dsh-sdk-client/package.json",

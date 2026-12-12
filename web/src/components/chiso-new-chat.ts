@@ -307,7 +307,7 @@ export class ChisoNewChat extends LitElement {
     }
     this.attachments = retainedStartAttachments.get(this.promptKey()) || readComposeAttachments(this.promptKey(),this.initialRemoteHost); retainedStartAttachments.delete(this.promptKey());
     const creation = readComposeCreation(this.promptKey());
-    if (creation) { this.creationId = creation.id; this.creationHost = creation.host; this.creationUncertain = true; this.scheduleCreationCheck(); }
+    if (creation) { this.creationId = creation.id; this.creationHost = creation.host; this.creationUncertain = true; this.error = creation.error || ''; this.scheduleCreationCheck(); }
     this.remoteHost = this.initialRemoteHost;
     this.observeAgents();
     this.savedDefaultsKey=JSON.stringify(store.config.ai.harnessDefaults[this.harness]);
@@ -557,7 +557,9 @@ export class ChisoNewChat extends LitElement {
     this.catalogLoading = true;
     this.catalogError = '';
     this.catalog = previous;
-    const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
+    // A provider resolved from saved defaults is not an explicit override.
+    // Sending it again when the folder changes suppresses the saved model.
+    const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.explicitChoice && this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     const url=apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`));
     try {
 
@@ -733,7 +735,9 @@ export class ChisoNewChat extends LitElement {
     } catch (error) {
       this.creationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
       if (!this.creationUncertain) saveComposeCreation(key,undefined);
-      this.error = this.creationUncertain ? '' : error instanceof Error ? error.message.trim() : String(error);
+      this.error = error instanceof Error ? error.message.trim() : String(error);
+      const receipt = readComposeCreation(key);
+      if (this.creationUncertain && receipt) saveComposeCreation(key,{...receipt,error:this.error});
     } finally { this.busy = false; this.scheduleCreationCheck(); }
   }
   private completeCreatedChat(chat:Awaited<ReturnType<typeof sdkChats.create>>,key:string,target:string) {
@@ -773,7 +777,7 @@ export class ChisoNewChat extends LitElement {
       ...this.attachments.flatMap(file => file.error ? [`${file.file.name}: ${file.error}`] : [])].filter(Boolean);
     return chatActivity({errors:[...new Set(errors)],pending:!!this.queuedStart || this.creationUncertain || this.busy,
       parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}${this.busy ? 'Creating chat' : this.queuedStart ? 'Send pending' : 'Activity'}</span>`,
-      content:html`<section aria-label="Activity"><strong>Activity</strong><p class="activity-detail">${this.busy ? 'Confirming the opening message.' : this.queuedStart ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice || 'No turn yet.'}</p>
+      content:html`<section aria-label="Activity"><strong>Activity</strong><p class="activity-detail">${this.busy ? 'Confirming the opening message.' : this.creationUncertain ? 'Check the existing chat before sending again. Your draft is kept.' : this.queuedStart ? 'Waiting for confirmed settings. Editing the draft cancels this send.' : this.queuedNotice || 'No turn yet.'}</p>
         <div class="activity-actions">${this.queuedStart ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {this.cancelQueuedStart();this.shadowRoot?.querySelector('textarea')?.focus();}}>Cancel send</chiso-ui-button>` : nothing}
         ${promptStorageFailures.has(this.promptKey()) ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {saveAuthoredDraft(this.promptKey(),this.flushPrompt());this.requestUpdate();}}>Retry saving draft</chiso-ui-button>` : nothing}
         ${this.catalogError || this.savedDefaultError ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {if(!this.catalogLoading){if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}}}>Retry settings</chiso-ui-button>` : nothing}
@@ -816,7 +820,7 @@ export class ChisoNewChat extends LitElement {
             <chiso-ui-choice-section separated><chiso-ui-choice-item label="Add or manage agents…" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); this.openAgentSettings(); }}></chiso-ui-choice-item></chiso-ui-choice-section>
           </chiso-ui-choice-picker>` : nothing}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}</div>
-          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${!!this.queuedStart || (!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
+          <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label=${this.creationUncertain ? 'Check opening message' : 'Send message'} ?disabled=${!!this.queuedStart || (!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
         </div>
 
         ${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}

@@ -101,36 +101,40 @@ func unifiedLoopback(address *url.URL) bool {
 	return sdkchat.UnifiedLoopbackHost(address.Hostname())
 }
 
-func unifiedConnection() (string, string, error) {
+func unifiedConnection() (unifiedEndpoint, error) {
 	settings, err := readUnifiedSettings()
 	if err != nil {
-		return "", "", err
+		return unifiedEndpoint{}, err
 	}
 	if settings.Mode == "local" {
 		dataDir, err := unifiedLocalDataDir()
 		if err != nil {
-			return "", "", err
+			return unifiedEndpoint{}, err
 		}
-		return unifiedLocalURL, filepath.Join(dataDir, "config", "auth", "control-token"), nil
+		return localUnifiedEndpoint(dataDir)
 	}
-	return settings.URL, unifiedTokenFile(), nil
+	return unifiedEndpoint{URL: settings.URL, TokenFile: unifiedTokenFile()}, nil
 }
 
 func unifiedConnectionAvailable(ctx context.Context) bool {
-	base, tokenFile, err := unifiedConnection()
+	endpoint, err := unifiedConnection()
 	if err != nil {
 		return false
 	}
-	token, err := secretfile.New(tokenFile).Load()
+	token, err := secretfile.New(endpoint.TokenFile).Load()
 	if err != nil || token == "" {
 		return false
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/state", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.URL+"/api/state", nil)
 	if err != nil {
 		return false
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client, err := endpoint.client(8 * time.Second)
+	if err != nil {
+		return false
+	}
+	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
 		return false
@@ -163,6 +167,9 @@ func unifiedStatus() unifiedConnectionStatus {
 	}
 	if status.Mode == "local" {
 		status.URL = unifiedLocalURL
+		if endpoint, connectionErr := unifiedConnection(); connectionErr == nil {
+			status.URL = endpoint.URL
+		}
 	}
 	if address, parseErr := url.Parse(status.URL); parseErr == nil {
 		status.SessionMCPLocal = unifiedLoopback(address)
@@ -174,9 +181,11 @@ func unifiedStatus() unifiedConnectionStatus {
 		status.Message = "Could not read the saved Unified connection"
 		return status
 	}
-	_, tokenFile, err := unifiedConnection()
+	endpoint, err := unifiedConnection()
 	if err == nil {
-		status.TokenConfigured = secretfile.New(tokenFile).Present()
+		status.TokenConfigured = secretfile.New(endpoint.TokenFile).Present()
+	} else {
+		status.Message = err.Error()
 	}
 	return status
 }
@@ -276,19 +285,19 @@ func (s *Server) handleUnifiedConnectionPut(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Request) {
-	base, tokenFile, err := unifiedConnection()
+	endpoint, err := unifiedConnection()
 	if err != nil {
-		http.Error(w, "Unified connection is not configured", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	token, err := secretfile.New(tokenFile).Load()
+	token, err := secretfile.New(endpoint.TokenFile).Load()
 	if err != nil || token == "" {
 		http.Error(w, "Unified control token is unavailable", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/clients/attach",
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL+"/api/clients/attach",
 		bytes.NewBufferString(`{"clientId":"chiso-connection-check","kind":"native","protocolVersion":1,"includeState":false}`))
 	if err != nil {
 		http.Error(w, "Invalid Unified host", http.StatusBadRequest)
@@ -297,7 +306,12 @@ func (s *Server) handleUnifiedConnectionCheck(w http.ResponseWriter, r *http.Req
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Amplifier-Client", "chiso-connection-check")
-	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client, err := endpoint.client(8 * time.Second)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {
 		http.Error(w, "Could not reach Unified at the configured address", http.StatusBadGateway)

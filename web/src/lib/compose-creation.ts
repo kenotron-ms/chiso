@@ -1,6 +1,6 @@
 import { browserStorageKey } from './browser-storage.js';
 
-export type ComposeCreation = { id:string; host:string; draft?:string; attachmentIds?:string[]; superseded?:boolean; recoveryDraft?:string };
+export type ComposeCreation = { id:string; host:string; draft?:string; attachmentIds?:string[]; superseded?:boolean; recoveryDraft?:string; error?:string };
 const memory = new Map<string, ComposeCreation>();
 const storageKey = (key:string) => browserStorageKey(`compose-creation:${key}`);
 
