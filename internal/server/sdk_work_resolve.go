@@ -26,6 +26,7 @@ type sdkWorkResolveSource struct {
 }
 
 type sdkWorkResolveCall struct {
+	Sequence            uint64 `json:"sequence,omitempty"`
 	EffectiveCapability string `json:"effectiveCapability,omitempty"`
 	RecoveryOf          string `json:"recoveryOf,omitempty"`
 	Reconciled          bool   `json:"reconciled,omitempty"`
@@ -38,6 +39,8 @@ type sdkWorkResolveCall struct {
 // Scope is app-owned. Full invocations, exact questions and private receipts
 // remain in the private tool directory rather than public progress summaries.
 type sdkWorkResolveTool struct {
+	NextSequence       uint64               `json:"nextSequence,omitempty"`
+	ReportSequence     uint64               `json:"reportSequence,omitempty"`
 	ReceiveGeneration  int                  `json:"receiveGeneration,omitempty"`
 	SubmissionDigest   string               `json:"submissionDigest,omitempty"`
 	Source             sdkWorkResolveSource `json:"source"`
@@ -441,7 +444,9 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError("private observation history could not be retained; no operation was started", 500)
 		return
 	}
-	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, EffectiveCapability: capability, RecoveryOf: recoveryOf}
+	initializeResolveSequences(&run, &tool)
+	tool.NextSequence++
+	call := sdkWorkResolveCall{Sequence: tool.NextSequence, ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, EffectiveCapability: capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
 	run.Tool = &tool
 	copy := *item
@@ -506,7 +511,15 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	tool := *run.Tool
 	tool.Calls = slices.Clone(tool.Calls)
 	index := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == operation.ID })
-	if index < 0 || tool.Calls[index].Applied {
+	if index < 0 {
+		return nil
+	}
+	migrated := initializeResolveSequences(&run, &tool)
+	if tool.Calls[index].Applied {
+		if migrated {
+			run.Tool = &tool
+			return h.saveResolveProjectionLocked(item, &run)
+		}
 		return nil
 	}
 	tool.Calls[index].Applied = true
@@ -573,15 +586,23 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		tool.Continuation = ""
 		tool.ContinuationParent = ""
 	}
-	if data.Lifecycle != "" {
-		run.Lifecycle = data.Lifecycle
-		if slices.Contains([]string{"completed", "failed", "cancelled"}, data.Lifecycle) && !slices.Contains([]string{"received", "verified"}, run.Phase) {
-			run.Phase = "finished"
+	reportSequence, err := resolveReportSequence(run.StateDirectory, tool.Calls[index], tool.Calls, operation.Result)
+	if err != nil {
+		return err
+	}
+	if reportSequence >= tool.ReportSequence && (data.Lifecycle != "" || data.GoalOutcome != "") {
+		tool.ReportSequence = reportSequence
+		if data.Lifecycle != "" {
+			run.Lifecycle = data.Lifecycle
+			if slices.Contains([]string{"completed", "failed", "cancelled"}, data.Lifecycle) && !slices.Contains([]string{"received", "verified"}, run.Phase) {
+				run.Phase = "finished"
+			}
+		}
+		if data.GoalOutcome != "" {
+			run.ReportedOutcome = data.GoalOutcome
 		}
 	}
-	if data.GoalOutcome != "" {
-		run.ReportedOutcome = data.GoalOutcome
-	}
+
 	// An inconclusive read is a client observation, not a reversal of received
 	// material or independent caller acceptance. Uncertain effects stay fenced.
 	if operation.Result.Outcome == "unknown" && resolveEffectCapability(operation.Result.Capability) && run.Phase != "verified" {

@@ -92,3 +92,33 @@ func resolveProjectionIsHistorical(run *sdkWorkResolveRun, tool *sdkWorkResolveT
 	}
 	return false, 0, nil
 }
+
+// Sequence survives read-history compaction. Legacy records are ordered by their
+// retained admission ledger; preserve current facts conservatively at the latest
+// already applied call without rereading potentially large response bodies.
+func initializeResolveSequences(run *sdkWorkResolveRun, tool *sdkWorkResolveTool) bool {
+	if tool.NextSequence != 0 {
+		return false
+	}
+	for i := range tool.Calls {
+		tool.Calls[i].Sequence = uint64(i + 1)
+		tool.NextSequence = uint64(i + 1)
+		if (run.Lifecycle != "" || run.ReportedOutcome != "") && tool.Calls[i].Applied {
+			tool.ReportSequence = tool.Calls[i].Sequence
+		}
+	}
+	return len(tool.Calls) != 0
+}
+
+func resolveReportSequence(root string, call sdkWorkResolveCall, calls []sdkWorkResolveCall, result *resolvetool.Result) (uint64, error) {
+	// A recovered observation actually fetches current status again. Receiving
+	// and preparation recovery instead replay their original immutable receipt.
+	if result.Capability == "observe" || result.Capability == "wait" || result.Capability == "pending" {
+		return call.Sequence, nil
+	}
+	source, _, err := resolveProjectionSource(root, call, calls)
+	if err != nil {
+		return 0, err
+	}
+	return source.Sequence, nil
+}
