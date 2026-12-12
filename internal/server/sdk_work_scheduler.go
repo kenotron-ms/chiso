@@ -237,15 +237,20 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 	h := s.sdkChats
 	id := r.PathValue("id")
 	var req struct {
-		Paused          *bool `json:"paused"`
-		Parallelism     *int  `json:"parallelism"`
-		ExpectedVersion int   `json:"expectedVersion"`
+		Execution       *sdkWorkExecution `json:"execution"`
+		Paused          *bool             `json:"paused"`
+		Parallelism     *int              `json:"parallelism"`
+		ExpectedVersion int               `json:"expectedVersion"`
 	}
 	if r.Method == http.MethodPatch {
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || (req.Paused == nil && req.Parallelism == nil) || (req.Parallelism != nil && (*req.Parallelism < 1 || *req.Parallelism > 8)) {
-			http.Error(w, "paused or parallelism 1-8 required", 400)
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || (req.Paused == nil && req.Parallelism == nil && req.Execution == nil) || (req.Parallelism != nil && (*req.Parallelism < 1 || *req.Parallelism > 8)) {
+			http.Error(w, "paused, parallelism 1-8, or execution required", 400)
 			return
 		}
+	}
+	if err := validateWorkExecution(req.Execution); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
 	}
 	h.mu.Lock()
 	project := h.projects[id]
@@ -265,6 +270,17 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		previous := *project
+		if req.Execution != nil {
+			// Keep the linked project configuration when choosing Chiso, so the
+			// everyday target switch never becomes a connection setup form.
+			if project.WorkResolveExecution == nil && project.WorkExecution != nil && project.WorkExecution.Target == "resolve" {
+				project.WorkResolveExecution = cloneWorkExecution(project.WorkExecution)
+			}
+			if req.Execution.Target == "resolve" {
+				project.WorkResolveExecution = cloneWorkExecution(req.Execution)
+			}
+			project.WorkExecution = cloneWorkExecution(req.Execution)
+		}
 		if req.Paused != nil {
 			project.WorkPaused = *req.Paused
 		}
@@ -288,7 +304,11 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 	if version == 0 {
 		version = 1
 	}
-	result := map[string]any{"projectId": id, "paused": project.WorkPaused, "parallelism": limit, "version": version, "active": h.workActiveCountLocked(id, "")}
+	resolveExecution := project.WorkResolveExecution
+	if resolveExecution == nil && project.WorkExecution != nil && project.WorkExecution.Target == "resolve" {
+		resolveExecution = project.WorkExecution
+	}
+	result := map[string]any{"projectId": id, "paused": project.WorkPaused, "parallelism": limit, "version": version, "active": h.workActiveCountLocked(id, ""), "execution": project.WorkExecution, "resolveExecution": resolveExecution}
 	h.mu.Unlock()
 	writeSDKJSON(w, 200, result)
 }

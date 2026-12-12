@@ -29,6 +29,8 @@ const unloadedChat: SDKChat = {...chats[0]!, id:unloadedSession, title:'Unloaded
 const archivedChat: SDKChat = {...chats[0]!, id:archivedSession, title:'Archived launch discussion', archived:true};
 const base = { createdBy:{kind:'chat',sessionId:intake}, reviewerSessionId:'', sessionIds:[], projectIds:[projectId], labels:[], dependsOn:[], waitingOn:[], ownerSessionId:'', revision:2, createdAt:now, updatedAt:now, updates:[] };
 const work = [
+  {...base, id:'resolve-ready', title:'Delegate project search to Resolve', status:'open', readiness:'draft', execution:{target:'resolve',service:'team-resolve',allowed:['submit','upload']}, nextAction:'Select execution, then file the checked goal.'},
+  {...base, id:'resolve-return', title:'Verify the Resolve search implementation', status:'active', readiness:'ready', ownerSessionId:builder, execution:{target:'resolve',service:'team-resolve',allowed:['submit','upload']}, resolveRun:{operationId:'chiso-work-resolve-return-goal-1',stateDirectory:'/private/chiso/resolve/resolve-return',phase:'received',reference:{instance_id:'search-implementation',project_id:'project-search'},lifecycle:'completed',reportedOutcome:'Implementation returned',receivedPath:'/private/chiso/returns/project-search'}, progress:'Source received; browser verification is pending.'},
   {...base, id:'confirmed-dispatch', title:'Continue after delayed startup confirmation', status:'active', readiness:'ready', ownerSessionId:builder, goalCondition:'Verify the invitation flow.', goalRevision:1, goalFiledRevision:1, progress:'The original startup receipt is confirmed. Verification continues.', dispatch:{clientRef:'confirmed-attempt',sessionId:builder,state:'sent',goalMode:'native'}, updates:[{id:'uncertain-history',at:now,actor:{kind:'external-tool'},status:'blocked',text:'Native goal activation could not be confirmed.'},{id:'owner-checkpoint',at:now,actor:{kind:'chat',sessionId:builder},status:'active',text:'Implementation is in progress.'},{id:'confirmed-history',at:now,actor:{kind:'external-tool'},status:'active',text:'Confirmed the original worker received kickoff; no command was replayed.'}]},
   {...base, id:'unconfirmed-dispatch', title:'Inspect startup awaiting its receipt', status:'active', readiness:'ready', ownerSessionId:builder, dispatch:{clientRef:'pending-attempt',sessionId:builder,state:'uncertain',goalMode:'native',detail:'Native goal activation could not be confirmed.'}},
   {...base, id:'confirmed-human-blocker', title:'Choose the invitation sender account', status:'active', readiness:'ready', ownerSessionId:builder, needsHuman:true, blockedReason:'Choose which account should send invitations.', dispatch:{clientRef:'confirmed-human-attempt',sessionId:builder,state:'sent',goalMode:'native'}},
@@ -53,8 +55,9 @@ const work = [
   { ...base, id:'goal-review', title:'Plan the member welcome pilot', brief:'Make the first invitation flow understandable and reliable for new members.', status:'open', readiness:'draft', goalCondition:'Finish when the invitation can be sent, accepted, and verified in a real browser on desktop and phone, with the result and any remaining gaps recorded in Work. If access or dependencies prevent verification, record the blocker and stop for a human decision.', goalRevision:1, goalApprovedRevision:0, labels:['onboarding','pilot'] },
   { ...base, id:'signup', title:'Build signup form', brief:'Create the signup form and verify it in a browser.', status:'done', readiness:'ready', ownerSessionId:builder, outcome:'Verified the signup path at desktop and phone widths.', goalCondition:'Verify signup in a **real browser**.', acceptanceCriteria:'- Desktop signup works.\n- Mobile signup works.', labels:['onboarding'] },
   { ...base, id:'linked-signup', title:'Roll out signup improvements to pilot members', brief:'Make the updated signup form available to pilot members.', status:'done', readiness:'ready', outcome:'Rolled out the updated signup form.', githubSource:{id:72,owner:'example',repo:'member-welcome',number:42}, githubResultUrl:'https://github.com/example/member-welcome/issues/42#issuecomment-72' },
+  {...base,id:'resolve-questions',title:'Answer the exact Resolve question',status:'blocked',readiness:'ready',ownerSessionId:builder,needsHuman:true,blockedReason:'Choose the report format requested by Resolve.',execution:{target:'resolve',service:'team-resolve',allowed:['submit']},resolveRun:{operationId:'storybook-questions',stateDirectory:'/private/chiso/resolve/questions',phase:'needs_input',snapshot:'storybook-continuation',tool:{source:{repository:'example/member-welcome',revision:'a'.repeat(40)},model:{provider:'openai',model:'preparation-model'},received:false,calls:[{id:'storybook-format-question',capability:'submit-goal'}]}}},
 ].map((item, index) => ({ ...item, reference: `Work #${index + 31}` }));
-let control = {projectId, paused:false, parallelism:4, version:1, active:1};
+let control: {projectId:string;paused:boolean;parallelism:number;version:number;active:number;execution?:{target:'native'|'resolve';service?:string;allowed?:string[]};resolveExecution?:{target:'native'|'resolve';service?:string;allowed?:string[]}} = {projectId, paused:false, parallelism:4, version:1, active:1};
 const inboxSources:InboxSource[] = [{
   id:'welcome-inbox',provider:'github',projectId,repository:'example/member-welcome',account:'alex',labels:'muxterm:work',assignee:'none',claimLabel:'muxterm:claimed',revision:1,
   lastSync:new Date().toISOString(),nextSync:new Date(Date.now()+120000).toISOString(),requests:8,notModified:6,
@@ -67,6 +70,8 @@ const inboxSources:InboxSource[] = [{
 const fixture: ApiFixture = ({url,method,init}) => {
   url = new URL(url);
   url.pathname = url.pathname.replace('/api/remote-chat/build-host', '');
+  if(url.pathname==='/api/resolve/readiness')return fixtureJSON({capability:'readiness',outcome:'completed',data:{client_version:'0.1.1 (fixture)',agent_installed:true,service_checked:false,model_checked:false},issues:[]});
+  if(url.pathname==='/api/sdk-work/resolve-questions/resolve' && method==='GET')return fixtureJSON({id:'storybook-format-question',state:'returned',result:{capability:'submit-goal',outcome:'needs_input',operation_id:'storybook-questions',data:{continuation_snapshot:'storybook-continuation'},issues:[{id:'report-format',question:'Which output format should the report use?',answer_shape:'Answer report-format with the requested format.'}]}});
   if (url.pathname === `/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId') === 'build-invites') {
     return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'active',humanPaused:false,receipts:[]});
   }
@@ -76,11 +81,12 @@ const fixture: ApiFixture = ({url,method,init}) => {
   if (url.pathname.startsWith('/api/sdk-chats/') && method === 'GET') return fixtureJSON([...chats, unloadedChat, archivedChat].find(chat => chat.id === url.pathname.split('/').at(-1)) || {error:'Chat not found'}, [...chats, unloadedChat, archivedChat].some(chat => chat.id === url.pathname.split('/').at(-1)) ? 200 : 404);
   if (url.pathname === '/api/sdk-work' && method === 'GET' && url.searchParams.get('project_id') === projectId) return fixtureJSON({work});
   if (url.pathname.startsWith('/api/sdk-work/') && method === 'GET') return fixtureJSON(work.find(item => item.id === url.pathname.split('/').at(-1)));
+  if (url.pathname === `/api/sdk-projects/${projectId}/resolve-projects`) return fixtureJSON({version:control.version,projects:[{project_id:'member-welcome',name:'Member welcome'},{project_id:'project-search',name:'Project search'}]});
   if (url.pathname === `/api/sdk-projects/${projectId}/work-control`) {
     if (method === 'PATCH') {
-      const body = JSON.parse(String(init?.body || '{}')) as {paused?:boolean;parallelism?:number;expectedVersion?:number};
+      const body = JSON.parse(String(init?.body || '{}')) as {paused?:boolean;parallelism?:number;expectedVersion?:number;execution?:typeof control.execution};
       if (body.expectedVersion !== control.version) return fixtureJSON({error:'Project work controls changed; refresh.'},409);
-      control = {...control, paused:body.paused ?? control.paused, parallelism:body.parallelism ?? control.parallelism, version:control.version+1};
+      control = {...control,execution:body.execution ?? control.execution, paused:body.paused ?? control.paused, parallelism:body.parallelism ?? control.parallelism, version:control.version+1};
     }
     return fixtureJSON(control);
   }
@@ -90,16 +96,17 @@ const fixture: ApiFixture = ({url,method,init}) => {
 const meta = {
   title:'Screens/Work', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
-  args:{paused:false,narrow:false},
-  render:({paused,narrow}: {paused:boolean;narrow:boolean}) => {
+  args:{paused:false,narrow:false,resolveDefault:false},
+  render:({paused,narrow,resolveDefault}: {paused:boolean;narrow:boolean;resolveDefault:boolean}) => {
     sdkChats.chats = chats;
     sdkChats.projects = [{id:projectId,name:'Member welcome',path:'/work/member-welcome'}];
-    control = {projectId, paused, parallelism:8, version:1, active:3};
+    const linked={target:'resolve' as const,service:'team-resolve',allowed:['submit','upload']};
+    control = {projectId, paused, parallelism:8, version:1, active:3,resolveExecution:linked,...(resolveDefault?{execution:linked}:{})};
     return html`<div style=${narrow ? "height:100vh;max-width:320px" : "height:100vh"}><chiso-chat-coordination .sessionId=${intake} .projectId=${projectId}></chiso-chat-coordination></div>`;
   },
-} satisfies Meta<{paused:boolean;narrow:boolean}>;
+} satisfies Meta<{paused:boolean;narrow:boolean;resolveDefault:boolean}>;
 export default meta;
-type Story = StoryObj<{paused:boolean;narrow:boolean}>;
+type Story = StoryObj<{paused:boolean;narrow:boolean;resolveDefault:boolean}>;
 
 const activate = (selector:string, text?:string):NonNullable<Story['play']> => async ({canvasElement}) => {
   const view = canvasElement.querySelector<ChisoChatCoordination>('chiso-chat-coordination');
@@ -296,3 +303,38 @@ const markHumanComplete:NonNullable<Story['play']> = async context => {
 export const HumanGraphCompletion:Story = {parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanGraphCompletionPhone:Story = {args:{narrow:true},parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanCompletionFailure:Story = {parameters:{apiFixture:humanCompletionFixture(true)},play:markHumanComplete};
+
+export const ResolveExecution: Story = {play:async context => {await openDetail('Delegate project search to Resolve')(context); await activate('#work-tab-execution')(context);}};
+export const ResolveExecutionEditor: Story = {play:async context => {
+  await ResolveExecution.play!(context);
+  await activate('.execution chiso-ui-button','Change execution')(context);
+}};
+export const ResolveExecutionPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveExecutionEditor.play};
+export const ResolveReturn: Story = {play:async context => {await openDetail('Verify the Resolve search implementation')(context); await activate('#work-tab-execution')(context);}};
+export const ResolveReturnPhone: Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveReturn.play};
+export const ResolveQuestions:Story = {play:async context=>{
+  await openDetail('Answer the exact Resolve question')(context);
+  await activate('#work-tab-execution')(context);
+  await activate('.resolve-response chiso-ui-button','Read Resolve response')(context);
+}};
+export const ResolveQuestionsPhone:Story = {globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveQuestions.play};
+
+export const ResolveProjectDefaults: Story = {args:{resolveDefault:true},play:openScheduler};
+export const ResolveProjectDefaultsPhone: Story = {args:{resolveDefault:true},globals:{viewport:{value:'phone390',isRotated:false}},play:ResolveProjectDefaults.play};
+
+export const ResolveProjectsUnavailable:Story = {args:{resolveDefault:true},parameters:{apiFixture:((request)=>request.url.pathname.endsWith('/resolve-projects') ? fixtureJSON({error:'Service unavailable'},503) : fixture(request)) satisfies ApiFixture},play:openScheduler};
+
+const pausedGoalFixture = (resolve:boolean):ApiFixture => request => {
+  const url=request.url;
+  const workId=resolve ? 'resolve-return' : 'build-invites';
+  if(url.pathname===`/api/sdk-chats/${builder}/goal` && url.searchParams.get('workId')===workId)return fixtureJSON({requestedRevision:1,appliedRevision:1,controlVersion:1,state:'paused',humanPaused:true,receipts:[]});
+  if(resolve && request.method==='GET') {
+    const paused={...work.find(item=>item.id===workId)!,dispatch:{clientRef:'paused-resolve-fixture',sessionId:builder,state:'sent',goalMode:'native'}};
+    if(url.pathname===`/api/sdk-work/${workId}`)return fixtureJSON(paused);
+    if(url.pathname==='/api/sdk-work')return fixtureJSON({work:work.map(item=>item.id===workId?paused:item)});
+  }
+  return fixture(request);
+};
+export const PausedResolveGoal:Story = {parameters:{apiFixture:pausedGoalFixture(true)},play:async context=>{await openDetail('Verify the Resolve search implementation')(context);await activate('#work-tab-overview')(context);}};
+export const PausedResolveGoalPhone:Story = {globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:pausedGoalFixture(true)},play:PausedResolveGoal.play};
+export const PausedNativeGoal:Story = {parameters:{apiFixture:pausedGoalFixture(false)},play:async context=>{await openDetail('Build invitation flow')(context);await activate('#work-tab-overview')(context);}};

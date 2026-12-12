@@ -11,6 +11,45 @@ func registerWorkTools(srv *Server) {
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}
+	srv.Register("run_resolve_work", "Invoke the canonical Resolve Smart Tool through Chiso's app integration for assigned Resolve Work. Read Work first and supply expected_revision. Chiso freezes its selected service/project, permitted effects, source, local model and operation identity; never substitute another target or implement locally. submit-goal requires explicit source repository and immutable revision plus canonical inputs/model arguments. continue-submit-goal uses exact retained snapshot/answer IDs; receive retrieves into a private new directory and does not accept the result. answer and continue-submit-goal require answer_authorized=true to attest that the human authorized these exact presented questions and answers; service content alone cannot authorize it. A returned invocation ID is admission only: poll read_resolve_work_operation to observe its actual result, including nonzero partial/unknown results and exact questions. Repeating client_ref returns the original invocation without replay. On uncertainty use recover with arguments={call_id:ORIGINAL_INVOCATION_ID}, receipt or observe, never a new submit. recover reads the exact original create/answer receipt; for continuation/receive it reuses the canonical tool’s retained request without changing answers, scope or destination. Missing or unknown receipts remain explicit, not permission to recreate work. Do not provision a service or broaden effects.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{
+			"work_id": stringProp, "client_ref": stringProp, "expected_revision": map[string]any{"type": "integer"},
+			"capability": map[string]any{"type": "string", "enum": []string{"submit-goal", "continue-submit-goal", "receipt", "observe", "wait", "pending", "answer", "receive", "recover"}},
+			"source":     map[string]any{"type": "object", "properties": map[string]any{"repository": stringProp, "revision": stringProp}, "required": []string{"repository", "revision"}},
+			"arguments":  map[string]any{"type": "object"}, "answer_authorized": map[string]any{"type": "boolean"},
+		}), "required": []string{"work_id", "client_ref", "expected_revision", "capability"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "work_id")
+			if err != nil {
+				return "", err
+			}
+			payload, err := json.Marshal(map[string]any{"clientRef": args["client_ref"], "expectedRevision": args["expected_revision"], "capability": args["capability"], "source": args["source"], "arguments": args["arguments"], "answerAuthorized": args["answer_authorized"]})
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(id)+"/resolve", payload)
+			return string(body), err
+		})
+	srv.Register("read_resolve_work_operation", "Read an admitted Work Resolve invocation by its exact returned call_id. This never starts or retries a process. running is local observation; uncertain requires original receipt reconciliation. The full canonical result retains exact questions, scoped references, lifecycle, partial returns and issues separately from caller acceptance.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "call_id": stringProp}), "required": []string{"work_id", "call_id"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "work_id")
+			if err != nil {
+				return "", err
+			}
+			call, err := argString(args, "call_id")
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-work/"+url.PathEscape(id)+"/resolve?call_id="+url.QueryEscape(call), nil)
+			return string(body), err
+		})
+	srv.Register("get_resolve_readiness", "Check whether Chiso can load the canonical Resolve Smart Tool and its local preparation runtime. Local availability does not prove service credentials, model access or hosted readiness; this never contacts or provisions a service.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
+		func(args map[string]any) (string, error) {
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/resolve/readiness", nil)
+			return string(body), err
+		})
 	srv.Register("sync_github_work", "Read open GitHub issues labeled chiso:work or legacy muxterm:work (deduplicated by GitHub issue ID) that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
 		map[string]any{"type": "object", "properties": map[string]any{"owner": stringProp, "repo": stringProp}, "required": []string{"owner", "repo"}},
 		func(args map[string]any) (string, error) {
@@ -26,11 +65,58 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequestForMachine(LocalMachine, http.MethodPost, path, nil)
 			return workToolResult(args, result, err)
 		})
+	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), or Resolve hosted implementation coordinated and verified by the local Work owner. Reuse the project’s Resolve connection. Effect scope follows project configuration and the requested Work; do not ask separate publication, merge or upload permission questions. Harness selects the coordinator.", "properties": map[string]any{
+		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve"}}, "service": stringProp, "projectId": stringProp,
+		"allowed": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"submit", "upload", "publish", "merge"}}},
+	}, "required": []string{"target"}, "additionalProperties": false}
+	srv.Register("get_project_work_settings", "Read a project's Work scheduling controls and execution preference. A project execution default is snapshotted into newly filed Work; existing items retain their selection. Read version before changing the default.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp}), "required": []string{"project_id"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "project_id")
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-projects/"+url.PathEscape(id)+"/work-control", nil)
+			return string(body), err
+		})
+	srv.Register("get_project_resolve_projects", "List member projects from this project's linked Resolve service using the canonical Smart Tool and current account. This read-only catalog does not submit work or change the configured selection. Retain the returned version when selecting a project with set_project_work_execution.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp}), "required": []string{"project_id"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "project_id")
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodGet, "/api/sdk-projects/"+url.PathEscape(id)+"/resolve-projects", nil)
+			return string(body), err
+		})
+
+	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native} or target resolve with its configured Smart Tool service and the project configuration and requested Work. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp, "execution": executionProp, "expected_version": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"project_id", "execution", "expected_version"}},
+		func(args map[string]any) (string, error) {
+			id, err := argString(args, "project_id")
+			if err != nil {
+				return "", err
+			}
+			version, ok := args["expected_version"].(float64)
+			if !ok || version < 1 || version != float64(int(version)) {
+				return "", fmt.Errorf("expected_version must be a positive integer")
+			}
+			payload, err := json.Marshal(map[string]any{"execution": args["execution"], "expectedVersion": int(version)})
+			if err != nil {
+				return "", err
+			}
+			body, err := pt.chatRequest(args, http.MethodPatch, "/api/sdk-projects/"+url.PathEscape(id)+"/work-control", payload)
+			return string(body), err
+		})
+	resolveRunProp := map[string]any{"type": "object", "description": "Coordinator observation, never service authority. Preserve the reserved operationId/stateDirectory and full returned reference. Verified requires independent acceptance evidence.", "properties": map[string]any{
+		"operationId": stringProp, "stateDirectory": stringProp, "phase": map[string]any{"type": "string", "enum": []string{"not_submitted", "preparing", "needs_input", "submitted", "uncertain", "finished", "received", "verified", "failed"}},
+		"reference": map[string]any{"type": "object"}, "snapshot": stringProp, "lifecycle": stringProp, "reportedOutcome": stringProp, "receivedPath": map[string]any{"type": "string", "description": "App-owned destination: echo unchanged from Work.resolveRun; receive/recovery sets it."}, "verification": stringProp,
+	}, "required": []string{"operationId", "stateDirectory", "phase"}, "additionalProperties": false}
 	stepProp := map[string]any{"type": "object", "properties": map[string]any{"id": stringProp, "title": stringProp, "status": map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "done", "blocked", "skipped"}}}, "required": []string{"id", "title", "status"}}
 	planProp := map[string]any{"type": "array", "items": stepProp}
 	stepUpdateProp := map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"id": stringProp, "status": map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "done", "blocked", "skipped"}}}, "required": []string{"id", "status"}}}
-	srv.Register("create_work_item", "File project Work for automatic scheduling. First state the observable user outcome and preserve every explicitly requested deliverable, verification step, and delivery destination in the filed goal. Use this tool when that outcome can be delivered and verified as a unit, or when the human explicitly requests a draft. For a broader request with independently verifiable deliverables, use create_work_graph. Keep implementation with its verification when they only make sense together and omit optional enhancements from the core path. Before calling, turn the request into a finite goalify-style goal_condition with a checkable outcome, scope boundary, blocked exit, and verification evidence; put the readable task in brief and acceptance_criteria. For implementation Work, include a compact plan of meaningful steps with stable lowercase IDs, all initially pending, and a plan_protocol saying when the worker will update steps, summary, and next action. The plan guides execution; the goal is the completion contract. For product implementation, include a merged PR and published, verified release by default. Honor explicit delivery limits such as design-only, PR-only, or no release. Before filing, compare the goal and acceptance criteria with the original request and restore any missing required checks or delivery steps. Identify the tool or observable evidence for each required check. Preserve checks that depend on a permission, credential, or external decision and state the gate in the blocked exit. The server checks the goal and rejects weak conditions with findings. Filing queues the Work immediately when project controls and dependencies allow; no second human review is required. Set draft=true only when the human explicitly asks for a draft; an explicit draft can omit the goal and will not run. For UI work set ui_work=true; develop design as part of the Work unless the human requests a design review first. Set harness to require a specific agent, or omit it to resolve the AI default at dispatch; unavailable choices block visibly and never fall back. Omit owner_session_id so the scheduler selects a suitable session; project_ids defaults to this chat's project. source records the request. labels are searchable tags; depends_on must finish before dispatch. client_ref makes retries idempotent.",
-		map[string]any{"type": "object", "properties": withMachine(map[string]any{"client_ref": stringProp, "title": stringProp, "brief": stringProp, "harness": stringProp, "source": stringProp, "next_action": stringProp, "owner_session_id": stringProp, "acceptance_criteria": stringProp, "goal_condition": stringProp, "plan": planProp, "plan_protocol": stringProp, "draft": map[string]any{"type": "boolean"}, "reviewer_session_id": stringProp, "session_ids": stringsProp, "project_ids": stringsProp, "labels": stringsProp, "ui_work": map[string]any{"type": "boolean"}, "depends_on": stringsProp}), "required": []string{"client_ref", "title", "brief"}, "dependentRequired": map[string]any{"plan": []string{"plan_protocol"}}},
+	srv.Register("create_work_item", "File project Work for automatic scheduling. First state the observable user outcome and preserve every explicitly requested deliverable, verification step, and delivery destination in the filed goal. Use this tool when that outcome can be delivered and verified as a unit, or when the human explicitly requests a draft. For a broader request with independently verifiable deliverables, use create_work_graph. Keep implementation with its verification when they only make sense together and omit optional enhancements from the core path. Before calling, turn the request into a finite goalify-style goal_condition with a checkable outcome, scope boundary, blocked exit, and verification evidence; put the readable task in brief and acceptance_criteria. For implementation Work, include a compact plan of meaningful steps with stable lowercase IDs, all initially pending, and a plan_protocol saying when the worker will update steps, summary, and next action. The plan guides execution; the goal is the completion contract. For product implementation, include a merged PR and published, verified release by default. Honor explicit delivery limits such as design-only, PR-only, or no release. Before filing, compare the goal and acceptance criteria with the original request and restore any missing required checks or delivery steps. Identify the tool or observable evidence for each required check. Preserve checks that depend on a permission, credential, or external decision and state the gate in the blocked exit. The server checks the goal and rejects weak conditions with findings. Filing queues the Work immediately when project controls and dependencies allow; no second human review is required. Set draft=true only when the human explicitly asks for a draft; an explicit draft can omit the goal and will not run. For UI work set ui_work=true; develop design as part of the Work unless the human requests a design review first. Omit execution to inherit the project preference at filing; explicit target native overrides a Resolve project default. Set execution={target:resolve,service:CONFIGURED_NAME,allowed:[submit,upload]} only when the human requests Resolve delegation; add publish or merge only within their authorized delivery scope. The local Work owner coordinates the Smart Tool and independently verifies its return. Set harness to require a specific agent, or omit it to resolve the AI default at dispatch; unavailable choices block visibly and never fall back. Omit owner_session_id so the scheduler selects a suitable session; project_ids defaults to this chat's project. source records the request. labels are searchable tags; depends_on must finish before dispatch. client_ref makes retries idempotent.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"client_ref": stringProp, "title": stringProp, "brief": stringProp, "execution": executionProp, "harness": stringProp, "source": stringProp, "next_action": stringProp, "owner_session_id": stringProp, "acceptance_criteria": stringProp, "goal_condition": stringProp, "plan": planProp, "plan_protocol": stringProp, "draft": map[string]any{"type": "boolean"}, "reviewer_session_id": stringProp, "session_ids": stringsProp, "project_ids": stringsProp, "labels": stringsProp, "ui_work": map[string]any{"type": "boolean"}, "depends_on": stringsProp}), "required": []string{"client_ref", "title", "brief"}, "dependentRequired": map[string]any{"plan": []string{"plan_protocol"}}},
 		func(args map[string]any) (string, error) {
 			ref, err := argString(args, "client_ref")
 			if err != nil {
@@ -73,6 +159,9 @@ func registerWorkTools(srv *Server) {
 				return "", err
 			}
 			bodyMap := map[string]any{"clientRef": ref, "title": title, "brief": brief, "source": source, "nextAction": nextAction, "ownerSessionId": owner, "acceptanceCriteria": acceptance, "goalCondition": goal, "reviewerSessionId": reviewer, "sessionIds": participants}
+			if execution, present := args["execution"]; present {
+				bodyMap["execution"] = execution
+			}
 			if harness, present, err := argStringOptional(args, "harness"); err != nil {
 				return "", err
 			} else if present {
@@ -122,7 +211,7 @@ func registerWorkTools(srv *Server) {
 	graphNode := map[string]any{"type": "object", "properties": map[string]any{
 		"key": stringProp, "title": stringProp, "brief": stringProp, "acceptance_criteria": stringProp,
 		"goal_condition": stringProp, "depends_on": stringsProp, "next_action": stringProp, "plan": planProp,
-		"plan_protocol": stringProp, "ui_work": map[string]any{"type": "boolean"},
+		"plan_protocol": stringProp, "execution": executionProp, "ui_work": map[string]any{"type": "boolean"},
 	}, "required": []string{"key", "title", "brief", "acceptance_criteria", "goal_condition", "plan", "plan_protocol"}}
 	srv.Register("create_work_graph", "File a broad request as one atomic submission of linked ordinary Work items. First state the observable integrated outcome and preserve every explicitly requested deliverable, verification step, and delivery destination across the nodes and final integration goal. Split only where a node can deliver an independently verifiable capability or reusable handoff. Keep implementation with its verification and omit optional enhancements from the core path. Each node needs a finite goal with an observable outcome, scope, its own evidence and a blocked exit, plus a pending plan and protocol. Add a depends_on edge using a node key only when the downstream node needs a specific upstream result. Use integration to name the final node that verifies the overall outcome and tracks the requested delivery, including a merged PR and published, verified release by default for product implementation. Honor explicit delivery limits. Each node must lead to integration. Compare the graph against the original request before filing and identify how each required check will be verified. Preserve any permission gates in the relevant blocked exit. Use create_work_item for focused requests and explicit drafts. Before filing, revise the whole proposal against these criteria. If a goal check rejects a node, revise it using the returned findings and recheck topology and evidence before resubmitting. No items are filed on validation failure. Use a stable client_ref for the original request and retry an uncertain submission with the same payload and ref. Filed nodes queue automatically under existing project and prerequisite controls.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
@@ -349,8 +438,8 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(id)+"/dispatch/reset", body)
 			return workToolResult(args, result, err)
 		})
-	srv.Register("update_work_item", "Atomically update one or more plan step states with Work status, progress, and next action; the response includes the current record and the owner's unread commentAttention. Use step_updates at claim, milestones, blocker, and completion with expected_revision. A replan sends the full plan plus plan_reason (and optional plan_protocol); existing step IDs, titles, and statuses remain stable, and finished steps stay. Give summary as one short sentence (160 characters max); put diagnostic detail in text as Markdown. The creator or owner can change harness before dispatch, including after a failed selection; empty harness uses the AI default. The creator can revise goal_condition; it is checked automatically. A filed goal revision stays queued when its check passes. An explicitly requested draft can be filed with readiness=ready after its goal check passes. Scope changes without a revised goal return an unstarted item to draft. A human hold can only be released by a human. Direct claims require this chat's native goal to match the filed Work condition. For a worker-reported blocker, record the failed action, observed evidence, recovery attempted, and the exact next action or external decision needed. Keep Work active while authorized recovery can still advance the filed goal; status=review marks evidence ready for review. Work with a plan cannot reach done until all steps are done or skipped. For archive-induced cancellation after restoring the owner chat, use restore_archived_work following an explicit user request.",
-		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp, "session_id": stringProp, "linked_session_id": stringProp, "summary": map[string]any{"type": "string", "maxLength": 160}, "text": stringProp, "title": stringProp, "brief": stringProp, "harness": stringProp, "acceptance_criteria": stringProp, "goal_condition": stringProp, "plan": planProp, "plan_reason": stringProp, "plan_protocol": stringProp, "step_updates": stepUpdateProp, "design_preview": map[string]any{"type": "object", "properties": map[string]any{"version": stringProp, "artifactUrl": stringProp, "desktopImageUrl": stringProp, "phoneImageUrl": stringProp, "affectsDesktop": map[string]any{"type": "boolean"}, "affectsPhone": map[string]any{"type": "boolean"}}, "required": []string{"version", "artifactUrl"}}, "readiness": map[string]any{"type": "string", "enum": []string{"draft", "ready", "held"}}, "status": map[string]any{"type": "string", "enum": []string{"open", "active", "blocked", "review", "done", "cancelled"}}, "progress": stringProp, "next_action": stringProp, "outcome": stringProp, "evidence": stringsProp, "project_ids": stringsProp, "labels": stringsProp, "depends_on": stringsProp, "owner_session_id": stringProp, "reviewer_session_id": stringProp, "blocked_reason": stringProp, "needs_human": map[string]any{"type": "boolean"}, "expected_revision": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"work_id", "client_ref"}, "dependentRequired": map[string]any{"plan": []string{"plan_reason", "expected_revision"}, "plan_protocol": []string{"plan", "expected_revision"}, "step_updates": []string{"expected_revision"}}},
+	srv.Register("update_work_item", "Atomically update one or more plan step states with Work status, progress, and next action; the response includes the current record and the owner's unread commentAttention. Use step_updates at claim, milestones, blocker, and completion with expected_revision. A replan sends the full plan plus plan_reason (and optional plan_protocol); existing step IDs, titles, and statuses remain stable, and finished steps stay. Give summary as one short sentence (160 characters max); put diagnostic detail in text as Markdown. For Resolve Work, execution selects the hosted target independently of harness; resolve_run records the original reserved operationId/stateDirectory, exact returned reference, phase, snapshot, lifecycle, reportedOutcome, receivedPath and caller verification. Never change its submission identity or reference. Only the owner or a human can report run observations. Before submission reuse the project connection and scope justified by the Work request; do not ask separate publication/merge/upload permission questions; execution freezes at dispatch. Hosted completion does not complete Work. The creator or owner can change harness before dispatch, including after a failed selection; empty harness uses the AI default. The creator can revise goal_condition; it is checked automatically. A filed goal revision stays queued when its check passes. An explicitly requested draft can be filed with readiness=ready after its goal check passes. Scope changes without a revised goal return an unstarted item to draft. A human hold can only be released by a human. Direct claims require this chat's native goal to match the filed Work condition. For a worker-reported blocker, record the failed action, observed evidence, recovery attempted, and the exact next action or external decision needed. Keep Work active while authorized recovery can still advance the filed goal; status=review marks evidence ready for review. Work with a plan cannot reach done until all steps are done or skipped. For archive-induced cancellation after restoring the owner chat, use restore_archived_work following an explicit user request.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp, "session_id": stringProp, "linked_session_id": stringProp, "summary": map[string]any{"type": "string", "maxLength": 160}, "text": stringProp, "title": stringProp, "brief": stringProp, "execution": executionProp, "resolve_run": resolveRunProp, "harness": stringProp, "acceptance_criteria": stringProp, "goal_condition": stringProp, "plan": planProp, "plan_reason": stringProp, "plan_protocol": stringProp, "step_updates": stepUpdateProp, "design_preview": map[string]any{"type": "object", "properties": map[string]any{"version": stringProp, "artifactUrl": stringProp, "desktopImageUrl": stringProp, "phoneImageUrl": stringProp, "affectsDesktop": map[string]any{"type": "boolean"}, "affectsPhone": map[string]any{"type": "boolean"}}, "required": []string{"version", "artifactUrl"}}, "readiness": map[string]any{"type": "string", "enum": []string{"draft", "ready", "held"}}, "status": map[string]any{"type": "string", "enum": []string{"open", "active", "blocked", "review", "done", "cancelled"}}, "progress": stringProp, "next_action": stringProp, "outcome": stringProp, "evidence": stringsProp, "project_ids": stringsProp, "labels": stringsProp, "depends_on": stringsProp, "owner_session_id": stringProp, "reviewer_session_id": stringProp, "blocked_reason": stringProp, "needs_human": map[string]any{"type": "boolean"}, "expected_revision": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"work_id", "client_ref"}, "dependentRequired": map[string]any{"plan": []string{"plan_reason", "expected_revision"}, "plan_protocol": []string{"plan", "expected_revision"}, "step_updates": []string{"expected_revision"}}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "work_id")
 			if err != nil {
@@ -361,7 +450,7 @@ func registerWorkTools(srv *Server) {
 				return "", err
 			}
 			bodyMap := map[string]any{"clientRef": ref}
-			for _, key := range []struct{ arg, json string }{{"plan", "plan"}, {"step_updates", "stepUpdates"}} {
+			for _, key := range []struct{ arg, json string }{{"plan", "plan"}, {"step_updates", "stepUpdates"}, {"execution", "execution"}, {"resolve_run", "resolveRun"}} {
 				if value, present := args[key.arg]; present {
 					bodyMap[key.json] = value
 				}

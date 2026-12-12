@@ -96,16 +96,18 @@ type sdkChat struct {
 	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
 }
 type sdkProject struct {
-	LibraryDefaults    *[]string `json:"libraryDefaults,omitempty"`
-	ID                 string    `json:"id"`
-	Name               string    `json:"name"`
-	Path               string    `json:"path"`
-	ManagedFolder      bool      `json:"managedFolder,omitempty"`
-	SourceFolders      []string  `json:"sourceFolders,omitempty"`
-	Pinned             bool      `json:"pinned,omitempty"`
-	WorkPaused         bool      `json:"workPaused,omitempty"`
-	WorkParallelism    int       `json:"workParallelism,omitempty"`
-	WorkControlVersion int       `json:"workControlVersion,omitempty"`
+	WorkExecution        *sdkWorkExecution `json:"workExecution,omitempty"`
+	WorkResolveExecution *sdkWorkExecution `json:"workResolveExecution,omitempty"`
+	LibraryDefaults      *[]string         `json:"libraryDefaults,omitempty"`
+	ID                   string            `json:"id"`
+	Name                 string            `json:"name"`
+	Path                 string            `json:"path"`
+	ManagedFolder        bool              `json:"managedFolder,omitempty"`
+	SourceFolders        []string          `json:"sourceFolders,omitempty"`
+	Pinned               bool              `json:"pinned,omitempty"`
+	WorkPaused           bool              `json:"workPaused,omitempty"`
+	WorkParallelism      int               `json:"workParallelism,omitempty"`
+	WorkControlVersion   int               `json:"workControlVersion,omitempty"`
 }
 type sdkEvent struct {
 	IncidentKey         string                 `json:"incidentKey,omitempty"`
@@ -1454,7 +1456,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		}
 		resumeParams["claudeContinuationHistory"] = history
 	}
-	if resumeHarness == "codex" {
+	if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" {
 		resumeParams["developerInstructions"] = goalResumeToolInstructions
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
@@ -2910,7 +2912,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
-	if c.Harness == "codex" {
+	if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" {
 		startParams["developerInstructions"] = goalResumeToolInstructions
 		if r.Context().Value(workStartIdleChatKey{}) == true {
 			startParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
