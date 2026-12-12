@@ -164,12 +164,15 @@ async function probeChannels(ctx,expectedStatus) {
 }
 async function connectionCheck(ctx,label,pattern) {
   const page=ctx.page;
+  try {
   const settings=await api(page,'/api/ai/unified/connection');
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await page.getByRole('button',{name:'AI',exact:true}).click();
   await page.getByRole('button',{name:/^Amplifier\./}).click();
   await page.getByRole('button',{name:'Connection settings',exact:true}).first().click();
-  await page.getByRole('combobox',{name:'Amplifier host',exact:true}).selectOption(settings.data.mode);
+  const host=page.getByRole('combobox',{name:'Amplifier host',exact:true});
+  await until('connection settings loaded',()=>page.locator('chiso-agent-library').evaluate(el=>el.showConnection&&!el.connectionBusy));
+  if(await host.inputValue()!==settings.data.mode)await host.selectOption(settings.data.mode);
   const response=page.waitForResponse(r=>r.url().endsWith('/api/ai/unified/check')&&r.request().method()==='POST');
   await page.getByRole('button',{name:'Save and check',exact:true}).click();
   const checked=await response, text=await checked.text();
@@ -177,6 +180,17 @@ async function connectionCheck(ctx,label,pattern) {
   await page.getByText(/Could not reach Unified|Unified rejected the connection/).first().waitFor();
   await page.screenshot({path:join(evidence,ctx.name+'-'+label+'.png')});
   return {status:checked.status(),error:text.trim()};
+  } catch(error) {
+    // Capture before restore() closes the failing dialog. Keep only public
+    // control state; connection fields may contain the private control token.
+    await page.screenshot({path:join(evidence,ctx.name+'-'+label+'-dialog-failed.png')});
+    const state=await page.locator('chiso-agent-library').evaluate(el=>({
+      showConnection:el.showConnection,connectionBusy:el.connectionBusy,
+      hostDisabled:el.shadowRoot.querySelector('chiso-ui-select[label="Amplifier host"]')?.disabled,
+      selectDisabled:el.shadowRoot.querySelector('chiso-ui-select[label="Amplifier host"]')?.shadowRoot.querySelector('select')?.disabled,
+    }));
+    throw Error(error.message+'; public connection control state: '+JSON.stringify(state));
+  }
 }
 async function failures(ctx) {
   const page=ctx.page, draft='Keep this first-message draft through isolated connection failures.';
@@ -279,10 +293,15 @@ if(tag) {
   results.push({name:'Published artifact checksum/version',passed:true,tag,sha256:expected,version:version.stdout.trim()});
 }
 for(const [name,tls] of [['http',false],['https',true]]) {
+  // Negative checks mutate the client's connection files. Give the positive
+  // journey a new browser, Chiso/sessiond and Unified instance afterward.
+  let negative;
+  await observe(name+' failure fixture startup',async()=>{negative=await start(name+'-failures',tls);return {origin:negative.origin};});
+  if(negative)try{await failures(negative);}finally{await stop(negative);}
   let ctx;
   await observe(name+' real browser/sessiond startup',async()=>{ctx=await start(name,tls);return {origin:ctx.origin};});
   if(!ctx)continue;
-  try {await failures(ctx);await observe(name+' first reply and scoped tool',()=>reply(ctx));}
+  try {await observe(name+' first reply and scoped tool',()=>reply(ctx));}
   finally {
     if(ctx.attempt) {
       try {
@@ -292,6 +311,9 @@ for(const [name,tls] of [['http',false],['https',true]]) {
           chatId:chat.id,nativeId:chat.nativeId,state:chat.state,nativeStatus:snapshot?.status,
           inputIds:snapshot?.messages?.filter(row=>row.role==='user').map(row=>row.inputId),
           replyCount:snapshot?.messages?.filter(row=>row.role==='assistant').length,
+          pendingConfiguration:snapshot?.pendingConfiguration?Object.fromEntries(
+            ['commandId','phase','stage','effect','error'].filter(key=>key in snapshot.pendingConfiguration)
+              .map(key=>[key,safe(snapshot.pendingConfiguration[key])])):undefined,
           tools:snapshot?.execution?.nodes?.filter(row=>row.kind==='tool').map(row=>({id:row.id,label:row.label,phase:row.phase})),
         },null,2));
       } catch(error) {
