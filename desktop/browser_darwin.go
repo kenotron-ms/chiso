@@ -32,6 +32,46 @@ static void browserEvaluate(void* pointer, const char* script, uint64_t requestI
     }];
 }
 
+static NSString* browserJSErrorMessage(NSError* error) {
+    if (error == nil) return @"";
+    NSString* exception = error.userInfo[@"WKJavaScriptExceptionMessage"];
+    if ([exception isKindOfClass:[NSString class]] && exception.length > 0) {
+        return exception;
+    }
+    return error.localizedDescription ?: @"JavaScript evaluation failed";
+}
+
+static void browserCallAsyncPage(void* pointer, const char* script, uint64_t requestID) {
+    WKWebView* browser = (WKWebView*)pointer;
+    NSString* body = [NSString stringWithUTF8String:script];
+    if (body == nil) {
+        muxtermBrowserResult(requestID, NULL, "webview_error:invalid UTF-8 script");
+        return;
+    }
+    [browser callAsyncJavaScript:body
+                       arguments:nil
+                         inFrame:nil
+                  inContentWorld:[WKContentWorld pageWorld]
+               completionHandler:^(id value, NSError* error) {
+        if (error != nil) {
+            NSString* detail = browserJSErrorMessage(error);
+            NSString* code = @"webview_error";
+            if ([error.domain isEqualToString:WKErrorDomain]) {
+                if (error.code == WKErrorJavaScriptExceptionOccurred) {
+                    code = @"js_exception";
+                } else if (error.code == WKErrorJavaScriptResultTypeIsUnsupported) {
+                    code = @"non_json_result";
+                }
+            }
+            NSString* payload = [NSString stringWithFormat:@"%@:%@", code, detail];
+            muxtermBrowserResult(requestID, NULL, payload.UTF8String);
+            return;
+        }
+        NSString* result = [value isKindOfClass:[NSString class]] ? value : @"";
+        muxtermBrowserResult(requestID, result.UTF8String, NULL);
+    }];
+}
+
 static void browserSnapshot(void* pointer, uint64_t requestID) {
     WKWebView* browser = (WKWebView*)pointer;
     [browser takeSnapshotWithConfiguration:nil completionHandler:^(NSImage* image, NSError* error) {
@@ -146,6 +186,28 @@ func (c *Companion) browserEvaluate(id, script string) (string, error) {
 	case <-time.After(15 * time.Second):
 		browserResultCancel(requestID)
 		return "", errors.New("browser action timed out")
+	}
+}
+
+func (c *Companion) browserEvaluatePage(id, script string) (string, error) {
+	c.mu.Lock()
+	tab := c.browserTabs[id]
+	c.mu.Unlock()
+	if tab == nil {
+		return "", errors.New("browser tab not found")
+	}
+	requestID, response := browserResultSubscribe()
+	application.InvokeSync(func() {
+		value := C.CString(script)
+		C.browserCallAsyncPage(tab.view, value, C.uint64_t(requestID))
+		C.free(unsafe.Pointer(value))
+	})
+	select {
+	case result := <-response:
+		return result.value, result.err
+	case <-time.After(15 * time.Second):
+		browserResultCancel(requestID)
+		return "", errBrowserEvalTimeout
 	}
 }
 

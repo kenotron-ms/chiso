@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -25,8 +26,71 @@ class FixtureServer(http.server.ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address
 
 
+AUTH_USER = "alice"
+AUTH_PASSWORD = "canary-pass-4b8d"
+AUTH_COOKIE_NAME = "chiso_auth"
+AUTH_COOKIE_VALUE = "canary-session-cookie-6a1f"
+AUTH_RESULT_MARKER = "canary-result-9c2e"
+EVAL_SCRIPT_CANARY = "canary-script-7f3a"
+EVAL_THROW_CANARY = "canary-script-throw-3d91"
+
+
 class Fixture(http.server.BaseHTTPRequestHandler):
+    def _send_html(self, status, page, extra_headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        for header_name, header_value in (extra_headers or {}).items():
+            self.send_header(header_name, header_value)
+        self.end_headers()
+        self.wfile.write(page)
+
+    def do_POST(self):
+        if self.path != "/login":
+            self._send_html(404, b"<!doctype html><title>Not found</title><p>Not found</p>")
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(min(length, 4096)).decode("utf-8", errors="replace")
+        form = urllib.parse.parse_qs(body)
+        if form.get("username") == [AUTH_USER] and form.get("password") == [AUTH_PASSWORD]:
+            self.send_response(303)
+            self.send_header(
+                "Set-Cookie",
+                f"{AUTH_COOKIE_NAME}={AUTH_COOKIE_VALUE}; HttpOnly; SameSite=Lax; Path=/",
+            )
+            self.send_header("Location", "/account")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._send_html(401, b"<!doctype html><title>Sign in failed</title><p id='auth-error'>Invalid credentials</p>")
+
     def do_GET(self):
+        if self.path == "/login":
+            page = b'''<!doctype html><title>Fixture sign in</title>
+<main><h1>Sign in</h1><form method="post" action="/login">
+<label for="username">Username</label><input id="username" name="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" required>
+<button id="sign-in" type="submit">Sign in</button></form></main>'''
+            self._send_html(200, page)
+            return
+        if self.path == "/account":
+            cookies = self.headers.get("Cookie", "")
+            authenticated = f"{AUTH_COOKIE_NAME}={AUTH_COOKIE_VALUE}" in cookies
+            if not authenticated:
+                self._send_html(401, b"<!doctype html><title>Sign in required</title><p id='auth-state'>Signed out</p>")
+                return
+            page = (
+                f"<!doctype html><title>Authenticated Account</title>"
+                f"<main><h1>Account</h1>"
+                f"<p id='auth-user' data-role='member'>Signed in as {AUTH_USER} ({AUTH_RESULT_MARKER})</p>"
+                f"<ul id='items'><li>Alpha</li><li>Beta</li><li>Gamma</li></ul></main>"
+            ).encode("utf-8")
+            self._send_html(
+                200,
+                page,
+                {"Content-Security-Policy": "default-src 'self'; script-src 'self'"},
+            )
+            return
         page = b'''<!doctype html><title>Native browser check</title><style>body { min-height: 1800px; } #name { background: #f9d735; }</style>
 <main><h1>Browser fixture</h1><label for="name">Name</label><input id="name" required>
 <button id="show" onclick="document.getElementById('status').textContent = document.getElementById('name').value">Show name</button>
@@ -55,14 +119,13 @@ function reportFocus() {
 }
 for (const event of ['focus', 'blur', 'input']) input.addEventListener(event, reportFocus);
 </script>'''
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(page)))
-        self.end_headers()
-        self.wfile.write(page)
+        self._send_html(200, page)
 
     def log_message(self, *_args):
         pass
+
+
+mcp_stderr_chunks = []
 
 
 def action(path, command, error=None):
@@ -75,6 +138,8 @@ def action(path, command, error=None):
         env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
              "MUXTERM_CHAT_MCP_LOCAL_ONLY": "1"},
     )
+    if result.stderr:
+        mcp_stderr_chunks.append(result.stderr)
     response = json.loads(result.stdout)
     if "error" in response:
         message = response["error"]["message"]
@@ -444,6 +509,164 @@ try:
     subprocess.run(["screencapture", "-x", str(captures / "08-foreground-chat.png")], check=True)
     action(path, {"action": "inspect", "id": target, "machine": "elsewhere"}, error="local")
     action(path, {"action": "inspect"}, error="browser tab id is required")
+
+    # Verify browser_action evaluate in an authenticated background tab while a
+    # second tab remains open and unaffected, under strict CSP.
+    def inspect_title(tab, expected_title):
+        try:
+            page_info = action(path, {"action": "inspect", "id": tab})
+        except (AssertionError, OSError):
+            return None
+        return page_info if page_info.get("title") == expected_title else None
+
+    auth_tab = action(path, {"action": "new_tab", "url": url + "login", "background": True})["id"]
+    check_foreground()
+    login_page = wait_for("fixture sign-in page", lambda: inspect_title(auth_tab, "Fixture sign in"))
+    user_ref = next(line.split()[0] for line in login_page["elements"] if '"Username"' in line)
+    pass_ref = next(line.split()[0] for line in login_page["elements"] if '"Password"' in line)
+    signin_ref = next(line.split()[0] for line in login_page["elements"] if '"Sign in"' in line)
+    action(path, {"action": "type", "id": auth_tab, "ref": user_ref, "text": AUTH_USER})
+    action(path, {"action": "type", "id": auth_tab, "ref": pass_ref, "text": AUTH_PASSWORD})
+    action(path, {"action": "click", "id": auth_tab, "ref": signin_ref})
+    wait_for("authenticated account page", lambda: inspect_title(auth_tab, "Authenticated Account"))
+    check_foreground()
+
+    eval_dom = action(path, {
+        "action": "evaluate",
+        "id": auth_tab,
+        "script": (
+            f"/*{EVAL_SCRIPT_CANARY}*/ ({{"
+            "title: document.title, "
+            "user: document.getElementById('auth-user')?.textContent, "
+            "role: document.getElementById('auth-user')?.dataset.role, "
+            "itemCount: document.querySelectorAll('#items li').length"
+            "})"
+        ),
+    })
+    assert eval_dom == {
+        "ok": True,
+        "value": {
+            "title": "Authenticated Account",
+            "user": f"Signed in as {AUTH_USER} ({AUTH_RESULT_MARKER})",
+            "role": "member",
+            "itemCount": 3,
+        },
+    }, eval_dom
+
+    eval_async = action(path, {
+        "action": "evaluate",
+        "id": auth_tab,
+        "script": (
+            "const items = [...document.querySelectorAll('#items li')].map(el => el.textContent);"
+            f"return await Promise.resolve({{items, httpOnlyCookieHidden: !document.cookie.includes('{AUTH_COOKIE_VALUE}')}});"
+        ),
+    })
+    assert eval_async == {
+        "ok": True,
+        "value": {"items": ["Alpha", "Beta", "Gamma"], "httpOnlyCookieHidden": True},
+    }, eval_async
+
+    eval_undef = action(path, {"action": "evaluate", "id": auth_tab, "script": "void 0"})
+    assert eval_undef == {"ok": True, "value": None, "undefined": True}, eval_undef
+
+    eval_throw = action(path, {
+        "action": "evaluate",
+        "id": auth_tab,
+        "script": f"/*{EVAL_THROW_CANARY}*/ throw new TypeError('intentional evaluate failure')",
+    })
+    assert eval_throw.get("ok") is False, eval_throw
+    assert eval_throw["error"]["code"] == "js_exception", eval_throw
+    assert eval_throw["error"]["name"] == "TypeError", eval_throw
+    assert "intentional evaluate failure" in eval_throw["error"]["message"], eval_throw
+
+    eval_reject = action(path, {
+        "action": "evaluate",
+        "id": auth_tab,
+        "script": "Promise.reject(new Error('async reject failure'))",
+    })
+    assert eval_reject.get("ok") is False, eval_reject
+    assert eval_reject["error"]["code"] == "js_exception", eval_reject
+    assert "async reject failure" in eval_reject["error"]["message"], eval_reject
+
+    eval_syntax = action(path, {"action": "evaluate", "id": auth_tab, "script": "const = ;"})
+    assert eval_syntax.get("ok") is False, eval_syntax
+    assert eval_syntax["error"]["code"] == "syntax_error", eval_syntax
+    assert eval_syntax["error"]["name"] == "SyntaxError", eval_syntax
+    assert eval_syntax["error"]["message"], eval_syntax
+
+    eval_dom_node = action(path, {"action": "evaluate", "id": auth_tab, "script": "document.body"})
+    assert eval_dom_node.get("ok") is False and eval_dom_node["error"]["code"] == "non_json_result", eval_dom_node
+
+    eval_cycle = action(path, {"action": "evaluate", "id": auth_tab, "script": "const a = {}; a.self = a; return a;"})
+    assert eval_cycle.get("ok") is False and eval_cycle["error"]["code"] == "non_json_result", eval_cycle
+
+    eval_large = action(path, {"action": "evaluate", "id": auth_tab, "script": "'x'.repeat(100000)"})
+    assert eval_large.get("ok") is False and eval_large["error"]["code"] == "result_too_large", eval_large
+
+    action(path, {"action": "evaluate", "script": "document.title"}, error="browser tab id is required")
+    action(path, {"action": "evaluate", "id": "browser-invalid-999", "script": "document.title"},
+           error="native browser tab not found")
+    action(path, {"action": "evaluate", "id": auth_tab, "script": "   "}, error="script is required")
+    action(path, {"action": "evaluate", "id": auth_tab, "selector": "body", "script": "document.title"},
+           error="evaluate does not accept ref or selector")
+    action(path, {"action": "evaluate", "id": auth_tab, "script": "'" + "a" * 17000 + "'"},
+           error="Browser command too large")
+    action(path, {"action": "evaluate", "id": auth_tab, "script": "document.title", "machine": "elsewhere"},
+           error="local")
+
+    eval_mark = action(path, {
+        "action": "evaluate",
+        "id": auth_tab,
+        "script": "document.documentElement.dataset.evalScope = 'auth-only'; return document.documentElement.dataset.evalScope;",
+    })
+    assert eval_mark == {"ok": True, "value": "auth-only"}, eval_mark
+    second_tab_eval = action(path, {
+        "action": "evaluate",
+        "id": tab_id,
+        "script": "({ title: document.title, evalScope: document.documentElement.dataset.evalScope ?? null })",
+    })
+    assert second_tab_eval == {
+        "ok": True,
+        "value": {"title": "Native browser check", "evalScope": None},
+    }, second_tab_eval
+    assert "manual!" in inspected()["text"], "Second tab DOM state changed after evaluate on authenticated tab"
+    check_foreground()
+
+    backend_log = app_support / "local/server.log"
+    audited_logs = {
+        "desktop_app_log": log.read_text(errors="replace") if log.exists() else "",
+        "bundled_server_log": backend_log.read_text(errors="replace") if backend_log.exists() else "",
+        "mcp_stderr": "".join(mcp_stderr_chunks),
+    }
+    forbidden_tokens = [
+        EVAL_SCRIPT_CANARY,
+        EVAL_THROW_CANARY,
+        AUTH_RESULT_MARKER,
+        AUTH_PASSWORD,
+        AUTH_COOKIE_VALUE,
+        "intentional evaluate failure",
+        "async reject failure",
+    ]
+    for source_name, content in audited_logs.items():
+        for token in forbidden_tokens:
+            if token in content:
+                raise AssertionError(f"Sensitive evaluate token leaked into {source_name}")
+    (captures / "evaluate-verification-summary.json").write_text(json.dumps({
+        "authenticated_dom_query": "PASS",
+        "async_statement_and_csp": "PASS",
+        "undefined_result": "PASS",
+        "thrown_exception_structured_error": "PASS",
+        "rejected_promise_structured_error": "PASS",
+        "syntax_error_structured_error": "PASS",
+        "non_json_and_circular_rejected": "PASS",
+        "oversized_result_and_script_bounded": "PASS",
+        "invalid_missing_remote_tab_rejected": "PASS",
+        "second_tab_unaffected": "PASS",
+        "logs_audited_bytes": {name: len(text) for name, text in audited_logs.items()},
+        "logs_clean": True,
+    }, indent=2) + "\n")
+    print("Native Browser evaluate passed: authenticated DOM query under strict CSP, structured errors, bounds, invalid tab rejection, second tab isolation, and clean logs.", flush=True)
+
     native("type", "Z")
     wait_for("human input at the second chat’s original caret", lambda: composer("abZc", 3))
 
@@ -461,6 +684,7 @@ try:
         tab["id"] != target for tab in action(path, {"action": "tabs"})["tabs"]
     ))
     action(path, {"action": "inspect", "id": target}, error="native browser tab not found")
+    action(path, {"action": "evaluate", "id": target, "script": "document.title"}, error="native browser tab not found")
     print("Native Browser MCP verified the never-shown tab, preserved the other chat draft and pane selection, and rejected remote or closed targets.")
     if not expect_reduced:
         from verify_recovery_mac import verify_native_recovery

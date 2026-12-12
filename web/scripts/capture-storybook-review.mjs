@@ -99,11 +99,11 @@ const captures = [
   { file: 'chat-goal-blocked.png', id: 'screens-chat--activity-goal-blocked', width: 320, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal blocked' },
   { file: 'chat-goal-uncertain.png', id: 'screens-chat--activity-goal-uncertain', width: 390, height: 844, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal needs review' },
   { file: 'chat-goal-achieved.png', id: 'screens-chat--activity-goal-achieved', width: 1200, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal achieved' },
-  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-charm', readyText: 'has a goal to review' },
-  { file: 'chat-work-goal-resolved.png', id: 'screens-chat--work-goal-review-resolved', width: 390, height: 844, ready: '.work-charm', readyText: 'has updated progress' },
+  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
+  { file: 'chat-work-goal-resolved.png', id: 'screens-chat--work-goal-review-resolved', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
   { file: 'chat-work-attention-account-changed.png', id: 'screens-chat--attention-after-account-change', width: 390, height: 844, ready: 'chiso-sdk-chat[data-account-attention-fenced]' },
-  { file: 'chat-work-goal-report.png', id: 'screens-chat--goal-report-without-journal', width: 390, height: 844, ready: '.work-charm', readyText: 'has a goal to review' },
-  { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: '.work-charm' },
+  { file: 'chat-work-goal-report.png', id: 'screens-chat--goal-report-without-journal', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
+  { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: 'chiso-work-ref', noWorkReports: true },
   { file: 'chat-work-plan-popup.png', id: 'screens-chat--live-work-plan-popup', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-short-phone.png', id: 'screens-chat--short-work-plan-phone', width: 390, height: 844, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-long-phone.png', id: 'screens-chat--long-work-plan-phone', width: 360, height: 640, ready: '.work-plan-popup .plan-list' },
@@ -128,6 +128,9 @@ const captures = [
   { file: 'chat-header-phone.png', id: 'screens-chat--embedded-phone-chat', width: 390, height: 844, ready: 'chiso-ui-screen-header[with-actions]' },
   { file: 'chat-header-agent-desktop.png', id: 'screens-chat--delegated-work-open', width: 1200, height: 800, ready: 'chiso-ui-screen-header[with-actions] chiso-ui-breadcrumb[slot="heading"]' },
   { file: 'jobs-desktop.png', id: 'screens-scheduled-jobs--statuses', width: 1200, height: 800, ready: 'chiso-scheduled-jobs' },
+  { file: 'work-percentages-desktop.png', id: 'screens-work--plan-percentages', width: 1200, height: 900, ready: '.row-percent' },
+  { file: 'work-percentages-phone.png', id: 'screens-work--plan-percentages-phone', width: 390, height: 844, ready: '.row-percent' },
+  { file: 'work-percentages-narrow.png', id: 'screens-work--plan-percentages-narrow', width: 320, height: 780, ready: '.row-percent' },
   { file: 'work-actions-closed.png', id: 'screens-work--detail', width: 480, height: 800, ready: '.work-actions-trigger' },
   { file: 'work-actions-open.png', id: 'screens-work--detail-actions-open', width: 1000, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
   { file: 'work-actions-open-phone.png', id: 'screens-work--detail-actions-phone', width: 320, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
@@ -226,6 +229,14 @@ try {
       await page.waitForTimeout(400);
       if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
         throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
+      }
+      if (capture.noWorkReports) {
+        const generated = await page.locator('chiso-sdk-chat').evaluate(chat =>
+          chat.blocks.some(block => block.kind === 'work-digest') ||
+          chat.transcriptRows().some(row => row.key === 'live-work-plan' || row.block.kind === 'work-digest'));
+        if (generated || await page.locator('.work-charm,.work-digest').count()) {
+          throw new Error(`${capture.id} created an automatic Work report`);
+        }
       }
       if (capture.noNotifications) {
         const active = await page.evaluate(() => {

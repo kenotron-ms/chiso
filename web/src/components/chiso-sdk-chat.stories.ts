@@ -1068,15 +1068,15 @@ export const StaleRecoveryAction:Story = {
 };
 
 
-// These examples exercise the actual chat, shared Work badge, canonical plan
-// renderer and adaptive dialog; they do not inject transcript status messages.
+// Authored Work references remain interactive; addressed catalogue reports
+// must never synthesize transcript rows, including after catalogue refresh.
 type PlanExample = 'ambiguous-owner'|'historical'|'missing-owner'|'skipped'|'zero'|'plans'|'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held'|'short'|'long';
 function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
-  const base = chatFixture(id);
+  const base = chatFixture(id,'ready','none','inline-references');
   let reads = 0;
   const statuses = ['done','in_progress','pending','blocked','skipped'] as const;
   const work = {
-    ...referenceWork, title:'Quiet Work progress in chat', revision:7, planRevision:2,
+    ...referenceWork, title:'Routine progress stays in Work', revision:7, planRevision:2,
     createdBy:{kind:'chat',sessionId:id}, sessionIds:[],
     report:{revision:7,kind:example==='plans' ? 'plans' : 'progress',at:at(30),targets:[{kind:'chat',sessionId:id,scope:'a'.repeat(64)}]},
     ownerSessionId:example==='missing-owner' ? undefined : referenceChatId,
@@ -1109,7 +1109,7 @@ async function showPlan(canvasElement:HTMLElement) {
     if(trigger) { trigger.focus(); trigger.click(); return; }
     await new Promise(resolve => setTimeout(resolve,50));
   }
-  throw new Error('Live Work plan charm did not render');
+  throw new Error('Authored Work reference did not render');
 }
 export const LiveWorkPlan:Story = {args:{sessionId:'storybook-live-work-plan'},parameters:{apiFixture:planFixture('storybook-live-work-plan')}};
 export const LiveWorkPlanPopup:Story = {...LiveWorkPlan,play:({canvasElement}) => showPlan(canvasElement)};
@@ -1163,7 +1163,7 @@ export const ZeroWorkStepsDone:Story = {args:{sessionId:'storybook-zero-plan'},p
 
 export const AmbiguousWorkOwner:Story = {args:{sessionId:'storybook-ambiguous-owner'},parameters:{apiFixture:planFixture('storybook-ambiguous-owner','ambiguous-owner')},play:({canvasElement})=>showPlan(canvasElement)};
 
-// Attention is a journal/report event, not a property inferred from a catalogue.
+// Journal attention and catalogue reports stay in Work across account changes.
 const changedAttentionBase=chatFixture('storybook-chat-work-review-account-change');
 let attentionAccountChanged=false;
 let changedAttentionReads=0;
@@ -1180,8 +1180,9 @@ export const AttentionAfterAccountChange:Story = {
   play:async({canvasElement})=>{
     await sdkChats.refresh();
     const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
-    for(let attempt=0;attempt<100;attempt++){if(chat?.shadowRoot?.querySelector('.work-charm'))break;await new Promise(resolve=>setTimeout(resolve,50));}
-    if(!chat?.shadowRoot?.querySelector('.work-charm'))throw new Error('Initial addressed review did not render');
+    for(let attempt=0;attempt<100;attempt++){if(chat?.shadowRoot?.querySelector('.block'))break;await new Promise(resolve=>setTimeout(resolve,50));}
+    if(!chat)throw new Error('Chat did not render');
+    if(chat.shadowRoot?.querySelector('.work-charm,.work-digest'))throw new Error('Work attention created a transcript row');
     attentionAccountChanged=true;refreshWorkSnapshot('');
     for(let attempt=0;attempt<100;attempt++){
       await chat.updateComplete;
@@ -1245,3 +1246,5 @@ export const PhoneHumanSteeringDuringTool = humanSteeringStory('running',true);
 export const HumanSteeringUncertain = humanSteeringStory('uncertain');
 export const PhoneHumanSteeringUncertain = humanSteeringStory('uncertain',true);
 export const PhoneHumanSteeringPending = humanSteeringStory('pending',true);
+export const QuietWorkProgress:Story = {...LiveWorkPlan};
+export const QuietWorkProgressPhone:Story = {...QuietWorkProgress,globals:{viewport:{value:'phone390',isRotated:false}}};
