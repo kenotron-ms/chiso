@@ -26,12 +26,13 @@ type sdkWorkResolveSource struct {
 }
 
 type sdkWorkResolveCall struct {
-	RecoveryOf string `json:"recoveryOf,omitempty"`
-	Reconciled bool   `json:"reconciled,omitempty"`
-	Applied    bool   `json:"applied,omitempty"`
-	ID         string `json:"id"`
-	ClientRef  string `json:"clientRef"`
-	Capability string `json:"capability"`
+	EffectiveCapability string `json:"effectiveCapability,omitempty"`
+	RecoveryOf          string `json:"recoveryOf,omitempty"`
+	Reconciled          bool   `json:"reconciled,omitempty"`
+	Applied             bool   `json:"applied,omitempty"`
+	ID                  string `json:"id"`
+	ClientRef           string `json:"clientRef"`
+	Capability          string `json:"capability"`
 }
 
 // Scope is app-owned. Full invocations, exact questions and private receipts
@@ -229,6 +230,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	allowedKeys := []string{}
 	capability := req.Capability
 	recoveryOf := ""
+	var recoveryRequest resolvetool.Request
 	service := ""
 	switch req.Capability {
 	case "submit-goal":
@@ -291,12 +293,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	case "recover":
 		allowedKeys = []string{"call_id"}
 		recoveryOf = stringValue(args["call_id"])
-		original, found, lookupErr := retainedResolveCall(root, recoveryOf, tool.Calls)
+		_, found, lookupErr := retainedResolveCall(root, recoveryOf, tool.Calls)
 		if lookupErr != nil {
 			writeError("private invocation identity is unavailable; no operation was replayed", 500)
 			return
 		}
-		if !found || original.Capability == "recover" {
+		if !found {
 			writeError("recovery requires one exact original Work invocation", 404)
 			return
 		}
@@ -314,6 +316,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			writeError("retained invocation has a different private scope", 409)
 			return
 		}
+		recoveryRequest = retained
 		args = retained.Arguments
 		capability = retained.Capability
 		switch capability {
@@ -391,15 +394,35 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// Mutations and receiving wait for admitted calls to return. Unknown calls
 	// may be inspected by receipt/observe/pending without starting another effect.
-	if resolveEffectCapability(req.Capability) {
-		for _, prior := range tool.Calls {
-			if !resolveEffectCapability(prior.Capability) {
+	if resolveEffectCapability(capability) {
+		ancestors := map[string]bool{}
+		if recoveryOf != "" {
+			ancestors, err = resolveRecoveryAncestry(root, recoveryOf, tool.Calls, recoveryRequest)
+			if err != nil {
+				writeError(err.Error(), 409)
+				return
+			}
+		}
+		for i, prior := range tool.Calls {
+			if prior.Reconciled {
+				continue
+			}
+			effective, scopeErr := effectiveResolveCall(root, prior)
+			if scopeErr != nil {
+				writeError(scopeErr.Error(), 409)
+				return
+			}
+			tool.Calls[i].EffectiveCapability = effective
+			if !resolveEffectCapability(effective) || prior.ID == recoveryOf {
 				continue
 			}
 			op, readErr := resolvetool.ReadOperation(root, prior.ID)
-			if readErr != nil || !prior.Reconciled && (op.State != "returned" || op.Result == nil || op.Result.Outcome == "unknown") {
+			if readErr != nil || op.State == "running" || !ancestors[prior.ID] && (op.State != "returned" || op.Result == nil || op.Result.Outcome == "unknown") {
 				writeError("an earlier invocation is running or uncertain; inspect its retained receipt", 409)
 				return
+			}
+			if op.State == "returned" && op.Result != nil && op.Result.Outcome != "unknown" {
+				tool.Calls[i].Reconciled = true
 			}
 		}
 	}
@@ -417,7 +440,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError("private observation history could not be retained; no operation was started", 500)
 		return
 	}
-	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, RecoveryOf: recoveryOf}
+	call := sdkWorkResolveCall{ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, EffectiveCapability: capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
 	run.Tool = &tool
 	copy := *item
@@ -486,38 +509,20 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		return nil
 	}
 	tool.Calls[index].Applied = true
-	if originalID := tool.Calls[index].RecoveryOf; originalID != "" && operation.Result.Outcome != "unknown" {
-		original := slices.IndexFunc(tool.Calls, func(call sdkWorkResolveCall) bool { return call.ID == originalID })
-		retained, err := resolvetool.ReadRequest(run.StateDirectory, originalID)
+	if tool.Calls[index].EffectiveCapability == "" {
+		effective, err := effectiveResolveCall(run.StateDirectory, tool.Calls[index])
 		if err != nil {
-			return fmt.Errorf("original recovery scope is unavailable; result retained privately")
+			return err
 		}
-		settled := false
-		switch retained.Capability {
-		case "submit-goal", "answer":
-			settled = operation.Result.OperationID != "" && operation.Result.OperationID == stringValue(retained.Arguments["operation_id"]) && operation.Result.Capability == retained.Capability
-		case "continue-submit-goal":
-			settled = operation.Result.OperationID != "" && operation.Result.Capability == retained.Capability
-		case "receive":
-			var data struct {
-				Destination string `json:"destination"`
-			}
-			_ = json.Unmarshal(operation.Result.Data, &data)
-			destinationRefused := receiveDestinationRefused(operation.Result)
-			settled = operation.Result.Capability == "receive" && (data.Destination != "" && data.Destination == stringValue(retained.Arguments["destination"]) || destinationRefused)
-			if destinationRefused &&
-				(tool.ReceivedPath == stringValue(retained.Arguments["destination"]) || run.ReceivedPath == stringValue(retained.Arguments["destination"])) {
-				invalidateResolveReturn(&run, &tool)
-			}
-		default:
-			settled = true
-		}
-		if original >= 0 && settled {
-			tool.Calls[original].Reconciled = true
-			tool.Calls[original].Applied = true
+		tool.Calls[index].EffectiveCapability = effective
+	}
+	if operation.State == "returned" && operation.Result.Outcome != "unknown" {
+		tool.Calls[index].Reconciled = true
+		if err := reconcileResolveAncestry(&run, &tool, operation, tool.Calls[index].RecoveryOf); err != nil {
+			return err
 		}
 	}
-	if tool.Calls[index].Capability == "receipt" && operation.Result.OperationID == run.OperationID && operation.Result.Outcome != "unknown" {
+	if tool.Calls[index].EffectiveCapability == "receipt" && operation.Result.OperationID == run.OperationID && operation.Result.Outcome != "unknown" {
 		for i := range tool.Calls {
 			if tool.Calls[i].Capability == "submit-goal" {
 				tool.Calls[i].Reconciled = true
