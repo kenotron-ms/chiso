@@ -56,6 +56,7 @@ async function api(page,path,method='GET',body) {
 async function newChat(page) {
   // Settings is restored by history navigation. Dismiss its real dialog before
   // using the sidebar, rather than forcing a click through the modal.
+  await page.getByRole('button',{name:'New Chat',exact:true}).waitFor();
   for(let attempt=0;attempt<3&&await page.getByRole('dialog',{name:'Settings',exact:true}).isVisible();attempt++)await page.keyboard.press('Escape');
   await page.getByRole('dialog',{name:'Settings',exact:true}).waitFor({state:'hidden'});
   await page.getByRole('button',{name:'New Chat',exact:true}).click();
