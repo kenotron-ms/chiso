@@ -104,6 +104,7 @@ func (s *Server) reconcileRetiredWorkGoals() {
 	defer h.mu.Unlock()
 	for _, item := range h.workItems {
 		if item.Dispatch == nil || item.Dispatch.GoalMode == "native" ||
+			item.Dispatch.GoalMode != "muxterm-work" && item.Dispatch.SessionID == "" ||
 			item.Status == "done" || item.Status == "cancelled" || item.Status == "blocked" {
 			continue
 		}

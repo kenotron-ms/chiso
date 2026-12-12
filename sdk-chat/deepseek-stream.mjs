@@ -88,7 +88,7 @@ export class DeepSeekStream {
           }
         }
       } catch (error) {
-        if (!this.closed && !this.runtimeClosed && this.harness === runtime)
+        if (!this.closed && !this.closing && !this.runtimeClosed && this.harness === runtime)
           this.emit(s.id, 'session.uncertain', { message: `Native DeepSeek observation ended: ${error.message}` });
       }
     })();
@@ -288,10 +288,13 @@ export class DeepSeekStream {
     // documented cancellation boundary; a later resume starts a fresh one.
     this.cancelled = true;
     ++this.turnSerial;
-    await this.harness.close();
-    this.runtimeClosed = true;
-    this.session.busy = false;
-    this.emit(this.session.id, 'turn.cancelled', { inputIds: this.inputIds });
+    this.closing = true;
+    try {
+      await this.harness.close();
+      this.runtimeClosed = true;
+      this.session.busy = false;
+      this.emit(this.session.id, 'turn.cancelled', { inputIds: this.inputIds, cancelReason:'user', message:'Stopped by user' });
+    } finally { this.closing = false; }
     return { status: 'accepted' };
   }
 

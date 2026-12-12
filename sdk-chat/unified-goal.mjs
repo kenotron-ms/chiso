@@ -2,6 +2,8 @@
 // host's canonical state; it never implements continuation or retries an input.
 import { createHash, randomUUID } from 'node:crypto';
 
+const nativeTaskLifecycle = 'This is a saved native task. After verifying the exact approved objective and recording its evidence, use the native task.complete action with the current task ID, revision, original condition and evidence. A final response or the loop evaluator stopping does not complete the saved task. For assigned Chiso Work, record its outcome and evidence with status active; do not wait for Work Done before completing this native task.';
+
 export class UnifiedGoal {
   constructor(adapter) {
     this.adapter = adapter;
@@ -115,7 +117,7 @@ export class UnifiedGoal {
         // A new session may have no saved control file. The native CAS must
         // prove revision zero; an unavailable read never overwrites a task.
         await this.mutateTask('task.create', { expectedRevision: 0, objective: cmd.objective,
-          ...(cmd.instructions ? { constraints: [cmd.instructions] } : {}) }, id);
+          constraints: [...(cmd.instructions ? [cmd.instructions] : []), nativeTaskLifecycle] }, id);
         return await this.finishSet(cmd, id);
       }
       const { task, row } = this.current;
@@ -148,7 +150,7 @@ export class UnifiedGoal {
         if (task && task.status !== 'completed' && task.objective !== cmd.objective && !pausing)
           throw new Error('Pause the current native task before replacing its objective');
         await this.mutateTask(operation, { ...expected, objective: cmd.objective,
-          ...(operation==='task.create'&&cmd.instructions ? {constraints:[cmd.instructions]} : {}) }, id);
+          ...(operation==='task.create' ? {constraints:[...(cmd.instructions ? [cmd.instructions] : []),nativeTaskLifecycle]} : {}) }, id);
         return await this.finishSet(cmd, id);
       } else if (cmd.action === 'pause') {
         await this.mutateTask('task.pause', expected, id);
