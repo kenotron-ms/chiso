@@ -5,6 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
+import { Agent, fetch } from 'undici';
+import { parse as parseYAML } from 'yaml';
 import { attachChisoMcp } from './unified-mcp.mjs';
 import { isUnifiedLoopbackOrigin } from './unified-loopback.mjs';
 import { chisoEnv, instanceMcpEnv, instanceStateDir } from './instance-xdg.mjs';
@@ -22,6 +24,36 @@ function nativeSessionId(chisoId) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function localConnection() {
+  const dataDir = join(homedir(), '.amplifier-unified');
+  let config = {};
+  try {
+    config = parseYAML(readFileSync(join(dataDir, 'config', 'server.yaml'), 'utf8')) ?? {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('Could not read Unified server configuration.');
+  }
+  if (typeof config !== 'object' || Array.isArray(config) ||
+      config.tls != null && (typeof config.tls !== 'object' || Array.isArray(config.tls)))
+    throw new Error('Invalid Unified server configuration.');
+  const url = new URL(policy.localURL);
+  const port = config.port ?? Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error('Invalid port in Unified server configuration.');
+  let ca;
+  switch (config.tls?.method ?? 'none') {
+    case '': case 'none': break;
+    case 'ca':
+      url.protocol = 'https:';
+      try { ca = readFileSync(join(dataDir, 'config', 'tls', 'ca.crt'), 'utf8'); }
+      catch { throw new Error("Could not read Unified's local CA certificate."); }
+      if (!ca.trim()) throw new Error('Invalid Unified local CA certificate.');
+      break;
+    default: throw new Error('Unsupported TLS method in Unified server configuration.');
+  }
+  url.port = String(port);
+  return { base: url.origin, ca };
+}
+
 function connection() {
   let settings = { mode: 'local' };
   try {
@@ -30,7 +62,8 @@ function connection() {
     if (error.code !== 'ENOENT') throw new Error('Could not read Unified connection settings. Reconnect in AI settings.');
   }
   if (!['local', 'existing'].includes(settings.mode)) throw new Error('Invalid Unified connection mode. Reconnect in AI settings.');
-  const configured = settings.mode === 'local' ? policy.localURL : settings.url;
+  const local = settings.mode === 'local' ? localConnection() : undefined;
+  const configured = local ? local.base : settings.url;
   const tokenFile = settings.mode === 'local'
     ? join(homedir(), '.amplifier-unified', 'config', 'auth', 'control-token')
     : join(instanceStateDir(), 'sdk-chat', 'unified', 'control-token');
@@ -50,7 +83,7 @@ function connection() {
     throw new Error('Invalid Unified session tools setting. Reconnect in AI settings.');
   if (settings.sessionMcp === true && !sameHost)
     throw new Error('Unified session tools require a same-host loopback Unified origin. Disable session tools for a remote host in AI settings.');
-  return { base: url.origin, token, sameHost, sessionMcp: sameHost && (settings.sessionMcp ?? policy.sessionMcpDefault) };
+  return { base: url.origin, token, ca: local?.ca, sameHost, sessionMcp: sameHost && (settings.sessionMcp ?? policy.sessionMcpDefault) };
 }
 
 function stageError(stage, status) {
@@ -132,6 +165,9 @@ export class UnifiedStream {
     this.lastRevision = -1;
     this.controller = null;
     this.connection = connection();
+    // Trust only this local Unified connection. Other hosts and harnesses keep
+    // normal certificate verification; the SSE stream uses this dispatcher too.
+    this.dispatcher = this.connection.ca ? new Agent({ connect: { ca: this.connection.ca } }) : undefined;
     this.mountMcp = mountMcp;
     this.ready = this.initialize();
   }
@@ -140,6 +176,7 @@ export class UnifiedStream {
     let response;
     try {
       response = await fetch(this.connection.base + path, {
+        dispatcher: this.dispatcher,
         method, redirect: 'manual', signal: AbortSignal.timeout(stage === 'message acceptance' ? 60000 : 15000),
         headers: { Authorization: `Bearer ${this.connection.token}`,
           ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -620,7 +657,7 @@ export class UnifiedStream {
   async restoreMcp() {
     if (!this.mountMcp) return;
     const current = connection();
-    if (current.base !== this.connection.base || current.token !== this.connection.token)
+    if (current.base !== this.connection.base || current.token !== this.connection.token || current.ca !== this.connection.ca)
       throw new Error('The Unified connection changed. Reopen this chat before sending another input.');
     if (current.sessionMcp !== this.connection.sessionMcp) {
       this.connection = current;
@@ -1114,6 +1151,7 @@ export class UnifiedStream {
     try {
       response = await fetch(this.connection.base +
         `/api/sessions/${encodeURIComponent(this.nativeId)}/events`, {
+        dispatcher: this.dispatcher,
         redirect: 'manual',
         signal: controller.signal,
         headers: { Authorization: `Bearer ${this.connection.token}`,
@@ -1186,6 +1224,7 @@ export class UnifiedStream {
     await this.followPromise?.catch(() => {});
     await this.mcpReconnect?.catch(() => {});
     await this.mcp?.close();
+    await this.dispatcher?.close();
     // Closing a Chiso view never stops Unified execution.
   }
 }

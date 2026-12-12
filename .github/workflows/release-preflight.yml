@@ -8,11 +8,54 @@ on:
       - '.github/workflows/linux-arm64.yml'
       - 'scripts/render-homebrew-formula.py'
   workflow_dispatch:
+    inputs:
+      unified_transport:
+        description: Observe real Unified HTTP/HTTPS, auth, scoped tools and a model reply in a DTU
+        type: boolean
+        default: false
+      release_tag:
+        description: Optional published Chiso tag to verify instead of the source binary
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
+  unified-transport:
+    if: github.event_name == 'workflow_dispatch' && inputs.unified_transport
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      CHISO_UNIFIED_WORKSPACE: ${{ github.workspace }}
+      CHISO_VERIFY_RELEASE_TAG: ${{ inputs.release_tag }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+      - name: Prepare isolated evidence path
+        run: echo "CHISO_UNIFIED_EVIDENCE=$RUNNER_TEMP/unified-evidence" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned Digital Twin Universe tool
+        run: python -m pip install git+https://github.com/microsoft/amplifier-smart-tool-digital-twin-universe@dbe4fe170aefa3c9a650b5c27a26080e0d85baae
+      - name: Check Docker and observe the application inside the twin
+        run: |
+          digital-twin-universe check
+          python web/scripts/run-unified-dtu.py
+      - name: Reconcile and destroy only this run's twin
+        if: always()
+        run: python web/scripts/run-unified-dtu.py --cleanup
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-transport-evidence
+          path: ${{ runner.temp }}/unified-evidence
+          if-no-files-found: warn
+
   linux-arm64:
     uses: ./.github/workflows/linux-arm64.yml
 
