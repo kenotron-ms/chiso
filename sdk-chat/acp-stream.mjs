@@ -239,7 +239,8 @@ export function antigravityMode() {
 }
 
 export function antigravityEnvironment(mode = antigravityMode()) {
-  const env = { ...process.env };
+  // Keep Chiso's qualified ACP release pinned during chats and both login paths.
+  const env = { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
   if (mode === 'api-key') {
     let key = env.GEMINI_API_KEY?.trim();
     if (!key) for (const name of ['keys.env', 'key.env']) {

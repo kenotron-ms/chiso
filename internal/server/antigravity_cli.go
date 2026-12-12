@@ -24,6 +24,18 @@ import (
 // New versions fail closed until their behavior is checked again.
 const antigravityCLIVersion = "1.5.15"
 
+// Chiso qualifies a specific ACP version. Even a status or login process must
+// not replace that executable with a newer release in the background.
+func antigravityCLIEnvironment(env []string) []string {
+	result := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, "AGY_CLI_DISABLE_AUTO_UPDATE=") {
+			result = append(result, entry)
+		}
+	}
+	return append(result, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+}
+
 type antigravityCLIArchive struct{ url, sha512 string }
 
 var antigravityCLIArchives = map[string]antigravityCLIArchive{
@@ -71,7 +83,9 @@ func antigravityCLIMatchesVersion(command string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, path, "--version").Output()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Env = antigravityCLIEnvironment(os.Environ())
+	output, err := cmd.Output()
 	return err == nil && strings.TrimSpace(string(output)) == antigravityCLIVersion
 }
 
