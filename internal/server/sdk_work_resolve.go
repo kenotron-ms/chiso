@@ -38,6 +38,7 @@ type sdkWorkResolveCall struct {
 // Scope is app-owned. Full invocations, exact questions and private receipts
 // remain in the private tool directory rather than public progress summaries.
 type sdkWorkResolveTool struct {
+	ReceiveGeneration  int                  `json:"receiveGeneration,omitempty"`
 	SubmissionDigest   string               `json:"submissionDigest,omitempty"`
 	Source             sdkWorkResolveSource `json:"source"`
 	Model              json.RawMessage      `json:"model"`
@@ -530,6 +531,16 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 			}
 		}
 	}
+	// Reading a historical result may settle its own receipt, but cannot roll
+	// back questions, lifecycle, destination or acceptance from a newer attempt.
+	historical, receiveGeneration, err := resolveProjectionIsHistorical(&run, &tool, tool.Calls[index], operation.Result)
+	if err != nil {
+		return err
+	}
+	if historical {
+		run.Tool = &tool
+		return h.saveResolveProjectionLocked(item, &run)
+	}
 	var data struct {
 		Ref          json.RawMessage `json:"ref"`
 		Continuation string          `json:"continuation_snapshot"`
@@ -595,6 +606,7 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 			recordedDestination = run.ReceivedPath
 		}
 		sameReturn := data.Reused && tool.Received && recordedDestination == data.Destination && run.ReceivedPath == data.Destination
+		tool.ReceiveGeneration = receiveGeneration
 		tool.Received = true
 		tool.ReceivedPath = data.Destination
 		run.ReceivedPath = data.Destination
@@ -608,11 +620,15 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		}
 	}
 	run.Tool = &tool
-	if reflect.DeepEqual(item.ResolveRun, &run) {
+	return h.saveResolveProjectionLocked(item, &run)
+}
+
+func (h *sdkChatHost) saveResolveProjectionLocked(item *sdkWorkItem, run *sdkWorkResolveRun) error {
+	if reflect.DeepEqual(item.ResolveRun, run) {
 		return nil
 	}
 	copy := *item
-	copy.ResolveRun = &run
+	copy.ResolveRun = run
 	copy.Revision++
 	copy.UpdatedAt = time.Now().UTC()
 	return h.saveWorkLocked(&copy)

@@ -1,0 +1,94 @@
+package server
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/kenotron-ms/chiso/internal/resolvetool"
+)
+
+// Recovery admission order is not production order: a late recovery still
+// belongs to its original attempt. Direct receipts address the initial submit.
+func resolveProjectionSource(root string, call sdkWorkResolveCall, calls []sdkWorkResolveCall) (sdkWorkResolveCall, int, error) {
+	seen := map[string]bool{}
+	for call.RecoveryOf != "" {
+		if seen[call.ID] {
+			return call, -1, fmt.Errorf("cyclic projection ancestry")
+		}
+		seen[call.ID] = true
+		prior, found, err := retainedResolveCall(root, call.RecoveryOf, calls)
+		if err != nil || !found {
+			return call, -1, fmt.Errorf("projection ancestry is unavailable")
+		}
+		call = prior
+	}
+	if call.Capability == "receipt" {
+		for i := len(calls) - 1; i >= 0; i-- {
+			if calls[i].Capability == "submit-goal" {
+				return calls[i], i, nil
+			}
+		}
+	}
+	return call, slices.IndexFunc(calls, func(value sdkWorkResolveCall) bool { return value.ID == call.ID }), nil
+}
+
+func resolveReceiveGeneration(calls []sdkWorkResolveCall, sourceID string) (generation, latest int) {
+	for _, call := range calls {
+		if call.Capability == "receive" {
+			latest++
+			if call.ID == sourceID {
+				generation = latest
+			}
+		}
+	}
+	return
+}
+
+// Older app records have no watermark. Retained receive inputs identify their
+// accepted destination without decoding historical response bodies. If legacy
+// provenance is incomplete, protect the accepted state until a fresh receive.
+func initializeResolveReceiveGeneration(run *sdkWorkResolveRun, tool *sdkWorkResolveTool) {
+	if !tool.Received || tool.ReceiveGeneration != 0 {
+		return
+	}
+	destination := tool.ReceivedPath
+	if destination == "" {
+		destination = run.ReceivedPath
+	}
+	ordinal := 0
+	for _, call := range tool.Calls {
+		if call.Capability != "receive" {
+			continue
+		}
+		ordinal++
+		request, err := resolvetool.ReadRequest(run.StateDirectory, call.ID)
+		if err == nil && request.StateDirectory == run.StateDirectory && stringValue(request.Arguments["destination"]) == destination {
+			tool.ReceiveGeneration = ordinal
+		}
+	}
+	if tool.ReceiveGeneration == 0 {
+		tool.ReceiveGeneration = ordinal + 1
+	}
+}
+
+func resolveProjectionIsHistorical(run *sdkWorkResolveRun, tool *sdkWorkResolveTool, call sdkWorkResolveCall, result *resolvetool.Result) (bool, int, error) {
+	source, sourceIndex, err := resolveProjectionSource(run.StateDirectory, call, tool.Calls)
+	if err != nil {
+		return false, 0, err
+	}
+	if result.Capability == "receive" {
+		initializeResolveReceiveGeneration(run, tool)
+		generation, _ := resolveReceiveGeneration(tool.Calls, source.ID)
+		return generation == 0 || generation < tool.ReceiveGeneration, generation, nil
+	}
+	if result.Capability == "submit-goal" || result.Capability == "continue-submit-goal" {
+		latest := -1
+		for i, prior := range tool.Calls {
+			if prior.Capability == "submit-goal" || prior.Capability == "continue-submit-goal" {
+				latest = i
+			}
+		}
+		return sourceIndex < 0 || sourceIndex < latest, 0, nil
+	}
+	return false, 0, nil
+}
