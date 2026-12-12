@@ -21,7 +21,7 @@ import { live } from 'lit/directives/live.js';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { MarkdownStream } from '../lib/markdown-stream.js';
 import { renderSegments } from '../lib/markdown-view.js';
-import { chatFileReference, chatMarkdownPolicyForWork, renderWorkReference, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
+import { chatFileReference, chatMarkdownPolicyForWork, type ChatReferenceBindings, type WorkReference } from '../lib/chat-markdown-policy.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
@@ -82,7 +82,7 @@ type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: st
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'work-digest' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -92,8 +92,6 @@ const goalStateLabels: Readonly<Record<string, string>> = {
   uncertain:'Goal needs review', error:'Goal needs review',
   cancelled:'Goal cancelled', ended:'Goal ended', cleared:'Goal cleared',
 };
-type DigestWork = WorkSnapshot;
-type DigestEntry = { remoteHost?:string; namespace?:string; workId:string; text:string; at:string; count:number; proposedRevision?:number; reportKind?:'plans'|'progress'; reportRevision?:number; work?:DigestWork; error?:boolean };
 type ToolKind = 'shell' | 'read' | 'search' | 'web' | 'edit' | 'agent' | 'other';
 type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEvent[] };
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
@@ -249,8 +247,6 @@ export class ChisoSDKChat extends LitElement {
   private drawerMounted = false;
   private drawerMotion = false;
   @state() private restoringView = false;
-  private workDigest = new Map<string, DigestEntry>();
-  private workDigestTimer?: number;
   private workReturnFocus?: HTMLElement;
   @state() private mobileWorkDetail = false;
   @state() private openWorkTitle = '';
@@ -314,7 +310,6 @@ export class ChisoSDKChat extends LitElement {
   @state() private showScrollBottom = false;
   private dragDepth = 0;
   private stream?: EventSource;
-  private streamWorkContext?: {namespace?:string};
   private reconnectTimer?: number;
   private cacheTimer?: number;
   private workTimer?: number;
@@ -422,8 +417,6 @@ export class ChisoSDKChat extends LitElement {
   private pendingInputs = new Map<string, number>();
   private parentScrollTop = 0;
   static styles = css`
-    .work-charms { display:flex; flex-direction:column; align-items:flex-start; gap:var(--ui-space-7); }
-    .work-charm { display:flex; align-items:baseline; gap:var(--ui-space-5); max-width:100%; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     ${subtleScrollbars}
     ${utilityPaneMotion}
     ${scrollEdgeFadeStyles}
@@ -802,8 +795,6 @@ export class ChisoSDKChat extends LitElement {
   }
   override disconnectedCallback() {
     window.clearTimeout(this.sideCreationRetry);
-    if (this.workDigestTimer) window.clearTimeout(this.workDigestTimer);
-    this.workDigestTimer = undefined;
     if (this.workReferenceTimer) window.clearTimeout(this.workReferenceTimer);
     this.workReferenceTimer = undefined;
     for (const unsubscribe of this.workSubscriptions.values()) unsubscribe();
@@ -946,7 +937,6 @@ export class ChisoSDKChat extends LitElement {
         for (const unsubscribe of this.workSubscriptions.values()) unsubscribe();
         this.workSubscriptions.clear(); this.workSources.clear();
         this.workReferences = [];
-        this.workDigest = new Map(); this.rowsCache=undefined;
         if (scope) this.syncWorkSubscriptions();
       }
     }
@@ -1166,7 +1156,7 @@ export class ChisoSDKChat extends LitElement {
     }
     this.workReturnFocus = this.compact ? trigger : undefined;
     this.mobileWorkDetail = this.compact;
-    this.openWorkTitle = title || this.workEntry(id,host)?.work?.title || 'Work item';
+    this.openWorkTitle = title || this.workSources.get(host ?? this.chat?.remoteHost ?? '')?.items.find(work=>work.id===id)?.title || 'Work item';
     this.setPaneMode('split');
     await this.updateComplete;
     await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showWorkItem(id, host, notice, goalRevision);
@@ -1306,7 +1296,6 @@ export class ChisoSDKChat extends LitElement {
     if (retained) {
       retainedChatViews.delete(transcriptIdentity(this.sessionId,this.currentChatHost()));
       retained.restore(this);
-      if (this.workDigest.size) this.queueWorkDigestRefresh();
       this.chat = sdkChats.chats.find(chat => chat.id === this.sessionId && (chat.remoteHost || '')===this.currentChatHost()) || this.chat;
       this.recoveryRequired = this.chat?.state === 'uncertain' && !this.chat?.recoveryChecking;
       this.restoringScroll = true;
@@ -1387,7 +1376,6 @@ export class ChisoSDKChat extends LitElement {
       completedInputAnchors: new Map(this.completedInputAnchors), pendingInputs: new Map(this.pendingInputs),
       parsers: new Map(this.parsers), rowHeights: new Map(this.rowHeights),
       workExpanded: new Set(this.workExpanded), workCollapsedWhileWorking: new Set(this.workCollapsedWhileWorking),
-      workDigest: new Map(this.workDigest),
       laneReportsExpanded: new Set(this.laneReportsExpanded), stepExpanded: new Set(this.stepExpanded),
       visibleStart: this.visibleStart, visibleEnd: this.visibleEnd,
       selectedAgent: this.selectedAgent, agentEvents: this.agentEvents, agentHistoryError: this.agentHistoryError,
@@ -1636,9 +1624,6 @@ export class ChisoSDKChat extends LitElement {
     this.cacheTimer = window.setTimeout(() => { this.cacheTimer = undefined; this.persistTranscriptCache(); }, 150);
   }
   private resetTranscript() {
-    if (this.workDigestTimer) window.clearTimeout(this.workDigestTimer);
-    this.workDigestTimer = undefined;
-    this.workDigest = new Map();
     this.blocks = []; this.voiceEntries = []; this.trajectory = []; this.parsers.clear(); this.chatReferenceBindings.clear(); this.workExpanded.clear(); this.workCollapsedWhileWorking.clear(); this.laneReportsExpanded.clear(); this.stepExpanded.clear();
     this.turnStarted.clear(); this.turnFinished.clear(); this.unsuccessfulTurns.clear(); this.currentTurn = 0;
     this.firstRecoveredBoundary = undefined; this.turnGeneration = undefined;
@@ -1646,7 +1631,6 @@ export class ChisoSDKChat extends LitElement {
     this.nextBlockKey = 0; this.turnStart = 0; this.completedInputAnchors.clear(); this.pendingInputs.clear(); this.rowsCache = undefined;
   }
   private async loadRecent(id: string, epoch: number, signal: AbortSignal) {
-    const workNamespaceAtRead=this.workSources.get(this.currentChatHost(id))?.namespace;
     try {
       const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(id)}/history?view=messages`), { signal, cache:'no-store' }, {reportErrors:false});
       if (!response.ok) throw new Error(`History request failed (${response.status})`);
@@ -1675,7 +1659,6 @@ export class ChisoSDKChat extends LitElement {
         throw new Error('The history response contained no displayable messages.');
       }
       this.historyFrom = from; this.historyTo = page.to; this.hasOlder = hasMore;
-      if (workNamespaceAtRead) for (const event of events) if (event.workId && ['work.attention','work.goal.proposed'].includes(event.type)) this.workEventMatches(event,workNamespaceAtRead);
       this.loadedEvents = events; this.liveEvents = []; this.detailsLoaded = false;
       this.streamCursor = page.to;
       this.reconnectFailures = 0; this.reconnectFailed = false; this.error = '';
@@ -1708,7 +1691,6 @@ export class ChisoSDKChat extends LitElement {
     const host=this.currentChatHost(id);
     const source = new EventSource(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(id)}/events?after=${this.streamCursor}`));
     this.stream = source;
-    const workContext=this.streamWorkContext={namespace:this.workSources.get(host)?.namespace};
     this.streamOpenedAt = Date.now();
     source.onopen = () => { if (this.stream === source) this.streamOpenedAt = Date.now(); };
     source.addEventListener('snapshot', e => {
@@ -1727,7 +1709,6 @@ export class ChisoSDKChat extends LitElement {
       if (cursor <= this.streamCursor) return;
       try {
         const event=JSON.parse(message.data) as SDKEvent;
-        if (event.workId && ['work.attention','work.goal.proposed'].includes(event.type) && !event.workScope && workContext.namespace) event.workSourceNamespace ??=workContext.namespace;
         this.onEvent(event);
       }
       catch { this.failStream(source, id, epoch); return; }
@@ -1782,32 +1763,16 @@ export class ChisoSDKChat extends LitElement {
     for (const event of this.loadedEvents) this.onEvent(event);
     this.replaying = false;
     this.busy = busy;
-    this.rebuildWorkDigest();
+    this.rebuildWorkReferences();
     this.queueWorkReferencesRefresh();
   }
 
-  private queueWorkDigestRefresh() {
-    if (this.workDigestTimer || !this.workDigest.size) return;
-    this.workDigestTimer = window.setTimeout(() => {
-      this.workDigestTimer = undefined;
-      void this.refreshWorkDigest();
-    }, 80);
-  }
   private queueWorkReferencesRefresh() {
     if (this.workReferenceTimer) return;
     this.workReferenceTimer = window.setTimeout(() => {
       this.workReferenceTimer = undefined;
       void this.refreshWorkReferences();
     }, 80);
-  }
-  private workKey(id:string,host=this.chat?.remoteHost || '') { return JSON.stringify([host,id]); }
-  private workEntry(id:string,host=this.chat?.remoteHost || '') { return this.workDigest.get(this.workKey(id,host)); }
-  private workEventMatches(event:SDKEvent, namespace?:string) {
-    // New journal events carry the server's account scope. Bind legacy events
-    // once after a confirmed read; retained replay must never rebind them to a
-    // newly selected account behind the same host/chat identifiers.
-    if (!event.workScope && !event.workSourceNamespace && namespace) event.workSourceNamespace=namespace;
-    return !!namespace && (event.workScope || event.workSourceNamespace)===namespace;
   }
   private syncWorkSubscriptions() {
     if (!this.isConnected || !this.workReferenceScope) return;
@@ -1824,7 +1789,7 @@ export class ChisoSDKChat extends LitElement {
         if (scope===this.workReferenceScope) this.acceptWorkSnapshot(host,items,fresh,namespace);
       }));
     }
-    this.rebuildWorkDigest();
+    this.rebuildWorkReferences();
   }
   private refreshWorkReferences(host?:string) {
     if (host!==undefined) {
@@ -1833,71 +1798,16 @@ export class ChisoSDKChat extends LitElement {
   }
   private acceptWorkSnapshot(host:string,items:readonly WorkSnapshot[] | undefined,_fresh:boolean,namespace:string) {
     const previous=this.workSources.get(host);
-    if (previous && previous.namespace!==namespace) {
-      this.workDigest=host===(this.chat?.remoteHost || '') ? new Map() : new Map([...this.workDigest].filter(([,entry])=>entry.remoteHost!==host));
-    }
-    this.workSources.set(host,{items:items || previous?.items || [],namespace,error:!items});
-    if (host===(this.chat?.remoteHost || '') && namespace && this.streamWorkContext && !this.streamWorkContext.namespace) this.streamWorkContext.namespace=namespace;
-    this.rebuildWorkDigest();
+    this.workSources.set(host,{items:items || (previous?.namespace===namespace ? previous.items : []) || [],namespace,error:!items});
+    this.rebuildWorkReferences();
   }
-  private rebuildWorkDigest() {
+  private rebuildWorkReferences() {
     const selected=this.chat?.remoteHost || '';
     const source=this.workSources.get(selected);
     this.workReferences=source && !source.error ? source.items.flatMap(work=>work.reference ? [{id:work.id,reference:work.reference,title:work.title,remoteHost:selected,status:work.status,ownerSessionId:work.ownerSessionId}] : []) : [];
-    // Reconstruct addressed attention/review events after async chat scope
-    // initialization as well as transcript replay. They must not depend on a
-    // catalogue record being present (nor on the order those reads complete).
-    for (const event of this.loadedEvents) {
-      if (!event.workId || !['work.attention','work.goal.proposed'].includes(event.type)) continue;
-      if (!this.workEventMatches(event,source?.namespace)) continue;
-      const key=this.workKey(event.workId,selected);
-      const previous=this.workDigest.get(key);
-      this.workDigest.set(key,{workId:event.workId,text:event.text || previous?.text || '',at:event.at || '',count:0,...previous,
-        remoteHost:selected,namespace:source?.namespace,
-        proposedRevision:event.type==='work.goal.proposed' ? Math.max(previous?.proposedRevision || 0,event.workGoalRevision || 0) : previous?.proposedRevision});
-    }
-    type Group={work:WorkSnapshot; namespace:string; paths:{host:string;error:boolean}[]};
-    const groups=new Map<string,Group>();
-    for (const [host,current] of this.workSources) for (const work of current.items) {
-      const identity=JSON.stringify([current.namespace || host,work.id]);
-      const group=groups.get(identity);
-      if (group) {
-        group.paths.push({host,error:current.error});
-        if ((work.revision ?? 0)>(group.work.revision ?? 0)) group.work=work;
-      } else groups.set(identity,{work,namespace:current.namespace,paths:[{host,error:current.error}]});
-    }
-    const next=new Map<string,DigestEntry>();
-    // Revision and relevance belong to the account's canonical Work record;
-    // transport preference must never let a delayed alias roll either back.
-    for (const group of [...groups.values()].sort((a,b)=>(a.work.createdAt || '').localeCompare(b.work.createdAt || '') || a.work.id.localeCompare(b.work.id))) {
-      const {work,namespace,paths}=group;
-      const previousPair=[...this.workDigest].find(([,entry])=>entry.workId===work.id &&
-        (entry.namespace ? entry.namespace===namespace : paths.some(path=>path.host===(entry.remoteHost || ''))));
-      const report=(work.reports || (work.report ? [work.report] : [])).filter(report=>
-        !!source?.namespace && report.revision<=(work.revision || 0) &&
-        (report.kind==='plans' || report.kind==='progress' || report.kind==='goal' && (report.goalRevision || 0)>0) &&
-        report.targets.some(target=>target.sessionId===this.sessionId && target.scope===source.namespace))
-        .sort((a,b)=>b.revision-a.revision)[0];
-      const addressed=!!report;
-      // Metadata is never feed eligibility. Only a server-addressed report or
-      // an actual attention/goal event in this chat may create a feed entry.
-      if (!addressed && !previousPair) continue;
-      const transport=paths.find(path=>path.host===selected && !path.error) ||
-        paths.find(path=>path.host===previousPair?.[1].remoteHost && !path.error) ||
-        paths.find(path=>!path.error) || paths.find(path=>path.host===selected) || paths[0];
-      const host=transport.host;
-      const key=this.workKey(work.id,host);
-      const old=this.workDigest.get(key);
-      const previous=previousPair?.[1] || (old?.namespace===undefined || old.namespace===namespace ? old : undefined);
-      next.set(key,{workId:work.id,text:'',count:0,...previous,remoteHost:host,namespace,at:addressed ? report!.at : previous?.at || '',work,error:transport.error,reportKind:report ? report.kind==='goal' ? undefined : report.kind : previous?.reportKind,reportRevision:report?.revision ?? previous?.reportRevision,proposedRevision:report?.kind==='goal' ? Math.max(previous?.proposedRevision || 0,report.goalRevision || 0) : previous?.proposedRevision});
-    }
-    for (const [key,entry] of this.workDigest) if (!next.has(key) && ![...next.values()].some(current=>current.workId===entry.workId && current.namespace===entry.namespace)) {
-      const current=this.workSources.get(entry.remoteHost || '');
-      if (!current || entry.namespace===undefined || current.namespace===entry.namespace) next.set(key,{...entry,error:true});
-    }
-    this.workDigest=next;this.rowsCache=undefined;this.requestUpdate();
+    this.rowsCache=undefined;
+    this.requestUpdate();
   }
-  private refreshWorkDigest() { this.refreshWorkReferences(); }
   private async fillRecentHistory(epoch: number) {
     if (this.fillingRecent) return;
     this.fillingRecent = true;
@@ -2101,19 +2011,14 @@ export class ChisoSDKChat extends LitElement {
   }
   private onEvent(event: SDKEvent) {
     if (event.type === 'thinking.delta') return;
-    if (event.type === 'work.updated') {
+    if (['work.updated','work.attention','work.goal.proposed'].includes(event.type)) {
       if (!this.replaying) this.queueWorkReferencesRefresh();
-      return; // A progress invalidation never adds transcript blocks or scrolls.
+      return; // Work updates and attention belong in Work and the bell, never chat input or transcript rows.
     }
     const harness = event.harness || this.chat?.priorNativeSegments?.[0]?.harness || this.chat?.harness;
     const unified = harness === 'amplifier-unified';
     const orderedAssistantText = unified || harness === 'opencode';
     if (!this.replaying) { this.loadedEvents.push(event); this.liveEvents.push(event); }
-    if (event.workId && ['work.attention','work.goal.proposed'].includes(event.type) &&
-        !this.workEventMatches(event,this.workSources.get(this.chat?.remoteHost || '')?.namespace)) {
-      if (!this.replaying) this.queueWorkReferencesRefresh();
-      return;
-    }
     if (event.type === 'usage.observed') {
       const turn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
       if (event.kind === 'turn-total' && turn !== undefined) {
@@ -2388,31 +2293,6 @@ export class ChisoSDKChat extends LitElement {
       this.unsuccessfulTurns.set(this.currentTurn, status);
       this.advanceTurn(blocks);
       if (!this.replaying) void sdkChats.refresh();
-    }
-    else if (event.type === 'work.attention') {
-      if (!this.replaying) this.queueWorkReferencesRefresh();
-      if (event.workId) {
-        if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
-        const next = new Map(this.workDigest);
-        const key=this.workKey(event.workId);
-      const previous = next.get(key);
-        next.set(key, { remoteHost:this.chat?.remoteHost || '', namespace:this.workSources.get(this.chat?.remoteHost || '')?.namespace, workId:event.workId, text:event.text || 'Work needs attention.', at:event.at || '', count:(previous?.count || 0) + 1, work:previous?.work, proposedRevision:previous?.proposedRevision });
-        this.workDigest = next;
-        if (!this.replaying) this.queueWorkDigestRefresh();
-      } else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'status', text:event.text || 'Work needs attention.', at:event.at });
-    }
-    else if (event.type === 'work.goal.proposed' && event.workId) {
-      if (!blocks.some(block => block.kind === 'work-digest')) blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'work-digest', text:'', at:event.at });
-      const next = new Map(this.workDigest);
-      const key=this.workKey(event.workId);
-      const previous = next.get(key);
-      const proposedRevision = Math.max(previous?.proposedRevision ?? 0, event.workGoalRevision ?? 0);
-      next.set(key, { remoteHost:this.chat?.remoteHost || '', namespace:this.workSources.get(this.chat?.remoteHost || '')?.namespace, workId:event.workId, text:'', at:event.at || '', count:0, ...previous, proposedRevision });
-      this.workDigest = next;
-      if (!this.replaying) {
-        this.queueWorkReferencesRefresh();
-        this.queueWorkDigestRefresh();
-      }
     }
     else if (event.type === 'goal.progress') {
       if (this.chat) this.chat = { ...this.chat, goalState: event.goalState, goalReason: event.goalReason, goalSummary: event.goalSummary };
@@ -3096,7 +2976,7 @@ export class ChisoSDKChat extends LitElement {
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
         if (isPrompt(block)) latestActiveUser.set(block.turn, block.key);
-        else if (block.kind === 'work-digest' || block.kind === 'error' && block.id) continue;
+        else if (block.kind === 'error' && block.id) continue;
         else {
           const items = work.get(block.turn) || [];
           items.push(block);
@@ -3116,7 +2996,6 @@ export class ChisoSDKChat extends LitElement {
     for (const block of visibleBlocks) {
       if (!orderedAssistantText && block.turn === workingTurn) {
         if (isPrompt(block) || block.kind === 'error' && block.id) rows.push({ key:`block-${block.key}`, block });
-        else if (block.kind === 'work-digest') rows.push({ key:`block-${block.key}`, block });
         if (!shown.has(block.turn) && (block.key === latestActiveUser.get(block.turn) || latestActiveUser.get(block.turn) === undefined)) {
           const items = work.get(block.turn);
           if (items?.length) {
@@ -3139,9 +3018,6 @@ export class ChisoSDKChat extends LitElement {
           }
         }
       }
-    }
-    if (this.workDigest.size && !visibleBlocks.some(block => block.kind === 'work-digest')) {
-      rows.push({key:'live-work-plan',block:{key:-237,turn:0,kind:'work-digest',text:''}});
     }
     const visibleRows = rows;
     this.rowsCache = { blocks:this.blocks, workingTurn, rows:visibleRows };
@@ -3336,23 +3212,6 @@ export class ChisoSDKChat extends LitElement {
       if (this.activeSession === sessionId && this.answeringQuestion === block.id) this.answeringQuestion = '';
     }
   }
-  private pendingWorkGoal(entry: DigestEntry) {
-    const work = entry.work;
-    return !entry.error && entry.proposedRevision !== undefined && entry.proposedRevision>0 && !!work?.goalRevision &&
-      work.goalRevision >= entry.proposedRevision && work.status === 'open' && work.readiness === 'draft' &&
-      !work.ownerSessionId && !work.dispatch &&
-      work.goalRevision !== work.goalFiledRevision && work.goalRevision !== work.goalApprovedRevision;
-  }
-  private workDigestView() {
-    const host=this.chat?.remoteHost || '';
-    return html`<section class="work-charms" aria-label="Work progress">${[...this.workDigest.values()].map(entry=>{
-      const work=entry.work;
-      const workHost=entry.remoteHost || '';
-      const reference:WorkReference={id:entry.workId,reference:work?.reference || 'Work item',title:work?.title || 'Work item',remoteHost:workHost,status:work?.status || 'open',ownerSessionId:work?.ownerSessionId};
-      const goalRevision=this.pendingWorkGoal(entry) ? work?.goalRevision : undefined;
-      return keyed(this.workKey(entry.workId,workHost),html`<div class="work-charm" data-work-id=${entry.workId} data-work-host=${workHost}>${renderWorkReference(reference,this.sessionId,host,(item,trigger,ownerOnly)=>this.openWorkItem(item.id,trigger,item.title,item.remoteHost,ownerOnly,ownerOnly ? undefined : goalRevision))}<span>${goalRevision ? 'has a goal to review' : entry.reportKind || (entry.proposedRevision || 0)>0 ? `has updated ${entry.reportKind || 'progress'}` : 'needs attention'}</span></div>`);
-    })}</section>`;
-  }
   private transcript(agents: AgentView[]) {
     const rows = this.transcriptRows();
     const start = rows.length <= 80 ? 0 : Math.min(this.visibleStart, rows.length);
@@ -3368,7 +3227,7 @@ export class ChisoSDKChat extends LitElement {
         const timeline = open && row.work.some(item => item.kind !== 'progress') ? this.workTimeline(block.turn, row.work, agents) : nothing;
         return html`<div class="block work" data-row-key=${row.key} data-row-index=${start + offset} ?data-working=${working}><details class="work-disclosure" ?open=${open}><summary @click=${(event: MouseEvent) => this.toggleWorkDisclosure(block.turn, event)}>${working ? html`<span class="pulse" aria-hidden="true"></span>` : nothing}<span class="activity-label">${this.activityLabel(block.turn)}</span>${icon(ChevronDown, { size: 14 })}</summary>${open ? html`<div class="work-items">${timeline}</div>` : nothing}</details></div>`;
       }
-      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'watch-alert' ? html`<chiso-watch-alert .alert=${block.output}></chiso-watch-alert>` : block.kind === 'work-digest' ? this.workDigestView() : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
+      return html`<div class="block ${block.kind}" data-row-key=${row.key} data-row-index=${start + offset}>${block.kind === 'watch-alert' ? html`<chiso-watch-alert .alert=${block.output}></chiso-watch-alert>` : block.kind === 'user' ? this.editingKey === block.key ? this.messageEdit(block) : html`${this.userBubble(block)}${this.messageActions(block)}` : block.kind === 'assistant' ? html`${block.channel === 'voice' ? html`<div class="speaker">Voice</div><div class="text voice-text">${block.text}</div>` : html`<div class="text">${this.markdown(block, block.key)}</div>`}${this.goalifyChoice(block)}${this.messageActions(block)}` : block.kind === 'question' ? this.questionCard(block) : block.kind === 'lane-report' ? this.laneCard(block) : block.kind === 'chat-message' ? this.chatMessageCard(block) : block.kind === 'delegate' ? this.agentCard(block, agents) : block.kind === 'status' && block.workId ? html`<div class="status">${this.workNotice(block.text, block.workId)}</div>` : html`<div class="${block.kind}">${block.text}</div>`}</div>`;
     })}<div class="virtual-spacer" style=${`height:${after}px`}></div>`;
   }
   private toggleWorkDisclosure(turn: number, event: MouseEvent) {
@@ -3993,9 +3852,8 @@ export class ChisoSDKChat extends LitElement {
   }
   private workNotice(text: string, id: string) {
     const record = this.workReferences.find(item => item.id === id);
-    const digest = this.workEntry(id)?.work;
-    const reference = record?.reference || digest?.reference || 'Open work';
-    const title = record?.title || digest?.title || text.split(': ').slice(1).join(': ') || 'Work item';
+    const reference = record?.reference || 'Open work';
+    const title = record?.title || text.split(': ').slice(1).join(': ') || 'Work item';
     const content = text.replace(new RegExp(`(?:Work\\s+)?${id}`, 'gi'), '').replace(/\s{2,}/g, ' ').trim();
     return html`${content} <a class="work-notice-link" href=${this.workHref(id)} aria-label=${`Open ${reference} in Work pane: ${title}`}
       @click=${(event:MouseEvent) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); this.openWorkItem(id, event.currentTarget as HTMLElement, title); }}>${reference}</a>`;

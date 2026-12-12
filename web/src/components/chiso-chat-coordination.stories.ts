@@ -296,3 +296,18 @@ const markHumanComplete:NonNullable<Story['play']> = async context => {
 export const HumanGraphCompletion:Story = {parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanGraphCompletionPhone:Story = {args:{narrow:true},parameters:{apiFixture:humanCompletionFixture()},play:markHumanComplete};
 export const HumanCompletionFailure:Story = {parameters:{apiFixture:humanCompletionFixture(true)},play:markHumanComplete};
+
+// The same compact row handles percentages in every status group.
+const percentageWork = [
+  {...base,id:'percent-mixed',reference:'Work #51',title:'Verify quiet chat progress',status:'active',ownerSessionId:builder,progress:'Checking desktop and phone behavior.',plan:[{id:'a',title:'Implement',status:'done'},{id:'b',title:'Verify',status:'in_progress'},{id:'c',title:'Release',status:'pending'},{id:'d',title:'Superseded approach',status:'skipped'}]},
+  {...base,id:'percent-complete-active',reference:'Work #52',title:'All steps done; Work remains active',status:'active',ownerSessionId:reviewer,plan:[{id:'a',title:'Implementation',status:'done'}]},
+  {...base,id:'percent-zero',reference:'Work #53',title:'Ready plan',status:'open',readiness:'ready',goalCondition:'Verify the ready plan',goalRevision:1,goalFiledRevision:1,plan:[{id:'a',title:'Begin',status:'pending'}]},
+  {...base,id:'percent-skipped',reference:'Work #54',title:'All plan steps skipped',status:'blocked',plan:[{id:'a',title:'Superseded',status:'skipped'}]},
+  {...base,id:'percent-missing',reference:'Work #55',title:'No plan filed yet',status:'open'},
+  {...base,id:'percent-finished',reference:'Work #56',title:'Delivered with one step skipped',status:'done',plan:[{id:'a',title:'Verify',status:'done'},{id:'b',title:'Superseded',status:'skipped'}]},
+];
+const percentageFixture:ApiFixture = request => request.method==='GET' && request.url.pathname.endsWith('/api/sdk-work')
+  ? fixtureJSON({work:percentageWork}) : fixture(request);
+export const PlanPercentages:Story = {parameters:{apiFixture:percentageFixture},play:showAll};
+export const PlanPercentagesPhone:Story = {...PlanPercentages,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const PlanPercentagesNarrow:Story = {...PlanPercentages,args:{narrow:true}};
