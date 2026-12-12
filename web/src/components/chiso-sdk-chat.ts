@@ -3749,10 +3749,14 @@ export class ChisoSDKChat extends LitElement {
         } catch { /* The server journal and reconnect remain authoritative. */ }
       }
       if (accepted) { this.pendingInputs.delete(id); releaseFiles(); return; }
+      // An unknown receipt leaves the human message optimistic in place.
+      // It is not a rejection and must not become another composer draft.
+      // Native events/history can still reconcile this same input ID later.
+      if (!notSent) { this.pendingInputs.delete(id); releaseFiles(); return; }
       if (this.activeSession !== sessionId) return;
       this.pendingInputs.delete(id);
       const detail = error instanceof Error ? error.message : String(error);
-      const message = notSent ? detail : `Delivery could not be confirmed. Check the conversation before sending again. ${detail}`;
+      const message = detail;
       const failed = this.blocks.findIndex(block=>block.key===key);
       const blocks = this.blocks.map(block=>block.key===key ? {...block,failed:true} : block);
       if (failed>=0) blocks.splice(failed+1,0,{key:++this.nextBlockKey,turn:blocks[failed].turn,kind:'error',id,text:message});
