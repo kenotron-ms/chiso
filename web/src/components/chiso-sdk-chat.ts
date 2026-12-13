@@ -2176,7 +2176,7 @@ export class ChisoSDKChat extends LitElement {
           const pending = blocks[pendingIndex];
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
           const generationTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
-          inputTurn = anchoredTurn ?? generationTurn ?? (pendingKey !== undefined && event.kind === 'user' ? this.currentTurn : pending.turn);
+          inputTurn = anchoredTurn ?? generationTurn ?? (event.kind === 'user' && (pendingKey !== undefined || pending.inputKind === 'steer') ? this.currentTurn : pending.turn);
           const accepted: Block = { ...pending, turn:inputTurn, kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? pending.text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || pending.attachments };
           if (inputTurn !== pending.turn) {
             // A late Stop can settle the old turn before native admission
