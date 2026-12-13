@@ -2191,6 +2191,7 @@ export class ChisoSDKChat extends LitElement {
     }
     else if (event.type === 'input.accepted' && event.source === 'voice') {
       const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
+      inputTurn = turn;
       this.voiceEntries = [...this.voiceEntries, { role:'task', text:event.text || '', at:event.at }];
       const card:Block = { key:++this.nextBlockKey, turn, kind:'chat-message', name:'voice', relation:'chat-to-chat', source:'voice', text:event.text || '', at:event.at, done:true };
       const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b=>b.turn>turn) : -1;
@@ -2204,6 +2205,7 @@ export class ChisoSDKChat extends LitElement {
       this.recoveryErrorDetail = '';
       if (event.source === 'recovery') {
         const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
+        inputTurn = turn;
         if (turn === this.currentTurn) this.busy = true;
         if (harness === 'antigravity') {
           inputTurn = turn;
@@ -2429,7 +2431,10 @@ export class ChisoSDKChat extends LitElement {
       this.busy = false;
       if (!this.replaying) void sdkChats.refresh();
     }
-    if ((event.type === 'input.accepted' || harness === 'antigravity' && event.type === 'input.submitted') && event.generationId && inputTurn !== undefined) this.generationTurns.set(event.generationId, inputTurn);
+    if ((event.type === 'input.accepted' || harness === 'antigravity' && event.type === 'input.submitted') && event.generationId && inputTurn !== undefined) {
+      this.generationTurns.set(event.generationId, inputTurn);
+      if (inputTurn === this.currentTurn && event.kind !== 'steer') this.turnGeneration = event.generationId;
+    }
     if (event.type === 'input.accepted' && inputTurn !== undefined && !this.turnModels.has(inputTurn) && (event.model || event.provider))
       this.turnModels.set(inputTurn, [[event.provider, event.model].filter(Boolean).join(' / ')]);
     if (inputTurn !== undefined && !this.turnFinished.has(inputTurn)) {
