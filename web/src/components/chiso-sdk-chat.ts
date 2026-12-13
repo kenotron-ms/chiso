@@ -1678,7 +1678,7 @@ export class ChisoSDKChat extends LitElement {
         if (older.from >= from) throw new Error('History pages did not advance.');
         from = older.from; hasMore = older.hasMore; events = [...older.events, ...events];
       }
-      if (cachedTurns && !events.some(event => event.type === 'input.accepted' || event.type === 'assistant.delta')) {
+      if (cachedTurns && !events.some(event => event.type === 'input.submitted' || event.type === 'input.accepted' || event.type === 'assistant.delta')) {
         throw new Error('The history response contained no displayable messages.');
       }
       this.historyFrom = from; this.historyTo = page.to; this.hasOlder = hasMore;
@@ -3793,11 +3793,18 @@ export class ChisoSDKChat extends LitElement {
       if (sessionId === this.activeSession) this.recoveryPending = false;
     }
   }
+  private stopGeneration(): string {
+    const chat = this.chat?.id === this.sessionId && (this.chat.remoteHost || '') === this.currentChatHost() ? this.chat : undefined;
+    const snapshot = chat?.state === 'working' ? chat.nativeActivityGeneration : undefined;
+    if (this.restoringView && snapshot) return snapshot;
+    return this.turnGeneration || snapshot || (chat?.harness !== 'codex' ? this.blocks.find(b => b.turn === this.currentTurn && b.kind === 'user' && b.inputKind !== 'steer')?.id : undefined) || '';
+  }
   private async stop() {
     if (!this.busy || this.stopPending()) return;
     const sessionId = this.sessionId;
     const turn = this.currentTurn;
-    const generation = this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id || '';
+    const generation = this.stopGeneration();
+    if (!generation) return;
     this.stopping = true;
     this.stopRequests.set(turn, {at:Date.now()});
     try {
@@ -3892,7 +3899,7 @@ export class ChisoSDKChat extends LitElement {
     const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
     const disabled = sideStart ? !this.draftHasContent || this.startingSideChat
       : mode === 'voice-open' ? !this.voiceAvailable
-      : mode === 'task-stop' ? this.stopPending()
+      : mode === 'task-stop' ? this.stopPending() || !this.stopGeneration()
       : mode === 'send' || mode === 'steer' ? (this.sideMode && !hasMessage) || this.attachments.some(a => a.uploading || !!a.error) || (this.busy && this.attachments.length > 0)
       : false;
     const glyph = mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'send' || mode === 'steer' ? ArrowUp : Square,{size:16});
@@ -3904,7 +3911,7 @@ export class ChisoSDKChat extends LitElement {
   private sendAgentButton() {
     const mode = this.agentDraftHasContent ? 'steer' : this.stopPending() || this.busy ? 'task-stop' : 'voice-open';
     const label = mode === 'steer' ? 'Send to root' : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop root turn and delegated agent' : this.voiceOpenLabel();
-    const disabled = mode === 'steer' ? false : mode === 'task-stop' ? this.stopPending() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
+    const disabled = mode === 'steer' ? false : mode === 'task-stop' ? this.stopPending() || !this.stopGeneration() : this.sideMode || !this.voiceAvailable || this.settingsPending || this.dictationActive || !!this.chat?.branchPending;
     return html`<chiso-ui-button class="send" size="small" variant="primary" icon-only accessible-label=${label} tooltip=${label} ?disabled=${disabled} @click=${() => mode === 'steer' ? void this.steerAgent() : mode === 'task-stop' ? void this.stop() : this.showVoice()}>${mode === 'voice-open' ? html`<chiso-ui-voice-bars></chiso-ui-voice-bars>` : icon(mode === 'steer' ? ArrowUp : Square,{size:16})}</chiso-ui-button>`;
   }
   private readonly onGoalChanged = (event: Event) => {
