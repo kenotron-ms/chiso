@@ -105,7 +105,8 @@ export class DeepSeekStream {
     this.emit(s.id, 'session.started', { nativeId: s.nativeId, capabilities: {
       approvals: false, transcript_read: false, interrupt: true, live_input: false,
       attributed_service_input: false, native_steering: false }, goalSourceId: this.goalSource });
-    this.publishGoal(await runtime.client.request('goal/get', { sessionId: s.nativeId }), false);
+    const observation = this.reserveGoalObservation();
+    this.publishGoal(await runtime.client.request('goal/get', { sessionId: s.nativeId }), false, observation);
   }
 
   async ensureRuntime() {
@@ -234,9 +235,12 @@ export class DeepSeekStream {
     }
   }
 
-  publishGoal(result, publish = true) {
+  reserveGoalObservation() {
+    return { goalSequence: ++this.goalSequence, at: new Date().toISOString() };
+  }
+
+  publishGoal(result, publish = true, observation = this.reserveGoalObservation()) {
     const goal = result.goal;
-    if (goal) this.nativeGoalOwned = true;
     const snapshot = { goal: goal?.objective || '',
       goalState: goal?.phase === 'active' && goal.activation === 'disarmed' ? 'paused'
         : goal?.phase === 'active' && !result.running ? 'awaiting-native-observation'
@@ -245,14 +249,19 @@ export class DeepSeekStream {
         ? 'Native continuation is disarmed after session attachment; explicit resume is required.' : ''),
       goalNativeId: this.session.nativeId, goalSourceId: this.goalSource,
       goalEpoch: goal?.id || '', goalCreatedAt: Math.floor((goal?.createdAt || 0) / 1000),
-      goalSequence: ++this.goalSequence, at: new Date().toISOString(), raw: { source: 'deepseek-native-goal', ...result } };
+      ...observation, raw: { source: 'deepseek-native-goal', ...result } };
+    if (observation.goalSequence <= (this.appliedGoalSequence || 0)) return this.goalSnapshot || snapshot;
+    this.appliedGoalSequence = observation.goalSequence;
+    if (goal) this.nativeGoalOwned = true;
+    this.goalSnapshot = snapshot;
     if (publish) this.emit(this.session.id, 'goal.progress', snapshot);
     return snapshot;
   }
 
   async readGoal() {
     await this.ensureRuntime();
-    return this.publishGoal(await this.harness.client.request('goal/get', { sessionId: this.session.nativeId }), false);
+    const observation = this.reserveGoalObservation();
+    return this.publishGoal(await this.harness.client.request('goal/get', { sessionId: this.session.nativeId }), false, observation);
   }
 
   async goal(cmd) {
@@ -263,9 +272,10 @@ export class DeepSeekStream {
     try {
       const current = await this.harness.client.request('goal/get', { sessionId: this.session.nativeId });
       const ref = current.goal ? { id: current.goal.id, revision: current.goal.revision } : undefined;
+      const observation = this.reserveGoalObservation();
       const result = await this.harness.client.request('goal/control', { sessionId: this.session.nativeId,
         action: cmd.action, objective: cmd.objective, paused: !!cmd.paused, ref });
-      return this.publishGoal(result);
+      return this.publishGoal(result, true, observation);
     } finally { this.goalControlPending = false; }
   }
 

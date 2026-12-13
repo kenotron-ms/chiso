@@ -43,6 +43,7 @@ export class UnifiedGoal {
 
   async read() {
     const at = new Date().toISOString();
+    const sequence = ++this.sequence;
     const observation = await this.task();
     const frame = await this.adapter.request('GET', `/api/sessions/${encodeURIComponent(this.adapter.nativeId)}`,
       undefined, 'native goal execution read');
@@ -56,17 +57,21 @@ export class UnifiedGoal {
     if (task?.status === 'active') {
       state = suspension?.state === 'paused' ? 'paused' : running ? 'active' : 'awaiting-native-observation';
     }
-    this.current = { task, row, observation };
-    return { goal: task?.objective || '', goalState: state,
+    const snapshot = { goal: task?.objective || '', goalState: state,
       goalReason: suspension?.state === 'paused' ? 'Native execution is paused at its saved frame.'
         : task?.status === 'paused' ? 'Native task continuation is paused. Work already in this turn may finish.'
         : state === 'awaiting-native-observation' ? 'The native task is armed; no running execution is observed. Send a human input or resume a saved native pause.'
         : task?.blockedReason || '',
       goalSummary: (task?.completionEvidence || []).join('\n'),
       goalNativeId: this.adapter.nativeId, goalSourceId: this.source,
-      goalEpoch: task?.id || '', goalSequence: ++this.sequence, at,
+      goalEpoch: task?.id || '', goalSequence: sequence, at,
       raw: { source: 'unified-native-task', task: observation, execution: {
         status: row.status, generation: row.collaborationGeneration, suspension } } };
+    if (sequence <= (this.appliedSequence || 0)) return this.snapshot || snapshot;
+    this.appliedSequence = sequence;
+    this.current = { task, row, observation };
+    this.snapshot = snapshot;
+    return snapshot;
   }
 
   async publish() {
@@ -129,7 +134,7 @@ export class UnifiedGoal {
     this.controlling = true;
     try {
       await this.adapter.ready;
-      await this.adapter.restoreMcp();
+      if (cmd.action !== 'pause') await this.adapter.restoreMcp();
       const id = `chiso-goal-${this.adapter.session.id}-${cmd.goalControlVersion}`;
       let before;
       try { before = await this.read(); }

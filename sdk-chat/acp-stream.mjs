@@ -740,25 +740,36 @@ export class ACPStream {
 
   async start() { await this.ready; }
 
-  observeOpenCodeGoal(goal, event) {
-    this.openCodeGoalState=goal;
-    const running=this.nativeExecutionEvent?.type==='session.execution.started';
+  reserveOpenCodeGoalObservation() {
+    return {goalSequence:++this.goalObservationSequence,at:new Date().toISOString()};
+  }
+
+  openCodeGoalSnapshot(goal, observation, execution = this.nativeExecutionEvent, event) {
+    const running=execution?.type==='session.execution.started';
     const snapshot={goal:goal?.objective||'',goalState:goal?.status==='active'&&!running?'awaiting-native-observation':goal?.status||'cleared',goalReason:goal?.reason||'',
       goalSummary:goal?.status==='complete'?goal.reason||'':'',goalNativeId:this.session.nativeId,
-      goalSourceId:this.goalSourceId,goalEpoch:goal?.id||'',goalSequence:++this.goalObservationSequence,
-      at:new Date().toISOString(),raw:{source:'opencode-native-goal',goal,event}};
+      goalSourceId:this.goalSourceId,goalEpoch:goal?.id||'',...observation,
+      raw:{source:'opencode-native-goal',goal,execution,event}};
+    if(observation.goalSequence<=(this.appliedOpenCodeGoalSequence||0))return this.openCodeGoalSnapshotValue||snapshot;
+    this.appliedOpenCodeGoalSequence=observation.goalSequence;
+    this.openCodeGoalState=goal;
+    this.openCodeGoalSnapshotValue=snapshot;
+    return snapshot;
+  }
+
+  observeOpenCodeGoal(goal, event, observation = this.reserveOpenCodeGoalObservation()) {
+    if(observation.goalSequence<=(this.appliedOpenCodeGoalSequence||0))return this.openCodeGoalSnapshotValue;
+    const snapshot=this.openCodeGoalSnapshot(goal,observation,this.nativeExecutionEvent,event);
     this.emit(this.session.id,'goal.progress',snapshot);
     return snapshot;
   }
 
   async readOpenCodeGoal() {
     if(!this.openCodeGoals)throw new Error('This retained or installed OpenCode runtime has no qualified scoped native goal transport. Keep ordinary chat, or explicitly create a new native-goal-capable chat.');
+    const observation=this.reserveOpenCodeGoalObservation();
     const current=await this.openCodeGoals.call('read');
     const goal=current.goal;
-    return {goal:goal?.objective||'',goalState:goal?.status==='active'&&current.execution?.type!=='session.execution.started'?'awaiting-native-observation':goal?.status||'cleared',goalReason:goal?.reason||'',
-      goalSummary:goal?.status==='complete'?goal.reason||'':'',goalNativeId:this.session.nativeId,
-      goalSourceId:this.goalSourceId,goalEpoch:goal?.id||'',goalSequence:++this.goalObservationSequence,
-      at:new Date().toISOString(),raw:{source:'opencode-native-goal',...current}};
+    return this.openCodeGoalSnapshot(goal,observation,current.execution);
   }
 
   async openCodeGoal(cmd) {
@@ -771,20 +782,23 @@ export class ACPStream {
       const before=await this.openCodeGoals.call('read');
       if(cmd.action==='resume'&&before.goal?.status==='completed')return {unsupported:true,message:'OpenCode resumes paused goals only. Set a new goal explicitly to restart a completed objective.'};
       if(cmd.action==='set'||cmd.action==='resume')this.nativeGoalOwnsExecution=true;
+      const observation=this.reserveOpenCodeGoalObservation();
       const result=await this.openCodeGoals.call('control',{action:cmd.action,objective:cmd.objective,paused:!!cmd.paused,
         expected:before.goal?{id:before.goal.id,updatedAt:before.goal.updatedAt}:null});
-      return this.observeOpenCodeGoal(result.goal);
+      return this.observeOpenCodeGoal(result.goal,undefined,observation);
     }finally{this.nativeGoalControlPending=false;}
   }
 
-  observeOpenCodeExecution(event) {
+  observeOpenCodeExecution(event, observation = this.reserveOpenCodeGoalObservation()) {
     if(this.closed)return;
+    if(observation.goalSequence<=(this.openCodeExecutionSequence||0))return;
+    this.openCodeExecutionSequence=observation.goalSequence;
     const data=event.data||{};
     if(event.type.startsWith('session.execution.'))this.nativeExecutionEvent=event;
     if(event.type==='session.execution.started'&&(this.nativeGoalOwnsExecution||this.openCodeGoalState?.status==='active')){
       this.nativeGoalOwnsExecution=true;this.nativeExecutionId=event.id;this.busy=true;this.session.busy=true;
-      this.emit(this.session.id,'turn.started',{id:event.id,generationId:event.id});
-      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event);
+      this.emit(this.session.id,'turn.started',{id:event.id,generationId:event.id,at:observation.at});
+      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event,observation);
       return;
     }
     if(!this.nativeGoalOwnsExecution)return;
@@ -795,8 +809,8 @@ export class ACPStream {
     else if(['session.execution.succeeded','session.execution.interrupted','session.execution.failed'].includes(event.type)){
       this.nativeGoalOwnsExecution=false;this.busy=false;this.session.busy=false;
       this.emit(this.session.id,event.type.endsWith('failed')?'error':event.type.endsWith('interrupted')?'turn.cancelled':'turn.completed',
-        {id:event.id,generationId:this.nativeExecutionId,message:data.error?.message||data.reason});
-      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event);
+        {id:event.id,generationId:this.nativeExecutionId,at:observation.at,message:data.error?.message||data.reason});
+      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event,observation);
     }
   }
 

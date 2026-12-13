@@ -238,7 +238,7 @@ export class UnifiedStream {
     const initialStream = await this.openEventStream();
     if (this.closed) { initialStream.controller.abort(); return; }
     this.session.nativeId = this.nativeId;
-    this.emit(this.session.id, 'session.started', { id: `unified:session:${this.nativeId}`,
+    this.emit(this.session.id, 'session.started', { id: `unified:session:${this.nativeId}:${this.goals.source}`,
       nativeId: this.nativeId, capabilities, goalSourceId: this.goals.source });
     this.applySnapshot(first);
     this.followPromise = this.follow(initialStream);
