@@ -1,4 +1,5 @@
 import { NotificationErrors } from '../lib/notification-errors.js';
+import { nativeBrowserLayers, nativeLayerChange } from '../lib/native-browser-layers.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import { goalControl } from '../lib/goal-controls.js';
@@ -303,6 +304,7 @@ export class ChisoSDKUtility extends LitElement {
   override createRenderRoot() { return this; }
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener(nativeLayerChange,this.nativeLayersChanged);
     this.addEventListener(fileReferenceOpen, this.openFileReference);
     window.addEventListener('chiso-file-removed', this.receiveFileMutation);
     if (typeof BroadcastChannel !== 'undefined') {
@@ -378,6 +380,7 @@ export class ChisoSDKUtility extends LitElement {
     this.pagesPollTimer = window.setInterval(() => { if (this.activeTab === 'pages' && this.pages && !this.pageSaving && !this.pagesConflict) void this.refreshPages(); }, 2500);
   }
   override disconnectedCallback() {
+    window.removeEventListener(nativeLayerChange,this.nativeLayersChanged);
     this.removeEventListener(fileReferenceOpen, this.openFileReference);
     window.removeEventListener('chiso-file-removed', this.receiveFileMutation);
     this.filesChannel?.close();
@@ -624,14 +627,18 @@ export class ChisoSDKUtility extends LitElement {
   }
   @state() private workHost?: string;
 
-  async showWorkItem(id: string, host?: string, notice?: string, goalRevision?: number): Promise<void> {
+  async showWorkItem(id: string, host?: string, notice?: string, goalRevision?: number, signal?:AbortSignal): Promise<void> {
+    if(signal?.aborted)return;
     this.workHost = host;
     this.showPanel('coordination');
     await this.updateComplete;
+    if(signal?.aborted)return;
     const work = this.querySelector<import('./chiso-chat-coordination.js').ChisoChatCoordination>('chiso-chat-coordination');
     await work?.updateComplete;
-    work?.showWorkItem(id, notice, goalRevision);
+    if(signal?.aborted)return;
+    await work?.showWorkItem(id,notice,goalRevision,signal);
   }
+
   setVoiceLevels(levels: readonly number[]): void {
     this.querySelector<ChisoVoiceCompanion>('chiso-voice-companion')?.setLevels(levels);
   }
@@ -757,6 +764,7 @@ export class ChisoSDKUtility extends LitElement {
     this.paintAll();
   };
   private hideBrowser() { this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}}); }
+  private readonly nativeLayersChanged=()=>this.layoutBrowser();
   private activateBrowser(tab: UtilityTab) {
     this.browserError = '';
     if (this.browserRestoring.has(tab.id)) { this.browserSend({type:'status'}); return; }
@@ -771,7 +779,8 @@ export class ChisoSDKUtility extends LitElement {
     const viewport = this.querySelector<HTMLElement>('.native-browser-viewport');
     if (!viewport) return;
     const rect = viewport.getBoundingClientRect();
-    this.browserSend({type:'layout', visible:!!this.currentTab.url, rect:{X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height}});
+    const layers=nativeBrowserLayers(viewport);
+    this.browserSend({type:'layout', visible:!!this.currentTab.url&&!layers.blocked, rect:{X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height},exclusions:layers.regions});
   }
   private receiveBrowserState = (event: Event) => {
     const state = (event as CustomEvent<BrowserState>).detail;

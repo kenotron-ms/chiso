@@ -117,6 +117,7 @@ export class ChisoChatCoordination extends LitElement {
   private poll?: number;
   private loading = false;
   private refreshKey = 0;
+  private detailRequest=0;
   private refreshFailures = 0;
   private nextRefreshAt = 0;
   private readonly resumeWorkReads = () => {this.nextRefreshAt = 0; void this.refresh();};
@@ -690,6 +691,7 @@ export class ChisoChatCoordination extends LitElement {
   @state() private navigationNotice = '';
 
   private openDetail(item: WorkItem, notice = '', goalRevision?: number) {
+    this.detailRequest++;
     this.navigationNotice = notice;
     this.error = '';
     if (this.detail?.id !== item.id) {
@@ -731,16 +733,21 @@ export class ChisoChatCoordination extends LitElement {
     void this.refresh();
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.label-filter')?.focus());
   }
-  showWorkItem(id: string, notice?: string, goalRevision?: number) { void this.openDependency(id, notice, goalRevision); }
-  private async openDependency(id: string, notice?: string, goalRevision?: number) {
+  showWorkItem(id: string, notice?: string, goalRevision?: number, signal?:AbortSignal):Promise<void> {
+    return this.openDependency(id,notice,goalRevision,signal);
+  }
+  private async openDependency(id: string, notice?: string, goalRevision?: number, signal?:AbortSignal) {
+    if(signal?.aborted)return;
+    const request=++this.detailRequest, key=this.refreshKey;
+    const current=()=>this.isConnected && !signal?.aborted && request===this.detailRequest && key===this.refreshKey;
     const found = this.work.find(item => item.id === id);
     if (found && !goalRevision) { this.openDetail(found, notice); return; }
-    const key = this.refreshKey;
     try {
-      const item = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(id)}`);
-      if (key === this.refreshKey) this.openDetail(item, notice, goalRevision);
-    } catch (error) { if (key === this.refreshKey) this.error = String(error); }
+      const item = await this.request<WorkItem>(`/api/sdk-work/${encodeURIComponent(id)}`,{signal});
+      if(current())this.openDetail(item,notice,goalRevision);
+    } catch (error) { if(current())this.error=String(error); }
   }
+
   private loadDependencyReferences(ids: string[]) {
     for (const id of ids) {
       if (this.work.some(item => item.id === id) || this.dependencyReferences[id] || this.loadingDependencies.has(id)) continue;

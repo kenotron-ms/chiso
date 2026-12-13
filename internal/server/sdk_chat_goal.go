@@ -297,6 +297,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
 		}
+		if chat.Harness == "antigravity" && req.Action == "approve" && req.StartBy != "human" {
+			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
+		}
 		if (req.Action == "resume" || req.Action == "start") && workGoalAchievedState(document.State) {
 			if gap := nativeCompletedGoalResumeGap(chat.Harness); gap != "" {
 				return &goalRequestError{http.StatusUnprocessableEntity, gap}

@@ -57,31 +57,32 @@ func (b *syncBuffer) String() string {
 }
 
 type Companion struct {
-	mu              sync.Mutex
-	localStartMu    sync.Mutex
-	bridgeMu        sync.Mutex
-	updateMu        sync.Mutex
-	autoMu          sync.Mutex
-	autoRecord      macAutomaticRecord
-	macUpdaterReady atomic.Bool
-	autoStop        chan struct{}
-	autoWake        chan struct{}
-	app             *application.App
-	token           string
-	settings        Settings
-	local           *runningLocal
-	localError      string
-	activeChisoURL  string
-	forwards        map[int]*runningForward
-	browserSeq      int
-	browserTabs     map[string]*browserTab
-	activeBrowser   string
-	browserRect     browserRect
-	browserVisible  bool
-	browserControl  *http.Server
-	browserListener net.Listener
-	browserSocket   string
-	browserRefs     map[string]browserRefSnapshot
+	mu                sync.Mutex
+	localStartMu      sync.Mutex
+	bridgeMu          sync.Mutex
+	updateMu          sync.Mutex
+	autoMu            sync.Mutex
+	autoRecord        macAutomaticRecord
+	macUpdaterReady   atomic.Bool
+	autoStop          chan struct{}
+	autoWake          chan struct{}
+	app               *application.App
+	token             string
+	settings          Settings
+	local             *runningLocal
+	localError        string
+	activeChisoURL    string
+	forwards          map[int]*runningForward
+	browserSeq        int
+	browserTabs       map[string]*browserTab
+	activeBrowser     string
+	browserRect       browserRect
+	browserExclusions []browserExclusion
+	browserVisible    bool
+	browserControl    *http.Server
+	browserListener   net.Listener
+	browserSocket     string
+	browserRefs       map[string]browserRefSnapshot
 }
 
 func (c *Companion) authorize(token string) error {
