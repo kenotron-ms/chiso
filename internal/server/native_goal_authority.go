@@ -127,6 +127,22 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if *event.Goal != "" {
 		document.AppliedRevision = document.RequestedRevision
 	}
+	// Antigravity exposes native cancellation, not a persistent pause. Keep
+	// NativeGoal.State as observed; the application hold is separate policy.
+	if chat.Harness == "antigravity" && (event.GoalState == "cancelled" || event.GoalState == "complete") && event.GoalControlVersion != nil {
+		for index := len(document.Receipts) - 1; index >= 0; index-- {
+			receipt := document.Receipts[index]
+			if receipt.Action == "evidence" || receipt.ControlVersion != document.ControlVersion || receipt.Revision != document.RequestedRevision {
+				continue
+			}
+			if receipt.Action == "pause" && (document.HumanPaused || document.AgentPauseRevision == document.RequestedRevision) {
+				document.State = "paused"
+			} else if receipt.Action == "clear" {
+				document.State, document.AppliedRevision = "cleared", 0
+			}
+			break
+		}
+	}
 	if !pending {
 		for i := range document.Receipts {
 			receipt := &document.Receipts[i]
@@ -138,9 +154,9 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			case "set", "approve":
 				matches = matches && receipt.Objective == *event.Goal
 			case "pause":
-				matches = matches && event.GoalState == "paused"
+				matches = matches && document.State == "paused"
 			case "clear":
-				matches = matches && event.GoalState == "cleared"
+				matches = matches && document.State == "cleared"
 			case "resume", "start":
 				matches = matches && (event.GoalState == "active" || event.GoalState == "continuing" || event.GoalState == "complete")
 			default:
@@ -155,7 +171,7 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			}
 		}
 		// An observation never supplies authority to release a human hold.
-		if event.GoalState != "paused" {
+		if document.State != "paused" {
 			document.AgentPauseRevision = 0
 		}
 	}
@@ -215,9 +231,13 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	h.mu.Lock()
 	live := h.chats[chat.ID]
 	latest, readErr := h.goals.currentState(chat)
+	presentedGoal := *event.Goal
+	if readErr == nil && latest.State == "cleared" {
+		presentedGoal = ""
+	}
 	if readErr == nil && live != nil && live.NativeID == chat.NativeID && live.Harness == chat.Harness && latest.NativeGoal != nil &&
 		latest.NativeGoal.Condition == *event.Goal && latest.NativeGoal.State == event.GoalState &&
-		latest.NativeGoal.CreatedAt == event.GoalCreatedAt && latest.NativeGoal.Epoch == event.GoalEpoch && live.Goal == *event.Goal && live.GoalState == event.GoalState {
+		latest.NativeGoal.CreatedAt == event.GoalCreatedAt && latest.NativeGoal.Epoch == event.GoalEpoch && live.Goal == presentedGoal && live.GoalState == latest.State {
 		h.observeGoalLocked(live, event)
 		h.mu.Unlock()
 		return nil

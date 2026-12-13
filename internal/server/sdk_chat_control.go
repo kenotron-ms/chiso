@@ -53,6 +53,10 @@ func (h *sdkChatHost) saveControlLocked(receipt sdkControlReceipt) error {
 }
 
 func (h *sdkChatHost) acceptedEventLocked(id, inputID string) bool {
+	return h.inputEventLocked(id, inputID, "input.accepted")
+}
+
+func (h *sdkChatHost) inputEventLocked(id, inputID, eventType string) bool {
 	f, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err != nil {
 		return false
@@ -62,7 +66,7 @@ func (h *sdkChatHost) acceptedEventLocked(id, inputID string) bool {
 	scan.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for scan.Scan() {
 		var event sdkEvent
-		if json.Unmarshal(scan.Bytes(), &event) == nil && event.Type == "input.accepted" && event.InputID == inputID {
+		if json.Unmarshal(scan.Bytes(), &event) == nil && event.Type == eventType && event.InputID == inputID {
 			return true
 		}
 	}

@@ -739,7 +739,18 @@ async function command(cmd) {
   if (op === 'goal') {
     if (s.harness === 'amplifier-unified') return await s.native.goals.control(cmd);
     if (s.harness === 'deepseek') return await s.native.goal(cmd);
-    if (s.acp && ['antigravity','opencode'].includes(s.harness)) return await s.acp.goal(cmd);
+    if (s.acp && s.harness === 'opencode') return await s.acp.goal(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      // Reuse send admission so a goal cannot overtake ordinary prompt
+      // preparation. Release after native submission, before its receipt.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.goal(cmd, releaseAdmission); }
+      finally { releaseAdmission(); }
+    }
     if (s.copilot) return await s.copilot.goal(cmd);
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
@@ -801,6 +812,15 @@ async function command(cmd) {
   if (op === 'select') {
     if (s.native) return await s.native.select(cmd);
     if (s.copilot) return s.copilot.select(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.select(cmd); }
+      finally { releaseAdmission(); }
+    }
     if (s.acp) return await s.acp.select(cmd);
     if (s.busy) throw new Error('Finish the current turn before changing settings');
     const options = await command({ op: 'options', sessionId });
@@ -864,6 +884,12 @@ async function command(cmd) {
       // steering continues to require its originally addressed generation.
       delete input.expectedGenerationId;
     }
+    if (cmd.directHuman && s.harness === 'antigravity') {
+      await s.acp.ready;
+      const current = s.acp.options();
+      if (input.model && input.model !== current.model || input.effort && input.effort !== current.effort)
+        throw new Error('Chat settings changed. Review controls before sending again.');
+    }
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');
     if (input.kind === 'steer' && !(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
@@ -890,7 +916,9 @@ ${input.content || ''}`;
       s.memoryPending.set(input.id, { revision: memory.revision, included, bytes: included ? Buffer.byteLength(memory.text) : 0,
         surface: 'native-prompt-reference', indexes: included ? indexes : pointers });
     }
-    if (s.acp) return await s.acp.send(input);
+    if (s.acp) {
+      return await s.acp.send(input, s.harness === 'antigravity' ? releaseAdmission : undefined);
+    }
     if (s.copilot) return await s.copilot.send(input);
     if (s.native) return await s.native.send(input);
     if (s.harness === 'claude') {

@@ -53,6 +53,9 @@ func (h *sdkChatHost) workerRecoveryAuthorityLocked(item *sdkWorkItem, chat *sdk
 	if !workGoalMatches(&candidate, chat.ID, goal) || goal.RequestedRevision == 0 || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
 		return false, "The current goal receipt does not authorize the exact filed Work condition."
 	}
+	if antigravityWorkTerminalReceipt(item, chat, goal) != nil {
+		return false, "The native goal already reported completion; reconcile its terminal receipt instead of sending recovery input."
+	}
 	return true, ""
 }
 

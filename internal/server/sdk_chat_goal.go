@@ -381,6 +381,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Action == "clear" {
 			document.AgentPauseRevision = 0
+			if human && chat.Harness == "antigravity" {
+				document.HumanPaused = false
+			}
 		}
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false

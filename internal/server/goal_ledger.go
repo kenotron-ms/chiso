@@ -391,7 +391,7 @@ func goalCapabilityGap(harness string) string {
 	case "pi":
 		return "Pi has no native goal lifecycle in its installed SDK. Goal-backed execution is unsupported; ordinary chat remains available."
 	case "antigravity":
-		return "Native agy ACP /goal. Pause and Clear wait for native ACP cancellation. Completion requires both the terminal CLI marker and the settled native ACP result. Historical activation receipts cannot prove current execution; independent native goal reads are unavailable."
+		return "Native /goal execution. Pause cancels the native goal and holds its unchanged objective; Resume explicitly starts it again. Cancellation requires its native lifecycle marker and completed request. Independent native goal reads are unavailable."
 	default:
 		return "Native goal controls are unavailable for this harness."
 	}
@@ -443,7 +443,14 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 				document.State = "awaiting-native-observation"
 			}
 		} else if event.Type == "session.uncertain" {
-			document.State = "uncertain"
+			terminalNative := document.NativeGoal != nil && (document.NativeGoal.State == "complete" || document.NativeGoal.State == "cancelled")
+			if chat.Harness == "antigravity" && terminalNative && (document.State == "complete" || document.State == "paused" || document.State == "cleared") {
+				// Input/transport uncertainty does not undo an observed native
+				// terminal state or the controller hold over that state.
+				document.ExecutionState = event.Type
+			} else {
+				document.State = "uncertain"
+			}
 		} else if event.Type == "goal.capability" {
 			document.Gap = event.Message
 			if slices.Contains([]string{"active", "continuing", "awaiting-native-observation"}, document.State) {
@@ -463,6 +470,12 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 		if err := h.syncGoalWorkScopeLocked(chat, accepted, event); err != nil {
 			chat.GoalReason = "Native Work synchronization pending: " + err.Error()
 			return false
+		}
+	}
+	if !staleSnapshot && chat.Harness == "antigravity" && accepted.NativeGoal != nil {
+		chat.Goal, chat.GoalState = accepted.NativeGoal.Condition, accepted.State
+		if accepted.State == "cleared" {
+			chat.Goal = ""
 		}
 	}
 	return !staleSnapshot

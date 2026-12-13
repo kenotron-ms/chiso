@@ -633,11 +633,14 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		c.LastActivity = "Turn completed"
 	case "goal.progress", "goal.snapshot":
 		if goalSnapshotCurrent {
-			if event.Goal != nil {
-				c.Goal = *event.Goal
+			if c.Harness != "antigravity" {
+				if event.Goal != nil {
+					c.Goal = *event.Goal
+				}
+				c.GoalState = event.GoalState
 			}
-			c.GoalState, c.GoalReason, c.GoalSummary = event.GoalState, event.GoalReason, event.GoalSummary
-			c.LastActivity = "Goal: " + event.GoalState
+			c.GoalReason, c.GoalSummary = event.GoalReason, event.GoalSummary
+			c.LastActivity = "Goal: " + c.GoalState
 		}
 	case "turn.cancelled":
 		c.RecoveryChecking = false
@@ -3403,13 +3406,30 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		// accept the input. Keep the HTTP request open until the harness returns
 		// its receipt so the browser does not invite a duplicate retry.
 		h.workSendMu.RLock()
-		defer h.workSendMu.RUnlock()
+		workSendLocked := true
+		defer func() {
+			if workSendLocked {
+				h.workSendMu.RUnlock()
+			}
+		}()
 		adapterLock := h.adapterLock(id)
 		adapterLock.Lock()
-		defer adapterLock.Unlock()
+		adapterLocked := true
+		defer func() {
+			if adapterLocked {
+				adapterLock.Unlock()
+			}
+		}()
 		if h.acceptedEventLocked(id, req.ID) {
 			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
 			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
+			return
+		}
+		if c.Harness == "antigravity" && h.inputEventLocked(id, req.ID, "input.submitted") {
+			// A previous submission may have reached the native runtime even
+			// after its adapter exited. Missing acceptance never permits replay.
+			w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
+			http.Error(w, "This input was already submitted; native confirmation is still unavailable. Check its history before sending a new message.", http.StatusConflict)
 			return
 		}
 		if req.AdmissionConfiguration != "" {
@@ -3526,16 +3546,54 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		// agent and scheduler sends retain their explicit admission fences.
 		directHuman := (req.Kind == "user" || req.Kind == "steer") && (req.Source == "" || req.Source == "browser" || req.Source == "side-chat")
 		sendArgs := map[string]any{"sessionId": id, "directHuman": directHuman, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}}
+		// Native Antigravity keeps the correction RPC pending until another
+		// prompt or task completion. Validation is serialized; its native
+		// acknowledgement must not hold subsequent human text behind that RPC.
+		releaseAntigravityAdmission := func() {
+			if adapterLocked && c.Harness == "antigravity" && directHuman && len(attachments) == 0 {
+				adapterLock.Unlock()
+				adapterLocked = false
+				// Goal Pause takes the Work writer gate. A direct human
+				// correction must not hold it until the native task ends.
+				h.workSendMu.RUnlock()
+				workSendLocked = false
+			}
+		}
+		releaseAntigravityAdmission()
 		result, err := h.call(ctx, "send", sendArgs)
 		if directHuman && err != nil && err.Error() == "Session is not resident; resume it first" {
 			// The sidecar rejects this before entering send admission. A runtime
 			// replacement between resume and send therefore permits one fresh
 			// attachment, using the same input identity. Never retry uncertainty.
+			if !workSendLocked {
+				h.workSendMu.RLock()
+				workSendLocked = true
+			}
+			if !adapterLocked {
+				adapterLock.Lock()
+				adapterLocked = true
+			}
 			if err = h.resume(ctx, c); err == nil {
+				releaseAntigravityAdmission()
 				result, err = h.call(ctx, "send", sendArgs)
 			}
 		}
 		if err != nil {
+			if directHuman && c.Harness == "antigravity" && err.Error() == "Chat settings changed. Review controls before sending again." {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if directHuman && len(attachments) > 0 && err.Error() == "Attachments require a new turn; send the text now or retry the files after this turn finishes" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if c.Harness == "antigravity" && err.Error() == "Turn ended before the steer could be delivered" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			// These adapter-owned checks run before staging or native send.
 			// Other harness errors and transport failures remain uncertain.
 			if c.Harness == "amplifier-unified" && (err.Error() == "Chat settings changed. Review controls before sending again." || err.Error() == "Access policy changed. Review controls before sending again.") {
