@@ -262,6 +262,11 @@ export const GoalAchieved: Story = {
   args:{...Goal.args,sessionId:sessionId('goal-achieved'),goalState:'achieved',goalLabel:'Goal achieved'},
   parameters:{apiFixture:utilityFixture(sessionId('goal-achieved'))},
 };
+export const NativeCompletedGoalWithoutReset: Story = {
+  ...GoalAchieved,
+  args:{...GoalAchieved.args,goalResetSupported:false,
+    goalFeedback:'This native runtime resumes saved pauses. Set a new goal explicitly to restart.'},
+};
 export const FileTreeUnavailable: Story = {
   args:{sessionId:sessionId('tree-error')},parameters:{apiFixture:utilityFixture(sessionId('tree-error'))},
 };

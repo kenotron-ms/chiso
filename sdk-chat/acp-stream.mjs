@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import { OpenCodeGoalClient } from './opencode-goal-client.mjs';
+import { importOpenCodeCredentials } from './opencode-credentials.mjs';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
 import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
@@ -164,6 +165,11 @@ class ACPRuntime {
       }
     }
     this.environment=harness==='opencode'?opencodeEnvironment(mcpServers,this.nativeGoalBridge,this.nativeStateRoot):launch?.env||process.env;
+    if (harness === 'opencode' && this.nativeStateRoot) {
+      await importOpenCodeCredentials(command, opencodeEnvironment([]),
+        opencodeEnvironment([], null, this.nativeStateRoot), session.cwd);
+      if (this.stopping) throw new Error('Native runtime was stopped during credential preparation');
+    }
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
       env: this.environment,

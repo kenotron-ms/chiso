@@ -297,8 +297,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
 		}
-		if chat.Harness == "antigravity" && req.Action == "approve" && req.StartBy != "human" {
-			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
+		if req.Action == "approve" && req.StartBy != "human" && nativePausedGoalInstallGap(chat.Harness) != "" {
+			return &goalRequestError{http.StatusUnprocessableEntity, "This native runtime cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
 		}
 		if (req.Action == "resume" || req.Action == "start") && workGoalAchievedState(document.State) {
 			if gap := nativeCompletedGoalResumeGap(chat.Harness); gap != "" {
@@ -381,12 +381,6 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		if !human && req.Action == "pause" && slices.Contains([]string{"active", "continuing", "awaiting-native-observation"}, document.State) && document.ExecutionAuthorizedRevision == document.RequestedRevision {
 			document.AgentPauseRevision = document.RequestedRevision
-		}
-		if req.Action == "clear" {
-			document.AgentPauseRevision = 0
-			if human && chat.Harness == "antigravity" {
-				document.HumanPaused = false
-			}
 		}
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
@@ -645,13 +639,29 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		}
 	}
 	var native struct {
-		Unsupported bool    `json:"unsupported"`
-		Message     string  `json:"message"`
-		GoalState   string  `json:"goalState"`
-		Goal        *string `json:"goal"`
+		Unsupported        bool    `json:"unsupported"`
+		Message            string  `json:"message"`
+		GoalState          string  `json:"goalState"`
+		Goal               *string `json:"goal"`
+		GoalControlVersion int     `json:"goalControlVersion"`
+		Raw                struct {
+			Revision   int    `json:"revision"`
+			Source     string `json:"source"`
+			Action     string `json:"action"`
+			StopReason string `json:"stopReason"`
+		} `json:"raw"`
 	}
 	if err == nil && len(result) > 0 {
 		_ = json.Unmarshal(result, &native)
+	}
+	clearAcknowledged := native.GoalState == "cleared" && native.Goal != nil && *native.Goal == ""
+	if chat.Harness == "antigravity" {
+		// Native cancellation and the controller hold are distinct. Only this
+		// Clear's settled, bound native receipt can release the existing hold.
+		clearAcknowledged = slices.Contains([]string{"cancelled", "complete"}, native.GoalState) &&
+			native.Goal != nil && *native.Goal == objective && native.GoalControlVersion == controlVersion &&
+			native.Raw.Revision == revision && native.Raw.Source == "agy-acp-goal-hold" &&
+			native.Raw.Action == "clear" && native.Raw.StopReason == "end_turn"
 	}
 	_, saveErr := h.goals.update(chat, func(document *goalDocument) error {
 		for index := range document.Receipts {
@@ -661,10 +671,14 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			}
 			receipt.Status = "acknowledged"
 			receipt.Native = result
-			if err == nil && !native.Unsupported && action == "clear" && native.GoalState == "cleared" && native.Goal != nil && *native.Goal == "" && document.ControlVersion == controlVersion && strings.HasPrefix(receipt.Actor, "human") {
+			if err == nil && !native.Unsupported && action == "clear" && clearAcknowledged &&
+				document.ControlVersion == controlVersion && document.RequestedRevision == revision && receipt.Revision == revision {
 				// A confirmed explicit human Clear ends the old goal's hold.
 				// A failed Clear or a newer Pause never releases it.
-				document.HumanPaused = false
+				document.AgentPauseRevision = 0
+				if strings.HasPrefix(receipt.Actor, "human") {
+					document.HumanPaused = false
+				}
 			}
 			if native.Unsupported {
 				receipt.Status = "unsupported"

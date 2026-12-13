@@ -28,12 +28,13 @@ export default {
       for (const [socket, watched] of clients) if (watched === sessionID) send(socket,value);
     };
     const server = createServer(socket => {
+      socket.setEncoding('utf8');
       clients.set(socket, null);
       let buffer = '';
       socket.on('close',()=>clients.delete(socket));
       socket.on('error',()=>{});
       socket.on('data', chunk => {
-        buffer += chunk.toString('utf8');
+        buffer += chunk;
         if (buffer.length > 32768) { socket.destroy(); return; }
         let index;
         while ((index=buffer.indexOf('\n'))>=0) {

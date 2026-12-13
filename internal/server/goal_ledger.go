@@ -366,7 +366,7 @@ func nativePausedGoalInstallGap(harness string) string {
 }
 
 func nativeCompletedGoalResumeGap(harness string) string {
-	if harness == "opencode" || harness == "amplifier-unified" {
+	if harness == "opencode" || harness == "amplifier-unified" || harness == "deepseek" {
 		return "This native runtime resumes saved pauses; it cannot reset a completed objective through Resume. Set a new goal explicitly."
 	}
 	return ""

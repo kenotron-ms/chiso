@@ -83,10 +83,21 @@ export class UnifiedGoal {
   observe() {
     // Single-flight observation only, driven by the native session's SSE feed.
     // No timers, generated input or second goal loop.
-    if (this.reading || this.adapter.closed) return;
-    this.reading = this.publish().catch(error => {
-      if (this.current?.task) this.adapter.emit(this.adapter.session.id, 'goal.capability', { message: error.message });
-    }).finally(() => { this.reading = null; });
+    if (this.adapter.closed) return;
+    this.dirty = true;
+    if (this.reading) return;
+    this.reading = (async () => {
+      do {
+        this.dirty = false;
+        try { await this.publish(); }
+        catch (error) {
+          if (this.current?.task) this.adapter.emit(this.adapter.session.id, 'goal.capability', { message: error.message });
+        }
+      } while (this.dirty && !this.adapter.closed);
+    })().finally(() => {
+      this.reading = null;
+      if (this.dirty && !this.adapter.closed) this.observe();
+    });
   }
 
   async mutateTask(operation, args, commandId) {

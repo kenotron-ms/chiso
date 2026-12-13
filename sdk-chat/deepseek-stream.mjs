@@ -82,7 +82,7 @@ export class DeepSeekStream {
           } else if (this.nativeGoalOwned && !this.ordinaryRun) {
             if (note.method === 'session.status') {
               const running = note.params.status === 'running';
-              if (running && !s.busy) { s.busy = true; this.emit(s.id, 'turn.started'); }
+              if (running && !s.busy) { this.failure = ''; s.busy = true; this.emit(s.id, 'turn.started'); }
               else if (!running && s.busy) { s.busy = false; this.emit(s.id, this.failure ? 'error' : 'turn.completed', this.failure ? {message:this.failure} : {}); }
             } else this.onNotification(note);
           }

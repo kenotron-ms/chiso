@@ -15,10 +15,11 @@ export class OpenCodeGoalClient {
       try{this.socket=await new Promise((resolve,reject)=>{const socket=connect(this.path);socket.once('connect',()=>{socket.removeListener('error',reject);resolve(socket);});socket.once('error',reject);});break;}
       catch(error){if(Date.now()>=deadline)throw new Error(`OpenCode native goal transport is unavailable: ${error.message}`);await new Promise(r=>setTimeout(r,100));}
     }
+    this.socket.setEncoding('utf8');
     this.socket.on('error',error=>this.fail(error));
     this.socket.on('close',()=>{this.adapter.openCodeGoalReady=false;this.fail(new Error('OpenCode native goal connection closed; controls were not replayed'));});
     this.socket.on('data',chunk=>{
-      this.buffer+=chunk.toString('utf8');let index;
+      this.buffer+=chunk;let index;
       while((index=this.buffer.indexOf('\n'))>=0){const line=this.buffer.slice(0,index);this.buffer=this.buffer.slice(index+1);let frame;try{frame=JSON.parse(line);}catch{this.fail(new Error('Malformed native goal event'));return;}
         if(frame.id){const pending=this.pending.get(frame.id);if(!pending)continue;this.pending.delete(frame.id);clearTimeout(pending.timer);frame.error?pending.reject(new Error(frame.error)):pending.resolve(frame.result);}
         else if(frame.type==='goal')this.adapter.observeOpenCodeGoal(frame.event.data.goal,frame.event);
