@@ -3792,17 +3792,14 @@ export class ChisoSDKChat extends LitElement {
     if (!this.busy || this.stopPending()) return;
     const sessionId = this.sessionId;
     const turn = this.currentTurn;
-    const antigravity = this.chat?.harness === 'antigravity';
-    const generation = antigravity ? this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id : undefined;
+    const generation = this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id || '';
     this.stopping = true;
     this.stopRequests.set(turn, {at:Date.now()});
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST', ...(antigravity ? {headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedGenerationId:generation})} : {}) });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedGenerationId:generation}) });
       if (!response.ok) throw new Error(await response.text());
-      if (antigravity) {
-        const receipt = await response.json() as {status?:string};
-        if (receipt.status === 'not-current' && sessionId === this.activeSession) this.stopRequests.delete(turn);
-      }
+      const receipt = await response.json() as {status?:string};
+      if (receipt.status === 'not-current' && sessionId === this.activeSession) this.stopRequests.delete(turn);
       if (sessionId === this.activeSession && this.currentTurn === turn) this.error = '';
     } catch (error) {
       if (sessionId === this.activeSession && !this.turnFinished.has(turn)) {

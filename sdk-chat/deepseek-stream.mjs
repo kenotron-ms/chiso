@@ -180,7 +180,8 @@ export class DeepSeekStream {
     }
   }
 
-  async interrupt() {
+  async interrupt(canInterrupt = () => true) {
+    if (!canInterrupt()) return { status: 'not-current' };
     // The SDK has no cancel request. Closing this chat-owned runtime is its
     // documented cancellation boundary; a later resume starts a fresh one.
     this.cancelled = true;
