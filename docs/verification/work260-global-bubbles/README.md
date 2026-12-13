@@ -1,7 +1,5 @@
 # Global Work bubbles
 
-Final browser captures show two explicitly selected Work from different projects in Skills, Settings and the existing reference menu at desktop and320/390px light/dark. The native captures show the same app-owned HTML surfaces above a live macOS utility WKWebView.
+Final browser captures from `3e9e1a75` show two explicitly selected Work across projects in Skills, Settings, the existing reference menu and a real chat popout, at desktop and320/390px light/dark. Keyboard focus remains fully visible after the first Escape collapses a card inside Settings; the second closes Settings. Native captures show the same HTML surfaces above a live macOS utility WKWebView. The standalone remote capture records the unchanged selection/transport implementation qualified on `a69ea621`.
 
-Real isolated browser/sessiond navigation, placement/reload/resize, selection/actions, account/root/remote isolation, active Work authority, accessibility and Storybook checks passed. Native physical paint/input and reduced motion passed in [Mac verification49077690002](https://github.com/kenotron-ms/chiso/actions/runs/49077690002). Detailed commands, outcomes and limits are in [PR858](https://github.com/kenotron-ms/chiso/pull/858).
-
-Captures refreshed from source `a69ea621` after real first-connection recovery, one/two-watch open-card dragging and standalone-dialog SSH disconnect/reconnect checks. The remote card retains its originating Work while Alice’s Work dialog remains open.
+Real isolated browser/sessiond navigation, placement/reload/resize, selection/actions, account/root/SSH isolation, active Work authority, delayed owner-response ordering, accessibility and Storybook checks passed. Native physical paint/input and Reduce Motion passed in [Mac verification49081254648](https://github.com/kenotron-ms/chiso/actions/runs/49081254648). Detailed commands, outcomes and limits are in [PR858](https://github.com/kenotron-ms/chiso/pull/858).
