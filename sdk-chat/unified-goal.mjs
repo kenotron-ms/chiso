@@ -80,10 +80,20 @@ export class UnifiedGoal {
     return snapshot;
   }
 
-  observe() {
+  observe(row) {
     // Single-flight observation only, driven by the native session's SSE feed.
     // No timers, generated input or second goal loop.
     if (this.adapter.closed) return;
+    if (row) {
+      const task = row.task && Object.hasOwn(row.task, 'task') ? row.task.task : row.task;
+      const signature = JSON.stringify([task?.id, task?.revision, task?.status, task?.appliedRevision, task?.updatedAt,
+        row.status, row.collaborationGeneration?.id, row.collaborationGeneration?.terminal,
+        row.executionSuspension, row.executionRevision, row.interruptionRevision]);
+      // The native receipt for a read can emit an unchanged global snapshot.
+      // Only a changed task/execution boundary schedules another observation.
+      if (signature === this.frameSignature) return;
+      this.frameSignature = signature;
+    }
     this.dirty = true;
     if (this.reading) return;
     this.reading = (async () => {

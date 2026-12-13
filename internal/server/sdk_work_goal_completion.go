@@ -383,23 +383,9 @@ func (h *sdkChatHost) recordWorkGoalCompletionError(id string, revision int, cha
 	}
 }
 
-// Older evidence-only updates advanced controlVersion even though no native
-// goal operation ran. Discount only those known metadata increments after the
-// last acknowledged native control. Never lower the ledger's authority fence:
-// the caller still rechecks the actual current controlVersion before saving.
+// The caller still rechecks the actual current controller fence before saving.
 func nativeWorkGoalControlVersion(goal goalDocument) int {
-	version := goal.ControlVersion
-	acknowledged := latestAcknowledgedWorkGoalControl(goal)
-	for _, receipt := range goal.Receipts {
-		if receipt.Action == "evidence" && receipt.Status == "recorded" && receipt.ControlVersion == 0 &&
-			receipt.Revision == goal.RequestedRevision && receipt.At.After(acknowledged) {
-			version--
-		}
-	}
-	if version < 1 {
-		return goal.ControlVersion
-	}
-	return version
+	return nativeGoalControlVersion(goal)
 }
 
 // Legacy CLI markers did not carry controlVersion. They are usable only for
@@ -448,7 +434,7 @@ func persistedWorkAntigravityGoal(condition string, goal goalDocument, chat *sdk
 		} else {
 			controls := 0
 			for _, receipt := range goal.Receipts {
-				if receipt.Revision != goal.RequestedRevision || receipt.Action == "evidence" {
+				if receipt.Revision != goal.RequestedRevision || receipt.Action == "evidence" || receipt.Action == "propose" {
 					continue
 				}
 				if receipt.At.After(acknowledged) {

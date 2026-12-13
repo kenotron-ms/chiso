@@ -927,7 +927,7 @@ export class UnifiedStream {
       this.lastRevision = frame.revision;
     }
     this.lastRow = row;
-    this.goals.observe();
+    this.goals.observe(row);
     const messages = row.messages || [];
     const toolsAfterMessages = this.toolsAfterMessages(row, messages);
     let replyCommitted = !this.currentInputId;
