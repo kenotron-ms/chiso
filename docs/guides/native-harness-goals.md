@@ -10,8 +10,8 @@ Acknowledgement and an armed objective are distinct from observed execution.
 
 This checkpoint covers the eight current New Chat harnesses and retained legacy
 Amplifier chats. Versions below identify the interfaces actually examined;
-they are not a release allowlist. Native-only integration is still under
-qualification and has not been delivered by this branch.
+they are not a release allowlist. Qualification records the installed
+interfaces and observed behavior, with explicit limits for each runtime.
 
 | Harness and examined version | Native interface | Observed evidence | Limits and remaining qualification |
 | --- | --- | --- | --- |
@@ -73,8 +73,9 @@ destroyed after verification.
 
 Detailed commands, native IDs, source fingerprints, final screenshots, actual
 results and remaining limitations belong in the PR. Verification logs and state
-inventories stay outside the repository. The integrated lifecycle and Storybook/static checks passed; external review,
-merge and coordinated release remain required.
+inventories stay outside the repository. Requalify affected native contracts
+after upstream runtime changes; successful command admission alone does not
+establish execution or completion.
 
 ## Versioned primary evidence
 

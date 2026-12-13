@@ -169,7 +169,7 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		}
 	}
 	boundControl := event.GoalControlVersion != nil && *event.GoalControlVersion == controlVersion && binding.Source == "claude-goal-transcript" && binding.Revision == document.RequestedRevision
-	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pending && !boundControl) {
+	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pending && !pendingObjective && !boundControl) {
 		document.RequestedRevision++
 		document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: *event.Goal,
 			Provenance: "native-harness:" + chat.Harness + ":" + chat.NativeID, At: event.At})

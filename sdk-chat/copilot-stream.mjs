@@ -104,6 +104,7 @@ export class CopilotStream {
     this.inputIds = [];
     this.interactionId = '';
     this.generationId = '';
+    this.nativeTurnStarted = false;
     this.goalControlPending = false;
     this.ready = this.initialize().catch(error => { adapters.delete(this); throw error; });
   }
@@ -287,7 +288,9 @@ export class CopilotStream {
 
   accept(input) {
     this.inputIds.push(input.id);
+    this.generationId ||= input.id;
     this.emit(this.session.id, 'input.accepted', { inputId: input.id, kind: input.kind,
+      generationId:this.generationId,
       source: input.source, text: input.displayContent ?? input.content,
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
@@ -323,6 +326,7 @@ export class CopilotStream {
     this.inputIds = [];
     this.interactionId = '';
     this.generationId = '';
+    this.nativeTurnStarted = false;
     this.usageCalls = new Map();
     this.pendingIdle = null;
     this.reminder = null;
@@ -356,11 +360,13 @@ export class CopilotStream {
     if (event.type === 'assistant.turn_start' && !event.agentId && !data.parentToolCallId) {
       // Model/tool rounds share one native interaction and one terminal idle.
       // Replacing its generation each round leaves earlier UI turns unfinished.
-      if (this.generationId && (!data.interactionId || data.interactionId === this.interactionId)) return;
+      if (this.nativeTurnStarted && (!data.interactionId || data.interactionId === this.interactionId)) return;
+      const generationId = !this.nativeTurnStarted && this.generationId ? this.generationId : event.id;
       this.interactionId = data.interactionId || '';
-      this.generationId = event.id;
+      this.generationId = generationId;
+      this.nativeTurnStarted = true;
       this.session.busy = true;
-      this.emit(id,'turn.started',{id:event.id,generationId:event.id,at:event.timestamp,
+      this.emit(id,'turn.started',{id:event.id,generationId,at:event.timestamp,
         raw:{source:'copilot-native-turn-start',turnId:data.turnId,interactionId:data.interactionId}});
     } else if (event.type === 'assistant.usage' && this.session.busy) {
       const receiptId = data.apiCallId || event.id;
@@ -385,13 +391,17 @@ export class CopilotStream {
       catch (error) { this.emit(id, 'goal.capability', { message: `Copilot goal observation failed: ${error}` }); }
     } else if (event.type === 'session.error') {
       const inputIds = this.inputIds;
+      const generationId = this.generationId;
       const wasBusy = this.session.busy;
       this.session.busy = false;
       // An errored turn may not have consumed the reminder. Leave the server's
       // attention cursor unchanged so the next turn can safely retry it.
       this.reminder = null;
-      this.emit(id, wasBusy ? 'session.uncertain' : 'error', { inputIds, message: data.message || 'Copilot session error' });
+      this.emit(id, wasBusy ? 'session.uncertain' : 'error', { inputIds, generationId, message: data.message || 'Copilot session error' });
       this.inputIds = [];
+      this.generationId = '';
+      this.interactionId = '';
+      this.nativeTurnStarted = false;
       try { await this.client.ping(); }
       catch (error) { failCopilotClient(this.client, error); }
     }

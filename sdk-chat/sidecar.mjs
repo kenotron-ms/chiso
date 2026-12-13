@@ -215,11 +215,13 @@ async function runClaude(s) {
   let nativeTurnStarted = false;
   const observeNativeTurnStart = (generationId, source) => {
     s.busy = true;
+    s.claudeNativeRunning = true;
     if (nativeTurnStarted) return;
     nativeTurnStarted = true;
     const inputGeneration = s.inFlightInputs.size ? s.interruptGeneration : undefined;
-    const executionGeneration = inputGeneration || generationId;
-    emit(s.id,'turn.started',{...(executionGeneration ? {generationId:executionGeneration} : {}),raw:{source}});
+    const executionGeneration = inputGeneration || generationId || randomUUID();
+    s.claudeNativeGeneration = executionGeneration;
+    emit(s.id,'turn.started',{generationId:executionGeneration,raw:{source}});
   };
   const claudeTokens = usage => {
     const inputs = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens];
@@ -284,8 +286,8 @@ async function runClaude(s) {
         s.goalState = snapshot.goalState;
         emit(s.id, 'goal.progress', { ...snapshot, raw: msg });
       } else if (msg.type === 'system' && msg.subtype === 'session_state_changed') {
-        if (msg.state === 'running') observeNativeTurnStart(undefined,'claude-native-session-state');
-        if (msg.state === 'idle') s.busy = false;
+        if (msg.state === 'running') observeNativeTurnStart(msg.uuid,'claude-native-session-state');
+        if (msg.state === 'idle') { s.busy = false; s.claudeNativeRunning = false; }
       } else if (msg.type === 'stream_event') {
         confirmClaudeSteer(s, msg.user_message_uuids || (msg.user_message_uuid ? [msg.user_message_uuid] : []));
         const event = msg.event;
@@ -335,6 +337,7 @@ async function runClaude(s) {
         }
       } else if (msg.type === 'result') {
         nativeTurnStarted = false;
+        s.claudeNativeRunning = false;
         s.claudeResultSeen = true;
         // The SDK's result echoes the UUIDs of user inputs the native turn
         // consumed. A local input queue is not proof that a turn was accepted.
@@ -420,6 +423,7 @@ async function runClaude(s) {
         { inputIds: accepted, message: String(error) });
   }
   finally {
+    if (s.goalSourceId === sourceId) s.claudeNativeRunning = false;
     s.claudeEnded = true;
     s.goalControl?.reject(new Error('Claude stream ended before native command acknowledgement'));
     s.query = null;
@@ -741,7 +745,10 @@ async function command(cmd, persistSubmission) {
   if (!s) throw new Error('Session is not resident; resume it first');
   if (op === 'goal-snapshot') {
     if (s.harness === 'amplifier-unified') return await s.native.goals.read();
-    if (s.harness === 'deepseek') return await s.native.readGoal();
+    if (s.harness === 'deepseek') {
+      await s.sendAdmission;
+      return await s.native.readGoal();
+    }
     if (s.harness === 'opencode') return await s.acp.readOpenCodeGoal();
     if (s.harness === 'copilot' && s.copilot) {
       return await s.copilot.readGoalSnapshot();
@@ -754,7 +761,17 @@ async function command(cmd, persistSubmission) {
   }
   if (op === 'goal') {
     if (s.harness === 'amplifier-unified') return await s.native.goals.control(cmd);
-    if (s.harness === 'deepseek') return await s.native.goal(cmd);
+    if (s.harness === 'deepseek') {
+      // Native goal controls share the close/input boundary. A control must
+      // reach the reattached runtime, never the one a concurrent Stop closes.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.native.goal(cmd); }
+      finally { releaseAdmission(); }
+    }
     if (s.acp && s.harness === 'opencode') return await s.acp.goal(cmd);
     if (s.acp && s.harness === 'antigravity') {
       // Reuse send admission so a goal cannot overtake ordinary prompt
@@ -990,12 +1007,25 @@ ${input.content || ''}`;
     throw new Error('This chat has no pending question');
   }
   if (op === 'interrupt') {
+    let releaseAdmission;
+    if (s.harness === 'deepseek') {
+      // DeepSeek closes its runtime to stop. Reuse live prompt admission so
+      // a concurrent human request chooses its native operation after close.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+    }
+    try {
     if (s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
+    const active = () => s.harness === 'claude'
+      ? s.inFlightInputs.size > 0 || !!s.claudeNativeRunning && s.claudeNativeGeneration === s.interruptGeneration
+      : s.busy;
     const canInterrupt = () => typeof cmd.expectedGenerationId !== 'string' ||
       !!cmd.expectedGenerationId && cmd.expectedGenerationId === s.interruptGeneration &&
-      !!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy);
+      !!active();
     if (!canInterrupt()) return { status: 'not-current', generationId: cmd.expectedGenerationId };
-    if (!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
+    if (!active())
       throw new Error('No active turn to stop');
     if (s.acp) return await s.acp.interrupt();
     if (s.copilot) return await s.copilot.interrupt(canInterrupt);
@@ -1010,6 +1040,7 @@ ${input.content || ''}`;
       await s.query?.interrupt({ cancelQueued: true });
     }
     return { status: 'accepted' };
+    } finally { releaseAdmission?.(); }
   }
   if (op === 'close') {
     if (cmd.expectedHarness && cmd.expectedHarness !== s.harness)
