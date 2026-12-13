@@ -51,7 +51,7 @@ async function reset(version,latest,expectedLatest=latest){
  const metadataRequests=()=>registry.requests.filter(request=>decodeURIComponent(request.path.split('?')[0])==='/@openai/codex').length;
  const before=metadataRequests();
  const refresh=async()=>{
-  const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+  const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex status',exact:true}).first().click()]);
   assert.equal(response.status(),200);
  };
  await refresh();
@@ -146,7 +146,7 @@ try{
  a=await reset('0.174.0','0.175.0');assert.equal(a.updateAvailable,true);registry.setLatest('0.175.0-alpha.9-win32-x64');
  a=await update(1,'0.174.0');assert.equal(a.updateAvailable,false);
  observations.push({case:'changed tag between display and setup rejected before mutation',agent:a});
- const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+ const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex status',exact:true}).first().click()]);
  assert.equal(failedRefresh[0].status(),200);
  a=await agent();assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible with/);
  observations.push({case:'immediate refresh cannot re-offer invalidated cached target',agent:a});
