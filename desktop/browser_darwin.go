@@ -400,7 +400,9 @@ func (c *Companion) browserLayout() {
 			C.browserShow(tab.view, C.bool(show))
 			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
-				C.browserAppLayers(tab.view, geometry, C.double(rect.X), C.double(rect.Y))
+				if show {
+					C.browserAppLayers(tab.view, geometry, C.double(rect.X), C.double(rect.Y))
+				}
 			}
 		}
 	})

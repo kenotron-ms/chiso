@@ -1750,7 +1750,6 @@ export class ChisoApp extends LitElement {
   @state() private _notificationPanelDialog:HTMLElement|null=null;
   private _renderWorkBubbles(location:'root'|'settings'|'project'|'notification'='root') {
     const context=this._notificationPanelDialog ? 'notification' : this._paletteProjectPanel ? 'project' : this._overlayPanel ? 'settings' : 'root';
-    if(location!==context)return '';
     if(!this._globalWorkBubbles) {
       this._globalWorkBubbles=document.createElement('chiso-work-bubbles') as ChisoWorkBubbles;
       this._globalWorkBubbles.addEventListener('bubble-focus-return',()=>{
@@ -1769,6 +1768,7 @@ export class ChisoApp extends LitElement {
       this._globalWorkBubbles.addEventListener('bubble-work-open',event=>void this._onBubbleWorkOpen(event as CustomEvent<{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}>));
     }
     this._globalWorkBubbles.hostIds=['',...sdkChats.remoteHosts.filter(host=>host.state==='connected').map(host=>host.id)];
+    if(location!==context)return '';
     return this._globalWorkBubbles;
   }
 

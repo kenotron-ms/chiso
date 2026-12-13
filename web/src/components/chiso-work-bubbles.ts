@@ -29,7 +29,7 @@ export class ChisoWorkBubbles extends LitElement {
   private closedPosition?:{x:number|undefined;y:number};
   private placementKey='';
   private resize?:ResizeObserver;
-  private gesture?:{id:number;startX:number;startY:number;x:number;y:number;work:string;moved:boolean};
+  private gesture?:{id:number;startX:number;startY:number;offsetX:number;offsetY:number;work:string;moved:boolean};
   private suppressClick=false;
   private exitAnimation?:Animation;
   private returnFocus?:HTMLElement;
@@ -104,13 +104,13 @@ export class ChisoWorkBubbles extends LitElement {
       current.stop=subscribeWorkSnapshot(host,(items,_fresh,namespace)=>{
         if(!subscribed || this.sources.get(host)!==current)return;
         // Never render persisted metadata; each root must authenticate its IDs.
-        current.ready=true;current.namespace=namespace;
+        current.ready=!!items && !!namespace;current.namespace=namespace;
         current.key=namespace ? bubbleKey(host,'',namespace) : '';
         current.items=items;
         if(items && namespace)migrateBubbleSelections(host,namespace,items);
         if(host===(this.hostIds ? '' : this.hostId))this.restorePlacement(namespace);
         this.changed();
-        if(!this.ids.some(id=>this.rows.get(id)?.host===host))queueMicrotask(()=>{
+        if(items && namespace && !this.ids.some(id=>this.rows.get(id)?.host===host))queueMicrotask(()=>{
           if(current.stop && (!current.key || !selectedBubbles(current.key).length)){current.stop();current.stop=undefined;}
         });
       });
@@ -222,16 +222,27 @@ export class ChisoWorkBubbles extends LitElement {
     const target=event.currentTarget as HTMLElement;
     // Stop native text selection/drag in the view beneath the floating surface.
     event.preventDefault();target.focus({preventScroll:true});
-    const origin=this.renderRoot.querySelector<HTMLElement>('.group')!.getBoundingClientRect(), bounds=this.bounds();
-    this.gesture={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:origin.left-bounds.left,y:origin.top-bounds.top,work:id,moved:false};
+    const rect=target.getBoundingClientRect();
+    this.gesture={id:event.pointerId,startX:event.clientX,startY:event.clientY,offsetX:event.clientX-rect.left,offsetY:event.clientY-rect.top,work:id,moved:false};
     target.setPointerCapture(event.pointerId);
   }
   private move(event:PointerEvent) {
     const gesture=this.gesture;
     if(!gesture || event.pointerId!==gesture.id) return;
     if(Math.hypot(event.clientX-gesture.startX,event.clientY-gesture.startY)<7 && !gesture.moved) return;
+    const beginning=!gesture.moved;
     gesture.moved=true; this.dragging=true; this.active='';this.closedPosition=undefined;
-    this.x=gesture.x+event.clientX-gesture.startX; this.y=gesture.y+event.clientY-gesture.startY; this.clamp();
+    const group=this.renderRoot.querySelector<HTMLElement>('.group')!;
+    if(beginning) {
+      // Measure the collapsed arrangement before positioning it. Open cards
+      // right-align bubbles; the grabbed button must stay under the pointer.
+      group.classList.remove('open');group.classList.add('dragging');
+      const card=this.renderRoot.querySelector<HTMLElement>('.card');if(card)card.style.display='none';
+      this.clamp();
+    }
+    const origin=group.getBoundingClientRect(), target=(event.currentTarget as HTMLElement).getBoundingClientRect(), bounds=this.bounds();
+    this.x=event.clientX-gesture.offsetX-(target.left-origin.left)-bounds.left;
+    this.y=event.clientY-gesture.offsetY-(target.top-origin.top)-bounds.top;this.clamp();
     const drop=this.renderRoot.querySelector('.drop')?.getBoundingClientRect();
     this.overDrop=!!drop && event.clientX>=drop.left-20 && event.clientX<=drop.right+20 && event.clientY>=drop.top-20 && event.clientY<=drop.bottom+20;
   }
