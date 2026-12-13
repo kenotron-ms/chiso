@@ -1,0 +1,78 @@
+import { apiPath } from './base-path.js';
+import { browserStorageKey } from './browser-storage.js';
+
+export interface RuntimeStatus { harness:string; scope:string; state:string; activeChats:number; activeChatsExact:boolean; activeChatIds?:string[]; instanceId?:string; health?:string }
+interface RecoveryState { target:string; baseline?:string; pending:boolean; uncertain:boolean; error:string; result:string; status?:RuntimeStatus }
+const storageKey=browserStorageKey('runtime-recovery:local:v1');
+export async function readRuntime(id:string):Promise<RuntimeStatus> {
+  const response=await fetch(apiPath('/api/ai/agents/runtimes'),{cache:'no-store',signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw Error((await response.text()).trim()||'Runtime status is unavailable');
+  const value=(await response.json() as {agents:RuntimeStatus[]}).agents.find(row=>row.harness===id);
+  if(!value||value.scope!=='shared')throw Error('This runtime cannot be restarted from these settings.');
+  return value;
+}
+
+// Own the in-flight request outside Settings. Closing a component cannot discard
+// its outcome guard or enable a second restart. A reload restores uncertainty,
+// never replays the request, and only offers observation of the saved baseline.
+class RuntimeRecovery {
+  private current:RecoveryState={target:'',pending:false,uncertain:false,error:'',result:''};
+  get state():RecoveryState {return {...this.current};}
+  private listeners=new Set<()=>void>();
+  constructor() {
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null') as {target?:string;baseline?:string}|null;
+      if(saved?.target&&['codex','claude','copilot','pi','opencode','deepseek','antigravity'].includes(saved.target))this.current={target:saved.target,baseline:typeof saved.baseline==='string'?saved.baseline:undefined,pending:false,uncertain:true,error:'The previous restart outcome is unconfirmed. Check runtime status before another restart.',result:''};
+    }catch{/* The live page still retains the operation when storage is unavailable. */}
+  }
+  subscribe(listener:()=>void):()=>void {this.listeners.add(listener);return()=>this.listeners.delete(listener);}
+  private changed():void {
+    this.current={...this.current};
+    try {
+      if(this.current.pending||this.current.uncertain)sessionStorage.setItem(storageKey,JSON.stringify({target:this.current.target,baseline:this.current.baseline}));
+      else sessionStorage.removeItem(storageKey);
+    }catch{/* Settings remounts still share the live operation in memory. */}
+    for(const listener of this.listeners)listener();
+  }
+  clearSettled():void {
+    if(this.current.pending||this.current.uncertain)return;
+    this.current={target:'',pending:false,uncertain:false,error:'',result:''};this.changed();
+  }
+  private async observe():Promise<boolean> {
+    const status=await readRuntime(this.current.target);this.current.status=status;
+    if(this.current.baseline===undefined||!status.instanceId||status.instanceId===this.current.baseline||status.state!=='running'||status.health!=='responsive')return false;
+    this.current.uncertain=false;this.current.error='';
+    this.current.result='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
+    return true;
+  }
+  async restart(target:string,status?:RuntimeStatus):Promise<boolean> {
+    if(this.current.pending||this.current.uncertain)return false;
+    // A successful status read with no process is a known empty baseline;
+    // an unavailable status read remains genuinely unknown.
+    this.current={target,baseline:status?.instanceId||((status?.state==='stopped'||status?.state==='not-started')?'':undefined),pending:true,uncertain:true,error:'',result:''};this.changed();
+    try {
+      const response=await fetch(apiPath(`/api/ai/agents/${target}/runtime/force-restart`),{method:'POST',headers:{'Content-Type':'application/json','X-Chiso-Connection-Request':'1'},body:JSON.stringify({confirmed:true,expectedInstanceId:this.current.baseline}),signal:AbortSignal.timeout(90000)});
+      if(!response.ok){
+        // Only a completed backend response settles a failed operation. A
+        // gateway may return 502/504 while the original request is still live.
+        this.current.uncertain=response.headers.get('X-Chiso-Runtime-Outcome')!=='failed';
+        throw Error((await response.text()).trim()||'Runtime restart failed');
+      }
+      const result=await response.json() as {previousInstanceId?:string};
+      if(typeof result.previousInstanceId==='string')this.current.baseline=result.previousInstanceId;
+      if(!await this.observe())throw Error('Restart was requested, but replacement and health are not yet confirmed. Check runtime status before trying another restart.');
+      return true;
+    }catch(error){this.current.error=error instanceof Error?error.message:'Could not confirm the restart';return false;}
+    finally{this.current.pending=false;this.changed();}
+  }
+  async check():Promise<boolean> {
+    if(this.current.pending||!this.current.target)return false;
+    this.current.pending=true;this.changed();
+    try {
+      if(!await this.observe()){this.current.error='Runtime replacement is still unconfirmed. No second restart has been sent.';return false;}
+      return true;
+    }catch(error){this.current.error=error instanceof Error?error.message:'Runtime status is unavailable';return false;}
+    finally{this.current.pending=false;this.changed();}
+  }
+}
+export const runtimeRecovery=new RuntimeRecovery();

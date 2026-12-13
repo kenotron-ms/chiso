@@ -1015,7 +1015,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 		return fmt.Errorf("SDK sidecar unavailable at %s: %w", path, err)
 	}
 	cmd := exec.Command("node", path, h.socket)
-	agentproc.Isolate(cmd)
+	agentproc.IsolateRuntime(cmd)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Stderr = os.Stderr
 	// Give SDK chats the MCP server belonging to this serve process. Looking up

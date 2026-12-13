@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/identity"
 )
 
@@ -179,6 +180,13 @@ func (h *sdkChatHost) stopNode(force bool) error {
 	if cmd == nil || cmd.Process == nil || done == nil {
 		return nil
 	}
+	if force {
+		if err := agentproc.KillRuntimeTree(cmd); err != nil {
+			return err
+		}
+		<-done
+		return nil
+	}
 	if err := cmd.Process.Signal(os.Interrupt); err != nil {
 		select {
 		case <-done:
@@ -200,11 +208,6 @@ func (h *sdkChatHost) stopNode(force bool) error {
 			}
 		}
 		<-done
-		// Confirmed force recovery authorizes escalation. The old process has
-		// exited; continue to replacement even when graceful shutdown failed.
-		if force {
-			return nil
-		}
 		return errors.New("shared chat runtime did not stop gracefully")
 	}
 }
@@ -319,8 +322,13 @@ func (s *Server) handleAgentRuntimes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request) {
+	// This header is written only with the completed response. Its absence on a
+	// gateway error means the browser must reconcile rather than retry.
+	w.Header().Set("X-Chiso-Runtime-Outcome", "failed")
+	w.Header().Set("Cache-Control", "no-store")
 	harness, action := r.PathValue("harness"), r.PathValue("action")
 	force := action == "force-restart"
+	var expectedInstanceID *string
 	if !managedChatHarness(harness) || (action != "stop" && action != "restart" && !force) {
 		http.Error(w, "unsupported agent runtime action", http.StatusBadRequest)
 		return
@@ -331,10 +339,20 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 			return
 		}
 		var request struct {
-			Confirmed bool `json:"confirmed"`
+			Confirmed          bool    `json:"confirmed"`
+			ExpectedInstanceID *string `json:"expectedInstanceId"`
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request) != nil || !request.Confirmed {
 			http.Error(w, "force restart requires explicit confirmation", http.StatusBadRequest)
+			return
+		}
+		expectedInstanceID = request.ExpectedInstanceID
+	}
+	// Validate the same executable prerequisite used by ensureRuntimeLocked
+	// before interrupting any shared chat or stopping its runtime.
+	if (action == "restart" || force) && (harness == "codex" || harness == "claude") {
+		if _, err := sdkAgentExecutable(harness); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 	}
@@ -344,6 +362,12 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
 	previousInstanceID := h.runtimeStatus(harness).InstanceID
+	// A delayed confirmed request must not terminate a replacement which has
+	// already recovered this shared runtime while the request waited for the gate.
+	if force && expectedInstanceID != nil && previousInstanceID != *expectedInstanceID {
+		http.Error(w, "The shared runtime changed since confirmation. Check its current status before another restart.", http.StatusConflict)
+		return
+	}
 	amplifier := harness == "amplifier"
 	active := h.activeRuntimeChats(amplifier)
 	if len(active) > 0 && !force {
@@ -435,6 +459,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	status := h.runtimeStatus(harness)
 	if force {
+		w.Header().Set("X-Chiso-Runtime-Outcome", "restarted")
 		recovery := "Affected chat history and Work ownership are preserved. Accepted input is not replayed; inspect each affected chat before deciding whether to resend."
 		if busyStatusWarning != "" {
 			recovery += " " + busyStatusWarning

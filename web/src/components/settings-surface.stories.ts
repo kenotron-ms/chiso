@@ -120,9 +120,10 @@ function agentForceRestartFixture(failed = false): ApiFixture {
   return async request=>{
     if(request.url.pathname.endsWith('/api/ai/agents/runtimes'))return fixtureJSON({agents:[{harness:'codex',scope:'shared',state:'running',instanceId:repaired?'shared:502':'shared:501',health:repaired?'responsive':'unknown',activeChats:repaired?0:2,activeChatsExact:false,activeChatIds:repaired?[]:['codex-project-chat','deepseek-research-chat']}]});
     if(request.url.pathname.endsWith('/api/ai/agents/codex/runtime/force-restart')){
-      const body=JSON.parse(String(request.init?.body||'{}')) as {confirmed?:boolean};
+      const body=JSON.parse(String(request.init?.body||'{}')) as {confirmed?:boolean;expectedInstanceId?:string};
       if(request.method!=='POST'||body.confirmed!==true)return new Response('Explicit confirmation required',{status:400});
-      if(failed)return new Response('Shared chat runtime could not restart: executable unavailable',{status:502});
+      if(body.expectedInstanceId!==(repaired?'shared:502':'shared:501'))return new Response('Runtime changed since confirmation',{status:409,headers:{'X-Chiso-Runtime-Outcome':'failed'}});
+      if(failed)return new Response('Shared chat runtime could not restart: executable unavailable',{status:502,headers:{'X-Chiso-Runtime-Outcome':'failed'}});
       repaired=true;
       return fixtureJSON({scope:'shared',state:'running',previousInstanceId:'shared:501',interruptedChats:2});
     }
