@@ -55,9 +55,11 @@ export default {
                 const result=await ctx.session.interrupt({sessionID:request.sessionId});
                 send(socket,{id:request.id,result});return;
               }
+              // Subscribe before the read so a native completion during it
+              // reaches the client's ordered initial-snapshot buffer.
+              if (request.op==='watch') clients.set(socket,request.sessionId);
               const current=await goal.get({sessionID:request.sessionId});
               if (request.op==='watch') {
-                clients.set(socket,request.sessionId);
                 send(socket,{id:request.id,result:{goal:current,session,pid:process.pid,execution:executions.get(request.sessionId)}});
                 return;
               }

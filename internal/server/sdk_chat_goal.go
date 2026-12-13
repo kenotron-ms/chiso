@@ -314,6 +314,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			!document.HumanPaused && document.State != "paused" && document.State != "cleared" && !workGoalAchievedState(document.State) {
 			return &goalRequestError{http.StatusUnprocessableEntity, "Pause the current native Unified task before editing its objective."}
 		}
+		if chat.Harness == "amplifier-unified" && req.Action == "approve" && req.StartBy == "human" &&
+			document.RequestedRevision > 0 && objective != currentGoalCondition(*document) &&
+			(document.HumanPaused || document.AgentPauseRevision != 0 || document.State == "paused") {
+			return &goalRequestError{http.StatusUnprocessableEntity, "Approve the replacement while paused, then Resume the saved native task explicitly."}
+		}
 		if req.Action == "approve" && req.StartBy != "human" && nativePausedGoalInstallGap(chat.Harness) != "" {
 			return &goalRequestError{http.StatusUnprocessableEntity, "This native runtime cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
 		}

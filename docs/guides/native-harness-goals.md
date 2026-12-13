@@ -104,3 +104,5 @@ establish execution or completion.
   and [pinned loop-live implementation](https://github.com/microsoft/amplifier-module-loop-live/tree/36d242ed2a3a061e2e670779ca646edf85f006be).
 
 Antigravity persisted-Clear recovery was also verified after dropping the real successful Clear response and live observations through the actual RPC deadline. Goal GET recovered the nested settled native receipt and released only the matching current human Clear hold. A newer human Pause remained held; only a subsequent explicit Clear released it. No native control or input was replayed.
+
+The OpenCode initial watch subscribes before its native goal read. A real native active read was held inside that transport while completion arrived; releasing its original result retained complete/idle state and the exact goal file. For Unified, approving a different replacement and starting it in one action while the current goal is held is explicitly unsupported: HTTP 422 preserves the proposal, condition/control revisions, receipts, native paused task and human hold. Approve the replacement while paused, then explicitly Resume the saved native task.
