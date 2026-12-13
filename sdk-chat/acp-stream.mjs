@@ -20,6 +20,12 @@ const profiles = {
 export const isACPHarness = harness => Object.hasOwn(profiles, harness);
 
 const runtimes = new Map();
+
+function openCodeStateDirectory(session) {
+  const scope = createHash('sha256').update(session.scope || 'local').digest('hex');
+  const chat = createHash('sha256').update(session.id).digest('hex');
+  return join(instanceStateDir(), 'sdk-chat', 'opencode-state', scope, chat);
+}
 const closingNativeRuntimes = new Map();
 export function observeACPRuntimes() {
  return Object.keys(profiles).map(harness=>{
@@ -145,9 +151,7 @@ class ACPRuntime {
     if (harness === 'opencode') {
       const version = spawnSync(command, ['--version'], {encoding:'utf8',timeout:5000});
       const supported = version.status===0 && /(?:^|\s)v?2\.4\.6(?:\s|$)/.test(version.stdout.trim());
-      const scope = createHash('sha256').update(session.scope || 'local').digest('hex');
-      const chat = createHash('sha256').update(session.id).digest('hex');
-      const state = join(instanceStateDir(),'sdk-chat','opencode-state',scope,chat);
+      const state = openCodeStateDirectory(session);
       const marker=join(state,'.chiso-native-goals-v1');
       const major2=version.status===0&&/(?:^|\s)v?2\./.test(version.stdout.trim());
       if(existsSync(marker)||(!session.nativeId&&major2)){
@@ -1361,10 +1365,18 @@ export class ACPStream {
 }
 
 export async function purgeOpenCodeSession(session) {
+  if (!session.id || !/^[a-f0-9]{64}$/.test(session.scope || ''))
+    throw new Error('Exact OpenCode chat and account scope are required for native deletion');
+  const directory = openCodeStateDirectory(session);
+  const state = existsSync(join(directory, '.chiso-native-goals-v1')) ? directory : undefined;
+  const environment = opencodeEnvironment([], null, state);
+  const config = JSON.parse(environment.OPENCODE_CONFIG_CONTENT);
+  config.plugins = [...new Set([...(config.plugins || []), '-opencode.goal'])];
+  environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   const command = openCodeCommand();
   const run = async args => {
     try { return (await execOpenCode(command, args, { cwd: session.cwd,
-      env: opencodeEnvironment([]), timeout: 25000, maxBuffer: 32 << 20 })).stdout; }
+      env: environment, timeout: 25000, maxBuffer: 32 << 20 })).stdout; }
     catch { throw new Error('OpenCode native deletion could not be verified'); }
   };
   const present = async () => {

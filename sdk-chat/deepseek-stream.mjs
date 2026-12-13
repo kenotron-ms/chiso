@@ -141,8 +141,8 @@ export class DeepSeekStream {
   title(cmd) { return simpleTitle(cmd); }
 
   async send(input) {
+    if (input.kind === 'steer') throw new Error('DeepSeek does not support native steering; stop the current turn before sending another message');
     await this.ensureRuntime();
-    if (input.kind === 'steer') return this.steer(input);
     if (input.kind !== 'user' || this.session.busy) throw new Error('DeepSeek turn unavailable');
     const images = await nativeImageBlocks(input);
     const s = this.session;
@@ -150,35 +150,10 @@ export class DeepSeekStream {
     this.inputIds = [];
     this.cancelled = false;
     this.emit(s.id, 'turn.started');
-    return this.runInput(input, false, images);
+    return this.runInput(input, images);
   }
 
-  async steer(input) {
-    const s = this.session;
-    if (!s.busy || this.steering) throw new Error('No DeepSeek turn available to steer');
-    const current = await this.harness.client.request('goal/get', { sessionId: s.nativeId });
-    if (current.goal?.phase === 'active' && current.goal.activation !== 'disarmed')
-      throw new Error('DeepSeek cannot steer a running native goal. Send this message after the current turn finishes.');
-    this.steering = true;
-    ++this.turnSerial; // Invalidate notifications from the generation being stopped.
-    this.acknowledge = null;
-    try {
-      await this.harness.close();
-      this.runtimeClosed = true;
-      this.ready = this.initialize();
-      await this.ready;
-      this.runtimeClosed = false;
-      return await this.runInput(input, true, await nativeImageBlocks(input));
-    } catch (error) {
-      if (s.busy) {
-        s.busy = false;
-        this.emit(s.id, 'session.uncertain', { inputIds: this.inputIds, message: String(error) });
-      }
-      throw error;
-    } finally { this.steering = false; }
-  }
-
-  async runInput(input, continued, images) {
+  async runInput(input, images) {
     const s = this.session;
     const serial = ++this.turnSerial;
     this.seenText = '';
@@ -190,7 +165,6 @@ export class DeepSeekStream {
       this.acknowledge = null;
       this.inputIds.push(input.id);
       acceptInput(s, this.emit, input);
-      if (continued) this.emit(s.id, 'turn.continued', { inputIds: this.inputIds });
       acknowledge();
     };
     const timeout = setTimeout(() => rejectAdmission(new Error('DeepSeek did not confirm input admission')), 20000);

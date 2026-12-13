@@ -629,7 +629,7 @@ async function command(cmd, persistSubmission) {
     }
     if (harness === 'codex') return purgeCodexThread(nativeId);
     if (harness === 'copilot') return purgeCopilotSession(nativeId);
-    if (harness === 'opencode') return purgeOpenCodeSession({ cwd, nativeId });
+    if (harness === 'opencode') return purgeOpenCodeSession({ id:sessionId, scope:cmd.scope, cwd, nativeId });
     if (harness === 'claude') {
       const options = { dir: cwd };
       if (!(await getSessionInfo(nativeId, options))) return { status: 'absent' };
