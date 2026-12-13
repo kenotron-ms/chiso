@@ -9,11 +9,11 @@ function runtimeBaseline(status?:RuntimeStatus):string|undefined {
 }
 export async function readRuntime(id:string):Promise<RuntimeStatus> {
   const response=await fetch(apiPath('/api/ai/agents/runtimes'),{cache:'no-store',signal:AbortSignal.timeout(6000)});
-  if(!response.ok)throw Error((await response.text()).trim()||'Runtime status is unavailable');
+  if(!response.ok)throw Error('Impact unavailable');
   const value=(await response.json() as {agents:RuntimeStatus[]}).agents.find(row=>row.harness===id);
-  if(!value||value.scope!=='shared')throw Error('This runtime cannot be restarted from these settings.');
-  if(value.lifecycleSettled===false)throw Error('A runtime change is still in progress. Check runtime impact again before confirming.');
-  if(runtimeBaseline(value)===undefined)throw Error('The runtime identity could not be checked. Check status again before confirming a restart.');
+  if(!value||value.scope!=='shared')throw Error('Externally managed runtime');
+  if(value.lifecycleSettled===false)throw Error('Runtime change in progress');
+  if(runtimeBaseline(value)===undefined)throw Error('Runtime identity unavailable');
   return value;
 }
 
@@ -27,7 +27,7 @@ class RuntimeRecovery {
   constructor() {
     try {
       const saved=JSON.parse(sessionStorage.getItem(storageKey)||'null') as {target?:string;baseline?:string}|null;
-      if(saved?.target&&['codex','claude','copilot','pi','opencode','deepseek','antigravity'].includes(saved.target))this.current={target:saved.target,baseline:typeof saved.baseline==='string'?saved.baseline:undefined,pending:false,uncertain:true,error:'The previous restart outcome is unconfirmed. Check runtime status before another restart.',result:''};
+      if(saved?.target&&['codex','claude','copilot','pi','opencode','deepseek','antigravity'].includes(saved.target))this.current={target:saved.target,baseline:typeof saved.baseline==='string'?saved.baseline:undefined,pending:false,uncertain:true,error:'Restart unconfirmed',result:''};
     }catch{/* The live page still retains the operation when storage is unavailable. */}
   }
   subscribe(listener:()=>void):()=>void {this.listeners.add(listener);return()=>this.listeners.delete(listener);}
@@ -47,7 +47,7 @@ class RuntimeRecovery {
     const status=await readRuntime(this.current.target);this.current.status=status;
     if(this.current.baseline!==undefined&&status.instanceId&&status.instanceId!==this.current.baseline&&status.state==='running'&&status.health==='responsive'){
       this.current.uncertain=false;this.current.error='';
-      this.current.result='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
+      this.current.result='Runtime replaced · Responding';
       return true;
     }
     // A stable backend snapshot can settle an unverified attempt as failure.
@@ -56,10 +56,10 @@ class RuntimeRecovery {
     if(status.lifecycleSettled===true){
       this.current.uncertain=false;this.current.result='';
       this.current.error=status.state==='stopped'||status.state==='not-started'
-        ?'The runtime is stopped and no runtime change is in progress. Check runtime impact before confirming another restart.'
+        ?'Runtime stopped'
         :status.instanceId===this.current.baseline
-          ?'The runtime has not been replaced. Check runtime impact before confirming another restart.'
-          :'Runtime recovery could not be verified. Check runtime impact before confirming another restart.';
+          ?'Runtime unchanged'
+          :'Recovery unverified';
     }
     return false;
   }
@@ -67,7 +67,7 @@ class RuntimeRecovery {
   async restart(target:string,status?:RuntimeStatus):Promise<boolean> {
     if(this.current.pending||this.current.uncertain)return false;
     const baseline=runtimeBaseline(status);
-    if(baseline===undefined){this.current.error='Check the runtime identity before confirming a restart.';this.changed();return false;}
+    if(baseline===undefined){this.current.error='Check runtime impact';this.changed();return false;}
     // A successful status read with no process is a known empty baseline;
     // an unavailable status read remains genuinely unknown.
     this.current={target,baseline,pending:true,uncertain:true,error:'',result:''};this.changed();
@@ -77,22 +77,22 @@ class RuntimeRecovery {
         // Only a completed backend response settles a failed operation. A
         // gateway may return 502/504 while the original request is still live.
         this.current.uncertain=response.headers.get('X-Chiso-Runtime-Outcome')!=='failed';
-        throw Error((await response.text()).trim()||'Runtime restart failed');
+        throw Error(this.current.uncertain?'Restart unconfirmed':response.status===409?'Runtime changed · Check impact again':'Restart failed · Check impact again');
       }
       const result=await response.json() as {previousInstanceId?:string};
       if(typeof result.previousInstanceId==='string')this.current.baseline=result.previousInstanceId;
-      if(!await this.observe())throw Error(this.current.error||'Restart was requested, but replacement and health are not yet confirmed. Check runtime status before trying another restart.');
+      if(!await this.observe())throw Error(this.current.error||'Restart unconfirmed');
       return true;
-    }catch(error){this.current.error=error instanceof Error?error.message:'Could not confirm the restart';return false;}
+    }catch(error){this.current.error=this.current.uncertain?'Restart unconfirmed':error instanceof Error?error.message:'Restart failed';return false;}
     finally{this.current.pending=false;this.changed();}
   }
   async check():Promise<boolean> {
     if(this.current.pending||!this.current.target)return false;
     this.current.pending=true;this.changed();
     try {
-      if(!await this.observe()){if(this.current.uncertain)this.current.error='Runtime replacement is still unconfirmed. No second restart has been sent.';return false;}
+      if(!await this.observe()){if(this.current.uncertain)this.current.error='Restart unconfirmed';return false;}
       return true;
-    }catch(error){this.current.error=error instanceof Error?error.message:'Runtime status is unavailable';return false;}
+    }catch{this.current.error='Runtime status unavailable';return false;}
     finally{this.current.pending=false;this.changed();}
   }
 }
