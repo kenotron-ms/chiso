@@ -134,6 +134,27 @@ type Story = StoryObj<UtilityArgs>;
 function target(canvasElement: HTMLElement): ChisoSDKUtility | null { return canvasElement.querySelector('chiso-sdk-utility'); }
 
 export const Files: Story = {};
+export const FilesDropTarget: Story = {
+  play:async ({canvasElement}) => {
+    const utility = target(canvasElement);
+    utility?.showPanel('files');
+    for (let frame = 0; frame < 60; frame++) {
+      const panel = utility?.querySelector('.files-panel');
+      if (panel) {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['Example upload'], 'notes.txt', {type:'text/plain'}));
+        panel.dispatchEvent(new DragEvent('dragenter', {bubbles:true,cancelable:true,dataTransfer}));
+        await utility?.updateComplete;
+        return;
+      }
+      await new Promise(requestAnimationFrame);
+    }
+  },
+};
+export const PhoneFilesDropTarget: Story = {
+  ...FilesDropTarget, globals:{viewport:{value:'phone390',isRotated:false}},
+};
+
 export const PhoneFileBrowse: Story = {
   args:{sessionId:sessionId('phone-browse')},parameters:{apiFixture:utilityFixture(sessionId('phone-browse'))},
   globals:{viewport:{value:'phone390',isRotated:false}},
