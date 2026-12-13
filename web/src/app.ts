@@ -1793,18 +1793,27 @@ export class ChisoApp extends LitElement {
     const target=context==='detail' && this._workDetailDialog ? this._workDetailDialog.querySelector('[data-app-work-layer]')||this._workDetailDialog : context==='notification' ? this._notificationPanelDialog : null;
     if(!target)return;
     const bubbles=this._renderWorkBubbles(context);
-    if(bubbles instanceof Node && bubbles.parentNode!==target)target.append(bubbles);
+    if(bubbles instanceof Node && bubbles.parentNode!==target) {
+      target.append(bubbles);
+      if(document.activeElement===document.body) {
+        const focus=context==='detail' ? this._workDetailDialog?.querySelector<HTMLElement>('.work-detail-return') : this._notificationPanelDialog?.querySelector<HTMLElement>('chiso-ui-button');
+        focus?.focus({preventScroll:true});
+      }
+    }
   }
   private _renderWorkBubbles(location:'root'|'settings'|'project'|'notification'|'detail'='root') {
     const context=this._workBubbleContext();
     if(!this._globalWorkBubbles) {
       this._globalWorkBubbles=document.createElement('chiso-work-bubbles') as ChisoWorkBubbles;
       this._globalWorkBubbles.addEventListener('bubble-focus-return',()=>{
-        if(this._notificationPanelDialog) {
-          this._notificationPanelDialog.querySelector<HTMLElement>('chiso-ui-button')?.focus({preventScroll:true});
-        }else if(this._paletteProjectPanel) {
+        const context=this._workBubbleContext();
+        if(context==='detail') {
+          this._workDetailDialog?.querySelector<HTMLElement>('.work-detail-return')?.focus({preventScroll:true});
+        }else if(context==='notification') {
+          this._notificationPanelDialog?.querySelector<HTMLElement>('chiso-ui-button')?.focus({preventScroll:true});
+        }else if(context==='project') {
           this.renderRoot.querySelector<HTMLElement>('.palette-project-panel chiso-sdk-utility chiso-ui-button')?.focus({preventScroll:true});
-        }else if(this._overlayPanel) {
+        }else if(context==='settings') {
           this.renderRoot.querySelector('chiso-settings-surface')?.shadowRoot?.querySelector<HTMLElement>('[accessible-label="Close settings"]')?.focus({preventScroll:true});
         }else {
           const chat=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
