@@ -201,7 +201,7 @@ export class ChisoAgentLibrary extends LitElement {
     @keyframes installation { from { filter:grayscale(1); } to { filter:grayscale(0); } }
     @keyframes connecting { from { opacity:.3; } to { opacity:1; } }
     @media (prefers-reduced-motion:reduce) { .spinner,.installing::before,.installing img,.dot.starting { animation:none; } }
-    @media (max-width:500px) { .grid { gap:var(--ui-space-8) var(--ui-space-5); padding-top:var(--ui-space-8); } .tile { width:var(--ui-agent-icon-size-phone); height:var(--ui-agent-icon-size-phone); border-radius:var(--ui-radius-2xl); } .tile img { width:var(--ui-agent-mark-size-phone); height:var(--ui-agent-mark-size-phone); } .name { font-size:var(--ui-text-sm); } .details { padding:var(--ui-space-7); } }
+    @media (max-width:500px) { .row { flex-wrap:wrap; gap:var(--ui-space-4); } .row chiso-ui-switch { flex:none; } .grid { gap:var(--ui-space-8) var(--ui-space-5); padding-top:var(--ui-space-8); } .tile { width:var(--ui-agent-icon-size-phone); height:var(--ui-agent-icon-size-phone); border-radius:var(--ui-radius-2xl); } .tile img { width:var(--ui-agent-mark-size-phone); height:var(--ui-agent-mark-size-phone); } .name { font-size:var(--ui-text-sm); } .details { padding:var(--ui-space-7); } }
   `;
   override connectedCallback(): void {
     super.connectedCallback();
