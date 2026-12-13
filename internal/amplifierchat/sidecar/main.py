@@ -767,7 +767,8 @@ class SDKChatSession:
                 self.saved_goal.update(condition=objective, task_revision=revision)
             self.goal_paused = True
             coordinator.session_state["goal"] = None
-            snapshot = {"goal": objective, "goalState": "cleared" if action == "clear" else "paused"}
+            snapshot = {"goal": "" if action == "clear" else objective,
+                        "goalState": "cleared" if action == "clear" else "paused"}
         elif action in ("set", "resume"):
             if self.active:
                 raise ValueError("Finish the current Amplifier turn before starting a goal")

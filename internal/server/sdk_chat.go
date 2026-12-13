@@ -676,9 +676,8 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			c.LastActivity = "Delivery uncertain"
 		}
 	}
-	if c.Harness == "antigravity" && (event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "session.uncertain" || event.Type == "error") && !staleActivity {
-		c.NativeActivityGeneration = ""
-	}
+	// Keep the last owner while idle: an older asynchronous recovery result
+	// must not replace a newer generation's settled state.
 	if staleActivity && event.Type == "input.accepted" && event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
 		c.UserTurns++
 	}
@@ -3634,6 +3633,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
+			if directHuman && c.Harness == "deepseek" && err.Error() == "DeepSeek does not support native steering; stop the current turn before sending another message" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			if directHuman && c.Harness == "antigravity" && err.Error() == "Chat settings changed. Review controls before sending again." {
 				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 				http.Error(w, err.Error(), http.StatusConflict)
