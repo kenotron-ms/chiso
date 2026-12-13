@@ -384,7 +384,7 @@ export class ChisoAgentLibrary extends LitElement {
         <p class="preference-status">This computer · All shared agents</p>
         <p role="status">${this.restartChecking?'Checking impact…':status?`${status.activeChatsExact?'Interrupts':'At least'} ${status.activeChats} active chat${status.activeChats===1?'':'s'}`:this.restartError||'Impact unavailable'}</p>
         <p class="preference-status">Launched commands may continue</p>
-        ${status?.activeChatIds?.length?html`<ul class="runtime-chats" aria-label="Known affected chats">${status.activeChatIds.map(id=>html`<li><chiso-ui-button variant="quiet" size="small" @click=${()=>{this.cancelRestart();this.closeAgent();this.dispatchEvent(new CustomEvent('close',{bubbles:true,composed:true}));this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:id},bubbles:true,composed:true}));}}>Chat ${id.slice(0,8)}</chiso-ui-button></li>`)}</ul>`:nothing}
+        ${status?.activeChatIds?.length?html`<ul class="runtime-chats" aria-label="Known affected chats">${status.activeChatIds.map(id=>html`<li><chiso-ui-button variant="quiet" size="small" @click=${()=>{this.cancelRestart();this.closeAgent();this.dispatchEvent(new CustomEvent('chat-open',{detail:{sessionId:id},bubbles:true,composed:true}));}}>Chat ${id.slice(0,8)}</chiso-ui-button></li>`)}</ul>`:nothing}
         ${this.restartError&&(status||this.restartUncertain)?html`<chiso-ui-feedback kind="warning" local role="alert">${this.restartError}</chiso-ui-feedback>`:nothing}
         <div class="recovery-actions">
           <chiso-ui-button variant="quiet" ?disabled=${this.restarting} @click=${()=>this.cancelRestart()}>Cancel</chiso-ui-button>
