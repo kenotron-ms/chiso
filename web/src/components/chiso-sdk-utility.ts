@@ -7,7 +7,7 @@ import './chiso-memory.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
-import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, X, type IconNode } from 'lucide';
+import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, Upload, X, type IconNode } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
 import type { SDKChat } from '../lib/sdk-chats.js';
@@ -210,6 +210,12 @@ export class ChisoSDKUtility extends LitElement {
     void this.refreshTree();
   };
   private selected = '';
+  private uploadFolder?: {path:string; scope:string};
+  private uploadDragDepth = 0;
+  private uploadingFiles = false;
+  private uploadMessage = '';
+  private uploadMessageScope = '';
+
   private lastBrowsedFile = '';
   private mobileTreeScrollTop = 0;
   private compactFiles?: boolean;
@@ -593,7 +599,7 @@ export class ChisoSDKUtility extends LitElement {
   }
   private endpoint(kind: string, path?: string, useFileContext = false) {
     const query = new URLSearchParams(path ? {path} : {});
-    if (['files','file','raw','search','markdown','create','entry','terminal-directory'].includes(kind)) query.set('browse', 'filesystem');
+    if (['files','file','raw','search','markdown','create','entry','terminal-directory','upload'].includes(kind)) query.set('browse', 'filesystem');
     const suffix = query.size ? `?${query}` : '';
     if ((['file','raw','markdown'].includes(kind) || useFileContext) && this.currentTab.fileContext) {
       const context = this.fileContext;
@@ -1064,6 +1070,7 @@ export class ChisoSDKUtility extends LitElement {
         this.expandedDirs = new Set([listing.path]);
       }
       this.listing = listing;
+      if (navigate) this.uploadFolder = {path:listing.path, scope:this.endpoint('upload')};
       this.recoveryFolder = '';
       this.expandAncestors(listing.path);
       this.expandedDirs.add(listing.path);
@@ -1085,6 +1092,7 @@ export class ChisoSDKUtility extends LitElement {
     }
   }
   private async toggleDirectory(path: string) {
+    this.uploadFolder = {path, scope:this.endpoint('upload')};
     if (this.expandedDirs.has(path)) {
       this.expandedDirs.delete(path);
       this.paintAll();
@@ -1130,6 +1138,7 @@ export class ChisoSDKUtility extends LitElement {
     void this.updateComplete.then(() => this.querySelector<ChisoUIButton>('.mobile-files-heading chiso-ui-button[accessible-label="Back to files"]')?.focus({preventScroll:true}));
   }
   private async loadFile(path: string, refresh = false) {
+    if (!refresh || path !== this.selected) this.uploadFolder = undefined;
     const wasOpen = this.selected === path && !!this.artifact;
     const context = this.fileContext;
     this.fileAbort?.abort();
@@ -1270,6 +1279,74 @@ export class ChisoSDKUtility extends LitElement {
       selected: this.querySelector('chiso-monaco-source')?.getSelectedText()
         || window.getSelection()?.toString().trim().slice(0, 600) || '',
     } }));
+  }
+  private get fileUploadEnabled(): boolean {
+    return !this.remoteHost && !this.fileContext.remoteHost && (this.terminalMode || this.fileEditingEnabled);
+  }
+  private uploadDestination() {
+    const folder = this.uploadFolder?.scope === this.endpoint('upload') ? this.uploadFolder.path : '';
+    const path = folder || (this.selected ? this.parentFolder(this.selected) : this.listing?.path || this.explorerRoot);
+    const fileContext = !folder && !!this.selected;
+    return {path, fileContext, scope:this.endpoint('upload', path, fileContext)};
+  }
+  private chooseUpload() {
+    if (!this.fileUploadEnabled || this.uploadingFiles) return;
+    const destination = this.uploadDestination();
+    const picker = document.createElement('input');
+    picker.type = 'file'; picker.multiple = true; picker.hidden = true;
+    picker.addEventListener('change', () => {
+      const files = [...(picker.files || [])]; picker.remove();
+      if (files.length) void this.uploadFiles(files, destination);
+    }, {once:true});
+    picker.addEventListener('cancel', () => picker.remove(), {once:true});
+    document.body.append(picker); picker.click();
+  }
+  private onFileDrag(event: DragEvent, entering = false) {
+    if (!event.dataTransfer?.types.includes('Files') || !this.fileUploadEnabled) return;
+    event.preventDefault(); event.stopPropagation();
+    event.dataTransfer.dropEffect = this.uploadingFiles ? 'none' : 'copy';
+    if (entering) { this.uploadDragDepth++; this.paintAll(); }
+  }
+  private onFileDragLeave(event: DragEvent) {
+    if (!this.uploadDragDepth) return;
+    event.preventDefault(); event.stopPropagation();
+    this.uploadDragDepth = Math.max(0, this.uploadDragDepth - 1); this.paintAll();
+  }
+  private onFileDrop(event: DragEvent) {
+    if (!event.dataTransfer?.types.includes('Files') || !this.fileUploadEnabled) return;
+    event.preventDefault(); event.stopPropagation(); this.uploadDragDepth = 0;
+    if (this.uploadingFiles) { this.paintAll(); return; }
+    if ([...event.dataTransfer.items].some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
+      this.uploadMessage = 'Choose files to upload; folder drops are not supported.';
+      this.uploadMessageScope = this.endpoint('upload'); this.paintAll(); return;
+    }
+    void this.uploadFiles([...event.dataTransfer.files], this.uploadDestination());
+  }
+  private async uploadFiles(files: globalThis.File[], destination: {path:string; fileContext:boolean; scope:string}) {
+    if (!files.length || this.uploadingFiles || !this.fileUploadEnabled || this.endpoint('upload', destination.path, destination.fileContext) !== destination.scope) return;
+    const epoch = this.treeEpoch, context = this.endpoint('upload');
+    const current = () => this.isConnected && epoch === this.treeEpoch && context === this.endpoint('upload');
+    const requests = files.map(file => ({file, url:this.endpoint('upload', this.childPath(destination.path, file.name), destination.fileContext)}));
+    this.uploadingFiles = true; this.uploadMessageScope = context;
+    let uploaded = 0;
+    const errors:string[] = [];
+    try {
+      for (const {file,url} of requests) {
+        if (!current()) break;
+        this.uploadMessage = `Uploading ${uploaded + errors.length + 1} of ${files.length} to ${destination.path}…`; this.paintAll();
+        if (!file.name || file.name === '.' || file.name === '..' || file.name.includes('/') || file.name.includes('\\') || file.name.includes('\0')) { errors.push(`${file.name}: choose a filename without path separators`); continue; }
+        if (file.size > 100 * 1024 * 1024) { errors.push(`${file.name}: exceeds 100 MB`); continue; }
+        try {
+          const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file}, {reportErrors:false});
+          if (response.ok) uploaded++;
+          else errors.push(`${file.name}: ${(await response.text()).trim() || `Upload failed (${response.status})`}`);
+        } catch { errors.push(`${file.name}: upload could not be confirmed. Refresh the folder before uploading again.`); }
+      }
+      if (current()) {
+        this.uploadMessage = `${uploaded} ${uploaded === 1 ? 'file' : 'files'} uploaded to ${destination.path}.${errors.length ? ' ' + errors.join('; ') : ''}`;
+        this.fileSnapshots.clear(); await this.refreshTree();
+      }
+    } finally { this.uploadingFiles = false; if (current()) this.paintAll(); }
   }
   private get fileEditingEnabled(): boolean {
     return !this.terminalMode && !this.fileContext.remoteHost && Boolean(this.fileContext.sessionId || this.projectId);
@@ -1459,7 +1536,7 @@ export class ChisoSDKUtility extends LitElement {
       const path = this.childPath(folder, entry.name);
       const expanded = entry.dir && this.expandedDirs.has(path);
       if (query && !entry.name.toLowerCase().includes(query) && !(entry.dir && this.treeContainsMatch(path, query))) continue;
-      rows.push(html`<chiso-ui-rail-row tree ?directory=${entry.dir} ?selected=${this.selected === path || (!this.selected && entry.dir && this.listing?.path === path) || (!this.selected && this.compactFiles && this.lastBrowsedFile === path)} .expanded=${expanded} .level=${depth + 1} .depth=${depth} label=${entry.name} detail=${entry.dir ? '' : readableSize(entry.size)} tooltip=${path} data-path=${path} @click=${() => void (entry.dir ? this.toggleDirectory(path) : this.openFile(path))}>
+      rows.push(html`<chiso-ui-rail-row tree ?directory=${entry.dir} ?selected=${this.uploadFolder?.scope === this.endpoint('upload') ? this.uploadFolder.path === path : this.selected === path || (!this.selected && entry.dir && this.listing?.path === path) || (!this.selected && this.compactFiles && this.lastBrowsedFile === path)} .expanded=${expanded} .level=${depth + 1} .depth=${depth} label=${entry.name} detail=${entry.dir ? '' : readableSize(entry.size)} tooltip=${path} data-path=${path} @click=${() => void (entry.dir ? this.toggleDirectory(path) : this.openFile(path))}>
         ${entry.dir ? html`<span slot="chevron">${icon(expanded ? ChevronDown : ChevronRight, { size: 13 })}</span>` : nothing}
         <span slot="icon">${icon(fileGlyph(entry.name, entry.dir, expanded), { size: 16 })}</span>
       </chiso-ui-rail-row>`);
@@ -1842,7 +1919,7 @@ export class ChisoSDKUtility extends LitElement {
     const projectName = (this.projectPath || this.listing?.root || 'Project').split('/').filter(Boolean).pop() || 'Project';
     const segments = this.selected.split('/').filter(Boolean);
     const tree = this.treeRows(this.explorerRoot, 1);
-    return html`<section class="files-panel split-panel ${this.filesRailOpen ? '' : 'rail-closed'} ${this.terminalMode && this.selected ? 'terminal-preview' : ''} ${mobile ? 'mobile-files' : ''} ${mobile && this.selected ? 'mobile-preview' : ''}" style=${`--rail-width:${this.railWidths.files}px`} @click=${(event: MouseEvent) => { if (this.fileMenuOpen && !mobile && !(event.target as HTMLElement).closest(".file-open-wrap")) { this.fileMenuOpen = false; this.paintAll(); } }} @keydown=${(event: KeyboardEvent) => {
+    return html`<section @dragenter=${(event:DragEvent) => this.onFileDrag(event, true)} @dragover=${(event:DragEvent) => this.onFileDrag(event)} @dragleave=${(event:DragEvent) => this.onFileDragLeave(event)} @drop=${(event:DragEvent) => this.onFileDrop(event)} class="files-panel split-panel ${this.filesRailOpen ? '' : 'rail-closed'} ${this.terminalMode && this.selected ? 'terminal-preview' : ''} ${mobile ? 'mobile-files' : ''} ${mobile && this.selected ? 'mobile-preview' : ''}" style=${`--rail-width:${this.railWidths.files}px`} @click=${(event: MouseEvent) => { if (this.fileMenuOpen && !mobile && !(event.target as HTMLElement).closest(".file-open-wrap")) { this.fileMenuOpen = false; this.paintAll(); } }} @keydown=${(event: KeyboardEvent) => {
       if (event.key === 'Escape' && !mobile && this.fileMenuOpen) { this.fileMenuOpen = false; this.paintAll(); queueMicrotask(() => this.querySelector<ChisoUIButton>('.file-open-button')?.focus()); }
       if (event.key === 'Escape' && mobile && this.selected && !this.fileMenuOpen) { event.preventDefault(); this.backToMobileFiles(); }
     }}>
@@ -1859,6 +1936,7 @@ export class ChisoSDKUtility extends LitElement {
           <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Up to parent folder" tooltip="Up to parent folder" ?disabled=${(this.listing?.path || this.explorerRoot) === '/'} @click=${() => void this.loadDirectory(this.parentFolder(this.listing?.path || this.explorerRoot), true, true)}>${icon(ArrowUp,{size:15})}</chiso-ui-button>
           <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Project folder" tooltip="Project folder" @click=${() => void this.loadDirectory('.', true, true)}>${icon(Folder,{size:15})}</chiso-ui-button>
           ${this.fileEditingEnabled ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New file" tooltip="New file" @click=${() => { this.newEntry = {folder:this.listing?.path || this.explorerRoot, kind:'file', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(FilePlus,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New folder" tooltip="New folder" @click=${() => { this.newEntry = {folder:this.listing?.path || this.explorerRoot, kind:'folder', name:'', error:'', saving:false}; this.paintAll(); }}>${icon(FolderPlus,{size:15})}</chiso-ui-button>` : nothing}
+          ${this.fileUploadEnabled ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Upload files" tooltip=${`Upload files to ${this.uploadDestination().path}`} ?disabled=${this.uploadingFiles} @click=${() => this.chooseUpload()}>${icon(Upload,{size:15})}</chiso-ui-button>` : nothing}
           <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Quick open file" tooltip="Quick Open · Ctrl+P" @click=${() => this.showQuickOpen()}>${icon(Search,{size:15})}</chiso-ui-button>
           <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Refresh file tree" tooltip="Refresh file tree" @click=${() => void this.refreshTree()}>${icon(RefreshCw,{size:15})}</chiso-ui-button>
           <chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Collapse folders" tooltip="Collapse folders" @click=${() => { this.expandedDirs = new Set([this.explorerRoot]); this.paintAll(); }}>${icon(ChevronsDownUp,{size:15})}</chiso-ui-button>
@@ -1871,13 +1949,16 @@ export class ChisoSDKUtility extends LitElement {
           @pointerdown=${(event: PointerEvent) => this.startTreePress(event)}
           @pointermove=${(event: PointerEvent) => { const press = this.treePress; if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) this.cancelTreePress(); }}
           @pointerup=${() => this.cancelTreePress()} @pointercancel=${() => this.cancelTreePress()}>
-          <chiso-ui-rail-row class="project-heading" variant="root" tree directory .expanded=${this.expandedDirs.has(this.explorerRoot)} .level=${1} label=${this.explorerRoot === '/' ? '/' : this.explorerRoot.split('/').pop() || 'Files'} tooltip=${this.explorerRoot} data-path=${this.explorerRoot} @click=${() => { if (this.expandedDirs.has(this.explorerRoot)) this.expandedDirs.delete(this.explorerRoot); else this.expandedDirs.add(this.explorerRoot); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has(this.explorerRoot) ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
+          <chiso-ui-rail-row class="project-heading" variant="root" tree directory ?selected=${this.uploadFolder?.scope === this.endpoint('upload') && this.uploadFolder.path === this.explorerRoot} .expanded=${this.expandedDirs.has(this.explorerRoot)} .level=${1} label=${this.explorerRoot === '/' ? '/' : this.explorerRoot.split('/').pop() || 'Files'} tooltip=${this.explorerRoot} data-path=${this.explorerRoot} @click=${() => { this.uploadFolder = {path:this.explorerRoot, scope:this.endpoint('upload')}; if (this.expandedDirs.has(this.explorerRoot)) this.expandedDirs.delete(this.explorerRoot); else this.expandedDirs.add(this.explorerRoot); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has(this.explorerRoot) ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
           ${this.expandedDirs.has(this.explorerRoot) ? tree : nothing}${this.error ? html`<chiso-ui-feedback class="rail-feedback" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.refreshTree()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}${this.listing && !tree.length ? html`<chiso-ui-feedback class="rail-feedback" kind="empty" density="compact">${this.fileQuery ? 'No files match this filter.' : 'This folder is empty.'}</chiso-ui-feedback>` : nothing}${[...this.directoryCache.values()].some(item => item.truncated) ? html`<chiso-ui-feedback class="rail-feedback" kind="warning" density="compact">Some folders show only their first 500 entries.</chiso-ui-feedback>` : nothing}</div>
       </div>` : nothing}
       ${mobile ? html`<div class="mobile-files-footer">
+        ${this.fileUploadEnabled ? html`<chiso-ui-button variant="secondary" size="small" accessible-label="Upload files" ?disabled=${this.uploadingFiles} @click=${() => this.chooseUpload()}>${icon(Upload,{size:16})}Upload</chiso-ui-button>` : nothing}
         ${this.selected ? html`<chiso-ui-button variant="secondary" size="small" @click=${() => this.backToMobileFiles()}>${icon(Folder,{size:16})}Browse files</chiso-ui-button>` : nothing}
         <chiso-ui-button variant="secondary" size="small" accessible-label="Quick open file" @click=${() => this.showQuickOpen()}>${icon(Search,{size:16})}Quick Open</chiso-ui-button>
       </div>` : nothing}
+      ${this.uploadDragDepth && this.fileUploadEnabled ? html`<div class="file-drop-target" aria-hidden="true">${icon(Upload,{size:28})}<strong>Drop files to upload</strong><span>${this.uploadDestination().path}</span></div>` : nothing}
+      ${this.uploadMessage && this.uploadMessageScope === this.endpoint('upload') ? html`<div class="file-upload-feedback"><span role="status">${this.uploadMessage}</span>${!this.uploadingFiles ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Dismiss upload status" @click=${() => { this.uploadMessage = ''; this.paintAll(); }}>${icon(X,{size:14})}</chiso-ui-button>` : nothing}</div>` : nothing}
       ${popupPresence(this.treeContextMenu())}
       ${popupPresence(this.entryCreateDialog())}
       ${popupPresence(this.entryMutationDialog())}
@@ -2198,6 +2279,10 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .files-panel .browser-tools { margin-top:var(--ui-space-2); margin-bottom:var(--ui-space-5); }
     chiso-sdk-utility .browser-tools chiso-ui-text-field { flex:1; min-width:0; }
     chiso-sdk-utility .browser-tools chiso-ui-select { flex:none; width:var(--ui-dock-tab-min-width); }
+    chiso-sdk-utility .file-drop-target { position:absolute; inset:var(--ui-space-2); z-index:var(--ui-z-drag-overlay); pointer-events:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--ui-space-3); border:2px dashed var(--ui-accent); border-radius:var(--ui-radius-lg); background:var(--ui-surface-base); color:var(--ui-text); padding:var(--ui-space-4); text-align:center; overflow-wrap:anywhere; }
+    chiso-sdk-utility .file-upload-feedback { position:absolute; bottom:var(--ui-space-3); left:var(--ui-space-3); right:var(--ui-space-3); z-index:var(--ui-z-local); display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-base); color:var(--ui-text); overflow-wrap:anywhere; font-size:var(--ui-text-sm); }
+    chiso-sdk-utility .file-upload-feedback span { flex:1; min-width:0; }
+    chiso-sdk-utility[compact-files]:not([terminal-mode]) .file-upload-feedback { bottom:calc(var(--ui-control-sm) + 2 * var(--ui-space-2) + var(--ui-space-3) + env(safe-area-inset-bottom)); }
     chiso-sdk-utility .file-list { flex:1; min-height:0; overflow:auto; padding:var(--ui-space-1) 0 var(--ui-space-5); }
     chiso-sdk-utility .tree-chevron, chiso-sdk-utility .file-glyph { display:flex; align-items:center; justify-content:center; flex:none; width:var(--ui-icon-xs); color:var(--ui-text-muted); }
     chiso-sdk-utility .file-glyph { width:var(--ui-utility-file-glyph-width); color:var(--ui-accent); }
