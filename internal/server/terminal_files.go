@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// Terminal Files uses the same bounded, read-only viewer handlers as chat
+// Terminal Files uses the same bounded viewer handlers as chat
 // Files, with the serve process's home directory as its root.
 func (s *Server) terminalHomeRoot(w http.ResponseWriter, r *http.Request) (*os.Root, string, bool) {
 	home, err := os.UserHomeDir()
