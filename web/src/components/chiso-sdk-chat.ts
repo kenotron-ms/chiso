@@ -2058,13 +2058,19 @@ export class ChisoSDKChat extends LitElement {
       return;
     }
     const ownedTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
-    if (ownedTurn !== undefined && ownedTurn !== this.currentTurn && ['turn.cancelled', 'turn.completed'].includes(event.type)) {
-      this.recoveryRequired=false;
-      if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
+    if (ownedTurn !== undefined && ownedTurn !== this.currentTurn && (['turn.cancelled', 'turn.completed'].includes(event.type) || harness === 'antigravity' && ['error', 'session.uncertain', 'session.recovery-required'].includes(event.type))) {
+      if (harness !== 'antigravity') {
+        this.recoveryRequired=false;
+        if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
+      }
       if(!this.replaying) void sdkChats.refresh();
       if (event.type === 'turn.cancelled') this.unsuccessfulTurns.set(ownedTurn,
         event.cancelReason === 'user' || (!event.cancelReason && this.stopRequests.has(ownedTurn)) ? 'Stopped by you' : 'Turn cancelled');
-      else this.unsuccessfulTurns.delete(ownedTurn);
+      else if (event.type === 'turn.completed') this.unsuccessfulTurns.delete(ownedTurn);
+      else {
+        this.unsuccessfulTurns.set(ownedTurn, event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
+        for (const block of this.blocks) if (block.turn === ownedTurn && block.inputDelivery && (!event.inputIds?.length || !!block.id && event.inputIds.includes(block.id))) block.inputDelivery = 'uncertain';
+      }
       this.turnFinished.set(ownedTurn, Date.parse(event.at || '') || this.turnFinished.get(ownedTurn) || Date.now());
       if (!this.replaying) this.requestUpdate();
       return;
@@ -2187,17 +2193,18 @@ export class ChisoSDKChat extends LitElement {
         const pendingIndex = pendingKey === undefined ? blocks.findIndex(block => block.kind === 'user' && block.id === event.inputId) : blocks.findIndex(block => block.key === pendingKey);
         const anchor = event.inputId ? this.completedInputAnchors.get(event.inputId) : undefined;
         const start = pendingIndex < 0 ? blocks.length : pendingIndex;
+        const newGeneration = harness === 'antigravity' && !!event.generationId && !!this.turnGeneration && this.turnGeneration !== event.generationId && !this.generationTurns.has(event.generationId);
         if (event.kind === 'user' && anchor === undefined) {
           const previous = blocks.slice(this.turnStart, start);
           const hasInput = previous.some(block => block.kind === 'user' && block.id && block.id !== event.inputId);
           const hasActivity = previous.some(block => block.kind === 'assistant' || block.kind === 'commentary' || block.kind === 'tool');
-          if (hasInput && hasActivity) this.recoverTurnBoundary(blocks, start);
+          if (hasInput && hasActivity || newGeneration) this.recoverTurnBoundary(blocks, start);
         }
         if (pendingIndex >= 0) {
           const pending = blocks[pendingIndex];
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
           const generationTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
-          inputTurn = anchoredTurn ?? generationTurn ?? (event.kind === 'user' && (pendingKey !== undefined || pending.inputKind === 'steer') ? this.currentTurn : pending.turn);
+          inputTurn = anchoredTurn ?? generationTurn ?? (event.kind === 'user' && (pendingKey !== undefined || pending.inputKind === 'steer' || newGeneration) ? this.currentTurn : pending.turn);
           const accepted: Block = { ...pending, turn:inputTurn, kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? pending.text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || pending.attachments };
           if (inputTurn !== pending.turn) {
             // A late Stop can settle the old turn before native admission
@@ -2236,15 +2243,21 @@ export class ChisoSDKChat extends LitElement {
       for (const block of blocks) if (block.kind === 'user' && block.id === event.inputId) block.inputDelivery = 'uncertain';
     }
     else if (event.type === 'assistant.delta') {
-      markStart(this.currentTurn);
+      const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
+      markStart(turn);
       const messageId = orderedAssistantText ? event.itemId : undefined;
-      const index = unified && messageId
-        ? blocks.findLastIndex(block => block.kind === 'assistant' && block.turn === this.currentTurn && block.id === messageId)
+      const index = (unified && messageId) || turn !== this.currentTurn
+        ? blocks.findLastIndex(block => block.kind === 'assistant' && block.turn === turn && block.id === messageId)
         : blocks.length - 1;
       const last = blocks[index];
-      if (last?.kind === 'assistant' && last.turn === this.currentTurn && last.channel !== 'voice' && !last.done && last.id === messageId)
+      if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && !last.done && last.id === messageId)
         blocks[index] = { ...last, text:last.text + (event.text || ''), at:event.at || last.at };
-      else blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'assistant', channel:'task', id:messageId, at:event.at, firstDeltaAt:event.at, text:event.text || '' });
+      else {
+        const block: Block = { key:++this.nextBlockKey, turn, kind:'assistant', channel:'task', id:messageId, at:event.at, firstDeltaAt:event.at, text:event.text || '' };
+        const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
+        if (at < 0) blocks.push(block);
+        else { blocks.splice(at, 0, block); if (at <= this.turnStart) this.turnStart++; }
+      }
     } else if (event.type === 'assistant.interim' && !orderedAssistantText) {
       const last = blocks[blocks.length - 1];
       if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
@@ -2255,7 +2268,7 @@ export class ChisoSDKChat extends LitElement {
       const index = event.toolId ? blocks.findLastIndex(block => block.kind === 'tool' && block.id === event.toolId &&
         (input ? block.turn === input.turn : completed || block.turn === this.currentTurn && !block.done)) : -1;
       const previous = blocks[index];
-      const turn = input?.turn ?? previous?.turn ?? this.currentTurn;
+      const turn = input?.turn ?? previous?.turn ?? (harness === 'antigravity' ? ownedTurn : undefined) ?? this.currentTurn;
       if (!compact) markStart(turn);
       const last = blocks.at(-1);
       if (!input && turn === this.currentTurn && last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice') {
@@ -2284,7 +2297,11 @@ export class ChisoSDKChat extends LitElement {
           (block.turn > turn || block.turn === turn && block.kind === 'assistant'));
         blocks.splice(after < 0 ? blocks.length : after, 0, tool);
         if (turn < this.currentTurn) this.turnStart++;
-      } else blocks.push(tool);
+      } else {
+        const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
+        if (at < 0) blocks.push(tool);
+        else { blocks.splice(at, 0, tool); if (at <= this.turnStart) this.turnStart++; }
+      }
     } else if (event.type === 'commentary.delta') {
       markStart(this.currentTurn);
       const index = event.itemId ? blocks.findIndex(block => block.kind === 'commentary' && block.turn === this.currentTurn && block.id === event.itemId) : blocks.length - 1;
@@ -2309,7 +2326,7 @@ export class ChisoSDKChat extends LitElement {
         if (!this.replaying && this.toolFailed(blocks[index])) void browserDiagnostics.record({component:'chat',operation:'tool-result',error:'tool-failed'});
       }
     } else if (event.type === 'turn.continued') {
-      for (const b of blocks) if (b.kind === 'assistant' || b.kind === 'commentary') b.done = true;
+      for (const b of blocks) if ((b.kind === 'assistant' || b.kind === 'commentary') && (harness !== 'antigravity' || ownedTurn === undefined || b.turn === ownedTurn)) b.done = true;
     } else if (event.type === 'turn.completed') {
       this.recoveryRequired=false;
       if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
@@ -2381,7 +2398,7 @@ export class ChisoSDKChat extends LitElement {
       this.busy = false;
       if (!this.replaying) void sdkChats.refresh();
     }
-    if (event.type === 'input.accepted' && event.generationId && inputTurn !== undefined) this.generationTurns.set(event.generationId, inputTurn);
+    if ((event.type === 'input.accepted' || harness === 'antigravity' && event.type === 'input.submitted') && event.generationId && inputTurn !== undefined) this.generationTurns.set(event.generationId, inputTurn);
     if (event.type === 'input.accepted' && inputTurn !== undefined && !this.turnModels.has(inputTurn) && (event.model || event.provider))
       this.turnModels.set(inputTurn, [[event.provider, event.model].filter(Boolean).join(' / ')]);
     if (inputTurn !== undefined && !this.turnFinished.has(inputTurn)) {

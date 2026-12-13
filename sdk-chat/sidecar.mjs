@@ -753,7 +753,7 @@ async function command(cmd, persistSubmission) {
       const admission = new Promise(resolve => { releaseAdmission = resolve; });
       s.sendAdmission = priorAdmission.then(() => admission);
       await priorAdmission;
-      try { return await s.acp.goal(cmd, releaseAdmission); }
+      try { return await s.acp.goal(cmd, releaseAdmission, persistSubmission); }
       finally { releaseAdmission(); }
     }
     if (s.copilot) return await s.copilot.goal(cmd);
