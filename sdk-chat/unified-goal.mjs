@@ -134,7 +134,7 @@ export class UnifiedGoal {
     this.controlling = true;
     try {
       await this.adapter.ready;
-      if (cmd.action !== 'pause') await this.adapter.restoreMcp();
+      if (cmd.action === 'set') await this.adapter.restoreMcp();
       const id = `chiso-goal-${this.adapter.session.id}-${cmd.goalControlVersion}`;
       let before;
       try { before = await this.read(); }
