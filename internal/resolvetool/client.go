@@ -43,13 +43,17 @@ type Result struct {
 	Issues         json.RawMessage `json:"issues"`
 }
 
-type cappedBuffer struct{ bytes.Buffer }
+// Do not embed bytes.Buffer: its promoted ReadFrom bypasses the capped Write
+// when os/exec copies subprocess stdout through io.Copy.
+type cappedBuffer struct{ buffer bytes.Buffer }
+
+func (b *cappedBuffer) Bytes() []byte { return b.buffer.Bytes() }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > 8<<20 {
+	if b.buffer.Len()+len(p) > 8<<20 {
 		return 0, errors.New("Resolve result exceeds 8 MiB")
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
 }
 
 // Invoke performs one library call. A caller must durably retain its operation

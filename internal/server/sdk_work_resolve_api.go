@@ -13,7 +13,7 @@ import (
 // These are deterministic canonical client calls to the hosted API. The chat
 // already owns the Work goal; delegating it does not require a second local AI.
 func resolveAPICapability(capability string) bool {
-	return slices.Contains([]string{"preflight", "upload", "submit", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle"}, capability)
+	return slices.Contains([]string{"preflight", "upload", "submit", "diagnostics", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle"}, capability)
 }
 
 func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *sdkWorkResolveTool, capability, callID string, source sdkWorkResolveSource, args map[string]any) ([]string, string, error) {
@@ -104,6 +104,12 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 		}
 		args["ref"] = tool.Reference
 		return []string{"snapshot", "prefix", "offset", "limit", "transfer_max_bytes", "timeout_seconds"}, "", nil
+	case "diagnostics":
+		if len(tool.Reference) == 0 {
+			return nil, "", fmt.Errorf("no accepted hosted reference")
+		}
+		args["ref"] = tool.Reference
+		return []string{"tail", "include_data_tree", "timeout_seconds", "transfer_max_bytes"}, "", nil
 	case "download", "download-data", "download-workspace":
 		if len(tool.Reference) == 0 {
 			return nil, "", fmt.Errorf("no accepted hosted reference")

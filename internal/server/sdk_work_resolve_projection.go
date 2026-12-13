@@ -32,9 +32,13 @@ func resolveProjectionSource(root string, call sdkWorkResolveCall, calls []sdkWo
 	return call, slices.IndexFunc(calls, func(value sdkWorkResolveCall) bool { return value.ID == call.ID }), nil
 }
 
+func resolveMaterialCapability(capability string) bool {
+	return slices.Contains([]string{"receive", "restore-bundle", "download", "download-data", "download-workspace"}, capability)
+}
+
 func resolveReceiveGeneration(calls []sdkWorkResolveCall, sourceID string) (generation, latest int) {
 	for _, call := range calls {
-		if call.Capability == "receive" || call.Capability == "restore-bundle" {
+		if resolveMaterialCapability(call.Capability) {
 			latest++
 			if call.ID == sourceID {
 				generation = latest
@@ -48,25 +52,41 @@ func resolveReceiveGeneration(calls []sdkWorkResolveCall, sourceID string) (gene
 // accepted destination without decoding historical response bodies. If legacy
 // provenance is incomplete, protect the accepted state until a fresh receive.
 func initializeResolveReceiveGeneration(run *sdkWorkResolveRun, tool *sdkWorkResolveTool) {
-	if !tool.Received || tool.ReceiveGeneration != 0 {
+	if tool.ReceiveGenerationVersion == 2 {
 		return
 	}
 	destination := tool.ReceivedPath
 	if destination == "" {
 		destination = run.ReceivedPath
 	}
-	ordinal := 0
+	legacyGeneration := tool.ReceiveGeneration
+	ordinal, legacyOrdinal, mapped, accepted := 0, 0, 0, 0
 	for _, call := range tool.Calls {
-		if call.Capability != "receive" && call.Capability != "restore-bundle" {
+		if !resolveMaterialCapability(call.Capability) {
 			continue
 		}
 		ordinal++
-		request, err := resolvetool.ReadRequest(run.StateDirectory, call.ID)
-		if err == nil && request.StateDirectory == run.StateDirectory && resolveReturnDestination(request) == destination {
-			tool.ReceiveGeneration = ordinal
+		if call.Capability == "receive" || call.Capability == "restore-bundle" {
+			legacyOrdinal++
+			if legacyGeneration == legacyOrdinal {
+				mapped = ordinal
+			}
+		}
+		if destination != "" {
+			request, err := resolvetool.ReadRequest(run.StateDirectory, call.ID)
+			if err == nil && request.StateDirectory == run.StateDirectory && resolveReturnDestination(request) == destination {
+				accepted = ordinal
+			}
 		}
 	}
-	if tool.ReceiveGeneration == 0 {
+	tool.ReceiveGenerationVersion = 2
+	tool.ReceiveGeneration = 0
+	switch {
+	case accepted != 0:
+		tool.ReceiveGeneration = accepted
+	case mapped != 0:
+		tool.ReceiveGeneration = mapped
+	case tool.Received || legacyGeneration != 0:
 		tool.ReceiveGeneration = ordinal + 1
 	}
 }
@@ -76,7 +96,7 @@ func resolveProjectionIsHistorical(run *sdkWorkResolveRun, tool *sdkWorkResolveT
 	if err != nil {
 		return false, 0, err
 	}
-	if result.Capability == "receive" || result.Capability == "restore-bundle" {
+	if resolveMaterialCapability(result.Capability) {
 		initializeResolveReceiveGeneration(run, tool)
 		generation, _ := resolveReceiveGeneration(tool.Calls, source.ID)
 		return generation == 0 || generation < tool.ReceiveGeneration, generation, nil

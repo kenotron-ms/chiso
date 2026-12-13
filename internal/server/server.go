@@ -255,7 +255,7 @@ func New(cfg Config) *Server {
 
 	authMW := NewAuthMiddleware(cfg.AuthServer, cfg.NoAuth, cfg.BehindReverseProxy, cfg.LocalToken)
 	protect := func(h http.Handler) http.Handler {
-		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.chatPurgeBoundary(h))))
+		return authMW.Wrap(s.chatAuthorityBoundary(s.sdkChatOriginBoundary(s.workResponsePrivacy(s.chatPurgeBoundary(h)))))
 	}
 
 	// NOTE for the Phase 2 (MCP-over-HTTP) surface: chiso does not yet

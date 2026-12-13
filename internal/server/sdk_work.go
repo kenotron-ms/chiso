@@ -1541,6 +1541,12 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if req.ResolveRun != nil {
 		run := *req.ResolveRun
 		run.Tool = item.ResolveRun.Tool
+		if run.Lifecycle == "" {
+			run.Lifecycle = item.ResolveRun.Lifecycle
+		}
+		if run.ReportedOutcome == "" {
+			run.ReportedOutcome = item.ResolveRun.ReportedOutcome
+		}
 		copy.ResolveRun = &run
 	}
 	if req.Harness != nil {

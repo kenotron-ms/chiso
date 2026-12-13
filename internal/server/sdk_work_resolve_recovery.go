@@ -64,7 +64,7 @@ func resolveResultSettlesRequest(result *resolvetool.Result, request resolvetool
 		}
 		_ = json.Unmarshal(result.Data, &data)
 		return result.Capability == "receive" && (data.Destination != "" && data.Destination == stringValue(request.Arguments["destination"]) || receiveDestinationRefused(result))
-	case "preflight", "workspace-tree", "observe", "wait", "pending", "receipt":
+	case "preflight", "diagnostics", "workspace-tree", "observe", "wait", "pending", "receipt":
 		return true
 	case "download", "download-data", "download-workspace", "restore-bundle":
 		return result.Capability == request.Capability
@@ -100,7 +100,7 @@ func reconcileResolveAncestry(run *sdkWorkResolveRun, tool *sdkWorkResolveTool, 
 		if !resolveResultSettlesRequest(operation.Result, request) {
 			break
 		}
-		if (request.Capability == "receive" || request.Capability == "restore-bundle") && receiveDestinationRefused(operation.Result) &&
+		if resolveMaterialCapability(request.Capability) && receiveDestinationRefused(operation.Result) &&
 			(tool.ReceivedPath == resolveReturnDestination(request) || run.ReceivedPath == resolveReturnDestination(request)) {
 			invalidateResolveReturn(run, tool)
 		}

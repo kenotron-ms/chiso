@@ -2058,6 +2058,14 @@ func sdkContains(values []string, value string) bool {
 	return false
 }
 func writeSDKJSON(w http.ResponseWriter, status int, value any) {
+	if view, ok := w.(interface{ sdkJSONView(any) (any, error) }); ok {
+		var err error
+		value, err = view.sdkJSONView(value)
+		if err != nil {
+			http.Error(w, "Work response unavailable", http.StatusInternalServerError)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)

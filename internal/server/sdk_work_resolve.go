@@ -39,18 +39,19 @@ type sdkWorkResolveCall struct {
 // Scope is app-owned. Full invocations, exact questions and private receipts
 // remain in the private tool directory rather than public progress summaries.
 type sdkWorkResolveTool struct {
-	NextSequence       uint64               `json:"nextSequence,omitempty"`
-	ReportSequence     uint64               `json:"reportSequence,omitempty"`
-	ReceiveGeneration  int                  `json:"receiveGeneration,omitempty"`
-	SubmissionDigest   string               `json:"submissionDigest,omitempty"`
-	Source             sdkWorkResolveSource `json:"source"`
-	Model              json.RawMessage      `json:"model"`
-	Calls              []sdkWorkResolveCall `json:"calls"`
-	Reference          json.RawMessage      `json:"reference,omitempty"`
-	Continuation       string               `json:"continuation,omitempty"`
-	ContinuationParent string               `json:"continuationParent,omitempty"`
-	Received           bool                 `json:"received"`
-	ReceivedPath       string               `json:"receivedPath,omitempty"`
+	NextSequence             uint64               `json:"nextSequence,omitempty"`
+	ReportSequence           uint64               `json:"reportSequence,omitempty"`
+	ReceiveGeneration        int                  `json:"receiveGeneration,omitempty"`
+	ReceiveGenerationVersion int                  `json:"receiveGenerationVersion,omitempty"`
+	SubmissionDigest         string               `json:"submissionDigest,omitempty"`
+	Source                   sdkWorkResolveSource `json:"source"`
+	Model                    json.RawMessage      `json:"model"`
+	Calls                    []sdkWorkResolveCall `json:"calls"`
+	Reference                json.RawMessage      `json:"reference,omitempty"`
+	Continuation             string               `json:"continuation,omitempty"`
+	ContinuationParent       string               `json:"continuationParent,omitempty"`
+	Received                 bool                 `json:"received"`
+	ReceivedPath             string               `json:"receivedPath,omitempty"`
 }
 
 var resolveSourceRevision = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -237,7 +238,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	var recoveryRequest resolvetool.Request
 	service := ""
 	switch req.Capability {
-	case "preflight", "upload", "submit", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle":
+	case "preflight", "upload", "submit", "diagnostics", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle":
 		allowedKeys, service, err = prepareResolveAPIRequest(item, &run, &tool, req.Capability, callID, req.Source, args)
 		if err != nil {
 			writeError(err.Error(), 409)
@@ -355,10 +356,11 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			// The public continuation contract derives its own append-only attempt
 			// identity and returns retained attempts without replaying effects.
 			// No answer, model, snapshot or effect field may change here.
-		case "receive", "restore-bundle":
+		case "receive", "restore-bundle", "download", "download-data", "download-workspace":
 			destination := resolveReturnDestination(retained)
 			info, statErr := os.Lstat(destination)
-			if statErr != nil && !os.IsNotExist(statErr) || statErr == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+			directory := capability == "receive" || capability == "restore-bundle"
+			if statErr != nil && !os.IsNotExist(statErr) || statErr == nil && (info.Mode()&os.ModeSymlink != 0 || directory && !info.IsDir() || !directory && !info.Mode().IsRegular()) {
 				writeError("original receive destination cannot be inspected safely", 409)
 				return
 			}
@@ -368,7 +370,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			// Let the canonical receiver exclusively create an absent destination
 			// or validate/reuse its existing receipt. It never overwrites an
 			// incomplete directory. Preserve this exact original request.
-		case "preflight", "workspace-tree", "observe", "wait", "pending", "receipt", "download", "download-data", "download-workspace":
+		case "preflight", "diagnostics", "workspace-tree", "observe", "wait", "pending", "receipt":
 			// Canonical retrieval requires exclusive destination creation. An
 			// existing incomplete return is refused, never overwritten.
 		default:
@@ -470,6 +472,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	initializeResolveSequences(&run, &tool)
+	initializeResolveReceiveGeneration(&run, &tool)
 	tool.NextSequence++
 	call := sdkWorkResolveCall{Sequence: tool.NextSequence, ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, EffectiveCapability: capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
@@ -496,7 +499,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 // not hosted execution. Keep the original directory and allow an explicit fresh
 // receive with its own destination; this never authorizes a new hosted create.
 func receiveDestinationRefused(result *resolvetool.Result) bool {
-	if result.Capability != "receive" && result.Capability != "restore-bundle" || result.Outcome != "failed" {
+	if !resolveMaterialCapability(result.Capability) || result.Outcome != "failed" {
 		return false
 	}
 	var issues []struct {
@@ -588,9 +591,21 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		GoalOutcome     string          `json:"goal_outcome"`
 		ReportedOutcome string          `json:"reported_outcome"`
 		Reused          bool            `json:"reused"`
+		Material        struct {
+			Path string `json:"path"`
+		} `json:"material"`
 	}
 	if json.Unmarshal(operation.Result.Data, &data) != nil {
 		return nil
+	}
+	if slices.Contains([]string{"download", "download-data", "download-workspace"}, operation.Result.Capability) &&
+		slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Material.Path != "" {
+		request, err := resolvetool.ReadRequest(run.StateDirectory, operation.ID)
+		if err != nil || request.StateDirectory != run.StateDirectory || resolveReturnDestination(request) != data.Material.Path {
+			return fmt.Errorf("download destination differs from its private invocation")
+		}
+		data.Destination = data.Material.Path
+		data.Delivery = "retrieved_materials"
 	}
 	if len(data.Ref) > 0 && string(data.Ref) != "null" {
 		if len(tool.Reference) > 0 && !equalResolveReference(tool.Reference, data.Ref) {
@@ -649,13 +664,13 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	}
 	// A fresh canonical receive at a formerly verified path is new material,
 	// even when a directory disappeared between admission and library entry.
-	if slices.Contains([]string{"receive", "restore-bundle"}, operation.Result.Capability) && data.Destination != "" && !data.Reused &&
+	if resolveMaterialCapability(operation.Result.Capability) && data.Destination != "" && !data.Reused &&
 		(tool.ReceivedPath == data.Destination || run.ReceivedPath == data.Destination) {
 		invalidateResolveReturn(&run, &tool)
 	}
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
-	if slices.Contains([]string{"receive", "restore-bundle"}, operation.Result.Capability) && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
+	if resolveMaterialCapability(operation.Result.Capability) && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
 		recordedDestination := tool.ReceivedPath
 		if recordedDestination == "" {
 			// Older app records must recover through a canonical receipt before
