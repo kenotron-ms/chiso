@@ -45,16 +45,25 @@ class RuntimeRecovery {
   }
   private async observe():Promise<boolean> {
     const status=await readRuntime(this.current.target);this.current.status=status;
-    if(this.current.baseline!==undefined&&status.lifecycleSettled===true&&!status.instanceId&&['stopped','not-started'].includes(status.state)){
-      this.current.uncertain=false;this.current.result='';
-      this.current.error='The runtime is stopped and no runtime change is in progress. Check runtime impact before confirming another restart.';
-      return false;
+    if(this.current.baseline!==undefined&&status.instanceId&&status.instanceId!==this.current.baseline&&status.state==='running'&&status.health==='responsive'){
+      this.current.uncertain=false;this.current.error='';
+      this.current.result='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
+      return true;
     }
-    if(this.current.baseline===undefined||!status.instanceId||status.instanceId===this.current.baseline||status.state!=='running'||status.health!=='responsive')return false;
-    this.current.uncertain=false;this.current.error='';
-    this.current.result='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
-    return true;
+    // A stable backend snapshot can settle an unverified attempt as failure.
+    // A new attempt still needs a fresh human confirmation bound to that scope;
+    // a delayed original request cannot replace a newer instance through its fence.
+    if(status.lifecycleSettled===true){
+      this.current.uncertain=false;this.current.result='';
+      this.current.error=status.state==='stopped'||status.state==='not-started'
+        ?'The runtime is stopped and no runtime change is in progress. Check runtime impact before confirming another restart.'
+        :status.instanceId===this.current.baseline
+          ?'The runtime has not been replaced. Check runtime impact before confirming another restart.'
+          :'Runtime recovery could not be verified. Check runtime impact before confirming another restart.';
+    }
+    return false;
   }
+
   async restart(target:string,status?:RuntimeStatus):Promise<boolean> {
     if(this.current.pending||this.current.uncertain)return false;
     const baseline=runtimeBaseline(status);
@@ -72,7 +81,7 @@ class RuntimeRecovery {
       }
       const result=await response.json() as {previousInstanceId?:string};
       if(typeof result.previousInstanceId==='string')this.current.baseline=result.previousInstanceId;
-      if(!await this.observe())throw Error('Restart was requested, but replacement and health are not yet confirmed. Check runtime status before trying another restart.');
+      if(!await this.observe())throw Error(this.current.error||'Restart was requested, but replacement and health are not yet confirmed. Check runtime status before trying another restart.');
       return true;
     }catch(error){this.current.error=error instanceof Error?error.message:'Could not confirm the restart';return false;}
     finally{this.current.pending=false;this.changed();}
