@@ -864,7 +864,7 @@ export class ACPStream {
       }
     }
     this.nativeGoal.controlVersion = cmd.goalControlVersion;
-    const snapshot = { goal: this.nativeGoal.objective, goalState: this.nativeGoal.state,
+    const snapshot = { at: new Date().toISOString(), goal: this.nativeGoal.objective, goalState: this.nativeGoal.state,
       goalControlVersion: cmd.goalControlVersion, raw: { revision: cmd.revision,
         source: 'agy-acp-goal-hold', action: cmd.action, stopReason: this.nativeGoal.terminalStopReason } };
     // Keep the native state truthful. The ledger projects a human hold over
@@ -921,7 +921,7 @@ export class ACPStream {
     if (!goal.terminalReceiptStopReason || goal.terminalReceiptMarker !== goal.terminalMarker || this.antigravitySteering) return;
     goal.disarmed = true;
     goal.terminalStopReason = goal.terminalReceiptStopReason;
-    const snapshot = { goal: goal.objective, goalState: goal.terminalMarker,
+    const snapshot = { at: new Date().toISOString(), goal: goal.objective, goalState: goal.terminalMarker,
       goalControlVersion: goal.controlVersion, raw: { revision: goal.revision,
         source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason,
         controlInputId:goal.terminalReceiptInputId } };

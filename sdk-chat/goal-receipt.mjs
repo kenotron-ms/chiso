@@ -38,6 +38,6 @@ export function readGoalReceipt(cmd) {
   if(cmd.harness==='antigravity'&&receipt.raw?.source==='agy-acp-marker'&&
     (receipt.raw.stopReason!=='end_turn'||receipt.raw.marker!==receipt.goalState||!receipt.raw.controlInputId))return null;
   if(cmd.harness==='antigravity'&&receipt.raw?.source==='agy-acp-goal-hold'&&
-    (receipt.raw.stopReason!=='end_turn'||receipt.goalState!=='cancelled'||!['pause','clear'].includes(receipt.raw.action)))return null;
+    (receipt.raw.stopReason!=='end_turn'||!['cancelled','complete'].includes(receipt.goalState)||!['pause','clear'].includes(receipt.raw.action)))return null;
   return receipt;
 }
