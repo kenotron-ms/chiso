@@ -11,7 +11,7 @@ import './chiso-sdk-chat.js';
 import './title-bar.js';
 
 type ChatEvent = {
-  recovery?:string; at:string; type:string; workId?:string; workGoalRevision?:number; text?:string; kind?:string; source?:string;
+  recovery?:string; at:string; type:string; workId?:string; workGoalRevision?:number; message?:string; text?:string; kind?:string; source?:string;
   generationId?:string; inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
   toolId?:string; name?:string; raw?:unknown; summary?:boolean;
   agent?:string; childSessionId?:string; parentSessionId?:string;
@@ -127,7 +127,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
     projectPath:'/home/demo/chiso',
-    harness:id.endsWith('-unsupported') ? 'opencode' : unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
+    harness:id.includes('-antigravity-') ? 'antigravity' : id.endsWith('-unsupported') ? 'opencode' : unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
@@ -151,6 +151,10 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
+  if (id.includes('-antigravity-held-goal')) {
+    goal.gap = 'Pause cancels the native goal and holds its unchanged objective; Resume explicitly starts it again.';
+    Object.assign(goal,{nativeGoal:{condition:goal.revisions[0].condition,state:'cancelled'}});
+  }
   if (id.includes('native-adopted')) {
     goal.requestedRevision = goal.appliedRevision = 2;
     goal.revisions.push({revision:2,condition:'Verify the revised native objective and record the result.',provenance:'native-harness:codex:native-thread',at:at(3)});
@@ -225,6 +229,25 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       ] : []),
     ];
   }
+  if (id.includes('-antigravity-human-steering-')) {
+    events.push(
+      {at:at(4),type:'input.submitted',kind:'steer',source:'browser',inputId:'native-steer-a',text:'Include the desktop layout in this same review.'},
+      {at:at(5),type:'input.accepted',kind:'steer',source:'browser',inputId:'native-steer-a',text:'Include the desktop layout in this same review.'},
+      {at:at(6),type:'input.submitted',kind:'steer',source:'browser',inputId:'native-steer-b',text:'Also check the phone layout before finishing.'},
+    );
+    if (id.endsWith('-uncertain')) events.push(
+      {at:at(7),type:'input.uncertain',inputId:'native-steer-b',message:'The native acknowledgement is unavailable.'},
+      {at:at(8),type:'session.uncertain',inputIds:['native-steer-b'],message:'The runtime disconnected before confirmation.'},
+    );
+  }
+  if (id.includes('-antigravity-remapped-input')) events = [
+    {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'original-task',text:'Inspect the first file.'},
+    {at:at(2),type:'tool.started',toolId:'original-command',name:'Command',raw:{command:'inspect first.txt'}},
+    {at:at(3),type:'turn.cancelled',inputIds:['original-task'],cancelReason:'user'},
+    {at:at(4),type:'input.accepted',kind:'user',source:'browser',inputId:'new-task',text:'Now inspect the release notes.'},
+    {at:at(5),type:'assistant.delta',text:'The release notes are complete.'},
+    {at:at(6),type:'turn.completed',inputIds:['new-task']},
+  ];
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -1248,3 +1271,26 @@ export const PhoneHumanSteeringUncertain = humanSteeringStory('uncertain',true);
 export const PhoneHumanSteeringPending = humanSteeringStory('pending',true);
 export const QuietWorkProgress:Story = {...LiveWorkPlan};
 export const QuietWorkProgressPhone:Story = {...QuietWorkProgress,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityPendingSteering: Story = {
+  args:{sessionId:'storybook-antigravity-human-steering-pending'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-human-steering-pending','working')},
+};
+export const AntigravityPendingSteeringPhone: Story = {...AntigravityPendingSteering,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const AntigravityUnconfirmedSteering: Story = {
+  args:{sessionId:'storybook-antigravity-human-steering-uncertain'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-human-steering-uncertain','uncertain')},
+};
+export const AntigravityUnconfirmedSteeringPhone: Story = {...AntigravityUnconfirmedSteering,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityHeldGoal: Story = {
+  args:{sessionId:'storybook-antigravity-held-goal'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-held-goal','ready','paused')},
+};
+export const AntigravityHeldGoalPhone: Story = {...AntigravityHeldGoal,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityNewMessageAfterStop: Story = {
+  args:{sessionId:'storybook-antigravity-remapped-input'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-remapped-input','ready')},
+};
+export const AntigravityNewMessageAfterStopPhone: Story = {...AntigravityNewMessageAfterStop,globals:{viewport:{value:'phone390',isRotated:false}}};

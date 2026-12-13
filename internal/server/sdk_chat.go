@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/amplifierchat"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 	"github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/projectmemory"
@@ -31,7 +33,11 @@ import (
 )
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
+// NativeActivityGeneration identifies the native turn or root input addressed
+// by Stop. Antigravity also scopes delayed activity observations to this root.
 type sdkChat struct {
+	NativeActivityGeneration string `json:"nativeActivityGeneration,omitempty"`
+
 	ControlParentID    string              `json:"controlParentId,omitempty"` // Immutable server-authenticated spawning chat; never accepted from JSON.
 	WorkParentChats    []sdkWorkParentChat `json:"workParentChats,omitempty"` // Inherited authenticated Work parent policy across SSH delegation.
 	ControlParentScope string              `json:"controlParentScope,omitempty"`
@@ -440,6 +446,10 @@ func (h *sdkChatHost) notifyCatalogLocked(id string) {
 	}
 }
 func (h *sdkChatHost) appendEvent(event sdkEvent) {
+	_ = h.appendEventDurable(event)
+}
+
+func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if event.WorkID != "" && (event.Type == "work.attention" || event.Type == "work.goal.proposed") {
 		// Journal replay must carry the producing account, including when an
 		// SSH alias later resolves to another account with matching chat IDs.
@@ -452,9 +462,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		event.At = time.Now().UTC()
 	}
 	if event.Type == "thinking.delta" {
-		return
+		return nil
 	}
-	if event.Type == "input.accepted" {
+	if event.Type == "input.accepted" || event.Type == "input.submitted" {
 		// The server's dispatch record, keyed by input ID, owns attribution.
 		// A sidecar or caller-provided source alone cannot turn a human input
 		// into a lane message in the transcript.
@@ -480,18 +490,20 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			}
 		}
 		h.mu.Unlock()
-		return
+		return fmt.Errorf("chat is unavailable for event admission")
 	}
-	if event.Type == "session.recovery-required" {
+	staleActivity := c.Harness == "antigravity" && event.GenerationID != "" && c.NativeActivityGeneration != "" &&
+		event.GenerationID != c.NativeActivityGeneration && event.Type != "input.submitted"
+	if !staleActivity && event.Type == "session.recovery-required" {
 		incident := h.recoveryIncidents[event.IncidentKey]
 		if incident == nil {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 		target := incident.Chats[c.ID]
 		if target == nil || target.EventID != event.InputID || target.State != "required" {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 	}
 	event.Harness = c.Harness
@@ -505,16 +517,18 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			event.Provider = c.Provider
 		}
 	}
-	event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
+	if !staleActivity {
+		event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
+	}
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
-		return
+		return nil
 	}
 	if c.Harness == "amplifier-unified" && (strings.HasPrefix(event.ID, "unified:") || event.Cumulative) {
 		if !h.acceptUnifiedEventLocked(&event) {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 	}
 	if event.Type == "error" {
@@ -527,14 +541,14 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			event.Message = "Pi model authentication failed. Configure Pi's provider credentials, then send a new message here."
 		}
 	}
-	if h.observeRecoveryNotificationLocked(c, &event) {
+	if !staleActivity && h.observeRecoveryNotificationLocked(c, &event) {
 		h.mu.Unlock()
-		return
+		return nil
 	}
-	if event.Type == "session.started" {
+	if !staleActivity && event.Type == "session.started" {
 		c.GoalSourceID = event.GoalSourceID
 	}
-	if event.NativeID != "" {
+	if !staleActivity && event.NativeID != "" {
 		if c.NativeID == "" && event.Type == "session.started" {
 			c.NativeOwned = true
 		}
@@ -553,92 +567,124 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			event.Type = "goal.observation-rejected"
 		}
 	}
-	switch event.Type {
-	case "turn.started":
-		c.RecoveryChecking = false
-		delete(h.workInterrupted, c.ID)
-		c.State = "working"
-		c.TurnStartedAt = event.At
-	case "input.accepted":
-		c.RecoveryChecking = false
-		if event.ContinuationContext && c.Harness == "amplifier-unified" {
-			c.ContinuationAttachment = ""
-		}
-		delete(h.workInterrupted, c.ID)
-		if c.MigrationPending && c.Harness == "antigravity" {
-			c.MigrationPending = false
-		}
-		if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
-			c.BranchPending = false
-			c.BranchContext = ""
-			_ = os.Remove(filepath.Join(h.dir, c.ID+".branch-context"))
-		}
-		c.State = "working"
-		c.TurnStartedAt = event.At
-		c.LastTurnSeconds = 0
-		c.LastTurnOutcome = ""
-		c.LastActivity = "Working on: " + sdkPreview(event.Text, 160)
-		c.LastOutput = ""
-		if event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
-			c.UserTurns++
-		}
-	case "tool.started":
-		if c.Harness == "amplifier-unified" && event.InputID != "" {
-			break // A snapshot can backfill activity for a turn that has already finished.
-		}
-		c.LastActivity = "Running tool: " + event.Name
-		// Text before a tool call is interim narration. Keep the status
-		// message aligned with the latest assistant reply after that tool.
-		c.LastOutput = ""
-	case "assistant.delta":
-		c.LastOutput = sdkTail(c.LastOutput+event.Text, 300)
-	case "assistant.interim":
-		c.LastOutput = ""
-	case "turn.completed":
-		c.RecoveryChecking = false
-		c.State = "ready"
-		c.LastTurnOutcome = "completed"
-		c.LastTurnEventID = event.ID
-		if !c.TurnStartedAt.IsZero() && event.At.After(c.TurnStartedAt) {
-			c.LastTurnSeconds = int(event.At.Sub(c.TurnStartedAt).Seconds() + .5)
-		}
-		c.LastActivity = "Turn completed"
-	case "goal.progress", "goal.snapshot":
-		if goalSnapshotCurrent {
-			if event.Goal != nil {
-				c.Goal = *event.Goal
+	if !staleActivity || event.Type == "goal.snapshot" || event.Type == "goal.progress" {
+		switch event.Type {
+		case "turn.started":
+			if event.GenerationID != "" {
+				c.NativeActivityGeneration = event.GenerationID
 			}
-			c.GoalState, c.GoalReason, c.GoalSummary = event.GoalState, event.GoalReason, event.GoalSummary
-			c.LastActivity = "Goal: " + event.GoalState
+			c.RecoveryChecking = false
+			delete(h.workInterrupted, c.ID)
+			c.State = "working"
+			c.TurnStartedAt = event.At
+		case "input.submitted":
+			if c.Harness == "antigravity" {
+				newGeneration := c.NativeActivityGeneration != event.GenerationID
+				c.NativeActivityGeneration = event.GenerationID
+				if c.State != "working" || newGeneration {
+					c.TurnStartedAt = event.At
+					c.LastTurnSeconds = 0
+					c.LastTurnOutcome = ""
+					c.LastOutput = ""
+				}
+				c.State = "working"
+				c.LastActivity = "Waiting for native confirmation"
+			}
+		case "input.accepted":
+			if c.NativeActivityGeneration == "" || c.Harness != "antigravity" && event.Kind == "user" {
+				c.NativeActivityGeneration = event.GenerationID
+				if c.NativeActivityGeneration == "" {
+					c.NativeActivityGeneration = event.InputID
+				}
+			}
+			c.RecoveryChecking = false
+			if event.ContinuationContext && c.Harness == "amplifier-unified" {
+				c.ContinuationAttachment = ""
+			}
+			delete(h.workInterrupted, c.ID)
+			if c.MigrationPending && c.Harness == "antigravity" {
+				c.MigrationPending = false
+			}
+			if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
+				c.BranchPending = false
+				c.BranchContext = ""
+				_ = os.Remove(filepath.Join(h.dir, c.ID+".branch-context"))
+			}
+			c.State = "working"
+			c.TurnStartedAt = event.At
+			c.LastTurnSeconds = 0
+			c.LastTurnOutcome = ""
+			c.LastActivity = "Working on: " + sdkPreview(event.Text, 160)
+			c.LastOutput = ""
+			if event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
+				c.UserTurns++
+			}
+		case "tool.started":
+			if c.Harness == "amplifier-unified" && event.InputID != "" {
+				break // A snapshot can backfill activity for a turn that has already finished.
+			}
+			c.LastActivity = "Running tool: " + event.Name
+			// Text before a tool call is interim narration. Keep the status
+			// message aligned with the latest assistant reply after that tool.
+			c.LastOutput = ""
+		case "assistant.delta":
+			c.LastOutput = sdkTail(c.LastOutput+event.Text, 300)
+		case "assistant.interim":
+			c.LastOutput = ""
+		case "turn.completed":
+			c.RecoveryChecking = false
+			c.State = "ready"
+			c.LastTurnOutcome = "completed"
+			c.LastTurnEventID = event.ID
+			if !c.TurnStartedAt.IsZero() && event.At.After(c.TurnStartedAt) {
+				c.LastTurnSeconds = int(event.At.Sub(c.TurnStartedAt).Seconds() + .5)
+			}
+			c.LastActivity = "Turn completed"
+		case "goal.progress", "goal.snapshot":
+			if goalSnapshotCurrent {
+				if c.Harness != "antigravity" {
+					if event.Goal != nil {
+						c.Goal = *event.Goal
+					}
+					c.GoalState = event.GoalState
+				}
+				c.GoalReason, c.GoalSummary = event.GoalReason, event.GoalSummary
+				c.LastActivity = "Goal: " + c.GoalState
+			}
+		case "turn.cancelled":
+			c.RecoveryChecking = false
+			c.State = "ready"
+			c.LastTurnOutcome = "cancelled"
+			c.LastTurnEventID = event.ID
+			switch {
+			case event.CancelReason == "question_dismissed":
+				c.LastActivity = "Question dismissed"
+			case event.CancelReason == "agent" || (event.CancelReason == "" && event.Message == "cancelled"):
+				c.LastActivity = "Turn cancelled"
+			default:
+				c.LastActivity = "Turn stopped by user"
+			}
+		case "error":
+			c.State = "failed"
+			c.LastActivity = "Error: " + sdkPreview(event.Message, 160)
+		case "session.recovery-required":
+			c.RecoveryChecking = false
+			c.State = "uncertain"
+			c.LastActivity = "Turn interrupted · inspect current work"
+		case "session.uncertain":
+			c.State = "uncertain"
+			c.LastActivity = "Delivery uncertain"
 		}
-	case "turn.cancelled":
-		c.RecoveryChecking = false
-		c.State = "ready"
-		c.LastTurnOutcome = "cancelled"
-		c.LastTurnEventID = event.ID
-		switch {
-		case event.CancelReason == "question_dismissed":
-			c.LastActivity = "Question dismissed"
-		case event.CancelReason == "agent" || (event.CancelReason == "" && event.Message == "cancelled"):
-			c.LastActivity = "Turn cancelled"
-		default:
-			c.LastActivity = "Turn stopped by user"
-		}
-	case "error":
-		c.State = "failed"
-		c.LastActivity = "Error: " + sdkPreview(event.Message, 160)
-	case "session.recovery-required":
-		c.RecoveryChecking = false
-		c.State = "uncertain"
-		c.LastActivity = "Turn interrupted · inspect current work"
-	case "session.uncertain":
-		c.State = "uncertain"
-		c.LastActivity = "Delivery uncertain"
 	}
-	if !goalSnapshotObserved {
+	// Keep the last owner while idle: an older asynchronous recovery result
+	// must not replace a newer generation's settled state.
+	if staleActivity && event.Type == "input.accepted" && event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
+		c.UserTurns++
+	}
+	if !goalSnapshotObserved && !staleActivity {
 		h.observeGoalLocked(c, event)
 	}
-	_ = h.saveLocked(c)
+	snapshotErr := h.saveLocked(c)
 	delivery := h.planSubscriptionsLocked(event)
 	pendingSaved := false
 	if len(delivery.Inbox) > 0 {
@@ -668,6 +714,29 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			err = closeErr
 		}
 	}
+	if err == nil && event.Type == "input.submitted" {
+		err = snapshotErr
+		if err == nil {
+			data, marshalErr := json.MarshalIndent(c, "", "  ")
+			err = marshalErr
+			if err == nil {
+				err = atomicfile.Write(filepath.Join(h.dir, c.ID+".json"), data, 0600)
+			}
+		}
+		if err == nil && runtime.GOOS != "windows" {
+			// Persist both the snapshot rename and a newly created journal entry
+			// before acknowledging the barrier that authorizes native dispatch.
+			directory, openErr := os.Open(h.dir)
+			err = openErr
+			if err == nil {
+				err = directory.Sync()
+				closeErr := directory.Close()
+				if err == nil {
+					err = closeErr
+				}
+			}
+		}
+	}
 	if err == nil {
 		if goalSnapshotCurrent {
 			h.projectWorkGoalObservationLocked(c, event)
@@ -690,7 +759,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	switch event.Type {
-	case "session.renamed", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required", "goal.progress":
+	case "session.renamed", "input.submitted", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required", "goal.progress":
 		h.notifyCatalogLocked(event.SessionID)
 	}
 	// Name once after the opening turn settles. The native title store is
@@ -715,6 +784,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.onEvent(event)
 	}
 
+	return err
 }
 
 // Unified sends full snapshots. Reconstruct the display projection from the
@@ -1332,10 +1402,52 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		}
 		var reply struct {
 			RequestID string          `json:"requestId"`
+			Journal   *sdkEvent       `json:"journal"`
 			Result    json.RawMessage `json:"result"`
 			Error     string          `json:"error"`
 		}
 		if json.Unmarshal(line, &reply) != nil || reply.RequestID != id {
+			continue
+		}
+		if reply.Journal != nil {
+			event := *reply.Journal
+			input, _ := args["input"].(map[string]any)
+			h.mu.Lock()
+			chat := h.chats[event.SessionID]
+			source, _ := input["source"].(string)
+			display, hasDisplay := input["displayContent"].(string)
+			if !hasDisplay {
+				display, _ = input["content"].(string)
+			}
+			validInput := op == "send" && event.InputID == input["id"] && event.Source == source && event.Text == display
+			goalText := "/goal "
+			if objective, ok := args["objective"].(string); ok {
+				goalText += objective
+			}
+			if args["action"] == "pause" {
+				goalText = "Pause goal"
+			}
+			if args["action"] == "clear" {
+				goalText = "Clear goal"
+			}
+			validGoal := op == "goal" && event.InputID == id && event.Source == "goal-control" && event.Text == goalText
+			valid := chat != nil && !chat.Archived && chat.Harness == "antigravity" && event.SessionID == args["sessionId"] && event.InputID != "" &&
+				event.Type == "input.submitted" && event.GenerationID != "" && (event.Kind == "user" || event.Kind == "steer") && (validInput || validGoal)
+			h.mu.Unlock()
+			var journalErr error
+			if !valid {
+				journalErr = errors.New("invalid native input submission barrier")
+			} else {
+				journalErr = h.appendEventDurable(event)
+			}
+			ack := map[string]any{"v": 1, "requestId": id, "journalAck": true}
+			if journalErr != nil {
+				ack["error"] = journalErr.Error()
+			}
+			data, _ := json.Marshal(ack)
+			if _, err := conn.Write(append(data, '\n')); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if reply.Error != "" {
@@ -3322,10 +3434,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unsupported input kind", 422)
 			return
 		}
-		if req.Kind == "user" && s.sdkJobs.activeChat(id) {
-			http.Error(w, "A scheduled job run is active in this chat. Steer it or wait for completion.", http.StatusConflict)
-			return
-		}
 		if req.Kind == "service" && c.Harness == "amplifier" && (req.Source == "" || req.Source == "browser" || req.Source == "user" || req.Source == "system" || req.Source == "developer") {
 			http.Error(w, "service input requires a distinct source", 422)
 			return
@@ -3337,10 +3445,6 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		if h.acceptedEventLocked(id, req.ID) {
 			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
 			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
-			return
-		}
-		if req.Kind == "steer" && chatState != "working" {
-			http.Error(w, "No active turn to steer", 409)
 			return
 		}
 		attachments, err := s.resolveSDKAttachments(req.Attachments)
@@ -3356,13 +3460,30 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		// accept the input. Keep the HTTP request open until the harness returns
 		// its receipt so the browser does not invite a duplicate retry.
 		h.workSendMu.RLock()
-		defer h.workSendMu.RUnlock()
+		workSendLocked := true
+		defer func() {
+			if workSendLocked {
+				h.workSendMu.RUnlock()
+			}
+		}()
 		adapterLock := h.adapterLock(id)
 		adapterLock.Lock()
-		defer adapterLock.Unlock()
+		adapterLocked := true
+		defer func() {
+			if adapterLocked {
+				adapterLock.Unlock()
+			}
+		}()
 		if h.acceptedEventLocked(id, req.ID) {
 			w.Header().Set("X-Chiso-Input-Outcome", "accepted")
 			writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "accepted", "inputId": req.ID})
+			return
+		}
+		if c.Harness == "antigravity" && h.inputEventLocked(id, req.ID, "input.submitted") {
+			// A previous submission may have reached the native runtime even
+			// after its adapter exited. Missing acceptance never permits replay.
+			w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
+			http.Error(w, "This input was already submitted; native confirmation is still unavailable. Check its history before sending a new message.", http.StatusConflict)
 			return
 		}
 		if req.AdmissionConfiguration != "" {
@@ -3473,8 +3594,65 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("X-Chiso-Input-Outcome", "uncertain")
-		result, err := h.call(ctx, "send", map[string]any{"sessionId": id, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}})
+		// Browser activity is advisory: recovery or a completed turn can make
+		// its send/steer choice stale before this request reaches the adapter.
+		// Only this authenticated direct-input route may follow the live turn;
+		// agent and scheduler sends retain their explicit admission fences.
+		directHuman := (req.Kind == "user" || req.Kind == "steer") && (req.Source == "" || req.Source == "browser" || req.Source == "side-chat")
+		sendArgs := map[string]any{"sessionId": id, "directHuman": directHuman, "input": map[string]any{"kind": req.Kind, "source": req.Source, "id": req.ID, "content": content, "displayContent": displayContent, "attachments": attachments, "model": inputModel, "effort": inputEffort, "expectedGenerationId": req.ExpectedGenerationID, "expectedConfigurationRevision": req.ConfigurationRevision, "expectedAccessRevision": req.AccessRevision}}
+		// Native Antigravity keeps the correction RPC pending until another
+		// prompt or task completion. Validation is serialized; its native
+		// acknowledgement must not hold subsequent human text behind that RPC.
+		releaseAntigravityAdmission := func() {
+			if adapterLocked && c.Harness == "antigravity" && directHuman && len(attachments) == 0 {
+				adapterLock.Unlock()
+				adapterLocked = false
+				// Goal Pause takes the Work writer gate. A direct human
+				// correction must not hold it until the native task ends.
+				h.workSendMu.RUnlock()
+				workSendLocked = false
+			}
+		}
+		releaseAntigravityAdmission()
+		result, err := h.call(ctx, "send", sendArgs)
+		if directHuman && err != nil && err.Error() == "Session is not resident; resume it first" {
+			// The sidecar rejects this before entering send admission. A runtime
+			// replacement between resume and send therefore permits one fresh
+			// attachment, using the same input identity. Never retry uncertainty.
+			if !workSendLocked {
+				h.workSendMu.RLock()
+				workSendLocked = true
+			}
+			if !adapterLocked {
+				adapterLock.Lock()
+				adapterLocked = true
+			}
+			if err = h.resume(ctx, c); err == nil {
+				releaseAntigravityAdmission()
+				result, err = h.call(ctx, "send", sendArgs)
+			}
+		}
 		if err != nil {
+			if directHuman && c.Harness == "deepseek" && err.Error() == "DeepSeek does not support native steering; stop the current turn before sending another message" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if directHuman && c.Harness == "antigravity" && err.Error() == "Chat settings changed. Review controls before sending again." {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if directHuman && len(attachments) > 0 && err.Error() == "Attachments require a new turn; send the text now or retry the files after this turn finishes" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if c.Harness == "antigravity" && err.Error() == "Turn ended before the steer could be delivered" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			// These adapter-owned checks run before staging or native send.
 			// Other harness errors and transport failures remain uncertain.
 			if c.Harness == "amplifier-unified" && (err.Error() == "Chat settings changed. Review controls before sending again." || err.Error() == "Access policy changed. Review controls before sending again.") {
@@ -3563,22 +3741,40 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 	}
 	chat := *c
 	h.mu.Unlock()
+	var request struct {
+		ExpectedGenerationID *string `json:"expectedGenerationId"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid Stop request", http.StatusBadRequest)
+			return
+		}
+	}
+	generation := chat.NativeActivityGeneration
+	if request.ExpectedGenerationID != nil {
+		generation = *request.ExpectedGenerationID
+	}
+	if generation == "" || generation != chat.NativeActivityGeneration {
+		writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "not-current", "generationId": generation})
+		return
+	}
 	if chat.State != "working" {
 		http.Error(w, "No active turn to stop", 409)
 		return
 	}
 	requestID := sdkID()
-	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user"})
+	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user", GenerationID: generation})
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := h.resume(ctx, &chat); err != nil {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})
 		http.Error(w, err.Error(), 502)
 		return
 	}
-	result, err := h.call(ctx, "interrupt", map[string]any{"sessionId": id})
+	args := map[string]any{"sessionId": id, "expectedGenerationId": generation}
+	result, err := h.call(ctx, "interrupt", args)
 	if err != nil {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})
 		http.Error(w, err.Error(), 502)
 		return
 	}

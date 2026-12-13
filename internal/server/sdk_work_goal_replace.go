@@ -74,6 +74,10 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		http.Error(w, "wait for the owning chat to confirm it has stopped", http.StatusConflict)
 		return
 	}
+	if chat.Harness == "antigravity" {
+		http.Error(w, "Antigravity cannot replace a held Work goal. Create new Work for a different objective.", http.StatusUnprocessableEntity)
+		return
+	}
 	check := checkWorkGoal(condition, item.GoalRevision+1)
 	if !check.Passed {
 		writeSDKJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "revise the replacement condition", "goalCheck": check})

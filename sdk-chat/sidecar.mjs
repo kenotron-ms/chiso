@@ -67,6 +67,14 @@ const microsoftMcpEnv = Object.fromEntries([
 ]);
 const emit = (sessionId, type, data = {}) => {
   const session = sessions.get(sessionId);
+  if (session && type === 'turn.started') {
+    session.interruptGeneration = data.generationId || session.interruptGeneration;
+    if (session.interruptGeneration && !data.generationId) data = { ...data, generationId: session.interruptGeneration };
+  }
+  if (session && type === 'input.accepted' && data.kind === 'user') {
+    session.interruptGeneration = data.generationId || data.inputId;
+    if (session.interruptGeneration && !data.generationId) data = { ...data, generationId: session.interruptGeneration };
+  }
   if (type === 'memory.compacted' && session) session.memoryRevision = '';
   if (type === 'input.accepted' && session?.memoryPending?.has(data.inputId)) {
     const receipt = session.memoryPending.get(data.inputId);
@@ -141,6 +149,7 @@ async function modelsForClaude(cwd) {
   return claudeModelLoads.get(cwd);
 }
 function queue(s, input) {
+  if (!s.inFlightInputs.size) s.interruptGeneration = input.id;
   s.inputs.push(inputMessage(input));
   s.wake?.(); s.wake = null;
 }
@@ -465,7 +474,7 @@ async function prepareContinuation(cmd) {
   } finally { forgetOriginFile(target.originFile); }
 }
 
-async function command(cmd) {
+async function command(cmd, persistSubmission) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
   if (op === 'process-memory') {
     if (!['claude', 'codex'].includes(harness) || !['learn','dream'].includes(cmd.purpose) || typeof cmd.content !== 'string' || Buffer.byteLength(cmd.content) > 192 * 1024)
@@ -694,7 +703,17 @@ async function command(cmd) {
     throw new Error('Native goal snapshot unavailable for this adapter');
   }
   if (op === 'goal') {
-    if (s.acp && s.harness === 'antigravity') return await s.acp.goal(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      // Reuse send admission so a goal cannot overtake ordinary prompt
+      // preparation. Release after native submission, before its receipt.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.goal(cmd, releaseAdmission, persistSubmission); }
+      finally { releaseAdmission(); }
+    }
     if (s.copilot) return await s.copilot.goal(cmd);
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
@@ -754,6 +773,15 @@ async function command(cmd) {
   if (op === 'select') {
     if (s.native) return await s.native.select(cmd);
     if (s.copilot) return s.copilot.select(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.select(cmd); }
+      finally { releaseAdmission(); }
+    }
     if (s.acp) return await s.acp.select(cmd);
     if (s.busy) throw new Error('Finish the current turn before changing settings');
     const options = await command({ op: 'options', sessionId });
@@ -804,11 +832,31 @@ async function command(cmd) {
     if (cmd.idleOnly && (s.busy || s.acp?.busy || s.acp?.preparingPrompt || s.pendingInputs.size || s.inFlightInputs.size))
       return { status: 'deferred', inputId: input?.id };
     if (!input?.id || (!input?.content && !input?.attachments?.length) || !['user', 'service', 'steer'].includes(input.kind)) throw new Error('Invalid input');
+    if (cmd.directHuman && (input.kind === 'user' || input.kind === 'steer')) {
+      // Reattach before choosing the live native operation. A persisted goal
+      // snapshot or the browser's busy flag is not evidence of a running turn.
+      if (s.harness === 'codex') { s.codex ||= codexStream(s); await s.codex.ready; }
+      else if (s.copilot) await s.copilot.ready;
+      else if (s.native) await s.native.ready;
+      const active = s.harness === 'claude' ? s.inFlightInputs.size > 0 : s.acp ? s.acp.busy : s.busy;
+      if (active && input.attachments?.length) throw new Error('Attachments require a new turn; send the text now or retry the files after this turn finishes');
+      input.kind = active ? 'steer' : 'user';
+      // A direct message addresses this chat's current turn. Explicit agent
+      // steering continues to require its originally addressed generation.
+      delete input.expectedGenerationId;
+    }
+    if (cmd.directHuman && s.harness === 'antigravity') {
+      await s.acp.ready;
+      const current = s.acp.options();
+      if (input.model && input.model !== current.model || input.effort && input.effort !== current.effort)
+        throw new Error('Chat settings changed. Review controls before sending again.');
+    }
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');
     if (input.kind === 'steer' && !(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
       throw new Error('No active turn to steer');
     if (s.busy && input.kind !== 'steer' && !capabilities(s.harness).live_input) throw new Error('unsupported: live input');
+    if (!s.busy && input.kind !== 'steer') s.interruptGeneration = input.id;
     // Preserve native slash-command syntax. The next ordinary prompt gets a
     // fresh snapshot after any command that could compact/reset native context.
     if (input.content?.trimStart().startsWith('/')) s.memoryRevision = '';
@@ -830,7 +878,10 @@ ${input.content || ''}`;
       s.memoryPending.set(input.id, { revision: memory.revision, included, bytes: included ? Buffer.byteLength(memory.text) : 0,
         surface: 'native-prompt-reference', indexes: included ? indexes : pointers });
     }
-    if (s.acp) return await s.acp.send(input);
+    if (s.acp) {
+      if (s.harness === 'antigravity') input.persistSubmission = persistSubmission;
+      return await s.acp.send(input, s.harness === 'antigravity' ? releaseAdmission : undefined);
+    }
     if (s.copilot) return await s.copilot.send(input);
     if (s.native) return await s.native.send(input);
     if (s.harness === 'claude') {
@@ -884,12 +935,27 @@ ${input.content || ''}`;
     throw new Error('This chat has no pending question');
   }
   if (op === 'interrupt') {
+    let releaseAdmission;
+    if (s.harness === 'deepseek') {
+      // DeepSeek closes its runtime to stop. Reuse live prompt admission so
+      // a concurrent human request chooses its native operation after close.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+    }
+    try {
+    if (s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
+    const canInterrupt = () => typeof cmd.expectedGenerationId !== 'string' ||
+      !!cmd.expectedGenerationId && cmd.expectedGenerationId === s.interruptGeneration &&
+      !!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy);
+    if (!canInterrupt()) return { status: 'not-current', generationId: cmd.expectedGenerationId };
     if (!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
       throw new Error('No active turn to stop');
     if (s.acp) return await s.acp.interrupt();
-    if (s.copilot) return await s.copilot.interrupt();
-    if (s.native) return await s.native.interrupt();
-    if (s.harness === 'codex') await s.codex?.interrupt();
+    if (s.copilot) return await s.copilot.interrupt(canInterrupt);
+    if (s.native) return await s.native.interrupt(canInterrupt);
+    if (s.harness === 'codex') return await s.codex?.interrupt(cmd.expectedGenerationId);
     else {
       s.cancelRequested = true;
       s.stopRequested = true;
@@ -899,6 +965,7 @@ ${input.content || ''}`;
       await s.query?.interrupt({ cancelQueued: true });
     }
     return { status: 'accepted' };
+    } finally { releaseAdmission?.(); }
   }
   if (op === 'close') {
     if (cmd.expectedHarness && cmd.expectedHarness !== s.harness)
@@ -920,6 +987,7 @@ ${input.content || ''}`;
 }
 const server = net.createServer(client => {
   clients.add(client); let buffer = '';
+  const journalAcks = new Map();
   client.on('error', () => clients.delete(client));
   client.on('data', chunk => {
     buffer += chunk;
@@ -929,11 +997,26 @@ const server = net.createServer(client => {
       let cmd;
       try { cmd = JSON.parse(line); } catch { client.write(JSON.stringify({ v: 1, error: 'invalid JSON' }) + '\n'); continue; }
       if (cmd.v !== 1 || !cmd.requestId) { client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: 'unsupported protocol' }) + '\n'); continue; }
-      Promise.resolve().then(() => command(cmd)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
+      if (cmd.journalAck === true) {
+        const pending = journalAcks.get(cmd.requestId);
+        if (pending) { journalAcks.delete(cmd.requestId); clearTimeout(pending.timer); cmd.error ? pending.reject(new Error(cmd.error)) : pending.resolve(); }
+        continue;
+      }
+      const persistSubmission = event => new Promise((resolve, reject) => {
+        if (client.destroyed) { reject(new Error('Input journal connection closed before native dispatch')); return; }
+        const timer = setTimeout(() => { journalAcks.delete(cmd.requestId); reject(new Error('Input journal acknowledgement unavailable; native dispatch was not started')); }, 10000);
+        journalAcks.set(cmd.requestId, { resolve, reject, timer });
+        client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, journal: event }) + '\n');
+      });
+      Promise.resolve().then(() => command(cmd, persistSubmission)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
         .catch(error => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: String(error.message || error) }) + '\n'));
     }
   });
-  client.on('close', () => clients.delete(client));
+  client.on('close', () => {
+    clients.delete(client);
+    for (const pending of journalAcks.values()) { clearTimeout(pending.timer); pending.reject(new Error('Input journal connection closed before native dispatch')); }
+    journalAcks.clear();
+  });
 });
 server.listen(socketPath);
 
