@@ -293,7 +293,9 @@ export function antigravityLaunch(mode = antigravityMode()) {
 export class ACPStream {
   constructor(session, emit, onProcessExit) {
     this.session = session;
-    this.emit = emit;
+    this.emit = (id, type, data = {}) => emit(id, type, {
+      ...(session.harness === 'antigravity' && this.promptGenerationId ? { generationId: this.promptGenerationId } : {}), ...data,
+    });
     this.onProcessExit = onProcessExit;
     this.tools = new Map();
     this.pendingElicitations = new Map();
@@ -662,7 +664,7 @@ export class ACPStream {
     if (!this.goalAdvertised) throw new Error('Antigravity ACP did not advertise the native /goal command');
   }
 
-  async goal(cmd, submitted) {
+  async goal(cmd, submitted, persistSubmission) {
     await this.ready;
     await this.requireGoalCommand();
     const objective = cmd.objective || '';
@@ -675,7 +677,7 @@ export class ACPStream {
       this.goalMarkerTail = '';
       const goal = this.nativeGoal;
       try {
-        const input = { kind: 'user', id: randomUUID(), source: 'goal-control', content: `/goal ${objective}` };
+        const input = { kind: 'user', id: cmd.requestId, source: 'goal-control', content: `/goal ${objective}`, persistSubmission };
         await this.startPrompt(input, await this.promptBlocks(input), submitted);
       } catch (error) { if (this.nativeGoal === goal) { this.nativeGoal = null; this.goalMarkerTail = ''; } throw error; }
       if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while starting; inspect current state.');
@@ -692,10 +694,13 @@ export class ACPStream {
       throw new Error('Antigravity cannot install a new native goal while held. Resume or clear the existing goal first.');
     // The documented native follow-up cancels the goal itself. ACP turn
     // cancellation alone leaves /goal armed across later interactive input.
+    // Interrupt a known active goal's tool first. Recheck terminal evidence
+    // after it settles before issuing the documented goal-disarming follow-up.
+    if (this.nativeGoal && !this.nativeGoal.disarmed && this.busy) { await this.interrupt(); await this.waitForTurn(); }
     if (!this.nativeGoal?.disarmed) {
       this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'stopping', output: '' };
       this.goalMarkerTail = '';
-      const input = { kind: this.busy ? 'steer' : 'user', id: randomUUID(), source: 'goal-control',
+      const input = { kind: this.busy ? 'steer' : 'user', id: cmd.requestId, source: 'goal-control', persistSubmission,
         content: 'Stop the current goal. Do not continue it. Cancel it now.',
         displayContent: cmd.action === 'clear' ? 'Clear goal' : 'Pause goal' };
       const goal = this.nativeGoal;
@@ -776,10 +781,10 @@ export class ACPStream {
   }
 
   async emitSubmitted(input) {
-    if (this.session.harness !== 'antigravity' || input.source && input.source !== 'browser' && input.source !== 'side-chat') return;
+    if (this.session.harness !== 'antigravity' || input.source && input.source !== 'browser' && input.source !== 'side-chat' && input.source !== 'goal-control') return;
     if (typeof input.persistSubmission !== 'function') throw new Error('Native human input requires durable submission acknowledgement');
     await input.persistSubmission({ sessionId: this.session.id, type: 'input.submitted', inputId: input.id, kind: input.kind, source: input.source,
-      text: input.displayContent ?? input.content,
+      generationId: this.promptGenerationId, text: input.displayContent ?? input.content,
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 
@@ -897,6 +902,14 @@ export class ACPStream {
     });
   }
 
+  nativePrompt(prompt) {
+    this.pendingNativePrompts = (this.pendingNativePrompts || 0) + 1;
+    try {
+      return Promise.resolve(this.connection.prompt({ sessionId: this.session.nativeId, prompt }))
+        .finally(() => { this.pendingNativePrompts--; });
+    } catch (error) { this.pendingNativePrompts--; throw error; }
+  }
+
   async steerAntigravity(input, prompt, submitted) {
     // Official ACP completes the previous prompt when the next correction
     // arrives. Its replacement stays pending until another correction or the
@@ -915,7 +928,11 @@ export class ACPStream {
       await this.emitSubmitted(input);
       if (this.stopDuringSteer || this.session.cancelRequested) throw new Error('Stop arrived before this input reached native dispatch');
       if (this.closed || this.exitError) throw new Error('ACP connection closed before native dispatch');
-      const pending = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
+      if (input.source !== 'goal-control' && !this.pendingNativePrompts)
+        throw new Error('Turn ended before the steer could be delivered');
+      if (input.expectedGenerationId && input.expectedGenerationId !== this.promptGenerationId)
+        throw new Error('Turn changed before the steer could be delivered');
+      const pending = this.withExit(this.nativePrompt(prompt));
       submitted?.();
       result = await pending;
       this.lastPromptStopReason = result.stopReason;
@@ -930,6 +947,7 @@ export class ACPStream {
       this.emitAccepted(input);
       return { status: 'accepted', inputId: input.id };
     } catch (error) {
+      submitted?.(); // Failed preparation must not hold later input behind the original RPC.
       this.antigravitySteeringError ||= String(error);
       this.emit(this.session.id, 'input.uncertain', { inputId: input.id, message: String(error) });
       throw error;
@@ -990,6 +1008,7 @@ export class ACPStream {
   }
 
   async startPrompt(input, prompt, submitted) {
+    this.promptGenerationId = input.id;
     this.busy = true;
     this.session.busy = true;
     this.session.cancelRequested = false;
@@ -1017,7 +1036,7 @@ export class ACPStream {
       await this.emitSubmitted(input);
       if (this.session.cancelRequested) throw new Error('Stop arrived before this input reached native dispatch');
       if (this.closed || this.exitError) throw new Error('ACP connection closed before native dispatch');
-      const pending = this.connection.prompt({ sessionId: this.session.nativeId, prompt });
+      const pending = this.nativePrompt(prompt);
       submitted?.();
       return pending;
     };

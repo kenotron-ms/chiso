@@ -31,7 +31,11 @@ import (
 )
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
+// NativeActivityGeneration identifies the root ACP request whose pending work
+// owns activity; delayed observations from a previous request cannot finish it.
 type sdkChat struct {
+	NativeActivityGeneration string `json:"nativeActivityGeneration,omitempty"`
+
 	ControlParentID    string              `json:"controlParentId,omitempty"` // Immutable server-authenticated spawning chat; never accepted from JSON.
 	WorkParentChats    []sdkWorkParentChat `json:"workParentChats,omitempty"` // Inherited authenticated Work parent policy across SSH delegation.
 	ControlParentScope string              `json:"controlParentScope,omitempty"`
@@ -557,101 +561,116 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			event.Type = "goal.observation-rejected"
 		}
 	}
-	switch event.Type {
-	case "turn.started":
-		c.RecoveryChecking = false
-		delete(h.workInterrupted, c.ID)
-		c.State = "working"
-		c.TurnStartedAt = event.At
-	case "input.submitted":
-		if c.Harness == "antigravity" {
-			if c.State != "working" {
-				c.TurnStartedAt = event.At
-				c.LastTurnSeconds = 0
-				c.LastTurnOutcome = ""
-				c.LastOutput = ""
+	staleActivity := c.Harness == "antigravity" && event.GenerationID != "" && c.NativeActivityGeneration != "" &&
+		event.GenerationID != c.NativeActivityGeneration && event.Type != "input.submitted"
+	if !staleActivity || event.Type == "goal.snapshot" || event.Type == "goal.progress" {
+		switch event.Type {
+		case "turn.started":
+			c.RecoveryChecking = false
+			delete(h.workInterrupted, c.ID)
+			c.State = "working"
+			c.TurnStartedAt = event.At
+		case "input.submitted":
+			if c.Harness == "antigravity" {
+				newGeneration := c.NativeActivityGeneration != event.GenerationID
+				c.NativeActivityGeneration = event.GenerationID
+				if c.State != "working" || newGeneration {
+					c.TurnStartedAt = event.At
+					c.LastTurnSeconds = 0
+					c.LastTurnOutcome = ""
+					c.LastOutput = ""
+				}
+				c.State = "working"
+				c.LastActivity = "Waiting for native confirmation"
+			}
+		case "input.accepted":
+			if c.Harness == "antigravity" && c.NativeActivityGeneration == "" {
+				c.NativeActivityGeneration = event.GenerationID
+			}
+			c.RecoveryChecking = false
+			if event.ContinuationContext && c.Harness == "amplifier-unified" {
+				c.ContinuationAttachment = ""
+			}
+			delete(h.workInterrupted, c.ID)
+			if c.MigrationPending && c.Harness == "antigravity" {
+				c.MigrationPending = false
+			}
+			if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
+				c.BranchPending = false
+				c.BranchContext = ""
+				_ = os.Remove(filepath.Join(h.dir, c.ID+".branch-context"))
 			}
 			c.State = "working"
-			c.LastActivity = "Waiting for native confirmation"
-		}
-	case "input.accepted":
-		c.RecoveryChecking = false
-		if event.ContinuationContext && c.Harness == "amplifier-unified" {
-			c.ContinuationAttachment = ""
-		}
-		delete(h.workInterrupted, c.ID)
-		if c.MigrationPending && c.Harness == "antigravity" {
-			c.MigrationPending = false
-		}
-		if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
-			c.BranchPending = false
-			c.BranchContext = ""
-			_ = os.Remove(filepath.Join(h.dir, c.ID+".branch-context"))
-		}
-		c.State = "working"
-		c.TurnStartedAt = event.At
-		c.LastTurnSeconds = 0
-		c.LastTurnOutcome = ""
-		c.LastActivity = "Working on: " + sdkPreview(event.Text, 160)
-		c.LastOutput = ""
-		if event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
-			c.UserTurns++
-		}
-	case "tool.started":
-		if c.Harness == "amplifier-unified" && event.InputID != "" {
-			break // A snapshot can backfill activity for a turn that has already finished.
-		}
-		c.LastActivity = "Running tool: " + event.Name
-		// Text before a tool call is interim narration. Keep the status
-		// message aligned with the latest assistant reply after that tool.
-		c.LastOutput = ""
-	case "assistant.delta":
-		c.LastOutput = sdkTail(c.LastOutput+event.Text, 300)
-	case "assistant.interim":
-		c.LastOutput = ""
-	case "turn.completed":
-		c.RecoveryChecking = false
-		c.State = "ready"
-		c.LastTurnOutcome = "completed"
-		c.LastTurnEventID = event.ID
-		if !c.TurnStartedAt.IsZero() && event.At.After(c.TurnStartedAt) {
-			c.LastTurnSeconds = int(event.At.Sub(c.TurnStartedAt).Seconds() + .5)
-		}
-		c.LastActivity = "Turn completed"
-	case "goal.progress", "goal.snapshot":
-		if goalSnapshotCurrent {
-			if c.Harness != "antigravity" {
-				if event.Goal != nil {
-					c.Goal = *event.Goal
-				}
-				c.GoalState = event.GoalState
+			c.TurnStartedAt = event.At
+			c.LastTurnSeconds = 0
+			c.LastTurnOutcome = ""
+			c.LastActivity = "Working on: " + sdkPreview(event.Text, 160)
+			c.LastOutput = ""
+			if event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
+				c.UserTurns++
 			}
-			c.GoalReason, c.GoalSummary = event.GoalReason, event.GoalSummary
-			c.LastActivity = "Goal: " + c.GoalState
+		case "tool.started":
+			if c.Harness == "amplifier-unified" && event.InputID != "" {
+				break // A snapshot can backfill activity for a turn that has already finished.
+			}
+			c.LastActivity = "Running tool: " + event.Name
+			// Text before a tool call is interim narration. Keep the status
+			// message aligned with the latest assistant reply after that tool.
+			c.LastOutput = ""
+		case "assistant.delta":
+			c.LastOutput = sdkTail(c.LastOutput+event.Text, 300)
+		case "assistant.interim":
+			c.LastOutput = ""
+		case "turn.completed":
+			c.RecoveryChecking = false
+			c.State = "ready"
+			c.LastTurnOutcome = "completed"
+			c.LastTurnEventID = event.ID
+			if !c.TurnStartedAt.IsZero() && event.At.After(c.TurnStartedAt) {
+				c.LastTurnSeconds = int(event.At.Sub(c.TurnStartedAt).Seconds() + .5)
+			}
+			c.LastActivity = "Turn completed"
+		case "goal.progress", "goal.snapshot":
+			if goalSnapshotCurrent {
+				if c.Harness != "antigravity" {
+					if event.Goal != nil {
+						c.Goal = *event.Goal
+					}
+					c.GoalState = event.GoalState
+				}
+				c.GoalReason, c.GoalSummary = event.GoalReason, event.GoalSummary
+				c.LastActivity = "Goal: " + c.GoalState
+			}
+		case "turn.cancelled":
+			c.RecoveryChecking = false
+			c.State = "ready"
+			c.LastTurnOutcome = "cancelled"
+			c.LastTurnEventID = event.ID
+			switch {
+			case event.CancelReason == "question_dismissed":
+				c.LastActivity = "Question dismissed"
+			case event.CancelReason == "agent" || (event.CancelReason == "" && event.Message == "cancelled"):
+				c.LastActivity = "Turn cancelled"
+			default:
+				c.LastActivity = "Turn stopped by user"
+			}
+		case "error":
+			c.State = "failed"
+			c.LastActivity = "Error: " + sdkPreview(event.Message, 160)
+		case "session.recovery-required":
+			c.RecoveryChecking = false
+			c.State = "uncertain"
+			c.LastActivity = "Turn interrupted · inspect current work"
+		case "session.uncertain":
+			c.State = "uncertain"
+			c.LastActivity = "Delivery uncertain"
 		}
-	case "turn.cancelled":
-		c.RecoveryChecking = false
-		c.State = "ready"
-		c.LastTurnOutcome = "cancelled"
-		c.LastTurnEventID = event.ID
-		switch {
-		case event.CancelReason == "question_dismissed":
-			c.LastActivity = "Question dismissed"
-		case event.CancelReason == "agent" || (event.CancelReason == "" && event.Message == "cancelled"):
-			c.LastActivity = "Turn cancelled"
-		default:
-			c.LastActivity = "Turn stopped by user"
-		}
-	case "error":
-		c.State = "failed"
-		c.LastActivity = "Error: " + sdkPreview(event.Message, 160)
-	case "session.recovery-required":
-		c.RecoveryChecking = false
-		c.State = "uncertain"
-		c.LastActivity = "Turn interrupted · inspect current work"
-	case "session.uncertain":
-		c.State = "uncertain"
-		c.LastActivity = "Delivery uncertain"
+	}
+	if c.Harness == "antigravity" && (event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "session.uncertain" || event.Type == "error") && !staleActivity {
+		c.NativeActivityGeneration = ""
+	}
+	if staleActivity && event.Type == "input.accepted" && event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
+		c.UserTurns++
 	}
 	if !goalSnapshotObserved {
 		h.observeGoalLocked(c, event)
@@ -1366,11 +1385,21 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 			input, _ := args["input"].(map[string]any)
 			h.mu.Lock()
 			chat := h.chats[event.SessionID]
-			valid := chat != nil && !chat.Archived && chat.Harness == "antigravity" && op == "send" &&
-				event.SessionID == args["sessionId"] && event.InputID != "" && event.InputID == input["id"] &&
-				event.Type == "input.submitted" && (event.Kind == "user" || event.Kind == "steer") &&
-				(event.Source == "" || event.Source == "browser" || event.Source == "side-chat") && event.Source == input["source"] &&
-				event.Text == input["displayContent"]
+			validInput := op == "send" && event.InputID == input["id"] &&
+				(event.Source == "" || event.Source == "browser" || event.Source == "side-chat") && event.Source == input["source"] && event.Text == input["displayContent"]
+			goalText := "/goal "
+			if objective, ok := args["objective"].(string); ok {
+				goalText += objective
+			}
+			if args["action"] == "pause" {
+				goalText = "Pause goal"
+			}
+			if args["action"] == "clear" {
+				goalText = "Clear goal"
+			}
+			validGoal := op == "goal" && event.InputID == id && event.Source == "goal-control" && event.Text == goalText
+			valid := chat != nil && !chat.Archived && chat.Harness == "antigravity" && event.SessionID == args["sessionId"] && event.InputID != "" &&
+				event.Type == "input.submitted" && event.GenerationID != "" && (event.Kind == "user" || event.Kind == "steer") && (validInput || validGoal)
 			h.mu.Unlock()
 			var journalErr error
 			if !valid {
