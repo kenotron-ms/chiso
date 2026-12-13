@@ -660,7 +660,7 @@ export class ACPStream {
     if (!this.goalAdvertised) throw new Error('Antigravity ACP did not advertise the native /goal command');
   }
 
-  async goal(cmd) {
+  async goal(cmd, submitted) {
     await this.ready;
     await this.requireGoalCommand();
     const objective = cmd.objective || '';
@@ -674,7 +674,7 @@ export class ACPStream {
       const goal = this.nativeGoal;
       try {
         const input = { kind: 'user', id: randomUUID(), source: 'goal-control', content: `/goal ${objective}` };
-        await this.startPrompt(input, await this.promptBlocks(input));
+        await this.startPrompt(input, await this.promptBlocks(input), submitted);
       } catch (error) { if (this.nativeGoal === goal) { this.nativeGoal = null; this.goalMarkerTail = ''; } throw error; }
       if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while starting; inspect current state.');
       if (this.nativeGoal.state === 'starting') {
@@ -700,7 +700,7 @@ export class ACPStream {
       const control = { inputId: input.id, goal, cancelled: false, stopReason: '' };
       this.goalCancellation = control;
       try {
-        await this.send(input);
+        await this.send(input, submitted);
         if (input.kind === 'user') await this.turnPromise;
         if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while stopping; inspect current state.');
         if (control.stopReason !== 'end_turn' || !control.cancelled && this.nativeGoal.state !== 'complete')
@@ -769,7 +769,7 @@ export class ACPStream {
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 
-  async send(input) {
+  async send(input, submitted) {
     await this.ready;
     if (input.kind !== 'user' && input.kind !== 'steer')
       throw new Error(`${this.session.harness} ACP does not support ${input.kind} input`);
@@ -777,21 +777,24 @@ export class ACPStream {
       // A transport duplicate joins the same native operation, including an
       // unconfirmed failure. This receipt map never resends an input.
       this.antigravityInputReceipts ||= new Map();
-      if (this.antigravityInputReceipts.has(input.id)) return this.antigravityInputReceipts.get(input.id);
-      const pending = this.sendReady(input);
+      if (this.antigravityInputReceipts.has(input.id)) {
+        submitted?.(); // Joining a receipt never reserves another native submission.
+        return this.antigravityInputReceipts.get(input.id);
+      }
+      const pending = this.sendReady(input, submitted);
       this.antigravityInputReceipts.set(input.id, pending);
       return pending;
     }
-    return this.sendReady(input);
+    return this.sendReady(input, submitted);
   }
 
-  async sendReady(input) {
+  async sendReady(input, submitted) {
     if (input.kind === 'steer' && this.session.harness === 'antigravity') {
       const turn = this.turnPromise;
       const prompt = await this.promptBlocks(input);
       if (!this.busy || this.session.cancelRequested || turn !== this.turnPromise)
         throw new Error('Turn ended before the steer could be delivered');
-      return this.steerAntigravity(input, prompt);
+      return this.steerAntigravity(input, prompt, submitted);
     }
     if (input.kind === 'steer') {
       if (!this.busy) throw new Error('No active ACP turn to steer');
@@ -833,7 +836,7 @@ export class ACPStream {
       throw new Error('Finish the current ACP turn before sending another message');
     this.preparingPrompt = true;
     try {
-      return await this.startPrompt(input, await this.promptBlocks(input));
+      return await this.startPrompt(input, await this.promptBlocks(input), submitted);
     } finally {
       this.preparingPrompt = false;
     }
@@ -872,7 +875,7 @@ export class ACPStream {
     });
   }
 
-  async steerAntigravity(input, prompt) {
+  async steerAntigravity(input, prompt, submitted) {
     // Official ACP completes the previous prompt when the next correction
     // arrives. Its replacement stays pending until another correction or the
     // native task ends. Each RPC owns its acknowledgement; none gates the next.
@@ -885,9 +888,10 @@ export class ACPStream {
     let result;
     try {
       const pending = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
+      submitted?.();
       // Durable human text records a native submission attempt, never a native
       // acknowledgement. There is no queue or replay behind this event.
-      if (input.source === 'browser' || input.source === 'side-chat')
+      if (!input.source || input.source === 'browser' || input.source === 'side-chat')
         this.emit(this.session.id, 'input.submitted', { inputId: input.id, kind: input.kind, source: input.source,
           text: input.displayContent ?? input.content,
           attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
@@ -907,6 +911,9 @@ export class ACPStream {
       this.emit(this.session.id, 'input.uncertain', { inputId: input.id, message: String(error) });
       throw error;
     } finally {
+      // A rejected correction does not end the original native prompt. Keep
+      // Stop and subsequent steering attached until that prompt also settles.
+      await this.turnPromise;
       this.antigravitySteering--;
       if (!this.antigravitySteering) {
         this.busy = false;
@@ -959,7 +966,7 @@ export class ACPStream {
     } });
   }
 
-  async startPrompt(input, prompt) {
+  async startPrompt(input, prompt, submitted) {
     this.busy = true;
     this.session.busy = true;
     this.session.cancelRequested = false;
@@ -1049,6 +1056,9 @@ export class ACPStream {
       }
       this.confirmAccepted = null;
     });
+    // Busy state and the native request now exist. Release only admission;
+    // native acceptance and completion remain independently awaited.
+    submitted?.();
     await evidence;
     return { status: 'accepted', inputId: input.id };
   }

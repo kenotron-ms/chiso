@@ -694,7 +694,17 @@ async function command(cmd) {
     throw new Error('Native goal snapshot unavailable for this adapter');
   }
   if (op === 'goal') {
-    if (s.acp && s.harness === 'antigravity') return await s.acp.goal(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      // Reuse send admission so a goal cannot overtake ordinary prompt
+      // preparation. Release after native submission, before its receipt.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.goal(cmd, releaseAdmission); }
+      finally { releaseAdmission(); }
+    }
     if (s.copilot) return await s.copilot.goal(cmd);
     if (s.harness === 'codex') {
       s.codex ||= codexStream(s);
@@ -844,8 +854,7 @@ ${input.content || ''}`;
         surface: 'native-prompt-reference', indexes: included ? indexes : pointers });
     }
     if (s.acp) {
-      if (s.harness === 'antigravity' && input.kind === 'steer') releaseAdmission();
-      return await s.acp.send(input);
+      return await s.acp.send(input, s.harness === 'antigravity' ? releaseAdmission : undefined);
     }
     if (s.copilot) return await s.copilot.send(input);
     if (s.native) return await s.native.send(input);
