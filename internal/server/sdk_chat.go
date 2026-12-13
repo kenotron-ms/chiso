@@ -3823,7 +3823,8 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user", GenerationID: generation})
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if err := h.resume(ctx, &chat); err != nil {
+	// Attach for live turn control without waiting for optional goal observation.
+	if err := h.resume(context.WithValue(ctx, goalControlContextKey{}, true), &chat); err != nil {
 		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})
 		http.Error(w, err.Error(), 502)
 		return
