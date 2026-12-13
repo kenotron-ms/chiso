@@ -109,8 +109,19 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			return false
 		}
 	}
+	latestControlID := ""
+	for i := len(document.Receipts) - 1; i >= 0; i-- {
+		receipt := document.Receipts[i]
+		if receipt.Revision == document.RequestedRevision && receipt.Action != "evidence" && receipt.Action != "propose" {
+			latestControlID = receipt.ID
+			break
+		}
+	}
 	pending, pendingObjective := false, false
 	for _, receipt := range document.Receipts {
+		if receipt.ID == latestControlID && receipt.Status == "uncertain" && (receipt.Action == "set" || receipt.Action == "approve") {
+			pendingObjective = true
+		}
 		if receipt.Status != "dispatching" {
 			continue
 		}
@@ -182,7 +193,8 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if !pending {
 		for i := range document.Receipts {
 			receipt := &document.Receipts[i]
-			if receipt.Status != "uncertain" || event.At.Before(receipt.At) {
+			legacyFailure := receipt.Status == "failed" && strings.Contains(receipt.Detail, "A subsequent native snapshot reports a different goal/state; no command was replayed.")
+			if (receipt.Status != "uncertain" && !legacyFailure) || receipt.ID != latestControlID || event.At.Before(receipt.At) {
 				continue
 			}
 			matches := receipt.Revision == document.RequestedRevision
@@ -194,17 +206,16 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			case "clear":
 				matches = matches && document.State == "cleared"
 			case "resume", "start":
-				matches = matches && (event.GoalState == "active" || event.GoalState == "continuing" || event.GoalState == "complete")
+				matches = matches && (event.GoalState == "active" || event.GoalState == "continuing" || workGoalAchievedState(event.GoalState))
 			default:
 				continue
 			}
 			if matches {
 				receipt.Status = "observed"
 				receipt.Detail += " Current native state was subsequently observed; the original acknowledgement was unavailable."
-			} else {
-				receipt.Status = "failed"
-				receipt.Detail += " A subsequent native snapshot reports a different goal/state; no command was replayed."
 			}
+			// An earlier active/paused snapshot can precede a slow native
+			// control's completion. A mismatch is not proof that it failed.
 		}
 		// An observation never supplies authority to release a human hold.
 		if document.State != "paused" {
@@ -259,7 +270,13 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	if event.Goal == nil || event.GoalState == "" {
 		return fmt.Errorf("native API returned no goal snapshot")
 	}
-	event.Type, event.SessionID, event.GoalNativeID, event.GoalControlVersion, event.Raw = "goal.snapshot", chat.ID, chat.NativeID, &controlVersion, raw
+	event.Type, event.SessionID, event.Raw = "goal.snapshot", chat.ID, raw
+	if event.GoalNativeID == "" {
+		event.GoalNativeID = chat.NativeID
+	}
+	if event.GoalControlVersion == nil {
+		event.GoalControlVersion = &controlVersion
+	}
 	if event.At.IsZero() {
 		event.At = started
 	}
