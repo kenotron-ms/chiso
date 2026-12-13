@@ -499,7 +499,9 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 		h.mu.Unlock()
 		return fmt.Errorf("chat is unavailable for event admission")
 	}
-	if event.Type == "session.recovery-required" {
+	staleActivity := c.Harness == "antigravity" && event.GenerationID != "" && c.NativeActivityGeneration != "" &&
+		event.GenerationID != c.NativeActivityGeneration && event.Type != "input.submitted"
+	if !staleActivity && event.Type == "session.recovery-required" {
 		incident := h.recoveryIncidents[event.IncidentKey]
 		if incident == nil {
 			h.mu.Unlock()
@@ -522,7 +524,9 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			event.Provider = c.Provider
 		}
 	}
-	event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
+	if !staleActivity {
+		event.MemoryCapture = h.chatMemoryCaptureLocked(c, event)
+	}
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
@@ -544,14 +548,14 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			event.Message = "Pi model authentication failed. Configure Pi's provider credentials, then send a new message here."
 		}
 	}
-	if h.observeRecoveryNotificationLocked(c, &event) {
+	if !staleActivity && h.observeRecoveryNotificationLocked(c, &event) {
 		h.mu.Unlock()
 		return nil
 	}
-	if event.Type == "session.started" {
+	if !staleActivity && event.Type == "session.started" {
 		c.GoalSourceID = event.GoalSourceID
 	}
-	if event.NativeID != "" {
+	if !staleActivity && event.NativeID != "" {
 		if c.NativeID == "" && event.Type == "session.started" {
 			c.NativeOwned = true
 		}
@@ -585,8 +589,6 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			event.Type = "goal.observation-rejected"
 		}
 	}
-	staleActivity := c.Harness == "antigravity" && event.GenerationID != "" && c.NativeActivityGeneration != "" &&
-		event.GenerationID != c.NativeActivityGeneration && event.Type != "input.submitted"
 	if !staleActivity || event.Type == "goal.snapshot" || event.Type == "goal.progress" {
 		switch event.Type {
 		case "turn.started":
@@ -701,7 +703,7 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if staleActivity && event.Type == "input.accepted" && event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
 		c.UserTurns++
 	}
-	if !goalSnapshotObserved {
+	if !goalSnapshotObserved && !staleActivity {
 		h.observeGoalLocked(c, event)
 	}
 	snapshotErr := h.saveLocked(c)
