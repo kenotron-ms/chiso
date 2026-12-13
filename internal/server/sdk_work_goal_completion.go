@@ -94,6 +94,12 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 			return nil, goalDocument{}, nil, "Resolve the blocked Work plan step: " + step.Title
 		}
 	}
+	if !workPlanComplete(item.Plan) {
+		return nil, goalDocument{}, nil, "Record the completed Work plan before native goal completion can close Work."
+	}
+	if strings.TrimSpace(item.Outcome) == "" {
+		return nil, goalDocument{}, nil, "Record the concrete Work outcome and evidence before closing Work."
+	}
 	chat := h.chats[item.OwnerSessionID]
 	if chat == nil || chat.Archived {
 		return nil, goalDocument{}, nil, "Restore the assigned worker chat to verify its goal."
@@ -131,7 +137,7 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 	for i := len(item.Updates) - 1; i >= 0; i-- {
 		update := &item.Updates[i]
 		if update.ResultWorkGoalRevision == item.GoalRevision && update.ResultChatGoalRevision == goal.RequestedRevision &&
-			update.Actor.SessionID == chat.ID && update.Outcome == item.Outcome {
+			update.Actor.Kind == "chat" && update.Actor.SessionID == chat.ID && update.Outcome == item.Outcome && len(update.Evidence) != 0 {
 			return chat, goal, update, ""
 		}
 		// These changes invalidate earlier delivery evidence.
@@ -144,10 +150,7 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 			break
 		}
 	}
-	if item.CompletionError != "" {
-		return chat, goal, nil, item.CompletionError
-	}
-	return chat, goal, nil, "Wait for an authoritative native goal-completion receipt."
+	return nil, goalDocument{}, nil, "The assigned worker must record the outcome and evidence against the current Work and goal revisions."
 }
 
 func latestAcknowledgedWorkGoalControl(goal goalDocument) time.Time {
@@ -196,7 +199,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 			confirmed.GoalObservation = &sdkWorkGoalObservation{EventID: receipt.Event.ID,
 				State: "complete", Summary: receipt.Event.GoalSummary, At: receipt.Event.At}
 			h.saveAchievedWorkGoalLocked(&confirmed, nativeWorkGoalReport(item, chat, goal, report,
-				"persisted-agy-goal-marker", receipt.Event.GoalSummary, raw))
+				"persisted-agy-goal-marker", raw))
 			h.mu.Unlock()
 			return
 		}
@@ -295,11 +298,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 		h.mu.Unlock()
 		return
 	}
-	summary := snapshot.GoalSummary
-	if strings.TrimSpace(summary) == "" {
-		summary = snapshot.GoalReason
-	}
-	verifiedReport := nativeWorkGoalReport(item, chat, current, report, "native-goal-snapshot", summary, result)
+	verifiedReport := nativeWorkGoalReport(item, chat, current, report, "native-goal-snapshot", result)
 	confirmed := *item
 	if confirmed.GoalObservation == nil || confirmed.GoalObservation.State != snapshot.GoalState {
 		confirmed.GoalObservation = &sdkWorkGoalObservation{EventID: "native-goal-snapshot:" + verifiedReport.ID,
@@ -314,18 +313,13 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 }
 
 func (h *sdkChatHost) saveAchievedWorkGoalLocked(item *sdkWorkItem, report *sdkWorkUpdate) bool {
+	if report == nil || strings.TrimSpace(report.Outcome) == "" || len(report.Evidence) == 0 || !workPlanComplete(item.Plan) {
+		return false
+	}
 	copy := *item
 	copy.Status = "done"
 	copy.Outcome = report.Outcome
 	copy.CompletionError = ""
-	copy.Plan = slices.Clone(item.Plan)
-	changes := []sdkWorkStepChange{}
-	for i := range copy.Plan {
-		if copy.Plan[i].Status == "pending" || copy.Plan[i].Status == "in_progress" {
-			copy.Plan[i].Status = "done"
-			changes = append(changes, sdkWorkStepChange{ID: copy.Plan[i].ID, Status: "done"})
-		}
-	}
 	copy.NextAction = ""
 	copy.Revision++
 	copy.UpdatedAt = time.Now().UTC()
@@ -333,13 +327,8 @@ func (h *sdkChatHost) saveAchievedWorkGoalLocked(item *sdkWorkItem, report *sdkW
 		ID: sdkID(), ClientRef: "work-goal-complete:" + report.ID, At: copy.UpdatedAt,
 		Actor: sdkWorkActor{Kind: "external-tool"}, SessionID: item.OwnerSessionID,
 		Summary: "Filed Work goal achieved", Status: "done", Outcome: report.Outcome,
-		Evidence: slices.Clone(report.Evidence), StepUpdates: changes,
+		Evidence:               slices.Clone(report.Evidence),
 		ResultWorkGoalRevision: report.ResultWorkGoalRevision, ResultChatGoalRevision: report.ResultChatGoalRevision,
-	}
-	if len(changes) != 0 {
-		update.PlanBefore = slices.Clone(item.Plan)
-		update.PlanAfter = slices.Clone(copy.Plan)
-		update.PlanReason = "Reconciled from the achieved current authorized filed goal; native completion is the execution contract."
 	}
 	update.JobEvent = newJobWorkEvent(&copy, &update)
 	copy.Updates = append(slices.Clone(item.Updates), update)
@@ -357,18 +346,14 @@ func workGoalAchievedState(state string) bool {
 }
 
 // Called only after verifying native success under the current authority fence.
-// The native receipt documents achievement even when the worker omitted its
-// separate report. Never manufacture success from assistant text or turn end.
-func nativeWorkGoalReport(item *sdkWorkItem, chat *sdkChat, goal goalDocument, report *sdkWorkUpdate, source, summary string, raw json.RawMessage) *sdkWorkUpdate {
-	result := sdkWorkUpdate{ID: sdkID(), Outcome: strings.TrimSpace(summary),
+// Native proof supplements the owner's documented report; it cannot replace
+// missing plan completion, outcome or evidence.
+func nativeWorkGoalReport(item *sdkWorkItem, chat *sdkChat, goal goalDocument, report *sdkWorkUpdate, source string, raw json.RawMessage) *sdkWorkUpdate {
+	if report == nil {
+		return nil
+	}
+	result := sdkWorkUpdate{ID: sdkID(), Outcome: report.Outcome, Evidence: slices.Clone(report.Evidence),
 		ResultWorkGoalRevision: item.GoalRevision, ResultChatGoalRevision: goal.RequestedRevision}
-	if report != nil {
-		result.Outcome = report.Outcome
-		result.Evidence = slices.Clone(report.Evidence)
-	}
-	if result.Outcome == "" {
-		result.Outcome = "Native " + chat.Harness + " verified the filed condition:\n\n" + item.GoalCondition
-	}
 	receipt, _ := json.Marshal(map[string]any{"source": source, "harness": chat.Harness, "sessionId": chat.ID,
 		"nativeId": chat.NativeID, "workGoalRevision": item.GoalRevision, "chatGoalRevision": goal.RequestedRevision,
 		"controlVersion": goal.ControlVersion, "nativeReceipt": raw})
