@@ -1,5 +1,4 @@
-import { createElement, useState } from 'react';
-import { createReactBlockSpec } from '@blocknote/react';
+import { createElement, useState, createReactBlockSpec } from 'virtual:muxterm-notes';
 
 type Point = { label: string; value: number; detail?: string };
 

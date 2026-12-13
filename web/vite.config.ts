@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'path';
 import { execSync } from 'child_process';
 import { writeFileSync } from 'node:fs';
+import { monacoVendor } from './vite.vendor';
 
 /**
  * Writes a single sentinel file (dist/build.stamp) after ALL Vite outputs —
@@ -46,6 +47,7 @@ export default defineConfig({
     rolldownOptions: { output: { sourcemapExcludeSources: true } },
   },
   plugins: [
+    monacoVendor(),
     rebuildSignal(),
 
   ],
