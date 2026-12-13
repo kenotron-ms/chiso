@@ -1,3 +1,14 @@
+## Chiso UX direction: a phrase, never a paragraph
+
+Keep each piece of user-facing UX explanation to a single short phrase. This is
+the owner's explicit product direction, including settings, recovery, errors,
+tooltips and confirmations. Do not add explanatory paragraphs, warning walls or
+implementation details to product flows. Prefer familiar icons, concise action
+labels and existing menus; express necessary consequences in a short phrase.
+Do not hide essential actions behind undiscoverable gestures. During design and
+review, remove excess copy before adding more UI. Keep technical rationale and
+verification detail in Work records and PRs, outside the product interface.
+
 ## ⛔ NEVER KILL, RESTART, OR DISTURB THE RUNNING MUXTERM
 
 **The live muxterm on this machine is the user's actual working environment. It is

@@ -41,7 +41,7 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  const confirmReady=async()=>until(async()=>{const retry=page.locator('.retry-runtime-impact');if(await retry.count())await retry.click();return await page.locator('.confirm-force-restart:not([disabled])').count()>0});
  const force=async()=>{
   const previous=await readFile(fixture.pidFile,'utf8').catch(()=>'');
-  await page.locator('.force-restart').click();await confirmReady();const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
+  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
   const body=await response.text();await appendFile(join(artifacts,'runtime-force-responses.ndjson'),JSON.stringify({status:response.status(),body})+'\n');
   assert.equal(response.status(),200,body);
   // A delayed health probe is reconciled only through the visible read-only
@@ -87,17 +87,17 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  let posts=0;const observed=request=>{if(request.method()==='POST'&&request.url().endsWith('/runtime/force-restart'))posts++};page.on('request',observed);
  await page.route('**/api/ai/agents/runtimes',route=>route.fulfill({status:503,body:'Runtime impact is unavailable'}));
  try{
-  await page.locator('.force-restart').click();await page.locator('.retry-runtime-impact').waitFor();assert.ok(await page.locator('.confirm-force-restart').getAttribute('disabled')!==null);
+  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await page.locator('.retry-runtime-impact').waitFor();assert.ok(await page.locator('.confirm-force-restart').getAttribute('disabled')!==null);
   await page.locator('.confirm-force-restart').evaluate(e=>e.click());assert.equal(posts,0);
   await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(posts,0);
-  await page.locator('.force-restart').click();await page.locator('.retry-runtime-impact').waitFor();
+  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await page.locator('.retry-runtime-impact').waitFor();
  }finally{await page.unroute('**/api/ai/agents/runtimes')}
  await page.locator('.retry-runtime-impact').click();await confirmReady();await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.equal(posts,0);assert.equal((await status()).instanceId,third.runtime.instanceId);page.off('request',observed);
  // Arm only after confirmation has its snapshot. The background native
  // observer consumes the single exact-command fault; force follows immediately,
  // before the next observer tick can repair the incomplete census flag.
- await page.locator('.force-restart').click();await confirmReady();
+ await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();
  await writeFile(fixture.censusArm,'fail once');await until(async()=>!!await readFile(fixture.censusFired,'utf8').catch(()=>''));
  await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});
  const fourthRuntime=await status();assert.equal(fourthRuntime.health,'responsive');assert.notEqual(fourthRuntime.instanceId,third.runtime.instanceId);
@@ -117,7 +117,7 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
   assert.equal(await page.locator('chiso-agent-library').evaluate(e=>e.action(e.agents.find(a=>a.id==='codex'),'repair-runtime')),false);assert.equal(repairPosts,0);
  };
  try{
-  await page.locator('.force-restart').click();await confirmReady();await page.locator('.confirm-force-restart').click();
+  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();await page.locator('.confirm-force-restart').click();
   await page.waitForFunction(()=>document.querySelector('chiso-app').renderRoot.querySelector('chiso-settings-surface').renderRoot.querySelector('chiso-agent-library').restarting);
   await checkRepairGuard();await page.waitForFunction(()=>window.work261Ack);assert.equal(await page.evaluate(()=>window.work261Ack.status),200);await page.evaluate(()=>window.work261Release());
   await page.getByRole('button',{name:'Check runtime status',exact:true}).waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();await checkRepairGuard();
@@ -128,7 +128,7 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'AI',exact:true}).click();await page.locator('chiso-agent-library [data-agent="codex"]').click();
  // A real startup failure after shutdown invalidates the old confirmation.
  // Restore only the owned entry file, then require a new read and human click.
- await page.locator('.force-restart').click();await confirmReady();
+ await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();
  await rename(fixture.entry,fixture.entry+'.unavailable');
  try{
   const [failed]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
@@ -140,7 +140,7 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  await page.locator('.retry-runtime-impact').click();await confirmReady();await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});const sixthRuntime=await status();assert.equal(sixthRuntime.health,'responsive');assert.notEqual(sixthRuntime.instanceId,fifthRuntime.instanceId);
  // Lose a real failed response after the old scope has stopped. A read-only
  // settled-empty observation must unlock a fresh impact check, never resend.
- await page.locator('.force-restart').click();await confirmReady();
+ await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();
  await rename(fixture.entry,fixture.entry+'.unavailable');
  await page.evaluate(()=>{window.work261FailureFetch=window.fetch.bind(window);window.work261FailureReceipt=undefined;window.fetch=async(...args)=>{const response=await window.work261FailureFetch(...args);const url=String(args[0] instanceof Request?args[0].url:args[0]);if(new URL(url,location.href).pathname.endsWith('/runtime/force-restart')){window.work261FailureReceipt={status:response.status,outcome:response.headers.get('X-Chiso-Runtime-Outcome')};throw new TypeError('Failed to fetch')}return response}});
  try{
@@ -157,7 +157,7 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  // A request which has not reached the server can arrive after a new human
  // attempt. A settled unchanged snapshot permits fresh confirmation; the late
  // original remains bound to its old identity and must not replace the result.
- await page.locator('.force-restart').click();await confirmReady();
+ await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();
  await page.evaluate(()=>{window.work261DelayedFetch=window.fetch.bind(window);window.work261DelayedArgs=undefined;window.fetch=async(...args)=>{const url=String(args[0] instanceof Request?args[0].url:args[0]);if(new URL(url,location.href).pathname.endsWith('/runtime/force-restart')&&!window.work261DelayedArgs){window.work261DelayedArgs=args;throw new TypeError('Failed to fetch')}return window.work261DelayedFetch(...args)}});
  let tenthRuntime,lateOriginal;
  try{

@@ -118,6 +118,7 @@ function agentForceRestartFixture(failed = false): ApiFixture {
   const base=fixtureForVoice(DEFAULT_VOICE_STATUS);
   let repaired=false;
   return async request=>{
+    if(request.url.pathname.endsWith('/api/sdk-chat-catalog'))return fixtureJSON({models:[{id:'gpt-5.4-mini',label:'GPT-5.4 mini'}],defaultModel:'gpt-5.4-mini'});
     if(request.url.pathname.endsWith('/api/ai/agents/runtimes'))return fixtureJSON({agents:[{harness:'codex',scope:'shared',state:'running',instanceId:repaired?'shared:502':'shared:501',health:repaired?'responsive':'unknown',activeChats:repaired?0:2,activeChatsExact:false,activeChatIds:repaired?[]:['codex-project-chat','deepseek-research-chat']}]});
     if(request.url.pathname.endsWith('/api/ai/agents/codex/runtime/force-restart')){
       const body=JSON.parse(String(request.init?.body||'{}')) as {confirmed?:boolean;expectedInstanceId?:string};
@@ -214,6 +215,8 @@ async function openAgentDetails(canvasElement:HTMLElement,harness:string):Promis
 }
 async function showAgentForceRestart(canvasElement:HTMLElement,confirm=false):Promise<void> {
   const library=await openAgentDetails(canvasElement,'codex');
+  library.shadowRoot?.querySelector<HTMLElement>('.runtime-menu-trigger')?.click();
+  await library.updateComplete;
   const open=library.shadowRoot?.querySelector<HTMLElement>('.force-restart');
   if(!open)throw Error('Force restart action is missing');
   open.click();
@@ -321,14 +324,24 @@ export const PhoneAIAgentInventory: Story = {
   globals:{viewport:{value:'phone390',isRotated:false}},
   render:renderPhonePage,
 };
+export const AIAgentRuntimeMenu: Story = {
+  args:{section:'ai'},
+  parameters:{apiFixture:agentForceRestartFixture()},
+  play:async({canvasElement})=>{const library=await openAgentDetails(canvasElement,'codex');library.shadowRoot?.querySelector<HTMLElement>('.runtime-menu-trigger')?.click();},
+};
+export const PhoneAIAgentRuntimeMenu: Story = {
+  ...AIAgentRuntimeMenu,
+  globals:{viewport:{value:'phone390',isRotated:false}},
+  render:renderPhonePage,
+};
 export const AIAgentForceRestart: Story = {
-  name:'Agent error details',
+  name:'Restart shared runtime',
   args:{section:'ai'},
   parameters:{apiFixture:agentForceRestartFixture()},
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement),
 };
 export const PhoneAIAgentForceRestart: Story = {
-  name:'Phone agent error details',
+  name:'Phone restart shared runtime',
   args:{section:'ai'},
   globals:{viewport:{value:'phone390',isRotated:false}},
   parameters:{apiFixture:agentForceRestartFixture()},
@@ -342,7 +355,7 @@ export const AIAgentForceRestartRecovery: Story = {
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement, true),
 };
 export const AIAgentForceRestartError: Story = {
-  name:'Selected agent refresh error',
+  name:'Restart failed',
   args:{section:'ai'},
   parameters:{apiFixture:agentForceRestartFixture(true)},
   play:async ({canvasElement}) => showAgentForceRestart(canvasElement, true),
