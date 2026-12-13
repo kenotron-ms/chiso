@@ -45,6 +45,10 @@ func (s *Server) utilityWriteRoot(w http.ResponseWriter, r *http.Request) *os.Ro
 		http.Error(w, "File editing requires an authorized browser", http.StatusForbidden)
 		return nil
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/terminal/") {
+		root, _, _ := s.terminalHomeRoot(w, r)
+		return root
+	}
 	resolveRoot := s.sdkUtilityRoot
 	if strings.HasPrefix(r.URL.Path, "/api/sdk-projects/") {
 		resolveRoot = s.sdkProjectUtilityRoot
