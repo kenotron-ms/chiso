@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 )
@@ -91,15 +90,14 @@ func (s *Server) handleWorkBubbleAction(w http.ResponseWriter, r *http.Request) 
 	project := chat.WorkspaceID
 	var id string
 	item, resolveErr := h.resolveWorkReferenceLocked(req.WorkID)
+	// The authenticated account/root already owns this Work inventory. Projects
+	// organize it; the caller chat's project does not restrict explicit watches.
 	if resolveErr == nil {
-		projects := h.workProjectIDsLocked(item)
-		if (project == "" && len(projects) == 0) || (project != "" && slices.Contains(projects, project)) {
-			id = item.ID
-		}
+		id = item.ID
 	}
 	h.mu.Unlock()
 	if id == "" {
-		writeSDKJSON(w, 200, workBubbleResult{Status: "unavailable", Reason: "Work is unavailable in the caller's project."})
+		writeSDKJSON(w, 200, workBubbleResult{Status: "unavailable", Reason: "Work is unavailable in this account."})
 		return
 	}
 	req.WorkID = id

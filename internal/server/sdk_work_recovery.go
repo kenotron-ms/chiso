@@ -39,6 +39,15 @@ func workRecoveryChat(item *sdkWorkItem) string {
 	return ""
 }
 
+// Terminal Antigravity recovery decisions need the persisted native observations.
+// Other harnesses retain the lightweight authorization-only ledger read.
+func (h *sdkChatHost) workRecoveryGoalLocked(chat sdkChat) (goalDocument, error) {
+	if chat.Harness == "antigravity" {
+		return h.goals.update(chat, nil)
+	}
+	return h.goals.currentState(chat)
+}
+
 // Caller holds h.mu. Legacy kickoff reservations have not claimed yet; validate
 // their selected chat against the same filed goal without assigning ownership.
 func (h *sdkChatHost) workerRecoveryAuthorityLocked(item *sdkWorkItem, chat *sdkChat) (bool, string) {
@@ -46,7 +55,7 @@ func (h *sdkChatHost) workerRecoveryAuthorityLocked(item *sdkWorkItem, chat *sdk
 		(item.Status != "active" && !(item.Status == "open" && item.OwnerSessionID == "")) || workRecoveryChat(item) != chat.ID || !workGoalDispatchAuthorized(item) || len(h.workWaitingOnLocked(item)) != 0 {
 		return false, "Work is no longer authorized for recovery."
 	}
-	goal, err := h.goals.currentState(*chat)
+	goal, err := h.workRecoveryGoalLocked(*chat)
 	if err != nil {
 		return false, "The goal ledger could not be read: " + err.Error()
 	}
@@ -142,7 +151,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 		allowed, reason := h.workerRecoveryAuthorityLocked(item, chat)
 		if !allowed {
 			// Explicit human holds are preserved without a new failure notification.
-			goal, err := h.goals.currentState(*chat)
+			goal, err := h.workRecoveryGoalLocked(*chat)
 			if err == nil && (goal.HumanPaused || goal.RequestedRevision > 0 && (goal.State == "paused" || goal.State == "cleared") || antigravityWorkTerminalReceipt(item, chat, goal) != nil) {
 				continue
 			}
@@ -242,7 +251,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 			h.mu.Lock()
 			currentChat := h.chats[chatID]
 			if currentChat != nil {
-				goal, _ := h.goals.currentState(*currentChat)
+				goal, _ := h.workRecoveryGoalLocked(*currentChat)
 				nativeAttached = h.nativeGoalRecoveryAllowedLocked(currentChat) && (goal.State == "active" || goal.State == "continuing")
 			}
 			h.mu.Unlock()
@@ -250,7 +259,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 				h.mu.Lock()
 				currentChat := h.chats[chatID]
 				if currentChat != nil {
-					goal, err := h.goals.currentState(*currentChat)
+					goal, err := h.workRecoveryGoalLocked(*currentChat)
 					nativeTerminal = err == nil && antigravityWorkTerminalReceipt(h.workItems[selected.ID], currentChat, goal) != nil
 				}
 				h.mu.Unlock()
@@ -280,7 +289,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 		if currentChat == nil {
 			return
 		}
-		goal, err := h.goals.currentState(*currentChat)
+		goal, err := h.workRecoveryGoalLocked(*currentChat)
 		nativeTerminal = err == nil && antigravityWorkTerminalReceipt(current, currentChat, goal) != nil
 		accepted = nativeTerminal
 		if !nativeTerminal {
@@ -289,7 +298,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	}
 	if !accepted {
 		if chat := h.chats[chatID]; chat != nil {
-			goal, _ := h.goals.currentState(*chat)
+			goal, _ := h.workRecoveryGoalLocked(*chat)
 			if goalRecoveryHeld(goal) || antigravityNative && goal.AgentPauseRevision != 0 {
 				recovery.State = "held"
 				recovery.Detail = "Recovery held by the existing native goal pause."

@@ -1050,7 +1050,15 @@ export class ACPStream {
       }
       else this.emit(this.session.id, 'error', { inputIds: this.turnInputIds, message: `ACP turn stopped: ${result.stopReason}` });
     }).catch(error => {
-      if (!accepted) rejectEvidence(error);
+      if (this.session.harness === 'antigravity') {
+        if (!accepted) this.emit(this.session.id, 'input.uncertain', { inputId: input.id, message: String(error) });
+        if (this.antigravitySteering) this.antigravitySteeringError ||= String(error);
+      }
+      if (!accepted) {
+        rejectEvidence(error);
+        if (this.session.harness === 'antigravity' && !this.antigravitySteering && !this.exitError && !this.closed)
+          this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: String(error) });
+      }
       else if (this.interruptForSteer && this.stopDuringSteer && !this.exitError && !this.closed)
         this.emit(this.session.id, 'turn.cancelled', { inputIds: this.turnInputIds,
           message: 'cancelled', cancelReason: this.userStopRequested ? 'user' : 'agent' });
@@ -1064,8 +1072,8 @@ export class ACPStream {
         if (!this.antigravitySteering) {
           this.busy = false;
           this.session.busy = false;
+          this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: String(error) });
         }
-        this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: String(error) });
         if (String(error).includes('ACP connection closed')) void this.runtime.stop();
       }
     }).finally(() => {

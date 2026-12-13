@@ -246,6 +246,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
 		}
+		if chat.Harness == "antigravity" && req.Action == "approve" && req.StartBy != "human" {
+			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
+		}
 		if chat.Harness == "antigravity" && (document.HumanPaused || document.State == "paused") && (req.Action == "set" || req.Action == "approve") {
 			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot install a replacement while held. Clear or resume the current goal first."}
 		}
