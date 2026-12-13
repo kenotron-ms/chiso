@@ -17,14 +17,14 @@ export class ChisoAgentOnboarding extends LitElement {
 
   static override styles = css`
     :host { display:flex; flex-direction:column; width:100%; height:100%; min-height:0; color:var(--ui-text); background:var(--ui-surface-base); }
-    header { flex:none; padding:calc(var(--ui-space-6) + env(safe-area-inset-top,0px)) var(--ui-space-8) var(--ui-space-6); border-bottom:var(--ui-divider-thickness) solid var(--ui-border); font-weight:600; }
+    header { flex:none; padding:calc(var(--ui-space-6) + env(safe-area-inset-top,0px)) var(--ui-space-8) var(--ui-space-6); border-bottom:var(--ui-divider-thickness) solid var(--ui-border); font-weight:600; padding-inline-start:max(var(--ui-space-8),var(--wco-left-inset,0px)); }
     main { flex:1; min-height:0; overflow:auto; padding:var(--ui-space-10) var(--ui-space-8); }
     .library { max-width:var(--ui-agent-library-width); margin-inline:auto; }
     .loading { display:flex; align-items:center; justify-content:center; }
     footer { flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ui-space-5); padding:var(--ui-space-5) var(--ui-space-8) calc(var(--ui-space-5) + env(safe-area-inset-bottom,0px)); border-top:var(--ui-divider-thickness) solid var(--ui-border); }
     footer p { margin:0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     footer chiso-ui-feedback { flex-basis:100%; }
-    @media(max-width:500px) { header,footer { padding-inline:var(--ui-space-6); } main { padding:var(--ui-space-8) var(--ui-space-6); } }
+    @media(max-width:500px) { header,footer { padding-inline:var(--ui-space-6); } main { padding:var(--ui-space-8) var(--ui-space-6); } header { padding-inline-start:max(var(--ui-space-6),var(--wco-left-inset,0px)); } }
   `;
 
   private async skip():Promise<void> {

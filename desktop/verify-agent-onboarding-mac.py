@@ -75,7 +75,7 @@ try:
     press('Close')
     press('Skip for now')
     wait_for('acknowledged setup', saved_completion)
-    wait_for('regular New Chat', lambda: has('Send message'))
+    wait_for('regular New Chat', lambda: has('Session location'))
     if has('Skip for now'):
         raise AssertionError('Setup remained after acknowledged skip')
     capture('03-new-chat')
@@ -86,11 +86,20 @@ try:
     capture('04-sessiond')
     quit_app()
     launch()
-    wait_for('persisted ordinary terminal', lambda: has('Close pane Pane 1') or has('Terminal'))
+    wait_for('persisted ordinary app', lambda: has('Close pane Pane 1') or has('Session location'))
     if has('Skip for now') or not saved_completion():
         raise AssertionError('Completion did not survive native app relaunch')
     capture('05-relaunch')
     print('Fresh Mac shared grid, native setup, skip, regular New Chat, real sessiond and relaunch persistence passed', flush=True)
+except Exception:
+    try:
+        capture('failure')
+    except Exception as error:
+        print('Native failure capture unavailable:', error, flush=True)
+    server_log = support / 'local/server.log'
+    if server_log.exists():
+        shutil.copy2(server_log, captures / 'failure-server.log')
+    raise
 finally:
     quit_app()
     shutil.rmtree(fixture_home)
