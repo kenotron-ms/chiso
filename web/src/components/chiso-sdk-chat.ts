@@ -2181,8 +2181,13 @@ export class ChisoSDKChat extends LitElement {
       this.recoveryError = '';
       this.recoveryErrorDetail = '';
       if (event.source === 'recovery') {
-        this.busy = true;
-        markStart(this.currentTurn);
+        const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
+        if (turn === this.currentTurn) this.busy = true;
+        if (harness === 'antigravity') {
+          inputTurn = turn;
+          if (event.generationId) { if (turn === this.currentTurn) this.turnGeneration = event.generationId; this.generationTurns.set(event.generationId, turn); }
+        }
+        markStart(turn);
       } else {
         if (event.inputId) {
           for (let i=blocks.length-1;i>=0;i--) if (blocks[i].kind==='error' && blocks[i].id===event.inputId) blocks.splice(i,1);
@@ -2360,7 +2365,7 @@ export class ChisoSDKChat extends LitElement {
       if (!this.replaying) void sdkChats.refresh();
     }
     else if (event.type === 'task.cancel.requested') {
-      this.stopRequests.set(this.currentTurn, {id:event.itemId, at:eventTime});
+      this.stopRequests.set(ownedTurn ?? this.currentTurn, {id:event.itemId, at:eventTime});
     }
     else if (event.type === 'task.cancel.unconfirmed') {
       const turn = event.itemId ? [...this.stopRequests].find(([, request]) => request.id === event.itemId)?.[0] : this.currentTurn;
@@ -3762,12 +3767,18 @@ export class ChisoSDKChat extends LitElement {
     if (!this.busy || this.stopPending()) return;
     const sessionId = this.sessionId;
     const turn = this.currentTurn;
+    const antigravity = this.chat?.harness === 'antigravity';
+    const generation = antigravity ? this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id : undefined;
     this.stopping = true;
     this.stopRequests.set(turn, {at:Date.now()});
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST' });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST', ...(antigravity ? {headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedGenerationId:generation})} : {}) });
       if (!response.ok) throw new Error(await response.text());
-      if (sessionId === this.activeSession) this.error = '';
+      if (antigravity) {
+        const receipt = await response.json() as {status?:string};
+        if (receipt.status === 'not-current' && sessionId === this.activeSession) this.stopRequests.delete(turn);
+      }
+      if (sessionId === this.activeSession && this.currentTurn === turn) this.error = '';
     } catch (error) {
       if (sessionId === this.activeSession && !this.turnFinished.has(turn)) {
         this.stopRequests.set(turn, {at:this.stopRequests.get(turn)?.at || Date.now(), unconfirmed:true, detail:String(error)});
