@@ -152,7 +152,7 @@ static void browserAppLayers(void* pointer, const char* json, double x, double y
     scale = MIN(scale, 2);
     if (bounds.size.width * bounds.size.height * scale * scale > 16000000) scale = sqrt(16000000 / (bounds.size.width * bounds.size.height));
     size_t width = MAX(1,ceil(bounds.size.width*scale)), height = MAX(1,ceil(bounds.size.height*scale));
-    CGContextRef mask = CGBitmapContextCreate(NULL,width,height,8,width,NULL,kCGImageAlphaOnly);
+    CGContextRef mask = CGBitmapContextCreate(NULL,width,height,8,width,NULL,(CGBitmapInfo)kCGImageAlphaOnly);
     if (mask == NULL) return;
     CGContextScaleCTM(mask,scale,scale);
     CGContextSetGrayFillColor(mask,1,1); CGContextFillRect(mask,NSRectToCGRect(bounds));
@@ -509,8 +509,6 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	c.mu.Unlock()
 	states := make([]browserTabState, 0, len(tabs))
 	application.InvokeSync(func() {
-		geometry := C.CString(string(exclusions))
-		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
 			states = append(states, browserTabState{ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
