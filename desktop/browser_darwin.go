@@ -4,11 +4,13 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework QuartzCore
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <QuartzCore/QuartzCore.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <math.h>
 
 extern void muxtermBrowserResult(uint64_t requestID, const char* value, const char* error);
 
@@ -92,16 +94,113 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
     }];
 }
 
+
+// App surfaces remain in the main WebView. The utility view yields rounded
+// paint/input regions, with a transparent native layer continuing their shadows.
+@interface ChisoBrowserShadowView : NSView
+@end
+@implementation ChisoBrowserShadowView
+- (NSView*)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isOpaque { return NO; }
+@end
+@interface ChisoUtilityBrowser : WKWebView {
+@public
+    NSArray* appRegions;
+    NSString* appLayerKey;
+    ChisoBrowserShadowView* appShadows;
+}
+@end
+@implementation ChisoUtilityBrowser
+- (NSView*)hitTest:(NSPoint)point {
+    NSPoint local = [self convertPoint:point fromView:self.superview];
+    if (self.isFlipped) local.y = self.bounds.size.height - local.y;
+    for (NSDictionary* region in appRegions) {
+        NSRect rect = NSRectFromString(region[@"rect"]);
+        CGFloat radius = [region[@"radius"] doubleValue];
+        if ([[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] containsPoint:local]) return nil;
+    }
+    return [super hitTest:point];
+}
+- (void)dealloc {
+    [appRegions release]; [appLayerKey release];
+    [appShadows removeFromSuperview]; [appShadows release];
+    [super dealloc];
+}
+@end
+
+static CALayer* browserAlphaMask(CGImageRef image, NSRect bounds) {
+    CALayer* mask = [CALayer layer];
+    mask.frame = bounds; mask.contents = (id)image;
+    return mask;
+}
+static void browserAppLayers(void* pointer, const char* json, double x, double y) {
+    ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
+    CGFloat scale = browser.window.backingScaleFactor ?: 1;
+    NSRect bounds = browser.bounds;
+    NSString* raw = [NSString stringWithUTF8String:json];
+    NSString* key = [NSString stringWithFormat:@"%@|%@|%g|%g|%g",raw,NSStringFromRect(bounds),x,y,scale];
+    browser->appShadows.frame = browser.frame;
+    if ([browser->appLayerKey isEqualToString:key]) return;
+    [browser->appLayerKey release]; browser->appLayerKey = [key copy];
+    NSArray* regions = [NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (![regions isKindOfClass:[NSArray class]]) regions = @[];
+    NSMutableArray* localRegions = [NSMutableArray array];
+    browser.wantsLayer = YES;
+    browser->appShadows.wantsLayer = YES;
+    browser->appShadows.layer.sublayers = nil;
+    // Cap raster memory even for unusually large/high-density windows.
+    scale = MIN(scale, 2);
+    if (bounds.size.width * bounds.size.height * scale * scale > 16000000) scale = sqrt(16000000 / (bounds.size.width * bounds.size.height));
+    size_t width = MAX(1,ceil(bounds.size.width*scale)), height = MAX(1,ceil(bounds.size.height*scale));
+    CGContextRef mask = CGBitmapContextCreate(NULL,width,height,8,width,NULL,kCGImageAlphaOnly);
+    if (mask == NULL) return;
+    CGContextScaleCTM(mask,scale,scale);
+    CGContextSetGrayFillColor(mask,1,1); CGContextFillRect(mask,NSRectToCGRect(bounds));
+    CGContextSetBlendMode(mask,kCGBlendModeClear);
+    for (NSDictionary* region in regions) {
+        NSRect rect = NSMakeRect([region[@"X"] doubleValue]-x,
+            bounds.size.height-([region[@"Y"] doubleValue]-y)-[region[@"Height"] doubleValue],
+            [region[@"Width"] doubleValue],[region[@"Height"] doubleValue]);
+        CGFloat radius = [region[@"Radius"] doubleValue];
+        [localRegions addObject:@{@"rect":NSStringFromRect(rect),@"radius":@(radius)}];
+        CGPathRef path = CGPathCreateWithRoundedRect(NSRectToCGRect(rect),radius,radius,NULL);
+        CGContextAddPath(mask,path); CGContextFillPath(mask); CGPathRelease(path);
+        for (NSDictionary* shadow in region[@"Shadows"]) {
+            CGFloat spread = [shadow[@"Spread"] doubleValue];
+            CGRect shadowRect = CGRectInset(NSRectToCGRect(rect),-spread,-spread);
+            if (shadowRect.size.width<=0 || shadowRect.size.height<=0) continue;
+            CALayer* layer = [CALayer layer]; layer.frame = bounds;
+            CGColorRef color = CGColorCreateGenericRGB([shadow[@"R"] doubleValue],[shadow[@"G"] doubleValue],[shadow[@"B"] doubleValue],1);
+            layer.shadowColor = color; CGColorRelease(color);
+            layer.shadowOpacity = [shadow[@"A"] floatValue];
+            layer.shadowRadius = [shadow[@"Blur"] doubleValue]/2;
+            layer.shadowOffset = CGSizeMake([shadow[@"X"] doubleValue],-[shadow[@"Y"] doubleValue]);
+            CGPathRef shadowPath = CGPathCreateWithRoundedRect(shadowRect,MAX(0,radius+spread),MAX(0,radius+spread),NULL);
+            layer.shadowPath = shadowPath; CGPathRelease(shadowPath);
+            [browser->appShadows.layer addSublayer:layer];
+        }
+    }
+    [browser->appRegions release]; browser->appRegions = [localRegions copy];
+    CGImageRef image = CGBitmapContextCreateImage(mask); CGContextRelease(mask);
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    browser.layer.mask = browserAlphaMask(image,bounds);
+    browser->appShadows.layer.mask = browserAlphaMask(image,bounds);
+    [CATransaction commit]; CGImageRelease(image);
+}
+
 static void* browserCreate(void* windowPtr, const char* address) {
     NSWindow* window = (NSWindow*)windowPtr;
     if (window == nil || window.contentView == nil) return NULL;
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
     configuration.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
-    WKWebView* browser = [[WKWebView alloc] initWithFrame:window.contentView.bounds configuration:configuration];
+    ChisoUtilityBrowser* browser = [[ChisoUtilityBrowser alloc] initWithFrame:window.contentView.bounds configuration:configuration];
     [configuration release];
     browser.hidden = YES;
     browser.allowsBackForwardNavigationGestures = YES;
     [window.contentView addSubview:browser];
+    browser->appShadows = [[ChisoBrowserShadowView alloc] initWithFrame:browser.frame];
+    browser->appShadows.hidden = YES;
+    [window.contentView addSubview:browser->appShadows positioned:NSWindowAbove relativeTo:browser];
     NSString* raw = [NSString stringWithUTF8String:address];
     NSURL* url = [NSURL URLWithString:raw];
     if (url != nil && raw.length > 0) [browser loadRequest:[NSURLRequest requestWithURL:url]];
@@ -122,6 +221,7 @@ static void browserShow(void* pointer, bool show) {
                          inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
     }
     browser.hidden = !show;
+    ((ChisoUtilityBrowser*)browser)->appShadows.hidden = !show;
 }
 
 static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height) {
@@ -160,6 +260,7 @@ static const char* browserTitle(void* pointer) {
 import "C"
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 	"unsafe"
@@ -284,6 +385,7 @@ func (c *Companion) browserLayout() {
 	}
 	c.mu.Lock()
 	rect, visible := c.browserRect, c.browserVisible
+	exclusions, _ := json.Marshal(c.browserExclusions)
 	active := c.activeBrowser
 	tabs := make([]browserTab, 0, len(c.browserTabs))
 	for _, tab := range c.browserTabs {
@@ -291,11 +393,14 @@ func (c *Companion) browserLayout() {
 	}
 	c.mu.Unlock()
 	application.InvokeSync(func() {
+		geometry := C.CString(string(exclusions))
+		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
 			C.browserShow(tab.view, C.bool(show))
 			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
+				C.browserAppLayers(tab.view, geometry, C.double(rect.X), C.double(rect.Y))
 			}
 		}
 	})
@@ -345,6 +450,7 @@ func (c *Companion) browserCloseAll() {
 	c.browserRefs = nil
 	c.activeBrowser = ""
 	c.browserRect, c.browserVisible = browserRect{}, false
+	c.browserExclusions = nil
 	c.mu.Unlock()
 	if len(tabs) > 0 {
 		application.InvokeSync(func() {
@@ -403,6 +509,8 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	c.mu.Unlock()
 	states := make([]browserTabState, 0, len(tabs))
 	application.InvokeSync(func() {
+		geometry := C.CString(string(exclusions))
+		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
 			states = append(states, browserTabState{ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})

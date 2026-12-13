@@ -8,6 +8,7 @@ import '../ui/button.js';
 import './work-watch.js';
 import { browserStorageKey } from '../lib/browser-storage.js';
 import { sdkChats } from '../lib/sdk-chats.js';
+import { nativeRegion, notifyNativeLayers, registerNativeSurface } from '../lib/native-browser-layers.js';
 
 /** An app-contained, nonmodal plan surface. Only explicit selections are rendered. */
 @customElement('chiso-work-bubbles')
@@ -32,6 +33,7 @@ export class ChisoWorkBubbles extends LitElement {
   private suppressClick=false;
   private exitAnimation?:Animation;
   private returnFocus?:HTMLElement;
+  private stopNativeSurface?:()=>void;
   static override styles=css`
     ${workPlanStyles}
     :host { position:fixed; inset:max(calc(var(--ui-nav-height) + var(--ui-space-4)),env(safe-area-inset-top,0px)) var(--ui-space-4) max(var(--ui-space-4),env(safe-area-inset-bottom,0px)); inset-inline-start:max(var(--ui-space-4),env(safe-area-inset-left,0px)); inset-inline-end:max(var(--ui-space-4),env(safe-area-inset-right,0px)); z-index:var(--ui-z-work-bubbles); pointer-events:none; isolation:isolate; }
@@ -73,8 +75,10 @@ export class ChisoWorkBubbles extends LitElement {
     this.resize=new ResizeObserver(()=>this.clamp()); this.resize.observe(this);
     window.visualViewport?.addEventListener('resize',this.viewportChanged);
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
+    this.stopNativeSurface=registerNativeSurface(this,()=>[...this.renderRoot.querySelectorAll<HTMLElement>('.bubble,.card,.drop')].flatMap(element=>{const region=nativeRegion(element);return region?[region]:[];}));
   }
   override disconnectedCallback() {
+    this.stopNativeSurface?.();this.stopNativeSurface=undefined;
     for(const source of this.sources.values())source.stop?.();this.sources.clear();
     if(this.exitAnimation){this.exitAnimation.cancel();this.exitAnimation=undefined;this.closeCard();}
     this.gesture=undefined;this.dragging=false;this.overDrop=false;this.resize?.disconnect();
@@ -82,9 +86,10 @@ export class ChisoWorkBubbles extends LitElement {
     window.visualViewport?.removeEventListener('scroll',this.viewportChanged);
     window.removeEventListener(workBubbleChange,this.selectionChanged); document.removeEventListener('pointerdown',this.outside,true); document.removeEventListener('keydown',this.keyboard,true); super.disconnectedCallback();
   }
-  protected override updated() {
+  protected override updated(changed:Map<PropertyKey,unknown>) {
     this.connectSnapshots();
     this.clamp();
+    notifyNativeLayers(['x','y','active','ids','dragging'].some(key=>changed.has(key))?260:0);
   }
   private connectSnapshots() {
     if(!this.isConnected)return;

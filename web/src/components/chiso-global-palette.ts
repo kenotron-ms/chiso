@@ -1,3 +1,4 @@
+import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
 import { NotificationErrors } from '../lib/notification-errors.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
@@ -104,9 +105,10 @@ export class ChisoGlobalPalette extends LitElement {
   `;
 
   override connectedCallback() { super.connectedCallback(); this.unsubscribe=sdkChats.subscribe(() => { this.inventoryVersion++; if (this.open && this.query.trim().length>=2) this.search(); }); this.unsubscribeRemote=remotesStore.subscribe(() => { this.inventoryVersion++; }); window.visualViewport?.addEventListener('resize',this.syncViewport); window.visualViewport?.addEventListener('scroll',this.syncViewport); this.syncViewport(); }
-  override disconnectedCallback() { this.unsubscribe?.(); this.unsubscribeRemote?.(); this.stopSearch(); window.visualViewport?.removeEventListener('resize',this.syncViewport); window.visualViewport?.removeEventListener('scroll',this.syncViewport); super.disconnectedCallback(); }
+  override disconnectedCallback() { nativeLayerBlocker(this,false); this.unsubscribe?.(); this.unsubscribeRemote?.(); this.stopSearch(); window.visualViewport?.removeEventListener('resize',this.syncViewport); window.visualViewport?.removeEventListener('scroll',this.syncViewport); super.disconnectedCallback(); }
   override updated(changed:Map<string,unknown>) {
     if (changed.has('open')) {
+      nativeLayerBlocker(this,this.open);
       const dialog=this.renderRoot.querySelector('dialog');
       if (this.open) { this.syncViewport(); this.query=''; this.active=0; this.remoteRows=[]; this.warnings=[]; if (dialog && !dialog.open) dialog.showModal(); void sdkChats.refresh(); void this.updateComplete.then(() => this.renderRoot.querySelector('input')?.focus()); }
       else { this.stopSearch(); if (dialog?.open) dialog.close(); }

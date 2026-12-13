@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
+import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
 import { customElement, property } from 'lit/decorators.js';
 import { visuallyHidden } from './visually-hidden.js';
 import { sheetMotion, dismissSheet, resumeSheet, revealSheet, trackSheetViewport, popupFocusTarget } from '../lib/sheet-motion.js';
@@ -114,6 +115,7 @@ export class ChisoUIDialog extends LitElement {
         if (!this.historyNavigation || !tracked) this.returnFocusTarget = popupFocusTarget();
         revealSheet(dialog, () => {
           dialog.showModal();
+          nativeLayerBlocker(this,true);
           if (!tracked) ChisoUIDialog.modalStack.push(this);
         });
       }
@@ -141,6 +143,7 @@ export class ChisoUIDialog extends LitElement {
   }
 
   private closeDialog(): void {
+    nativeLayerBlocker(this,false);
     const index = ChisoUIDialog.modalStack.indexOf(this);
     if (index >= 0) ChisoUIDialog.modalStack.splice(index, 1);
     if (!this._dialog?.open) return;
