@@ -114,7 +114,7 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if chat.Harness == "antigravity" && (event.GoalState == "cancelled" || event.GoalState == "complete") && event.GoalControlVersion != nil {
 		for index := len(document.Receipts) - 1; index >= 0; index-- {
 			receipt := document.Receipts[index]
-			if receipt.ControlVersion != document.ControlVersion || receipt.Revision != document.RequestedRevision {
+			if receipt.Action == "evidence" || receipt.ControlVersion != document.ControlVersion || receipt.Revision != document.RequestedRevision {
 				continue
 			}
 			if receipt.Action == "pause" && (document.HumanPaused || document.AgentPauseRevision == document.RequestedRevision) {

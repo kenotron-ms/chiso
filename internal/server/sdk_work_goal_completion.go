@@ -32,6 +32,44 @@ func (h *sdkChatHost) bindWorkGoalResultLocked(item *sdkWorkItem, update *sdkWor
 
 // workGoalResultLocked checks the local evidence and authority needed before
 // consulting the harness for the current goal result.
+// A terminal native receipt ends Work recovery authority independently of an
+// unrelated input's delivery uncertainty. It never authorizes another model turn.
+func antigravityWorkTerminalReceipt(item *sdkWorkItem, chat *sdkChat, goal goalDocument) *goalObservation {
+	if item == nil || chat == nil || chat.Harness != "antigravity" || item.Dispatch == nil || item.Dispatch.GoalMode != "native" ||
+		workRecoveryChat(item) != chat.ID || goal.HumanPaused || goal.AgentPauseRevision != 0 || goal.RequestedRevision == 0 ||
+		goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
+		return nil
+	}
+	candidate := *item
+	candidate.OwnerSessionID = chat.ID
+	if !workGoalMatches(&candidate, chat.ID, goal) {
+		return nil
+	}
+	return persistedWorkAntigravityGoal(item.GoalCondition, goal, chat)
+}
+
+func antigravityWorkEndTurnVerified(item *sdkWorkItem, chat *sdkChat, goal goalDocument) bool {
+	receipt := antigravityWorkTerminalReceipt(item, chat, goal)
+	if receipt == nil {
+		return false
+	}
+	raw := receipt.Event.Raw
+	for depth := 0; depth < 2 && len(raw) > 0; depth++ {
+		var metadata struct {
+			StopReason string          `json:"stopReason"`
+			Raw        json.RawMessage `json:"raw"`
+		}
+		if json.Unmarshal(raw, &metadata) != nil {
+			return false
+		}
+		if metadata.StopReason == "end_turn" {
+			return true
+		}
+		raw = metadata.Raw
+	}
+	return false
+}
+
 func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDocument, *sdkWorkUpdate, string) {
 	switch {
 	case item == nil || (item.Status != "active" && item.Status != "review"):
@@ -63,12 +101,15 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 	if chat.LastTurnOutcome == "cancelled" {
 		return nil, goalDocument{}, nil, "Verify the goal after the cancelled worker turn."
 	}
-	if chat.RecoveryChecking || chat.State != "ready" && chat.State != "uncertain" {
+	if chat.State != "ready" && chat.State != "uncertain" {
 		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	goal, err := h.goals.update(*chat, nil)
 	if err != nil {
 		return nil, goalDocument{}, nil, "Check the worker goal ledger. The current goal could not be read."
+	}
+	if chat.RecoveryChecking && !antigravityWorkEndTurnVerified(item, chat, goal) {
+		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	if goal.HumanPaused || goal.AgentPauseRevision != 0 {
 		return nil, goalDocument{}, nil, "Resume the paused worker goal when authorized."

@@ -433,7 +433,14 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 				document.State = "awaiting-native-observation"
 			}
 		} else if event.Type == "session.uncertain" {
-			document.State = "uncertain"
+			terminalNative := document.NativeGoal != nil && (document.NativeGoal.State == "complete" || document.NativeGoal.State == "cancelled")
+			if chat.Harness == "antigravity" && terminalNative && (document.State == "complete" || document.State == "paused" || document.State == "cleared") {
+				// Input/transport uncertainty does not undo an observed native
+				// terminal state or the controller hold over that state.
+				document.ExecutionState = event.Type
+			} else {
+				document.State = "uncertain"
+			}
 		} else if event.Type == "goal.capability" {
 			document.Gap = event.Message
 		} else {

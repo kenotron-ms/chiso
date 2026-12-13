@@ -592,14 +592,16 @@ export class ACPStream {
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && messageText) {
       if (this.nativeGoal && !this.nativeGoal.disarmed) {
         this.nativeGoal.output = (this.nativeGoal.output + messageText).slice(-4096);
-        const state = this.nativeGoal.output.includes('<!-- GOAL_COMPLETE -->') ? 'complete'
-          : this.nativeGoal.output.includes('<!-- GOAL_CANCELLED -->') ? 'cancelled' : '';
-        if (state && this.nativeGoal.state !== state) {
+        let visible = (this.goalMarkerTail || '') + messageText;
+        const state = visible.includes('<!-- GOAL_COMPLETE -->') ? 'complete'
+          : visible.includes('<!-- GOAL_CANCELLED -->') ? 'cancelled' : '';
+        if (state) {
           this.nativeGoal.state = state;
           this.nativeGoal.terminalMarker = state;
-          if (this.goalCancellation?.goal === this.nativeGoal) this.goalCancellation.cancelled = state === 'cancelled';
+          const control = this.goalCancellation?.goal === this.nativeGoal ? this.goalCancellation : null;
+          this.nativeGoal.terminalInputId = control?.inputId || this.activePromptInputId;
+          if (control) control.cancelled = state === 'cancelled';
         }
-        let visible = (this.goalMarkerTail || '') + messageText;
         for (const marker of ['<!-- GOAL_COMPLETE -->', '<!-- GOAL_CANCELLED -->'])
           visible = visible.replaceAll(marker, '');
         let hold = 0;
@@ -750,14 +752,20 @@ export class ACPStream {
     return prompt;
   }
 
-  confirmAntigravityGoalTerminal(result) {
+  confirmAntigravityGoalTerminal(result, inputId) {
     const goal = this.nativeGoal;
     if (this.session.harness !== 'antigravity' || !goal || goal.disarmed || !goal.terminalMarker) return;
     // Keep terminal proof on this exact goal scope. A different correction's
     // failure does not invalidate an observed marker and completed native RPC.
     if (result?.stopReason === 'end_turn') {
-      goal.terminalReceiptStopReason = result.stopReason;
-      goal.terminalReceiptMarker = goal.terminalMarker;
+      const control = this.goalCancellation?.goal === goal ? this.goalCancellation : null;
+      const ownCancellationReceipt = control
+        ? control.inputId === inputId && control.cancelled && control.stopReason === 'end_turn'
+        : inputId && inputId === goal.terminalInputId;
+      if (goal.terminalMarker !== 'cancelled' || ownCancellationReceipt) {
+        goal.terminalReceiptStopReason = result.stopReason;
+        goal.terminalReceiptMarker = goal.terminalMarker;
+      }
     }
     if (!goal.terminalReceiptStopReason || goal.terminalReceiptMarker !== goal.terminalMarker || this.antigravitySteering) return;
     goal.disarmed = true;
@@ -765,6 +773,13 @@ export class ACPStream {
     this.emit(this.session.id, 'goal.snapshot', { goal: goal.objective, goalState: goal.terminalMarker,
       goalControlVersion: goal.controlVersion, raw: { revision: goal.revision,
         source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason } });
+  }
+
+  emitSubmitted(input) {
+    if (this.session.harness === 'antigravity' && (!input.source || input.source === 'browser' || input.source === 'side-chat'))
+      this.emit(this.session.id, 'input.submitted', { inputId: input.id, kind: input.kind, source: input.source,
+        text: input.displayContent ?? input.content,
+        attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 
   emitAccepted(input) {
@@ -893,18 +908,16 @@ export class ACPStream {
     this.turnInputIds.push(input.id);
     let result;
     try {
+      // Journal the attempt before dispatch/admission release. Acceptance is
+      // still tied exclusively to its real native receipt.
+      this.activePromptInputId = input.id;
+      this.emitSubmitted(input);
       const pending = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
       submitted?.();
-      // Durable human text records a native submission attempt, never a native
-      // acknowledgement. There is no queue or replay behind this event.
-      if (!input.source || input.source === 'browser' || input.source === 'side-chat')
-        this.emit(this.session.id, 'input.submitted', { inputId: input.id, kind: input.kind, source: input.source,
-          text: input.displayContent ?? input.content,
-          attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
       result = await pending;
       this.lastPromptStopReason = result.stopReason;
-      this.confirmAntigravityGoalTerminal(result);
       if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
+      this.confirmAntigravityGoalTerminal(result, input.id);
       if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
       if (this.stopDuringSteer || result.stopReason === 'cancelled')
         throw new Error('Stop raced with this steering input; its consumption is unconfirmed.');
@@ -923,7 +936,7 @@ export class ACPStream {
       await this.turnPromise;
       this.antigravitySteering--;
       if (!this.antigravitySteering) {
-        this.confirmAntigravityGoalTerminal(result);
+        this.confirmAntigravityGoalTerminal();
         this.busy = false;
         this.session.busy = false;
         if (this.antigravityStopConfirmed) this.emitAntigravityStop();
@@ -996,6 +1009,8 @@ export class ACPStream {
       this.emitAccepted(input);
       resolveEvidence();
     };
+    this.activePromptInputId = input.id;
+    this.emitSubmitted(input);
     this.turnPromise = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt })).then(async result => {
       this.lastPromptStopReason = result.stopReason;
       if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
@@ -1009,7 +1024,7 @@ export class ACPStream {
       // Wait for its injected/promptRequired answer before committing the
       // completion event and its input IDs.
       if (this.steerDecision) await this.steerDecision;
-      this.confirmAntigravityGoalTerminal(result);
+      this.confirmAntigravityGoalTerminal(result, input.id);
       if (!this.antigravitySteering) this.emitPromptUsage(result, this.turnInputIds);
       if (this.antigravitySteering) {
         if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
