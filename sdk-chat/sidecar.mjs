@@ -925,6 +925,7 @@ ${input.content || ''}`;
     throw new Error('This chat has no pending question');
   }
   if (op === 'interrupt') {
+    if (s.harness === 'antigravity' && s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
     if (!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
       throw new Error('No active turn to stop');
     if (s.acp) return await s.acp.interrupt();

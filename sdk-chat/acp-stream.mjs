@@ -781,7 +781,7 @@ export class ACPStream {
   }
 
   async emitSubmitted(input) {
-    if (this.session.harness !== 'antigravity' || input.source && input.source !== 'browser' && input.source !== 'side-chat' && input.source !== 'goal-control') return;
+    if (this.session.harness !== 'antigravity') return;
     if (typeof input.persistSubmission !== 'function') throw new Error('Native human input requires durable submission acknowledgement');
     await input.persistSubmission({ sessionId: this.session.id, type: 'input.submitted', inputId: input.id, kind: input.kind, source: input.source,
       generationId: this.promptGenerationId, text: input.displayContent ?? input.content,
@@ -1119,7 +1119,9 @@ export class ACPStream {
     return { status: 'accepted', inputId: input.id };
   }
 
-  async interrupt() {
+  async interrupt(expectedGenerationId) {
+    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== this.promptGenerationId || !this.busy))
+      return { status: 'not-current', generationId: expectedGenerationId };
     if (!this.busy) throw new Error('No active turn to stop');
     if (this.steerPending || this.antigravitySteering) this.stopDuringSteer = true;
     this.session.cancelRequested = true;

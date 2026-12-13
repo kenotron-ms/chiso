@@ -464,7 +464,7 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if event.Type == "thinking.delta" {
 		return nil
 	}
-	if event.Type == "input.accepted" {
+	if event.Type == "input.accepted" || event.Type == "input.submitted" {
 		// The server's dispatch record, keyed by input ID, owns attribution.
 		// A sidecar or caller-provided source alone cannot turn a human input
 		// into a lane message in the transcript.
@@ -1409,8 +1409,12 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 			input, _ := args["input"].(map[string]any)
 			h.mu.Lock()
 			chat := h.chats[event.SessionID]
-			validInput := op == "send" && event.InputID == input["id"] &&
-				(event.Source == "" || event.Source == "browser" || event.Source == "side-chat") && event.Source == input["source"] && event.Text == input["displayContent"]
+			source, _ := input["source"].(string)
+			display, hasDisplay := input["displayContent"].(string)
+			if !hasDisplay {
+				display, _ = input["content"].(string)
+			}
+			validInput := op == "send" && event.InputID == input["id"] && event.Source == source && event.Text == display
 			goalText := "/goal "
 			if objective, ok := args["objective"].(string); ok {
 				goalText += objective
@@ -3727,22 +3731,46 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 	}
 	chat := *c
 	h.mu.Unlock()
+	var request struct {
+		ExpectedGenerationID string `json:"expectedGenerationId"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid Stop request", http.StatusBadRequest)
+			return
+		}
+	}
+	generation := ""
+	if chat.Harness == "antigravity" {
+		generation = chat.NativeActivityGeneration
+		if request.ExpectedGenerationID != "" {
+			generation = request.ExpectedGenerationID
+		}
+	}
 	if chat.State != "working" {
 		http.Error(w, "No active turn to stop", 409)
 		return
 	}
+	if chat.Harness == "antigravity" && (generation == "" || generation != chat.NativeActivityGeneration) {
+		writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "not-current", "generationId": generation})
+		return
+	}
 	requestID := sdkID()
-	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user"})
+	h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.requested", ItemID: requestID, CancelReason: "user", GenerationID: generation})
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := h.resume(ctx, &chat); err != nil {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})
 		http.Error(w, err.Error(), 502)
 		return
 	}
-	result, err := h.call(ctx, "interrupt", map[string]any{"sessionId": id})
+	args := map[string]any{"sessionId": id}
+	if chat.Harness == "antigravity" {
+		args["expectedGenerationId"] = generation
+	}
+	result, err := h.call(ctx, "interrupt", args)
 	if err != nil {
-		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error()})
+		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})
 		http.Error(w, err.Error(), 502)
 		return
 	}
