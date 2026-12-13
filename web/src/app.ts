@@ -1498,6 +1498,7 @@ export class ChisoApp extends LitElement {
   }
 
   disconnectedCallback(): void {
+    this._bubbleNavigation?.abort();
     this._closeNotificationPanel();
     this._unsubscribeAgents?.();
     this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
@@ -1747,6 +1748,7 @@ export class ChisoApp extends LitElement {
   }
 
   private _globalWorkBubbles?:ChisoWorkBubbles;
+  private _bubbleNavigation?:AbortController;
   @state() private _notificationPanelDialog:HTMLElement|null=null;
   private _renderWorkBubbles(location:'root'|'settings'|'project'|'notification'='root') {
     const context=this._notificationPanelDialog ? 'notification' : this._paletteProjectPanel ? 'project' : this._overlayPanel ? 'settings' : 'root';
@@ -1774,6 +1776,7 @@ export class ChisoApp extends LitElement {
 
   private _onBubbleWorkOpen = (event:CustomEvent<{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}>):void => {
     event.stopPropagation();
+    this._bubbleNavigation?.abort();
     const target=event.detail;
     const navigate=()=>{
       if(this._paletteProjectPanel)this._closePaletteProjectPanel();
@@ -1784,10 +1787,13 @@ export class ChisoApp extends LitElement {
   };
 
   private async _navigateBubbleWork({id,host,ownerOnly,ownerSessionId,projectId}:{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}):Promise<void> {
+    this._bubbleNavigation?.abort();
     if(ownerOnly) {
       if(!ownerSessionId)return;
-      const owner=await readChatReference({sessionId:ownerSessionId,host}).catch(()=>undefined);
-      if(owner && !owner.archived)await this._showChatReference({sessionId:ownerSessionId,host});
+      const navigation=this._bubbleNavigation=new AbortController();
+      const surface=this._sdkChatId, sourceHost=this._chatHostForSurface();
+      const owner=await readChatReference({sessionId:ownerSessionId,host},navigation.signal).catch(()=>undefined);
+      if(!navigation.signal.aborted && this.isConnected && this._bubbleNavigation===navigation && this._sdkChatId===surface && this._chatHostForSurface()===sourceHost && owner && !owner.archived)await this._showChatReference({sessionId:ownerSessionId,host});
       return;
     }
     const source=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
@@ -2114,6 +2120,7 @@ export class ChisoApp extends LitElement {
    * row is inserted — the flag is the only local state change.
    */
   private _onOpenCreateModal = (e?: CustomEvent<{ host?: string }>): void => {
+    this._bubbleNavigation?.abort();
     if (this._showReconnectOverlay) return;
     this._workspaceCreateError = '';
     this._showCreateModal = true;
@@ -2683,6 +2690,7 @@ export class ChisoApp extends LitElement {
   }
 
   private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false): void {
+    this._bubbleNavigation?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
     // Utility screens share a URL with the terminal. Give each navigation a
@@ -2897,6 +2905,7 @@ export class ChisoApp extends LitElement {
   }
 
   private _onNotificationOpen = async (event: Event): Promise<void> => {
+    this._bubbleNavigation?.abort();
     const n = (event as CustomEvent<AppNotification>).detail;
     const host = n.host || '';
     if (n.workId) {
@@ -2940,6 +2949,7 @@ export class ChisoApp extends LitElement {
   };
 
   private async _navigateWork(id: string, host: string, source: ChisoSDKChat, trigger?: HTMLElement, fromHash = false, ownerOnly = false, goalRevision?: number): Promise<void> {
+    this._bubbleNavigation?.abort();
     this._workNavigation?.abort();
     const navigation = this._workNavigation = new AbortController();
     const sourceId = source.sessionId;
@@ -3028,6 +3038,7 @@ export class ChisoApp extends LitElement {
     this._openPalette(scope === 'files' ? 'files' : 'all');
   };
   private _openPalette(scope: PaletteScope): void {
+    this._bubbleNavigation?.abort();
     if (!this._paletteOpen) {
       let focused: Element | null = document.activeElement;
       while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
@@ -3167,6 +3178,7 @@ export class ChisoApp extends LitElement {
   };
 
   private _openSettings(section: SettingsSection | null = null): void {
+    this._bubbleNavigation?.abort();
     if (this._overlayPanel === 'settings') { this._navigateSettingsSection(section); return; }
     history.pushState({...history.state, chisoSettings:{section:null,depth:1}}, '');
     this._overlayPanel = 'settings';
@@ -3228,7 +3240,8 @@ export class ChisoApp extends LitElement {
    */
   private _onOverlayPanelEscape = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || !this._overlayPanel || this._paletteOpen || this._paletteProjectPanel) return;
-    // A nested popup owns its Escape before the enclosing Settings surface.
+    // A nested plan or popup owns Escape before the enclosing Settings surface.
+    if(this._globalWorkBubbles?.expanded && e.composedPath().includes(this._globalWorkBubbles))return;
     if (e.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu'))) return;
     e.preventDefault();
     e.stopPropagation();

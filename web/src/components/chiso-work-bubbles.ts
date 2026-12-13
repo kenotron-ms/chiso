@@ -34,6 +34,7 @@ export class ChisoWorkBubbles extends LitElement {
   private exitAnimation?:Animation;
   private returnFocus?:HTMLElement;
   private stopNativeSurface?:()=>void;
+  get expanded():boolean { return !!this.active; }
   static override styles=css`
     ${workPlanStyles}
     :host { position:fixed; inset:max(calc(var(--ui-nav-height) + var(--ui-space-4)),env(safe-area-inset-top,0px)) var(--ui-space-4) max(var(--ui-space-4),env(safe-area-inset-bottom,0px)); inset-inline-start:max(var(--ui-space-4),env(safe-area-inset-left,0px)); inset-inline-end:max(var(--ui-space-4),env(safe-area-inset-right,0px)); z-index:var(--ui-z-work-bubbles); pointer-events:none; isolation:isolate; }
