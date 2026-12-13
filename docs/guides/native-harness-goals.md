@@ -102,3 +102,5 @@ establish execution or completion.
   ACP cancellation alone is a turn operation, not proof of goal disarm.
 - [Legacy Amplifier CLI](https://github.com/microsoft/amplifier-app-cli/tree/a2d98f4358f23bcd5ddcab5e268b2650f173f95d)
   and [pinned loop-live implementation](https://github.com/microsoft/amplifier-module-loop-live/tree/36d242ed2a3a061e2e670779ca646edf85f006be).
+
+Antigravity persisted-Clear recovery was also verified after dropping the real successful Clear response and live observations through the actual RPC deadline. Goal GET recovered the nested settled native receipt and released only the matching current human Clear hold. A newer human Pause remained held; only a subsequent explicit Clear released it. No native control or input was replayed.

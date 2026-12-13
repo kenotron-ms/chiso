@@ -236,6 +236,14 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 							StopReason string `json:"stopReason"`
 						}
 						_ = json.Unmarshal(event.Raw, &proof)
+						if proof.Source == "" {
+							var wrapped struct {
+								Raw json.RawMessage `json:"raw"`
+							}
+							if json.Unmarshal(event.Raw, &wrapped) == nil {
+								_ = json.Unmarshal(wrapped.Raw, &proof)
+							}
+						}
 						confirmed = slices.Contains([]string{"cancelled", "complete"}, event.GoalState) && *event.Goal == currentGoalCondition(*document) && proof.Source == "agy-acp-goal-hold" && proof.Action == "clear" && proof.Revision == document.RequestedRevision && proof.StopReason == "end_turn"
 					}
 					if confirmed {
