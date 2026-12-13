@@ -283,10 +283,9 @@ export class CopilotStream {
   async finishTurn(data) {
     if (!this.session.busy) return;
     const inputIds = this.inputIds;
-    this.session.busy = false;
-    if (this.reminder && !data.aborted) try { await acknowledgeInboxReminder(this.session.id, this.reminder.cursor, this.session.originFile); }
-    catch (error) { console.error(`Copilot inbox acknowledgement: ${error}`); }
+    const reminder = this.reminder;
     this.reminder = null;
+    this.session.busy = false;
     for (const { data: usage, agentId } of this.usageCalls.values()) {
       if (!inputIds.length) break;
       const { model, modelProvider, isByok, byokKind } = usage;
@@ -308,6 +307,10 @@ export class CopilotStream {
     this.inputIds = [];
     this.pendingIdle = null;
     this.emit(this.session.id, data.aborted || this.session.cancelRequested ? 'turn.cancelled' : 'turn.completed', { inputIds });
+    // Native idle ends this turn. Inbox housekeeping must not retain mutable
+    // ownership of a later root input while its acknowledgement is in flight.
+    if (reminder && !data.aborted) try { await acknowledgeInboxReminder(this.session.id, reminder.cursor, this.session.originFile); }
+    catch (error) { console.error(`Copilot inbox acknowledgement: ${error}`); }
   }
 
   async onEvent(event) {
