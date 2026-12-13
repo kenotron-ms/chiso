@@ -1,6 +1,6 @@
 # App-wide Work bubbles
 
-The application owns one floating-plan element. It remains mounted across ordinary routes and moves into the native Settings dialog while Settings is open, so modal focus and browser inertness still apply. Confirmation dialogs remain above it. Chats and utility panes only expose actions against the shared selection.
+The application owns one floating-plan element. It remains mounted across ordinary routes and moves into Settings, project inspection, or standalone Work/Inbox view dialogs while those views are open, so modal focus and browser inertness still apply. Confirmation dialogs remain above it. Navigation from a plan closes the current view dialog through its existing close flow. Chats and utility panes only expose actions against the shared selection.
 
 Selection keys are browser-account/base-path scoped and contain the transport host and authenticated Work namespace. The namespace identifies the account and state root. Project is no longer a selection partition. Rendered items always come from the authenticated shared Work snapshot; persisted IDs never supply titles, plans or owner identities. An unavailable item exposes an unavailable state and removal, without using old metadata. Disconnected remote transports are removed from the visible group until reconnected and reauthenticated. The existing per-host snapshot is shared; an empty group performs an identity read and releases its subscription.
 

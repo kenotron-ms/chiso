@@ -75,7 +75,9 @@ export class ChisoWorkBubbles extends LitElement {
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
   }
   override disconnectedCallback() {
-    for(const source of this.sources.values())source.stop?.();this.sources.clear(); this.exitAnimation?.cancel(); this.resize?.disconnect();
+    for(const source of this.sources.values())source.stop?.();this.sources.clear();
+    if(this.exitAnimation){this.exitAnimation.cancel();this.exitAnimation=undefined;this.closeCard();}
+    this.gesture=undefined;this.dragging=false;this.overDrop=false;this.resize?.disconnect();
     window.visualViewport?.removeEventListener('resize',this.viewportChanged);
     window.visualViewport?.removeEventListener('scroll',this.viewportChanged);
     window.removeEventListener(workBubbleChange,this.selectionChanged); document.removeEventListener('pointerdown',this.outside,true); document.removeEventListener('keydown',this.keyboard,true); super.disconnectedCallback();
@@ -85,6 +87,7 @@ export class ChisoWorkBubbles extends LitElement {
     this.clamp();
   }
   private connectSnapshots() {
+    if(!this.isConnected)return;
     const hosts=new Set(this.hostIds || [this.hostId]);
     for(const [host,source] of this.sources)if(!hosts.has(host)){source.stop?.();this.sources.delete(host);}
     for(const host of hosts) {
@@ -126,6 +129,7 @@ export class ChisoWorkBubbles extends LitElement {
     const focused=this.shadowRoot?.activeElement as HTMLElement|null;
     const removedFocus=!!focused && (!!this.active && !rows.has(this.active) || focused.classList.contains('bubble') && !rows.has(focused.dataset.work || ''));
     this.rows=rows;
+    if(this.gesture && !rows.has(this.gesture.work)){this.gesture=undefined;this.dragging=false;this.overDrop=false;}
     const ids=[...rows.keys()];
     if(JSON.stringify(ids)!==JSON.stringify(this.ids))this.ids=ids;
     this.items=[...rows].flatMap(([id,row])=>row.item ? [{...row.item,id}] : []);
@@ -213,7 +217,8 @@ export class ChisoWorkBubbles extends LitElement {
     const target=event.currentTarget as HTMLElement;
     // Stop native text selection/drag in the view beneath the floating surface.
     event.preventDefault();target.focus({preventScroll:true});
-    this.gesture={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:this.x ?? 0,y:this.y,work:id,moved:false};
+    const origin=this.renderRoot.querySelector<HTMLElement>('.group')!.getBoundingClientRect(), bounds=this.bounds();
+    this.gesture={id:event.pointerId,startX:event.clientX,startY:event.clientY,x:origin.left-bounds.left,y:origin.top-bounds.top,work:id,moved:false};
     target.setPointerCapture(event.pointerId);
   }
   private move(event:PointerEvent) {
