@@ -935,6 +935,16 @@ ${input.content || ''}`;
     throw new Error('This chat has no pending question');
   }
   if (op === 'interrupt') {
+    let releaseAdmission;
+    if (s.harness === 'deepseek') {
+      // DeepSeek closes its runtime to stop. Reuse live prompt admission so
+      // a concurrent human request chooses its native operation after close.
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+    }
+    try {
     if (s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
     const canInterrupt = () => typeof cmd.expectedGenerationId !== 'string' ||
       !!cmd.expectedGenerationId && cmd.expectedGenerationId === s.interruptGeneration &&
@@ -955,6 +965,7 @@ ${input.content || ''}`;
       await s.query?.interrupt({ cancelQueued: true });
     }
     return { status: 'accepted' };
+    } finally { releaseAdmission?.(); }
   }
   if (op === 'close') {
     if (cmd.expectedHarness && cmd.expectedHarness !== s.harness)
