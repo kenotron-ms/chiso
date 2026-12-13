@@ -121,12 +121,12 @@ async function clickFilesControl(canvasElement: HTMLElement, label: string) {
   throw new Error(`Files control did not load: ${label}`);
 }
 
-interface UtilityArgs { sessionId:string; goalText:string; goalState:string; goalHumanPaused:boolean; goalLabel:string; goalControlPending:boolean; goalResumeReceipt?:{source:string;status:string;detail?:string} }
+interface UtilityArgs { sessionId:string; goalText:string; goalState:string; goalHumanPaused:boolean; goalLabel:string; goalControlPending:boolean; goalControlSupported?:boolean; goalEditSupported?:boolean; goalResetSupported?:boolean; goalFeedback?:string; goalResumeReceipt?:{source:string;status:string;detail?:string} }
 const meta = {
   title:'Screens/Utility', tags:['autodocs'],
   parameters:{layout:'fullscreen',fullBleed:true,apiFixture:utilityFixture(sessionId('files'))},
   args:{sessionId:sessionId('files'),goalText:'',goalState:'',goalHumanPaused:false,goalLabel:'No goal set',goalControlPending:false},
-  render:(args:UtilityArgs) => html`<div style="width:100%;height:100vh"><chiso-sdk-utility .sessionId=${args.sessionId} .projectPath=${root} .goalText=${args.goalText} .goalState=${args.goalState} .goalLabel=${args.goalLabel} .goalControlPending=${args.goalControlPending} .goalHumanPaused=${args.goalHumanPaused} .goalResumeReceipt=${args.goalResumeReceipt} .touched=${['docs/design-system.md']}></chiso-sdk-utility></div>`,
+  render:(args:UtilityArgs) => html`<div style="width:100%;height:100vh"><chiso-sdk-utility .sessionId=${args.sessionId} .projectPath=${root} .goalText=${args.goalText} .goalState=${args.goalState} .goalLabel=${args.goalLabel} .goalControlPending=${args.goalControlPending} .goalControlSupported=${args.goalControlSupported ?? true} .goalEditSupported=${args.goalEditSupported ?? true} .goalResetSupported=${args.goalResetSupported ?? true} .goalFeedback=${args.goalFeedback || ''} .goalHumanPaused=${args.goalHumanPaused} .goalResumeReceipt=${args.goalResumeReceipt} .touched=${['docs/design-system.md']}></chiso-sdk-utility></div>`,
 } satisfies Meta<UtilityArgs>;
 export default meta;
 type Story = StoryObj<UtilityArgs>;
@@ -227,6 +227,21 @@ export const GoalPaused: Story = {
   args:{...Goal.args,sessionId:sessionId('goal-paused'),goalState:'paused',goalHumanPaused:true,goalLabel:'Goal paused'},
   parameters:{apiFixture:utilityFixture(sessionId('goal-paused'))},
 };
+export const NativeGoalUnavailable: Story = {
+  ...Goal,
+  args:{...Goal.args,goalText:'',goalState:'not-set',goalLabel:'No goal set',goalControlSupported:false,
+    goalFeedback:'Pi has no native goal lifecycle in its installed SDK. Goal-backed execution is unsupported; ordinary chat remains available.'},
+};
+export const NativeGoalPausedReplacementUnavailable: Story = {
+  ...GoalPaused,
+  args:{...GoalPaused.args,goalEditSupported:false,
+    goalFeedback:'This native runtime cannot replace an objective while paused. The current condition and pause are preserved; use a separate native assignment for a different objective.'},
+};
+export const NativeActiveGoalEditUnavailable: Story = {
+  ...Goal,
+  args:{...Goal.args,goalEditSupported:false,
+    goalFeedback:'Pause the current native Unified task before editing its objective.'},
+};
 export const GoalResumedFromChat: Story = {
   ...Goal,
   args:{...Goal.args,goalResumeReceipt:{source:'main-chat',status:'acknowledged'}},
@@ -251,6 +266,11 @@ export const GoalAchieved: Story = {
   ...Goal,
   args:{...Goal.args,sessionId:sessionId('goal-achieved'),goalState:'achieved',goalLabel:'Goal achieved'},
   parameters:{apiFixture:utilityFixture(sessionId('goal-achieved'))},
+};
+export const NativeCompletedGoalWithoutReset: Story = {
+  ...GoalAchieved,
+  args:{...GoalAchieved.args,goalResetSupported:false,
+    goalFeedback:'This native runtime resumes saved pauses. Set a new goal explicitly to restart.'},
 };
 export const FileTreeUnavailable: Story = {
   args:{sessionId:sessionId('tree-error')},parameters:{apiFixture:utilityFixture(sessionId('tree-error'))},

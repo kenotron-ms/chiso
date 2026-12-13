@@ -19,7 +19,7 @@ func goalRecoveryHeld(goal goalDocument) bool {
 // Authority to attach an existing native goal is not authority to set a new
 // objective, release a human hold, or repeat its original input.
 func (h *sdkChatHost) nativeGoalRecoveryAllowedLocked(chat *sdkChat) bool {
-	if chat == nil || chat.Archived || chat.NativeID == "" || (chat.Harness != "codex" && chat.Harness != "copilot") {
+	if chat == nil || chat.Archived || chat.NativeID == "" || (chat.Harness != "codex" && chat.Harness != "copilot" && chat.Harness != "amplifier-unified") {
 		return false
 	}
 	goal, err := h.goals.currentState(*chat)
@@ -82,21 +82,24 @@ func (s *Server) reconcileNativeGoalResidency(ctx context.Context) {
 			}
 		}
 	}
+	if !running {
+		return
+	}
 	resident := map[string]bool{}
-	if running {
-		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
-		raw, err := h.callNode(probe, "runtime-busy", map[string]any{})
-		cancel()
-		if err == nil {
-			var state struct {
-				ResidentIDs []string `json:"residentIds"`
-			}
-			if json.Unmarshal(raw, &state) == nil {
-				for _, id := range state.ResidentIDs {
-					resident[id] = true
-				}
-			}
-		}
+	probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+	raw, err := h.callNode(probe, "runtime-busy", map[string]any{})
+	cancel()
+	if err != nil {
+		return
+	}
+	var state struct {
+		ResidentIDs []string `json:"residentIds"`
+	}
+	if json.Unmarshal(raw, &state) != nil || state.ResidentIDs == nil {
+		return
+	}
+	for _, id := range state.ResidentIDs {
+		resident[id] = true
 	}
 	occurrence := "attachment:" + sdkID()
 	for _, snapshot := range candidates {
@@ -147,7 +150,11 @@ func (h *sdkChatHost) reattachNativeGoal(incidentID, id, eventID string) {
 		h.mu.Unlock()
 		base := context.WithValue(h.goalDispatch.ctx, nativeGoalRecoveryContextKey{}, true)
 		probe, cancel := context.WithTimeout(base, 10*time.Second)
+		observedAfter := time.Now().UTC()
 		err := h.resume(probe, &snapshot)
+		if err == nil {
+			err = h.refreshNativeGoal(probe, snapshot)
+		}
 		cancel()
 		h.mu.Lock()
 		target = incident.Chats[id]
@@ -156,7 +163,13 @@ func (h *sdkChatHost) reattachNativeGoal(incidentID, id, eventID string) {
 			h.mu.Unlock()
 			return
 		}
-		if err == nil && h.nativeGoalRecoveryAllowedLocked(chat) {
+		observed := false
+		if chat != nil {
+			goal, readErr := h.goals.currentState(*chat)
+			observed = readErr == nil && goal.NativeGoal != nil && !goal.NativeGoal.At.Before(observedAfter) &&
+				(goal.NativeGoal.State == "active" || goal.NativeGoal.State == "continuing")
+		}
+		if err == nil && observed && h.nativeGoalRecoveryAllowedLocked(chat) {
 			target.State = "recovered"
 			target.Evidence = "Reattached the same authorized native goal; no input or goal activation was replayed."
 			chat.RecoveryChecking = false

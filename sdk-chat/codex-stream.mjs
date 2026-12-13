@@ -412,17 +412,17 @@ export class CodexStream {
     throw new Error('Native goal changed during snapshot; read again');
   }
 
-  async goal(action, objective, paused = false) {
+  async goal(action, objective, paused = false, origin = 'automatic') {
     await this.ready;
     let result;
     if (action === 'clear') {
-      const cleared = await this.request('thread/goal/clear', { threadId: this.session.nativeId });
+      const cleared = await this.request('thread/goal/clear', { threadId: this.session.nativeId, origin });
       result = { ...cleared, goal: null };
     } else {
       // Resume changes status on the current native objective. Sending the
       // ledger's saved text here would undo an agent edit racing this control.
       const current = action === 'resume' ? await this.readGoal() : null;
-      result = await this.request('thread/goal/set', { threadId: this.session.nativeId,
+      result = await this.request('thread/goal/set', { threadId: this.session.nativeId, origin,
         ...(action === 'set' || action === 'resume' && !current.goal ? { objective } : {}),
         ...(action === 'pause' || (action === 'set' && paused) ? { status: 'paused' }
           : action === 'resume' || action === 'set' ? { status: 'active' } : {}) });

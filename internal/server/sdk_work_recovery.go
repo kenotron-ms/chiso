@@ -1,14 +1,9 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
-	"net/http/httptest"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -215,91 +210,50 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	if chatID == "" {
 		return
 	}
-	content := "Recover Work " + selected.Reference + " in this same chat after an interrupted runtime. Read its current record, comments, transcript and durable tool/session receipts before acting. Claim the existing reservation if it is still unclaimed. Verify which actions already ran, and continue only unfinished work. Never repeat an accepted irreversible action without establishing its outcome. Preserve every human pause, hold and external decision. Keep the exact filed condition unchanged:\n\n" + selected.GoalCondition + workExecutionGuidance
-	// The same content and reference are stable across retries of this operation.
-	payload, _ := json.Marshal(map[string]string{"clientRef": recovery.ClientRef, "content": content})
+	// Recovery may only reattach an existing native runtime. Never turn a
+	// missing attachment or idle objective into a new application input.
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	sendCtx = context.WithValue(sendCtx, nativeGoalRecoveryContextKey{}, true)
-	sendCtx = context.WithValue(sendCtx, sdkWorkKickoffContextKey{}, selected.ID)
-	sendCtx = context.WithValue(sendCtx, sdkWorkContinuationContextKey{}, recovery.EventID)
-	request := httptest.NewRequestWithContext(sendCtx, http.MethodPost, "/api/sdk-chats/"+chatID+"/control-send", bytes.NewReader(payload))
-	request.SetPathValue("id", chatID)
-	response := httptest.NewRecorder()
-	nativeAttached := false
-	nativeTerminal := false
-	nativeObservationUnconfirmed := false
-	antigravityNative := false
 	h.mu.Lock()
 	chat := h.chats[chatID]
-	nativeGoal := chat != nil && (chat.Harness == "codex" || chat.Harness == "copilot") && selected.Dispatch != nil && selected.Dispatch.GoalMode == "native"
 	var snapshot sdkChat
 	if chat != nil {
 		snapshot = *chat
-		antigravityNative = chat.Harness == "antigravity" && selected.Dispatch != nil && selected.Dispatch.GoalMode == "native"
 	}
-	recoveryTurnStartedAt := snapshot.TurnStartedAt
 	h.mu.Unlock()
-	if nativeGoal || antigravityNative {
-		lock := h.adapterLock(chatID)
-		lock.Lock()
-		probeErr := h.resume(sendCtx, &snapshot)
-		lock.Unlock()
-		if probeErr != nil {
-			http.Error(response, probeErr.Error(), 502)
-		} else {
-			h.mu.Lock()
-			currentChat := h.chats[chatID]
-			if currentChat != nil {
-				goal, _ := h.workRecoveryGoalLocked(*currentChat)
-				nativeAttached = h.nativeGoalRecoveryAllowedLocked(currentChat) && (goal.State == "active" || goal.State == "continuing")
-			}
-			h.mu.Unlock()
-			if antigravityNative {
-				h.mu.Lock()
-				currentChat := h.chats[chatID]
-				if currentChat != nil {
-					goal, err := h.workRecoveryGoalLocked(*currentChat)
-					nativeTerminal = err == nil && antigravityWorkTerminalReceipt(h.workItems[selected.ID], currentChat, goal) != nil
-				}
-				h.mu.Unlock()
-				if !nativeTerminal {
-					nativeObservationUnconfirmed = true
-					http.Error(response, "Antigravity transport attached; native goal continuation remains unconfirmed. No recovery input or goal restart was sent. Inspect native progress before an explicit Resume.", http.StatusConflict)
-				}
-			} else if !nativeAttached {
-				s.handleSDKControlSend(response, request)
-			}
-		}
+	observedAfter := time.Now().UTC()
+	var attachErr error
+	if chat == nil || selected.Dispatch == nil || selected.Dispatch.GoalMode != "native" ||
+		(snapshot.Harness != "codex" && snapshot.Harness != "copilot" && snapshot.Harness != "amplifier-unified") {
+		attachErr = fmt.Errorf("This harness has no qualified native goal reattachment; no recovery input was sent")
 	} else {
-		s.handleSDKControlSend(response, request)
+		attachErr = h.resume(sendCtx, &snapshot)
+		if attachErr == nil {
+			attachErr = h.refreshNativeGoal(sendCtx, snapshot)
+		}
 	}
-	var ack sdkControlReceipt
-	accepted := nativeAttached || nativeTerminal || (response.Code == 200 || response.Code == 202) && json.Unmarshal(response.Body.Bytes(), &ack) == nil && ack.Status == "accepted"
+	h.mu.Lock()
+	live := h.chats[chatID]
+	nativeAttached := attachErr == nil && live != nil && h.nativeGoalRecoveryAllowedLocked(live)
+	if nativeAttached {
+		goal, err := h.goals.currentState(*live)
+		nativeAttached = err == nil && goal.NativeGoal != nil && !goal.NativeGoal.At.Before(observedAfter) &&
+			(goal.State == "active" || goal.State == "continuing")
+	}
+	h.mu.Unlock()
+	accepted := nativeAttached
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	current := h.workItems[selected.ID]
-	if current == nil || current.Recovery == nil || current.Recovery.EventID != recovery.EventID || current.Recovery.State != "preparing" ||
-		current.GoalRevision != selected.GoalRevision || current.GoalCondition != selected.GoalCondition || workRecoveryChat(current) != chatID {
+	if current == nil || current.Recovery == nil || current.Recovery.EventID != recovery.EventID || current.Recovery.State != "preparing" {
 		return
 	}
 	recovery = *current.Recovery
-	if nativeTerminal {
-		currentChat := h.chats[chatID]
-		if currentChat == nil {
-			return
-		}
-		goal, err := h.workRecoveryGoalLocked(*currentChat)
-		nativeTerminal = err == nil && antigravityWorkTerminalReceipt(current, currentChat, goal) != nil
-		accepted = nativeTerminal
-		if !nativeTerminal {
-			http.Error(response, "Native goal scope changed before recovery reconciliation; no input was sent.", http.StatusConflict)
-		}
-	}
 	if !accepted {
 		if chat := h.chats[chatID]; chat != nil {
 			goal, _ := h.workRecoveryGoalLocked(*chat)
-			if goalRecoveryHeld(goal) || antigravityNative && goal.AgentPauseRevision != 0 {
+			if goalRecoveryHeld(goal) {
 				recovery.State = "held"
 				recovery.Detail = "Recovery held by the existing native goal pause."
 				if incident, target := h.workRecoveryTargetLocked(chatID); target != nil {
@@ -317,50 +271,20 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	}
 	if accepted {
 		recovery.State = "accepted"
-		recovery.Detail = "The recovery instruction was accepted in the existing worker; the original action was not replayed."
-		if nativeTerminal {
-			recovery.State = "recovered"
-			recovery.Detail = "The native goal already reported completion. No recovery input or goal activation was sent."
-		} else if nativeAttached {
+		recovery.Detail = "Native attachment was observed without sending an input."
+		if nativeAttached {
 			recovery.Detail = "Reattached the same approved native goal; no input or goal activation was replayed."
 		}
 	} else {
 		recovery.State = "waiting"
-		recovery.Detail = fmt.Sprintf("Recovery attempt %d returned HTTP %d: %s", recovery.Attempts, response.Code, sdkTail(response.Body.String(), 1200))
-		recovery.Automatic = automaticRecoveryFailure(recovery.Detail)
-		if nativeObservationUnconfirmed {
-			recovery.Automatic = false
-		}
-		// Inspect whether native resume itself woke the approved goal. Do not send
-		// again when a receipt or a new running generation establishes admission.
-		if chat := h.chats[chatID]; !antigravityNative && chat != nil && chat.State == "working" {
-			recovery.State = "accepted"
-			recovery.Detail = "Observed the approved native worker resume while reconciling its receipt."
-		}
-		// An existing uncertain receipt is observed again next pass using this same
-		// reference. The control endpoint never replays it.
-		if data, err := os.ReadFile(h.controlPath(chatID, recovery.ClientRef)); !antigravityNative && err == nil {
-			var receipt sdkControlReceipt
-			if json.Unmarshal(data, &receipt) == nil && h.acceptedEventLocked(chatID, receipt.InputID) {
-				recovery.State = "accepted"
-				recovery.Detail = "The input acceptance journal reconciled the lost recovery acknowledgement."
-			}
-		}
+		recovery.Detail = fmt.Sprintf("Native attachment attempt %d could not be verified: %v. No input or goal activation was sent.", recovery.Attempts, attachErr)
+		recovery.Automatic = attachErr != nil && automaticRecoveryFailure(attachErr.Error())
+
 	}
 	if err := h.saveWorkerRecoveryLocked(current, recovery, "Worker recovery receipt observed"); err != nil {
 		log.Printf("save Work recovery %s: %v", current.ID, err)
 	}
-	sameRecoveryTurn := true
-	if antigravityNative {
-		chat := h.chats[chatID]
-		sameRecoveryTurn = chat != nil && chat.TurnStartedAt.Equal(recoveryTurnStartedAt)
-		if sameRecoveryTurn {
-			chat.RecoveryChecking = false
-			_ = h.saveLocked(chat)
-			h.notifyChatSnapshotLocked(chat)
-		}
-	}
-	if (recovery.State == "accepted" || nativeTerminal) && sameRecoveryTurn {
+	if recovery.State == "accepted" {
 		if incident, target := h.workRecoveryTargetLocked(chatID); target != nil {
 			target.State = "recovered"
 			target.Evidence = recovery.Detail

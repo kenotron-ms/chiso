@@ -28,6 +28,7 @@ import argparse  # noqa: E402
 import asyncio  # noqa: E402
 import base64  # noqa: E402
 import copy  # noqa: E402
+import hashlib  # noqa: E402
 import dataclasses  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
@@ -229,7 +230,9 @@ def sdk_provider_context(messages, provider):
 
 
 class SDKChatSession:
-    def __init__(self, session_id, cwd, bundle="anchors", provider="", model="", effort="", mode="", origin_token=""):
+    def __init__(self, session_id, cwd, bundle="anchors", provider="", model="", effort="", mode="", origin_token="", scope="", retained=False, developer_instructions=""):
+        self.scope, self.retained = scope, retained
+        self.developer_instructions = developer_instructions
         self.id, self.cwd = session_id, cwd
         self.origin_token = origin_token
         self.bundle, self.provider = bundle or "anchors", provider or ""
@@ -246,6 +249,7 @@ class SDKChatSession:
         self.available_bundles = []
         self.model_rows = None
         self.closed = False
+        self.superseded = False
         self.turn_started = None
         self.first_token_seen = False
         self.cancel_requested = False
@@ -255,6 +259,11 @@ class SDKChatSession:
         self.saved_goal = None
         self.goal_context = None
         self.reminder_pending_cursor = 0
+
+    def emit(self, event_type, **data):
+        if self.superseded:
+            return
+        frame(self.id, event_type, runtimeScope=self.scope, **data)
 
     @staticmethod
     def image_content(command, coordinator):
@@ -328,6 +337,10 @@ class SDKChatSession:
         except Exception as exc:
             raise RuntimeError(f"bundle '{self.bundle}' failed to load: {exc}") from exc
         timing("sdk.bundle_resolution", resolve_start)
+        if self.developer_instructions:
+            # Append to this session's copied native bundle instruction. The
+            # native prompt factory retains its normal bundle and safety text.
+            prepared.bundle.instruction = (prepared.bundle.instruction or "") + "\n\n" + self.developer_instructions
         discovery_paths = [project / ".amplifier" / "bundles", *get_bundle_search_paths()]
         self.available_bundles = sorted({self.bundle, *(
             name for name in AppBundleDiscovery(search_paths=discovery_paths).list_bundles()
@@ -426,7 +439,11 @@ class SDKChatSession:
         cfg.setdefault("session", {})["orchestrator"] = live
         prepared.bundle.session["orchestrator"] = dict(live)
         prepared.mount_plan.setdefault("session", {})["orchestrator"] = dict(live)
-        self.store = SessionStore(base_dir=home / "projects" / slug / "sessions")
+        native_store = SessionStore(base_dir=home / "projects" / slug / "sessions")
+        scope_key = hashlib.sha256((self.scope or "local").encode()).hexdigest()
+        scoped_store = SessionStore(base_dir=instance_state_dir() / "sdk-chat/amplifier-state" / scope_key / slug / "sessions")
+        self.legacy_native_store = self.retained and not scoped_store.exists(self.id) and native_store.exists(self.id)
+        self.store = native_store if self.legacy_native_store else scoped_store
         transcript = None
         if self.store.exists(self.id):
             transcript, _ = self.store.load(self.id)
@@ -507,7 +524,13 @@ class SDKChatSession:
                 self.mode = ""
         self.task = asyncio.create_task(self.session.execute(""), name=f"amplifier-chat-{self.id}")
         self.task.add_done_callback(self.owner_done)
-        frame(self.id, "session.started", nativeId=self.id, capabilities=CAPS, model=self.model,
+        if not self.legacy_native_store:
+            marker_root = instance_state_dir() / "sdk-chat/amplifier-native-goals" / hashlib.sha256((self.scope or "local").encode()).hexdigest()
+            marker_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            marker = marker_root / (hashlib.sha256(self.id.encode()).hexdigest() + ".marker")
+            marker.write_text(LOOP_LIVE_SOURCE)
+            marker.chmod(0o600)
+        self.emit("session.started", nativeId=self.id, capabilities=CAPS, model=self.model,
               bundle=self.bundle, provider=self.provider or self.model.split("/", 1)[0])
         timing("sdk.build_total", build_start)
 
@@ -569,7 +592,7 @@ class SDKChatSession:
         if task.cancelled(): return
         error = task.exception()
         if not self.closed:
-            frame(self.id, "error", message=f"Amplifier execute stopped: {error or 'owner exited'}")
+            self.emit("error", message=f"Amplifier execute stopped: {error or 'owner exited'}")
 
     def hooks(self):
         from amplifier_core.models import HookResult
@@ -581,14 +604,14 @@ class SDKChatSession:
                 if not self.first_token_seen and self.turn_started is not None:
                     self.first_token_seen = True
                     timing("sdk.first_token", self.turn_started)
-                frame(self.id, "assistant.delta", text=data["text"])
+                self.emit("assistant.delta", text=data["text"])
             return cont
         async def tool_start(event, data):
-            frame(self.id, "tool.started", toolId=str(data.get("tool_call_id") or ""),
+            self.emit("tool.started", toolId=str(data.get("tool_call_id") or ""),
                   name=str(data.get("tool_name") or "Tool"), raw=data.get("tool_input"))
             return cont
         async def tool_end(event, data):
-            frame(self.id, "tool.completed", toolId=str(data.get("tool_call_id") or ""),
+            self.emit("tool.completed", toolId=str(data.get("tool_call_id") or ""),
                   name=str(data.get("tool_name") or "Tool"), raw=data.get("result") or data.get("error"),
                   failed=event == "tool:error")
             return cont
@@ -599,7 +622,7 @@ class SDKChatSession:
             providers = self.session.coordinator.get("providers") or {}
             if len(providers) == 1:
                 name, provider = next(iter(providers.items()))
-                frame(self.id, "provider.request", provider=name,
+                self.emit("provider.request", provider=name,
                       model=str(getattr(provider, "model", None) or
                                 getattr(provider, "default_model", "")))
             try:
@@ -622,16 +645,18 @@ class SDKChatSession:
             if context and context["objective"] == snapshot["goal"]:
                 snapshot["goalControlVersion"] = context["controlVersion"]
                 snapshot["raw"] = {**data, "revision": context["revision"], "source": "loop-live-goal"}
+                snapshot["at"] = datetime.now(timezone.utc).isoformat()
+                context["snapshot"] = snapshot
                 self.save_goal_receipt(snapshot)
-            frame(self.id, "goal.progress", **snapshot)
+            self.emit("goal.progress", **snapshot)
             return cont
         async def delegate_spawned(event, data):
-            frame(self.id, "delegate.spawned", childSessionId=str(data.get("sub_session_id") or ""),
+            self.emit("delegate.spawned", childSessionId=str(data.get("sub_session_id") or ""),
                   parentSessionId=str(data.get("parent_session_id") or self.id),
                   agent=str(data.get("agent") or "Agent"), toolId=str(data.get("tool_call_id") or ""))
             return cont
         async def delegate_completed(event, data):
-            frame(self.id, "delegate.completed", childSessionId=str(data.get("sub_session_id") or ""),
+            self.emit("delegate.completed", childSessionId=str(data.get("sub_session_id") or ""),
                   parentSessionId=str(data.get("parent_session_id") or self.id),
                   agent=str(data.get("agent") or "Agent"), toolId=str(data.get("tool_call_id") or ""),
                   failed=not bool(data.get("success")))
@@ -648,12 +673,25 @@ class SDKChatSession:
     def observe(self, event):
         kind = event.get("type")
         if kind == "generation.started":
-            frame(self.id, "turn.started", generationId=event.get("generation_id"))
+            self.emit("turn.started", generationId=event.get("generation_id"),
+                  inputIds=[event["initial_input_id"]] if event.get("initial_input_id") else [])
         elif kind == "input.accepted":
-            frame(self.id, "input.accepted.runtime", inputId=event.get("input_id"),
+            self.emit("input.accepted.runtime", inputId=event.get("input_id"),
                   kind=event.get("kind"), source=event.get("source"), sequence=event.get("sequence"))
         elif kind == "input.delivered":
-            frame(self.id, "input.delivered", inputId=event.get("input_id"),
+            goal_context = self.goal_context
+            goal = self.session.coordinator.session_state.get("goal") if self.session else None
+            if (goal_context and goal_context.get("inputId") == event.get("input_id") and
+                    goal and goal.get("condition") == goal_context["objective"] and not self.goal_paused):
+                snapshot = {"goal": goal_context["objective"], "goalState": "active",
+                    "goalControlVersion": goal_context["controlVersion"],
+                    "at": datetime.now(timezone.utc).isoformat(),
+                    "raw": {"source": "loop-live-input-delivered", "revision": goal_context["revision"],
+                            "event": event}}
+                goal_context["snapshot"] = snapshot
+                self.save_goal_receipt(snapshot)
+                self.emit("goal.snapshot", **snapshot)
+            self.emit("input.delivered", inputId=event.get("input_id"),
                   source=event.get("source"), delivery=event.get("delivery"),
                   sequence=event.get("sequence"))
         elif kind in ("generation.finished", "generation.failed", "generation.detached"):
@@ -673,14 +711,14 @@ class SDKChatSession:
                     "model": self.model, "working_dir": self.cwd})
                 persisted = True
         except Exception as exc:
-            frame(self.id, "error", message=f"Amplifier transcript persistence failed: {exc}")
+            self.emit("error", message=f"Amplifier transcript persistence failed: {exc}")
         finished = event.get("type") == "generation.finished"
         if not self.steering and not (self.cancel_requested and not finished):
-            frame(self.id, "generation.finished" if finished else "error", inputIds=ids,
+            self.emit("generation.finished" if finished else "error", inputIds=ids,
                   generationId=event.get("generation_id"), persisted=persisted,
                   message=event.get("error_type", ""))
         if finished and not self.steering:
-            frame(self.id, "turn.completed", inputIds=ids, generationId=event.get("generation_id"), persisted=persisted)
+            self.emit("turn.completed", inputIds=ids, generationId=event.get("generation_id"), persisted=persisted)
         if self.steering: self.active.clear()
         else: self.active.difference_update(ids)
 
@@ -711,28 +749,18 @@ class SDKChatSession:
             raise ValueError("service input requires a distinct non-authorizing source")
         if kind == "steer" and source not in ("user", "browser", "voice"):
             raise ValueError("steer input requires a human source")
-        goal = value.get("goal") or ""
-        if goal:
-            if kind != "user" or self.active or self.session.coordinator.session_state.get("goal"):
-                raise ValueError("goal requires a new idle user turn")
-            self.session.coordinator.session_state["goal"] = {
-                "condition": goal, "turns_used": 0, "cap": None,
-            }
-        try:
-            await self.runtime.submit(Input(kind=kind, text=content,
-                                            source=source if kind == "service" else "user", id=input_id,
-                                            attachments=tuple(images)))
-        except BaseException:
-            if goal:
-                self.session.coordinator.session_state["goal"] = None
-            raise
+        if value.get("goal"):
+            raise ValueError("Use native goal control; an ordinary input cannot install a goal")
+        await self.runtime.submit(Input(kind=kind, text=content,
+                                        source=source if kind == "service" else "user", id=input_id,
+                                        attachments=tuple(images)))
         if kind == "user":
             self.turn_started = time.monotonic()
             self.first_token_seen = False
         self.active.add(input_id)
         generation = self.runtime.generation or {}
         generation_id = generation.get("id") if generation.get("initial_input_id") == input_id else None
-        frame(self.id, "input.accepted", inputId=input_id, kind=kind, source=source, text=display_content,
+        self.emit("input.accepted", inputId=input_id, kind=kind, source=source, text=display_content,
               generationId=generation_id,
               attachments=[{"id": item["id"], "name": item["name"], "kind": item["kind"]}
                            for item in attachments])
@@ -740,6 +768,8 @@ class SDKChatSession:
 
     def save_goal_receipt(self, snapshot):
         directory = instance_state_dir() / "sdk-chat/goal-receipts"
+        if self.scope:
+            directory = directory / hashlib.sha256(self.scope.encode()).hexdigest()
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = directory / (self.id + ".json")
         temp = path.with_suffix(".next")
@@ -756,38 +786,77 @@ class SDKChatSession:
             finally:
                 os.close(directory_fd)
 
-    async def goal(self, action, objective, paused=False, revision=0, control_version=0):
+    async def goal(self, action, objective, paused=False, revision=0, control_version=0, origin="automatic"):
+        from amplifier_app_cli.main import CommandProcessor, process_runtime_mentions
         coordinator = self.session.coordinator
+        if action == "set" and paused:
+            return {"unsupported": True, "message": "Amplifier has no native paused-objective store. The filed condition and human pause were preserved; no CLI command or input was sent."}
+        if self.legacy_native_store and action in ("set", "resume"):
+            return {"unsupported": True, "message": "This retained Amplifier session keeps its original native store. Goal-backed execution requires a new scoped chat; history was not migrated or replayed."}
         if not coordinator.get_capability("live.continuation_guard_supported"):
             return {"unsupported": True, "message": "The mounted loop lacks native goal continuation guards."}
         previous = coordinator.session_state.get("goal") or self.saved_goal or {}
-        if action in ("pause", "clear") or paused:
-            self.saved_goal = copy.deepcopy(previous) if previous.get("condition") == objective else {}
-            if objective:
-                self.saved_goal.update(condition=objective, task_revision=revision)
-            self.goal_paused = True
-            coordinator.session_state["goal"] = None
-            snapshot = {"goal": "" if action == "clear" else objective,
-                        "goalState": "cleared" if action == "clear" else "paused"}
-        elif action in ("set", "resume"):
+        generation = self.runtime.generation
+        original_input = (self.goal_context or {}).get("inputId")
+        live_resume = action == "resume" and self.goal_paused and generation and original_input in generation.get("input_ids", [])
+        reactivate = action == "resume" and not live_resume
+        if reactivate and (origin != "user" or generation or self.active or previous.get("cap") is not None):
+            return {"unsupported": True, "message": "Counter-preserving settled resume is unavailable in this native runtime. Only an explicit human may reactivate an unlimited settled goal through the native CLI; no replacement input was sent."}
+        if action in ("pause", "clear") and previous.get("condition") and previous["condition"] != objective:
+            raise ValueError("The native goal condition changed; inspect it before controlling it")
+        processor = CommandProcessor(self.session, self.bundle)
+        input_id = native_prompt = None
+        if action == "set" or reactivate:
             if self.active:
                 raise ValueError("Finish the current Amplifier turn before starting a goal")
-            self.goal_context = {"objective": objective, "revision": revision, "controlVersion": control_version}
-            goal = copy.deepcopy(previous) if previous.get("condition") == objective else {}
-            goal.update(condition=objective, task_id=self.id, task_revision=revision)
-            goal.setdefault("turns_used", 0)
-            goal.setdefault("cap", None)
-            self.goal_paused = False
+            kind, command_data = processor.process_input("/goal " + objective)
+            if (kind != "handle_goal" or command_data.get("command") != "/goal" or
+                    command_data.get("trailing_prompt") != objective):
+                return {"unsupported": True, "message": "The native /goal parser would change this exact condition or treat it as a control. Rephrase it before native activation."}
+            if await process_runtime_mentions(self.session, objective) != objective:
+                return {"unsupported": True, "message": "Native /goal would expand a mention in this condition. The filed text was preserved; approve an explicit exact condition instead."}
+            await processor.handle_command(kind, command_data)
+            goal = coordinator.session_state.get("goal")
+            if not goal or goal.get("condition") != objective:
+                coordinator.session_state["goal"] = previous or None
+                raise ValueError("The native CLI did not install the exact approved condition")
             self.saved_goal = goal
-            coordinator.session_state["goal"] = goal
+            self.goal_paused = bool(paused)
+            input_id = None if paused else f"native-goal-command-{self.id}-{control_version}"
+            self.goal_context = {"objective": objective, "revision": revision,
+                                 "controlVersion": control_version, "inputId": input_id}
+            if paused:
+                await processor.handle_command("handle_goal", {"args": "clear"})
+            else:
+                native_prompt = command_data["trailing_prompt"]
+            snapshot = {"goal": objective, "goalState": "paused" if paused else "awaiting-native-observation"}
+        elif action in ("pause", "clear") or paused:
+            self.saved_goal = copy.deepcopy(previous) if previous.get("condition") == objective else {}
+            self.goal_paused = True
+            await processor.handle_command("handle_goal", {"args": "clear"})
+            snapshot = {"goal": "" if action == "clear" else objective,
+                        "goalState": "cleared" if action == "clear" else "paused"}
+        elif live_resume:
+            self.goal_context = {"objective": objective, "revision": revision,
+                                 "controlVersion": control_version, "inputId": original_input}
+            self.goal_paused = False
+            coordinator.session_state["goal"] = copy.deepcopy(previous)
             snapshot = {"goal": objective, "goalState": "active"}
         else:
             raise ValueError("unsupported native goal action")
-        snapshot.update(goalControlVersion=control_version, raw={"revision": revision, "source": "loop-live-coordinator"})
+        snapshot.update(goalControlVersion=control_version, at=datetime.now(timezone.utc).isoformat(),
+                        raw={"revision": revision, "source": "loop-live-native-control",
+                             "nativeCommand": "goal" if action == "set" or reactivate else "clear" if not live_resume else "live-resume",
+                             "nativeReactivation": bool(reactivate)})
         self.save_goal_receipt(snapshot)
-        frame(self.id, "goal.snapshot", **snapshot)
-        if action in ("set", "resume") and not paused and not self.active:
-            await self.send({"kind": "user", "id": str(uuid.uuid4()), "content": objective, "source": "user"})
+        self.emit("goal.snapshot", **snapshot)
+        if input_id is not None:
+            # This is the installed CLI command's own activation result, not
+            # an application continuation/kickoff/resume prompt.
+            await self.send({"kind": "user", "id": input_id, "content": native_prompt, "source": "user"})
+        observed = (self.goal_context or {}).get("snapshot")
+        if observed and observed.get("goalControlVersion") == control_version:
+            return observed
         return snapshot
 
     async def close(self):
@@ -810,6 +879,9 @@ class SDKChatSession:
 
 async def command(cmd):
     op, sid = cmd.get("op"), cmd.get("sessionId")
+    live = SDK_CHAT_SESSIONS.get(sid)
+    if live and cmd.get("scope") and live.scope != cmd["scope"]:
+        raise ValueError("The native Amplifier chat belongs to another account/state-root; no input or goal control was delivered")
     if op == "capabilities": return {"capabilities": CAPS}
     if op == "runtime-busy": return {"sessionIds": [sid for sid, session in SDK_CHAT_SESSIONS.items()
         if session.active or (session.finish_task and not session.finish_task.done())]}
@@ -819,18 +891,27 @@ async def command(cmd):
             raise ValueError("Invalid chat approval policy")
         previous = SDK_CHAT_SESSIONS.get(sid)
         if previous and previous.closed and previous.task and previous.task.done():
+            previous.superseded = True
             del SDK_CHAT_SESSIONS[sid]
         if sid not in SDK_CHAT_SESSIONS:
             cwd = cmd.get("cwd")
             if not cwd or not Path(cwd).is_dir(): raise ValueError("Amplifier project folder unavailable")
             session = SDKChatSession(sid, cwd, cmd.get("bundle") or "anchors", cmd.get("provider") or "",
-                                     cmd.get("model") or "", cmd.get("effort") or "", cmd.get("mode") or "", cmd.get("originToken") or "")
+                                     cmd.get("model") or "", cmd.get("effort") or "", cmd.get("mode") or "", cmd.get("originToken") or "", cmd.get("scope") or "", bool(cmd.get("nativeId")), cmd.get("developerInstructions") or "")
             await session.build()
             SDK_CHAT_SESSIONS[sid] = session
         return {"sessionId": sid, "capabilities": CAPS}
     if op == "goal-snapshot":
         directory = instance_state_dir() / "sdk-chat/goal-receipts"
+        if cmd.get("scope"):
+            directory = directory / hashlib.sha256(cmd["scope"].encode()).hexdigest()
         receipt = json.loads((directory / (sid + ".json")).read_text())
+        if receipt.get("goalState") in ("active", "continuing", "awaiting-native-observation"):
+            live = SDK_CHAT_SESSIONS.get(sid)
+            generation = live.runtime.generation if live and live.runtime else None
+            original_input = (live.goal_context or {}).get("inputId") if live else None
+            if not generation or original_input not in generation.get("input_ids", []):
+                raise ValueError("The Amplifier activation receipt is historical; no live native generation confirms execution")
         if (receipt.get("nativeId") != cmd.get("nativeId") or
                 receipt.get("goalControlVersion") != cmd.get("goalControlVersion") or
                 receipt.get("raw", {}).get("revision") != cmd.get("revision")):
@@ -840,7 +921,7 @@ async def command(cmd):
     if op == "close" and session is None: return {"status": "closed"}
     if session is None: raise ValueError("Amplifier session is not resident; resume it first")
     if op == "goal":
-        return await session.goal(cmd.get("action"), cmd.get("objective") or "", bool(cmd.get("paused")), cmd.get("revision", 0), cmd.get("goalControlVersion", 0))
+        return await session.goal(cmd.get("action"), cmd.get("objective") or "", bool(cmd.get("paused")), cmd.get("revision", 0), cmd.get("goalControlVersion", 0), cmd.get("origin", "automatic"))
     if op == "title":
         from amplifier_foundation.session.metadata import SessionMetadataStore
         metadata_store = SessionMetadataStore(session.store.base_dir / sid)
@@ -921,7 +1002,7 @@ async def command(cmd):
             selected = next((row for row in current["models"] if row["id"] == model), None)
             if selected is None or (effort and effort not in selected["efforts"]):
                 raise ValueError("unsupported model or effort for the active Amplifier provider")
-        replacement = SDKChatSession(sid, session.cwd, bundle, provider, model, effort, mode, session.origin_token)
+        replacement = SDKChatSession(sid, session.cwd, bundle, provider, model, effort, mode, session.origin_token, session.scope, True, session.developer_instructions)
         if not switched:
             replacement.model_rows = copy.deepcopy(session.model_rows)
         try:
@@ -931,23 +1012,13 @@ async def command(cmd):
                 await replacement.close()
             raise
         await session.close()
+        session.superseded = True
         SDK_CHAT_SESSIONS[sid] = replacement
         return await command({"op": "settings", "sessionId": sid})
     if op == "send":
         value = cmd.get("input") or {}
-        if value.get("kind") == "steer" and session.active:
-            session.steering = session.cancel_requested = True
-            await session.close()
-            if session.finish_task: await session.finish_task
-            replacement = SDKChatSession(sid, session.cwd, session.bundle, session.provider,
-                                         session.selected_model, session.effort, session.mode, session.origin_token)
-            try:
-                await replacement.build()
-            except BaseException as exc:
-                frame(sid, "error", message=f"Amplifier steering could not resume: {exc}")
-                raise
-            SDK_CHAT_SESSIONS[sid] = replacement
-            return await replacement.send(value)
+        # loop-live owns steering delivery inside the original generation.
+        # Recreating the session here would discard its live native goal.
         return await session.send(value)
     if op == "interrupt":
         generation = session.runtime.generation if session.runtime else None
@@ -960,7 +1031,7 @@ async def command(cmd):
         generation_id = generation.get("id") if generation else None
         session.cancel_requested = True
         await session.close()
-        frame(sid, "turn.cancelled", inputIds=stopped_ids, generationId=generation_id, message="Stopped by user")
+        session.emit("turn.cancelled", inputIds=stopped_ids, generationId=generation_id, message="Stopped by user")
         session.active.clear()
         return {"status": "accepted"}
     if op == "events": return {"status": "streaming"}

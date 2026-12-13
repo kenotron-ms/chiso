@@ -74,8 +74,12 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		http.Error(w, "wait for the owning chat to confirm it has stopped", http.StatusConflict)
 		return
 	}
-	if chat.Harness == "antigravity" {
-		http.Error(w, "Antigravity cannot replace a held Work goal. Create new Work for a different objective.", http.StatusUnprocessableEntity)
+	if !supportsNativeGoalControl(chat.Harness) || item.Dispatch.GoalMode != "native" {
+		http.Error(w, "Retired application goal cannot be replaced in place; explicitly authorize a native assignment", http.StatusUnprocessableEntity)
+		return
+	}
+	if gap := nativePausedGoalInstallGap(chat.Harness); gap != "" {
+		http.Error(w, gap, http.StatusUnprocessableEntity)
 		return
 	}
 	check := checkWorkGoal(condition, item.GoalRevision+1)
@@ -164,10 +168,6 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		http.Error(w, "replacement is awaiting reconciliation: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	action := "set"
-	if document.Mode == "muxterm-work" {
-		action = "pause"
-	}
-	go h.dispatchGoal(*chat, receiptID, action, condition, true, document.RequestedRevision, document.ControlVersion, "")
+	go h.dispatchGoal(*chat, receiptID, "set", condition, true, document.RequestedRevision, document.ControlVersion, "")
 	writeSDKJSON(w, http.StatusAccepted, &copy)
 }

@@ -214,6 +214,7 @@ func (s *Server) handleLine(line string) {
 func (s *Server) handleInitialize(id json.RawMessage) {
 	result := map[string]any{
 		"protocolVersion": protocolVersion,
+		"instructions":    "When this chat is assigned Work under a native goal, first call get_work_item with work_id=assigned. Confirm ownership and read the exact filed condition and plan before acting. Keep the condition, human holds and selected harness unchanged. Update Work with its current expected_revision at meaningful milestones. Before the native goal finishes, record the concrete outcome and verification evidence together and finish its plan steps; keep Work active unless review is expressly required. Record a genuine blocker with observed evidence and the precise next action. The harness owns goal execution and continuation; never replace it with application prompts or replay an input with uncertain acknowledgement.",
 		"capabilities": map[string]any{
 			"tools":     map[string]any{},
 			"resources": map[string]any{"subscribe": true},

@@ -403,7 +403,15 @@ func (s *Server) purgeArchivedChat(batch *chatPurgeBatch, item *chatPurgeItem) e
 		} else {
 			h.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-			result, err := h.callSDK(ctx, "purge-native", map[string]any{"sessionId": c.ID, "harness": c.Harness, "nativeId": c.NativeID, "cwd": c.ProjectPath, "exclusivelyOwned": true}, false)
+			params := map[string]any{"sessionId": c.ID, "harness": c.Harness, "nativeId": c.NativeID, "cwd": c.ProjectPath, "exclusivelyOwned": true}
+			var result json.RawMessage
+			var err error
+			if c.Harness == "opencode" {
+				params["scope"], err = h.accountScope()
+			}
+			if err == nil {
+				result, err = h.callSDK(ctx, "purge-native", params, false)
+			}
 			cancel()
 			h.mu.Lock()
 			if err != nil {

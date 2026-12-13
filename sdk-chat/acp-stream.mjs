@@ -1,12 +1,14 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
-import { readFileSync, accessSync, statSync, existsSync, constants } from 'node:fs';
+import { readFileSync, accessSync, statSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, constants } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
+import { OpenCodeGoalClient } from './opencode-goal-client.mjs';
+import { importOpenCodeCredentials } from './opencode-credentials.mjs';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
 import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
@@ -18,13 +20,20 @@ const profiles = {
 export const isACPHarness = harness => Object.hasOwn(profiles, harness);
 
 const runtimes = new Map();
+
+function openCodeStateDirectory(session) {
+  const scope = createHash('sha256').update(session.scope || 'local').digest('hex');
+  const chat = createHash('sha256').update(session.id).digest('hex');
+  return join(instanceStateDir(), 'sdk-chat', 'opencode-state', scope, chat);
+}
+const closingNativeRuntimes = new Map();
 export function observeACPRuntimes() {
  return Object.keys(profiles).map(harness=>{
   const running=[...runtimes.values()].filter(r=>r.harness===harness&&r.process?.pid&&r.process.exitCode===null&&!r.exitError);
   return {harness,state:running.length?(running.some(r=>r.observedReady)?'running':'starting'):'stopped',generation:running.map(r=>r.process.pid).sort().join(':')};
  });
 }
-function opencodeEnvironment(mcpServers) {
+function opencodeEnvironment(mcpServers, bridge, state = bridge?.state) {
   let config = {};
   if (process.env.OPENCODE_CONFIG_CONTENT) {
     try { config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT); }
@@ -34,7 +43,11 @@ function opencodeEnvironment(mcpServers) {
     type: 'local', command: [server.command, ...server.args],
     environment: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
   }]));
-  return { ...process.env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config,
+  if(config.plugins!==undefined&&!Array.isArray(config.plugins))throw new Error('OpenCode inline plugins must be an array');
+  if (bridge) config.plugins = [...(config.plugins || []), bridge.pluginDir];
+  else if(!state)config.plugins=[...(config.plugins||[]),'-opencode.goal'];
+  return { ...process.env, ...(state?{XDG_DATA_HOME:join(state,'data'),XDG_STATE_HOME:join(state,'state')}:{}),
+    ...(bridge?{CHISO_OPENCODE_GOAL_SOCKET_ROOT:bridge.root,CHISO_OPENCODE_GOAL_TOKEN:bridge.token}:{}), OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config,
     mcp: { ...config.mcp, servers: { ...config.mcp?.servers, ...servers } },
   }) };
 }
@@ -66,7 +79,15 @@ export async function prepareOpenCodeContinuation(session, history) {
   }
   finally { await seed.close(); }
   const command = openCodeCommand();
-  const options = { cwd: session.cwd, env: opencodeEnvironment(seed.mcpServers),
+  const environment={...seed.runtime.environment};
+  if(seed.runtime.nativeGoalBridge){
+    const config=JSON.parse(environment.OPENCODE_CONFIG_CONTENT);
+    config.plugins=(config.plugins||[]).filter(plugin=>plugin!==seed.runtime.nativeGoalBridge.pluginDir);
+    environment.OPENCODE_CONFIG_CONTENT=JSON.stringify(config);
+    delete environment.CHISO_OPENCODE_GOAL_SOCKET_ROOT;
+    delete environment.CHISO_OPENCODE_GOAL_TOKEN;
+  }
+  const options = { cwd: session.cwd, env: environment,
     timeout: 25_000, maxBuffer: 2 << 20 };
   // Keep CLI errors generic because providers may put configuration details in stderr.
   const run = async args => {
@@ -117,13 +138,45 @@ class ACPRuntime {
     this.sessionInit = Promise.resolve();
     this.exited = new Promise(resolve => { this.resolveExit = resolve; });
     this.stderr = '';
+    this.ready=this.launch(session,mcpServers).catch(error=>{this.onExit(error);throw error;});
+  }
+  async launch(session,mcpServers) {
+    const harness=this.harness;
+    const previous=closingNativeRuntimes.get(this.key);
+    if(previous){await previous.waitForActualExit();if(closingNativeRuntimes.get(this.key)===previous)closingNativeRuntimes.delete(this.key);}
+    if(this.stopping)throw new Error('Native runtime startup was stopped before launch');
     const profile = profiles[harness];
     const launch = harness === 'antigravity' ? antigravityLaunch() : null;
     const command = harness === 'opencode' ? openCodeCommand() : launch?.command || chisoEnv(profile.env) || profile.command;
+    if (harness === 'opencode') {
+      const version = spawnSync(command, ['--version'], {encoding:'utf8',timeout:5000});
+      const supported = version.status===0 && /(?:^|\s)v?2\.4\.6(?:\s|$)/.test(version.stdout.trim());
+      const state = openCodeStateDirectory(session);
+      const marker=join(state,'.chiso-native-goals-v1');
+      const major2=version.status===0&&/(?:^|\s)v?2\./.test(version.stdout.trim());
+      if(existsSync(marker)||(!session.nativeId&&major2)){
+        mkdirSync(state,{recursive:true,mode:0o700});
+        if(!existsSync(marker))writeFileSync(marker,version.stdout.trim(),{mode:0o600,flag:'wx'});
+        this.nativeStateRoot=state;
+      }
+      if(supported&&this.nativeStateRoot){
+        const source=readFileSync(new URL('./opencode-native-goal.mjs',import.meta.url));
+        const pluginDir=join(state,'goal-transport-'+createHash('sha256').update(source).digest('hex').slice(0,16));
+        mkdirSync(pluginDir,{recursive:true,mode:0o700});
+        writeFileSync(join(pluginDir,'server.mjs'),source,{mode:0o600});
+        writeFileSync(join(pluginDir,'package.json'),JSON.stringify({name:'@chiso/opencode-native-goal',type:'module',exports:{'.':'./server.mjs','./server':'./server.mjs'}}),{mode:0o600});
+        this.nativeGoalBridge={state,pluginDir,root:mkdtempSync(join(tmpdir(),'chiso-opencode-goal-')),token:randomUUID()};
+      }
+    }
+    this.environment=harness==='opencode'?opencodeEnvironment(mcpServers,this.nativeGoalBridge,this.nativeStateRoot):launch?.env||process.env;
+    if (harness === 'opencode' && this.nativeStateRoot) {
+      await importOpenCodeCredentials(command, opencodeEnvironment([]),
+        opencodeEnvironment([], null, this.nativeStateRoot), session.cwd);
+      if (this.stopping) throw new Error('Native runtime was stopped during credential preparation');
+    }
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
-      env: harness === 'opencode' && !session.catalog ? opencodeEnvironment(mcpServers)
-        : launch?.env || process.env,
+      env: this.environment,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.process.stderr.on('data', chunk => { this.stderr = (this.stderr + chunk).slice(-4000); });
@@ -143,7 +196,7 @@ class ACPRuntime {
       createElicitation: params => this.adapters.get(params.sessionId)?.onElicitation(params)
         || { action: 'cancel' },
     }), stream);
-    this.ready = this.connection.initialize({ protocolVersion: acp.PROTOCOL_VERSION,
+    return await this.connection.initialize({ protocolVersion: acp.PROTOCOL_VERSION,
       clientCapabilities: harness === 'opencode' ? { elicitation: { form: {} } } : {} })
       .then(async result => {
         if (result.protocolVersion !== acp.PROTOCOL_VERSION)
@@ -172,15 +225,33 @@ class ACPRuntime {
     this.exitError = error;
     this.resolveExit(error);
     if (runtimes.get(this.key) === this) runtimes.delete(this.key);
+    if(this.nativeGoalBridge?.pid)closingNativeRuntimes.set(this.key,this);
     for (const adapter of this.adapters.values()) adapter.onExit(error);
     this.adapters.clear();
+    if(this.nativeGoalBridge)void rm(this.nativeGoalBridge.root,{recursive:true,force:true}).catch(()=>{});
+  }
+  async waitForActualExit() {
+    const deadline=Date.now()+8000;
+    const live=pid=>{try{process.kill(pid,0);return true;}catch(error){return error.code!=='ESRCH';}};
+    while(Date.now()<deadline){
+      const parent=this.process&&this.process.exitCode===null&&this.process.signalCode===null;
+      const child=this.nativeGoalBridge?.pid&&live(this.nativeGoalBridge.pid);
+      if(!parent&&!child)return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw new Error('The owned native runtime has not confirmed termination; do not start a second goal process');
   }
   async stop(reason) {
-    if (this.stopping) return;
-    this.stopping = true;
-    this.onExit(reason || new Error(`${this.harness} ACP runtime stopped`));
-    this.process.stdin.end();
-    if (this.process.exitCode === null) this.process.kill('SIGTERM');
+    if(this.stopPromise)return this.stopPromise;
+    this.stopping=true;
+    this.stopPromise=(async()=>{
+      this.onExit(reason||new Error(`${this.harness} ACP runtime stopped`));
+      this.process?.stdin.end();
+      if(this.process?.exitCode===null&&this.process.signalCode===null)this.process.kill('SIGTERM');
+      await this.waitForActualExit();
+      if(closingNativeRuntimes.get(this.key)===this)closingNativeRuntimes.delete(this.key);
+    })();
+    return this.stopPromise;
   }
 }
 
@@ -307,6 +378,8 @@ export class ACPStream {
     this.configOptions = [];
     this.modes = null;
     this.goalAdvertised = false;
+    this.goalSourceId = randomUUID();
+    this.goalObservationSequence = 0;
     this.compactAdvertised = false;
     this.completedCompactions = new Set();
     this.steeringExtension = false;
@@ -343,6 +416,7 @@ export class ACPStream {
 
   async initialize() {
     const result = await this.withExit(this.runtime.ready);
+    this.connection=this.runtime.connection;
     this.agentCapabilities = result.agentCapabilities || {};
     if (this.session.harness === 'antigravity' &&
         !this.agentCapabilities.sessionCapabilities?.resume && !this.agentCapabilities.loadSession)
@@ -378,14 +452,21 @@ export class ACPStream {
     // A resumed ACP process starts with the agent's own defaults. Restore the
     // selections saved with this chiso conversation before accepting input.
     await this.applySelection(this.session.model, this.session.effort);
-    this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId, capabilities: this.capabilities() });
+    this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId, capabilities: this.capabilities(),
+      ...(this.runtime.nativeGoalBridge ? {goalSourceId:this.goalSourceId} : {}) });
+    if(this.runtime.nativeGoalBridge){
+      this.openCodeGoals=new OpenCodeGoalClient(this,this.runtime.nativeGoalBridge);
+      try{await this.openCodeGoals.start();}
+      catch(error){this.nativeGoalError=error.message;this.openCodeGoals.close();this.openCodeGoals=null;
+        this.emit(this.session.id,'goal.capability',{message:`Native goals unavailable: ${error.message}. Ordinary interactive chat remains available.`});}
+    }
     } finally { releaseInit(); }
   }
 
   capabilities() {
     return { approvals: false, transcript_read: false, interrupt: true, live_input: false,
       attributed_service_input: false, native_steering: this.session.harness === 'antigravity' || this.steeringExtension,
-      native_history: this.session.harness === 'antigravity' || Boolean(this.agentCapabilities?.sessionCapabilities?.resume || this.agentCapabilities?.loadSession) };
+      native_goal: this.openCodeGoalReady===true, native_history: this.session.harness === 'antigravity' || Boolean(this.agentCapabilities?.sessionCapabilities?.resume || this.agentCapabilities?.loadSession) };
   }
 
   withExit(promise) {
@@ -394,6 +475,7 @@ export class ACPStream {
 
   onExit(error) {
     if (this.closed || this.exitError) return;
+    this.openCodeGoals?.close();
     this.exitError = error;
     this.resolveElicitations('Agent disconnected');
     if (this.busy) this.emit(this.session.id, 'session.uncertain', { message: String(error) });
@@ -591,6 +673,10 @@ export class ACPStream {
       this.turnActivity = true;
     if (this.busy && (['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan'].includes(update.sessionUpdate)
       || (update.sessionUpdate === 'session_info_update' && update._meta?.piAcp?.running === true))) this.confirmAccepted?.();
+    const goalInput=this.nativeGoal&&this.turnInputIds.includes(this.nativeGoal.inputId);
+    if(goalInput&&this.busy&&this.nativeGoal.state==='awaiting-native-observation'&&
+      ['agent_message_chunk','agent_thought_chunk','tool_call','tool_call_update','plan'].includes(update.sessionUpdate))
+      this.observeAntigravityGoal('active','agy-acp-activity');
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && messageText) {
       if (this.nativeGoal && !this.nativeGoal.disarmed) {
         this.nativeGoal.output = (this.nativeGoal.output + messageText).slice(-4096);
@@ -654,6 +740,80 @@ export class ACPStream {
 
   async start() { await this.ready; }
 
+  reserveOpenCodeGoalObservation() {
+    return {goalSequence:++this.goalObservationSequence,at:new Date().toISOString()};
+  }
+
+  openCodeGoalSnapshot(goal, observation, execution = this.nativeExecutionEvent, event) {
+    const running=execution?.type==='session.execution.started';
+    const snapshot={goal:goal?.objective||'',goalState:goal?.status==='active'&&!running?'awaiting-native-observation':goal?.status||'cleared',goalReason:goal?.reason||'',
+      goalSummary:goal?.status==='complete'?goal.reason||'':'',goalNativeId:this.session.nativeId,
+      goalSourceId:this.goalSourceId,goalEpoch:goal?.id||'',...observation,
+      raw:{source:'opencode-native-goal',goal,execution,event}};
+    if(observation.goalSequence<=(this.appliedOpenCodeGoalSequence||0))return this.openCodeGoalSnapshotValue||snapshot;
+    this.appliedOpenCodeGoalSequence=observation.goalSequence;
+    this.openCodeGoalState=goal;
+    this.openCodeGoalSnapshotValue=snapshot;
+    return snapshot;
+  }
+
+  observeOpenCodeGoal(goal, event, observation = this.reserveOpenCodeGoalObservation()) {
+    if(observation.goalSequence<=(this.appliedOpenCodeGoalSequence||0))return this.openCodeGoalSnapshotValue;
+    const snapshot=this.openCodeGoalSnapshot(goal,observation,this.nativeExecutionEvent,event);
+    this.emit(this.session.id,'goal.progress',snapshot);
+    return snapshot;
+  }
+
+  async readOpenCodeGoal() {
+    if(!this.openCodeGoals)throw new Error('This retained or installed OpenCode runtime has no qualified scoped native goal transport. Keep ordinary chat, or explicitly create a new native-goal-capable chat.');
+    const observation=this.reserveOpenCodeGoalObservation();
+    const current=await this.openCodeGoals.call('read');
+    const goal=current.goal;
+    return this.openCodeGoalSnapshot(goal,observation,current.execution);
+  }
+
+  async openCodeGoal(cmd) {
+    if(!this.openCodeGoals)return {unsupported:true,message:'Native goals require qualified OpenCode 2.4.6 and a new scoped chat. Retained native history was not moved or replayed.'};
+    if(cmd.paused&&cmd.action==='set')return {unsupported:true,message:'OpenCode /goal starts work immediately. Keep the condition as a proposal until an explicit human Start; native paused installation is unavailable.'};
+    if(this.nativeGoalControlPending)throw new Error('Native OpenCode goal control is pending; inspect the existing receipt');
+    if(this.busy&&!this.nativeGoalOwnsExecution)throw new Error('Finish the current interactive turn before changing its native goal');
+    this.nativeGoalControlPending=true;
+    try{
+      const before=await this.openCodeGoals.call('read');
+      if(cmd.action==='resume'&&before.goal?.status==='completed')return {unsupported:true,message:'OpenCode resumes paused goals only. Set a new goal explicitly to restart a completed objective.'};
+      this.nativeGoalActivationPending=cmd.action==='set'||cmd.action==='resume';
+      const observation=this.reserveOpenCodeGoalObservation();
+      const result=await this.openCodeGoals.call('control',{action:cmd.action,objective:cmd.objective,paused:!!cmd.paused,
+        expected:before.goal?{id:before.goal.id,updatedAt:before.goal.updatedAt}:null});
+      return this.observeOpenCodeGoal(result.goal,undefined,observation);
+    }finally{this.nativeGoalActivationPending=false;this.nativeGoalControlPending=false;}
+  }
+
+  observeOpenCodeExecution(event, observation = this.reserveOpenCodeGoalObservation()) {
+    if(this.closed)return;
+    if(observation.goalSequence<=(this.openCodeExecutionSequence||0))return;
+    this.openCodeExecutionSequence=observation.goalSequence;
+    const data=event.data||{};
+    if(event.type.startsWith('session.execution.'))this.nativeExecutionEvent=event;
+    if(event.type==='session.execution.started'&&(this.nativeGoalOwnsExecution||this.openCodeGoalState?.status==='active'||this.nativeGoalActivationPending&&!this.pendingNativePrompts)){
+      this.nativeGoalOwnsExecution=true;this.nativeExecutionId=event.id;this.busy=true;this.session.busy=true;
+      this.emit(this.session.id,'turn.started',{id:event.id,generationId:event.id,at:observation.at});
+      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event,observation);
+      return;
+    }
+    if(!this.nativeGoalOwnsExecution)return;
+    if(event.type==='session.text.delta')this.emit(this.session.id,'assistant.delta',{id:event.id,itemId:data.assistantMessageID,text:data.delta});
+    else if(event.type==='session.tool.input.started')this.emit(this.session.id,'tool.started',{id:event.id,toolId:data.id,name:data.name});
+    else if(event.type==='session.tool.called')this.emit(this.session.id,'tool.updated',{id:event.id,toolId:data.id,raw:data.input});
+    else if(event.type==='session.tool.success'||event.type==='session.tool.failed')this.emit(this.session.id,'tool.completed',{id:event.id,toolId:data.id,raw:data.content,failed:event.type==='session.tool.failed'});
+    else if(['session.execution.succeeded','session.execution.interrupted','session.execution.failed'].includes(event.type)){
+      this.nativeGoalOwnsExecution=false;this.busy=false;this.session.busy=false;
+      this.emit(this.session.id,event.type.endsWith('failed')?'error':event.type.endsWith('interrupted')?'turn.cancelled':'turn.completed',
+        {id:event.id,generationId:this.nativeExecutionId,at:observation.at,message:data.error?.message||data.reason});
+      if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event,observation);
+    }
+  }
+
   async requireGoalCommand() {
     if (this.session.harness !== 'antigravity') throw new Error('Native /goal is unavailable for this ACP harness');
     if (!this.goalAdvertised) await new Promise(resolve => {
@@ -664,31 +824,47 @@ export class ACPStream {
     if (!this.goalAdvertised) throw new Error('Antigravity ACP did not advertise the native /goal command');
   }
 
+  observeAntigravityGoal(state,source,stopReason) {
+    const control=this.nativeGoal;
+    if(!control)return null;
+    const previous=control.state;
+    control.state=state;
+    if(state==='active'&&previous==='awaiting-native-observation')
+      this.emit(this.session.id,'turn.started',{id:`agy-goal:${this.session.nativeId}:${control.inputId}:started`,generationId:control.inputId,inputIds:[control.inputId]});
+    if(stopReason)control.stopReason=stopReason;
+    const snapshot={goal:state==='cleared'?'':control.objective,goalState:state,
+      goalNativeId:this.session.nativeId,goalControlVersion:control.controlVersion,
+      at:new Date().toISOString(),raw:{source,revision:control.revision,controlInputId:control.inputId,
+        stopReason,marker:state==='complete'?'GOAL_COMPLETE':undefined}};
+    control.observation=snapshot;
+    this.emit(this.session.id,'goal.snapshot',snapshot);
+    return snapshot;
+  }
+
   async goal(cmd, submitted, persistSubmission) {
+
     await this.ready;
+    if(this.session.harness==='opencode')return this.openCodeGoal(cmd);
     await this.requireGoalCommand();
+    if(cmd.action==='set'&&cmd.paused)return {unsupported:true,message:'Antigravity cannot install a new objective while paused. No goal was started or cancelled.'};
     const objective = cmd.objective || '';
     if (Number.isSafeInteger(cmd.goalControlVersion) && Number.isSafeInteger(this.nativeGoal?.controlVersion) &&
         cmd.goalControlVersion < this.nativeGoal.controlVersion) throw new Error('Native goal control is stale; inspect its current scope.');
     const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
     if (!clearing) {
       if (this.busy) { await this.interrupt(); await this.waitForTurn(); }
-      this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'starting', output: '' };
+      this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'awaiting-native-observation', output: '' };
       this.goalMarkerTail = '';
       const goal = this.nativeGoal;
       try {
         const input = { kind: 'user', id: cmd.requestId, source: 'goal-control', content: `/goal ${objective}`, persistSubmission };
-        await this.startPrompt(input, await this.promptBlocks(input), submitted);
+        goal.inputId = input.id;
+        this.observeAntigravityGoal('awaiting-native-observation', 'agy-acp-command-admitted');
+        await this.startPrompt(input, [{type:'text',text:input.content}], submitted);
+
       } catch (error) { if (this.nativeGoal === goal) { this.nativeGoal = null; this.goalMarkerTail = ''; } throw error; }
       if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while starting; inspect current state.');
-      if (this.nativeGoal.state === 'starting') {
-        this.nativeGoal.state = 'active';
-        this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: 'active', goalControlVersion: cmd.goalControlVersion,
-          raw: { revision: cmd.revision, source: 'agy-acp-command' } });
-      }
-      return { goal: objective, goalState: goal.disarmed ? goal.state : 'active', goalControlVersion: cmd.goalControlVersion,
-        raw: { revision: cmd.revision, source: goal.disarmed ? 'agy-acp-marker' : 'agy-acp-command',
-          ...(goal.disarmed ? { marker: goal.terminalMarker, stopReason: goal.terminalStopReason } : {}) } };
+      return this.nativeGoal.observation || {goal:objective,goalState:this.nativeGoal.state,goalControlVersion:cmd.goalControlVersion,raw:{revision:cmd.revision,source:'agy-acp-command-admitted'}};
     }
     if (cmd.paused && cmd.action !== 'pause' && cmd.action !== 'clear')
       throw new Error('Antigravity cannot install a new native goal while held. Resume or clear the existing goal first.');
@@ -719,7 +895,7 @@ export class ACPStream {
       }
     }
     this.nativeGoal.controlVersion = cmd.goalControlVersion;
-    const snapshot = { goal: this.nativeGoal.objective, goalState: this.nativeGoal.state,
+    const snapshot = { at: new Date().toISOString(), goal: this.nativeGoal.objective, goalState: this.nativeGoal.state,
       goalControlVersion: cmd.goalControlVersion, raw: { revision: cmd.revision,
         source: 'agy-acp-goal-hold', action: cmd.action, stopReason: this.nativeGoal.terminalStopReason } };
     // Keep the native state truthful. The ledger projects a human hold over
@@ -770,14 +946,18 @@ export class ACPStream {
       if (goal.terminalMarker !== 'cancelled' || ownCancellationReceipt) {
         goal.terminalReceiptStopReason = result.stopReason;
         goal.terminalReceiptMarker = goal.terminalMarker;
+        goal.terminalReceiptInputId = inputId;
       }
     }
     if (!goal.terminalReceiptStopReason || goal.terminalReceiptMarker !== goal.terminalMarker || this.antigravitySteering) return;
     goal.disarmed = true;
     goal.terminalStopReason = goal.terminalReceiptStopReason;
-    this.emit(this.session.id, 'goal.snapshot', { goal: goal.objective, goalState: goal.terminalMarker,
+    const snapshot = { at: new Date().toISOString(), goal: goal.objective, goalState: goal.terminalMarker,
       goalControlVersion: goal.controlVersion, raw: { revision: goal.revision,
-        source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason } });
+        source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason,
+        controlInputId:goal.terminalReceiptInputId } };
+    goal.observation = snapshot;
+    this.emit(this.session.id, 'goal.snapshot', snapshot);
   }
 
   async emitSubmitted(input) {
@@ -1120,13 +1300,27 @@ export class ACPStream {
   }
 
   async interrupt(expectedGenerationId) {
-    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== this.promptGenerationId || !this.busy))
+    const nativeGoalExecution = this.session.harness === 'opencode' && this.nativeGoalOwnsExecution;
+    const generationId = nativeGoalExecution ? this.nativeExecutionId : this.promptGenerationId;
+    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== generationId || !this.busy))
       return { status: 'not-current', generationId: expectedGenerationId };
     if (!this.busy) throw new Error('No active turn to stop');
+    if (nativeGoalExecution) {
+      if (!this.openCodeGoals?.socket || this.openCodeGoals.socket.destroyed) {
+        this.openCodeGoals = new OpenCodeGoalClient(this, this.runtime.nativeGoalBridge);
+        await this.openCodeGoals.start();
+      }
+      if (!this.busy || !this.nativeGoalOwnsExecution || this.nativeExecutionId !== generationId)
+        return { status: 'not-current', generationId: expectedGenerationId || generationId };
+    }
     if (this.steerPending || this.antigravitySteering) this.stopDuringSteer = true;
     this.session.cancelRequested = true;
     this.userStopRequested = true;
-    try { await this.connection.cancel({ sessionId: this.session.nativeId }); }
+    try {
+      if(nativeGoalExecution){
+        await this.openCodeGoals.call('interrupt',{expectedExecutionId:generationId});
+      }else await this.connection.cancel({ sessionId: this.session.nativeId });
+    }
     catch (error) { this.userStopRequested = false; this.session.cancelRequested = false; throw error; }
     this.resolveElicitations('Turn stopped');
     return { status: 'accepted' };
@@ -1137,7 +1331,7 @@ export class ACPStream {
     const effort = this.configOptions.find(item => item.type === 'select' && item.category === 'thought_level');
     const entries = model?.options?.flatMap(item => item.options || [item]) || [];
     const effortEntries = effort?.options?.flatMap(item => item.options || [item]) || [];
-    return { provider: 'configured', model: model?.currentValue || '', effort: effort?.currentValue || '',
+    return { provider: 'configured', ...(this.session.harness==='opencode'?{nativeGoal:this.openCodeGoalReady===true,nativeGoalReason:this.nativeGoalError||'Native goals require OpenCode 2.4.6 and scoped native state.'}:{}), model: model?.currentValue || '', effort: effort?.currentValue || '',
       models: entries.map(item => ({ id: item.value, label: item.name,
         efforts: effortEntries.map(value => value.value), defaultEffort: effort?.currentValue || '' })) };
   }
@@ -1167,6 +1361,7 @@ export class ACPStream {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.openCodeGoals?.close();
     this.resolveElicitations('Chat closed');
     this.runtime.detach(this);
     if (this.session.harness === 'opencode' || this.session.harness === 'antigravity') {
@@ -1184,10 +1379,18 @@ export class ACPStream {
 }
 
 export async function purgeOpenCodeSession(session) {
+  if (!session.id || !/^[a-f0-9]{64}$/.test(session.scope || ''))
+    throw new Error('Exact OpenCode chat and account scope are required for native deletion');
+  const directory = openCodeStateDirectory(session);
+  const state = existsSync(join(directory, '.chiso-native-goals-v1')) ? directory : undefined;
+  const environment = opencodeEnvironment([], null, state);
+  const config = JSON.parse(environment.OPENCODE_CONFIG_CONTENT);
+  config.plugins = [...new Set([...(config.plugins || []), '-opencode.goal'])];
+  environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   const command = openCodeCommand();
   const run = async args => {
     try { return (await execOpenCode(command, args, { cwd: session.cwd,
-      env: opencodeEnvironment([]), timeout: 25000, maxBuffer: 32 << 20 })).stdout; }
+      env: environment, timeout: 25000, maxBuffer: 32 << 20 })).stdout; }
     catch { throw new Error('OpenCode native deletion could not be verified'); }
   };
   const present = async () => {

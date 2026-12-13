@@ -24,6 +24,8 @@ type nativeGoalAuthority struct {
 	WorkIDs   []string  `json:"workIds,omitempty"`
 }
 
+type nativeGoalObservationContextKey struct{}
+
 type nativeWorkGoalBinding struct {
 	Mode          string `json:"mode,omitempty"`
 	ChatID        string `json:"chatId"`
@@ -99,16 +101,33 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		return false
 	}
 	previous := document.NativeGoal
+	retainAuthority := false
 	if previous != nil && previous.NativeID == chat.NativeID {
 		if event.At.Before(previous.At) {
-			return false
+			if previous.Condition != *event.Goal || previous.State != event.GoalState || previous.Epoch != event.GoalEpoch || previous.CreatedAt != event.GoalCreatedAt {
+				return false
+			}
+			// An exact retained fact can confirm a late control receipt. Keep
+			// the newer authority fence; do not invent fresh native progress.
+			retainAuthority = true
 		}
 		if event.GoalSourceID != "" && previous.SourceID == event.GoalSourceID && event.GoalSequence <= previous.Sequence {
 			return false
 		}
 	}
+	latestControlID := ""
+	for i := len(document.Receipts) - 1; i >= 0; i-- {
+		receipt := document.Receipts[i]
+		if receipt.Revision == document.RequestedRevision && receipt.Action != "evidence" && receipt.Action != "propose" {
+			latestControlID = receipt.ID
+			break
+		}
+	}
 	pending, pendingObjective := false, false
 	for _, receipt := range document.Receipts {
+		if receipt.ID == latestControlID && receipt.Status == "uncertain" && (receipt.Action == "set" || receipt.Action == "approve") {
+			pendingObjective = true
+		}
 		if receipt.Status != "dispatching" {
 			continue
 		}
@@ -116,6 +135,10 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		pendingObjective = pendingObjective || receipt.Action == "set" || receipt.Action == "approve"
 	}
 	observed := &nativeGoalAuthority{NativeID: chat.NativeID, SourceID: event.GoalSourceID, Epoch: event.GoalEpoch, CreatedAt: event.GoalCreatedAt, Sequence: event.GoalSequence, At: event.At, Condition: *event.Goal, State: event.GoalState}
+	if retainAuthority {
+		copy := *previous
+		observed = &copy
+	}
 	if previous != nil {
 		observed.WorkIDs = slices.Clone(previous.WorkIDs)
 	}
@@ -130,7 +153,23 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		return true
 	}
 	newGeneration := previous != nil && (previous.NativeID != chat.NativeID || previous.State == "cleared" || previous.Epoch != "" && event.GoalEpoch != "" && previous.Epoch != event.GoalEpoch || previous.CreatedAt != 0 && event.GoalCreatedAt != 0 && previous.CreatedAt != event.GoalCreatedAt)
-	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pendingObjective) {
+	// Native pause/resume commands may rotate their transcript epoch. An exact
+	// current control binding is not a new human condition revision.
+	var binding struct {
+		Source   string `json:"source"`
+		Revision int    `json:"revision"`
+	}
+	_ = json.Unmarshal(event.Raw, &binding)
+	if binding.Source == "" {
+		var wrapped struct {
+			Raw json.RawMessage `json:"raw"`
+		}
+		if json.Unmarshal(event.Raw, &wrapped) == nil {
+			_ = json.Unmarshal(wrapped.Raw, &binding)
+		}
+	}
+	boundControl := event.GoalControlVersion != nil && *event.GoalControlVersion == controlVersion && binding.Source == "claude-goal-transcript" && binding.Revision == document.RequestedRevision
+	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pending && !pendingObjective && !boundControl) {
 		document.RequestedRevision++
 		document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: *event.Goal,
 			Provenance: "native-harness:" + chat.Harness + ":" + chat.NativeID, At: event.At})
@@ -147,9 +186,10 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	// Antigravity exposes native cancellation, not a persistent pause. Keep
 	// NativeGoal.State as observed; the application hold is separate policy.
 	if chat.Harness == "antigravity" && (event.GoalState == "cancelled" || event.GoalState == "complete") && event.GoalControlVersion != nil {
+		projectionVersion := nativeGoalControlVersion(*document)
 		for index := len(document.Receipts) - 1; index >= 0; index-- {
 			receipt := document.Receipts[index]
-			if receipt.Action == "evidence" || receipt.Action == "propose" || receipt.ControlVersion != nativeGoalControlVersion(*document) || receipt.Revision != document.RequestedRevision {
+			if receipt.Action == "evidence" || receipt.Action == "propose" || receipt.ControlVersion != projectionVersion || receipt.Revision != document.RequestedRevision {
 				continue
 			}
 			if receipt.Action == "pause" && (document.HumanPaused || document.AgentPauseRevision == document.RequestedRevision) {
@@ -163,7 +203,9 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if !pending {
 		for i := range document.Receipts {
 			receipt := &document.Receipts[i]
-			if receipt.Status != "uncertain" || event.At.Before(receipt.At) {
+			legacyFailure := receipt.Status == "failed" && strings.Contains(receipt.Detail, "A subsequent native snapshot reports a different goal/state; no command was replayed.")
+			clearRecovery := receipt.Action == "clear" && receipt.Status == "observed" && (document.HumanPaused || document.AgentPauseRevision > 0)
+			if (receipt.Status != "uncertain" && !legacyFailure && !clearRecovery) || receipt.ID != latestControlID || event.At.Before(receipt.At) {
 				continue
 			}
 			matches := receipt.Revision == document.RequestedRevision
@@ -175,19 +217,48 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			case "clear":
 				matches = matches && document.State == "cleared"
 			case "resume", "start":
-				matches = matches && (event.GoalState == "active" || event.GoalState == "continuing" || event.GoalState == "complete")
+				matches = matches && (event.GoalState == "active" || event.GoalState == "continuing" || workGoalAchievedState(event.GoalState))
 			default:
 				continue
 			}
 			if matches {
 				receipt.Status = "observed"
-				receipt.Detail += " Current native state was subsequently observed; the original acknowledgement was unavailable."
-			} else {
-				receipt.Status = "failed"
-				receipt.Detail += " A subsequent native snapshot reports a different goal/state; no command was replayed."
+				if !clearRecovery {
+					receipt.Detail += " Current native state was subsequently observed; the original acknowledgement was unavailable."
+				}
+				if receipt.Action == "clear" && receipt.ControlVersion == controlVersion && event.GoalControlVersion != nil && *event.GoalControlVersion == controlVersion {
+					confirmed := event.GoalState == "cleared" && *event.Goal == ""
+					if chat.Harness == "antigravity" {
+						var proof struct {
+							Source     string `json:"source"`
+							Action     string `json:"action"`
+							Revision   int    `json:"revision"`
+							StopReason string `json:"stopReason"`
+						}
+						_ = json.Unmarshal(event.Raw, &proof)
+						if proof.Source == "" {
+							var wrapped struct {
+								Raw json.RawMessage `json:"raw"`
+							}
+							if json.Unmarshal(event.Raw, &wrapped) == nil {
+								_ = json.Unmarshal(wrapped.Raw, &proof)
+							}
+						}
+						confirmed = slices.Contains([]string{"cancelled", "complete"}, event.GoalState) && *event.Goal == currentGoalCondition(*document) && proof.Source == "agy-acp-goal-hold" && proof.Action == "clear" && proof.Revision == document.RequestedRevision && proof.StopReason == "end_turn"
+					}
+					if confirmed {
+						document.AgentPauseRevision = 0
+						if strings.HasPrefix(receipt.Actor, "human") {
+							document.HumanPaused = false
+						}
+					}
+				}
 			}
+			// An earlier active/paused snapshot can precede a slow native
+			// control's completion. A mismatch is not proof that it failed.
 		}
-		// An observation never supplies authority to release a human hold.
+		// Only the existing current Clear intent supplies hold-release authority;
+		// native observation supplies its confirmation, never a new decision.
 		if document.State != "paused" {
 			document.AgentPauseRevision = 0
 		}
@@ -209,6 +280,20 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	if err != nil || document.Mode == "muxterm-work" {
 		return err
 	}
+	if chat.Harness == "deepseek" || chat.Harness == "opencode" {
+		if gap := h.nativeGoalScopeGap(chat); gap != "" {
+			return fmt.Errorf("%s", gap)
+		}
+		if chat.NativeID != "" && ctx.Value(nativeGoalObservationContextKey{}) != true {
+			originalHarness, originalNativeID := chat.Harness, chat.NativeID
+			if err := h.resume(context.WithValue(ctx, nativeGoalObservationContextKey{}, true), &chat); err != nil {
+				return err
+			}
+			if chat.Harness != originalHarness || chat.NativeID != originalNativeID {
+				return errGoalConflict
+			}
+		}
+	}
 	controlVersion := nativeGoalControlVersion(document)
 	params := map[string]any{"sessionId": chat.ID, "harness": chat.Harness, "nativeId": chat.NativeID, "cwd": chat.ProjectPath, "revision": document.RequestedRevision, "goalControlVersion": controlVersion}
 	started := time.Now().UTC()
@@ -226,7 +311,13 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	if event.Goal == nil || event.GoalState == "" {
 		return fmt.Errorf("native API returned no goal snapshot")
 	}
-	event.Type, event.SessionID, event.GoalNativeID, event.GoalControlVersion, event.Raw = "goal.snapshot", chat.ID, chat.NativeID, &controlVersion, raw
+	event.Type, event.SessionID, event.Raw = "goal.snapshot", chat.ID, raw
+	if event.GoalNativeID == "" {
+		event.GoalNativeID = chat.NativeID
+	}
+	if event.GoalControlVersion == nil {
+		event.GoalControlVersion = &controlVersion
+	}
 	if event.At.IsZero() {
 		event.At = started
 	}
@@ -276,15 +367,11 @@ func (h *sdkChatHost) linkGoalWorkLocked(chatID string, document *goalDocument, 
 // ledger before Work so a crash between these writes is repaired by the next
 // native observation. A different owner/dispatch never inherits that binding.
 func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocument, event sdkEvent) error {
-	if document.AppliedRevision != document.RequestedRevision || document.NativeGoal == nil && document.Mode != "muxterm-work" {
+	if document.Mode == "muxterm-work" || document.AppliedRevision != document.RequestedRevision || document.NativeGoal == nil {
 		return nil
 	}
 	actor := sdkWorkActor{Kind: "native-harness", SessionID: chat.ID}
 	controller := chat.Harness + " native goal"
-	if document.Mode == "muxterm-work" {
-		actor.Kind = "external-tool"
-		controller = "Chiso-owned goal"
-	}
 	provenance := ""
 	for _, revision := range document.Revisions {
 		if revision.Revision == document.RequestedRevision {
@@ -308,7 +395,25 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 		if condition == item.GoalCondition && !bindingChanged && item.GoalReplacement == nil {
 			continue
 		}
-		changedRevision := condition != item.GoalCondition || item.NativeGoal != nil && bindingChanged
+		changedRevision := condition != item.GoalCondition
+		if changedRevision && !strings.HasPrefix(provenance, "human") {
+			// Observing a different native objective cannot approve a new filed
+			// Work scope. Keep its condition, revision and original binding.
+			reason := "The native objective differs from this Work's filed condition. Human scope approval is required; the filed condition was preserved."
+			if item.Status == "done" || item.Status == "blocked" && item.BlockedReason == reason {
+				continue
+			}
+			copy := *item
+			copy.Status, copy.BlockedReason, copy.NeedsHuman = "blocked", reason, true
+			copy.NextAction = "Inspect the native objective and its effects, then explicitly approve the intended Work condition or restore the original native objective."
+			copy.Revision++
+			copy.UpdatedAt = time.Now().UTC()
+			copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: fmt.Sprintf("native-scope-gap:%s:%d", chat.ID, document.RequestedRevision), At: copy.UpdatedAt, Actor: actor, Summary: "Native scope differs from filed Work", Status: "blocked", Text: reason + " Observed native condition: " + condition + ". " + copy.NextAction})
+			if err := h.saveWorkLocked(&copy); err != nil {
+				return err
+			}
+			continue
+		}
 		copy := *item
 		copy.NativeConditionHash = workGoalHash(condition)
 		copy.NativeGoal = &nativeWorkGoalBinding{Mode: document.Mode, ChatID: chat.ID, NativeID: chat.NativeID, ChatRevision: document.RequestedRevision, ConditionHash: workGoalHash(condition)}

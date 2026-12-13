@@ -243,8 +243,13 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "The destination harness is unavailable. Check AI Settings.", http.StatusUnprocessableEntity)
 		return
 	}
+	scope, scopeErr := h.accountScope()
+	if scopeErr != nil {
+		http.Error(w, scopeErr.Error(), http.StatusInternalServerError)
+		return
+	}
 	prepared, err := h.call(ctx, "prepare-continuation", map[string]any{
-		"sessionId": id, "harness": req.Harness, "cwd": source.ProjectPath,
+		"sessionId": id, "scope": scope, "harness": req.Harness, "cwd": source.ProjectPath,
 		"sourceFolders": source.SourceFolders, "originToken": h.chatOriginToken(id),
 		"history": history, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "title": source.Title,
 		"permission": sdkPermission(&source), "mode": sdkMode(&source),
