@@ -259,7 +259,6 @@ def capture(name, target=None):
 
 def verify_floating_plans():
     """Use real native input and sessiond; AX presence alone cannot prove layering."""
-    global tab_id
     def has_control(label):
         return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
@@ -282,11 +281,13 @@ def verify_floating_plans():
 
     label = "Work #1: 0% plan complete. Open plan. Arrow keys move; Delete removes bubble."
     wait_for("global native Work bubble", lambda: has_control(label))
-    # Restore a visible utility tab through the real controller after the
-    # terminal roundtrip; keep the rest of this rehearsal on the new target.
-    previous = tab_id
-    tab_id = action(str(socket_path), {"action": "new_tab", "url": f"http://127.0.0.1:{fixture.server_port}/"})["id"]
-    action(str(socket_path), {"action": "close", "id": previous})
+    # Restore the existing utility tab through its real controls after the
+    # terminal roundtrip. The agent control API intentionally cannot close tabs.
+    if has_control("Open utility pane"):
+        native("press", "Open utility pane")
+    wait_for("native browser tab after terminal roundtrip", lambda: has_control("Native browser check"))
+    native("press", "Native browser check")
+    action(str(socket_path), {"action": "select_tab", "id": tab_id})
     wait_for("restored native utility browser", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
     # Derive the destination from the actually painted yellow fixture input.
     # Physical click after dragging catches a native view occluding the HTML UI.
