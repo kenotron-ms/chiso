@@ -71,8 +71,10 @@ const emit = (sessionId, type, data = {}) => {
     session.interruptGeneration = data.generationId || session.interruptGeneration;
     if (session.interruptGeneration && !data.generationId) data = { ...data, generationId: session.interruptGeneration };
   }
-  if (session && type === 'input.accepted' && data.kind === 'user')
+  if (session && type === 'input.accepted' && data.kind === 'user') {
     session.interruptGeneration = data.generationId || data.inputId;
+    if (session.interruptGeneration && !data.generationId) data = { ...data, generationId: session.interruptGeneration };
+  }
   if (type === 'memory.compacted' && session) session.memoryRevision = '';
   if (type === 'input.accepted' && session?.memoryPending?.has(data.inputId)) {
     const receipt = session.memoryPending.get(data.inputId);
