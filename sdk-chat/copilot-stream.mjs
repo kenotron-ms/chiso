@@ -14,8 +14,24 @@ export function observeCopilotRuntime() {
 let sharedReady;
 let sharedStopping = Promise.resolve();
 const adapters = new Set();
+const sessionLifecycles = new Map();
 let healthTimer;
 let checkingHealth = false;
+
+// The SDK server owns one loaded session per ID. A temporary reader must not
+// disconnect that ID while an interactive adapter is attaching to it.
+async function withCopilotSessionLifecycle(id, operation) {
+  const previous = sessionLifecycles.get(id) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  sessionLifecycles.set(id, current);
+  await previous;
+  try { return await operation(); }
+  finally {
+    release();
+    if (sessionLifecycles.get(id) === current) sessionLifecycles.delete(id);
+  }
+}
 
 function failCopilotClient(client, error) {
   if (sharedClient !== client) return;
@@ -86,6 +102,8 @@ export class CopilotStream {
     this.seenText = new Map();
     this.usageCalls = new Map();
     this.inputIds = [];
+    this.interactionId = '';
+    this.generationId = '';
     this.goalControlPending = false;
     this.ready = this.initialize().catch(error => { adapters.delete(this); throw error; });
   }
@@ -105,9 +123,9 @@ export class CopilotStream {
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
     if (this.session.developerInstructions) config.systemMessage = {mode:'append',content:this.session.developerInstructions};
-    this.native = this.session.nativeId
-      ? await this.client.resumeSession(this.session.nativeId, config)
-      : await this.client.createSession({ sessionId: this.session.id, ...config });
+    this.native = await withCopilotSessionLifecycle(this.session.nativeId || this.session.id, () => this.session.nativeId
+      ? this.client.resumeSession(this.session.nativeId, config)
+      : this.client.createSession({ sessionId: this.session.id, ...config }));
     this.session.nativeId = this.native.sessionId;
     this.unsubscribe = this.native.on(event => void this.onEvent(event));
     this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId,
@@ -195,6 +213,16 @@ export class CopilotStream {
       const state = await this.publishGoal('goal.snapshot', cmd.goalControlVersion);
       if (pausing) {
         if (state?.status !== 'paused') throw new Error('Native Copilot goal did not pause');
+        // /goal off disarms autopilot but leaves the current turn running.
+        // Cancel that turn through the native API before confirming Pause.
+        if (this.session.busy) {
+          await this.interrupt();
+          const deadline = Date.now() + 10000;
+          while (this.session.busy && Date.now() < deadline)
+            await new Promise(resolve => setTimeout(resolve, 25));
+          if (this.session.busy)
+            throw new Error('Copilot autopilot paused, but the current native turn has not stopped. Inspect its state before retrying.');
+        }
       } else if (state?.objective !== args || state.status !== 'active') {
         throw new Error('Native Copilot goal was not activated');
       }
@@ -287,11 +315,20 @@ export class CopilotStream {
   async finishTurn(data) {
     if (!this.session.busy) return;
     const inputIds = this.inputIds;
+    const generationId = this.generationId;
+    const cancelled = data.aborted || this.session.cancelRequested;
+    const reminder = this.reminder;
+    const usageCalls = this.usageCalls;
     this.session.busy = false;
-    if (this.reminder && !data.aborted) try { await acknowledgeInboxReminder(this.session.id, this.reminder.cursor, this.session.originFile); }
-    catch (error) { console.error(`Copilot inbox acknowledgement: ${error}`); }
+    this.inputIds = [];
+    this.interactionId = '';
+    this.generationId = '';
+    this.usageCalls = new Map();
+    this.pendingIdle = null;
     this.reminder = null;
-    for (const { data: usage, agentId } of this.usageCalls.values()) {
+    if (reminder && !data.aborted) try { await acknowledgeInboxReminder(this.session.id, reminder.cursor, this.session.originFile); }
+    catch (error) { console.error(`Copilot inbox acknowledgement: ${error}`); }
+    for (const { data: usage, agentId } of usageCalls.values()) {
       if (!inputIds.length) break;
       const { model, modelProvider, isByok, byokKind } = usage;
       this.emit(this.session.id, 'usage.observed', {
@@ -308,16 +345,18 @@ export class CopilotStream {
         },
       });
     }
-    this.usageCalls.clear();
-    this.inputIds = [];
-    this.pendingIdle = null;
-    this.emit(this.session.id, data.aborted || this.session.cancelRequested ? 'turn.cancelled' : 'turn.completed', { inputIds });
+    this.emit(this.session.id, cancelled ? 'turn.cancelled' : 'turn.completed', { inputIds, generationId });
   }
 
   async onEvent(event) {
     const data = event.data || {};
     const id = this.session.id;
     if (event.type === 'assistant.turn_start' && !event.agentId && !data.parentToolCallId) {
+      // Model/tool rounds share one native interaction and one terminal idle.
+      // Replacing its generation each round leaves earlier UI turns unfinished.
+      if (this.generationId && (!data.interactionId || data.interactionId === this.interactionId)) return;
+      this.interactionId = data.interactionId || '';
+      this.generationId = event.id;
       this.session.busy = true;
       this.emit(id,'turn.started',{id:event.id,generationId:event.id,at:event.timestamp,
         raw:{source:'copilot-native-turn-start',turnId:data.turnId,interactionId:data.interactionId}});
@@ -367,7 +406,7 @@ export class CopilotStream {
       await this.ready.catch(() => {});
       adapters.delete(this);
       this.unsubscribe?.();
-      await this.native?.disconnect();
+      if (this.native) await withCopilotSessionLifecycle(this.native.sessionId, () => this.native.disconnect());
     })();
     return this.closePromise;
   }
@@ -397,20 +436,23 @@ export async function purgeCopilotSession(nativeId) {
 
 // Observe persisted native goal authority without resuming its session.
 export async function inspectCopilotGoal(nativeId) {
+  if (!nativeId) throw new Error('A saved native Copilot identity is required for goal observation');
   const client=await copilotClient();
-  let state, reader;
-  try {
-    try { ({state}=await client.connection.sendRequest('session.autopilotObjective.getState',{sessionId:nativeId})); }
-    catch(error) {
-      if (!/session not found/i.test(String(error))) throw error;
-      // getState requires a loaded native session. Suppress resume hooks and
-      // never continue pending tool work just to inspect the canonical goal.
-      reader=await client.resumeSession(nativeId,{suppressResumeEvent:true,continuePendingWork:false,mcpServers:{},
-        onPermissionRequest:()=>({kind:'user-not-available'})});
-      ({state}=await reader.rpc.autopilotObjective.getState());
-    }
-    return state ? {goal:state.objective,goalState:state.status,goalReason:state.pauseReason || '',
-      goalSummary:state.completionSummary || '',goalEpoch:String(state.id),raw:state}
-      : {goal:'',goalState:'cleared'};
-  } finally { await reader?.disconnect(); }
+  return withCopilotSessionLifecycle(nativeId, async () => {
+    let state, reader;
+    try {
+      try { ({state}=await client.connection.sendRequest('session.autopilotObjective.getState',{sessionId:nativeId})); }
+      catch(error) {
+        if (!/session not found/i.test(String(error))) throw error;
+        // getState requires a loaded native session. Suppress resume hooks and
+        // never continue pending tool work just to inspect the canonical goal.
+        reader=await client.resumeSession(nativeId,{suppressResumeEvent:true,continuePendingWork:false,mcpServers:{},
+          onPermissionRequest:()=>({kind:'user-not-available'})});
+        ({state}=await reader.rpc.autopilotObjective.getState());
+      }
+      return state ? {goal:state.objective,goalState:state.status,goalReason:state.pauseReason || '',
+        goalSummary:state.completionSummary || '',goalEpoch:String(state.id),raw:state}
+        : {goal:'',goalState:'cleared'};
+    } finally { await reader?.disconnect(); }
+  });
 }
