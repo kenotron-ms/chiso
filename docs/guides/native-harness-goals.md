@@ -33,7 +33,7 @@ snapshot cannot release a human hold or approve a different filed Work goal.
 Proposals and evidence are metadata rather than native controls. Older metadata
 increments can be reconciled to their actual native control while retaining the
 stored controller fence, condition and history. Late native observations after an actual Set or approval timeout reconcile the original receipt across a native epoch change without adding another condition or control revision. Live Stop attaches without waiting for optional goal observation; its native generation fence remains authoritative. DeepSeek goal controls and input share its runtime-close admission boundary. Clear releases a hold only after
-its current native result confirms the operation; failure and reload preserve it.
+its current native result confirms the operation; failure and reload preserve it. If the acknowledgement was lost, a matching native confirmation may reconcile only the existing current Clear intent. An older Clear cannot release a newer Pause. Native already-empty Clear is idempotent, so an explicit retry can complete without replaying a goal or input.
 Native terminal state alone cannot close undocumented Work: its required plan,
 outcome and evidence must already be recorded. Worker requests to mark native
 Work done are rejected; the native observer owns completion. A reserved, approved Work replacement remains retryable when its final Work save fails after the goal ledger changes. The same reference reconciles the partial write while preserving the human pause and explicit capability checks; no second native control is installed.
