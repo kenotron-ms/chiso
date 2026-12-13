@@ -615,7 +615,7 @@ export class ChisoChatCoordination extends LitElement {
         ${response.operation.error ? html`<p>${response.operation.error}</p>` : nothing}
         ${(result?.issues || []).map(issue=>html`<p>${issue.id ? html`<strong>Question ${issue.id}: </strong>` : nothing}${typeof issue.question==='string' ? issue.question : issue.question ? JSON.stringify(issue.question) : issue.message || issue.code}</p>`)}
         ${result ? html`<details><summary>Exact Resolve response</summary><pre>${JSON.stringify(result,null,2)}</pre></details>` : nothing}
-        <p>Client completion does not establish hosted completion, retrieved materials or caller acceptance.</p>` : nothing}
+        <p>Awaiting independent verification.</p>` : nothing}
     </div>`;
   }
   private linkedResolveExecution(item?:WorkItem,control=this.control):WorkExecution|undefined {
@@ -709,7 +709,7 @@ export class ChisoChatCoordination extends LitElement {
         <div class="actions"><chiso-ui-button ?disabled=${this.executionSaving || draft.target==='resolve' && !draft.service?.trim()} @click=${() => void this.saveExecution()}>${this.executionSaving ? 'Saving…' : 'Save execution'}</chiso-ui-button>
           <chiso-ui-button variant="quiet" ?disabled=${this.executionSaving} @click=${() => {this.executionEditor=undefined;}}>Cancel</chiso-ui-button></div>
       ` : html`<p>${remote ? 'Amplifier Resolve' : 'Chiso'}</p>
-        ${item.executionSource==='project default' ? html`<p>Selected from the project default when this Work was filed.</p>` : nothing}
+        ${item.executionSource==='project default' ? html`<p>Project default.</p>` : nothing}
         ${editable ? html`<chiso-ui-button variant="quiet" size="small" @click=${() => this.editExecution(item)}>Change execution</chiso-ui-button>` : nothing}`}
       ${remote ? this.renderResolveResponse(item) : nothing}
       ${run ? html`<dl class="session-roles"><dt>Resolve handoff</dt><dd>${run.phase.replaceAll('_',' ')}</dd>
@@ -720,7 +720,7 @@ export class ChisoChatCoordination extends LitElement {
         ${run.reportedOutcome ? html`<dt>Reported outcome</dt><dd>${run.reportedOutcome}</dd>` : nothing}
         ${run.receivedPath ? html`<dt>Received files</dt><dd>${run.receivedPath}</dd>` : nothing}
         <dt>Caller verification</dt><dd>${run.phase==='verified' ? run.verification : 'Pending'}</dd></dl>
-        <p>Pausing or closing this Work owner does not cancel an admitted hosted job.</p>` : nothing}
+        <p>Hosted jobs continue independently.</p>` : nothing}
     </section>`;
   }
   private async changeHarness(item: WorkItem, harness: string) {

@@ -87,7 +87,7 @@ func parseResolveLocalModel(value any) (resolveLocalModel, error) {
 }
 
 func resolveEffectCapability(capability string) bool {
-	return slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive"}, capability)
+	return slices.Contains([]string{"submit", "upload", "download", "download-data", "download-workspace", "restore-bundle", "submit-goal", "continue-submit-goal", "answer", "receive"}, capability)
 }
 
 // Work, rather than the coordinator process, owns the service/source/model,
@@ -237,6 +237,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	var recoveryRequest resolvetool.Request
 	service := ""
 	switch req.Capability {
+	case "preflight", "upload", "submit", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle":
+		allowedKeys, service, err = prepareResolveAPIRequest(item, &run, &tool, req.Capability, callID, req.Source, args)
+		if err != nil {
+			writeError(err.Error(), 409)
+			return
+		}
 	case "submit-goal":
 		if run.Phase != "not_submitted" && run.Phase != "failed" || len(tool.Reference) > 0 {
 			writeError("submission already reserved; inspect its original receipt", 409)
@@ -323,8 +329,25 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		recoveryRequest = retained
 		args = retained.Arguments
 		capability = retained.Capability
+		if slices.Contains([]string{"download", "download-data", "download-workspace", "restore-bundle"}, capability) && err == nil && previous.State == "returned" && previous.Result != nil && previous.Result.Outcome != "unknown" {
+			// Local retrieval has no upstream retry receipt. A settled app
+			// operation is its receipt; do not rewrite an existing return.
+			destination := resolveReturnDestination(retained)
+			if info, statErr := os.Lstat(destination); statErr == nil {
+				if info.Mode()&os.ModeSymlink != 0 || capability == "restore-bundle" && !info.IsDir() || capability != "restore-bundle" && !info.Mode().IsRegular() {
+					writeError("original return has an unexpected file type", 409)
+					return
+				}
+				if err := h.projectResolveResultLocked(item, previous); err != nil {
+					writeError(err.Error(), 500)
+					return
+				}
+				writeResponse(200, previous)
+				return
+			}
+		}
 		switch capability {
-		case "submit-goal", "answer":
+		case "submit", "upload", "submit-goal", "answer":
 			// Public receipt inspection never reissues a create or answer.
 			capability = "receipt"
 			args = map[string]any{"operation_id": retained.Arguments["operation_id"], "include_history": true}
@@ -332,8 +355,8 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			// The public continuation contract derives its own append-only attempt
 			// identity and returns retained attempts without replaying effects.
 			// No answer, model, snapshot or effect field may change here.
-		case "receive":
-			destination := stringValue(args["destination"])
+		case "receive", "restore-bundle":
+			destination := resolveReturnDestination(retained)
 			info, statErr := os.Lstat(destination)
 			if statErr != nil && !os.IsNotExist(statErr) || statErr == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
 				writeError("original receive destination cannot be inspected safely", 409)
@@ -345,7 +368,9 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			// Let the canonical receiver exclusively create an absent destination
 			// or validate/reuse its existing receipt. It never overwrites an
 			// incomplete directory. Preserve this exact original request.
-		case "observe", "wait", "pending", "receipt":
+		case "preflight", "workspace-tree", "observe", "wait", "pending", "receipt", "download", "download-data", "download-workspace":
+			// Canonical retrieval requires exclusive destination creation. An
+			// existing incomplete return is refused, never overwritten.
 		default:
 			writeError("this invocation has no supported recovery operation", 409)
 			return
@@ -386,7 +411,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Capability == "submit-goal" {
+	if req.Capability == "submit-goal" || req.Capability == "submit" {
 		body, _ := json.Marshal(args)
 		digest := sha256.Sum256(body)
 		fingerprint := hex.EncodeToString(digest[:])
@@ -430,7 +455,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if req.Capability == "submit-goal" || req.Capability == "receive" || req.Capability == "recover" && capability == "receive" {
+	if resolveAPICapability(req.Capability) || req.Capability == "submit-goal" || req.Capability == "receive" || req.Capability == "recover" && capability == "receive" {
 		// The canonical receiver exclusively creates the destination itself,
 		// but expects its parent to exist. Prepare private storage before any
 		// submission, and also cover runs admitted before this app version.
@@ -471,7 +496,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 // not hosted execution. Keep the original directory and allow an explicit fresh
 // receive with its own destination; this never authorizes a new hosted create.
 func receiveDestinationRefused(result *resolvetool.Result) bool {
-	if result.Capability != "receive" || result.Outcome != "failed" {
+	if result.Capability != "receive" && result.Capability != "restore-bundle" || result.Outcome != "failed" {
 		return false
 	}
 	var issues []struct {
@@ -538,7 +563,7 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	}
 	if tool.Calls[index].EffectiveCapability == "receipt" && operation.Result.OperationID == run.OperationID && operation.Result.Outcome != "unknown" {
 		for i := range tool.Calls {
-			if tool.Calls[i].Capability == "submit-goal" {
+			if tool.Calls[i].Capability == "submit-goal" || tool.Calls[i].Capability == "submit" {
 				tool.Calls[i].Reconciled = true
 				tool.Calls[i].Applied = true
 			}
@@ -555,13 +580,14 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 		return h.saveResolveProjectionLocked(item, &run)
 	}
 	var data struct {
-		Ref          json.RawMessage `json:"ref"`
-		Continuation string          `json:"continuation_snapshot"`
-		Lifecycle    string          `json:"lifecycle"`
-		Destination  string          `json:"destination"`
-		Delivery     string          `json:"delivery"`
-		GoalOutcome  string          `json:"goal_outcome"`
-		Reused       bool            `json:"reused"`
+		Ref             json.RawMessage `json:"ref"`
+		Continuation    string          `json:"continuation_snapshot"`
+		Lifecycle       string          `json:"lifecycle"`
+		Destination     string          `json:"destination"`
+		Delivery        string          `json:"delivery"`
+		GoalOutcome     string          `json:"goal_outcome"`
+		ReportedOutcome string          `json:"reported_outcome"`
+		Reused          bool            `json:"reused"`
 	}
 	if json.Unmarshal(operation.Result.Data, &data) != nil {
 		return nil
@@ -590,7 +616,14 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	if err != nil {
 		return err
 	}
-	if reportSequence >= tool.ReportSequence && (data.Lifecycle != "" || data.GoalOutcome != "") {
+	// Canonical goal_outcome describes caller verification. Hosted success is
+	// attributed separately in reported_outcome; a download/restoration's
+	// unverified marker must not replace the hosted report.
+	reportedOutcome := data.ReportedOutcome
+	if reportedOutcome == "" && data.GoalOutcome != "unverified" && !resolveAPICapability(operation.Result.Capability) && operation.Result.Capability != "receive" {
+		reportedOutcome = data.GoalOutcome // Older retained observation format.
+	}
+	if reportSequence >= tool.ReportSequence && (data.Lifecycle != "" || reportedOutcome != "") {
 		tool.ReportSequence = reportSequence
 		if data.Lifecycle != "" {
 			run.Lifecycle = data.Lifecycle
@@ -598,9 +631,12 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 				run.Phase = "finished"
 			}
 		}
-		if data.GoalOutcome != "" {
-			run.ReportedOutcome = data.GoalOutcome
+		if reportedOutcome != "" {
+			run.ReportedOutcome = reportedOutcome
 		}
+	}
+	if operation.Result.Capability == "upload" && operation.Result.Outcome == "completed" && len(tool.Reference) == 0 && tool.SubmissionDigest == "" && run.Phase == "uncertain" {
+		run.Phase = "preparing"
 	}
 
 	// An inconclusive read is a client observation, not a reversal of received
@@ -608,18 +644,18 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	if operation.Result.Outcome == "unknown" && resolveEffectCapability(operation.Result.Capability) && run.Phase != "verified" {
 		run.Phase = "uncertain"
 	}
-	if operation.Result.Outcome == "failed" && len(tool.Reference) == 0 && slices.Contains([]string{"submit-goal", "continue-submit-goal"}, operation.Result.Capability) {
+	if operation.Result.Outcome == "failed" && len(tool.Reference) == 0 && slices.Contains([]string{"submit", "submit-goal", "continue-submit-goal"}, operation.Result.Capability) {
 		run.Phase = "failed"
 	}
 	// A fresh canonical receive at a formerly verified path is new material,
 	// even when a directory disappeared between admission and library entry.
-	if operation.Result.Capability == "receive" && data.Destination != "" && !data.Reused &&
+	if slices.Contains([]string{"receive", "restore-bundle"}, operation.Result.Capability) && data.Destination != "" && !data.Reused &&
 		(tool.ReceivedPath == data.Destination || run.ReceivedPath == data.Destination) {
 		invalidateResolveReturn(&run, &tool)
 	}
 	// receive may return useful partial work. Neither client completion nor this
 	// projection grants independent caller acceptance or closes Work.
-	if operation.Result.Capability == "receive" && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
+	if slices.Contains([]string{"receive", "restore-bundle"}, operation.Result.Capability) && slices.Contains([]string{"completed", "partial"}, operation.Result.Outcome) && data.Destination != "" && slices.Contains([]string{"retrieved_materials", "restored_exact_revision", "declared_pr"}, data.Delivery) {
 		recordedDestination := tool.ReceivedPath
 		if recordedDestination == "" {
 			// Older app records must recover through a canonical receipt before
@@ -666,7 +702,7 @@ func (s *Server) handleSDKResolveReadiness(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeSDKJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"code":    "resolve_client_unavailable",
-			"message": "Set CHISO_RESOLVE_PYTHON to a Python environment containing amplifier-smart-tool-resolve[agent]. No service was contacted.",
+			"message": "Set CHISO_RESOLVE_PYTHON to a Python environment containing amplifier-smart-tool-resolve. No service was contacted.",
 		})
 		return
 	}

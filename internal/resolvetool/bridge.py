@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import importlib.metadata
-import importlib.util
 import json
 import os
 import sys
@@ -31,8 +30,7 @@ async def main():
             # Importability is deliberately distinct from service/model readiness.
             return {"capability": capability, "outcome": "completed", "data": {
                 "client_version": importlib.metadata.version("amplifier-smart-tool-resolve"),
-                "agent_installed": importlib.util.find_spec("amplifier_agent") is not None,
-                "service_checked": False, "model_checked": False}, "issues": []}
+                "service_checked": False, "local_model_required": False}, "issues": []}
         if capability == "projects":
             # Catalog reads use the selected current configured binding/account,
             # never a retained Work binding from a previous connection.

@@ -24,7 +24,7 @@ func resolveProjectionSource(root string, call sdkWorkResolveCall, calls []sdkWo
 	}
 	if call.Capability == "receipt" {
 		for i := len(calls) - 1; i >= 0; i-- {
-			if calls[i].Capability == "submit-goal" {
+			if calls[i].Capability == "submit-goal" || calls[i].Capability == "submit" {
 				return calls[i], i, nil
 			}
 		}
@@ -34,7 +34,7 @@ func resolveProjectionSource(root string, call sdkWorkResolveCall, calls []sdkWo
 
 func resolveReceiveGeneration(calls []sdkWorkResolveCall, sourceID string) (generation, latest int) {
 	for _, call := range calls {
-		if call.Capability == "receive" {
+		if call.Capability == "receive" || call.Capability == "restore-bundle" {
 			latest++
 			if call.ID == sourceID {
 				generation = latest
@@ -57,12 +57,12 @@ func initializeResolveReceiveGeneration(run *sdkWorkResolveRun, tool *sdkWorkRes
 	}
 	ordinal := 0
 	for _, call := range tool.Calls {
-		if call.Capability != "receive" {
+		if call.Capability != "receive" && call.Capability != "restore-bundle" {
 			continue
 		}
 		ordinal++
 		request, err := resolvetool.ReadRequest(run.StateDirectory, call.ID)
-		if err == nil && request.StateDirectory == run.StateDirectory && stringValue(request.Arguments["destination"]) == destination {
+		if err == nil && request.StateDirectory == run.StateDirectory && resolveReturnDestination(request) == destination {
 			tool.ReceiveGeneration = ordinal
 		}
 	}
@@ -76,15 +76,15 @@ func resolveProjectionIsHistorical(run *sdkWorkResolveRun, tool *sdkWorkResolveT
 	if err != nil {
 		return false, 0, err
 	}
-	if result.Capability == "receive" {
+	if result.Capability == "receive" || result.Capability == "restore-bundle" {
 		initializeResolveReceiveGeneration(run, tool)
 		generation, _ := resolveReceiveGeneration(tool.Calls, source.ID)
 		return generation == 0 || generation < tool.ReceiveGeneration, generation, nil
 	}
-	if result.Capability == "submit-goal" || result.Capability == "continue-submit-goal" {
+	if result.Capability == "submit" || result.Capability == "submit-goal" || result.Capability == "continue-submit-goal" {
 		latest := -1
 		for i, prior := range tool.Calls {
-			if prior.Capability == "submit-goal" || prior.Capability == "continue-submit-goal" {
+			if prior.Capability == "submit" || prior.Capability == "submit-goal" || prior.Capability == "continue-submit-goal" {
 				latest = i
 			}
 		}

@@ -21,7 +21,7 @@ func effectiveResolveCall(root string, call sdkWorkResolveCall) (string, error) 
 			capability = request.Capability
 		}
 	}
-	if !slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive", "receipt", "observe", "wait", "pending"}, capability) {
+	if !resolveAPICapability(capability) && !slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive", "receipt", "observe", "wait", "pending"}, capability) {
 		return "", fmt.Errorf("retained recovery capability is unavailable")
 	}
 	return capability, nil
@@ -54,7 +54,7 @@ func resolveResultSettlesRequest(result *resolvetool.Result, request resolvetool
 		return false
 	}
 	switch request.Capability {
-	case "submit-goal", "answer":
+	case "submit", "upload", "submit-goal", "answer":
 		return result.OperationID != "" && result.OperationID == stringValue(request.Arguments["operation_id"]) && result.Capability == request.Capability
 	case "continue-submit-goal":
 		return result.OperationID != "" && result.Capability == request.Capability
@@ -64,11 +64,22 @@ func resolveResultSettlesRequest(result *resolvetool.Result, request resolvetool
 		}
 		_ = json.Unmarshal(result.Data, &data)
 		return result.Capability == "receive" && (data.Destination != "" && data.Destination == stringValue(request.Arguments["destination"]) || receiveDestinationRefused(result))
-	case "observe", "wait", "pending", "receipt":
+	case "preflight", "workspace-tree", "observe", "wait", "pending", "receipt":
 		return true
+	case "download", "download-data", "download-workspace", "restore-bundle":
+		return result.Capability == request.Capability
 	default:
 		return false
 	}
+}
+
+func resolveReturnDestination(request resolvetool.Request) string {
+	if request.Capability == "restore-bundle" {
+		if restore, ok := request.Arguments["bundle_restore"].(map[string]any); ok {
+			return stringValue(restore["destination"])
+		}
+	}
+	return stringValue(request.Arguments["destination"])
 }
 
 func reconcileResolveAncestry(run *sdkWorkResolveRun, tool *sdkWorkResolveTool, operation resolvetool.Operation, target string) error {
@@ -89,8 +100,8 @@ func reconcileResolveAncestry(run *sdkWorkResolveRun, tool *sdkWorkResolveTool, 
 		if !resolveResultSettlesRequest(operation.Result, request) {
 			break
 		}
-		if request.Capability == "receive" && receiveDestinationRefused(operation.Result) &&
-			(tool.ReceivedPath == stringValue(request.Arguments["destination"]) || run.ReceivedPath == stringValue(request.Arguments["destination"])) {
+		if (request.Capability == "receive" || request.Capability == "restore-bundle") && receiveDestinationRefused(operation.Result) &&
+			(tool.ReceivedPath == resolveReturnDestination(request) || run.ReceivedPath == resolveReturnDestination(request)) {
 			invalidateResolveReturn(run, tool)
 		}
 		if index := slices.IndexFunc(tool.Calls, func(value sdkWorkResolveCall) bool { return value.ID == target }); index >= 0 {
