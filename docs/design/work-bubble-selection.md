@@ -9,3 +9,5 @@ On an authenticated snapshot, legacy project keys for that exact host and namesp
 Each visible target uses the pair of transport host and opaque Work ID. Work references are labels, never navigation identity. Origin project and owner come from the current Work snapshot. All existing Watch controls and the acknowledged MCP route use the same selection operation; selecting Work never changes its execution or sends a chat message.
 
 Placement is browser-account and local Work-namespace scoped. Pointer release preserves an interior point. Arrow keys move in steps; Delete removes the focused bubble. Opening a card temporarily constrains its geometry and closing it restores the chosen collapsed point. Resize and the visual viewport constrain reachable controls. Native titlebar space and safe areas remain outside the drag region.
+
+On macOS, the native utility browser yields rounded paint and hit-test regions to the same app-owned HTML surfaces. The native bridge accepts bounded geometry and shadow colors, never Work content. Blocking menus/dialogs hide the utility view until dismissed; an ordinary view dialog containing the utility viewport remains usable.
