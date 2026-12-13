@@ -235,6 +235,7 @@ type agentRuntimeStatus struct {
 	ActiveChatIDs    []string `json:"activeChatIds"`
 	InstanceID       string   `json:"instanceId,omitempty"`
 	Health           string   `json:"health"`
+	LifecycleSettled bool     `json:"lifecycleSettled"`
 }
 
 type agentRuntimeActionResult struct {
@@ -320,7 +321,16 @@ func (s *Server) handleAgentRuntimes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
 	defer cancel()
+	// Never label an intermediate shutdown/startup gap as a settled empty
+	// runtime. TryLock keeps status responsive during a stuck lifecycle action.
+	settled := s.sdkChats.lifecycleMu.TryLock()
+	if settled {
+		defer s.sdkChats.lifecycleMu.Unlock()
+	}
 	statuses := s.sdkChats.runtimeStatuses(ctx)
+	for i := range statuses {
+		statuses[i].LifecycleSettled = settled
+	}
 	writeSDKJSON(w, http.StatusOK, map[string]any{"agents": statuses})
 }
 

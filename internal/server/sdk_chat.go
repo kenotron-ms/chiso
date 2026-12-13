@@ -942,9 +942,9 @@ func (h *sdkChatHost) ensure(harness string) error {
 	if harness != "" && harness != "amplifier" {
 		h.runtimeGate.RLock()
 		h.mu.Lock()
-		running := h.running
+		running, stopped := h.running, h.manualStopped
 		h.mu.Unlock()
-		ready := running && !h.manualStopped && h.sidecarVersions[harness] == sdkRuntimeFingerprint(harness)
+		ready := running && !stopped && h.sidecarVersions[harness] == sdkRuntimeFingerprint(harness)
 		h.runtimeGate.RUnlock()
 		if ready {
 			return nil
@@ -957,13 +957,16 @@ func (h *sdkChatHost) ensure(harness string) error {
 	return h.ensureRuntimeLocked(harness)
 }
 func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
+	h.mu.Lock()
+	stopped, amplifierStopped := h.manualStopped, h.ampStopped
+	h.mu.Unlock()
 	if harness == "amplifier" {
-		if h.ampStopped {
+		if amplifierStopped {
 			return errors.New("Amplifier chat runtime is stopped; restart it in AI Settings")
 		}
 		return h.ensureAmplifier()
 	}
-	if h.manualStopped {
+	if stopped {
 		return errors.New("shared chat runtime is stopped; restart it in AI Settings")
 	}
 	if harness == "codex" || harness == "claude" {
@@ -1015,6 +1018,10 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	uvPath, uvErr := sdkExecutablePath("uv")
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Watcher cleanup may fail while prerequisites were resolved outside mu.
+	if h.manualStopped {
+		return errors.New("shared chat runtime is stopped; restart it in AI Settings")
+	}
 	if h.running {
 		return nil
 	}

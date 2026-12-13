@@ -338,7 +338,8 @@ export class ChisoAgentLibrary extends LitElement {
   }
   private async reconcileRestart():Promise<void> {
     this.restartImpactError='';
-    await runtimeRecovery.check();
+    const recovered=await runtimeRecovery.check();
+    if(!recovered&&!runtimeRecovery.state.uncertain)this.restartStatus=undefined;
   }
   private renderRuntime(a:LibraryAgent) {
     if(a.id==='amplifier-unified')return html`<p class="versions">Amplifier runs in a separately managed host. Restart that host with its own controls; Refresh checks its connection.</p>`;

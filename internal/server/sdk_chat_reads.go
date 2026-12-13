@@ -278,18 +278,18 @@ func (h *sdkChatHost) ensureReadRuntime(harness string) error {
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
 	h.mu.Lock()
-	running := h.running
-	amplifierReady := h.ampSup != nil
+	running, stopped := h.running, h.manualStopped
+	amplifierReady, amplifierStopped := h.ampSup != nil, h.ampStopped
 	h.mu.Unlock()
 	if harness == "amplifier" {
-		if h.ampStopped {
+		if amplifierStopped {
 			return errors.New("Amplifier chat runtime is stopped; restart it in AI Settings")
 		}
 		if amplifierReady {
 			return nil
 		}
 	} else {
-		if h.manualStopped {
+		if stopped {
 			return errors.New("shared chat runtime is stopped; restart it in AI Settings")
 		}
 		if running {

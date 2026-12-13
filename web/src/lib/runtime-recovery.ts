@@ -1,7 +1,7 @@
 import { apiPath } from './base-path.js';
 import { browserStorageKey } from './browser-storage.js';
 
-export interface RuntimeStatus { harness:string; scope:string; state:string; activeChats:number; activeChatsExact:boolean; activeChatIds?:string[]; instanceId?:string; health?:string }
+export interface RuntimeStatus { harness:string; scope:string; state:string; activeChats:number; activeChatsExact:boolean; activeChatIds?:string[]; instanceId?:string; health?:string; lifecycleSettled?:boolean }
 interface RecoveryState { target:string; baseline?:string; pending:boolean; uncertain:boolean; error:string; result:string; status?:RuntimeStatus }
 const storageKey=browserStorageKey('runtime-recovery:local:v1');
 function runtimeBaseline(status?:RuntimeStatus):string|undefined {
@@ -12,6 +12,7 @@ export async function readRuntime(id:string):Promise<RuntimeStatus> {
   if(!response.ok)throw Error((await response.text()).trim()||'Runtime status is unavailable');
   const value=(await response.json() as {agents:RuntimeStatus[]}).agents.find(row=>row.harness===id);
   if(!value||value.scope!=='shared')throw Error('This runtime cannot be restarted from these settings.');
+  if(value.lifecycleSettled===false)throw Error('A runtime change is still in progress. Check runtime impact again before confirming.');
   if(runtimeBaseline(value)===undefined)throw Error('The runtime identity could not be checked. Check status again before confirming a restart.');
   return value;
 }
@@ -44,6 +45,11 @@ class RuntimeRecovery {
   }
   private async observe():Promise<boolean> {
     const status=await readRuntime(this.current.target);this.current.status=status;
+    if(this.current.baseline!==undefined&&status.lifecycleSettled===true&&!status.instanceId&&['stopped','not-started'].includes(status.state)){
+      this.current.uncertain=false;this.current.result='';
+      this.current.error='The runtime is stopped and no runtime change is in progress. Check runtime impact before confirming another restart.';
+      return false;
+    }
     if(this.current.baseline===undefined||!status.instanceId||status.instanceId===this.current.baseline||status.state!=='running'||status.health!=='responsive')return false;
     this.current.uncertain=false;this.current.error='';
     this.current.result='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
@@ -75,7 +81,7 @@ class RuntimeRecovery {
     if(this.current.pending||!this.current.target)return false;
     this.current.pending=true;this.changed();
     try {
-      if(!await this.observe()){this.current.error='Runtime replacement is still unconfirmed. No second restart has been sent.';return false;}
+      if(!await this.observe()){if(this.current.uncertain)this.current.error='Runtime replacement is still unconfirmed. No second restart has been sent.';return false;}
       return true;
     }catch(error){this.current.error=error instanceof Error?error.message:'Runtime status is unavailable';return false;}
     finally{this.current.pending=false;this.changed();}
