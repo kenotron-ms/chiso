@@ -333,7 +333,8 @@ export class ChisoAgentLibrary extends LitElement {
     if(!id||!this.restartStatus||this.restarting||this.restartUncertain||this.restartChecking)return;
     this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;
     this.restartImpactError='';
-    await runtimeRecovery.restart(id,this.restartStatus);
+    const recovered=await runtimeRecovery.restart(id,this.restartStatus);
+    if(!recovered&&!runtimeRecovery.state.uncertain)this.restartStatus=undefined;
   }
   private async reconcileRestart():Promise<void> {
     this.restartImpactError='';

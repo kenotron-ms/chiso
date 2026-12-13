@@ -2,10 +2,13 @@ package agentproc
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func runtimeEnvironment(pid int) ([]byte, error) {
@@ -36,17 +39,17 @@ func runtimeBirth(pid int) (string, error) {
 	return birth, err
 }
 
-// Recheck birth identity against the signal handle (a pidfd on supported Linux
-// kernels). No process-group or executable-name match authorizes a signal.
+// Acquire an identity-bound kernel handle and then recheck the census birth.
+// Unsupported or blocked pidfd operations fail closed; never use kill(pid).
 func signalRuntimeProcess(pid int, birth string, signal syscall.Signal) (bool, error) {
-	process, err := os.FindProcess(pid)
+	fd, err := unix.PidfdOpen(pid, 0)
 	if err != nil {
 		if processGone(err) {
 			return false, nil
 		}
-		return false, err
+		return false, fmt.Errorf("identity-bound Linux signal unavailable: %w", err)
 	}
-	defer process.Release()
+	defer unix.Close(fd)
 	current, err := runtimeBirth(pid)
 	if err != nil {
 		if processGone(err) {
@@ -57,7 +60,7 @@ func signalRuntimeProcess(pid int, birth string, signal syscall.Signal) (bool, e
 	if current != birth {
 		return false, nil
 	}
-	if err = process.Signal(signal); err != nil {
+	if err = unix.PidfdSendSignal(fd, unix.Signal(signal), nil, 0); err != nil {
 		if processGone(err) {
 			return false, nil
 		}

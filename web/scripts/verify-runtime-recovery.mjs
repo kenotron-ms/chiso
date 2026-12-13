@@ -2,7 +2,7 @@
 // recipe. The controller is the actual sidecar; the detached child is an owned
 // OS-process fault fixture, not a simulated status or restart response.
 import assert from 'node:assert/strict';
-import {writeFile,readFile,mkdir,rm,appendFile} from 'node:fs/promises';
+import {writeFile,readFile,mkdir,rm,appendFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {execFile as execCallback,spawn} from 'node:child_process';
@@ -96,6 +96,9 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  // Lose an acknowledgement only after a real fifth replacement. Advertise a
  // catalog repair action to exercise both the rendered and imperative guards;
  // runtime status/replacement/health continue to come from the actual server.
+ // Hold only this component's injected catalog precondition stable while SSE
+ // continues for the app. Runtime-recovery subscription and real RPCs stay live.
+ await page.locator('chiso-agent-library').evaluate(e=>{e.unsubscribe?.();e.unsubscribe=undefined});
  let repairPosts=0;
  const repairObserved=request=>{if(request.method()==='POST'&&request.url().endsWith('/runtime/restart'))repairPosts++};page.on('request',repairObserved);
  await page.evaluate(()=>{window.work261OriginalFetch=window.fetch.bind(window);window.work261Ack=undefined;window.work261Fetches=[];window.fetch=async(...args)=>{const url=String(args[0] instanceof Request?args[0].url:args[0]);window.work261Fetches.push({url,phase:'sent'});const response=await window.work261OriginalFetch(...args);window.work261Fetches.push({url,phase:'response',status:response.status});if(new URL(url,location.href).pathname.endsWith('/runtime/force-restart')){window.work261Ack={status:response.status};await new Promise(resolve=>{window.work261Release=resolve});throw new TypeError('Failed to fetch')}return response}});
@@ -112,6 +115,20 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
   await page.getByRole('button',{name:'Repair runtime',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:join(artifacts,'repair-guard-desktop.png'),animations:'disabled'});await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Repair runtime',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:join(artifacts,'repair-guard-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
  }finally{await writeFile(join(artifacts,'repair-guard-fetches.json'),JSON.stringify(await page.evaluate(()=>({ack:window.work261Ack,requests:window.work261Fetches})),null,2));await page.evaluate(()=>{window.work261Release?.();window.fetch=window.work261OriginalFetch});page.off('request',repairObserved)}
  await page.getByRole('button',{name:'Check runtime status',exact:true}).click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor();const fifthRuntime=await status();assert.notEqual(fifthRuntime.instanceId,fourthRuntime.instanceId);assert.equal(fifthRuntime.health,'responsive');assert.equal(repairPosts,0);
- const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,fifthRuntime,repairGuardPendingAndUncertainSentNoRestart:true,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
+ // Remount to restore the ordinary live catalog subscription after the fixture.
+ await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'AI',exact:true}).click();await page.locator('chiso-agent-library [data-agent="codex"]').click();
+ // A real startup failure after shutdown invalidates the old confirmation.
+ // Restore only the owned entry file, then require a new read and human click.
+ await page.locator('.force-restart').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();
+ await rename(fixture.entry,fixture.entry+'.unavailable');
+ try{
+  const [failed]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
+  assert.equal(failed.status(),502);assert.equal(failed.headers()['x-chiso-runtime-outcome'],'failed');
+  await page.locator('.retry-runtime-impact').waitFor();assert.ok(await page.locator('.confirm-force-restart').getAttribute('disabled')!==null);
+  const stopped=await status();assert.ok(!stopped.instanceId);assert.notEqual(stopped.state,'running');
+  await page.screenshot({path:join(artifacts,'failure-desktop.png'),animations:'disabled'});await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(artifacts,'failure-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+ }finally{await rename(fixture.entry+'.unavailable',fixture.entry)}
+ await page.locator('.retry-runtime-impact').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});const sixthRuntime=await status();assert.equal(sixthRuntime.health,'responsive');assert.notEqual(sixthRuntime.instanceId,fifthRuntime.instanceId);
+ const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,fifthRuntime,sixthRuntime,definitiveFailureRequiredFreshImpactAndRecovered:true,repairGuardPendingAndUncertainSentNoRestart:true,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
  await writeFile(join(artifacts,'runtime-recovery.json'),JSON.stringify(proof,null,2));return proof;
 }
