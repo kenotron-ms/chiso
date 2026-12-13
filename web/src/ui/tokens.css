@@ -153,6 +153,7 @@
   --ui-z-screen: 4;
   --ui-z-drawer: 5;
   --ui-z-utility: 6;
+  --ui-z-work-bubbles: 8;
   --ui-z-drag-overlay: 10;
   --ui-z-dropdown: 20;
   --ui-z-menu: 30;

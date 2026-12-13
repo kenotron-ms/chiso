@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
+import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
 import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
@@ -19,6 +20,7 @@ export class ChisoUIMenu extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    nativeLayerBlocker(this,true);
     this.popupFocusTarget = this.reference instanceof HTMLElement ? this.reference
       : this.reference && 'contextElement' in this.reference && this.reference.contextElement instanceof HTMLElement ? this.reference.contextElement
       : this.previousElementSibling instanceof HTMLElement ? this.previousElementSibling : popupFocusTarget();
@@ -88,6 +90,7 @@ export class ChisoUIMenu extends LitElement {
   }
   resumeMotion(): void { resumeSheet(this); this.watchClose(); }
   override disconnectedCallback(): void {
+    nativeLayerBlocker(this,false);
     this.stopViewport?.();
     document.removeEventListener('pointerdown', this.onOutsidePointer, true);
     this.removeEventListener('click', this.onSurfaceClick, true);

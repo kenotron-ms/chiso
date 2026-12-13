@@ -177,6 +177,29 @@ app_support = home / "Library/Application Support/muxterm-desktop"
 data_home = app_support / "local/data"
 chat_dir = data_home / "muxterm/sdk-chat"
 chat_dir.mkdir(parents=True)
+work_ids = ["d" * 32, "e" * 32]
+project_ids = ["1" * 32, "2" * 32]
+projects = {}
+for index, project_id in enumerate(project_ids):
+    project_path = home / ("project-" + str(index + 1))
+    project_path.mkdir()
+    projects[project_id] = {"id": project_id, "name": "Floating plan project " + str(index + 1),
+                            "path": str(project_path)}
+(chat_dir / "projects.json").write_text(json.dumps(projects))
+(chat_dir / "work").mkdir()
+for index, work_id in enumerate(work_ids):
+    (chat_dir / "work" / (work_id + ".json")).write_text(json.dumps({
+        "id": work_id, "reference": "Work #" + str(index + 1),
+        "clientRef": "native-floating-plan-" + str(index + 1),
+        "title": "Native floating plan " + str(index + 1),
+        "brief": "Disposable native browser verification fixture.",
+        "readiness": "draft", "createDraft": True, "status": "open", "revision": 1,
+        "ownerSessionId": "a" * 32, "projectIds": [project_ids[index]],
+        "createdBy": {"kind": "human"}, "createdAt": "2026-12-01T00:00:00Z",
+        "plan": [{"id": "observe", "title": "Observe the real native view", "status": "pending"},
+                 {"id": "verify", "title": "Verify the floating controls", "status": "pending"}],
+        "planRevision": 1,
+    }))
 for index, (chat_id, title) in enumerate([
     ("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check"),
     ("c" * 32, "Chat pop-out check"),
@@ -199,7 +222,7 @@ for index, (chat_id, title) in enumerate([
 (chat_dir / f"{'a' * 32}.ndjson").write_text(json.dumps({
     "type":"assistant.delta", "sessionId":"a" * 32,
     "at":"2026-01-01T00:00:00Z", "itemId":"native-recovery-note",
-    "text":"Native recovery note comes from the live server.",
+    "text":"Native recovery note comes from the live server. See Work #1 and Work #2.",
 }) + "\n")
 socket_path = app_support / "browser-control.sock"
 server_url = app_support / "local/runtime/muxterm/server.url"
@@ -232,6 +255,74 @@ def capture(name, target=None):
     path = captures / f"{name}.jpg"
     path.write_bytes(image)
     return path
+
+
+def verify_floating_plans():
+    """Use real native input and sessiond; AX presence alone cannot prove layering."""
+    def has_control(label):
+        return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
+
+    if has_control("Show sidebar"):
+        native("press", "Show sidebar")
+    native("press", "Terminal")
+    wait_for("real native sessiond socket", lambda: any(
+        path.is_socket() for path in (app_support / "local/runtime").rglob("sessiond.sock")))
+    wait_for("native terminal pane", lambda: has_control("Close pane Pane 1"))
+    native("press", "Browser control check")
+    wait_for("native chat after terminal", lambda: has_control("Chat options"))
+    for number in [1, 2]:
+        info = f"Work #{number}: Open current plan, 0 of 2 steps done"
+        wait_for("authenticated Work reference " + str(number), lambda: has_control(info))
+        native("press", info)
+        wait_for("native Watch action", lambda: has_control("Watch Work"))
+        native("press", "Watch Work")
+        wait_for("native Unwatch state", lambda: has_control("Unwatch Work"))
+        # AXPress does not move keyboard focus into a web control on macOS.
+        # Close through the actual menu button before testing native overlap.
+        native("press", "Close")
+        wait_for("native Work menu dismissed", lambda: not has_control("Unwatch Work"))
+
+    label = "Work #1: 0% plan complete. Open plan. Arrow keys move; Delete removes bubble."
+    wait_for("global native Work bubble", lambda: has_control(label))
+    # Restore the existing utility tab through its real controls after the
+    # terminal roundtrip. The agent control API intentionally cannot close tabs.
+    if has_control("Open utility pane"):
+        native("press", "Open utility pane")
+    wait_for("native browser tab after terminal roundtrip", lambda: has_control("Native browser check"))
+    native("press", "Native browser check")
+    action(str(socket_path), {"action": "select_tab", "id": tab_id})
+    wait_for("restored native utility browser", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    # Derive the destination from the actually painted yellow fixture input.
+    # Physical click after dragging catches a native view occluding the HTML UI.
+    image = captures / "work-bubbles-before-drag.png"
+    def painted_input():
+        subprocess.run(["screencapture", "-x", str(image)], check=True)
+        result = subprocess.run([helper, "browser-point", str(image)], capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+
+    point = wait_for("painted native input after terminal roundtrip", painted_input)
+    native("drag-control", label, str(point["x"]), str(point["y"]))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
+    def drag_arrived():
+        result = subprocess.run([helper, "control-point", label], capture_output=True, text=True)
+        if result.returncode != 0:
+            return False
+        actual = json.loads(result.stdout)
+        return abs(actual["x"] - point["x"]) < 8 and abs(actual["y"] - point["y"]) < 8
+
+    wait_for("real native drag destination", drag_arrived)
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
+    native("click-control", label)
+    wait_for("physical bubble click above the native browser", lambda: has_control("Unwatch Work"))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-card.png")], check=True)
+    native("click-control", "Unwatch Work")
+    wait_for("first native bubble removed", lambda: not has_control(label))
+    second = label.replace("Work #1", "Work #2")
+    native("click-control", second)
+    wait_for("remaining native plan card", lambda: has_control("Unwatch Work"))
+    native("click-control", "Unwatch Work")
+    wait_for("native bubble cleanup", lambda: not has_control(second))
+    print("Two-project global plans painted and accepted real input over the native browser; sessiond remained live", flush=True)
 
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
@@ -345,6 +436,7 @@ try:
         return page if page.get("title") == "Native browser check" else None
 
     page = wait_for("fixture page in WKWebView", inspected)
+    verify_floating_plans()
     preference = f"Reduced motion: {str(expect_reduced).lower()}"
     reduced = "Reduced motion: true" in page["text"]
     print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)

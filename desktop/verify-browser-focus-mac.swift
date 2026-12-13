@@ -283,6 +283,47 @@ case "browser":
     }
     print("Clicking the native browser input at \(point)")
     click(point)
+case "browser-point":
+    guard let point = browserInputPoint(args[2]) else {
+        fail("The native browser input was not located in the screen capture")
+    }
+    print("{\"x\":\(point.x),\"y\":\(point.y)}")
+case "click-control", "drag-control", "control-point":
+    guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first,
+          let position = attribute(control, kAXPositionAttribute),
+          let size = attribute(control, kAXSizeAttribute) else {
+        fail("Control bounds are unavailable: " + args[2])
+    }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else {
+        fail("Control bounds could not be read: " + args[2])
+    }
+    let start = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height / 2)
+    if args[1] == "control-point" {
+        print("{\"x\":\(start.x),\"y\":\(start.y)}")
+    } else if args[1] == "click-control" {
+        click(start)
+    } else {
+        guard args.count >= 5, let x = Double(args[3]), let y = Double(args[4]) else {
+            fail("drag-control requires a label and a screen point")
+        }
+        let target = CGPoint(x: CGFloat(x), y: CGFloat(y))
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
+        for step in 1...16 {
+            let fraction = CGFloat(step) / 16
+            let point = CGPoint(x: start.x + (target.x - start.x) * fraction, y: start.y + (target.y - start.y) * fraction)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.025)
+        }
+        CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+case "escape":
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
 case "composer":
     guard let field = composerField(),
           let position = attribute(field, kAXPositionAttribute),
