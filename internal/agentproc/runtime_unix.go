@@ -119,16 +119,21 @@ func (owner *runtimeOwnership) members(rows []runtimeProcess) (map[int]string, e
 			if p.pid <= 1 || owned[p.pid] != "" || owned[p.parent] == "" || strings.HasPrefix(p.state, "Z") {
 				continue
 			}
-			parentBirth, err := runtimeBirth(p.parent)
-			if err != nil || parentBirth != owned[p.parent] {
-				continue
-			}
-			birth, err := runtimeBirth(p.pid)
+			parent, birth, err := runtimeParentBirth(p.pid)
 			if err != nil {
 				if processGone(err) {
 					continue
 				}
 				return nil, err
+			}
+			// Parent and birth come from one current kernel record. A stale ps
+			// parent link must never be paired with a reused child's new birth.
+			if parent != p.parent || owned[parent] == "" {
+				continue
+			}
+			parentBirth, err := runtimeBirth(parent)
+			if err != nil || parentBirth != owned[parent] {
+				continue
 			}
 			owned[p.pid] = birth
 			owner.known[p.pid] = birth
@@ -304,6 +309,7 @@ func KillRuntimeTree(cmd *exec.Cmd) error {
 			if owner.incomplete && !rootWasLive {
 				return errors.New("runtime ownership could not be verified before its controller exited")
 			}
+			owner.incomplete = false
 			return nil
 		}
 		if time.Now().After(deadline) {

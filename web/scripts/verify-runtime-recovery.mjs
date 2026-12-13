@@ -2,19 +2,23 @@
 // recipe. The controller is the actual sidecar; the detached child is an owned
 // OS-process fault fixture, not a simulated status or restart response.
 import assert from 'node:assert/strict';
-import {writeFile,readFile,mkdir} from 'node:fs/promises';
+import {writeFile,readFile,mkdir,rm,appendFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {execFile as execCallback} from 'node:child_process';
+import {execFile as execCallback,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 const execFile=promisify(execCallback);
 
 export async function prepareRuntimeRecoveryFixture(root,artifacts) {
  const directory=join(artifacts,'runtime-ownership');await mkdir(directory,{recursive:true});
+ const bin=join(directory,'bin'),censusArm=join(directory,'census.arm'),censusFired=join(directory,'census.fired'),staleFile=join(directory,'stale-parent'),staleFired=join(directory,'stale.fired');await mkdir(bin,{recursive:true});
+ const systemPs=(await execFile('which',['ps'])).stdout.trim();
+ const q=value=>"'"+value.replaceAll("'","'\\''")+"'";
+ await writeFile(join(bin,'ps'),`#!/bin/sh\nif [ "$1" = "-axo" ] && [ "$2" = "pid=,ppid=,uid=,stat=" ] && [ -f ${q(censusArm)} ]; then\n /bin/rm -f ${q(censusArm)}\n printf fired > ${q(censusFired)}\n exit 77\nfi\nif [ "$1" = "-axo" ] && [ "$2" = "pid=,ppid=,uid=,stat=" ] && [ -f ${q(staleFile)} ]; then\n read target parent < ${q(staleFile)}\n printf stale > ${q(staleFired)}\n ${q(systemPs)} "$@" | /usr/bin/awk -v target="$target" -v parent="$parent" 'BEGIN {OFS=" "} $1==target {$2=parent} {print}'\n exit 0\nfi\nexec ${q(systemPs)} "$@"\n`,{mode:0o755});
  const child=join(directory,'orphan.mjs'),launcher=join(directory,'launcher.mjs'),entry=join(directory,'sidecar.mjs'),pidFile=join(directory,'current.pid'),history=join(directory,'pids.ndjson');
  await writeFile(child,"process.on('SIGTERM',()=>{});process.on('SIGHUP',()=>{});setInterval(()=>{},1000);\n");
  await writeFile(launcher,`import{spawn}from'node:child_process';import{appendFileSync,writeFileSync}from'node:fs';const p=spawn(process.execPath,[${JSON.stringify(child)}],{detached:true,stdio:'ignore',env:process.env});if(!p.pid)throw Error('Owned helper failed to start');appendFileSync(${JSON.stringify(history)},JSON.stringify({pid:p.pid})+String.fromCharCode(10));writeFileSync(${JSON.stringify(pidFile)},String(p.pid));p.unref();\n`);
- await writeFile(entry,`import{spawnSync}from'node:child_process';const r=spawnSync(process.execPath,[${JSON.stringify(launcher)}],{stdio:'ignore'});if(r.status!==0)throw Error('Owned helper launcher failed');await import(${JSON.stringify(pathToFileURL(join(root,'sdk-chat','sidecar.mjs')).href)});\n`);
+ await writeFile(entry,`await import(${JSON.stringify(pathToFileURL(join(root,'sdk-chat','sidecar.mjs')).href)});const{spawn}=await import('node:child_process');const p=spawn(process.execPath,[${JSON.stringify(launcher)}],{stdio:'ignore'});p.unref();\n`);
  async function cleanup(){
   const rows=await readFile(history,'utf8').catch(()=>'');
   for(const row of rows.trim().split('\n').filter(Boolean)){
@@ -23,7 +27,7 @@ export async function prepareRuntimeRecoveryFixture(root,artifacts) {
    if(args.includes(child))try{process.kill(pid,'SIGKILL')}catch(error){if(error.code!=='ESRCH')throw error}
   }
  }
- return{entry,pidFile,cleanup};
+ return{entry,pidFile,child,bin,censusArm,censusFired,staleFile,staleFired,cleanup};
 }
 
 export async function verifyRuntimeRecovery(page,fixture,artifacts) {
@@ -31,8 +35,35 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  const until=async inspect=>{const end=Date.now()+15000;while(Date.now()<end){if(await inspect())return;await new Promise(r=>setTimeout(r,100))}throw Error('Owned runtime did not settle')};
  const status=()=>page.evaluate(async()=>{const r=await fetch('/api/ai/agents/runtimes');assertStatus(r.status);function assertStatus(status){if(status!==200)throw Error('Runtime observation '+status)}return(await r.json()).agents.find(a=>a.harness==='codex')});
  const live=pid=>execFile('ps',['-p',String(pid),'-o','stat=']).then(x=>!!x.stdout.trim()&&!x.stdout.trim().startsWith('Z')).catch(()=>false);
- const force=async()=>{await page.locator('.force-restart').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});const runtime=await status();assert.equal(runtime.health,'responsive');const root=Number(runtime.instanceId.split(':')[1]);const helper=Number(await readFile(fixture.pidFile,'utf8'));assert.ok(root>1&&helper>1&&root!==helper);assert.ok(await live(root));assert.ok(await live(helper));const parent=(await execFile('ps',['-p',String(helper),'-o','ppid='])).stdout.trim();let ancestor=Number(parent);const seen=new Set();while(ancestor>1&&!seen.has(ancestor)){assert.notEqual(ancestor,root,'Owned helper must already be outside the controller parent tree');seen.add(ancestor);ancestor=Number(await execFile('ps',['-p',String(ancestor),'-o','ppid=']).then(x=>x.stdout.trim()).catch(()=>'0'))}return{runtime,root,helper}};
- const first=await force(),second=await force();assert.notEqual(first.root,second.root);
+ const outsideController=async(helper,root)=>{let ancestor=Number(await execFile('ps',['-p',String(helper),'-o','ppid=']).then(x=>x.stdout.trim()).catch(()=>'0'));if(!ancestor)return false;const seen=new Set();while(ancestor>1&&!seen.has(ancestor)){if(ancestor===root)return false;seen.add(ancestor);ancestor=Number(await execFile('ps',['-p',String(ancestor),'-o','ppid=']).then(x=>x.stdout.trim()).catch(()=>'0'))}return true};
+ const force=async()=>{
+  const previous=await readFile(fixture.pidFile,'utf8').catch(()=>'');
+  await page.locator('.force-restart').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
+  const body=await response.text();await appendFile(join(artifacts,'runtime-force-responses.ndjson'),JSON.stringify({status:response.status(),body})+'\n');
+  assert.equal(response.status(),200,body);
+  // A delayed health probe is reconciled only through the visible read-only
+  // action, never by sending another restart.
+  await page.waitForFunction(()=>{const library=document.querySelector('chiso-app').renderRoot.querySelector('chiso-settings-surface').renderRoot.querySelector('chiso-agent-library');return !library.restarting});
+  if(await page.getByRole('button',{name:'Check runtime status',exact:true}).count())await page.getByRole('button',{name:'Check runtime status',exact:true}).click();
+  try{await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000})}catch(error){await writeFile(join(artifacts,'runtime-ui-failure.json'),JSON.stringify(await page.locator('chiso-agent-library').evaluate(e=>({guard:e.recovery,impact:e.restartStatus,error:e.restartError})),null,2));throw error}
+  const runtime=await status();assert.equal(runtime.health,'responsive');const root=Number(runtime.instanceId.split(':')[1]);let helper;
+  await until(async()=>{const current=await readFile(fixture.pidFile,'utf8').catch(()=>'');helper=Number(current);return current!==previous&&helper>1&&await live(helper)&&await outsideController(helper,root)});
+  assert.ok(root>1&&root!==helper&&await live(root));return{runtime,root,helper};
+ };
+ const first=await force();
+ const neighborEnv={...process.env};delete neighborEnv.CHISO_RUNTIME_SCOPES;
+ const neighbor=spawn(process.execPath,[fixture.child],{stdio:'ignore',env:neighborEnv});assert.ok(neighbor.pid);
+ let second;
+ try {
+  // Emulate exactly the stale ps ancestry record from a reused child PID.
+  // The neighbor's real kernel parent/birth remain outside this runtime.
+  await writeFile(fixture.staleFile,String(neighbor.pid)+' '+String(first.root));
+  second=await force();assert.ok(await readFile(fixture.staleFired,'utf8'));assert.ok(await live(neighbor.pid),'A stale ps parent link claimed an unrelated live process');
+ } finally {
+  await rm(fixture.staleFile,{force:true});
+  if(neighbor.exitCode===null&&neighbor.signalCode===null)neighbor.kill('SIGKILL');
+ }
+ assert.notEqual(first.root,second.root);
  await until(async()=>!await live(first.root)&&!await live(first.helper));
  const args=(await execFile('ps',['-p',String(second.root),'-o','command='])).stdout;
  assert.ok(args.includes(fixture.entry),'Refuse to signal a controller outside this owned fixture');
@@ -51,6 +82,14 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  }finally{await page.unroute('**/api/ai/agents/runtimes')}
  await page.locator('.retry-runtime-impact').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();
  assert.equal(posts,0);assert.equal((await status()).instanceId,third.runtime.instanceId);page.off('request',observed);
- const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
+ // Arm only after confirmation has its snapshot. The background native
+ // observer consumes the single exact-command fault; force follows immediately,
+ // before the next observer tick can repair the incomplete census flag.
+ await page.locator('.force-restart').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();
+ await writeFile(fixture.censusArm,'fail once');await until(async()=>!!await readFile(fixture.censusFired,'utf8').catch(()=>''));
+ await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});
+ const fourthRuntime=await status();assert.equal(fourthRuntime.health,'responsive');assert.notEqual(fourthRuntime.instanceId,third.runtime.instanceId);
+ await until(async()=>!await live(third.root)&&!await live(third.helper));
+ const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
  await writeFile(join(artifacts,'runtime-recovery.json'),JSON.stringify(proof,null,2));return proof;
 }

@@ -28,7 +28,7 @@ const config=join(prefix,'npmrc');
 await writeFile(config,`@openai:registry=${registry.url}\nprefix=${prefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
 await mkdir(join(prefix,'codex-home'),{recursive:true});
 const recoveryFixture=await prepareRuntimeRecoveryFixture(root,artifacts);
-const env={...process.env,CHISO_SDK_CHAT_SIDECAR:recoveryFixture.entry,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
+const env={...process.env,CHISO_SDK_CHAT_SIDECAR:recoveryFixture.entry,PATH:recoveryFixture.bin+':'+join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
 const command=join(prefix,'bin','codex');
 const observations=[];
 const capabilities={rosetta:process.platform==='darwin'&&process.arch==='arm64'?'not checked':'not applicable'};
