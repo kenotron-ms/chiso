@@ -781,12 +781,12 @@ export class ACPStream {
     try{
       const before=await this.openCodeGoals.call('read');
       if(cmd.action==='resume'&&before.goal?.status==='completed')return {unsupported:true,message:'OpenCode resumes paused goals only. Set a new goal explicitly to restart a completed objective.'};
-      if(cmd.action==='set'||cmd.action==='resume')this.nativeGoalOwnsExecution=true;
+      this.nativeGoalActivationPending=cmd.action==='set'||cmd.action==='resume';
       const observation=this.reserveOpenCodeGoalObservation();
       const result=await this.openCodeGoals.call('control',{action:cmd.action,objective:cmd.objective,paused:!!cmd.paused,
         expected:before.goal?{id:before.goal.id,updatedAt:before.goal.updatedAt}:null});
       return this.observeOpenCodeGoal(result.goal,undefined,observation);
-    }finally{this.nativeGoalControlPending=false;}
+    }finally{this.nativeGoalActivationPending=false;this.nativeGoalControlPending=false;}
   }
 
   observeOpenCodeExecution(event, observation = this.reserveOpenCodeGoalObservation()) {
@@ -795,7 +795,7 @@ export class ACPStream {
     this.openCodeExecutionSequence=observation.goalSequence;
     const data=event.data||{};
     if(event.type.startsWith('session.execution.'))this.nativeExecutionEvent=event;
-    if(event.type==='session.execution.started'&&(this.nativeGoalOwnsExecution||this.openCodeGoalState?.status==='active')){
+    if(event.type==='session.execution.started'&&(this.nativeGoalOwnsExecution||this.openCodeGoalState?.status==='active'||this.nativeGoalActivationPending&&!this.pendingNativePrompts)){
       this.nativeGoalOwnsExecution=true;this.nativeExecutionId=event.id;this.busy=true;this.session.busy=true;
       this.emit(this.session.id,'turn.started',{id:event.id,generationId:event.id,at:observation.at});
       if(this.openCodeGoalState?.status==='active')this.observeOpenCodeGoal(this.openCodeGoalState,event,observation);
