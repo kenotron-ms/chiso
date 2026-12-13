@@ -1,170 +1,99 @@
 # Native harness goals
 
-Chiso must not implement a goal executor. The harness owns continuation,
-completion and native pause semantics. Chiso retains the human condition,
-authorization revisions, native receipts, Work history and presentation.
-A successful send or accepted control does not prove execution resumed.
+The harness owns goal execution, continuation, budgets and completion. Chiso
+retains the human condition, authorization revisions, native receipts, Work
+history and controls. It does not run an evaluator, send keep-going prompts,
+replay uncertain inputs or switch the selected harness to obtain a goal.
+Acknowledgement and an armed objective are distinct from observed execution.
 
-## Capability assessment (2026-12-12, qualification in progress)
+## Capability and qualification matrix
 
-The current New Chat registry contains eight harnesses; retained Amplifier chats
-add a ninth integration. Gemini and Antigravity SDK IDs are historical aliases,
-not additional current harnesses. This assessment distinguishes an installed
-native mechanism from an end-to-end qualified Chiso integration. A first real browser/sessiond pass confirmed native start/completion for Codex,
-Claude, Copilot, OpenCode, DeepSeek and Antigravity. Unified completed after a
-distinct human follow-up requested native task completion. **Full lifecycle
-qualification and delivery remain incomplete.**
+This checkpoint covers the eight current New Chat harnesses and retained legacy
+Amplifier chats. Versions below identify the interfaces actually examined;
+they are not a release allowlist. Native-only integration is still under
+qualification and has not been delivered by this branch.
 
-| Harness | Installed version examined | Native mechanism and controls | Boundary still to qualify |
+| Harness and examined version | Native interface | Observed evidence | Limits and remaining qualification |
 | --- | --- | --- | --- |
-| Codex | CLI 0.174.0 | App server `thread/goal/get`, `thread/goal/set`, `thread/goal/clear`; native status, progress and completion notifications. Set changes the objective; pause/resume changes native status. | Real browser start/completion, pause, exact paused replacement, human resume/completion and scheduler-owned Work completion passed. The duplicate original set receipt did not replay. Clear, autonomous continuation and same-thread restart still need final qualification. |
-| Claude Code | CLI 2.1.330; Agent SDK 0.3.284 | Native `/goal <condition>`, `/goal`, `/goal clear`; SDK `active_goal` and native transcript evaluator records. The evaluator owns automatic turns. | Suspension clears the native goal; explicit reactivation resets its counters. A null `active_goal` also means failure/clear, so it cannot prove completion. Real browser transcript-backed completion and native clear-as-pause passed. Paused replacement is unsupported. A pause-epoch binding issue found during verification is fixed but awaits a fresh run; recovery remains required. |
-| GitHub Copilot | CLI 1.0.123; SDK 1.0.28 | Built-in `commands.invoke(goal)`, `autopilotObjective.getState`, native autopilot. SDK `sendMessages({messages:[]})` runs over existing history without a new message. | Initial native command may return its own agent prompt. Use that exact prompt or the zero-message API; never author a continuation prompt. This runtime lacks `/goal clear`; `/goal off` pauses. Real browser native completion and refocus/resume passed. Pausing an already completed objective did not change native state and was not counted as a pause pass. Paused replacement is unavailable. Active pause, counters, history and restart remain required. |
-| Amplifier Unified | 0.141.0; application revision `aaea70dc1a608a80a76b001334bf00daa5b4f4ca` | Native `task.get/create/update/pause/resume/block/complete/receipt`, exact task CAS, durable history and native loop continuation. Also `runtime.control` operations `goals.get/set/clear`. | Implemented native task controls and execution observation. The initial human objective is admitted once; native task continuation owns later turns. Real task pause, same-identity reattachment, resume and completion passed. This installed runtime reports `executionSuspensionSupported=false`; frame Pause returns 409. Native task pause only stops future continuation, and idle task resume may remain armed without running. Clear has no native task operation. Browser/Work qualification remains outstanding. |
-| OpenCode | Resolved native CLI **2.4.6**, revision `9f37636147b5426080bb14cac524cca7ca71f116`; PATH wrapper is older 1.18.34 | Built-in `opencode.goal` plugin owns evaluator/idle continuation; native `/goal <objective>/pause/resume/clear`. Structured `opencode.goal.get` RPC and `changed` events; ACP forwards changes in `session_info_update._meta["opencode/goal"]`. | Implemented a same-process transport for the official native command/RPC/event APIs; it never sends `/goal` as model steering text. New chats use separate native databases because the built-in plugin assumes one server per database. Real start, autonomous continuation, completion and clean pause → shutdown → reattach → resume → completion → clear passed. Retained shared-state chats remain interactive but reject native goal control. Native paused installation is unavailable; default cap is 50 rounds and resume resets its budget. An abrupt shutdown during streamed tool input remains an unresolved qualification case. |
-| DeepSeek Harness | CLI and packages 0.2.0-rc.2; upstream revision `639ed015397290b3745d163aafe02ffee4aa3f84` | First-party `dsh-goal`, `dsh-goal-round-driver`, `dsh-tool-goal`, `dsh-command-goal`; durable CAS lifecycle and process-local armed/disarmed state. Native gateway contributions expose `goals/get/create/edit/pause/resume/complete/clear`. | The upstream SDK transport exposes only initialize, session/prompt and shutdown, and ACP omits commands. The same-process transport adapter now calls the installed native GoalService and leaves its native round driver unchanged. Real two-round autonomous execution and completion passed without a Chiso kickoff input; paused restart/reattachment and clear also passed. The adapter is pinned to SDK server 0.2.0-rc.2 and checks its session-owner shape. Browser/Work qualification remains outstanding. |
-| Pi | CLI and SDK 1.0.2; upstream tag revision `cd32f7725fdbddbaecdff5b1e68491563394e0ca` | Inspected AgentSession API supplies ordinary prompt, steering, follow-up and session persistence; no native objective lifecycle found. | Named blocker `PI_NATIVE_GOALS_MISSING`: upstream must provide a durable goal/control/observation mechanism. Installed AgentSession, SDK/RPC docs and command surfaces expose ordinary turns only. Generic follow-up APIs and extension loops cannot substitute. Chiso rejects goal-backed selection; real browser/scheduler verification remains required. |
-| Antigravity | Managed CLI 1.5.15 | Native agy ACP advertises `/goal`; current adapter consumes native lifecycle output and cancellation. | Real API-key native start/activity/completion passed using the managed 1.5.15 binary. Start now waits for actual native activity, and completion requires a final CLI marker paired with native ACP `end_turn`. Historical activation receipts cannot prove a live loop. Pause/clear require cancellation of the exact attached goal prompt. Independent native goal reads remain unavailable; cancel/resume and final browser qualification remain required. |
-| Amplifier (retained legacy chats) | CLI `2026.12.11-a2d98f4`, core 2.0.2; Chiso loop-live dependency pinned at `36d242ed2a3a061e2e670779ca646edf85f006be` | Native loop-live coordinator goal state and `orchestrator:goal_progress` with continuation guard; installed CLI implements `/goal`. | The normal CLI interpreter has no loop-live distribution; the adapter requires the pinned native component. A private interpreter now contains that exact 0.2.0 component plus the installed CLI/core for qualification, without modifying the user interpreter. The adapter uses the installed CLI CommandProcessor parser/handler and only its exact activation prompt. Live resume preserves counters; explicit human reactivation through the native CLI resets counters and is limited to unlimited goals. Automatic settled resume remains unsupported: `AMPLIFIER_COUNTER_PRESERVING_RESUME_MISSING` requires an upstream no-input resume API. Paused replacement is unsupported. Native catalog preparation failed to mount the selected provider even after self-healing; available credentials and direct native provider preparation were confirmed. Authorized configuration recovery and full legacy runtime/browser qualification remain pending. |
+| Codex CLI **0.174.0** | Experimental app-server `thread/goal/get`, `thread/goal/set`, `thread/goal/clear`, goal notifications and native automatic turns. | Real start, active pause, exact paused replacement, human resume/completion, scheduler Work completion and lost-202 same-reference reconciliation. A fresh integrated run wrote its two files in distinct automatic goal turns, reached native complete, and retained one accepted opening input. Actual SDK/server restart preserved the same native ID, condition, revision, completed state and one human transcript row without another turn. Authenticated retained-goal Clear persisted in a fresh native read. | Goal mutation origin is `user` only for verified human control; automation cannot manufacture that provenance. Native API and counters remain experimental and must be requalified when the runtime changes. |
+| Claude Code **2.1.330**, Agent SDK **0.3.284** | Native `/goal`, SDK `active_goal`, and structured command/evaluator transcript records. | Real start/completion, active pause, unchanged condition revision, rejected paused replacement, explicit resume and exact file; native Work observer completion. The pause-epoch binding repair passed a fresh browser run. | Pause uses confirmed native clear plus a retained controller condition; explicit reactivation resets native counters. A null `active_goal` cannot prove completion. Installing a different objective while paused is unsupported. Final-source interrupted/restart and held-message qualification remain required. |
+| GitHub Copilot CLI **1.0.123**, SDK **1.0.28** | Built-in `commands.invoke(goal)`, `autopilotObjective.getState` and native autopilot. An exact native-generated activation prompt or SDK zero-message history continuation is used where required. | Real active pause via `/goal off`, rejected paused replacement without revision change, native resume/completion and Work observer completion. | This runtime has no `/goal clear`; Clear and paused replacement are unsupported. Refocusing the native objective resets its counters. Final-source restart and uncertainty qualification remain required. No application-authored activation/continuation prompt is substituted. |
+| Amplifier Unified **0.141.0**, revision `aaea70dc` | Durable native `task.get/create/update/pause/resume/block/complete/receipt`, exact task CAS and native task continuation. The installed runtime also exposes `runtime.control` goal operations. | Real native task pause, same-identity reattachment, resume and completion. A later integrated Work completed autonomously through native `task.complete`; its plan, outcome and evidence were recorded before observer closure, without a human follow-up or application continuation. | Task pause stops future continuation; this runtime reports `executionSuspensionSupported=false` and frame Pause returns409. Idle resume can arm a task without producing execution. Durable tasks have no Clear operation, and completed-task Resume is unsupported. Unrelated runtime-goal controls cannot silently replace the bound task. |
+| OpenCode native **2.4.6**, revision `9f376361`; PATH wrapper **1.18.34** | First-party `opencode.goal` evaluator/idle continuation, native command/RPC/event APIs, and ACP metadata. Chiso adds a same-process transport, not a loop. | Actual initial turn plus native continuation, two exact files and completion with no Chiso kickoff. Native pause, real interrupt, clean process shutdown, same-goal reattachment, resume, completion and Clear; integrated Work observer closure. | New chats use private native databases because the plugin assumes one server per database. Retained shared-state chats remain interactive and reject new goal controls. Paused replacement is unavailable. Native default cap is 50 rounds; Resume resets that budget. Abrupt shutdown during streamed tool input is not qualified. |
+| DeepSeek Harness **0.2.0-rc.2**, revision `639ed015` | First-party GoalService, goal tool/command and native round driver. A guarded same-process adapter exposes the installed native service through transport. | Actual two-round autonomous execution/completion without a Chiso kickoff. Native paused storage, restart/reattachment and Clear. A fresh integrated Stop case observed real process exit, then the same native ID/condition paused and disarmed; explicit resume completed the exact file. Native Work observer closure and full-reload state-root/draft/history isolation passed. | The installed SDK/ACP public transports omit this goal API. The adapter is pinned to the examined server/owner-map shape and fails explicitly on a different shape. Retained shared-state sessions are not migrated. Restart restores history with continuation disarmed. |
+| Pi CLI/SDK **1.0.2**, revision `cd32f772` | Ordinary prompt, steer, follow-up and session persistence; no native objective lifecycle was found in the installed API/RPC/commands. | Ordinary native chat replied normally. Goal control returned 422, the Goal pane explained the missing capability, and the scheduler blocked Pi Work without allocating a worker or changing harness. | **`PI_NATIVE_GOALS_MISSING`**: upstream must supply a durable native goal/control/observation mechanism before goal-backed execution can be supported. Follow-up APIs or extension/application loops are not substitutes. |
+| Antigravity managed **1.5.15** examined; official separate **1.5.30** runtime qualified in part | Native ACP `/goal`, physical generation events and native terminal marker paired with settled ACP result. | Native start/completion passed. Version1.5.30 completed real Work with all 108 ordinary metadata tools, exact files and native observer closure. | Independent native goal reads are unavailable. Version 1.5.15 failed the full-registry Work updater registration; 1.5.30 succeeded without replacing the installed binary. **The earlier ACP-cancel-only Pause pass is withdrawn:** cancelling a turn does not durably disarm the goal. Cancellation-backed retained holds and their review fixes from Work #259 must be integrated and freshly qualified before Pause/Clear is claimed here. Compatibility remains capability based. |
+| Amplifier retained legacy CLI **2026.12.11-a2d98f4**, core **2.0.2**, pinned loop-live **0.2.0** | Native CLI CommandProcessor `/goal` and loop-live coordinator state/progress/continuation guard. Only the native CLI's exact activation result is admitted. | Native execution succeeded after private dependency/provider recovery; a finite native Work reached achieved and observer closure. Real native pause and completion were observed. The user's installed interpreter was not modified. | Live resume preserves counters. Explicit settled reactivation uses the native CLI and resets counters, so it is restricted to unlimited goals. **`AMPLIFIER_COUNTER_PRESERVING_RESUME_MISSING`** names the missing upstream no-input resume API. Automatic settled resume and paused replacement are unsupported. |
+
+## Authority, history and recovery
+
+Native observations are fenced by account/state-root scope, native identity,
+attachment source, sequence, control version and current condition. A late
+snapshot cannot release a human hold or approve a different filed Work goal.
+Native terminal state alone cannot close undocumented Work: its required plan,
+outcome and evidence must already be recorded. Worker requests to mark native
+Work done are rejected; the native observer owns completion.
+
+Recovery reattaches a qualified existing native runtime and reads its current
+state. It does not send a recovery/keep-going input or replay an uncertain
+submission. A successful attachment read is not resumed progress. Native gaps,
+missing model credentials and unsupported individual controls remain explicit.
+Ordinary human text and ordinary drafts remain separate from goal execution.
+
+Historical `muxterm-work` records retain their conditions, revisions, receipts,
+Work links, transcript history and human holds. They are not native executors.
+Unfinished historical application-owned assignments are held for an explicit
+native assignment decision; migration never activates a goal, replaces a
+harness, releases a pause or fabricates completion.
+
+## Scope qualification
+
+Integrated full-document reload A→B→A used the same chat ID with two actual
+DeepSeek native identities and conditions. Each root retained its own unsent
+draft and addressed history. A real delayed A goal response released after B
+loaded could not replace B. Accepted input IDs and native execution-turn counts
+were unchanged. Same-document hash navigation is not credited as a reload;
+unauthenticated hot backend replacement without a new document is not qualified.
+
+A disposable environment used two real PAM/OS accounts under one browser
+origin and base path. Actual native Codex paused goals were linked as retained
+chat pointers; no goal ledger, lifecycle event, input or progress was seeded.
+Chiso independently read the native goals. Foreign-account goal reads and Clear
+requests returned 401 in both directions; drafts survived account round trips.
+An owned Clear returned 202 and a fresh native process read confirmed no Alpha
+goal while Bob's exact goal remained paused. Both real sessiond panes reported
+the correct OS user, and 390px Chromium had no horizontal overflow. Native and
+Chiso input/turn counts remained zero. This qualifies account/control isolation,
+not model execution without credentials. The exact owned environment was
+destroyed after verification.
+
+Detailed commands, native IDs, source fingerprints, final screenshots, actual
+results and remaining limitations belong in the PR. Verification logs and state
+inventories stay outside the repository. Final integrated-source lifecycle,
+Storybook/static checks, external review, merge and coordinated release remain
+required.
 
 ## Versioned primary evidence
 
-- [OpenCode 2.4.6 native goal implementation](https://github.com/anomalyco/opencode/blob/9f37636147b5426080bb14cac524cca7ca71f116/packages/core/src/plugin/goal.ts),
+- Codex 0.174.0 installed experimental protocol export and actual app-server
+  requests/responses; Copilot 1.0.28 installed generated RPC declarations for
+  `commands.invoke`, `autopilotObjective.getState` and `sendMessages`.
+- [Claude native goal semantics](https://code.claude.com/docs/en/goal) and the
+  installed 0.3.284 SDK `SDKActiveGoalMessage` declaration. The documentation is
+  rolling; the examined CLI/SDK versions are listed above.
+- [OpenCode native goal implementation](https://github.com/anomalyco/opencode/blob/9f37636147b5426080bb14cac524cca7ca71f116/packages/core/src/plugin/goal.ts),
   [RPC schema](https://github.com/anomalyco/opencode/blob/9f37636147b5426080bb14cac524cca7ca71f116/packages/schema/src/goal.ts),
-  [ACP goal metadata](https://github.com/anomalyco/opencode/blob/9f37636147b5426080bb14cac524cca7ca71f116/packages/cli/src/acp/sessions.ts).
-- [Unified installed revision task controller](https://github.com/microsoft/amplifier-unified/blob/aaea70dc1a608a80a76b001334bf00daa5b4f4ca/amplifier_web/task_continuity.py),
+  [ACP metadata](https://github.com/anomalyco/opencode/blob/9f37636147b5426080bb14cac524cca7ca71f116/packages/cli/src/acp/sessions.ts).
+- [Unified native task controller](https://github.com/microsoft/amplifier-unified/blob/aaea70dc1a608a80a76b001334bf00daa5b4f4ca/amplifier_web/task_continuity.py),
   [runtime controls](https://github.com/microsoft/amplifier-unified/blob/aaea70dc1a608a80a76b001334bf00daa5b4f4ca/amplifier_web/runtime_controls.py),
   [native conversation actions](https://github.com/microsoft/amplifier-unified/blob/aaea70dc1a608a80a76b001334bf00daa5b4f4ca/amplifier_web/service.py).
-- [DeepSeek installed goal service](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/goal/goal/README.md),
+- [DeepSeek goal service](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/goal/goal/README.md),
   [native round driver](https://github.com/deepseek-ai/deepseek-harness/blob/639ed015397290b3745d163aafe02ffee4aa3f84/packages/goal/goal-round-driver/README.md),
   [SDK protocol](https://github.com/deepseek-ai/deepseek-harness/tree/639ed015397290b3745d163aafe02ffee4aa3f84/packages/sdk/protocol).
-- [Pi installed version source](https://github.com/earendil-works/pi/tree/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent).
-- [Claude native goal semantics](https://code.claude.com/docs/en/goal), plus the installed SDK's `SDKActiveGoalMessage` declaration. Documentation is rolling; installed versions are listed above.
-- [Amplifier installed CLI revision](https://github.com/microsoft/amplifier-app-cli/tree/a2d98f4358f23bcd5ddcab5e268b2650f173f95d),
-  [pinned loop-live implementation](https://github.com/microsoft/amplifier-module-loop-live/tree/36d242ed2a3a061e2e670779ca646edf85f006be).
-
-The installed Copilot generated RPC declarations are primary evidence for
-`sendMessages`, `commands.invoke` and `autopilotObjective.getState`. The installed Codex 0.174.0 experimental protocol export confirms goal get/set/clear, status and `origin: "user" | "automatic"`; missing provenance supplies no user authorization. Antigravity advertised commands, all native runtime
-receipts and durable final browser evidence remain required before publication.
-
-## Retained application-owned goals
-
-`muxterm-work` is a historical mode, not a native executor. Retained records keep
-their conditions, revisions, owners, input receipts and transcript history.
-No migration activates a native goal, replaces a selected harness, releases a
-human pause, interrupts an existing turn or fabricates completion. The scheduler
-holds unfinished application-owned assignments with an explicit blocker. An
-operator must inspect existing effects and explicitly authorize a native
-assignment before execution can resume. Historical terminal Work stays intact.
-
-## Verification and delivery status
-
-Implementation and qualification are in progress. Required native/browser
-lifecycle evidence, unsupported scheduler behavior, account/project/state-root
-isolation, final screenshots, Storybook checks, review, merge and coordinated
-release remain outstanding. Static checks alone do not qualify a harness.
-
-## Installed native runtime observations so far
-
-These are real native-runtime checks through the adapter, not browser/sessiond
-qualification. The final PR must include the remaining end-to-end evidence.
-
-- Unified 0.141.0 created task `eeb08112-3b0d-4845-b40e-755c05d1bcbe` in
-  native session `d1ccbfc1-f995-8d81-866c-0dd42df0063f`, observed it working,
-  reattached and read native revision 2 as completed. Its expected marker file
-  was written. A fresh fixture then passed task pause → reattach paused →
-  task resume → completed. All three inspected execution fixtures completed;
-  each native history contains exactly one original objective input.
-- Unified's selected native runtime advertised frame suspension as unsupported
-  and returned HTTP 409. The adapter now checks that capability and uses native
-  task pause otherwise. It does not claim that the in-flight turn stopped.
-- DeepSeek 0.2.0-rc.2 completed a real two-round fixture on its installed
-  `openai` route with `gpt-5.4-mini`: native round 1 wrote the first file and
-  native round 2 wrote the second and completed the goal. No Chiso initial
-  prompt or continuation was sent. Native create-paused, process restart,
-  same-goal recovery with activation disarmed, and native clear also passed.
-  A Boomer-provider attempt disarmed without creating the files, and its nested
-  model catalog rejected `gpt-6.1-sol`; neither failure counted as success.
-- The DeepSeek adapter adds only transport. It uses the exported native SDK
-  server and public GoalService/AgentRegistry APIs. Session opening bridges the
-  source-pinned SDK server's existing owner map and open method, guarded at
-  startup. This coupling must be requalified before changing that SDK version.
-- New Unified identities include Chiso's account/state-root namespace and
-  project. New DeepSeek state is stored under that namespace and chat identity;
-  native credentials remain at the user's configured native credential source.
-  Retained DeepSeek sessions keep their old state and reject new native goal
-  control rather than silently migrating history. A real native check reused
-  one Chiso chat ID in two namespaces, retained distinct native identities and
-  paused objectives, and restored namespace A without observing B's condition.
-  This does not replace the required real-browser account/project checks.
-
-## Additional native transport evidence
-
-OpenCode 2.4.6 passed real native start and completion, then an initial turn plus
-one built-in native continuation (`rounds=1`) created the two requested files
-and completed the goal. No Chiso kickoff or keep-going input was sent. A clean
-native pause, actual parent/server termination, reattachment with the same goal
-identity, resume, completion and clear passed. The adapter waits for those owned
-processes to exit before reusing their runtime. A separate abrupt shutdown while
-tool input was streaming resumed to a native active state but did not complete
-inside the observation window. That fixture was explicitly cleared and stopped;
-it is not counted as a passing interrupted-restart qualification.
-
-The native plugin's startup source explicitly assumes one server per database.
-New Chiso sessions therefore use private native data/state roots, while retained
-shared-state sessions keep their identities and history and reject new native
-goal controls. Existing provider configuration and explicit selection stay in
-place; missing credentials on a private native profile remain an honest setup
-gate. Ordinary chat remains available when the goal transport/version is not
-qualified. The transport package carries only native commands, reads and event
-subscriptions, not evaluator logic or continuation prompts.
-
-Antigravity's real managed CLI 1.5.15 run produced native activity, wrote and
-verified its fixture file, emitted the final `GOAL_COMPLETE` marker, and settled
-the original ACP prompt with `end_turn`. The adapter now requires both signals,
-correlated to the original goal control input. Inline text alone cannot complete
-Work, and old marker-only records remain history without automatic completion.
-The native command stays first and exact rather than receiving an inbox/context
-prefix that could turn it into an ordinary prompt. Primary references:
-[CLI command reference](https://antigravity.google/docs/cli/reference/),
-[the exact release](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.15).
-
-All native transport events now carry their immutable account/state-root scope;
-the server rejects events from another scope before storing them. Cached native
-sessions reject commands from a different scope rather than reusing that handle.
-Amplifier's new native transcripts and all new event-only goal receipts are also
-scoped. Retained stores and records are not deleted or silently migrated.
-
-## First integrated browser/sessiond observations
-
-The isolated Make instance on 8313 used a fresh real browser and its own
-sessiond built from this worktree. Codex, Claude, Copilot, DeepSeek, OpenCode
-and Antigravity each executed a native goal, wrote the requested fixture file
-and produced authoritative native completion. Codex also preserved a human
-pause while installing its next exact objective, then resumed and completed it.
-A repeated original set client reference retained one receipt and control
-revision without another execution. A scheduler-owned Codex Work created a
-fresh worker, observed native execution and reached done with the verified file.
-
-Pi's ordinary chat replied normally. Goal control returned 422, its real Goal
-pane explained the missing native lifecycle, and the scheduler blocked filed
-Pi Work with no worker identity and no harness fallback. This verifies the
-unsupported path; it does not supply the missing upstream capability.
-
-Unified's first execution wrote and verified its file but left the durable task
-active while idle. Chiso exposed awaiting native observation. A separate human
-follow-up explicitly requested native task.complete, which then completed the
-durable task. This is not autonomous completion without human input.
-
-Native paused-objective installation is supported only where a real native
-store/control can retain that exact non-running objective. Claude, Copilot,
-legacy Amplifier, Antigravity and OpenCode reject paused replacement before
-changing the filed condition. Native pause/clear semantics remain available
-where supported; a cancellation receipt cannot stand in for installing a
-different objective. A changed native objective without explicit human Work
-scope approval blocks Work while preserving its filed condition and revisions.
-
-The first pass found a Claude pause epoch being treated as a new condition
-revision. The control-binding fix, final restart/uncertainty/steering checks,
-retained and browser scope cases, Storybook and durable PR screenshots remain
-required. Detailed local outputs are intentionally outside the repository.
+- [Pi examined source](https://github.com/earendil-works/pi/tree/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent).
+- [Antigravity goal cancellation](https://antigravity.google/docs/commands/goal/),
+  [ACP cancellation](https://antigravity.google/docs/ide/extensions/acp/), and
+  [examined 1.5.15 release](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.15).
+  ACP cancellation alone is a turn operation, not proof of goal disarm.
+- [Legacy Amplifier CLI](https://github.com/microsoft/amplifier-app-cli/tree/a2d98f4358f23bcd5ddcab5e268b2650f173f95d)
+  and [pinned loop-live implementation](https://github.com/microsoft/amplifier-module-loop-live/tree/36d242ed2a3a061e2e670779ca646edf85f006be).
