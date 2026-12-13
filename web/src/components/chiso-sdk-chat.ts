@@ -788,6 +788,8 @@ export class ChisoSDKChat extends LitElement {
       const updated = sdkChats.chats.find(chat => chat.id === this.sessionId && (chat.remoteHost || '')===host);
       if (updated) {
         this.chat = updated;
+        if (this.restoringView && !this.stream && !this.isSubmitting(this.sessionId) && !this.pendingInputs.size)
+          this.busy = updated.state === 'working';
         this.recoveryRequired = updated.state === 'uncertain' && !updated.recoveryChecking;
       }
       this.syncWorkSubscriptions();
