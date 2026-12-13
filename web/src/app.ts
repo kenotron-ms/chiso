@@ -3013,7 +3013,7 @@ export class ChisoApp extends LitElement {
     if(n.projectId) panel.projectId=n.projectId;
     dialog.append(close,panel,this._renderWorkBubbles('notification')); document.body.append(dialog); dialog.open=true; await panel.updateComplete;
     if(!current() || !dialog.isConnected)return;
-    if (n.workId) panel.showWorkItem(n.workId);
+    if (n.workId) await panel.showWorkItem(n.workId,undefined,undefined,navigation.signal);
     else if (n.repo || n.sourceId) await panel.showInbox(n.sourceId || '');
   };
 

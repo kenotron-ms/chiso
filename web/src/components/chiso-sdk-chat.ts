@@ -1182,7 +1182,7 @@ export class ChisoSDKChat extends LitElement {
     this.openWorkTitle = title || this.workSources.get(host ?? this.chat?.remoteHost ?? '')?.items.find(work=>work.id===id)?.title || 'Work item';
     this.setPaneMode('split');
     await this.updateComplete;
-    await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showWorkItem(id, host, notice, goalRevision);
+    await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showWorkItem(id,host,notice,goalRevision,signal);
   }
   private stageFileReference(event: CustomEvent<{ path: string; selected?: string }>) {
     this.stopDictation();

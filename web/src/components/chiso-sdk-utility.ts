@@ -624,14 +624,18 @@ export class ChisoSDKUtility extends LitElement {
   }
   @state() private workHost?: string;
 
-  async showWorkItem(id: string, host?: string, notice?: string, goalRevision?: number): Promise<void> {
+  async showWorkItem(id: string, host?: string, notice?: string, goalRevision?: number, signal?:AbortSignal): Promise<void> {
+    if(signal?.aborted)return;
     this.workHost = host;
     this.showPanel('coordination');
     await this.updateComplete;
+    if(signal?.aborted)return;
     const work = this.querySelector<import('./chiso-chat-coordination.js').ChisoChatCoordination>('chiso-chat-coordination');
     await work?.updateComplete;
-    work?.showWorkItem(id, notice, goalRevision);
+    if(signal?.aborted)return;
+    await work?.showWorkItem(id,notice,goalRevision,signal);
   }
+
   setVoiceLevels(levels: readonly number[]): void {
     this.querySelector<ChisoVoiceCompanion>('chiso-voice-companion')?.setLevels(levels);
   }
