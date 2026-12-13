@@ -208,6 +208,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		var header struct {
 			SessionID      string    `json:"sessionId"`
+			Harness        string    `json:"harness"`
 			At             time.Time `json:"at"`
 			Type           string    `json:"type"`
 			Text           string    `json:"text"`
@@ -215,6 +216,7 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 			Name           string    `json:"name"`
 			ToolID         string    `json:"toolId"`
 			InputID        string    `json:"inputId"`
+			GenerationID   string    `json:"generationId"`
 			ChildSessionID string    `json:"childSessionId"`
 			Kind           string    `json:"kind"`
 			Failed         bool      `json:"failed"`
@@ -262,17 +264,24 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 		if header.Type == "tool.started" || header.Type == "tool.completed" {
 			flushAssistant()
 			if header.Type == "tool.started" && header.InputID == "" {
-				events = append(events, json.RawMessage(`{"type":"assistant.interim"}`))
+				interim, _ := json.Marshal(struct {
+					Type         string `json:"type"`
+					Harness      string `json:"harness,omitempty"`
+					GenerationID string `json:"generationId,omitempty"`
+				}{"assistant.interim", header.Harness, header.GenerationID})
+				events = append(events, interim)
 			}
 			activity, _ := json.Marshal(struct {
-				Type    string `json:"type"`
-				Name    string `json:"name"`
-				ToolID  string `json:"toolId"`
-				InputID string `json:"inputId,omitempty"`
-				ItemID  string `json:"itemId,omitempty"`
-				Kind    string `json:"kind"`
-				Failed  bool   `json:"failed"`
-			}{"work.activity", header.Name, header.ToolID, header.InputID, header.ItemID, strings.TrimPrefix(header.Type, "tool."), header.Failed})
+				Type         string `json:"type"`
+				Harness      string `json:"harness,omitempty"`
+				GenerationID string `json:"generationId,omitempty"`
+				Name         string `json:"name"`
+				ToolID       string `json:"toolId"`
+				InputID      string `json:"inputId,omitempty"`
+				ItemID       string `json:"itemId,omitempty"`
+				Kind         string `json:"kind"`
+				Failed       bool   `json:"failed"`
+			}{"work.activity", header.Harness, header.GenerationID, header.Name, header.ToolID, header.InputID, header.ItemID, strings.TrimPrefix(header.Type, "tool."), header.Failed})
 			events = append(events, activity)
 			continue
 		}
@@ -280,9 +289,9 @@ func (s *Server) handleSDKChatHistory(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if header.Type == "assistant.delta" {
-			if assistant == nil || assistant.ItemID != header.ItemID {
+			if assistant == nil || assistant.ItemID != header.ItemID || assistant.GenerationID != header.GenerationID || assistant.Harness != header.Harness {
 				flushAssistant()
-				assistant = &sdkEvent{SessionID: header.SessionID, At: header.At, Type: header.Type, ItemID: header.ItemID}
+				assistant = &sdkEvent{SessionID: header.SessionID, Harness: header.Harness, At: header.At, Type: header.Type, ItemID: header.ItemID, GenerationID: header.GenerationID}
 			}
 			assistant.Text += header.Text
 			continue

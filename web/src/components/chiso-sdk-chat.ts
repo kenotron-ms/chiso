@@ -2259,8 +2259,9 @@ export class ChisoSDKChat extends LitElement {
         else { blocks.splice(at, 0, block); if (at <= this.turnStart) this.turnStart++; }
       }
     } else if (event.type === 'assistant.interim' && !orderedAssistantText) {
-      const last = blocks[blocks.length - 1];
-      if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
+      const index = harness === 'antigravity' && ownedTurn !== undefined ? blocks.findLastIndex(b => b.turn === ownedTurn) : blocks.length - 1;
+      const last = blocks[index];
+      if (last?.kind === 'assistant' && last.channel !== 'voice' && !last.done) blocks[index] = { ...last, kind:'commentary', done:true };
     } else if (event.type === 'work.activity' || event.type === 'tool.started' || event.type === 'tool.completed') {
       const compact = event.type === 'work.activity';
       const completed = event.type === 'tool.completed' || compact && event.kind === 'completed';
