@@ -69,6 +69,9 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  assert.ok(args.includes(fixture.entry),'Refuse to signal a controller outside this owned fixture');
  process.kill(second.root,'SIGKILL');
  await until(async()=>!await live(second.root)&&!await live(second.helper));
+ // Process exit precedes the watcher completing its ownership cleanup. Wait
+ // for the authoritative absent scope before taking a new confirmation fence.
+ await until(async()=>{const runtime=await status();return !runtime.instanceId&&['stopped','not-started'].includes(runtime.state)});
  const third=await force();assert.notEqual(second.root,third.root);
  const missing=await page.evaluate(async()=>{const r=await fetch('/api/ai/agents/codex/runtime/force-restart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})});return{status:r.status,outcome:r.headers.get('X-Chiso-Runtime-Outcome')}});
  assert.equal(missing.status,400);assert.equal(missing.outcome,'failed');assert.equal((await status()).instanceId,third.runtime.instanceId);
