@@ -62,9 +62,13 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 		args["allowed"] = []string{"upload"}
 		return []string{"path"}, service, nil
 	case "submit":
-		if tool.SubmissionDigest != "" || len(tool.Reference) > 0 || !slices.Contains([]string{"preparing", "not_submitted", "failed"}, run.Phase) {
+		if len(tool.Reference) > 0 || !slices.Contains([]string{"preparing", "not_submitted", "failed"}, run.Phase) {
 			return nil, "", fmt.Errorf("submission already reserved; inspect its original receipt")
 		}
+		// A proven local setup failure may be retried with the same frozen
+		// request and canonical operation ID. The caller's digest and effect
+		// fences below still reject changed scope or uncertain prior effects;
+		// the canonical receipt prevents an accepted create from redispatching.
 		preflightID := stringValue(args["preflight_call_id"])
 		call, found, err := retainedResolveCall(root, preflightID, tool.Calls)
 		if err != nil || !found || call.Capability != "preflight" {
