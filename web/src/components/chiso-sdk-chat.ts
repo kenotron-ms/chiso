@@ -2076,6 +2076,8 @@ export class ChisoSDKChat extends LitElement {
         for (const block of this.blocks) if (block.turn === ownedTurn && block.inputDelivery && (!event.inputIds?.length || !!block.id && event.inputIds.includes(block.id))) block.inputDelivery = 'uncertain';
       }
       this.turnFinished.set(ownedTurn, Date.parse(event.at || '') || this.turnFinished.get(ownedTurn) || Date.now());
+      this.blocks = this.blocks.map(block => block.turn === ownedTurn && (block.kind === 'assistant' || block.kind === 'commentary')
+        ? {...block, done:true} : block);
       if (!this.replaying) this.requestUpdate();
       return;
     }
