@@ -482,7 +482,7 @@ async function prepareContinuation(cmd) {
   } finally { forgetOriginFile(target.originFile); }
 }
 
-async function command(cmd) {
+async function command(cmd, persistSubmission) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
   const existing=sessions.get(sessionId);
   if(existing&&cmd.scope&&existing.scope!==cmd.scope)
@@ -917,6 +917,7 @@ ${input.content || ''}`;
         surface: 'native-prompt-reference', indexes: included ? indexes : pointers });
     }
     if (s.acp) {
+      if (s.harness === 'antigravity') input.persistSubmission = persistSubmission;
       return await s.acp.send(input, s.harness === 'antigravity' ? releaseAdmission : undefined);
     }
     if (s.copilot) return await s.copilot.send(input);
@@ -1008,6 +1009,7 @@ ${input.content || ''}`;
 }
 const server = net.createServer(client => {
   clients.add(client); let buffer = '';
+  const journalAcks = new Map();
   client.on('error', () => clients.delete(client));
   client.on('data', chunk => {
     buffer += chunk;
@@ -1017,11 +1019,26 @@ const server = net.createServer(client => {
       let cmd;
       try { cmd = JSON.parse(line); } catch { client.write(JSON.stringify({ v: 1, error: 'invalid JSON' }) + '\n'); continue; }
       if (cmd.v !== 1 || !cmd.requestId) { client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: 'unsupported protocol' }) + '\n'); continue; }
-      Promise.resolve().then(() => command(cmd)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
+      if (cmd.journalAck === true) {
+        const pending = journalAcks.get(cmd.requestId);
+        if (pending) { journalAcks.delete(cmd.requestId); clearTimeout(pending.timer); cmd.error ? pending.reject(new Error(cmd.error)) : pending.resolve(); }
+        continue;
+      }
+      const persistSubmission = event => new Promise((resolve, reject) => {
+        if (client.destroyed) { reject(new Error('Input journal connection closed before native dispatch')); return; }
+        const timer = setTimeout(() => { journalAcks.delete(cmd.requestId); reject(new Error('Input journal acknowledgement unavailable; native dispatch was not started')); }, 10000);
+        journalAcks.set(cmd.requestId, { resolve, reject, timer });
+        client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, journal: event }) + '\n');
+      });
+      Promise.resolve().then(() => command(cmd, persistSubmission)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
         .catch(error => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: String(error.message || error) }) + '\n'));
     }
   });
-  client.on('close', () => clients.delete(client));
+  client.on('close', () => {
+    clients.delete(client);
+    for (const pending of journalAcks.values()) { clearTimeout(pending.timer); pending.reject(new Error('Input journal connection closed before native dispatch')); }
+    journalAcks.clear();
+  });
 });
 server.listen(socketPath);
 

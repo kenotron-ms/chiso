@@ -442,6 +442,10 @@ func (h *sdkChatHost) notifyCatalogLocked(id string) {
 	}
 }
 func (h *sdkChatHost) appendEvent(event sdkEvent) {
+	_ = h.appendEventDurable(event)
+}
+
+func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if event.WorkID != "" && (event.Type == "work.attention" || event.Type == "work.goal.proposed") {
 		// Journal replay must carry the producing account, including when an
 		// SSH alias later resolves to another account with matching chat IDs.
@@ -454,7 +458,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		event.At = time.Now().UTC()
 	}
 	if event.Type == "thinking.delta" {
-		return
+		return nil
 	}
 	if event.Type == "input.accepted" {
 		// The server's dispatch record, keyed by input ID, owns attribution.
@@ -475,7 +479,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		scope, err := h.accountScope()
 		if err != nil || scope != event.RuntimeScope {
 			h.mu.Unlock()
-			return
+			return fmt.Errorf("event runtime scope does not match current account")
 		}
 	}
 	c := h.chats[event.SessionID]
@@ -489,18 +493,18 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			}
 		}
 		h.mu.Unlock()
-		return
+		return fmt.Errorf("chat is unavailable for event admission")
 	}
 	if event.Type == "session.recovery-required" {
 		incident := h.recoveryIncidents[event.IncidentKey]
 		if incident == nil {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 		target := incident.Chats[c.ID]
 		if target == nil || target.EventID != event.InputID || target.State != "required" {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 	}
 	event.Harness = c.Harness
@@ -518,12 +522,12 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	if event.Type == "error" && c.State == "uncertain" && strings.TrimSpace(event.Message) == "" && len(event.InputIDs) > 0 {
 		log.Printf("ignoring empty runtime-close error for uncertain SDK chat %s", c.ID)
 		h.mu.Unlock()
-		return
+		return nil
 	}
 	if c.Harness == "amplifier-unified" && (strings.HasPrefix(event.ID, "unified:") || event.Cumulative) {
 		if !h.acceptUnifiedEventLocked(&event) {
 			h.mu.Unlock()
-			return
+			return nil
 		}
 	}
 	if event.Type == "error" {
@@ -538,7 +542,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	}
 	if h.observeRecoveryNotificationLocked(c, &event) {
 		h.mu.Unlock()
-		return
+		return nil
 	}
 	if event.Type == "session.started" {
 		c.GoalSourceID = event.GoalSourceID
@@ -586,6 +590,17 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		if event.RuntimeScope != "" && c.Harness != "amplifier-unified" {
 			c.NativeExecutionAt = event.At
 			c.NativeExecutionNativeID = c.NativeID
+		}
+	case "input.submitted":
+		if c.Harness == "antigravity" {
+			if c.State != "working" {
+				c.TurnStartedAt = event.At
+				c.LastTurnSeconds = 0
+				c.LastTurnOutcome = ""
+				c.LastOutput = ""
+			}
+			c.State = "working"
+			c.LastActivity = "Waiting for native confirmation"
 		}
 	case "input.accepted":
 		c.RecoveryChecking = false
@@ -669,7 +684,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 	if !goalSnapshotObserved {
 		h.observeGoalLocked(c, event)
 	}
-	_ = h.saveLocked(c)
+	snapshotErr := h.saveLocked(c)
 	delivery := h.planSubscriptionsLocked(event)
 	pendingSaved := false
 	if len(delivery.Inbox) > 0 {
@@ -699,6 +714,9 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 			err = closeErr
 		}
 	}
+	if err == nil && event.Type == "input.submitted" {
+		err = snapshotErr
+	}
 	if err == nil {
 		if goalSnapshotCurrent {
 			h.projectWorkGoalObservationLocked(c, event)
@@ -721,7 +739,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		}
 	}
 	switch event.Type {
-	case "session.renamed", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required", "goal.progress":
+	case "session.renamed", "input.submitted", "input.accepted", "turn.started", "turn.completed", "turn.cancelled", "error", "session.uncertain", "session.recovery-required", "goal.progress":
 		h.notifyCatalogLocked(event.SessionID)
 	}
 	// Name once after the opening turn settles. The native title store is
@@ -746,6 +764,7 @@ func (h *sdkChatHost) appendEvent(event sdkEvent) {
 		h.onEvent(event)
 	}
 
+	return err
 }
 
 // Unified sends full snapshots. Reconstruct the display projection from the
@@ -1373,10 +1392,38 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		}
 		var reply struct {
 			RequestID string          `json:"requestId"`
+			Journal   *sdkEvent       `json:"journal"`
 			Result    json.RawMessage `json:"result"`
 			Error     string          `json:"error"`
 		}
 		if json.Unmarshal(line, &reply) != nil || reply.RequestID != id {
+			continue
+		}
+		if reply.Journal != nil {
+			event := *reply.Journal
+			input, _ := args["input"].(map[string]any)
+			h.mu.Lock()
+			chat := h.chats[event.SessionID]
+			valid := chat != nil && !chat.Archived && chat.Harness == "antigravity" && op == "send" &&
+				event.SessionID == args["sessionId"] && event.InputID != "" && event.InputID == input["id"] &&
+				event.Type == "input.submitted" && (event.Kind == "user" || event.Kind == "steer") &&
+				(event.Source == "" || event.Source == "browser" || event.Source == "side-chat") && event.Source == input["source"] &&
+				event.Text == input["displayContent"]
+			h.mu.Unlock()
+			var journalErr error
+			if !valid {
+				journalErr = errors.New("invalid native input submission barrier")
+			} else {
+				journalErr = h.appendEventDurable(event)
+			}
+			ack := map[string]any{"v": 1, "requestId": id, "journalAck": true}
+			if journalErr != nil {
+				ack["error"] = journalErr.Error()
+			}
+			data, _ := json.Marshal(ack)
+			if _, err := conn.Write(append(data, '\n')); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if reply.Error != "" {
