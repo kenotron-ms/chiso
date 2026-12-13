@@ -1,4 +1,3 @@
-import './chiso-work-bubbles.js';
 import { composeDraftMemory as draftCache, composeDraftFailures as draftStorageFailures, retainedComposeFiles as retainedComposeAttachments, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
@@ -474,7 +473,6 @@ export class ChisoSDKChat extends LitElement {
     .chat { container-type:inline-size; container-name:chat-column; position:relative; flex:1; min-width:0; display:flex; flex-direction:column; background-color:var(--ui-chat-backdrop-color); }
     .chat::before { content:''; position:absolute; inset:0; pointer-events:none; background:var(--ui-chat-art-ink); mask:var(--ui-chat-backdrop-mask) 0 0/var(--ui-chat-backdrop-tile-size) var(--ui-chat-backdrop-tile-size) repeat; }
     .chat > * { position:relative; }
-    .chat > chiso-work-bubbles { position:absolute; }
     :host([side-mode]) .chat { background-color:var(--ui-surface-base); }
     :host([side-mode]) .chat::before { display:none; }
     .body { flex:1; min-height:0; overflow:auto; padding:var(--ui-space-10) var(--ui-space-8) var(--ui-space-11); display:flex; flex-direction:column; scrollbar-width:none; overflow-anchor:none; }
@@ -3963,10 +3961,7 @@ export class ChisoSDKChat extends LitElement {
         @utility-toggle=${() => this.toggleUtilityPane()}></chiso-shell-actions>
     </chiso-ui-screen-header>
     <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
-    ${!this.sideMode && this.chat ? html`<chiso-work-bubbles .hostId=${this.chat.remoteHost || ''} .projectId=${this.chat.workspaceId || ''} @bubble-work-open=${(event:CustomEvent<{id:string;host:string;ownerOnly:boolean}>)=>{
-      event.stopPropagation();
-      this.dispatchEvent(new CustomEvent('work-open',{bubbles:true,composed:true,cancelable:true,detail:{...event.detail,source:this}}));
-    }}></chiso-work-bubbles>` : nothing}
+
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<chiso-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</chiso-ui-feedback>`}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">

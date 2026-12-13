@@ -1,5 +1,7 @@
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
+import './components/chiso-work-bubbles.js';
+import type { ChisoWorkBubbles } from './components/chiso-work-bubbles.js';
 import { showWorkBubble } from './lib/work-bubbles.js';
 import { hasBrowserStorageScope } from './lib/browser-storage.js';
 import type { ChisoChatCoordination } from './components/chiso-chat-coordination.js';
@@ -1743,9 +1745,42 @@ export class ChisoApp extends LitElement {
     ></chiso-settings-surface>`;
   }
 
+  private _globalWorkBubbles?:ChisoWorkBubbles;
+  private _renderWorkBubbles() {
+    if(!this._globalWorkBubbles) {
+      this._globalWorkBubbles=document.createElement('chiso-work-bubbles') as ChisoWorkBubbles;
+      this._globalWorkBubbles.addEventListener('bubble-focus-return',()=>{
+        if(this._overlayPanel) {
+          this.renderRoot.querySelector('chiso-settings-surface')?.shadowRoot?.querySelector<HTMLElement>('[accessible-label="Close settings"]')?.focus({preventScroll:true});
+        }else {
+          const chat=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+          if(chat)chat.focusComposer();
+          else {const content=this.renderRoot.querySelector<HTMLElement>('.content-area');if(content){content.tabIndex=-1;content.focus({preventScroll:true});}}
+        }
+      });
+      this._globalWorkBubbles.addEventListener('bubble-work-open',event=>void this._onBubbleWorkOpen(event as CustomEvent<{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}>));
+    }
+    this._globalWorkBubbles.hostIds=['',...sdkChats.remoteHosts.filter(host=>host.state==='connected').map(host=>host.id)];
+    return this._globalWorkBubbles;
+  }
+
+  private _onBubbleWorkOpen = async (event:CustomEvent<{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}>):Promise<void> => {
+    event.stopPropagation();
+    const {id,host,ownerOnly,ownerSessionId,projectId}=event.detail;
+    if(ownerOnly) {
+      if(!ownerSessionId)return;
+      const owner=await readChatReference({sessionId:ownerSessionId,host}).catch(()=>undefined);
+      if(owner && !owner.archived)await this._showChatReference({sessionId:ownerSessionId,host});
+      return;
+    }
+    const source=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    if(source)await this._navigateWork(id,host,source);
+    else await this._onNotificationOpen(new CustomEvent('notification-open',{detail:{workId:id,host,projectId}}));
+  };
+
   render() {
     if (this._chatPopout && this._sdkChatId) {
-      return html`<div class="popout-chrome">
+      return html`${this._renderWorkBubbles()}<div class="popout-chrome">
         <div class="window-chrome" aria-hidden="true"></div>
         <div class="popout-chat">
           ${keyed(JSON.stringify([this._chatHostForSurface(),this._sdkChatId]),html`<chiso-sdk-chat .standalone=${true} .remoteHost=${this._chatHostForSurface()} .sessionId=${this._sdkChatId}
@@ -1765,6 +1800,7 @@ export class ChisoApp extends LitElement {
       : '';
 
     return html`
+      ${!this._overlayPanel ? this._renderWorkBubbles() : ''}
       <div class="window-chrome ${isWide ? 'integrated' : ''}">
         <chiso-title-bar window-chrome .chatTitle=${chatTitle}></chiso-title-bar>
       </div>
@@ -1976,7 +2012,7 @@ export class ChisoApp extends LitElement {
         @workspace-create-submit=${this._submitCreate}></chiso-workspace-create-dialog>` : '')}
       ${this._overlayPanel ? html`
         <chiso-ui-dialog class="settings-dialog" history-navigation open size="wide" label="Settings" @history-back=${this._onSettingsHistoryBack} @dismiss=${this._closeOverlayPanel}>
-          <div class="overlay-body">${this._renderSettings(!isWide)}</div>
+          <div class="overlay-body">${this._renderSettings(!isWide)}${this._renderWorkBubbles()}</div>
         </chiso-ui-dialog>
       ` : ''}
       ${this._paletteProjectPanel ? html`<dialog class="palette-project-panel" aria-label=${`Project ${this._paletteProjectPanel.name}`} @chat-open=${(event: Event) => {

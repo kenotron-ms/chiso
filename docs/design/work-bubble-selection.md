@@ -1,0 +1,11 @@
+# App-wide Work bubbles
+
+The application owns one floating-plan element. It remains mounted across ordinary routes and moves into the native Settings dialog while Settings is open, so modal focus and browser inertness still apply. Confirmation dialogs remain above it. Chats and utility panes only expose actions against the shared selection.
+
+Selection keys are browser-account/base-path scoped and contain the transport host and authenticated Work namespace. The namespace identifies the account and state root. Project is no longer a selection partition. Rendered items always come from the authenticated shared Work snapshot; persisted IDs never supply titles, plans or owner identities. An unavailable item exposes an unavailable state and removal, without using old metadata. Disconnected remote transports are removed from the visible group until reconnected and reauthenticated. The existing per-host snapshot is shared; an empty group performs an identity read and releases its subscription.
+
+On an authenticated snapshot, legacy project keys for that exact host and namespace are scanned. Accessible IDs are merged into the new key and deduplicated. The new key is written before those IDs are consumed from legacy keys, so Unwatch cannot resurrect them. Inaccessible IDs remain quarantined in their original keys. Keys belonging to other accounts, base paths, hosts or state roots are never imported. An imported union above the normal five-item limit remains intact and can be reduced through Unwatch; adding an item still respects the limit.
+
+Each visible target uses the pair of transport host and opaque Work ID. Work references are labels, never navigation identity. Origin project and owner come from the current Work snapshot. All existing Watch controls and the acknowledged MCP route use the same selection operation; selecting Work never changes its execution or sends a chat message.
+
+Placement is browser-account and local Work-namespace scoped. Pointer release preserves an interior point. Arrow keys move in steps; Delete removes the focused bubble. Opening a card temporarily constrains its geometry and closing it restores the chosen collapsed point. Resize and the visual viewport constrain reachable controls. Native titlebar space and safe areas remain outside the drag region.
