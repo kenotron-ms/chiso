@@ -393,7 +393,19 @@ func persistedWorkAntigravityGoal(condition string, goal goalDocument, chat *sdk
 			Revision int    `json:"revision"`
 			Source   string `json:"source"`
 		}
-		if json.Unmarshal(event.Raw, &marker) != nil || marker.Revision != goal.RequestedRevision || marker.Source != "agy-acp-marker" {
+		if json.Unmarshal(event.Raw, &marker) != nil {
+			return nil
+		}
+		if marker.Source == "" {
+			// Observational reads retain the native snapshot inside raw.
+			var snapshot struct {
+				Raw json.RawMessage `json:"raw"`
+			}
+			if json.Unmarshal(event.Raw, &snapshot) != nil || json.Unmarshal(snapshot.Raw, &marker) != nil {
+				return nil
+			}
+		}
+		if marker.Revision != goal.RequestedRevision || marker.Source != "agy-acp-marker" {
 			return nil
 		}
 		if event.GoalControlVersion != nil {

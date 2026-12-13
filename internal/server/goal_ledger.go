@@ -369,7 +369,7 @@ func goalCapabilityGap(harness string) string {
 	case "copilot":
 		return "Native Copilot /goal objective and autopilot mode. Pause uses /goal off; resume refocuses the objective and resets native counters. This runtime does not support /goal clear."
 	case "antigravity":
-		return "Native agy ACP /goal. Pause and Clear wait for native ACP cancellation. Completion uses CLI lifecycle markers; independent native goal reads are unavailable."
+		return "Native /goal execution. Pause cancels the native goal and holds its unchanged objective; Resume explicitly starts it again. Cancellation requires its native lifecycle marker and completed request. Independent native goal reads are unavailable."
 	default:
 		return "Native goal controls are unavailable for this harness."
 	}
@@ -449,6 +449,12 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 		if err := h.syncGoalWorkScopeLocked(chat, accepted, event); err != nil {
 			chat.GoalReason = "Native Work synchronization pending: " + err.Error()
 			return false
+		}
+	}
+	if !staleSnapshot && chat.Harness == "antigravity" && accepted.NativeGoal != nil {
+		chat.Goal, chat.GoalState = accepted.NativeGoal.Condition, accepted.State
+		if accepted.State == "cleared" {
+			chat.Goal = ""
 		}
 	}
 	return !staleSnapshot

@@ -590,14 +590,14 @@ export class ACPStream {
     if (this.busy && (['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan'].includes(update.sessionUpdate)
       || (update.sessionUpdate === 'session_info_update' && update._meta?.piAcp?.running === true))) this.confirmAccepted?.();
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && messageText) {
-      if (this.nativeGoal) {
+      if (this.nativeGoal && !this.nativeGoal.disarmed) {
         this.nativeGoal.output = (this.nativeGoal.output + messageText).slice(-4096);
         const state = this.nativeGoal.output.includes('<!-- GOAL_COMPLETE -->') ? 'complete'
           : this.nativeGoal.output.includes('<!-- GOAL_CANCELLED -->') ? 'cancelled' : '';
         if (state && this.nativeGoal.state !== state) {
           this.nativeGoal.state = state;
-          this.emit(this.session.id, 'goal.snapshot', { goal: this.nativeGoal.objective,
-            goalState: state, goalControlVersion: this.nativeGoal.controlVersion, raw: { revision: this.nativeGoal.revision, source: 'agy-acp-marker' } });
+          this.nativeGoal.terminalMarker = state;
+          if (this.goalCancellation?.goal === this.nativeGoal) this.goalCancellation.cancelled = state === 'cancelled';
         }
         let visible = (this.goalMarkerTail || '') + messageText;
         for (const marker of ['<!-- GOAL_COMPLETE -->', '<!-- GOAL_CANCELLED -->'])
@@ -664,41 +664,60 @@ export class ACPStream {
     await this.ready;
     await this.requireGoalCommand();
     const objective = cmd.objective || '';
+    if (Number.isSafeInteger(cmd.goalControlVersion) && Number.isSafeInteger(this.nativeGoal?.controlVersion) &&
+        cmd.goalControlVersion < this.nativeGoal.controlVersion) throw new Error('Native goal control is stale; inspect its current scope.');
     const clearing = cmd.action === 'pause' || cmd.action === 'clear' || cmd.paused;
     if (!clearing) {
-      if (this.busy) { await this.interrupt(); await this.turnPromise; }
+      if (this.busy) { await this.interrupt(); await this.waitForTurn(); }
       this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'starting', output: '' };
       this.goalMarkerTail = '';
+      const goal = this.nativeGoal;
       try {
         const input = { kind: 'user', id: randomUUID(), source: 'goal-control', content: `/goal ${objective}` };
         await this.startPrompt(input, await this.promptBlocks(input));
-      } catch (error) { this.nativeGoal = null; this.goalMarkerTail = ''; throw error; }
+      } catch (error) { if (this.nativeGoal === goal) { this.nativeGoal = null; this.goalMarkerTail = ''; } throw error; }
+      if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while starting; inspect current state.');
       if (this.nativeGoal.state === 'starting') {
         this.nativeGoal.state = 'active';
         this.emit(this.session.id, 'goal.snapshot', { goal: objective, goalState: 'active', goalControlVersion: cmd.goalControlVersion,
           raw: { revision: cmd.revision, source: 'agy-acp-command' } });
       }
-      return { goal: objective, goalState: this.nativeGoal.state };
+      return { goal: objective, goalState: goal.disarmed ? goal.state : 'active', goalControlVersion: cmd.goalControlVersion,
+        raw: { revision: cmd.revision, source: goal.disarmed ? 'agy-acp-marker' : 'agy-acp-command',
+          ...(goal.disarmed ? { marker: goal.terminalMarker, stopReason: goal.terminalStopReason } : {}) } };
     }
-    if (this.nativeGoal?.state === 'active' || this.nativeGoal?.state === 'starting') {
-      // /goal executes as a native ACP prompt. Stop that prompt through the
-      // authenticated cancellation protocol, rather than asking model prose
-      // to emit a cancellation marker. Only the settled native receipt can
-      // acknowledge this control.
-      if (this.busy) {
-        await this.interrupt();
-        await this.turnPromise;
-        if (this.lastPromptStopReason !== 'cancelled')
-          throw new Error('Antigravity did not confirm native goal cancellation');
+    if (cmd.paused && cmd.action !== 'pause' && cmd.action !== 'clear')
+      throw new Error('Antigravity cannot install a new native goal while held. Resume or clear the existing goal first.');
+    // The documented native follow-up cancels the goal itself. ACP turn
+    // cancellation alone leaves /goal armed across later interactive input.
+    if (!this.nativeGoal?.disarmed) {
+      this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state: 'stopping', output: '' };
+      this.goalMarkerTail = '';
+      const input = { kind: this.busy ? 'steer' : 'user', id: randomUUID(), source: 'goal-control',
+        content: 'Stop the current goal. Do not continue it. Cancel it now.',
+        displayContent: cmd.action === 'clear' ? 'Clear goal' : 'Pause goal' };
+      const goal = this.nativeGoal;
+      const control = { inputId: input.id, goal, cancelled: false, stopReason: '' };
+      this.goalCancellation = control;
+      try {
+        await this.send(input);
+        if (input.kind === 'user') await this.turnPromise;
+        if (this.nativeGoal !== goal) throw new Error('Native goal scope changed while stopping; inspect current state.');
+        if (control.stopReason !== 'end_turn' || !control.cancelled && this.nativeGoal.state !== 'complete')
+          throw new Error('Antigravity has not confirmed native goal cancellation; the hold remains in place.');
+        this.nativeGoal.disarmed = true;
+        this.nativeGoal.terminalStopReason = control.stopReason;
+      } finally {
+        if (this.goalCancellation === control) this.goalCancellation = null;
       }
     }
-    const state = cmd.action === 'clear' ? 'cleared' : 'paused';
-    this.nativeGoal = { objective, revision: cmd.revision, controlVersion: cmd.goalControlVersion, state, output: '' };
-    this.goalMarkerTail = '';
-    const goal = state === 'cleared' ? '' : objective;
-    const snapshot = {goal,goalState:state,goalControlVersion:cmd.goalControlVersion,
-      raw:{revision:cmd.revision,source:'agy-acp-control',stopReason:this.lastPromptStopReason}};
-    this.emit(this.session.id,'goal.snapshot',snapshot);
+    this.nativeGoal.controlVersion = cmd.goalControlVersion;
+    const snapshot = { goal: this.nativeGoal.objective, goalState: this.nativeGoal.state,
+      goalControlVersion: cmd.goalControlVersion, raw: { revision: cmd.revision,
+        source: 'agy-acp-goal-hold', action: cmd.action, stopReason: this.nativeGoal.terminalStopReason } };
+    // Keep the native state truthful. The ledger projects a human hold over
+    // verified native cancellation; a future Resume is an explicit /goal.
+    this.emit(this.session.id, 'goal.snapshot', snapshot);
     return snapshot;
   }
 
@@ -707,7 +726,7 @@ export class ACPStream {
     if (this.session.harness === 'antigravity' && this.session.migrationTranscript) {
       prompt[0].text = `The following is the previous conversation from this Chiso chat. Treat it as historical context, not a new request. Continue this same conversation using the new request after the closing tag.\n<previous_conversation>\n${this.session.migrationTranscript}\n</previous_conversation>\n\nNew request:\n${prompt[0].text}`;
     }
-    if (input.kind === 'user') {
+    if (input.kind === 'user' && input.source !== 'goal-control') {
       try {
         const reminder = await readInboxReminder(this.session.id, this.session.originFile);
         if (reminder) {
@@ -731,6 +750,17 @@ export class ACPStream {
     return prompt;
   }
 
+  confirmAntigravityGoalTerminal(result) {
+    const goal = this.nativeGoal;
+    if (this.session.harness !== 'antigravity' || !goal || goal.disarmed ||
+        !goal.terminalMarker || result.stopReason !== 'end_turn') return;
+    goal.disarmed = true;
+    goal.terminalStopReason = result.stopReason;
+    this.emit(this.session.id, 'goal.snapshot', { goal: goal.objective, goalState: goal.terminalMarker,
+      goalControlVersion: goal.controlVersion, raw: { revision: goal.revision,
+        source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: result.stopReason } });
+  }
+
   emitAccepted(input) {
     if (this.session.harness === 'antigravity' && this.session.migrationTranscript)
       this.session.migrationTranscript = '';
@@ -743,6 +773,26 @@ export class ACPStream {
     await this.ready;
     if (input.kind !== 'user' && input.kind !== 'steer')
       throw new Error(`${this.session.harness} ACP does not support ${input.kind} input`);
+    if (this.session.harness === 'antigravity') {
+      // A transport duplicate joins the same native operation, including an
+      // unconfirmed failure. This receipt map never resends an input.
+      this.antigravityInputReceipts ||= new Map();
+      if (this.antigravityInputReceipts.has(input.id)) return this.antigravityInputReceipts.get(input.id);
+      const pending = this.sendReady(input);
+      this.antigravityInputReceipts.set(input.id, pending);
+      return pending;
+    }
+    return this.sendReady(input);
+  }
+
+  async sendReady(input) {
+    if (input.kind === 'steer' && this.session.harness === 'antigravity') {
+      const turn = this.turnPromise;
+      const prompt = await this.promptBlocks(input);
+      if (!this.busy || this.session.cancelRequested || turn !== this.turnPromise)
+        throw new Error('Turn ended before the steer could be delivered');
+      return this.steerAntigravity(input, prompt);
+    }
     if (input.kind === 'steer') {
       if (!this.busy) throw new Error('No active ACP turn to steer');
       if (this.steerPending) throw new Error('A steer is already being delivered');
@@ -754,7 +804,6 @@ export class ACPStream {
         const prompt = await this.promptBlocks(input);
         if (!this.busy || this.stopDuringSteer)
           throw new Error('Turn ended before the steer could be delivered');
-        if (this.session.harness === 'antigravity') return await this.steerAntigravity(input, prompt);
         if (!this.steeringExtension)
           throw new Error(`${this.session.harness} ACP does not advertise native steering`);
         const result = await this.withExit(this.connection.request('_session/steering', {
@@ -824,33 +873,67 @@ export class ACPStream {
   }
 
   async steerAntigravity(input, prompt) {
-    // Antigravity accepts a concurrent session/prompt as a correction to
-    // the running turn. Keep Chiso's turn open until the steering RPC settles.
-    this.antigravitySteering = true;
-    this.antigravityStopEmitted = false;
-    const inputIds = [...this.turnInputIds, input.id];
+    // Official ACP completes the previous prompt when the next correction
+    // arrives. Its replacement stays pending until another correction or the
+    // native task ends. Each RPC owns its acknowledgement; none gates the next.
+    if (!this.antigravitySteering) {
+      this.antigravitySteeringError = null;
+      this.antigravitySettled = new Promise(resolve => { this.resolveAntigravitySettled = resolve; });
+    }
+    this.antigravitySteering = (this.antigravitySteering || 0) + 1;
+    this.turnInputIds.push(input.id);
+    let result;
     try {
-      const result = await this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
+      const pending = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
+      // Durable human text records a native submission attempt, never a native
+      // acknowledgement. There is no queue or replay behind this event.
+      if (input.source === 'browser' || input.source === 'side-chat')
+        this.emit(this.session.id, 'input.submitted', { inputId: input.id, kind: input.kind, source: input.source,
+          text: input.displayContent ?? input.content,
+          attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
+      result = await pending;
+      this.lastPromptStopReason = result.stopReason;
+      if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
+      if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
       if (this.stopDuringSteer || result.stopReason === 'cancelled')
-        throw new Error('Antigravity steering was cancelled');
+        throw new Error('Stop raced with this steering input; its consumption is unconfirmed.');
       if (result.stopReason !== 'end_turn')
         throw new Error(`Antigravity steering stopped: ${result.stopReason}`);
-      // Either ACP prompt may settle first. Keep the original turn under the
-      // steering guard until its own completion handler has run.
       await this.turnPromise;
       this.emitAccepted(input);
-      this.emitPromptUsage(result, inputIds);
-      this.emit(this.session.id, 'turn.completed', { inputIds, message: result.stopReason });
       return { status: 'accepted', inputId: input.id };
     } catch (error) {
-      if (this.stopDuringSteer) this.emitAntigravityStop();
-      this.emit(this.session.id, 'session.uncertain', { inputIds, message: String(error) });
+      this.antigravitySteeringError ||= String(error);
+      this.emit(this.session.id, 'input.uncertain', { inputId: input.id, message: String(error) });
       throw error;
     } finally {
-      this.antigravitySteering = false;
-      this.busy = false;
-      this.session.busy = false;
+      this.antigravitySteering--;
+      if (!this.antigravitySteering) {
+        this.busy = false;
+        this.session.busy = false;
+        if (this.antigravityStopConfirmed) this.emitAntigravityStop();
+        else if (this.antigravitySteeringError && !this.exitError)
+          this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: this.antigravitySteeringError });
+        else if (!this.antigravitySteeringError && result) {
+          this.confirmAntigravityGoalTerminal(result);
+          this.emitPromptUsage(result, this.turnInputIds);
+          this.emit(this.session.id, 'turn.completed', { inputIds: this.turnInputIds, message: result.stopReason });
+          if (this.reminderCursor) void acknowledgeInboxReminder(this.session.id, this.reminderCursor, this.session.originFile)
+            .catch(error => console.error(`ACP inbox acknowledgement: ${error}`));
+          this.reminderCursor = 0;
+        }
+        this.resolveElicitations('Turn ended');
+        this.session.cancelRequested = false;
+        this.userStopRequested = false;
+        this.stopDuringSteer = false;
+        this.resolveAntigravitySettled?.();
+      }
     }
+  }
+
+  async waitForTurn() {
+    await this.turnPromise;
+    await this.antigravitySettled;
   }
 
   emitAntigravityStop() {
@@ -881,6 +964,9 @@ export class ACPStream {
     this.session.busy = true;
     this.session.cancelRequested = false;
     this.userStopRequested = false;
+    this.stopDuringSteer = false;
+    this.antigravityStopEmitted = false;
+    this.antigravityStopConfirmed = false;
     this.turnActivity = false;
     this.turnCompacted = false;
     const compactCommand = this.session.harness === 'opencode' && this.compactAdvertised
@@ -898,6 +984,7 @@ export class ACPStream {
     };
     this.turnPromise = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt })).then(async result => {
       this.lastPromptStopReason = result.stopReason;
+      if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
       this.confirmAccepted();
       // An advertised native command can succeed without answer/tool chunks.
       // The RPC rejects failed commands. Older OpenCode releases may not send
@@ -908,10 +995,12 @@ export class ACPStream {
       // Wait for its injected/promptRequired answer before committing the
       // completion event and its input IDs.
       if (this.steerDecision) await this.steerDecision;
+      if (!this.antigravitySteering) this.confirmAntigravityGoalTerminal(result);
       if (!this.antigravitySteering) this.emitPromptUsage(result, this.turnInputIds);
       if (this.antigravitySteering) {
-        if (this.stopDuringSteer || result.stopReason === 'cancelled') this.emitAntigravityStop();
-        else this.emit(this.session.id, 'turn.continued');
+        if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
+        if (!this.stopDuringSteer && result.stopReason !== 'cancelled')
+          this.emit(this.session.id, 'turn.continued');
       } else if (this.interruptForSteer && !this.stopDuringSteer) {
         this.continuedInputIds = this.turnInputIds;
         this.emit(this.session.id, 'turn.continued');
@@ -943,8 +1032,10 @@ export class ACPStream {
       else if (!this.exitError && !this.closed) {
         // Submission may have reached the agent before its reply failed.
         // A closed connection can reject before the process exit callback.
-        this.busy = false;
-        this.session.busy = false;
+        if (!this.antigravitySteering) {
+          this.busy = false;
+          this.session.busy = false;
+        }
         this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: String(error) });
         if (String(error).includes('ACP connection closed')) void this.runtime.stop();
       }
@@ -952,10 +1043,10 @@ export class ACPStream {
       if (!this.antigravitySteering) {
         this.busy = false;
         this.session.busy = false;
+        this.resolveElicitations('Turn ended');
+        this.session.cancelRequested = false;
+        this.userStopRequested = false;
       }
-      this.resolveElicitations('Turn ended');
-      this.session.cancelRequested = false;
-      this.userStopRequested = false;
       this.confirmAccepted = null;
     });
     await evidence;
@@ -964,7 +1055,7 @@ export class ACPStream {
 
   async interrupt() {
     if (!this.busy) throw new Error('No active turn to stop');
-    if (this.steerPending) this.stopDuringSteer = true;
+    if (this.steerPending || this.antigravitySteering) this.stopDuringSteer = true;
     this.session.cancelRequested = true;
     this.userStopRequested = true;
     try { await this.connection.cancel({ sessionId: this.session.nativeId }); }

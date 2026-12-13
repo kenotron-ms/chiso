@@ -246,6 +246,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
 		}
+		if chat.Harness == "antigravity" && (document.HumanPaused || document.State == "paused") && (req.Action == "set" || req.Action == "approve") {
+			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot install a replacement while held. Clear or resume the current goal first."}
+		}
 		if intent != nil {
 			if time.Since(intent.At) > 30*time.Minute || document.RequestedRevision != intent.GoalRevision || document.HumanPaused != intent.HumanPaused || document.AppliedRevision != intent.GoalRevision ||
 				document.Revisions[len(document.Revisions)-1].Condition != intent.Condition {
@@ -318,6 +321,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Action == "clear" {
 			document.AgentPauseRevision = 0
+			if human && chat.Harness == "antigravity" {
+				document.HumanPaused = false
+			}
 		}
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false

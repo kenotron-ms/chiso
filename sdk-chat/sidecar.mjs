@@ -843,7 +843,10 @@ ${input.content || ''}`;
       s.memoryPending.set(input.id, { revision: memory.revision, included, bytes: included ? Buffer.byteLength(memory.text) : 0,
         surface: 'native-prompt-reference', indexes: included ? indexes : pointers });
     }
-    if (s.acp) return await s.acp.send(input);
+    if (s.acp) {
+      if (s.harness === 'antigravity' && input.kind === 'steer') releaseAdmission();
+      return await s.acp.send(input);
+    }
     if (s.copilot) return await s.copilot.send(input);
     if (s.native) return await s.native.send(input);
     if (s.harness === 'claude') {

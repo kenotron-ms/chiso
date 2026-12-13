@@ -83,7 +83,7 @@ type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: st
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputDelivery?: 'pending' | 'uncertain'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -1604,7 +1604,7 @@ export class ChisoSDKChat extends LitElement {
     // Keep the reading window within the existing bounded cache. Its pixel
     // offset in a longer transcript cannot be applied to a truncated tail.
     const start = Math.max(0, anchorIndex < 0 ? messages.length-80 : Math.min(messages.length-80, anchorIndex-10));
-    const blocks = messages.slice(start,start+80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, inputKind:block.inputKind, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
+    const blocks = messages.slice(start,start+80).map(block => ({ key:block.key, turn:block.turn, kind:block.kind, inputKind:block.inputKind, inputDelivery:block.inputDelivery, text:block.text, id:block.id, at:block.at, firstDeltaAt:block.firstDeltaAt, channel:block.channel, source:block.source, done:block.done, attachments:block.attachments }));
     if (!blocks.length) return;
     const chat = this.chat?.id === this.activeSession ? this.chat : undefined;
     let encoded = JSON.stringify({ blocks, chat, scroll });
@@ -2050,7 +2050,7 @@ export class ChisoSDKChat extends LitElement {
     }
     if (!this.replaying && this.agentEvents && (event.type.startsWith('delegate.') || event.type === 'tool.started' || event.type === 'tool.completed'))
       this.agentEvents = [...this.agentEvents, event];
-    if (['input.accepted', 'assistant.delta', 'commentary.delta', 'tool.started', 'tool.completed', 'delegate.spawned', 'delegate.completed', 'delegate.message', 'delegate.step', 'turn.completed', 'turn.cancelled', 'turn.continued', 'error'].includes(event.type)) {
+    if (['input.submitted', 'input.accepted', 'assistant.delta', 'commentary.delta', 'tool.started', 'tool.completed', 'delegate.spawned', 'delegate.completed', 'delegate.message', 'delegate.step', 'turn.completed', 'turn.cancelled', 'turn.continued', 'error'].includes(event.type)) {
       if (this.replaying) this.trajectory.push(event);
       else this.trajectory = [...this.trajectory, event];
     }
@@ -2149,7 +2149,7 @@ export class ChisoSDKChat extends LitElement {
       this.busy = true;
       markStart(this.currentTurn);
     }
-    else if (event.type === 'input.accepted') {
+    else if (event.type === 'input.accepted' || event.type === 'input.submitted') {
       this.recoveryRequired = false;
       this.recoveryError = '';
       this.recoveryErrorDetail = '';
@@ -2174,13 +2174,13 @@ export class ChisoSDKChat extends LitElement {
         }
         if (pendingIndex >= 0) {
           inputTurn = blocks[pendingIndex].turn;
-          blocks[pendingIndex] = { ...blocks[pendingIndex], kind:'user', inputKind:event.kind, failed:false, text:event.text ?? blocks[pendingIndex].text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
+          blocks[pendingIndex] = { ...blocks[pendingIndex], kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? blocks[pendingIndex].text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
         } else
         if (event.kind === 'steer') {
           inputTurn = (event.generationId ? this.generationTurns.get(event.generationId) : undefined) ?? this.currentTurn;
           const last = blocks[blocks.length - 1];
           if (last?.kind === 'assistant' && last.turn === inputTurn) blocks[blocks.length - 1] = { ...last, done:true };
-          blocks.push({ key:++this.nextBlockKey, turn:inputTurn, kind:'user', inputKind:'steer', failed:false, source:event.source, id:event.inputId, at:event.at, text:event.text ?? '', attachments:event.attachments || [] });
+          blocks.push({ key:++this.nextBlockKey, turn:inputTurn, kind:'user', inputKind:'steer', inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, source:event.source, id:event.inputId, at:event.at, text:event.text ?? '', attachments:event.attachments || [] });
         } else {
           // The harness can stream a fast reply before its send receipt arrives.
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
@@ -2196,6 +2196,9 @@ export class ChisoSDKChat extends LitElement {
         markStart(inputTurn);
         if (inputTurn === this.currentTurn) this.busy = true;
       }
+    }
+    else if (event.type === 'input.uncertain') {
+      for (const block of blocks) if (block.kind === 'user' && block.id === event.inputId) block.inputDelivery = 'uncertain';
     }
     else if (event.type === 'assistant.delta') {
       markStart(this.currentTurn);
@@ -2336,6 +2339,7 @@ export class ChisoSDKChat extends LitElement {
       this.turnFinished.set(this.currentTurn, eventTime);
       this.unsuccessfulTurns.set(this.currentTurn, this.stopRequests.has(this.currentTurn) ? 'Stop unconfirmed' : event.type === 'error' ? 'Turn failed' : 'Outcome unknown');
       this.stopping = false;
+      for (const block of blocks) if (block.inputDelivery && (!event.inputIds?.length || !!block.id && event.inputIds.includes(block.id))) block.inputDelivery = 'uncertain';
       if (event.type === 'error') blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'error', text:event.message || 'Session error' });
       else {this.recoveryRequired = true;if(this.chat) this.chat={...this.chat,state:'uncertain',recoveryChecking:false};}
       this.advanceTurn(blocks);
@@ -2481,7 +2485,7 @@ export class ChisoSDKChat extends LitElement {
     const text = this.workMarkdownPolicy(true, block).sentText(block.text);
     return html`<div class="bubble">${text}${block.attachments?.map(attachment => attachment.kind === 'image'
       ? html`<img src=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
-      : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
+      : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>${block.inputDelivery ? html`<div class="activity-detail" role="status">${block.inputDelivery === 'uncertain' ? 'Delivery unconfirmed' : 'Waiting for confirmation'}</div>` : nothing}`;
   }
   private hasFiles(event: DragEvent) { return Array.from(event.dataTransfer?.types || []).includes('Files'); }
   private onDragEnter(event: DragEvent) { if (!this.hasFiles(event)) return; event.preventDefault(); this.dragDepth++; this.dropActive = true; }
