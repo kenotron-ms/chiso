@@ -307,10 +307,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		// Check the current hold under the mutation fence, after idempotent
 		// receipt lookup. A pause cannot race a replacement into the ledger.
-		if (req.Action == "set" || req.Action == "approve") && (document.HumanPaused || document.State == "paused") {
+		if (req.Action == "set" || req.Action == "approve") && (document.HumanPaused || document.AgentPauseRevision != 0 || document.State == "paused") {
 			if gap := nativePausedGoalInstallGap(chat.Harness); gap != "" {
 				return &goalRequestError{http.StatusUnprocessableEntity, gap}
 			}
+
 		}
 		if intent != nil {
 			if time.Since(intent.At) > 30*time.Minute || document.RequestedRevision != intent.GoalRevision || document.HumanPaused != intent.HumanPaused || document.AppliedRevision != intent.GoalRevision ||
@@ -382,6 +383,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if !human && req.Action == "pause" && slices.Contains([]string{"active", "continuing", "awaiting-native-observation"}, document.State) && document.ExecutionAuthorizedRevision == document.RequestedRevision {
 			document.AgentPauseRevision = document.RequestedRevision
 		}
+
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
 		}
@@ -662,6 +664,10 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			native.Goal != nil && *native.Goal == objective && native.GoalControlVersion == controlVersion &&
 			native.Raw.Revision == revision && native.Raw.Source == "agy-acp-goal-hold" &&
 			native.Raw.Action == "clear" && native.Raw.StopReason == "end_turn"
+
+	}
+	if err == nil && action == "clear" && !native.Unsupported && !clearAcknowledged {
+		err = errors.New("Native Clear did not confirm the current goal; inspect its receipt before trying again")
 	}
 	_, saveErr := h.goals.update(chat, func(document *goalDocument) error {
 		for index := range document.Receipts {
@@ -675,6 +681,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 				document.ControlVersion == controlVersion && document.RequestedRevision == revision && receipt.Revision == revision {
 				// A confirmed explicit human Clear ends the old goal's hold.
 				// A failed Clear or a newer Pause never releases it.
+
 				document.AgentPauseRevision = 0
 				if strings.HasPrefix(receipt.Actor, "human") {
 					document.HumanPaused = false
