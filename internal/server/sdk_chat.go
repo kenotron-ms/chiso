@@ -988,7 +988,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 		if len(busy) > 0 {
 			return fmt.Errorf("%s changed, but shared chat turns are active (%s); finish them before starting another chat", harness, strings.Join(busy, ", "))
 		}
-		if err := h.stopNode(); err != nil {
+		if err := h.stopNode(false); err != nil {
 			return fmt.Errorf("refresh shared chat runtime: %w", err)
 		}
 	} else {

@@ -36,6 +36,7 @@ import amplifier from '../assets/agent-library/icons/amplifier.png?url';
 const unifiedPolicy=JSON.parse(policySource) as {loopbackHosts:string[]};
 
 export type { LibraryAgent } from '../lib/agent-library-store.js';
+interface RuntimeStatus { harness:string; scope:string; state:string; activeChats:number; activeChatsExact:boolean; activeChatIds?:string[]; instanceId?:string; health?:string }
 interface AgentModel { id:string; label:string; efforts?:string[]; defaultEffort?:string; unlisted?:boolean }
 interface AgentCatalog { models:AgentModel[]; provider?:string; providers?:string[]; model?:string; defaultModel?:string }
 export const AGENT_LIBRARY_NAMES: Record<string,string> = {codex:'Codex',claude:'Claude Code',antigravity:'Antigravity',copilot:'GitHub Copilot',opencode:'OpenCode',pi:'Pi',deepseek:'DeepSeek Harness','amplifier-unified':'Amplifier'};
@@ -71,6 +72,15 @@ export class ChisoAgentLibrary extends LitElement {
   @state() private preferenceError = '';
   @state() private preferenceSaveUncertain=false;
   @state() private draft:AIHarnessDefault = {provider:'',model:'',effort:''};
+  @state() private restartAgent='';
+  @state() private restartStatus?:RuntimeStatus;
+  @state() private restartChecking=false;
+  @state() private restarting=false;
+  @state() private restartError='';
+  @state() private restartResult='';
+  @state() private restartUncertain=false;
+  private restartRequest=0;
+  private restartBaseline:string|undefined;
   private unsubscribe?:()=>void;
   private modelRequest = 0;
   private modelsController?:AbortController;
@@ -132,6 +142,7 @@ export class ChisoAgentLibrary extends LitElement {
     .recovery p { margin:var(--ui-space-3) 0 0; }
     .recovery .diagnostic { color:var(--ui-text-muted); font-size:var(--ui-text-sm); overflow-wrap:anywhere; }
     .recovery-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-4); }
+    .runtime-chats { overflow-wrap:anywhere; max-height:20dvh; overflow:auto; padding-left:var(--ui-space-7); }
     .connection-form { display:grid; gap:var(--ui-space-5); margin-top:var(--ui-space-7); padding:var(--ui-space-6); border:var(--ui-divider-thickness) solid var(--ui-border); border-radius:var(--ui-radius-lg); }
     .connection-form h4 { margin:0; }
     .output-heading { display:flex; justify-content:space-between; align-items:center; margin-top:var(--ui-space-7); color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
@@ -150,7 +161,7 @@ export class ChisoAgentLibrary extends LitElement {
     .dot.failure { background:var(--ui-danger); }
     .dot.starting { animation:connecting 1.2s ease-in-out infinite alternate; }
     chiso-ui-dialog { --ui-dialog-compact-width:var(--ui-agent-dialog-width); --ui-dialog-compact-max-height:90dvh; }
-    .details { padding:var(--ui-space-8); overflow:auto; max-height:82dvh; box-sizing:border-box; }
+    .details { padding:var(--ui-space-8); overflow:auto; max-height:78dvh; box-sizing:border-box; }
     header { display:flex; gap:var(--ui-space-6); align-items:center; padding-bottom:var(--ui-space-8); border-bottom:var(--ui-divider-thickness) solid var(--ui-border); }
     header img { background:var(--ui-agent-mark-surface); color-scheme:light; width:var(--ui-agent-header-mark-size); height:var(--ui-agent-header-mark-size); border-radius:var(--ui-radius-xl); object-fit:contain; }
     header img.native-size { object-fit:scale-down; }
@@ -221,6 +232,7 @@ export class ChisoAgentLibrary extends LitElement {
     }catch{/* The ordered config broadcast and next connection also catch up. */}
   }
   private async ensureModels(force=false):Promise<void> {
+    if(this.restarting)return;
     const a=this.agents.find(a=>a.id===this.selected);
     if(!a||a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state)){
       if(this.modelsLoading){this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
@@ -292,6 +304,89 @@ export class ChisoAgentLibrary extends LitElement {
         @change=${()=>void this.savePreferences()}><span slot="label" class="thinking-heading">${icon(Sparkles,{size:16})}Thinking</span></chiso-ui-range-field>`:model&&!unavailable?html`<p class="preference-status">This model manages thinking automatically.</p>`:nothing}</div>
     </section>`;
   }
+  private async readRuntime(id:string):Promise<RuntimeStatus> {
+    const response=await fetch(apiPath('/api/ai/agents/runtimes'),{cache:'no-store',signal:AbortSignal.timeout(6000)});
+    if(!response.ok)throw Error((await response.text()).trim()||'Runtime status is unavailable');
+    const value=(await response.json() as {agents:RuntimeStatus[]}).agents.find(row=>row.harness===id);
+    if(!value||value.scope!=='shared')throw Error('This runtime cannot be restarted from these settings.');
+    return value;
+  }
+  private async openRestart(a:LibraryAgent):Promise<void> {
+    if(this.restarting||this.restartUncertain)return;
+    const request=++this.restartRequest;
+    this.restartAgent=a.id;this.restartStatus=undefined;this.restartChecking=true;this.restartError='';this.restartResult='';
+    try{const status=await this.readRuntime(a.id);if(request===this.restartRequest)this.restartStatus=status;}
+    catch(error){if(request===this.restartRequest)this.restartError=error instanceof Error?error.message:'Runtime status is unavailable';}
+    finally{if(request===this.restartRequest)this.restartChecking=false;}
+  }
+  private cancelRestart():void {if(this.restarting)return;this.restartRequest++;this.restartAgent='';this.restartChecking=false;}
+  private async checkRestart(id:string):Promise<boolean> {
+    const status=await this.readRuntime(id);
+    this.restartStatus=status;
+    if(this.restartBaseline===undefined||!status.instanceId||status.instanceId===this.restartBaseline||status.state!=='running'||status.health!=='responsive')return false;
+    this.restartUncertain=false;
+    this.restartResult='The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.';
+    this.restartError='';
+    this.restartAgent='';
+    // Refresh metadata independently: model discovery must never hold recovery open.
+    const agent=this.agents.find(a=>a.id===id);
+    if(agent)void this.action(agent, 'refresh');
+    return true;
+  }
+  private async forceRestart():Promise<void> {
+    const id=this.restartAgent;
+    if(!id||this.restarting||this.restartUncertain||this.restartChecking)return;
+    this.restarting=true;this.restartError='';this.restartResult='';
+    this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;
+    this.restartBaseline=this.restartStatus?.instanceId;
+    let acknowledged=false;
+    try{
+      const response=await fetch(apiPath(`/api/ai/agents/${id}/runtime/force-restart`),{method:'POST',headers:{'Content-Type':'application/json','X-Chiso-Connection-Request':'1'},body:JSON.stringify({confirmed:true}),signal:AbortSignal.timeout(90000)});
+      acknowledged=true;
+      if(!response.ok)throw Error((await response.text()).trim()||'Runtime restart failed');
+      this.restartUncertain=true;
+      const result=await response.json() as {previousInstanceId?:string};
+      this.restartBaseline=result.previousInstanceId;
+      if(!await this.checkRestart(id))throw Error('Restart was requested, but replacement and health are not yet confirmed. Check runtime status before trying another restart.');
+    }catch(error){
+      if(!acknowledged)this.restartUncertain=true;
+      this.restartError=error instanceof Error?error.message:'Could not confirm the restart';
+    }finally{this.restarting=false;if(this.restartResult)void this.ensureModels(true);}
+  }
+  private async reconcileRestart():Promise<void> {
+    if(this.restarting)return;
+    this.restarting=true;
+    try{if(!await this.checkRestart(this.restartAgent||this.selected))this.restartError='Runtime replacement is still unconfirmed. No second restart has been sent.';}
+    catch(error){this.restartError=error instanceof Error?error.message:'Runtime status is unavailable';}
+    finally{this.restarting=false;}
+  }
+  private renderRuntime(a:LibraryAgent) {
+    if(a.id==='amplifier-unified')return html`<p class="versions">Amplifier runs in a separately managed host. Restart that host with its own controls; Refresh checks its connection.</p>`;
+    return html`<section class="preferences" aria-label="Runtime recovery">
+      <strong>Runtime recovery</strong><p class="preference-status">Refresh checks status. Force restart replaces this machine’s shared chat runtime and may interrupt other agents.</p>
+      <div><chiso-ui-button class="force-restart" variant="quiet" ?disabled=${this.restarting||this.restartUncertain} @click=${()=>void this.openRestart(a)}>Force restart…</chiso-ui-button></div>
+      ${this.restartResult?html`<chiso-ui-feedback kind="success" local role="status">${this.restartResult}</chiso-ui-feedback>`:nothing}
+      ${this.restartUncertain&&!this.restartAgent?html`<chiso-ui-button ?disabled=${this.restarting} @click=${()=>void this.reconcileRestart()}>Check runtime status</chiso-ui-button>`:nothing}
+      ${this.restartError&&!this.restartAgent?html`<chiso-ui-feedback kind="warning" local>${this.restartError}</chiso-ui-feedback>`:nothing}
+    </section>`;
+  }
+  private renderRestartConfirmation() {
+    if(!this.restartAgent)return nothing;
+    const status=this.restartStatus;
+    return html`<chiso-ui-dialog open size="compact" label="Force restart shared runtime?" .dismissable=${!this.restarting} @dismiss=${(event:Event)=>{event.stopPropagation();this.cancelRestart();}}>
+      <div class="details"><h3>Force restart shared runtime?</h3>
+        <p>This affects this machine’s shared runtime for Codex, Claude Code, GitHub Copilot, Pi, OpenCode, DeepSeek and Antigravity, plus Chiso’s Amplifier connection. Separately managed Amplifier hosts and the legacy Amplifier runtime are not restarted.</p>
+        <p>Active turns may be interrupted. Chat history, drafts and human goal pauses are kept. Accepted input is not automatically replayed; inspect affected chats before sending again.</p>
+        <p role="status">${this.restartChecking?'Checking runtime impact…':status?`${status.activeChatsExact?'':'At least '}${status.activeChats} active chat${status.activeChats===1?'':'s'} known. ${status.activeChatsExact?'Other chats may start before you confirm.':'The runtime did not confirm the full count; other chats may also be affected.'}`:'Active chat count is unknown. Other shared chats may be interrupted.'}</p>
+        ${status?.activeChatIds?.length?html`<ul class="runtime-chats" aria-label="Known affected chats">${status.activeChatIds.map(id=>html`<li>${id}</li>`)}</ul>`:nothing}
+        ${this.restartError?html`<chiso-ui-feedback kind="warning" local role="alert">${this.restartError}</chiso-ui-feedback>`:nothing}
+        <div class="recovery-actions">
+          <chiso-ui-button variant="quiet" ?disabled=${this.restarting} @click=${()=>this.cancelRestart()}>Cancel</chiso-ui-button>
+          ${this.restartUncertain?html`<chiso-ui-button variant="primary" ?disabled=${this.restarting} @click=${()=>void this.reconcileRestart()}>Check runtime status</chiso-ui-button>`:html`<chiso-ui-button class="confirm-force-restart" variant="danger" ?disabled=${this.restarting||this.restartChecking} @click=${()=>void this.forceRestart()}>${this.restarting?'Restarting…':'Force restart'}</chiso-ui-button>`}
+        </div>
+      </div>
+    </chiso-ui-dialog>`;
+  }
   private async action(a: LibraryAgent, action: string): Promise<boolean> {
     if (this.busy.has(a.id)) return false;
     this.busy = new Set([...this.busy, a.id]);
@@ -315,6 +410,7 @@ export class ChisoAgentLibrary extends LitElement {
   private openAgent(a: LibraryAgent,refresh=true): void {
     this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.connectionSaveError='';this.pendingPreference=undefined;
     this.modelRequest++;this.modelsController?.abort();this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaveUncertain=false;
+    if(!this.restartUncertain){this.restartResult='';this.restartError='';}
     this.selected = a.id;
     this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
     this.preferenceSignature=JSON.stringify(this.draft);
@@ -446,11 +542,12 @@ export class ChisoAgentLibrary extends LitElement {
             : installed ? a.updateAvailable ? html`<chiso-ui-button variant="primary" ?disabled=${busy||uncertain} @click=${() => void this.action(a, 'update')}>Update</chiso-ui-button>` : html`<span class="installed">Installed</span>`
             : a.installation === 'absent' ? a.recovery?.code==='connect-host'?html`<span>Not connected</span>`:a.recovery?html`<span>Not installed</span>`:html`<chiso-ui-button variant="primary" ?disabled=${busy} @click=${() => void this.action(a, 'install')}>Install</chiso-ui-button>` : html`<span>Installation unknown</span>`}
           ${busy ? html`<span class="spinner" role="status" aria-label=${operation?.kind === 'auth' ? 'Awaiting official sign-in' : 'Loading'}></span>` : uncertain?html`<span class="preference-status">Setup paused</span>`:installed ? html`<chiso-ui-switch label=${a.enabled ? 'Enabled' : 'Disabled'} .checked=${a.enabled} @change=${(e: CustomEvent<{ checked: boolean }>) => void this.action(a, e.detail.checked ? 'enable' : 'disable')}></chiso-ui-switch>` : nothing}
-          <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name}`} ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
+          <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name} status`} .tooltip=${'Check status without interrupting work'} ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
         </div>
         <p class="versions">${installed ? `Installed version ${a.version || 'unknown'} · ` : ''}Latest version ${a.latestVersion || 'not checked'}</p>
         ${a.updateError?html`<chiso-ui-feedback kind="warning" local>${a.updateError}</chiso-ui-feedback>`:nothing}
         ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
+        ${this.renderRuntime(a)}
         ${this.renderRecovery(a)}
         ${a.id==='amplifier-unified'&&!this.showConnection?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.openConnection(a)}>Connection settings</chiso-ui-button>`:nothing}
         ${this.renderConnection(a)}
@@ -477,7 +574,7 @@ export class ChisoAgentLibrary extends LitElement {
             ${a.error || !this.error && (a.runtime === 'running' || a.runtime === 'starting') ? html`<span class=${`dot ${a.error ? 'failure' : a.runtime === 'starting' ? 'starting' : ''}`} aria-hidden="true"></span>` : nothing}
           </span><span class="name">${a.name}</span>
         </button><chiso-ui-button class=${`favorite ${defaultId===a.id?'selected':''} ${favoriting?'pending':''}`} variant="quiet" size="small" icon-only toggle ?pressed=${defaultId===a.id} ?disabled=${this.configSaving||favoriting} accessible-label=${favoriting?`Setting up ${a.name} as default`:defaultId===a.id?`${a.name} is the default agent`:`Make ${a.name} the default agent`} .tooltip=${favoriting?'Setting up as default…':defaultId===a.id?'Default for new chats':a.installation!=='present'?'Install, enable and make default':!a.enabled?'Enable and make default':'Make default for new chats'} @click=${()=>void this.setDefault(a)}>${favoriting?html`<span class="spinner" aria-hidden="true"></span>`:icon(Star,{size:22})}</chiso-ui-button></div>`;
-      })}</div>${selected ? this.details(selected) : nothing}`;
+      })}</div>${selected ? this.details(selected) : nothing}${this.renderRestartConfirmation()}`;
   }
 }
 

@@ -172,7 +172,7 @@ func (h *sdkChatHost) setRuntimeStopped(amplifier, stopped bool) {
 	h.reads.invalidate()
 }
 
-func (h *sdkChatHost) stopNode() error {
+func (h *sdkChatHost) stopNode(force bool) error {
 	h.mu.Lock()
 	cmd, done := h.process, h.done
 	h.mu.Unlock()
@@ -191,8 +191,20 @@ func (h *sdkChatHost) stopNode() error {
 	case <-done:
 		return nil
 	case <-time.After(15 * time.Second):
-		_ = cmd.Process.Kill()
+		if err := cmd.Process.Kill(); err != nil {
+			select {
+			case <-done:
+				return nil
+			default:
+				return err
+			}
+		}
 		<-done
+		// Confirmed force recovery authorizes escalation. The old process has
+		// exited; continue to replacement even when graceful shutdown failed.
+		if force {
+			return nil
+		}
 		return errors.New("shared chat runtime did not stop gracefully")
 	}
 }
@@ -212,23 +224,27 @@ func (h *sdkChatHost) sharedBusy(ctx context.Context) ([]string, error) {
 }
 
 type agentRuntimeStatus struct {
-	Harness          string `json:"harness"`
-	Scope            string `json:"scope"`
-	State            string `json:"state"`
-	ActiveChats      int    `json:"activeChats"`
-	ActiveChatsExact bool   `json:"activeChatsExact"`
+	Harness          string   `json:"harness"`
+	Scope            string   `json:"scope"`
+	State            string   `json:"state"`
+	ActiveChats      int      `json:"activeChats"`
+	ActiveChatsExact bool     `json:"activeChatsExact"`
+	ActiveChatIDs    []string `json:"activeChatIds"`
+	InstanceID       string   `json:"instanceId,omitempty"`
+	Health           string   `json:"health"`
 }
 
 type agentRuntimeActionResult struct {
 	agentRuntimeStatus
-	InterruptedChats int    `json:"interruptedChats"`
-	RecoveryMessage  string `json:"recoveryMessage,omitempty"`
+	PreviousInstanceID string `json:"previousInstanceId"`
+	InterruptedChats   int    `json:"interruptedChats"`
+	RecoveryMessage    string `json:"recoveryMessage,omitempty"`
 }
 
 func (h *sdkChatHost) runtimeStatus(harness string) agentRuntimeStatus {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	status := agentRuntimeStatus{Harness: harness, Scope: "shared", State: "not-started", ActiveChatsExact: true}
+	status := agentRuntimeStatus{Harness: harness, Scope: "shared", State: "not-started", ActiveChatsExact: true, Health: "unknown"}
 	if harness == "amplifier" {
 		status.Scope = "amplifier"
 		if h.ampStopped {
@@ -240,12 +256,17 @@ func (h *sdkChatHost) runtimeStatus(harness string) agentRuntimeStatus {
 		status.State = "stopped"
 	} else if h.running {
 		status.State = "running"
+		if h.process != nil && h.process.Process != nil {
+			status.InstanceID = fmt.Sprintf("shared:%d", h.process.Process.Pid)
+		}
 	}
 	for _, chat := range h.chats {
 		if (chat.Harness == "amplifier") == (harness == "amplifier") && (chat.State == "working" || chat.State == "starting") {
 			status.ActiveChats++
+			status.ActiveChatIDs = append(status.ActiveChatIDs, chat.ID)
 		}
 	}
+	sort.Strings(status.ActiveChatIDs)
 	return status
 }
 
@@ -274,16 +295,16 @@ func (h *sdkChatHost) runtimeStatuses(ctx context.Context) []agentRuntimeStatus 
 		}
 		return statuses
 	}
-	ids := make(map[string]struct{}, len(busy))
-	for _, id := range busy {
-		ids[id] = struct{}{}
-	}
-	for _, id := range h.activeRuntimeChats(false) {
-		ids[id] = struct{}{}
-	}
+	ids := mergeRuntimeChatIDs(busy, h.activeRuntimeChats(false))
 	for i := range statuses {
 		if statuses[i].Scope == "shared" {
 			statuses[i].ActiveChats = len(ids)
+			statuses[i].ActiveChatIDs = ids
+			if current := h.runtimeStatus(statuses[i].Harness); current.InstanceID == statuses[i].InstanceID && current.State == "running" {
+				statuses[i].Health = "responsive"
+			} else {
+				statuses[i].ActiveChatsExact = false
+			}
 		}
 	}
 	return statuses
@@ -322,6 +343,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 	defer h.runtimeGate.Unlock()
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
+	previousInstanceID := h.runtimeStatus(harness).InstanceID
 	amplifier := harness == "amplifier"
 	active := h.activeRuntimeChats(amplifier)
 	if len(active) > 0 && !force {
@@ -397,7 +419,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		if action == "restart" || force {
 			h.setRuntimeStopped(false, true)
 		}
-		if err := h.stopNode(); err != nil {
+		if err := h.stopNode(force); err != nil {
 			http.Error(w, "shared chat runtime could not stop: "+err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -420,6 +442,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		writeSDKJSON(w, http.StatusOK, agentRuntimeActionResult{
 			agentRuntimeStatus: status,
 			InterruptedChats:   interrupted,
+			PreviousInstanceID: previousInstanceID,
 			RecoveryMessage:    recovery,
 		})
 		return
