@@ -752,13 +752,19 @@ export class ACPStream {
 
   confirmAntigravityGoalTerminal(result) {
     const goal = this.nativeGoal;
-    if (this.session.harness !== 'antigravity' || !goal || goal.disarmed ||
-        !goal.terminalMarker || result.stopReason !== 'end_turn') return;
+    if (this.session.harness !== 'antigravity' || !goal || goal.disarmed || !goal.terminalMarker) return;
+    // Keep terminal proof on this exact goal scope. A different correction's
+    // failure does not invalidate an observed marker and completed native RPC.
+    if (result?.stopReason === 'end_turn') {
+      goal.terminalReceiptStopReason = result.stopReason;
+      goal.terminalReceiptMarker = goal.terminalMarker;
+    }
+    if (!goal.terminalReceiptStopReason || goal.terminalReceiptMarker !== goal.terminalMarker || this.antigravitySteering) return;
     goal.disarmed = true;
-    goal.terminalStopReason = result.stopReason;
+    goal.terminalStopReason = goal.terminalReceiptStopReason;
     this.emit(this.session.id, 'goal.snapshot', { goal: goal.objective, goalState: goal.terminalMarker,
       goalControlVersion: goal.controlVersion, raw: { revision: goal.revision,
-        source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: result.stopReason } });
+        source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason } });
   }
 
   emitAccepted(input) {
@@ -897,6 +903,7 @@ export class ACPStream {
           attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
       result = await pending;
       this.lastPromptStopReason = result.stopReason;
+      this.confirmAntigravityGoalTerminal(result);
       if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
       if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
       if (this.stopDuringSteer || result.stopReason === 'cancelled')
@@ -916,13 +923,13 @@ export class ACPStream {
       await this.turnPromise;
       this.antigravitySteering--;
       if (!this.antigravitySteering) {
+        this.confirmAntigravityGoalTerminal(result);
         this.busy = false;
         this.session.busy = false;
         if (this.antigravityStopConfirmed) this.emitAntigravityStop();
         else if (this.antigravitySteeringError && !this.exitError)
           this.emit(this.session.id, 'session.uncertain', { inputIds: this.turnInputIds, message: this.antigravitySteeringError });
         else if (!this.antigravitySteeringError && result) {
-          this.confirmAntigravityGoalTerminal(result);
           this.emitPromptUsage(result, this.turnInputIds);
           this.emit(this.session.id, 'turn.completed', { inputIds: this.turnInputIds, message: result.stopReason });
           if (this.reminderCursor) void acknowledgeInboxReminder(this.session.id, this.reminderCursor, this.session.originFile)
@@ -1002,7 +1009,7 @@ export class ACPStream {
       // Wait for its injected/promptRequired answer before committing the
       // completion event and its input IDs.
       if (this.steerDecision) await this.steerDecision;
-      if (!this.antigravitySteering) this.confirmAntigravityGoalTerminal(result);
+      this.confirmAntigravityGoalTerminal(result);
       if (!this.antigravitySteering) this.emitPromptUsage(result, this.turnInputIds);
       if (this.antigravitySteering) {
         if (result.stopReason === 'cancelled') this.antigravityStopConfirmed = true;
@@ -1085,7 +1092,7 @@ export class ACPStream {
   }
 
   async applySelection(model, effort) {
-    if (this.busy) throw new Error('Finish the current turn before changing settings');
+    if (this.busy || this.preparingPrompt) throw new Error('Finish the current turn before changing settings');
     for (const [category, value] of [['model', model], ['thought_level', effort]]) {
       const option = this.configOptions.find(item => item.type === 'select' && item.category === category);
       if (value && option && value !== option.currentValue) {

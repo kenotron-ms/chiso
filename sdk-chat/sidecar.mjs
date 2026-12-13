@@ -764,6 +764,15 @@ async function command(cmd) {
   if (op === 'select') {
     if (s.native) return await s.native.select(cmd);
     if (s.copilot) return s.copilot.select(cmd);
+    if (s.acp && s.harness === 'antigravity') {
+      const priorAdmission = s.sendAdmission || Promise.resolve();
+      let releaseAdmission;
+      const admission = new Promise(resolve => { releaseAdmission = resolve; });
+      s.sendAdmission = priorAdmission.then(() => admission);
+      await priorAdmission;
+      try { return await s.acp.select(cmd); }
+      finally { releaseAdmission(); }
+    }
     if (s.acp) return await s.acp.select(cmd);
     if (s.busy) throw new Error('Finish the current turn before changing settings');
     const options = await command({ op: 'options', sessionId });
@@ -826,6 +835,12 @@ async function command(cmd) {
       // A direct message addresses this chat's current turn. Explicit agent
       // steering continues to require its originally addressed generation.
       delete input.expectedGenerationId;
+    }
+    if (cmd.directHuman && s.harness === 'antigravity') {
+      await s.acp.ready;
+      const current = s.acp.options();
+      if (input.model && input.model !== current.model || input.effort && input.effort !== current.effort)
+        throw new Error('Chat settings changed. Review controls before sending again.');
     }
     if (input.kind === 'service' && !capabilities(s.harness).attributed_service_input)
       throw new Error('unsupported: attributed service input');

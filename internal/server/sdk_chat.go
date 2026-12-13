@@ -3524,6 +3524,16 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
+			if directHuman && c.Harness == "antigravity" && err.Error() == "Chat settings changed. Review controls before sending again." {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			if directHuman && len(attachments) > 0 && err.Error() == "Attachments require a new turn; send the text now or retry the files after this turn finishes" {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			if c.Harness == "antigravity" && err.Error() == "Turn ended before the steer could be delivered" {
 				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 				http.Error(w, err.Error(), http.StatusConflict)

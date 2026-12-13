@@ -240,6 +240,14 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       {at:at(8),type:'session.uncertain',inputIds:['native-steer-b'],message:'The runtime disconnected before confirmation.'},
     );
   }
+  if (id.includes('-antigravity-remapped-input')) events = [
+    {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'original-task',text:'Inspect the first file.'},
+    {at:at(2),type:'tool.started',toolId:'original-command',name:'Command',raw:{command:'inspect first.txt'}},
+    {at:at(3),type:'turn.cancelled',inputIds:['original-task'],cancelReason:'user'},
+    {at:at(4),type:'input.accepted',kind:'user',source:'browser',inputId:'new-task',text:'Now inspect the release notes.'},
+    {at:at(5),type:'assistant.delta',text:'The release notes are complete.'},
+    {at:at(6),type:'turn.completed',inputIds:['new-task']},
+  ];
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -1280,3 +1288,9 @@ export const AntigravityHeldGoal: Story = {
   parameters:{apiFixture:chatFixture('storybook-antigravity-held-goal','ready','paused')},
 };
 export const AntigravityHeldGoalPhone: Story = {...AntigravityHeldGoal,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityNewMessageAfterStop: Story = {
+  args:{sessionId:'storybook-antigravity-remapped-input'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-remapped-input','ready')},
+};
+export const AntigravityNewMessageAfterStopPhone: Story = {...AntigravityNewMessageAfterStop,globals:{viewport:{value:'phone390',isRotated:false}}};

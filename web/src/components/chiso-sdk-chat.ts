@@ -2173,8 +2173,22 @@ export class ChisoSDKChat extends LitElement {
           if (hasInput && hasActivity) this.recoverTurnBoundary(blocks, start);
         }
         if (pendingIndex >= 0) {
-          inputTurn = blocks[pendingIndex].turn;
-          blocks[pendingIndex] = { ...blocks[pendingIndex], kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? blocks[pendingIndex].text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || blocks[pendingIndex].attachments };
+          const pending = blocks[pendingIndex];
+          const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
+          const generationTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
+          inputTurn = anchoredTurn ?? generationTurn ?? (pendingKey !== undefined && event.kind === 'user' ? this.currentTurn : pending.turn);
+          const accepted: Block = { ...pending, turn:inputTurn, kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? pending.text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || pending.attachments };
+          if (inputTurn !== pending.turn) {
+            // A late Stop can settle the old turn before native admission
+            // remaps an optimistic correction into a fresh ordinary message.
+            blocks.splice(pendingIndex, 1);
+            if (pendingIndex < this.turnStart) this.turnStart--;
+            let at = blocks.findIndex(b => b.turn === inputTurn);
+            if (at < 0) at = blocks.length;
+            while (blocks[at]?.kind === 'user' && blocks[at].turn === inputTurn) at++;
+            blocks.splice(at, 0, accepted);
+            if (at < this.turnStart) this.turnStart++;
+          } else blocks[pendingIndex] = accepted;
         } else
         if (event.kind === 'steer') {
           inputTurn = (event.generationId ? this.generationTurns.get(event.generationId) : undefined) ?? this.currentTurn;
