@@ -85,6 +85,8 @@ export function apply(ctx, config = {}) {
           goal = ctx.goals.create(agent, { objective: params.objective });
         }
         if (params.paused && goal.phase === 'active') ctx.goals.pause(agent, { id: goal.id, revision: goal.revision });
+        else if (!params.paused && goal.activation === 'disarmed' && ['active', 'paused', 'blocked'].includes(goal.phase))
+          ctx.goals.resume(agent, { id: goal.id, revision: goal.revision });
       } else {
         if (!goal || goal.id !== params.ref?.id || goal.revision !== params.ref?.revision)
           throw new Error('Native goal changed before control');
