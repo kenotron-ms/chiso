@@ -590,9 +590,12 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	if err == nil && len(result) > 0 {
 		_ = json.Unmarshal(result, &native)
 	}
-	clearAcknowledged := slices.Contains([]string{"cancelled", "complete"}, native.GoalState) && native.Goal != nil && *native.Goal == objective &&
-		native.GoalControlVersion == controlVersion && native.Raw.Revision == revision &&
-		native.Raw.Source == "agy-acp-goal-hold" && native.Raw.Action == "clear" && native.Raw.StopReason == "end_turn"
+	clearAcknowledged := native.GoalState == "cleared" && native.Goal != nil && *native.Goal == ""
+	if chat.Harness == "antigravity" {
+		clearAcknowledged = slices.Contains([]string{"cancelled", "complete"}, native.GoalState) && native.Goal != nil && *native.Goal == objective &&
+			native.GoalControlVersion == controlVersion && native.Raw.Revision == revision &&
+			native.Raw.Source == "agy-acp-goal-hold" && native.Raw.Action == "clear" && native.Raw.StopReason == "end_turn"
+	}
 	if err == nil && chat.Harness == "antigravity" && action == "clear" && !native.Unsupported && !clearAcknowledged {
 		err = errors.New("Native Clear did not confirm the current goal; the existing hold remains in effect")
 	}
@@ -604,7 +607,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			}
 			receipt.Status = "acknowledged"
 			receipt.Native = result
-			if chat.Harness == "antigravity" && err == nil && !native.Unsupported && action == "clear" && clearAcknowledged &&
+			if err == nil && !native.Unsupported && action == "clear" && clearAcknowledged &&
 				document.ControlVersion == controlVersion && document.RequestedRevision == revision && receipt.Revision == revision {
 				// An admitted Clear cannot release a hold before its exact native acknowledgement.
 				document.AgentPauseRevision = 0
