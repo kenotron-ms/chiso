@@ -237,6 +237,11 @@ export const NativeGoalPausedReplacementUnavailable: Story = {
   args:{...GoalPaused.args,goalEditSupported:false,
     goalFeedback:'This native runtime cannot replace an objective while paused. The current condition and pause are preserved; use a separate native assignment for a different objective.'},
 };
+export const NativeActiveGoalEditUnavailable: Story = {
+  ...Goal,
+  args:{...Goal.args,goalEditSupported:false,
+    goalFeedback:'Pause the current native Unified task before editing its objective.'},
+};
 export const GoalResumedFromChat: Story = {
   ...Goal,
   args:{...Goal.args,goalResumeReceipt:{source:'main-chat',status:'acknowledged'}},

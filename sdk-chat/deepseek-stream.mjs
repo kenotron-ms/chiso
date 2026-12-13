@@ -147,6 +147,9 @@ export class DeepSeekStream {
   async steer(input) {
     const s = this.session;
     if (!s.busy || this.steering) throw new Error('No DeepSeek turn available to steer');
+    const current = await this.harness.client.request('goal/get', { sessionId: s.nativeId });
+    if (current.goal?.phase === 'active' && current.goal.activation !== 'disarmed')
+      throw new Error('DeepSeek cannot steer a running native goal. Send this message after the current turn finishes.');
     this.steering = true;
     ++this.turnSerial; // Invalidate notifications from the generation being stopped.
     this.acknowledge = null;

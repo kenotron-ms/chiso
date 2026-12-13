@@ -3684,6 +3684,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
+			if c.Harness == "deepseek" && err.Error() == "DeepSeek cannot steer a running native goal. Send this message after the current turn finishes." {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
 			if directHuman && c.Harness == "antigravity" && err.Error() == "Chat settings changed. Review controls before sending again." {
 				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 				http.Error(w, err.Error(), http.StatusConflict)

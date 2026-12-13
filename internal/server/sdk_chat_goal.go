@@ -297,6 +297,23 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
 		}
+		proposalIndex := -1
+		if req.Action == "approve" {
+			for index, proposal := range document.Receipts {
+				if proposal.ID == req.ProposalID && proposal.Action == "propose" && proposal.Status == "recorded" {
+					objective, proposalIndex = proposal.Objective, index
+					break
+				}
+			}
+			if proposalIndex < 0 {
+				return &goalRequestError{http.StatusNotFound, "pending proposal not found"}
+			}
+		}
+		if chat.Harness == "amplifier-unified" && (req.Action == "set" || req.Action == "approve") &&
+			document.RequestedRevision > 0 && objective != currentGoalCondition(*document) &&
+			!document.HumanPaused && document.State != "paused" && document.State != "cleared" && !workGoalAchievedState(document.State) {
+			return &goalRequestError{http.StatusUnprocessableEntity, "Pause the current native Unified task before editing its objective."}
+		}
 		if req.Action == "approve" && req.StartBy != "human" && nativePausedGoalInstallGap(chat.Harness) != "" {
 			return &goalRequestError{http.StatusUnprocessableEntity, "This native runtime cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
 		}
@@ -341,19 +358,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if req.Action == "approve" {
-			found := false
-			for index := range document.Receipts {
-				proposal := &document.Receipts[index]
-				if proposal.ID == req.ProposalID && proposal.Action == "propose" && proposal.Status == "recorded" {
-					objective = proposal.Objective
-					proposal.Status = "approved"
-					found = true
-					break
-				}
-			}
-			if !found {
-				return &goalRequestError{http.StatusNotFound, "pending proposal not found"}
-			}
+			document.Receipts[proposalIndex].Status = "approved"
 		}
 		if req.Action == "set" || req.Action == "approve" {
 			h.linkGoalWorkLocked(id, document, *document)
@@ -614,7 +619,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		params["origin"] = "automatic"
 		if document, readErr := h.goals.currentState(chat); readErr == nil {
 			for _, receipt := range document.Receipts {
-				if receipt.ID == receiptID && (strings.HasPrefix(receipt.Actor, "human") || strings.HasPrefix(receipt.Actor, "filed-work:")) {
+				if receipt.ID == receiptID && strings.HasPrefix(receipt.Actor, "human") {
 					params["origin"] = "user"
 				}
 			}
