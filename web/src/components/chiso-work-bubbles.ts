@@ -48,6 +48,7 @@ export class ChisoWorkBubbles extends LitElement {
     .bubble { position:relative; display:grid; place-items:center; flex:none; width:var(--ui-work-bubble-size); height:var(--ui-work-bubble-size); padding:0; border:0; border-radius:50%; color:var(--ui-work-bubble-accent); background:var(--ui-work-bubble-surface); box-shadow:var(--ui-work-bubble-shadow); touch-action:none; font-size:var(--ui-text-sm); font-weight:700; outline:none; }
     .bubble[aria-expanded='true'] { background:var(--ui-work-bubble-surface); }
     :host([data-keyboard-focus]) .bubble:focus, chiso-ui-button:focus-visible { outline:2px solid var(--ui-work-bubble-focus); outline-offset:3px; }
+    :host([data-keyboard-focus]) .bubble:focus { outline-offset:-3px; }
     .bubble svg { position:absolute; inset:var(--ui-space-2); width:var(--ui-work-bubble-ring-size); height:var(--ui-work-bubble-ring-size); fill:none; stroke:currentColor; stroke-width:1.6; transform:rotate(-90deg); pointer-events:none; }
     .bubble span { pointer-events:none; }
     .card { margin-top:var(--ui-space-4); border:1px solid var(--ui-border); border-radius:var(--ui-radius-xl); background:var(--ui-work-bubble-surface); color:var(--ui-text); box-shadow:var(--ui-work-bubble-card-shadow); max-height:min(var(--card-height,var(--ui-work-bubble-card-height)),var(--ui-work-bubble-card-height)); overflow:auto; overscroll-behavior:contain; padding:var(--ui-space-6); box-sizing:border-box; display:flex; flex-direction:column; animation:plan-in 170ms ease-out; }
