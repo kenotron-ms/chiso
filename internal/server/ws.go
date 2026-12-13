@@ -29,6 +29,7 @@ import (
 // rewrites browser cids onto daemon requests.
 type Client struct {
 	diagnostics      browserDiagnosticState
+	workActions      browserWorkActions
 	appOnly          bool // immutable; app events must survive daemon unavailability
 	appRemotesWanted bool // guarded by sessMu; no workspace attachment authority
 
@@ -563,7 +564,7 @@ func (c *Client) readPump() {
 			_ = c.writeText([]byte(`{"type":"connection-pong"}`))
 			continue
 		}
-		if msgType == websocket.MessageText && c.handleDiagnosticFrame(data) {
+		if msgType == websocket.MessageText && (c.handleDiagnosticFrame(data) || c.handleWorkBubbleFrame(data)) {
 			continue
 		}
 		// Application observers receive authenticated hub events but never route

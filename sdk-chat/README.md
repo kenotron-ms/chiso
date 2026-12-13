@@ -89,7 +89,7 @@ connectors through Pi's SDK extension loader with the chat's origin token, and
 uses Pi's native streaming, tool events, model and thinking controls, steering,
 and cancellation.
 
-OpenCode 2 uses the documented `opencode acp` transport. Each chat owns an
+OpenCode uses the documented `opencode acp` transport. Each chat owns an
 ACP process because OpenCode shares MCP servers across sessions in one process's
 directory. The process stops when the chat is archived; the saved session ID
 resumes in a new process. ACP supplies model choices, streamed text, tool
@@ -127,13 +127,14 @@ identified a supported raster MIME type.
 
 ## Antigravity ACP agents
 
-Google chats use the verified Antigravity `agy` ACP adapter. Existing
+Google chats use the Antigravity `agy` ACP adapter. Existing
 Antigravity SDK chats migrate to ACP when resumed; their recorded history is
 preserved. Command presence does not prove that a provider is ready.
 
 Settings → AI shows agent installation and management separately from the
-new-chat default. Only available adapters verified for live steering, native
-goals, and resumable native history are offered for new chats.
+new-chat default. Adapters negotiate their protocol and capabilities at runtime.
+Harness release numbers are informational and do not block newer releases or
+disable their normal update behavior.
 
 In **Settings → AI**, choose **Google sign-in** or **Detected API key**.
 The managed installer makes `agy` available in `~/.local/bin` on Linux and
@@ -163,8 +164,8 @@ remote connector servers. The remote server carries authorized Google tools.
 
 ACP v1 has no general live input method for steering an active prompt. When an
 agent advertises the ACP steering extension, chiso sends an injected steer.
-Otherwise, a steer cancels the current prompt and immediately sends the new
-instruction in the same ACP session, keeping the partial answer visible. Image uploads use their
+Unsupported ACP steering is rejected without cancelling or restarting the prompt.
+Antigravity uses its verified concurrent native `session/prompt` correction. Image uploads use their
 detected MIME type in ACP image blocks when the agent advertises image prompts;
 the filename extension does not determine the type. ACP chats currently use chiso's
 existing `approval=never` policy: one-shot agent permission options may be
@@ -243,3 +244,11 @@ worker progress, attachments, provider/model controls, and full historical
 transcript paging are not yet mapped into Chiso. Use Unified's own client for
 those controls. Accepted sends use stable command IDs and are never replayed
 automatically after an uncertain transport result.
+
+Human sends use the existing native adapter admission and accepted-event journal.
+Browser Send does not persist submitted payloads/receipts or defer requests behind
+settings reads or earlier acknowledgements. Reconnect reads native history without
+replaying sends. Human steering uses the normal user bubble and original input ID.
+Only unsent composer drafts use draft storage. Opening requests retain their native
+creation ID in the current component for status inspection, without persisting a
+prompt or scheduling another native submission.

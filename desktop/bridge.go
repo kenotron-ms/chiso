@@ -14,12 +14,13 @@ import (
 )
 
 type browserMessage struct {
-	Type    string      `json:"type"`
-	ID      string      `json:"id"`
-	URL     string      `json:"url"`
-	Visible bool        `json:"visible"`
-	Enabled *bool       `json:"enabled,omitempty"`
-	Rect    browserRect `json:"rect"`
+	Type       string             `json:"type"`
+	ID         string             `json:"id"`
+	URL        string             `json:"url"`
+	Visible    bool               `json:"visible"`
+	Enabled    *bool              `json:"enabled,omitempty"`
+	Rect       browserRect        `json:"rect"`
+	Exclusions []browserExclusion `json:"exclusions"`
 }
 
 func (c *Companion) chooseChatFolder(window application.Window, requestID string) {
@@ -181,6 +182,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 					c.browserRect = message.Rect
 				}
 				c.browserVisible = message.Visible && hasViewport
+				c.browserExclusions = validBrowserExclusions(message.Exclusions)
 				c.mu.Unlock()
 				c.browserLayout()
 			}

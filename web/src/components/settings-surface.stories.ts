@@ -118,9 +118,14 @@ function agentForceRestartFixture(failed = false): ApiFixture {
   const base=fixtureForVoice(DEFAULT_VOICE_STATUS);
   let repaired=false;
   return async request=>{
-    if(request.url.pathname.endsWith('/api/ai/library/codex/refresh')){
-      if(failed)return new Response('Selected agent status unavailable',{status:503});
+    if(request.url.pathname.endsWith('/api/ai/agents/runtimes'))return fixtureJSON({agents:[{harness:'codex',scope:'shared',state:'running',instanceId:repaired?'shared:502':'shared:501',health:repaired?'responsive':'unknown',activeChats:repaired?0:2,activeChatsExact:false,activeChatIds:repaired?[]:['codex-project-chat','deepseek-research-chat']}]});
+    if(request.url.pathname.endsWith('/api/ai/agents/codex/runtime/force-restart')){
+      const body=JSON.parse(String(request.init?.body||'{}')) as {confirmed?:boolean;expectedInstanceId?:string};
+      if(request.method!=='POST'||body.confirmed!==true)return new Response('Explicit confirmation required',{status:400});
+      if(body.expectedInstanceId!==(repaired?'shared:502':'shared:501'))return new Response('Runtime changed since confirmation',{status:409,headers:{'X-Chiso-Runtime-Outcome':'failed'}});
+      if(failed)return new Response('Shared chat runtime could not restart: executable unavailable',{status:502,headers:{'X-Chiso-Runtime-Outcome':'failed'}});
       repaired=true;
+      return fixtureJSON({scope:'shared',state:'running',previousInstanceId:'shared:501',interruptedChats:2});
     }
     const response=await base(request);
     if(request.url.pathname.includes('/api/ai/library')&&response){
@@ -209,7 +214,16 @@ async function openAgentDetails(canvasElement:HTMLElement,harness:string):Promis
 }
 async function showAgentForceRestart(canvasElement:HTMLElement,confirm=false):Promise<void> {
   const library=await openAgentDetails(canvasElement,'codex');
-  if(confirm)library.shadowRoot?.querySelector<HTMLButtonElement>('.refresh')?.click();
+  const open=library.shadowRoot?.querySelector<HTMLElement>('.force-restart');
+  if(!open)throw Error('Force restart action is missing');
+  open.click();
+  for(let attempt=0;attempt<100;attempt++){
+    await library.updateComplete;
+    const button=library.shadowRoot?.querySelector<HTMLElement>('.confirm-force-restart');
+    if(button&&!button.hasAttribute('disabled')){if(confirm)button.click();return;}
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  throw Error('Force restart confirmation is missing or did not finish checking status');
 }
 
 function onConfigChange(event: Event): void {

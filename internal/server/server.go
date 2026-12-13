@@ -159,6 +159,7 @@ type Server struct {
 
 	sdkChats              *sdkChatHost
 	workWake              chan struct{}
+	workBubbleActionMu    sync.Mutex
 	workGitHubMu          sync.Mutex
 	workInbox             *workInbox
 	pagesMu               sync.Map // chat ID -> *sync.Mutex; page writes never hold the global chat lock
@@ -504,6 +505,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PATCH /api/sdk-projects/{id}/utility/entry", protect(http.HandlerFunc(s.handleSDKUtilityMutation)))
 	s.mux.Handle("DELETE /api/sdk-projects/{id}/utility/entry", protect(http.HandlerFunc(s.handleSDKUtilityMutation)))
 	s.mux.Handle("POST /api/sdk-projects/{id}/utility/create", protect(http.HandlerFunc(s.handleSDKUtilityCreate)))
+	s.mux.Handle("POST /api/sdk-projects/{id}/utility/upload", protect(http.HandlerFunc(s.handleSDKUtilityUpload)))
 	s.mux.Handle("POST /api/sdk-projects/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
 	s.mux.Handle("PUT /api/sdk-projects/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
 	s.mux.Handle("POST /api/sdk-projects", protect(http.HandlerFunc(s.handleSDKProjects)))
@@ -522,6 +524,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/notifications", protect(http.HandlerFunc(s.handleSendNotification)))
 	s.mux.Handle("GET /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
 	s.mux.Handle("POST /api/browser-diagnostics", protect(http.HandlerFunc(s.handleBrowserDiagnostics)))
+	s.mux.Handle("POST /api/work-bubbles", protect(http.HandlerFunc(s.handleWorkBubbleAction)))
 	s.mux.Handle("GET /api/notifications", protect(http.HandlerFunc(s.handleAppNotifications)))
 	s.mux.Handle("GET /api/sdk-work", protect(http.HandlerFunc(s.handleSDKWork)))
 	s.mux.Handle("POST /api/feedback/github", protect(http.HandlerFunc(s.handleGitHubFeedback)))
@@ -614,11 +617,13 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PATCH /api/sdk-chats/{id}/utility/entry", protect(http.HandlerFunc(s.handleSDKUtilityMutation)))
 	s.mux.Handle("DELETE /api/sdk-chats/{id}/utility/entry", protect(http.HandlerFunc(s.handleSDKUtilityMutation)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/utility/create", protect(http.HandlerFunc(s.handleSDKUtilityCreate)))
+	s.mux.Handle("POST /api/sdk-chats/{id}/utility/upload", protect(http.HandlerFunc(s.handleSDKUtilityUpload)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
 	s.mux.Handle("PUT /api/sdk-chats/{id}/utility/markdown", protect(http.HandlerFunc(s.handleSDKUtilityMarkdown)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/utility/raw", protect(http.HandlerFunc(s.handleSDKUtilityRaw)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/utility/pr", protect(http.HandlerFunc(s.handleSDKUtilityPR)))
 	s.mux.Handle("GET /api/terminal/files", protect(http.HandlerFunc(s.handleTerminalFiles)))
+	s.mux.Handle("POST /api/terminal/upload", protect(http.HandlerFunc(s.handleSDKUtilityUpload)))
 	s.mux.Handle("GET /api/terminal/search", protect(http.HandlerFunc(s.handleTerminalSearch)))
 	s.mux.Handle("GET /api/terminal/file", protect(http.HandlerFunc(s.handleTerminalFile)))
 	s.mux.Handle("GET /api/terminal/raw", protect(http.HandlerFunc(s.handleTerminalRaw)))

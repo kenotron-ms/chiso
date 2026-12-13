@@ -25,7 +25,7 @@ export async function nativeImageBlocks(input) {
 
 export function acceptInput(session, emit, input) {
   emit(session.id, 'input.accepted', { inputId: input.id, kind: input.kind, source: input.source,
-    text: input.displayContent || input.content,
+    text: input.displayContent ?? input.content,
     attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
 }
 

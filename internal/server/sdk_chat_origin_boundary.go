@@ -11,8 +11,8 @@ import (
 func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Standalone same-user MCP clients may file feedback or explicitly
-		// inspect a selected browser without a Chat. Both require the local token.
-		if (r.URL.Path == "/api/feedback/github" || r.URL.Path == "/api/browser-diagnostics") && r.Header.Get("X-Chiso-Origin") == "" && s.agentChatRequest(r) {
+		// address a selected browser without a Chat. These require the local token.
+		if (r.URL.Path == "/api/feedback/github" || r.URL.Path == "/api/browser-diagnostics" || r.URL.Path == "/api/work-bubbles") && r.Header.Get("X-Chiso-Origin") == "" && s.agentChatRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

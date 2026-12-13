@@ -6,6 +6,14 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file:'markdown-preview-phone.png', id:'screens-utility--markdown-narrow', width:390, height:844, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-767.png', id:'screens-utility--markdown-width-767', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-768.png', id:'screens-utility--markdown-width-768', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-769.png', id:'screens-utility--markdown-width-769', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-880.png', id:'screens-utility--markdown-width-880', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-wide.png', id:'screens-utility--markdown-wide', width:1440, height:1000, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-hidden-reveal.png', id:'screens-utility--markdown-hidden-reveal', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
+  { file:'markdown-preview-long.png', id:'screens-utility--markdown-long-document', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file: 'notification-inline-error.png', id: 'ui-notifications--inline-error', width: 1200, height: 800, ready: 'chiso-inline-diagnostic-example [role="alert"]', noNotifications: true },
   { file: 'notification-work-only.png', id: 'ui-notifications--work-only', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="success"]' },
   { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
@@ -91,11 +99,11 @@ const captures = [
   { file: 'chat-goal-blocked.png', id: 'screens-chat--activity-goal-blocked', width: 320, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal blocked' },
   { file: 'chat-goal-uncertain.png', id: 'screens-chat--activity-goal-uncertain', width: 390, height: 844, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal needs review' },
   { file: 'chat-goal-achieved.png', id: 'screens-chat--activity-goal-achieved', width: 1200, height: 800, ready: '.activity-panel:popover-open .activity-goal-status', readyText: 'Goal achieved' },
-  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: '.work-charm', readyText: 'has a goal to review' },
-  { file: 'chat-work-goal-resolved.png', id: 'screens-chat--work-goal-review-resolved', width: 390, height: 844, ready: '.work-charm', readyText: 'has updated progress' },
+  { file: 'chat-work-goal-review.png', id: 'screens-chat--work-goal-review-pending', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
+  { file: 'chat-work-goal-resolved.png', id: 'screens-chat--work-goal-review-resolved', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
   { file: 'chat-work-attention-account-changed.png', id: 'screens-chat--attention-after-account-change', width: 390, height: 844, ready: 'chiso-sdk-chat[data-account-attention-fenced]' },
-  { file: 'chat-work-goal-report.png', id: 'screens-chat--goal-report-without-journal', width: 390, height: 844, ready: '.work-charm', readyText: 'has a goal to review' },
-  { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: '.work-charm' },
+  { file: 'chat-work-goal-report.png', id: 'screens-chat--goal-report-without-journal', width: 390, height: 844, ready: 'chiso-sdk-chat .composer', noWorkReports: true },
+  { file: 'chat-work-plan.png', id: 'screens-chat--live-work-plan', width: 1440, height: 1000, ready: 'chiso-work-ref', noWorkReports: true },
   { file: 'chat-work-plan-popup.png', id: 'screens-chat--live-work-plan-popup', width: 1440, height: 1000, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-short-phone.png', id: 'screens-chat--short-work-plan-phone', width: 390, height: 844, ready: '.work-plan-popup .plan-list' },
   { file: 'chat-work-plan-long-phone.png', id: 'screens-chat--long-work-plan-phone', width: 360, height: 640, ready: '.work-plan-popup .plan-list' },
@@ -120,6 +128,9 @@ const captures = [
   { file: 'chat-header-phone.png', id: 'screens-chat--embedded-phone-chat', width: 390, height: 844, ready: 'chiso-ui-screen-header[with-actions]' },
   { file: 'chat-header-agent-desktop.png', id: 'screens-chat--delegated-work-open', width: 1200, height: 800, ready: 'chiso-ui-screen-header[with-actions] chiso-ui-breadcrumb[slot="heading"]' },
   { file: 'jobs-desktop.png', id: 'screens-scheduled-jobs--statuses', width: 1200, height: 800, ready: 'chiso-scheduled-jobs' },
+  { file: 'work-percentages-desktop.png', id: 'screens-work--plan-percentages', width: 1200, height: 900, ready: '.row-percent' },
+  { file: 'work-percentages-phone.png', id: 'screens-work--plan-percentages-phone', width: 390, height: 844, ready: '.row-percent' },
+  { file: 'work-percentages-narrow.png', id: 'screens-work--plan-percentages-narrow', width: 320, height: 780, ready: '.row-percent' },
   { file: 'work-actions-closed.png', id: 'screens-work--detail', width: 480, height: 800, ready: '.work-actions-trigger' },
   { file: 'work-actions-open.png', id: 'screens-work--detail-actions-open', width: 1000, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
   { file: 'work-actions-open-phone.png', id: 'screens-work--detail-actions-phone', width: 320, height: 800, ready: '.work-actions-menu:popover-open', readyText: 'Pause goal' },
@@ -149,6 +160,10 @@ const captures = [
   { file: 'settings-remotes-recovered-500-desktop.png', id: 'screens-settings--remotes-load-error', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'settings-remotes-recovered-500-phone.png', id: 'screens-settings--phone-remotes-load-error', width: 390, height: 844, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'settings-add-host-error-phone.png', id: 'screens-settings--phone-remotes-add-error', width: 390, height: 844, ready: 'chiso-ui-feedback[kind="error"]', readyText: 'That host address could not be added.' },
+  { file:'settings-force-restart-desktop.png', id:'screens-settings--ai-agent-force-restart', width:1200, height:900, ready:'.confirm-force-restart', readyText:'Force restart shared runtime?' },
+  { file:'settings-force-restart-phone.png', id:'screens-settings--phone-ai-agent-force-restart', width:390, height:844, ready:'.confirm-force-restart', readyText:'Force restart shared runtime?' },
+  { file:'settings-force-restart-recovered.png', id:'screens-settings--ai-agent-force-restart-recovery', width:1200, height:900, ready:'chiso-ui-feedback[kind="success"]', readyText:'The shared runtime was replaced and is responding. Inspect affected chats before sending more input. Accepted input was not replayed.' },
+  { file:'settings-force-restart-error.png', id:'screens-settings--ai-agent-force-restart-error', width:390, height:844, ready:'chiso-ui-feedback[kind="warning"][role="alert"]', readyText:'Shared chat runtime could not restart: executable unavailable' },
   { file: 'settings-ai-error-desktop.png', id: 'screens-settings--ai-agent-scan-error', width: 1200, height: 800, ready: 'chiso-agent-library chiso-ui-feedback.recovery', readyText: 'Selected agent status unavailable' },
   { file: 'agent-update-compatible.png', id: 'features-agent-library--update', width: 1200, height: 800, ready: 'chiso-agent-library .details', readyText: 'Installed version 1.2.3 · Latest version 1.2.4' },
   { file: 'agent-update-incompatible.png', id: 'features-agent-library--incompatible-update', width: 1200, height: 800, ready: 'chiso-agent-library .details', readyText: 'Codex update unavailable: 0.175.0-alpha.9-win32-x64 is incompatible with darwin/arm64. Your current installation is kept. Refresh Codex to check again' },
@@ -218,6 +233,14 @@ try {
       await page.waitForTimeout(400);
       if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
         throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
+      }
+      if (capture.noWorkReports) {
+        const generated = await page.locator('chiso-sdk-chat').evaluate(chat =>
+          chat.blocks.some(block => block.kind === 'work-digest') ||
+          chat.transcriptRows().some(row => row.key === 'live-work-plan' || row.block.kind === 'work-digest'));
+        if (generated || await page.locator('.work-charm,.work-digest').count()) {
+          throw new Error(`${capture.id} created an automatic Work report`);
+        }
       }
       if (capture.noNotifications) {
         const active = await page.evaluate(() => {

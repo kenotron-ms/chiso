@@ -11,7 +11,7 @@ import './chiso-sdk-chat.js';
 import './title-bar.js';
 
 type ChatEvent = {
-  recovery?:string; at:string; type:string; workId?:string; workGoalRevision?:number; text?:string; kind?:string; source?:string;
+  recovery?:string; at:string; type:string; workId?:string; workGoalRevision?:number; message?:string; text?:string; kind?:string; source?:string;
   generationId?:string; inputId?:string; inputIds?:string[]; itemId?:string; complete?:boolean;
   toolId?:string; name?:string; raw?:unknown; summary?:boolean;
   agent?:string; childSessionId?:string; parentSessionId?:string;
@@ -127,7 +127,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
     projectPath:'/home/demo/chiso',
-    harness:id.endsWith('-unsupported') ? 'opencode' : unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
+    harness:id.includes('-antigravity-') ? 'antigravity' : id.endsWith('-unsupported') ? 'opencode' : unified || id.includes('amplifier-running-steer') || id.includes('-amplifier-attachment') ? 'amplifier-unified' : openCode ? 'opencode' : 'codex', state,
     ...(openCode ? {provider:'configured',model:'opencode/tidepool-alpha-free'} : {}),
     createdAt:'2026-10-22T10:00:00Z',
   };
@@ -151,6 +151,10 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     ],
     observations:goalState === 'none' ? [] : [{at:at(4),event:{type:'goal.progress',goalState,goalSummary:goalState === 'achieved' ? 'The component catalog and browser review are complete.' : goalState === 'blocked' ? 'Staging access is required to finish the browser review.' : ''}}],
   };
+  if (id.includes('-antigravity-held-goal')) {
+    goal.gap = 'Pause cancels the native goal and holds its unchanged objective; Resume explicitly starts it again.';
+    Object.assign(goal,{nativeGoal:{condition:goal.revisions[0].condition,state:'cancelled'}});
+  }
   if (id.includes('native-adopted')) {
     goal.requestedRevision = goal.appliedRevision = 2;
     goal.revisions.push({revision:2,condition:'Verify the revised native objective and record the result.',provenance:'native-harness:codex:native-thread',at:at(3)});
@@ -207,6 +211,43 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
     events=[...running,{at:at(27),type:'session.uncertain',recovery:'checking'}];
     if(id.includes('recovery-reconciled')) events.push({at:at(28),type:'assistant.delta',text:'The phone composer follows the shared controls.'},{at:at(29),type:'turn.completed',inputIds:['message-3'],recovery:'reconciled'});
   }
+  if (id.includes('-human-steering-')) {
+    const draftState = id.endsWith('-rejected') || id.endsWith('-pending') || id.endsWith('-uncertain');
+    const running = id.endsWith('-running');
+    events = [
+      {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'human-start',generationId:'human-generation',text:'Inspect the release assets, then report the result.'},
+      {at:at(2),type:'turn.started',generationId:'human-generation'},
+      {at:at(3),type:'tool.started',toolId:'asset-check',name:'Command',raw:{command:'verify-release-assets'}},
+      ...(!draftState ? [
+        {at:at(5),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'},
+        {at:'2026-10-22T10:00:05.500Z',type:'commentary.delta',text:'The desktop assets are present; checking the phone layout next.'},
+        {at:at(6),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-b',text:'Include the phone layout in your review.'},
+        ...(!running ? [{at:at(7),type:'tool.completed',toolId:'asset-check',name:'Command',raw:{exitCode:0,output:'Desktop and phone assets verified.'}},
+        {at:at(8),type:'assistant.delta',text:'The release assets and both layouts passed verification.'},
+        {at:at(9),type:'turn.completed',inputIds:['human-start','human-steer-a','human-steer-b']}] : []),
+        ...(id.endsWith('-late') ? [{at:at(10),type:'input.accepted',kind:'steer',source:'browser',inputId:'human-steer-a',text:'Include the phone layout in your review.'}] : []),
+      ] : []),
+    ];
+  }
+  if (id.includes('-antigravity-human-steering-')) {
+    events.push(
+      {at:at(4),type:'input.submitted',kind:'steer',source:'browser',inputId:'native-steer-a',text:'Include the desktop layout in this same review.'},
+      {at:at(5),type:'input.accepted',kind:'steer',source:'browser',inputId:'native-steer-a',text:'Include the desktop layout in this same review.'},
+      {at:at(6),type:'input.submitted',kind:'steer',source:'browser',inputId:'native-steer-b',text:'Also check the phone layout before finishing.'},
+    );
+    if (id.endsWith('-uncertain')) events.push(
+      {at:at(7),type:'input.uncertain',inputId:'native-steer-b',message:'The native acknowledgement is unavailable.'},
+      {at:at(8),type:'session.uncertain',inputIds:['native-steer-b'],message:'The runtime disconnected before confirmation.'},
+    );
+  }
+  if (id.includes('-antigravity-remapped-input')) events = [
+    {at:at(1),type:'input.accepted',kind:'user',source:'browser',inputId:'original-task',text:'Inspect the first file.'},
+    {at:at(2),type:'tool.started',toolId:'original-command',name:'Command',raw:{command:'inspect first.txt'}},
+    {at:at(3),type:'turn.cancelled',inputIds:['original-task'],cancelReason:'user'},
+    {at:at(4),type:'input.accepted',kind:'user',source:'browser',inputId:'new-task',text:'Now inspect the release notes.'},
+    {at:at(5),type:'assistant.delta',text:'The release notes are complete.'},
+    {at:at(6),type:'turn.completed',inputIds:['new-task']},
+  ];
   const messages = events.filter(event => event.type !== 'tool.started' && event.type !== 'tool.completed');
   return ({url,method,init}) => {
     if (method === 'GET' && url.pathname.endsWith('/api/sdk-chats')) {
@@ -246,9 +287,15 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
       if (id.endsWith('-history-error') || (id.endsWith('-history-recovery') && historyRequests++ < 2)) return fixtureJSON({error:'History unavailable'},503);
       return fixtureJSON({from:0,to:100,hasMore:false,events:url.searchParams.get('view') === 'messages' ? messages : events});
     }
+    if (method === 'GET' && url.pathname.endsWith(`/api/sdk-chats/${id}/input-receipts`)) return fixtureJSON({accepted:[]});
     if (method === 'POST' && url.pathname.endsWith('/api/sdk-chat-attachments')) return fixtureJSON({id:'story-attachment',kind:'file'});
     if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}/interrupt`)) return fixtureJSON({ok:true});
-    if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}`)) return fixtureJSON({ok:true});
+    if (method === 'POST' && url.pathname.endsWith(`/api/sdk-chats/${id}`)) {
+      if (id.endsWith('human-steering-uncertain')) { const response=new Response('The native acknowledgement was lost.',{status:503}); response.headers.set('X-Chiso-Input-Outcome','uncertain'); return response; }
+      if (id.endsWith('human-steering-pending')) return new Promise<Response>(()=>{});
+      if (id.endsWith('human-steering-rejected')) { const response=new Response('The native turn changed. Review the draft and send again.',{status:409}); response.headers.set('X-Chiso-Input-Outcome','not-sent'); return response; }
+      return fixtureJSON({ok:true});
+    }
     return fixtureJSON({error:`No chat fixture for ${method} ${url.pathname}`},501);
   };
 }
@@ -1044,15 +1091,15 @@ export const StaleRecoveryAction:Story = {
 };
 
 
-// These examples exercise the actual chat, shared Work badge, canonical plan
-// renderer and adaptive dialog; they do not inject transcript status messages.
+// Authored Work references remain interactive; addressed catalogue reports
+// must never synthesize transcript rows, including after catalogue refresh.
 type PlanExample = 'ambiguous-owner'|'historical'|'missing-owner'|'skipped'|'zero'|'plans'|'mixed'|'blocked'|'done'|'all-steps-done'|'empty'|'unavailable'|'held'|'short'|'long';
 function planFixture(id:string, example:PlanExample = 'mixed'):ApiFixture {
-  const base = chatFixture(id);
+  const base = chatFixture(id,'ready','none','inline-references');
   let reads = 0;
   const statuses = ['done','in_progress','pending','blocked','skipped'] as const;
   const work = {
-    ...referenceWork, title:'Quiet Work progress in chat', revision:7, planRevision:2,
+    ...referenceWork, title:'Routine progress stays in Work', revision:7, planRevision:2,
     createdBy:{kind:'chat',sessionId:id}, sessionIds:[],
     report:{revision:7,kind:example==='plans' ? 'plans' : 'progress',at:at(30),targets:[{kind:'chat',sessionId:id,scope:'a'.repeat(64)}]},
     ownerSessionId:example==='missing-owner' ? undefined : referenceChatId,
@@ -1085,7 +1132,7 @@ async function showPlan(canvasElement:HTMLElement) {
     if(trigger) { trigger.focus(); trigger.click(); return; }
     await new Promise(resolve => setTimeout(resolve,50));
   }
-  throw new Error('Live Work plan charm did not render');
+  throw new Error('Authored Work reference did not render');
 }
 export const LiveWorkPlan:Story = {args:{sessionId:'storybook-live-work-plan'},parameters:{apiFixture:planFixture('storybook-live-work-plan')}};
 export const LiveWorkPlanPopup:Story = {...LiveWorkPlan,play:({canvasElement}) => showPlan(canvasElement)};
@@ -1139,7 +1186,7 @@ export const ZeroWorkStepsDone:Story = {args:{sessionId:'storybook-zero-plan'},p
 
 export const AmbiguousWorkOwner:Story = {args:{sessionId:'storybook-ambiguous-owner'},parameters:{apiFixture:planFixture('storybook-ambiguous-owner','ambiguous-owner')},play:({canvasElement})=>showPlan(canvasElement)};
 
-// Attention is a journal/report event, not a property inferred from a catalogue.
+// Journal attention and catalogue reports stay in Work across account changes.
 const changedAttentionBase=chatFixture('storybook-chat-work-review-account-change');
 let attentionAccountChanged=false;
 let changedAttentionReads=0;
@@ -1156,8 +1203,9 @@ export const AttentionAfterAccountChange:Story = {
   play:async({canvasElement})=>{
     await sdkChats.refresh();
     const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
-    for(let attempt=0;attempt<100;attempt++){if(chat?.shadowRoot?.querySelector('.work-charm'))break;await new Promise(resolve=>setTimeout(resolve,50));}
-    if(!chat?.shadowRoot?.querySelector('.work-charm'))throw new Error('Initial addressed review did not render');
+    for(let attempt=0;attempt<100;attempt++){if(chat?.shadowRoot?.querySelector('.block'))break;await new Promise(resolve=>setTimeout(resolve,50));}
+    if(!chat)throw new Error('Chat did not render');
+    if(chat.shadowRoot?.querySelector('.work-charm,.work-digest'))throw new Error('Work attention created a transcript row');
     attentionAccountChanged=true;refreshWorkSnapshot('');
     for(let attempt=0;attempt<100;attempt++){
       await chat.updateComplete;
@@ -1180,3 +1228,69 @@ export const GoalReportWithoutJournal:Story = {
     return goalReportBase(request);
   }},
 };
+
+function humanSteeringStory(state:string, phone=false):Story {
+  const id = `storybook-human-steering-${state}`;
+  const active = state === 'pending' || state === 'rejected' || state === 'uncertain';
+  const running = active || state === 'running';
+  return {args:{sessionId:id},parameters:{apiFixture:chatFixture(id,running ? 'working' : 'ready')},
+    ...(phone ? {globals:{viewport:{value:'phone390',isRotated:false}}} : {}),
+    play:async context=>{
+      const {canvasElement}=context;
+      await sdkChats.refresh();
+      const chat=canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+      const view=chat as unknown as {busy:boolean;restoringView:boolean;historyTo:number;loadDetails:()=>Promise<void>};
+      for(let attempt=0;attempt<100;attempt++) {
+        const input=chat?.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea');
+        if(input && chat?.shadowRoot?.querySelector('.block.user') && !view.restoringView && view.historyTo>0) {
+          await view.loadDetails();
+          await new Promise(resolve=>setTimeout(resolve,100));
+          if(running) { (chat as unknown as {busy:boolean}).busy=true; await chat!.updateComplete; }
+          if(!active) return;
+          input.value='Include the phone layout in your review.';input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+          await chat!.updateComplete;
+          chat?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button.send')?.click();return;
+        }
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      throw new Error('Steering composer did not render');
+    }};
+}
+export const HumanSteeringPending = humanSteeringStory('pending');
+export const HumanSteeringAccepted = humanSteeringStory('accepted');
+export const HumanSteeringLateReceipt = humanSteeringStory('late');
+export const HumanSteeringReplayed = humanSteeringStory('replayed');
+export const HumanSteeringRejected = humanSteeringStory('rejected');
+export const PhoneHumanSteeringAccepted = humanSteeringStory('accepted',true);
+
+export const HumanSteeringDuringTool = humanSteeringStory('running');
+export const PhoneHumanSteeringDuringTool = humanSteeringStory('running',true);
+
+export const HumanSteeringUncertain = humanSteeringStory('uncertain');
+export const PhoneHumanSteeringUncertain = humanSteeringStory('uncertain',true);
+export const PhoneHumanSteeringPending = humanSteeringStory('pending',true);
+export const QuietWorkProgress:Story = {...LiveWorkPlan};
+export const QuietWorkProgressPhone:Story = {...QuietWorkProgress,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityPendingSteering: Story = {
+  args:{sessionId:'storybook-antigravity-human-steering-pending'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-human-steering-pending','working')},
+};
+export const AntigravityPendingSteeringPhone: Story = {...AntigravityPendingSteering,globals:{viewport:{value:'phone390',isRotated:false}}};
+export const AntigravityUnconfirmedSteering: Story = {
+  args:{sessionId:'storybook-antigravity-human-steering-uncertain'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-human-steering-uncertain','uncertain')},
+};
+export const AntigravityUnconfirmedSteeringPhone: Story = {...AntigravityUnconfirmedSteering,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityHeldGoal: Story = {
+  args:{sessionId:'storybook-antigravity-held-goal'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-held-goal','ready','paused')},
+};
+export const AntigravityHeldGoalPhone: Story = {...AntigravityHeldGoal,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const AntigravityNewMessageAfterStop: Story = {
+  args:{sessionId:'storybook-antigravity-remapped-input'},
+  parameters:{apiFixture:chatFixture('storybook-antigravity-remapped-input','ready')},
+};
+export const AntigravityNewMessageAfterStopPhone: Story = {...AntigravityNewMessageAfterStop,globals:{viewport:{value:'phone390',isRotated:false}}};

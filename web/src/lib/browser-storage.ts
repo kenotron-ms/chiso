@@ -16,7 +16,7 @@ if (account) {
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(previous)) continue;
         const name = key.slice(previous.length);
-        if (!/^(?:chat-draft:|new-chat-draft|pending-inputs:|compose-creation:|last-main-surface$|muxterm:notifications:v2(?:$|:)|chiso-chat-purge:)/.test(name)) continue;
+        if (!/^(?:chat-draft:|new-chat-draft|last-main-surface$|muxterm:notifications:v2(?:$|:)|chiso-chat-purge:)/.test(name)) continue;
         const target = prefix + name;
         if (localStorage.getItem(target) === null) localStorage.setItem(target,localStorage.getItem(key)!);
       }

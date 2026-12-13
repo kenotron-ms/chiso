@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import io.ampbox.muxterm.MainActivity
 import io.ampbox.muxterm.R
 import io.ampbox.muxterm.UrlResolver
+import io.ampbox.muxterm.local.LocalRuntimeGateway
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -133,8 +134,8 @@ class FleetWatchService : Service() {
             Log.w(TAG, "no usable server URL; not watching")
             return
         }
-        val c = client ?: OkHttpClient.Builder()
-            .pingInterval(PING_SECONDS, TimeUnit.SECONDS)
+        val c = client ?: LocalRuntimeGateway.configureClient(OkHttpClient.Builder()
+            .pingInterval(PING_SECONDS, TimeUnit.SECONDS), url)
             .build()
             .also { client = it }
 

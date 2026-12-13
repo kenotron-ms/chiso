@@ -269,6 +269,10 @@ function isCloseOutcome(value: unknown): value is CloseOutcome {
 }
 
 export class ChisoSocket {
+  workBubbleResult(requestId:string,result:unknown):void {
+    if(this._ws?.readyState===WebSocket.OPEN)this._ws.send(JSON.stringify({type:'work-bubble-result',requestId,result}));
+  }
+
   private _store: ChisoStore;
   private _url: string;
   private _ws: WebSocket | null = null;

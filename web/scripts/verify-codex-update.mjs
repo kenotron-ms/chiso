@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startCodexRegistry } from './codex-update-registry.mjs';
+import { prepareRuntimeRecoveryFixture, verifyRuntimeRecovery } from './verify-runtime-recovery.mjs';
 const execFile=promisify(callbackExec);
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 if(process.env.GITHUB_ACTIONS!=='true'){
@@ -26,7 +27,8 @@ const prefix=await mkdtemp(join(tmpdir(),'codex-update-prefix-'));
 const config=join(prefix,'npmrc');
 await writeFile(config,`@openai:registry=${registry.url}\nprefix=${prefix}\nfetch-retries=0\nfetch-timeout=10000\naudit=false\nfund=false\nupdate-notifier=false\n`);
 await mkdir(join(prefix,'codex-home'),{recursive:true});
-const env={...process.env,PATH:join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
+const recoveryFixture=await prepareRuntimeRecoveryFixture(root,artifacts);
+const env={...process.env,CHISO_SDK_CHAT_SIDECAR:recoveryFixture.entry,PATH:recoveryFixture.bin+':'+join(prefix,'bin')+':'+process.env.PATH,npm_config_userconfig:config,CODEX_HOME:join(prefix,'codex-home')};
 const command=join(prefix,'bin','codex');
 const observations=[];
 const capabilities={rosetta:process.platform==='darwin'&&process.arch==='arm64'?'not checked':'not applicable'};
@@ -51,7 +53,7 @@ async function reset(version,latest,expectedLatest=latest){
  const metadataRequests=()=>registry.requests.filter(request=>decodeURIComponent(request.path.split('?')[0])==='/@openai/codex').length;
  const before=metadataRequests();
  const refresh=async()=>{
-  const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+  const [response]=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex status',exact:true}).first().click()]);
   assert.equal(response.status(),200);
  };
  await refresh();
@@ -107,6 +109,7 @@ try{
  if(await toggle.getAttribute('aria-checked')==='true'){await toggle.click();await until('disabled intent',async()=>!(await agent()).enabled);}assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
  await capture('rejected-update-desktop');await page.setViewportSize({width:390,height:844});await capture('rejected-update-phone');await page.setViewportSize({width:1440,height:1000});
  observations.push({case:'browser rejects Windows-only latest',agent:a});
+ observations.push(await verifyRuntimeRecovery(page,recoveryFixture,artifacts));
  const slowStarted=Date.now();
  a=await reset('0.174.1','0.176.0');assert.equal(a.updateAvailable,true);
  a=await update(0,'0.176.0');
@@ -146,7 +149,7 @@ try{
  a=await reset('0.174.0','0.175.0');assert.equal(a.updateAvailable,true);registry.setLatest('0.175.0-alpha.9-win32-x64');
  a=await update(1,'0.174.0');assert.equal(a.updateAvailable,false);
  observations.push({case:'changed tag between display and setup rejected before mutation',agent:a});
- const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex',exact:true}).first().click()]);
+ const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex status',exact:true}).first().click()]);
  assert.equal(failedRefresh[0].status(),200);
  a=await agent();assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible with/);
  observations.push({case:'immediate refresh cannot re-offer invalidated cached target',agent:a});
@@ -287,6 +290,7 @@ try{
  await writeFile(join(artifacts,'observations-partial.json'),JSON.stringify({actualPlatform,capabilities,observations},null,2));
  await browser?.close();
  if(server&&server.exitCode===null){process.kill(-server.pid,'SIGTERM');await Promise.race([new Promise(resolve=>server.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,5000))]);}
+ await recoveryFixture.cleanup();
  await new Promise(resolve=>registry.server.close(resolve));
  // sessiond belongs to this disposable runner/container; the enclosing job or
  // DTU destruction removes it. Never discover or signal an installed daemon.

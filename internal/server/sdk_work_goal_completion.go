@@ -32,6 +32,44 @@ func (h *sdkChatHost) bindWorkGoalResultLocked(item *sdkWorkItem, update *sdkWor
 
 // workGoalResultLocked checks the local evidence and authority needed before
 // consulting the harness for the current goal result.
+// A terminal native receipt ends Work recovery authority independently of an
+// unrelated input's delivery uncertainty. It never authorizes another model turn.
+func antigravityWorkTerminalReceipt(item *sdkWorkItem, chat *sdkChat, goal goalDocument) *goalObservation {
+	if item == nil || chat == nil || chat.Harness != "antigravity" || item.Dispatch == nil || item.Dispatch.GoalMode != "native" ||
+		workRecoveryChat(item) != chat.ID || goal.HumanPaused || goal.AgentPauseRevision != 0 || goal.RequestedRevision == 0 ||
+		goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
+		return nil
+	}
+	candidate := *item
+	candidate.OwnerSessionID = chat.ID
+	if !workGoalMatches(&candidate, chat.ID, goal) {
+		return nil
+	}
+	return persistedWorkAntigravityGoal(item.GoalCondition, goal, chat)
+}
+
+func antigravityWorkEndTurnVerified(item *sdkWorkItem, chat *sdkChat, goal goalDocument) bool {
+	receipt := antigravityWorkTerminalReceipt(item, chat, goal)
+	if receipt == nil {
+		return false
+	}
+	raw := receipt.Event.Raw
+	for depth := 0; depth < 2 && len(raw) > 0; depth++ {
+		var metadata struct {
+			StopReason string          `json:"stopReason"`
+			Raw        json.RawMessage `json:"raw"`
+		}
+		if json.Unmarshal(raw, &metadata) != nil {
+			return false
+		}
+		if metadata.StopReason == "end_turn" {
+			return true
+		}
+		raw = metadata.Raw
+	}
+	return false
+}
+
 func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDocument, *sdkWorkUpdate, string) {
 	switch {
 	case item == nil || (item.Status != "active" && item.Status != "review"):
@@ -65,12 +103,15 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 	if chat.LastTurnOutcome == "cancelled" {
 		return nil, goalDocument{}, nil, "Verify the goal after the cancelled worker turn."
 	}
-	if chat.RecoveryChecking || chat.State != "ready" && chat.State != "uncertain" {
+	if chat.State != "ready" && chat.State != "uncertain" {
 		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	goal, err := h.goals.update(*chat, nil)
 	if err != nil {
 		return nil, goalDocument{}, nil, "Check the worker goal ledger. The current goal could not be read."
+	}
+	if chat.RecoveryChecking && !antigravityWorkEndTurnVerified(item, chat, goal) {
+		return nil, goalDocument{}, nil, "Wait for the worker turn to finish."
 	}
 	if goal.HumanPaused || goal.AgentPauseRevision != 0 {
 		return nil, goalDocument{}, nil, "Resume the paused worker goal when authorized."
@@ -354,24 +395,8 @@ func (h *sdkChatHost) recordWorkGoalCompletionError(id string, revision int, cha
 	}
 }
 
-// Older evidence-only updates advanced controlVersion even though no native
-// goal operation ran. Discount only those known metadata increments after the
-// last acknowledged native control. Never lower the ledger's authority fence:
-// the caller still rechecks the actual current controlVersion before saving.
-func nativeWorkGoalControlVersion(goal goalDocument) int {
-	version := goal.ControlVersion
-	acknowledged := latestAcknowledgedWorkGoalControl(goal)
-	for _, receipt := range goal.Receipts {
-		if receipt.Action == "evidence" && receipt.Status == "recorded" && receipt.ControlVersion == 0 &&
-			receipt.Revision == goal.RequestedRevision && receipt.At.After(acknowledged) {
-			version--
-		}
-	}
-	if version < 1 {
-		return goal.ControlVersion
-	}
-	return version
-}
+// Metadata never commands the harness; retain the actual controller fence for saving.
+func nativeWorkGoalControlVersion(goal goalDocument) int { return nativeGoalControlVersion(goal) }
 
 // Legacy CLI markers did not carry controlVersion. They are usable only for
 // the single initial acknowledged activation of this revision, before any
@@ -395,7 +420,19 @@ func persistedWorkAntigravityGoal(condition string, goal goalDocument, chat *sdk
 			Revision int    `json:"revision"`
 			Source   string `json:"source"`
 		}
-		if json.Unmarshal(event.Raw, &marker) != nil || marker.Revision != goal.RequestedRevision || marker.Source != "agy-acp-marker" {
+		if json.Unmarshal(event.Raw, &marker) != nil {
+			return nil
+		}
+		if marker.Source == "" {
+			// Observational reads retain the native snapshot inside raw.
+			var snapshot struct {
+				Raw json.RawMessage `json:"raw"`
+			}
+			if json.Unmarshal(event.Raw, &snapshot) != nil || json.Unmarshal(snapshot.Raw, &marker) != nil {
+				return nil
+			}
+		}
+		if marker.Revision != goal.RequestedRevision || marker.Source != "agy-acp-marker" {
 			return nil
 		}
 		if event.GoalControlVersion != nil {
@@ -405,7 +442,7 @@ func persistedWorkAntigravityGoal(condition string, goal goalDocument, chat *sdk
 		} else {
 			controls := 0
 			for _, receipt := range goal.Receipts {
-				if receipt.Revision != goal.RequestedRevision || receipt.Action == "evidence" {
+				if receipt.Revision != goal.RequestedRevision || receipt.Action == "evidence" || receipt.Action == "propose" {
 					continue
 				}
 				if receipt.At.After(acknowledged) {
