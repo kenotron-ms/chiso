@@ -212,6 +212,7 @@ export class ChisoSDKUtility extends LitElement {
   };
   private selected = '';
   private uploadFolder?: {path:string; scope:string};
+  private uploadSelection = 0;
   private uploadDragDepth = 0;
   private uploadingFiles = false;
   private uploadMessage = '';
@@ -1011,7 +1012,8 @@ export class ChisoSDKUtility extends LitElement {
     if (this.treeRefreshing) { this.treeRefreshPending = true; this.treeRefreshPendingBackground &&= background; return; }
     this.treeRefreshing = true;
     const epoch = this.treeEpoch;
-    const expanded = [...this.expandedDirs].filter(path => path !== this.explorerRoot);
+    const expanded = new Set([...this.expandedDirs].filter(path => path !== this.explorerRoot));
+    if (this.uploadFolder?.scope === this.uploadScope()) expanded.add(this.uploadFolder.path);
     const current = this.recoveryFolder || this.listing?.path || this.explorerRoot;
     try {
       await this.loadDirectory(current, true, false, !!this.recoveryFolder);
@@ -1019,7 +1021,7 @@ export class ChisoSDKUtility extends LitElement {
       // Missing expansions are pruned locally; they must never become the
       // current folder again or produce a notification during reconciliation.
       for (const path of expanded) {
-        if (!this.expandedDirs.has(path) || path === this.listing?.path) continue;
+        if ((!this.expandedDirs.has(path) && path !== this.uploadFolder?.path) || path === this.listing?.path) continue;
         const response = await fetch(this.endpoint('files', path), undefined, {reportErrors:false});
         if (epoch !== this.treeEpoch) return;
         if (response.status === 404) { this.reconcileRemovedPath(this.filePathOnHost(path).replace(/\/$/, '')); continue; }
@@ -1044,6 +1046,8 @@ export class ChisoSDKUtility extends LitElement {
   private async loadDirectory(path: string, refresh = false, navigate = false, recovering = false, pinUpload = navigate) {
     if (this.terminalMode && this.selected && navigate) this.backToTerminalFiles();
     const request = ++this.directoryRequest;
+    const selection = pinUpload ? ++this.uploadSelection : this.uploadSelection;
+    const uploadScope = this.uploadScope();
     this.directoryLoading = true;
     const epoch = this.treeEpoch;
     this.error = '';
@@ -1072,7 +1076,7 @@ export class ChisoSDKUtility extends LitElement {
         this.expandedDirs = new Set([listing.path]);
       }
       this.listing = listing;
-      if (pinUpload) this.uploadFolder = {path:listing.path, scope:this.uploadScope()};
+      if (pinUpload && selection === this.uploadSelection && uploadScope === this.uploadScope()) this.uploadFolder = {path:listing.path, scope:this.uploadScope()};
       this.recoveryFolder = '';
       this.expandAncestors(listing.path);
       this.expandedDirs.add(listing.path);
@@ -1094,6 +1098,7 @@ export class ChisoSDKUtility extends LitElement {
     }
   }
   private async toggleDirectory(path: string) {
+    this.uploadSelection++;
     this.uploadFolder = {path, scope:this.uploadScope()};
     if (this.expandedDirs.has(path)) {
       this.expandedDirs.delete(path);
@@ -1140,7 +1145,7 @@ export class ChisoSDKUtility extends LitElement {
     void this.updateComplete.then(() => this.querySelector<ChisoUIButton>('.mobile-files-heading chiso-ui-button[accessible-label="Back to files"]')?.focus({preventScroll:true}));
   }
   private async loadFile(path: string, refresh = false) {
-    if (!refresh || path !== this.selected) this.uploadFolder = undefined;
+    if (!refresh || path !== this.selected) { this.uploadSelection++; this.uploadFolder = undefined; }
     const wasOpen = this.selected === path && !!this.artifact;
     const context = this.fileContext;
     this.fileAbort?.abort();
@@ -1286,7 +1291,8 @@ export class ChisoSDKUtility extends LitElement {
     return !this.remoteHost && !this.fileContext.remoteHost && (this.terminalMode || this.fileEditingEnabled);
   }
   private uploadScope() {
-    return JSON.stringify([browserStorageKey('file-upload'),this.endpoint('upload'),this.projectPath]);
+    const context = this.fileContext;
+    return JSON.stringify([browserStorageKey('file-upload'),this.endpoint('upload'),this.projectPath,context.sessionId,context.projectPath,context.remoteHost]);
   }
   private uploadDestination() {
     const folder = this.uploadFolder?.scope === this.uploadScope() ? this.uploadFolder.path : '';
@@ -1959,7 +1965,7 @@ export class ChisoSDKUtility extends LitElement {
           @pointerdown=${(event: PointerEvent) => this.startTreePress(event)}
           @pointermove=${(event: PointerEvent) => { const press = this.treePress; if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) this.cancelTreePress(); }}
           @pointerup=${() => this.cancelTreePress()} @pointercancel=${() => this.cancelTreePress()}>
-          <chiso-ui-rail-row class="project-heading" variant="root" tree directory ?selected=${this.uploadFolder?.scope === this.uploadScope() && this.uploadFolder.path === this.explorerRoot} .expanded=${this.expandedDirs.has(this.explorerRoot)} .level=${1} label=${this.explorerRoot === '/' ? '/' : this.explorerRoot.split('/').pop() || 'Files'} tooltip=${this.explorerRoot} data-path=${this.explorerRoot} @click=${() => { this.uploadFolder = {path:this.explorerRoot, scope:this.uploadScope()}; if (this.expandedDirs.has(this.explorerRoot)) this.expandedDirs.delete(this.explorerRoot); else this.expandedDirs.add(this.explorerRoot); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has(this.explorerRoot) ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
+          <chiso-ui-rail-row class="project-heading" variant="root" tree directory ?selected=${this.uploadFolder?.scope === this.uploadScope() && this.uploadFolder.path === this.explorerRoot} .expanded=${this.expandedDirs.has(this.explorerRoot)} .level=${1} label=${this.explorerRoot === '/' ? '/' : this.explorerRoot.split('/').pop() || 'Files'} tooltip=${this.explorerRoot} data-path=${this.explorerRoot} @click=${() => { this.uploadSelection++; this.uploadFolder = {path:this.explorerRoot, scope:this.uploadScope()}; if (this.expandedDirs.has(this.explorerRoot)) this.expandedDirs.delete(this.explorerRoot); else this.expandedDirs.add(this.explorerRoot); this.paintAll(); }}><span slot="chevron">${icon(this.expandedDirs.has(this.explorerRoot) ? ChevronDown : ChevronRight,{size:13})}</span><span slot="icon">${icon(Folder,{size:16})}</span></chiso-ui-rail-row>
           ${this.expandedDirs.has(this.explorerRoot) ? tree : nothing}${this.error ? html`<chiso-ui-feedback class="rail-feedback" kind="error" density="compact">${this.error}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this.refreshTree()}>Retry</chiso-ui-button></chiso-ui-feedback>` : nothing}${this.listing && !tree.length ? html`<chiso-ui-feedback class="rail-feedback" kind="empty" density="compact">${this.fileQuery ? 'No files match this filter.' : 'This folder is empty.'}</chiso-ui-feedback>` : nothing}${[...this.directoryCache.values()].some(item => item.truncated) ? html`<chiso-ui-feedback class="rail-feedback" kind="warning" density="compact">Some folders show only their first 500 entries.</chiso-ui-feedback>` : nothing}</div>
       </div>` : nothing}
       ${this.uploadFeedback()}
@@ -2281,7 +2287,7 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .browser { display:flex; flex-direction:column; min-width:0; min-height:0; background:color-mix(in srgb,var(--ui-surface-base) 78%,var(--ui-surface-raised)); }
     chiso-sdk-utility .files-panel .browser { background:var(--ui-surface-base); }
     chiso-sdk-utility .files-panel .browser-heading { height:var(--ui-utility-file-header-height); flex:none; justify-content:flex-end; }
-    chiso-sdk-utility .browser-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); height:var(--ui-utility-browser-heading-height); padding:0 var(--ui-space-4) 0 var(--ui-space-6); }
+    chiso-sdk-utility .browser-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); height:auto; min-height:var(--ui-utility-browser-heading-height); padding:0 var(--ui-space-4) 0 var(--ui-space-6); }
     chiso-sdk-utility .explorer-label { color:var(--ui-text-muted); font:600 var(--ui-text-xs) var(--ui-font-sans); letter-spacing:.13em; }
     chiso-sdk-utility .folder-location { display:block; margin:0 var(--ui-space-3) var(--ui-space-3); }
     chiso-sdk-utility .explorer-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--ui-space-1); }
@@ -2290,7 +2296,7 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .browser-tools chiso-ui-text-field { flex:1; min-width:0; }
     chiso-sdk-utility .browser-tools chiso-ui-select { flex:none; width:var(--ui-dock-tab-min-width); }
     chiso-sdk-utility .file-drop-target { position:absolute; inset:var(--ui-space-2); z-index:var(--ui-z-drag-overlay); pointer-events:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--ui-space-3); border:2px dashed var(--ui-accent); border-radius:var(--ui-radius-lg); background:var(--ui-surface-base); color:var(--ui-text); padding:var(--ui-space-4); text-align:center; overflow-wrap:anywhere; }
-    chiso-sdk-utility .file-upload-feedback { position:absolute; bottom:var(--ui-space-3); left:var(--ui-space-3); right:var(--ui-space-3); z-index:var(--ui-z-local); display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-base); color:var(--ui-text); overflow-wrap:anywhere; font-size:var(--ui-text-sm); }
+    chiso-sdk-utility .file-upload-feedback { box-sizing:border-box; max-height:35%; overflow:auto; position:absolute; bottom:var(--ui-space-3); left:var(--ui-space-3); right:var(--ui-space-3); z-index:var(--ui-z-local); display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-3); border:1px solid var(--ui-border); border-radius:var(--ui-radius-md); background:var(--ui-surface-base); color:var(--ui-text); overflow-wrap:anywhere; font-size:var(--ui-text-sm); }
     chiso-sdk-utility .file-upload-feedback span { flex:1; min-width:0; }
     chiso-sdk-utility[compact-files]:not([terminal-mode]) .file-upload-feedback { position:static; inset:auto; flex:none; margin:var(--ui-space-2) var(--ui-space-3); max-height:35%; overflow:auto; }
     chiso-sdk-utility .file-list { flex:1; min-height:0; overflow:auto; padding:var(--ui-space-1) 0 var(--ui-space-5); }
