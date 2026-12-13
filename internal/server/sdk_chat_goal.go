@@ -249,7 +249,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if chat.Harness == "antigravity" && req.Action == "approve" && req.StartBy != "human" {
 			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
 		}
-		if chat.Harness == "antigravity" && (document.HumanPaused || document.State == "paused") && (req.Action == "set" || req.Action == "approve") {
+		if chat.Harness == "antigravity" && (document.HumanPaused || document.AgentPauseRevision != 0 || document.State == "paused") && (req.Action == "set" || req.Action == "approve") {
 			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot install a replacement while held. Clear or resume the current goal first."}
 		}
 		if intent != nil {
@@ -322,11 +322,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if !human && req.Action == "pause" && slices.Contains([]string{"active", "continuing", "awaiting-native-observation"}, document.State) && document.ExecutionAuthorizedRevision == document.RequestedRevision {
 			document.AgentPauseRevision = document.RequestedRevision
 		}
-		if req.Action == "clear" {
+		if req.Action == "clear" && chat.Harness != "antigravity" {
 			document.AgentPauseRevision = 0
-			if human && chat.Harness == "antigravity" {
-				document.HumanPaused = false
-			}
 		}
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
@@ -578,11 +575,26 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		}
 	}
 	var native struct {
-		Unsupported bool   `json:"unsupported"`
-		Message     string `json:"message"`
+		Unsupported        bool    `json:"unsupported"`
+		Message            string  `json:"message"`
+		GoalState          string  `json:"goalState"`
+		Goal               *string `json:"goal"`
+		GoalControlVersion int     `json:"goalControlVersion"`
+		Raw                struct {
+			Revision   int    `json:"revision"`
+			Source     string `json:"source"`
+			Action     string `json:"action"`
+			StopReason string `json:"stopReason"`
+		} `json:"raw"`
 	}
 	if err == nil && len(result) > 0 {
 		_ = json.Unmarshal(result, &native)
+	}
+	clearAcknowledged := slices.Contains([]string{"cancelled", "complete"}, native.GoalState) && native.Goal != nil && *native.Goal == objective &&
+		native.GoalControlVersion == controlVersion && native.Raw.Revision == revision &&
+		native.Raw.Source == "agy-acp-goal-hold" && native.Raw.Action == "clear" && native.Raw.StopReason == "end_turn"
+	if err == nil && chat.Harness == "antigravity" && action == "clear" && !native.Unsupported && !clearAcknowledged {
+		err = errors.New("Native Clear did not confirm the current goal; the existing hold remains in effect")
 	}
 	_, saveErr := h.goals.update(chat, func(document *goalDocument) error {
 		for index := range document.Receipts {
@@ -592,6 +604,14 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 			}
 			receipt.Status = "acknowledged"
 			receipt.Native = result
+			if chat.Harness == "antigravity" && err == nil && !native.Unsupported && action == "clear" && clearAcknowledged &&
+				document.ControlVersion == controlVersion && document.RequestedRevision == revision && receipt.Revision == revision {
+				// An admitted Clear cannot release a hold before its exact native acknowledgement.
+				document.AgentPauseRevision = 0
+				if strings.HasPrefix(receipt.Actor, "human") {
+					document.HumanPaused = false
+				}
+			}
 			if native.Unsupported {
 				receipt.Status = "unsupported"
 				receipt.Detail = native.Message

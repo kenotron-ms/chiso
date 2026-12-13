@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/kenotron-ms/chiso/internal/agentproc"
 	"github.com/kenotron-ms/chiso/internal/amplifierchat"
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 	"github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/projectmemory"
@@ -709,6 +711,26 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	}
 	if err == nil && event.Type == "input.submitted" {
 		err = snapshotErr
+		if err == nil {
+			data, marshalErr := json.MarshalIndent(c, "", "  ")
+			err = marshalErr
+			if err == nil {
+				err = atomicfile.Write(filepath.Join(h.dir, c.ID+".json"), data, 0600)
+			}
+		}
+		if err == nil && runtime.GOOS != "windows" {
+			// Persist both the snapshot rename and a newly created journal entry
+			// before acknowledging the barrier that authorizes native dispatch.
+			directory, openErr := os.Open(h.dir)
+			err = openErr
+			if err == nil {
+				err = directory.Sync()
+				closeErr := directory.Close()
+				if err == nil {
+					err = closeErr
+				}
+			}
+		}
 	}
 	if err == nil {
 		if goalSnapshotCurrent {
