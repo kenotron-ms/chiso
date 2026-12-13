@@ -731,7 +731,7 @@ class SDKChatSession:
             self.first_token_seen = False
         self.active.add(input_id)
         generation = self.runtime.generation or {}
-        generation_id = generation.get("id") if generation.get("initial_input_id") == input_id else input_id
+        generation_id = generation.get("id") if generation.get("initial_input_id") == input_id else None
         frame(self.id, "input.accepted", inputId=input_id, kind=kind, source=source, text=display_content,
               generationId=generation_id,
               attachments=[{"id": item["id"], "name": item["name"], "kind": item["kind"]}
