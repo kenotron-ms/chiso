@@ -39,7 +39,8 @@ func darwinRuntimeInfo(pid int) (darwinBSDUniqueInfo, error) {
 	return info, nil
 }
 func (info darwinBSDUniqueInfo) birth() string {
-	return fmt.Sprintf("%d:%d", info.UniqueID, info.Version)
+	// UniqueID survives exec; Version changes on exec and is used only by signals.
+	return fmt.Sprintf("%d", info.UniqueID)
 }
 func runtimeParentBirth(pid int) (int, string, error) {
 	info, err := darwinRuntimeInfo(pid)

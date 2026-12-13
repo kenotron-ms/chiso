@@ -1490,7 +1490,7 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		if reply.Error != "" {
 			return nil, errors.New(reply.Error)
 		}
-		if op == "start" || op == "resume" || op == "send" || op == "runtime-observe" {
+		if op == "start" || op == "resume" || op == "send" || op == "runtime-observe" || op == "runtime-busy" {
 			h.mu.Lock()
 			current := h.process
 			h.mu.Unlock()

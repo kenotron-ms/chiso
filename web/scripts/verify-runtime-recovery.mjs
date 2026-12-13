@@ -15,8 +15,8 @@ export async function prepareRuntimeRecoveryFixture(root,artifacts) {
  const systemPs=(await execFile('which',['ps'])).stdout.trim();
  const q=value=>"'"+value.replaceAll("'","'\\''")+"'";
  await writeFile(join(bin,'ps'),`#!/bin/sh\nif [ "$1" = "-axo" ] && [ "$2" = "pid=,ppid=,uid=,stat=" ] && [ -f ${q(censusArm)} ]; then\n /bin/rm -f ${q(censusArm)}\n printf fired > ${q(censusFired)}\n exit 77\nfi\nif [ "$1" = "-axo" ] && [ "$2" = "pid=,ppid=,uid=,stat=" ] && [ -f ${q(staleFile)} ]; then\n read target parent < ${q(staleFile)}\n printf stale > ${q(staleFired)}\n ${q(systemPs)} "$@" | /usr/bin/awk -v target="$target" -v parent="$parent" 'BEGIN {OFS=" "} $1==target {$2=parent} {print}'\n exit 0\nfi\nexec ${q(systemPs)} "$@"\n`,{mode:0o755});
- const child=join(directory,'orphan.mjs'),launcher=join(directory,'launcher.mjs'),entry=join(directory,'sidecar.mjs'),pidFile=join(directory,'current.pid'),history=join(directory,'pids.ndjson');
- await writeFile(child,"process.on('SIGTERM',()=>{});process.on('SIGHUP',()=>{});setInterval(()=>{},1000);\n");
+ const child=join(directory,'orphan.mjs'),launcher=join(directory,'launcher.mjs'),entry=join(directory,'sidecar.mjs'),pidFile=join(directory,'current.pid'),history=join(directory,'pids.ndjson'),execArm=join(directory,'exec.arm'),execFired=join(directory,'exec.fired');
+ await writeFile(child,`import{existsSync,rmSync,writeFileSync}from'node:fs';process.on('SIGTERM',()=>{});process.on('SIGHUP',()=>{});setInterval(()=>{},1000);if(process.argv[2]==='after-exec'){writeFileSync(${JSON.stringify(execFired)},JSON.stringify({pid:process.pid,markerPresent:Object.hasOwn(process.env,'CHISO_RUNTIME_SCOPES')}))}else{setInterval(()=>{if(existsSync(${JSON.stringify(execArm)})){rmSync(${JSON.stringify(execArm)});const env={...process.env};delete env.CHISO_RUNTIME_SCOPES;process.execve(process.execPath,[process.execPath,${JSON.stringify(child)},'after-exec'],env)}},25)}\n`);
  await writeFile(launcher,`import{spawn}from'node:child_process';import{appendFileSync,writeFileSync}from'node:fs';const p=spawn(process.execPath,[${JSON.stringify(child)}],{detached:true,stdio:'ignore',env:process.env});if(!p.pid)throw Error('Owned helper failed to start');appendFileSync(${JSON.stringify(history)},JSON.stringify({pid:p.pid})+String.fromCharCode(10));writeFileSync(${JSON.stringify(pidFile)},String(p.pid));p.unref();\n`);
  await writeFile(entry,`import{appendFileSync}from'node:fs';const note=phase=>appendFileSync(${JSON.stringify(join(directory,'startup.ndjson'))},JSON.stringify({pid:process.pid,phase,time:Date.now(),socket:process.argv[2]})+String.fromCharCode(10));note('before-sdk-import');try{await import(${JSON.stringify(pathToFileURL(join(root,'sdk-chat','sidecar.mjs')).href)});note('after-sdk-import')}catch(error){note(String(error.stack||error));throw error}const{spawn}=await import('node:child_process');const p=spawn(process.execPath,[${JSON.stringify(launcher)}],{stdio:'ignore'});p.unref();\n`);
  async function cleanup(){
@@ -27,7 +27,7 @@ export async function prepareRuntimeRecoveryFixture(root,artifacts) {
    if(args.includes(child))try{process.kill(pid,'SIGKILL')}catch(error){if(error.code!=='ESRCH')throw error}
   }
  }
- return{entry,pidFile,child,bin,censusArm,censusFired,staleFile,staleFired,cleanup};
+ return{entry,pidFile,child,bin,execArm,execFired,censusArm,censusFired,staleFile,staleFired,cleanup};
 }
 
 export async function verifyRuntimeRecovery(page,fixture,artifacts) {
@@ -54,6 +54,12 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
   assert.ok(root>1&&root!==helper&&await live(root));return{runtime,root,helper};
  };
  const first=await force();
+ // A successful real native observation records the marked helper before it
+ // execs with a filtered environment, outside its original controller tree.
+ await status();await writeFile(fixture.execArm,'exec with filtered environment');let execEvidence;
+ await until(async()=>{try{execEvidence=JSON.parse(await readFile(fixture.execFired,'utf8'));return execEvidence.pid===first.helper&&!execEvidence.markerPresent}catch{return false}});
+ assert.ok((await execFile('ps',['-p',String(first.helper),'-o','command='])).stdout.includes('after-exec'));assert.ok(await outsideController(first.helper,first.root));
+
  const neighborEnv={...process.env};delete neighborEnv.CHISO_RUNTIME_SCOPES;
  const neighbor=spawn(process.execPath,[fixture.child],{stdio:'ignore',env:neighborEnv});assert.ok(neighbor.pid);
  let second;
@@ -161,6 +167,6 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
   lateOriginal=await page.evaluate(async()=>{const r=await window.work261DelayedFetch(...window.work261DelayedArgs);return{status:r.status,body:await r.text()}});assert.equal(lateOriginal.status,409);assert.equal((await status()).instanceId,tenthRuntime.instanceId);
  }finally{await page.evaluate(()=>{window.fetch=window.work261DelayedFetch})}
  page.off('request',lifecycleObserved);const lifecycleObservations=await Promise.all(lifecycleProbes);assert.ok(lifecycleObservations.some(r=>r.lifecycleSettled===false),'No actual in-progress lifecycle observation');
- const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,fifthRuntime,sixthRuntime,eighthRuntime,tenthRuntime,lateOriginal,settledUnchangedRequiresFreshConfirmationLateOriginalFenced:true,lifecycleObservations,lostFailedResponseReadOnlySettledThenExplicitRecovery:true,definitiveFailureRequiredFreshImpactAndRecovered:true,repairGuardPendingAndUncertainSentNoRestart:true,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
+ const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,execEvidence,execFilteredEnvironmentHelperKilled:true,fourthRuntime,fifthRuntime,sixthRuntime,eighthRuntime,tenthRuntime,lateOriginal,settledUnchangedRequiresFreshConfirmationLateOriginalFenced:true,lifecycleObservations,lostFailedResponseReadOnlySettledThenExplicitRecovery:true,definitiveFailureRequiredFreshImpactAndRecovered:true,repairGuardPendingAndUncertainSentNoRestart:true,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
  await writeFile(join(artifacts,'runtime-recovery.json'),JSON.stringify(proof,null,2));return proof;
 }
