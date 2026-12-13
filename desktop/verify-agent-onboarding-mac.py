@@ -35,6 +35,9 @@ def wait_for(label, check, timeout=60):
 def has(label):
     return subprocess.run([helper, 'has-control', label], capture_output=True).returncode == 0
 
+def regular_new_chat():
+    return has('Session location') or has('Open agent settings')
+
 def press(label):
     wait_for(label, lambda: has(label))
     subprocess.run([helper, 'press', label], check=True)
@@ -75,7 +78,7 @@ try:
     press('Close')
     press('Skip for now')
     wait_for('acknowledged setup', saved_completion)
-    wait_for('regular New Chat', lambda: has('Session location'))
+    wait_for('regular New Chat', regular_new_chat)
     if has('Skip for now'):
         raise AssertionError('Setup remained after acknowledged skip')
     capture('03-new-chat')
@@ -86,7 +89,7 @@ try:
     capture('04-sessiond')
     quit_app()
     launch()
-    wait_for('persisted ordinary app', lambda: has('Close pane Pane 1') or has('Session location'))
+    wait_for('persisted ordinary app', lambda: has('Close pane Pane 1') or regular_new_chat())
     if has('Skip for now') or not saved_completion():
         raise AssertionError('Completion did not survive native app relaunch')
     capture('05-relaunch')
