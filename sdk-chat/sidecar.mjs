@@ -74,7 +74,12 @@ const emit = (sessionId, type, data = {}) => {
     session.memoryRevision = receipt.revision;
     broadcast({ v: 1, event: { sessionId, type: 'memory.context', inputId: data.inputId, raw: receipt } });
   }
-  if (type === 'goal.progress'  || type === 'goal.snapshot') saveGoalReceipt(sessions.get(sessionId), data);
+  if (type === 'goal.progress' || type === 'goal.snapshot') {
+    // Persist the same live observation time that the server receives. A
+    // timestamp added only by Go cannot qualify a receipt after SDK restart.
+    data = { ...data, at: data.at || new Date().toISOString() };
+    saveGoalReceipt(session, data);
+  }
   broadcast({ v: 1, event: { sessionId, type, ...data } });
 };
 const globalEmit = emit;

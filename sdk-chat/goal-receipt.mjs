@@ -35,5 +35,7 @@ export function readGoalReceipt(cmd) {
       cmd.harness !== 'claude' && (receipt.goalControlVersion !== cmd.goalControlVersion || receipt.raw?.revision !== cmd.revision)) return null;
   if(cmd.harness==='antigravity'&&(!Number.isFinite(Date.parse(receipt.at))||
     !['agy-acp-activity','agy-acp-command-admitted','agy-acp-control','agy-acp-terminal','agy-acp-marker'].includes(receipt.raw?.source)))return null;
+  if(cmd.harness==='antigravity'&&receipt.raw?.source==='agy-acp-marker'&&
+    (receipt.raw.stopReason!=='end_turn'||receipt.raw.marker!==receipt.goalState||!receipt.raw.controlInputId))return null;
   return receipt;
 }
