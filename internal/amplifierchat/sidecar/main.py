@@ -758,7 +758,10 @@ class SDKChatSession:
             self.turn_started = time.monotonic()
             self.first_token_seen = False
         self.active.add(input_id)
+        generation = self.runtime.generation or {}
+        generation_id = generation.get("id") if generation.get("initial_input_id") == input_id else input_id
         self.emit("input.accepted", inputId=input_id, kind=kind, source=source, text=display_content,
+              generationId=generation_id,
               attachments=[{"id": item["id"], "name": item["name"], "kind": item["kind"]}
                            for item in attachments])
         return {"status": "accepted", "inputId": input_id}
@@ -1018,11 +1021,17 @@ async def command(cmd):
         # Recreating the session here would discard its live native goal.
         return await session.send(value)
     if op == "interrupt":
-        if not session.active: raise ValueError("No active Amplifier turn to stop")
+        generation = session.runtime.generation if session.runtime else None
+        expected = cmd.get("expectedGenerationId")
+        if isinstance(expected, str) and (not expected or not generation or
+                expected not in (generation.get("id"), generation.get("initial_input_id"))):
+            return {"status": "not-current", "generationId": expected}
+        if not session.active and not generation: raise ValueError("No active Amplifier turn to stop")
         stopped_ids = list(session.active)
+        generation_id = generation.get("id") if generation else None
         session.cancel_requested = True
         await session.close()
-        session.emit("turn.cancelled", inputIds=stopped_ids, message="Stopped by user")
+        session.emit("turn.cancelled", inputIds=stopped_ids, generationId=generation_id, message="Stopped by user")
         session.active.clear()
         return {"status": "accepted"}
     if op == "events": return {"status": "streaming"}
