@@ -775,11 +775,12 @@ export class ACPStream {
         source: 'agy-acp-marker', marker: goal.terminalMarker, stopReason: goal.terminalStopReason } });
   }
 
-  emitSubmitted(input) {
-    if (this.session.harness === 'antigravity' && (!input.source || input.source === 'browser' || input.source === 'side-chat'))
-      this.emit(this.session.id, 'input.submitted', { inputId: input.id, kind: input.kind, source: input.source,
-        text: input.displayContent ?? input.content,
-        attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
+  async emitSubmitted(input) {
+    if (this.session.harness !== 'antigravity' || input.source && input.source !== 'browser' && input.source !== 'side-chat') return;
+    if (typeof input.persistSubmission !== 'function') throw new Error('Native human input requires durable submission acknowledgement');
+    await input.persistSubmission({ sessionId: this.session.id, type: 'input.submitted', inputId: input.id, kind: input.kind, source: input.source,
+      text: input.displayContent ?? input.content,
+      attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 
   emitAccepted(input) {
@@ -911,7 +912,9 @@ export class ACPStream {
       // Journal the attempt before dispatch/admission release. Acceptance is
       // still tied exclusively to its real native receipt.
       this.activePromptInputId = input.id;
-      this.emitSubmitted(input);
+      await this.emitSubmitted(input);
+      if (this.stopDuringSteer || this.session.cancelRequested) throw new Error('Stop arrived before this input reached native dispatch');
+      if (this.closed || this.exitError) throw new Error('ACP connection closed before native dispatch');
       const pending = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt }));
       submitted?.();
       result = await pending;
@@ -1010,8 +1013,15 @@ export class ACPStream {
       resolveEvidence();
     };
     this.activePromptInputId = input.id;
-    this.emitSubmitted(input);
-    this.turnPromise = this.withExit(this.connection.prompt({ sessionId: this.session.nativeId, prompt })).then(async result => {
+    const dispatch = async () => {
+      await this.emitSubmitted(input);
+      if (this.session.cancelRequested) throw new Error('Stop arrived before this input reached native dispatch');
+      if (this.closed || this.exitError) throw new Error('ACP connection closed before native dispatch');
+      const pending = this.connection.prompt({ sessionId: this.session.nativeId, prompt });
+      submitted?.();
+      return pending;
+    };
+    this.turnPromise = this.withExit(dispatch()).then(async result => {
       this.lastPromptStopReason = result.stopReason;
       if (this.goalCancellation?.inputId === input.id) this.goalCancellation.stopReason = result.stopReason;
       this.confirmAccepted();
@@ -1086,9 +1096,6 @@ export class ACPStream {
       }
       this.confirmAccepted = null;
     });
-    // Busy state and the native request now exist. Release only admission;
-    // native acceptance and completion remain independently awaited.
-    submitted?.();
     await evidence;
     return { status: 'accepted', inputId: input.id };
   }
