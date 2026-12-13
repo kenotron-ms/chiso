@@ -101,9 +101,15 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		return false
 	}
 	previous := document.NativeGoal
+	retainAuthority := false
 	if previous != nil && previous.NativeID == chat.NativeID {
 		if event.At.Before(previous.At) {
-			return false
+			if previous.Condition != *event.Goal || previous.State != event.GoalState || previous.Epoch != event.GoalEpoch || previous.CreatedAt != event.GoalCreatedAt {
+				return false
+			}
+			// An exact retained fact can confirm a late control receipt. Keep
+			// the newer authority fence; do not invent fresh native progress.
+			retainAuthority = true
 		}
 		if event.GoalSourceID != "" && previous.SourceID == event.GoalSourceID && event.GoalSequence <= previous.Sequence {
 			return false
@@ -129,6 +135,10 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		pendingObjective = pendingObjective || receipt.Action == "set" || receipt.Action == "approve"
 	}
 	observed := &nativeGoalAuthority{NativeID: chat.NativeID, SourceID: event.GoalSourceID, Epoch: event.GoalEpoch, CreatedAt: event.GoalCreatedAt, Sequence: event.GoalSequence, At: event.At, Condition: *event.Goal, State: event.GoalState}
+	if retainAuthority {
+		copy := *previous
+		observed = &copy
+	}
 	if previous != nil {
 		observed.WorkIDs = slices.Clone(previous.WorkIDs)
 	}
