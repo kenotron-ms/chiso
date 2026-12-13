@@ -217,7 +217,9 @@ async function runClaude(s) {
     s.busy = true;
     if (nativeTurnStarted) return;
     nativeTurnStarted = true;
-    emit(s.id,'turn.started',{...(generationId ? {generationId} : {}),raw:{source}});
+    const inputGeneration = s.inFlightInputs.size ? s.interruptGeneration : undefined;
+    const executionGeneration = inputGeneration || generationId;
+    emit(s.id,'turn.started',{...(executionGeneration ? {generationId:executionGeneration} : {}),raw:{source}});
   };
   const claudeTokens = usage => {
     const inputs = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens];

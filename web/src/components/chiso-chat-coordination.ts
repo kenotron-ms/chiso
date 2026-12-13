@@ -415,7 +415,8 @@ export class ChisoChatCoordination extends LitElement {
   private async approveGoalReplacement() {
     const draft = this.replacementDraft;
     if (!draft || this.detail?.id !== draft.workId || this.goalSending) return;
-    if (this.chatGoal?.document.supported === false || this.chatGoal?.document.pausedEditSupported === false || this.detail.dispatch?.goalMode !== 'native') {
+    const document = this.chatGoal?.path === this.workChatGoalPath(this.detail) ? this.chatGoal.document : undefined;
+    if (document?.supported === false || document?.pausedEditSupported === false || document?.mode === 'muxterm-work' || this.detail.dispatch?.goalMode !== 'native') {
       this.goalError = 'Native paused replacement is unavailable for this assignment. Its filed condition and human pause are preserved.';
       return;
     }
@@ -443,11 +444,13 @@ export class ChisoChatCoordination extends LitElement {
     const replacementSupported = supported && goal?.document.pausedEditSupported !== false;
     if (item.goalReplacement) {
       const intent = item.goalReplacement;
+      const current = goal?.path === path ? goal.document : undefined;
+      const canFinish = item.dispatch?.goalMode === 'native' && current?.supported !== false && current?.pausedEditSupported !== false && current?.mode !== 'muxterm-work';
       return html`<section class="section">
         <h3>Approved replacement</h3>
         <p>${intent.condition}</p>
         <p>The goal remains paused. Finish filing the approved condition before resuming.</p>
-        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !replacementSupported} @click=${() => {
+        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !canFinish} @click=${() => {
           this.replacementDraft = { workId:item.id, revision:intent.workRevision, controlVersion:intent.controlVersion, condition:intent.condition, clientRef:intent.clientRef };
           void this.approveGoalReplacement();
         }}>Finish replacement</chiso-ui-button>

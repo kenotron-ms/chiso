@@ -1282,20 +1282,25 @@ export class ACPStream {
   }
 
   async interrupt(expectedGenerationId) {
-    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== this.promptGenerationId || !this.busy))
+    const nativeGoalExecution = this.session.harness === 'opencode' && this.nativeGoalOwnsExecution;
+    const generationId = nativeGoalExecution ? this.nativeExecutionId : this.promptGenerationId;
+    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== generationId || !this.busy))
       return { status: 'not-current', generationId: expectedGenerationId };
     if (!this.busy) throw new Error('No active turn to stop');
+    if (nativeGoalExecution) {
+      if (!this.openCodeGoals?.socket || this.openCodeGoals.socket.destroyed) {
+        this.openCodeGoals = new OpenCodeGoalClient(this, this.runtime.nativeGoalBridge);
+        await this.openCodeGoals.start();
+      }
+      if (!this.busy || !this.nativeGoalOwnsExecution || this.nativeExecutionId !== generationId)
+        return { status: 'not-current', generationId: expectedGenerationId || generationId };
+    }
     if (this.steerPending || this.antigravitySteering) this.stopDuringSteer = true;
     this.session.cancelRequested = true;
     this.userStopRequested = true;
     try {
-      if(this.session.harness==='opencode'&&this.nativeGoalOwnsExecution){
-        const expectedExecutionId=this.nativeExecutionId;
-        if(!this.openCodeGoals?.socket||this.openCodeGoals.socket.destroyed){
-          this.openCodeGoals=new OpenCodeGoalClient(this,this.runtime.nativeGoalBridge);
-          await this.openCodeGoals.start();
-        }
-        await this.openCodeGoals.call('interrupt',{expectedExecutionId});
+      if(nativeGoalExecution){
+        await this.openCodeGoals.call('interrupt',{expectedExecutionId:generationId});
       }else await this.connection.cancel({ sessionId: this.session.nativeId });
     }
     catch (error) { this.userStopRequested = false; this.session.cancelRequested = false; throw error; }
