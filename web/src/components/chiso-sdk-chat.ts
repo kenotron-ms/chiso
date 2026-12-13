@@ -142,12 +142,28 @@ type TurnRecoveryIssue = {
   text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
 };
 type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
+export const workDetailModalChange='chiso-work-detail-modal-change';
+
 @customElement('chiso-sdk-chat')
 export class ChisoSDKChat extends LitElement {
   @property({attribute:false}) deferSettings = false;
   @property() sessionId = '';
   @property({ type:Boolean }) standalone = false;
   toggleUtilityPane() { this.setPaneMode(this.drawerOpen ? 'chat' : 'split'); }
+  private bubbleWorkDialog?:HTMLDialogElement;
+  private workViewSignal?:AbortSignal;
+  private announceWorkDetailDialog(dialog?:HTMLDialogElement) {
+    if(dialog===this.bubbleWorkDialog)return;
+    const previous=this.bubbleWorkDialog;this.bubbleWorkDialog=dialog;
+    // Disconnect does not bubble through the former app ancestor.
+    window.dispatchEvent(new CustomEvent(workDetailModalChange,{detail:{owner:this,dialog:dialog||null,previous}}));
+  }
+  private readonly dismissWorkDetail=()=>{
+    window.dispatchEvent(new CustomEvent(workDetailModalChange,{detail:{owner:this,navigation:true}}));
+    this.pendingWorkNavigation=undefined;
+    this.setPaneMode('chat');
+  };
+
 
   private popOutChat() {
     if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
@@ -189,7 +205,7 @@ export class ChisoSDKChat extends LitElement {
   private workSubscriptions = new Map<string,() => void>();
   private workSources = new Map<string,{items:readonly WorkSnapshot[]; namespace:string; error:boolean}>();
   private chatReferenceBindings = new Map<number, ChatReferenceBindings>();
-  private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string; goalRevision?:number};
+  private pendingWorkNavigation?: {sessionId:string; id:string; host?:string; notice?:string; title?:string; goalRevision?:number;signal?:AbortSignal};
   @state() private goalDocument?: GoalDocument;
   @state() private goalNotice = '';
   @state() private commandNotice = '';
@@ -794,6 +810,7 @@ export class ChisoSDKChat extends LitElement {
     });
   }
   override disconnectedCallback() {
+    this.announceWorkDetailDialog();
     window.clearTimeout(this.sideCreationRetry);
     if (this.workReferenceTimer) window.clearTimeout(this.workReferenceTimer);
     this.workReferenceTimer = undefined;
@@ -975,14 +992,18 @@ export class ChisoSDKChat extends LitElement {
     if (changed.has('chat') && this.pendingWorkNavigation && this.chat?.id === this.sessionId) {
       const pending = this.pendingWorkNavigation;
       this.pendingWorkNavigation = undefined;
-      if (pending.sessionId === this.sessionId) void this.navigateWork(pending.id, pending.host, pending.notice, pending.title, undefined, pending.goalRevision);
+      if (pending.sessionId === this.sessionId && !pending.signal?.aborted) void this.navigateWork(pending.id,pending.host,pending.notice,pending.title,undefined,pending.goalRevision,pending.signal);
     }
     const workDialog = this.renderRoot.querySelector<HTMLDialogElement>('.work-detail-dialog');
     if (workDialog && !workDialog.open) {
-      workDialog.showModal();
-      const back = workDialog.querySelector<ChisoUIButton>('.work-detail-return');
-      void back?.updateComplete.then(() => { if (workDialog.isConnected && workDialog.open) back.focus(); });
+      if(this.workViewSignal?.aborted)this.setPaneMode('chat');
+      else {
+        workDialog.showModal();
+        const back = workDialog.querySelector<ChisoUIButton>('.work-detail-return');
+        void back?.updateComplete.then(() => { if (workDialog.isConnected && workDialog.open) back.focus(); });
+      }
     }
+    this.announceWorkDetailDialog(workDialog?.open ? workDialog : undefined);
     this.syncWorkTimer();
     this.observeScrollFade();
     const rows = new Set(this.shadowRoot?.querySelectorAll<HTMLElement>('[data-row-key]'));
@@ -1149,11 +1170,13 @@ export class ChisoSDKChat extends LitElement {
     this.renderRoot.querySelector<HTMLElement>('.chat .body')?.focus({preventScroll:true});
   }
 
-  async navigateWork(id: string, host?: string, notice?: string, title?: string, trigger?: HTMLElement, goalRevision?: number): Promise<void> {
+  async navigateWork(id: string, host?: string, notice?: string, title?: string, trigger?: HTMLElement, goalRevision?: number, signal?:AbortSignal): Promise<void> {
+    if(signal?.aborted)return;
     if (!this.chat || this.chat.id !== this.sessionId) {
-      this.pendingWorkNavigation = {sessionId:this.sessionId, id, host, notice, title, goalRevision};
+      this.pendingWorkNavigation = {sessionId:this.sessionId,id,host,notice,title,goalRevision,signal};
       return;
     }
+    this.workViewSignal=signal;
     this.workReturnFocus = this.compact ? trigger : undefined;
     this.mobileWorkDetail = this.compact;
     this.openWorkTitle = title || this.workSources.get(host ?? this.chat?.remoteHost ?? '')?.items.find(work=>work.id===id)?.title || 'Work item';
@@ -3983,7 +4006,7 @@ export class ChisoSDKChat extends LitElement {
 
     </div></div>
       ${this.drawerOpen || this.drawerMounted ? keyed(this.sessionId, this.mobileWorkDetail
-        ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.setPaneMode('chat'); }}><chiso-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${() => this.setPaneMode('chat')}>← Back to chat</chiso-ui-button>${this.utilityContent()}</dialog>`
+        ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.dismissWorkDetail(); }}><chiso-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${this.dismissWorkDetail}>← Back to chat</chiso-ui-button>${this.utilityContent()}<div data-app-work-layer style="display:contents"></div></dialog>`
         : html`<aside class="drawer utility-motion" ?data-restoring=${this.restoringView} ?data-open=${this.drawerOpen} ?inert=${!this.drawerOpen} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><chiso-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></chiso-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
     </div>${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}`;
   }

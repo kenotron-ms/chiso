@@ -20,7 +20,7 @@ export function nativeLayerBlocker(owner:HTMLElement,open:boolean) {
   if(open)blockers.add(owner);else blockers.delete(owner);
   notifyNativeLayers();
 }
-function containsComposed(owner:Node,node:Node):boolean {
+export function containsComposed(owner:Node,node:Node):boolean {
   for(let current:Node|null=node;current;current=current instanceof Element && current.assignedSlot ? current.assignedSlot : current.parentNode || (current instanceof ShadowRoot ? current.host : null))if(current===owner)return true;
   return false;
 }
