@@ -204,7 +204,8 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 		for i := range document.Receipts {
 			receipt := &document.Receipts[i]
 			legacyFailure := receipt.Status == "failed" && strings.Contains(receipt.Detail, "A subsequent native snapshot reports a different goal/state; no command was replayed.")
-			if (receipt.Status != "uncertain" && !legacyFailure) || receipt.ID != latestControlID || event.At.Before(receipt.At) {
+			clearRecovery := receipt.Action == "clear" && receipt.Status == "observed" && (document.HumanPaused || document.AgentPauseRevision > 0)
+			if (receipt.Status != "uncertain" && !legacyFailure && !clearRecovery) || receipt.ID != latestControlID || event.At.Before(receipt.At) {
 				continue
 			}
 			matches := receipt.Revision == document.RequestedRevision
@@ -222,12 +223,34 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 			}
 			if matches {
 				receipt.Status = "observed"
-				receipt.Detail += " Current native state was subsequently observed; the original acknowledgement was unavailable."
+				if !clearRecovery {
+					receipt.Detail += " Current native state was subsequently observed; the original acknowledgement was unavailable."
+				}
+				if receipt.Action == "clear" && receipt.ControlVersion == controlVersion && event.GoalControlVersion != nil && *event.GoalControlVersion == controlVersion {
+					confirmed := event.GoalState == "cleared" && *event.Goal == ""
+					if chat.Harness == "antigravity" {
+						var proof struct {
+							Source     string `json:"source"`
+							Action     string `json:"action"`
+							Revision   int    `json:"revision"`
+							StopReason string `json:"stopReason"`
+						}
+						_ = json.Unmarshal(event.Raw, &proof)
+						confirmed = slices.Contains([]string{"cancelled", "complete"}, event.GoalState) && *event.Goal == currentGoalCondition(*document) && proof.Source == "agy-acp-goal-hold" && proof.Action == "clear" && proof.Revision == document.RequestedRevision && proof.StopReason == "end_turn"
+					}
+					if confirmed {
+						document.AgentPauseRevision = 0
+						if strings.HasPrefix(receipt.Actor, "human") {
+							document.HumanPaused = false
+						}
+					}
+				}
 			}
 			// An earlier active/paused snapshot can precede a slow native
 			// control's completion. A mismatch is not proof that it failed.
 		}
-		// An observation never supplies authority to release a human hold.
+		// Only the existing current Clear intent supplies hold-release authority;
+		// native observation supplies its confirmation, never a new decision.
 		if document.State != "paused" {
 			document.AgentPauseRevision = 0
 		}

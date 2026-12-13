@@ -75,6 +75,7 @@ export function apply(ctx, config = {}) {
       if (!agent) throw new Error('The native goal agent is no longer live');
       if (method === 'goal/get') return snapshot(agent);
       let goal = ctx.goals.get(agent);
+      if (params.action === 'clear' && !goal && !params.ref) return snapshot(agent);
       if (params.action === 'set') {
         if (goal && goal.phase !== 'complete') {
           if (goal.id !== params.ref?.id || goal.revision !== params.ref?.revision)

@@ -63,6 +63,9 @@ export default {
               }
               if (request.op==='read') { send(socket,{id:request.id,result:{goal:current,session,pid:process.pid,execution:executions.get(request.sessionId)}});return; }
               if (request.op!=='control') throw new Error('Unsupported native goal operation');
+              if (request.action==='clear'&&!current&&!request.expected) {
+                send(socket,{id:request.id,result:{goal:current,session}});return;
+              }
               if (current && (request.expected?.id!==current.id || request.expected?.updatedAt!==current.updatedAt))
                 throw new Error('Native goal changed; no command was sent');
               if (!current && request.expected) throw new Error('Native goal was cleared; no command was sent');
