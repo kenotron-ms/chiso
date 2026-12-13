@@ -234,6 +234,7 @@ type sdkChatHost struct {
 	ampStopped        bool
 	ampVersion        string
 	sidecarVersions   map[string]string
+	sidecarInstanceID string
 	ampSup            *amplifierchat.Host
 	ampMu             sync.Mutex
 	chats             map[string]*sdkChat
@@ -994,6 +995,20 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	} else {
 		h.mu.Unlock()
 	}
+	h.mu.Lock()
+	previous, wasRunning := h.process, h.running
+	h.mu.Unlock()
+	if previous != nil && !wasRunning {
+		if err := agentproc.KillRuntimeTree(previous); err != nil {
+			return fmt.Errorf("previous runtime cleanup is incomplete: %w", err)
+		}
+		agentproc.ForgetRuntime(previous)
+		h.mu.Lock()
+		if h.process == previous {
+			h.process = nil
+		}
+		h.mu.Unlock()
+	}
 	// Resolve external commands without holding the host mutex. A slow or
 	// unresponsive OpenCode binary must not stall other SDK chat handlers.
 	openCodePath := sdkRuntimeExecutablePath("opencode")
@@ -1015,7 +1030,6 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 		return fmt.Errorf("SDK sidecar unavailable at %s: %w", path, err)
 	}
 	cmd := exec.Command("node", path, h.socket)
-	agentproc.IsolateRuntime(cmd)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Stderr = os.Stderr
 	// Give SDK chats the MCP server belonging to this serve process. Looking up
@@ -1054,10 +1068,14 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	if len(pathDirs) > 0 {
 		cmd.Env = append(cmd.Env, "PATH="+strings.Join(pathDirs, string(os.PathListSeparator))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
+	agentproc.IsolateRuntime(cmd)
 	if err := cmd.Start(); err != nil {
+		agentproc.ForgetRuntime(cmd)
 		return err
 	}
+	agentproc.RuntimeStarted(cmd)
 	h.process = cmd
+	h.sidecarInstanceID = sdkID()
 	h.running = true
 	h.sidecarVersions = sdkRuntimeFingerprints()
 	h.done = make(chan struct{})
@@ -1068,14 +1086,12 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	case err := <-ready:
 		if err != nil {
 			h.running = false
-			h.process = nil
-			_ = cmd.Process.Kill()
+			_ = agentproc.KillRuntimeTree(cmd)
 		}
 		return err
 	case <-time.After(sdkSidecarStartupTimeout):
 		h.running = false
-		h.process = nil
-		_ = cmd.Process.Kill()
+		_ = agentproc.KillRuntimeTree(cmd)
 		return errors.New("SDK sidecar did not open its Unix socket")
 	}
 }
@@ -1165,12 +1181,26 @@ func (h *sdkChatHost) observeAmplifier(sub *amplifierchat.Subscription) {
 func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 	defer close(done)
 	err := cmd.Wait()
+	var cleanupErr error
+	if harness == "node" {
+		cleanupErr = agentproc.KillRuntimeTree(cmd)
+		if cleanupErr == nil {
+			agentproc.ForgetRuntime(cmd)
+		} else {
+			log.Printf("SDK runtime ownership cleanup incomplete: %v", cleanupErr)
+		}
+	}
 	occurrence := "node:" + sdkID()
 	var uncertain []string
 	h.mu.Lock()
 	if harness == "node" && h.process == cmd {
 		h.running = false
-		h.process = nil
+		if cleanupErr == nil {
+			h.process = nil
+			h.sidecarInstanceID = ""
+		} else {
+			h.manualStopped = true
+		}
 		for _, c := range h.chats {
 			if c.Harness != "amplifier" && (c.State == "working" || c.State == "starting") {
 				c.State = "uncertain"
@@ -1452,6 +1482,14 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		}
 		if reply.Error != "" {
 			return nil, errors.New(reply.Error)
+		}
+		if op == "start" || op == "resume" || op == "send" || op == "runtime-observe" {
+			h.mu.Lock()
+			current := h.process
+			h.mu.Unlock()
+			if err := agentproc.RememberRuntime(current); err != nil {
+				log.Printf("runtime ownership census unavailable: %v", err)
+			}
 		}
 		return reply.Result, nil
 	}

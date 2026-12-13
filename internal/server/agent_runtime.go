@@ -259,9 +259,11 @@ func (h *sdkChatHost) runtimeStatus(harness string) agentRuntimeStatus {
 		status.State = "stopped"
 	} else if h.running {
 		status.State = "running"
-		if h.process != nil && h.process.Process != nil {
-			status.InstanceID = fmt.Sprintf("shared:%d", h.process.Process.Pid)
-		}
+	}
+	// A stopped intent does not imply the previous ownership scope is empty.
+	// Retain its identity until cleanup succeeds, including after leader exit.
+	if harness != "amplifier" && h.process != nil && h.process.Process != nil {
+		status.InstanceID = fmt.Sprintf("shared:%d:%s", h.process.Process.Pid, h.sidecarInstanceID)
 	}
 	for _, chat := range h.chats {
 		if (chat.Harness == "amplifier") == (harness == "amplifier") && (chat.State == "working" || chat.State == "starting") {
@@ -280,10 +282,11 @@ func (h *sdkChatHost) runtimeStatuses(ctx context.Context) []agentRuntimeStatus 
 	}
 	h.mu.Lock()
 	running := h.running
+	ownershipPending := h.process != nil
 	h.mu.Unlock()
 	if !running {
 		for i := range statuses {
-			if statuses[i].Scope == "shared" && statuses[i].ActiveChats > 0 {
+			if statuses[i].Scope == "shared" && (statuses[i].ActiveChats > 0 || ownershipPending) {
 				statuses[i].ActiveChatsExact = false
 			}
 		}
@@ -347,6 +350,10 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 			return
 		}
 		expectedInstanceID = request.ExpectedInstanceID
+		if harness != "amplifier" && expectedInstanceID == nil {
+			http.Error(w, "Force restart requires a current runtime identity snapshot", http.StatusBadRequest)
+			return
+		}
 	}
 	// Validate the same executable prerequisite used by ensureRuntimeLocked
 	// before interrupting any shared chat or stopping its runtime.

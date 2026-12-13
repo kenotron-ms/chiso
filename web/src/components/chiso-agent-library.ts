@@ -330,7 +330,7 @@ export class ChisoAgentLibrary extends LitElement {
   private cancelRestart():void {if(this.restarting)return;this.restartRequest++;this.restartAgent='';this.restartChecking=false;}
   private async forceRestart():Promise<void> {
     const id=this.restartAgent;
-    if(!id||this.restarting||this.restartUncertain||this.restartChecking)return;
+    if(!id||!this.restartStatus||this.restarting||this.restartUncertain||this.restartChecking)return;
     this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;
     this.restartImpactError='';
     await runtimeRecovery.restart(id,this.restartStatus);
@@ -355,13 +355,14 @@ export class ChisoAgentLibrary extends LitElement {
     return html`<chiso-ui-dialog open size="compact" label="Force restart shared runtime?" .dismissable=${!this.restarting} @dismiss=${(event:Event)=>{event.stopPropagation();this.cancelRestart();}}>
       <div class="details"><h3>Force restart shared runtime?</h3>
         <p>This affects this machine’s shared runtime for Codex, Claude Code, GitHub Copilot, Pi, OpenCode, DeepSeek and Antigravity, plus Chiso’s Amplifier connection. Separately managed Amplifier hosts and the legacy Amplifier runtime are not restarted.</p>
-        <p>Active turns may be interrupted. Chat history, drafts and human goal pauses are kept. Accepted input is not automatically replayed; inspect affected chats before sending again.</p>
+        <p>Active turns may be interrupted. Commands already launched may continue running. Chat history, drafts and human goal pauses are kept. Accepted input is not automatically replayed; inspect affected chats before sending again.</p>
         <p role="status">${this.restartChecking?'Checking runtime impact…':status?`${status.activeChatsExact?'':'At least '}${status.activeChats} active chat${status.activeChats===1?'':'s'} known. ${status.activeChatsExact?'Other chats may start before you confirm.':'The runtime did not confirm the full count; other chats may also be affected.'}`:'Active chat count is unknown. Other shared chats may be interrupted.'}</p>
         ${status?.activeChatIds?.length?html`<ul class="runtime-chats" aria-label="Known affected chats">${status.activeChatIds.map(id=>html`<li>${id}</li>`)}</ul>`:nothing}
         ${this.restartError?html`<chiso-ui-feedback kind="warning" local role="alert">${this.restartError}</chiso-ui-feedback>`:nothing}
         <div class="recovery-actions">
           <chiso-ui-button variant="quiet" ?disabled=${this.restarting} @click=${()=>this.cancelRestart()}>Cancel</chiso-ui-button>
-          ${this.restartUncertain&&!this.restarting?html`<chiso-ui-button variant="primary" ?disabled=${this.restarting} @click=${()=>void this.reconcileRestart()}>Check runtime status</chiso-ui-button>`:html`<chiso-ui-button class="confirm-force-restart" variant="danger" ?disabled=${this.restarting||this.restartChecking} @click=${()=>void this.forceRestart()}>${this.restarting?'Restarting…':'Force restart'}</chiso-ui-button>`}
+          ${!this.restartStatus&&!this.restartChecking?html`<chiso-ui-button class="retry-runtime-impact" variant="primary" @click=${()=>{const a=this.agents.find(a=>a.id===this.restartAgent);if(a)void this.openRestart(a);}}>Check runtime impact</chiso-ui-button>`:nothing}
+          ${this.restartUncertain&&!this.restarting?html`<chiso-ui-button variant="primary" ?disabled=${this.restarting} @click=${()=>void this.reconcileRestart()}>Check runtime status</chiso-ui-button>`:html`<chiso-ui-button class="confirm-force-restart" variant="danger" ?disabled=${this.restarting||this.restartChecking||!this.restartStatus} @click=${()=>void this.forceRestart()}>${this.restarting?'Restarting…':'Force restart'}</chiso-ui-button>`}
         </div>
       </div>
     </chiso-ui-dialog>`;

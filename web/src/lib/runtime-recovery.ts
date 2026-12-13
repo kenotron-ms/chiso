@@ -4,11 +4,15 @@ import { browserStorageKey } from './browser-storage.js';
 export interface RuntimeStatus { harness:string; scope:string; state:string; activeChats:number; activeChatsExact:boolean; activeChatIds?:string[]; instanceId?:string; health?:string }
 interface RecoveryState { target:string; baseline?:string; pending:boolean; uncertain:boolean; error:string; result:string; status?:RuntimeStatus }
 const storageKey=browserStorageKey('runtime-recovery:local:v1');
+function runtimeBaseline(status?:RuntimeStatus):string|undefined {
+  return status?.instanceId||((status?.state==='stopped'||status?.state==='not-started')?'':undefined);
+}
 export async function readRuntime(id:string):Promise<RuntimeStatus> {
   const response=await fetch(apiPath('/api/ai/agents/runtimes'),{cache:'no-store',signal:AbortSignal.timeout(6000)});
   if(!response.ok)throw Error((await response.text()).trim()||'Runtime status is unavailable');
   const value=(await response.json() as {agents:RuntimeStatus[]}).agents.find(row=>row.harness===id);
   if(!value||value.scope!=='shared')throw Error('This runtime cannot be restarted from these settings.');
+  if(runtimeBaseline(value)===undefined)throw Error('The runtime identity could not be checked. Check status again before confirming a restart.');
   return value;
 }
 
@@ -47,9 +51,11 @@ class RuntimeRecovery {
   }
   async restart(target:string,status?:RuntimeStatus):Promise<boolean> {
     if(this.current.pending||this.current.uncertain)return false;
+    const baseline=runtimeBaseline(status);
+    if(baseline===undefined){this.current.error='Check the runtime identity before confirming a restart.';this.changed();return false;}
     // A successful status read with no process is a known empty baseline;
     // an unavailable status read remains genuinely unknown.
-    this.current={target,baseline:status?.instanceId||((status?.state==='stopped'||status?.state==='not-started')?'':undefined),pending:true,uncertain:true,error:'',result:''};this.changed();
+    this.current={target,baseline,pending:true,uncertain:true,error:'',result:''};this.changed();
     try {
       const response=await fetch(apiPath(`/api/ai/agents/${target}/runtime/force-restart`),{method:'POST',headers:{'Content-Type':'application/json','X-Chiso-Connection-Request':'1'},body:JSON.stringify({confirmed:true,expectedInstanceId:this.current.baseline}),signal:AbortSignal.timeout(90000)});
       if(!response.ok){
