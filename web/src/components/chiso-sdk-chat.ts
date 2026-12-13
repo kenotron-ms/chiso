@@ -1994,7 +1994,7 @@ export class ChisoSDKChat extends LitElement {
     }
   }
   // Retain display of reports already stored in older chat transcripts.
-  private upsertLaneCard(blocks: Block[], event: SDKEvent, done: boolean) {
+  private upsertLaneCard(blocks: Block[], event: SDKEvent, done: boolean, ownedTurn?:number) {
     const name = event.origin?.name || event.name || 'Linked lane';
     const state = event.origin?.status || event.kind || (done ? 'ready' : 'working');
     let body = event.text || (done ? 'No final status was reported.' : 'Working');
@@ -2008,11 +2008,15 @@ export class ChisoSDKChat extends LitElement {
     const laneID = event.origin?.chatId || event.childSessionId;
     let index = -1;
     for (let i = blocks.length - 1; i >= 0; i--) {
-      if (blocks[i].kind === 'lane-report' && blocks[i].id === laneID && !blocks[i].done) { index = i; break; }
+      if (blocks[i].kind === 'lane-report' && blocks[i].id === laneID && !blocks[i].done && (ownedTurn === undefined || blocks[i].turn === ownedTurn)) { index = i; break; }
     }
-    const card: Block = { key:index >= 0 ? blocks[index].key : ++this.nextBlockKey, turn:index >= 0 ? blocks[index].turn : this.currentTurn, kind:'lane-report', id:laneID, name, text:body, done, laneState:state, harness:event.origin?.harness || event.agent || (index >= 0 ? blocks[index].harness : '') };
+    const card: Block = { key:index >= 0 ? blocks[index].key : ++this.nextBlockKey, turn:index >= 0 ? blocks[index].turn : ownedTurn ?? this.currentTurn, kind:'lane-report', id:laneID, name, text:body, done, laneState:state, harness:event.origin?.harness || event.agent || (index >= 0 ? blocks[index].harness : '') };
     if (index >= 0) blocks[index] = card;
-    else blocks.push(card);
+    else {
+      const at = ownedTurn !== undefined && ownedTurn < this.currentTurn ? blocks.findIndex(b => b.turn > ownedTurn) : -1;
+      if (at < 0) blocks.push(card);
+      else { blocks.splice(at,0,card); if (at <= this.turnStart) this.turnStart++; }
+    }
   }
   private advanceTurn(blocks: Block[], start = blocks.length) {
     this.workExpanded.delete(this.currentTurn);
@@ -2151,30 +2155,46 @@ export class ChisoSDKChat extends LitElement {
       this.upsertLaneCard(blocks, event, true);
       if (!this.replaying) void sdkChats.refresh();
     }
+    else if (event.type === 'input.submitted' && harness === 'antigravity' && (event.origin || event.source === 'operator-lane' || event.source === 'voice')) {
+      // Attribution remains a lane/chat/voice card after native acceptance;
+      // the submission records generation ownership without inventing a human row.
+      if (event.kind === 'user' && event.generationId && this.turnGeneration && event.generationId !== this.turnGeneration && ownedTurn === undefined)
+        this.recoverTurnBoundary(blocks);
+      inputTurn = ownedTurn ?? this.currentTurn;
+      if (inputTurn === this.currentTurn) { this.busy = true; this.turnGeneration = event.generationId || this.turnGeneration; }
+      markStart(inputTurn);
+    }
     else if (event.type === 'input.accepted' && (event.origin?.type === 'operator-lane' || event.source === 'operator-lane')) {
+      const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
       // The report event normally precedes this harness input. If a history
       // page begins between them, the server-owned origin reconstructs it.
       if (event.origin?.chatId && !blocks.some(block => block.kind === 'lane-report' && block.id === event.origin?.chatId && block.text === event.text))
-        this.upsertLaneCard(blocks, event, true);
-      this.busy = true;
-      inputTurn = this.currentTurn;
-      markStart(this.currentTurn);
+        this.upsertLaneCard(blocks, event, true, harness === 'antigravity' ? turn : undefined);
+      if (turn === this.currentTurn) this.busy = true;
+      inputTurn = turn;
+      markStart(turn);
     }
     else if (event.type === 'input.accepted' && (event.origin?.type === 'chat-message' || event.origin?.type === 'external-tool')) {
+      const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
       const origin = event.origin;
       // Proxied chat origins carry a sender ID but no harness or host.
       const source = origin.type === 'chat-message' && origin.name === 'Remote chat' && !origin.harness ? 'remote-chat' : undefined;
-      blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'chat-message', id:origin.chatId, name:origin.name, harness:origin.harness,
-        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', source, text:event.text || '', at:event.at, done:true });
-      this.busy = true;
-      inputTurn = this.currentTurn;
-      markStart(this.currentTurn);
+      const card:Block = { key:++this.nextBlockKey, turn, kind:'chat-message', id:origin.chatId, name:origin.name, harness:origin.harness,
+        laneState:origin.status, relation:origin.type === 'external-tool' ? 'external-tool' : origin.relation || 'chat-to-chat', source, text:event.text || '', at:event.at, done:true };
+      const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b=>b.turn>turn) : -1;
+      if (at < 0) blocks.push(card); else { blocks.splice(at,0,card); if(at<=this.turnStart)this.turnStart++; }
+      if (turn === this.currentTurn) this.busy = true;
+      inputTurn = turn;
+      markStart(turn);
     }
     else if (event.type === 'input.accepted' && event.source === 'voice') {
+      const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
       this.voiceEntries = [...this.voiceEntries, { role:'task', text:event.text || '', at:event.at }];
-      blocks.push({ key:++this.nextBlockKey, turn:this.currentTurn, kind:'chat-message', name:'voice', relation:'chat-to-chat', source:'voice', text:event.text || '', at:event.at, done:true });
-      this.busy = true;
-      markStart(this.currentTurn);
+      const card:Block = { key:++this.nextBlockKey, turn, kind:'chat-message', name:'voice', relation:'chat-to-chat', source:'voice', text:event.text || '', at:event.at, done:true };
+      const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b=>b.turn>turn) : -1;
+      if (at < 0) blocks.push(card); else { blocks.splice(at,0,card); if(at<=this.turnStart)this.turnStart++; }
+      if (turn === this.currentTurn) this.busy = true;
+      markStart(turn);
     }
     else if (event.type === 'input.accepted' || event.type === 'input.submitted') {
       this.recoveryRequired = false;
