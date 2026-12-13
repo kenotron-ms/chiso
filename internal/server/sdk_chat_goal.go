@@ -673,6 +673,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	}
 	if err == nil && action == "clear" && !native.Unsupported && !clearAcknowledged {
 		err = errors.New("Native Clear did not confirm the current goal; inspect its receipt before trying again")
+
 	}
 	_, saveErr := h.goals.update(chat, func(document *goalDocument) error {
 		for index := range document.Receipts {

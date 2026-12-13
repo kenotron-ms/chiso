@@ -395,7 +395,13 @@ export class CopilotStream {
     }
   }
 
-  async interrupt() { await this.ready; this.session.cancelRequested = true; await this.native.abort(); return { status: 'accepted' }; }
+  async interrupt(canInterrupt = () => true) {
+    await this.ready;
+    if (!canInterrupt()) return { status: 'not-current' };
+    this.session.cancelRequested = true;
+    await this.native.abort();
+    return { status: 'accepted' };
+  }
   async close() {
     if (this.closePromise) return this.closePromise;
     this.closePromise = (async () => {

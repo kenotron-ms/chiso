@@ -67,6 +67,12 @@ const microsoftMcpEnv = Object.fromEntries([
 ]);
 const emit = (sessionId, type, data = {}) => {
   const session = sessions.get(sessionId);
+  if (session && type === 'turn.started') {
+    session.interruptGeneration = data.generationId || session.interruptGeneration;
+    if (session.interruptGeneration && !data.generationId) data = { ...data, generationId: session.interruptGeneration };
+  }
+  if (session && type === 'input.accepted' && data.kind === 'user')
+    session.interruptGeneration = data.generationId || data.inputId;
   if (type === 'memory.compacted' && session) session.memoryRevision = '';
   if (type === 'input.accepted' && session?.memoryPending?.has(data.inputId)) {
     const receipt = session.memoryPending.get(data.inputId);
@@ -150,6 +156,7 @@ async function modelsForClaude(cwd) {
   return claudeModelLoads.get(cwd);
 }
 function queue(s, input) {
+  if (!s.inFlightInputs.size) s.interruptGeneration = input.id;
   s.inputs.push(inputMessage(input));
   s.wake?.(); s.wake = null;
 }
@@ -900,6 +907,7 @@ async function command(cmd, persistSubmission) {
     if (input.kind === 'steer' && !(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
       throw new Error('No active turn to steer');
     if (s.busy && input.kind !== 'steer' && !capabilities(s.harness).live_input) throw new Error('unsupported: live input');
+    if (!s.busy && input.kind !== 'steer') s.interruptGeneration = input.id;
     // Preserve native slash-command syntax. The next ordinary prompt gets a
     // fresh snapshot after any command that could compact/reset native context.
     if (input.content?.trimStart().startsWith('/')) s.memoryRevision = '';
@@ -978,13 +986,17 @@ ${input.content || ''}`;
     throw new Error('This chat has no pending question');
   }
   if (op === 'interrupt') {
-    if (s.harness === 'antigravity' && s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
+    if (s.acp && typeof cmd.expectedGenerationId === 'string') return await s.acp.interrupt(cmd.expectedGenerationId);
+    const canInterrupt = () => typeof cmd.expectedGenerationId !== 'string' ||
+      !!cmd.expectedGenerationId && cmd.expectedGenerationId === s.interruptGeneration &&
+      !!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy);
+    if (!canInterrupt()) return { status: 'not-current', generationId: cmd.expectedGenerationId };
     if (!(s.harness === 'claude' ? s.inFlightInputs.size : s.busy))
       throw new Error('No active turn to stop');
     if (s.acp) return await s.acp.interrupt();
-    if (s.copilot) return await s.copilot.interrupt();
-    if (s.native) return await s.native.interrupt();
-    if (s.harness === 'codex') await s.codex?.interrupt();
+    if (s.copilot) return await s.copilot.interrupt(canInterrupt);
+    if (s.native) return await s.native.interrupt(canInterrupt);
+    if (s.harness === 'codex') return await s.codex?.interrupt(cmd.expectedGenerationId);
     else {
       s.cancelRequested = true;
       s.stopRequested = true;

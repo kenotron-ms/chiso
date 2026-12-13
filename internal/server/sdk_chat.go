@@ -33,8 +33,8 @@ import (
 )
 
 // SDK chats are Go-owned records. Native harness IDs are resume pointers only.
-// NativeActivityGeneration identifies the root ACP request whose pending work
-// owns activity; delayed observations from a previous request cannot finish it.
+// NativeActivityGeneration identifies the native turn or root input addressed
+// by Stop. Antigravity also scopes delayed activity observations to this root.
 type sdkChat struct {
 	NativeActivityGeneration string `json:"nativeActivityGeneration,omitempty"`
 
@@ -594,6 +594,9 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if !staleActivity || event.Type == "goal.snapshot" || event.Type == "goal.progress" {
 		switch event.Type {
 		case "turn.started":
+			if event.GenerationID != "" {
+				c.NativeActivityGeneration = event.GenerationID
+			}
 			c.RecoveryChecking = false
 			delete(h.workInterrupted, c.ID)
 			c.State = "working"
@@ -616,8 +619,11 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 				c.LastActivity = "Waiting for native confirmation"
 			}
 		case "input.accepted":
-			if c.Harness == "antigravity" && c.NativeActivityGeneration == "" {
+			if c.NativeActivityGeneration == "" || c.Harness != "antigravity" && event.Kind == "user" {
 				c.NativeActivityGeneration = event.GenerationID
+				if c.NativeActivityGeneration == "" {
+					c.NativeActivityGeneration = event.InputID
+				}
 			}
 			c.RecoveryChecking = false
 			if event.ContinuationContext && c.Harness == "amplifier-unified" {
@@ -3793,7 +3799,7 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 	chat := *c
 	h.mu.Unlock()
 	var request struct {
-		ExpectedGenerationID string `json:"expectedGenerationId"`
+		ExpectedGenerationID *string `json:"expectedGenerationId"`
 	}
 	if r.Body != nil {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request); err != nil && !errors.Is(err, io.EOF) {
@@ -3801,19 +3807,16 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	generation := ""
-	if chat.Harness == "antigravity" {
-		generation = chat.NativeActivityGeneration
-		if request.ExpectedGenerationID != "" {
-			generation = request.ExpectedGenerationID
-		}
+	generation := chat.NativeActivityGeneration
+	if request.ExpectedGenerationID != nil {
+		generation = *request.ExpectedGenerationID
+	}
+	if generation == "" || generation != chat.NativeActivityGeneration {
+		writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "not-current", "generationId": generation})
+		return
 	}
 	if chat.State != "working" {
 		http.Error(w, "No active turn to stop", 409)
-		return
-	}
-	if chat.Harness == "antigravity" && (generation == "" || generation != chat.NativeActivityGeneration) {
-		writeSDKJSON(w, http.StatusAccepted, map[string]string{"status": "not-current", "generationId": generation})
 		return
 	}
 	requestID := sdkID()
@@ -3825,10 +3828,7 @@ func (s *Server) handleSDKChatInterrupt(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), 502)
 		return
 	}
-	args := map[string]any{"sessionId": id}
-	if chat.Harness == "antigravity" {
-		args["expectedGenerationId"] = generation
-	}
+	args := map[string]any{"sessionId": id, "expectedGenerationId": generation}
 	result, err := h.call(ctx, "interrupt", args)
 	if err != nil {
 		h.appendEvent(sdkEvent{SessionID: id, Type: "task.cancel.unconfirmed", ItemID: requestID, Message: err.Error(), GenerationID: generation})

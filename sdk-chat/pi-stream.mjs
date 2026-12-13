@@ -149,7 +149,8 @@ export class PiStream {
         raw: event.result, failed: event.isError });
   }
 
-  async interrupt() {
+  async interrupt(canInterrupt = () => true) {
+    if (!canInterrupt()) return { status: 'not-current' };
     this.cancelled = true;
     await this.native.abort();
     return { status: 'accepted' };

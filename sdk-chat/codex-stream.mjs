@@ -735,11 +735,15 @@ export class CodexStream {
     }
   }
 
-  async interrupt() {
-    if (this.turnId) {
-      await this.request('turn/interrupt', { threadId: this.session.nativeId, turnId: this.turnId });
-      this.cancelRequested = true;
+  async interrupt(expectedGenerationId) {
+    const turnId = this.turnId;
+    if (typeof expectedGenerationId === 'string' && (!expectedGenerationId || expectedGenerationId !== turnId))
+      return { status: 'not-current', generationId: expectedGenerationId };
+    if (turnId) {
+      await this.request('turn/interrupt', { threadId: this.session.nativeId, turnId });
+      if (this.turnId === turnId) this.cancelRequested = true;
     }
+    return { status: 'accepted' };
   }
 
   async title(mode, name, previousName) {

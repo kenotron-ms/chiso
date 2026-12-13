@@ -2273,8 +2273,9 @@ export class ChisoSDKChat extends LitElement {
       const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
       markStart(turn);
       const messageId = orderedAssistantText ? event.itemId : undefined;
-      const index = (unified && messageId) || turn !== this.currentTurn
+      const index = unified && messageId
         ? blocks.findLastIndex(block => block.kind === 'assistant' && block.turn === turn && block.id === messageId)
+        : turn !== this.currentTurn ? blocks.findLastIndex(block => block.turn === turn)
         : blocks.length - 1;
       const last = blocks[index];
       if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && !last.done && last.id === messageId)
@@ -2293,17 +2294,19 @@ export class ChisoSDKChat extends LitElement {
       const compact = event.type === 'work.activity';
       const completed = event.type === 'tool.completed' || compact && event.kind === 'completed';
       const input = event.inputId ? blocks.find(block => block.kind === 'user' && block.id === event.inputId) : undefined;
+      const toolTurn = input?.turn ?? (harness === 'antigravity' ? ownedTurn : undefined);
       const index = event.toolId ? blocks.findLastIndex(block => block.kind === 'tool' && block.id === event.toolId &&
-        (input ? block.turn === input.turn : completed || block.turn === this.currentTurn && !block.done)) : -1;
+        (toolTurn !== undefined ? block.turn === toolTurn && (completed || !block.done) : completed || block.turn === this.currentTurn && !block.done)) : -1;
       const previous = blocks[index];
       const turn = input?.turn ?? previous?.turn ?? (harness === 'antigravity' ? ownedTurn : undefined) ?? this.currentTurn;
       if (!compact) markStart(turn);
-      const last = blocks.at(-1);
-      if (!input && turn === this.currentTurn && last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice') {
+      const narrationIndex = harness === 'antigravity' && turn !== this.currentTurn ? blocks.findLastIndex(block => block.turn === turn) : blocks.length - 1;
+      const last = blocks[narrationIndex];
+      if (!input && last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice') {
         if (orderedAssistantText && completed && !previous?.done)
-          blocks[blocks.length - 1] = { ...last, done:true, toolBoundary:true };
+          blocks[narrationIndex] = { ...last, done:true, toolBoundary:true };
         else if (!orderedAssistantText && !completed && !last.done)
-          blocks[blocks.length - 1] = { ...last, kind:'commentary', done:true };
+          blocks[narrationIndex] = { ...last, kind:'commentary', done:true };
       }
       const failed = event.failed || previous?.failed;
       const tool: Block = {
@@ -3789,17 +3792,14 @@ export class ChisoSDKChat extends LitElement {
     if (!this.busy || this.stopPending()) return;
     const sessionId = this.sessionId;
     const turn = this.currentTurn;
-    const antigravity = this.chat?.harness === 'antigravity';
-    const generation = antigravity ? this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id : undefined;
+    const generation = this.turnGeneration || this.blocks.find(b => b.turn === turn && b.kind === 'user' && b.inputKind !== 'steer')?.id || '';
     this.stopping = true;
     this.stopRequests.set(turn, {at:Date.now()});
     try {
-      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST', ...(antigravity ? {headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedGenerationId:generation})} : {}) });
+      const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/interrupt`), { method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedGenerationId:generation}) });
       if (!response.ok) throw new Error(await response.text());
-      if (antigravity) {
-        const receipt = await response.json() as {status?:string};
-        if (receipt.status === 'not-current' && sessionId === this.activeSession) this.stopRequests.delete(turn);
-      }
+      const receipt = await response.json() as {status?:string};
+      if (receipt.status === 'not-current' && sessionId === this.activeSession) this.stopRequests.delete(turn);
       if (sessionId === this.activeSession && this.currentTurn === turn) this.error = '';
     } catch (error) {
       if (sessionId === this.activeSession && !this.turnFinished.has(turn)) {

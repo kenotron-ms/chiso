@@ -750,12 +750,13 @@ export class UnifiedStream {
     return { status: 'unconfirmed' };
   }
 
-  async interrupt() {
+  async interrupt(canInterrupt = () => true) {
     const row = this.lastRow;
     const generation = row?.collaborationGeneration;
     const inputId = this.currentInputId;
     const activeGeneration = generation?.terminal ? undefined : generation?.id;
     await this.ready;
+    if (!canInterrupt()) return { status: 'not-current' };
     if (!this.session.busy || row?.status === 'stopping' ||
         (activeGeneration && this.lastRow?.collaborationGeneration?.id !== activeGeneration) ||
         (!activeGeneration && this.currentInputId !== inputId)) {
