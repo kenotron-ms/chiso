@@ -41,6 +41,40 @@ func currentGoalCondition(document goalDocument) string {
 	return ""
 }
 
+// Proposals and evidence do not command the harness. Older ledgers advanced
+// their controller fence for this metadata; retain that monotonic fence while
+// matching observations to the last actual control of the current condition.
+func nativeGoalControlVersion(document goalDocument) int {
+	var lastControl time.Time
+	for i := len(document.Receipts) - 1; i >= 0; i-- {
+		receipt := document.Receipts[i]
+		if receipt.Action == "evidence" || receipt.Action == "propose" || receipt.Revision != document.RequestedRevision {
+			continue
+		}
+		if receipt.ControlVersion > 0 {
+			if receipt.ControlVersion <= document.ControlVersion {
+				return receipt.ControlVersion
+			}
+			return document.ControlVersion
+		}
+		lastControl = receipt.At
+		break
+	}
+	version := document.ControlVersion
+	if !lastControl.IsZero() {
+		for _, receipt := range document.Receipts {
+			if (receipt.Action == "evidence" || receipt.Action == "propose") && receipt.Status == "recorded" && receipt.ControlVersion == 0 &&
+				(receipt.Revision == document.RequestedRevision || receipt.Action == "propose" && receipt.Revision == 0) && receipt.At.After(lastControl) {
+				version--
+			}
+		}
+	}
+	if version < 1 {
+		return document.ControlVersion
+	}
+	return version
+}
+
 func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool {
 	if document.Mode == "muxterm-work" || event.GoalState == "" {
 		return false
@@ -60,7 +94,8 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if event.GoalSourceID != "" && event.GoalSourceID != chat.GoalSourceID {
 		return false
 	}
-	if event.GoalControlVersion != nil && *event.GoalControlVersion != document.ControlVersion {
+	controlVersion := nativeGoalControlVersion(*document)
+	if event.GoalControlVersion != nil && *event.GoalControlVersion != controlVersion {
 		return false
 	}
 	previous := document.NativeGoal
@@ -114,7 +149,7 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	if chat.Harness == "antigravity" && (event.GoalState == "cancelled" || event.GoalState == "complete") && event.GoalControlVersion != nil {
 		for index := len(document.Receipts) - 1; index >= 0; index-- {
 			receipt := document.Receipts[index]
-			if receipt.Action == "evidence" || receipt.ControlVersion != document.ControlVersion || receipt.Revision != document.RequestedRevision {
+			if receipt.Action == "evidence" || receipt.Action == "propose" || receipt.ControlVersion != nativeGoalControlVersion(*document) || receipt.Revision != document.RequestedRevision {
 				continue
 			}
 			if receipt.Action == "pause" && (document.HumanPaused || document.AgentPauseRevision == document.RequestedRevision) {
@@ -174,7 +209,8 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	if err != nil || document.Mode == "muxterm-work" {
 		return err
 	}
-	params := map[string]any{"sessionId": chat.ID, "harness": chat.Harness, "nativeId": chat.NativeID, "cwd": chat.ProjectPath, "revision": document.RequestedRevision, "goalControlVersion": document.ControlVersion}
+	controlVersion := nativeGoalControlVersion(document)
+	params := map[string]any{"sessionId": chat.ID, "harness": chat.Harness, "nativeId": chat.NativeID, "cwd": chat.ProjectPath, "revision": document.RequestedRevision, "goalControlVersion": controlVersion}
 	started := time.Now().UTC()
 	raw, err := h.call(ctx, "goal-snapshot", params)
 	if err != nil && (chat.Harness == "codex" || chat.Harness == "copilot") {
@@ -190,7 +226,7 @@ func (h *sdkChatHost) refreshNativeGoal(ctx context.Context, chat sdkChat) error
 	if event.Goal == nil || event.GoalState == "" {
 		return fmt.Errorf("native API returned no goal snapshot")
 	}
-	event.Type, event.SessionID, event.GoalNativeID, event.GoalControlVersion, event.Raw = "goal.snapshot", chat.ID, chat.NativeID, &document.ControlVersion, raw
+	event.Type, event.SessionID, event.GoalNativeID, event.GoalControlVersion, event.Raw = "goal.snapshot", chat.ID, chat.NativeID, &controlVersion, raw
 	if event.At.IsZero() {
 		event.At = started
 	}

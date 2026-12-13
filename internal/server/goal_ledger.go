@@ -425,7 +425,6 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 				}
 			}
 			document.Receipts = append(document.Receipts, goalReceipt{ID: event.InputID, Action: "propose", Objective: event.Message, Actor: chat.ID, Status: "recorded", At: time.Now().UTC()})
-			document.ControlVersion++
 		}
 		document.Observations = append(document.Observations, goalObservation{At: time.Now().UTC(), NativeID: chat.NativeID, Event: event})
 		if event.Type == "goal.command" {

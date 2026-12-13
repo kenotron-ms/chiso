@@ -328,8 +328,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		if human && (intent == nil || len(intent.RemainingSteps) == 0) && (req.Action == "resume" || req.Action == "start" || (req.Action == "approve" && req.StartBy == "human")) {
 			document.HumanPaused = false
 		}
-		// Evidence records execution facts without changing goal authority.
-		if req.Action != "evidence" {
+		// Metadata does not change the authority of the executing native goal.
+		if req.Action != "evidence" && req.Action != "propose" {
 			document.ControlVersion++
 		}
 		if document.Mode != "muxterm-work" {
