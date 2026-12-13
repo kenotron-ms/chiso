@@ -90,6 +90,25 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  await page.locator('.confirm-force-restart').click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor({timeout:90000});
  const fourthRuntime=await status();assert.equal(fourthRuntime.health,'responsive');assert.notEqual(fourthRuntime.instanceId,third.runtime.instanceId);
  await until(async()=>!await live(third.root)&&!await live(third.helper));
- const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
+ // Lose an acknowledgement only after a real fifth replacement. Advertise a
+ // catalog repair action to exercise both the rendered and imperative guards;
+ // runtime status/replacement/health continue to come from the actual server.
+ let repairPosts=0;
+ const repairObserved=request=>{if(request.method()==='POST'&&request.url().endsWith('/runtime/restart'))repairPosts++};page.on('request',repairObserved);
+ await page.evaluate(()=>{window.work261OriginalFetch=window.fetch.bind(window);window.work261Ack=undefined;window.work261Fetches=[];window.fetch=async(...args)=>{const url=String(args[0] instanceof Request?args[0].url:args[0]);window.work261Fetches.push({url,phase:'sent'});const response=await window.work261OriginalFetch(...args);window.work261Fetches.push({url,phase:'response',status:response.status});if(new URL(url,location.href).pathname.endsWith('/runtime/force-restart')){window.work261Ack={status:response.status};await new Promise(resolve=>{window.work261Release=resolve});throw new TypeError('Failed to fetch')}return response}});
+ const checkRepairGuard=async()=>{
+  await page.locator('chiso-agent-library').evaluate(e=>{e.agents=e.agents.map(a=>a.id==='codex'?{...a,recovery:{code:'runtime',title:'Runtime needs attention',message:'Check the runtime before continuing.',actions:[{kind:'repair-runtime',label:'Repair runtime'}]}}:a);e.requestUpdate()});
+  const repair=page.getByRole('button',{name:'Repair runtime',exact:true});await repair.waitFor();assert.ok(await repair.evaluate(e=>e.disabled),'Repair is enabled during shared recovery');
+  assert.equal(await page.locator('chiso-agent-library').evaluate(e=>e.action(e.agents.find(a=>a.id==='codex'),'repair-runtime')),false);assert.equal(repairPosts,0);
+ };
+ try{
+  await page.locator('.force-restart').click();await page.locator('.confirm-force-restart:not([disabled])').waitFor();await page.locator('.confirm-force-restart').click();
+  await page.waitForFunction(()=>document.querySelector('chiso-app').renderRoot.querySelector('chiso-settings-surface').renderRoot.querySelector('chiso-agent-library').restarting);
+  await checkRepairGuard();await page.waitForFunction(()=>window.work261Ack);assert.equal(await page.evaluate(()=>window.work261Ack.status),200);await page.evaluate(()=>window.work261Release());
+  await page.getByRole('button',{name:'Check runtime status',exact:true}).waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();await checkRepairGuard();
+  await page.getByRole('button',{name:'Repair runtime',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:join(artifacts,'repair-guard-desktop.png'),animations:'disabled'});await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Repair runtime',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:join(artifacts,'repair-guard-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+ }finally{await writeFile(join(artifacts,'repair-guard-fetches.json'),JSON.stringify(await page.evaluate(()=>({ack:window.work261Ack,requests:window.work261Fetches})),null,2));await page.evaluate(()=>{window.work261Release?.();window.fetch=window.work261OriginalFetch});page.off('request',repairObserved)}
+ await page.getByRole('button',{name:'Check runtime status',exact:true}).click();await page.locator('chiso-ui-feedback[kind="success"]').waitFor();const fifthRuntime=await status();assert.notEqual(fifthRuntime.instanceId,fourthRuntime.instanceId);assert.equal(fifthRuntime.health,'responsive');assert.equal(repairPosts,0);
+ const proof={case:'actual shared runtime recovery ownership and snapshot gate',platform:process.platform+'/'+process.arch,first,second,third,fourthRuntime,fifthRuntime,repairGuardPendingAndUncertainSentNoRestart:true,transientCensusFailureRecovered:true,staleAncestryLeftUnrelatedWorkerLive:true,detachedReparentedHelpersExited:true,leaderExitCleanedOwnedOrphan:true,missingExpectedRejected400:true,failedImpactReadSentNoRestart:true,successfulImpactRetryEnabledConfirmation:true};
  await writeFile(join(artifacts,'runtime-recovery.json'),JSON.stringify(proof,null,2));return proof;
 }

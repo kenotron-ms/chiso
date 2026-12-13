@@ -368,7 +368,7 @@ export class ChisoAgentLibrary extends LitElement {
     </chiso-ui-dialog>`;
   }
   private async action(a: LibraryAgent, action: string): Promise<boolean> {
-    if (this.busy.has(a.id)) return false;
+    if (this.busy.has(a.id)||(action==='repair-runtime'&&(this.restarting||this.restartUncertain))) return false;
     this.busy = new Set([...this.busy, a.id]);
     this.outputOperation='';
     this.actionStatuses.delete(a.id);this.actionKinds.set(a.id,action);
@@ -439,7 +439,7 @@ export class ChisoAgentLibrary extends LitElement {
     return html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" local>
       <h4 class="recovery-title">${icon(Wrench,{size:17})}${recovery.title}</h4><p>${recovery.message}</p>
       ${diagnostic&&diagnostic!==recovery.message?html`<p class="diagnostic">${diagnostic}</p>`:nothing}
-      <div slot="action" class="recovery-actions">${recovery.actions.map((item,index)=>html`<chiso-ui-button size="small" variant=${index===0?'primary':'quiet'} ?disabled=${unavailable} @click=${()=>void this.recoveryAction(a,item.kind)}>${item.label}</chiso-ui-button>`)}</div>
+      <div slot="action" class="recovery-actions">${recovery.actions.map((item,index)=>html`<chiso-ui-button size="small" variant=${index===0?'primary':'quiet'} ?disabled=${unavailable||(item.kind==='repair-runtime'&&(this.restarting||this.restartUncertain))} @click=${()=>void this.recoveryAction(a,item.kind)}>${item.label}</chiso-ui-button>`)}</div>
     </chiso-ui-feedback>`;
   }
   private renderRecovery(a:LibraryAgent) {

@@ -175,36 +175,6 @@ func RememberRuntime(cmd *exec.Cmd) error {
 	return nil
 }
 
-// Recheck birth identity against the signal handle (a pidfd on supported Linux
-// kernels). No process-group or executable-name match authorizes a signal.
-func signalRuntimeProcess(pid int, birth string, signal syscall.Signal) (bool, error) {
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		if processGone(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	defer process.Release()
-	current, err := runtimeBirth(pid)
-	if err != nil {
-		if processGone(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	if current != birth {
-		return false, nil
-	}
-	if err = process.Signal(signal); err != nil {
-		if processGone(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
-}
-
 // KillRuntimeTree tracks membership independently of leader lifetime and current
 // parent links. Freeze every observed member before killing, then re-enumerate
 // the lifetime marker until no live member remains. It also works after Wait.

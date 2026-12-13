@@ -1,4 +1,4 @@
-//go:build !android_local
+//go:build !android_local && !darwin
 
 package server
 
