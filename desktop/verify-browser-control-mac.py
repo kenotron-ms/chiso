@@ -277,7 +277,10 @@ def verify_floating_plans():
         wait_for("native Watch action", lambda: has_control("Watch Work"))
         native("press", "Watch Work")
         wait_for("native Unwatch state", lambda: has_control("Unwatch Work"))
-        native("escape")
+        # AXPress does not move keyboard focus into a web control on macOS.
+        # Close through the actual menu button before testing native overlap.
+        native("press", "Close")
+        wait_for("native Work menu dismissed", lambda: not has_control("Unwatch Work"))
 
     label = "Work #1: 0% plan complete. Open plan. Arrow keys move; Delete removes bubble."
     wait_for("global native Work bubble", lambda: has_control(label))
