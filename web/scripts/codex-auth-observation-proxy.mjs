@@ -24,7 +24,7 @@ const nativeError = line => {
   if (!clientKnown) {pendingErrors.push(line);return;}
   if (!inspector) {process.stderr.write(line+'\n');return;}
   // Never save native text, payloads, paths, keys or token material.
-  for(const [kind,pattern] of [['refresh',/refresh/i],['invalid-grant',/invalid.grant/i],['token-reused',/token.reus/i],['credential-changed',/credential.*chang/i],['token-get',/failed to get token/i],['workload-identity',/workload.identity/i],['agent-identity',/agent.identity/i],['keyring',/keyring/i]]) {
+  for(const [kind,pattern] of [['refresh',/refresh/i],['invalid-grant',/invalid.grant/i],['token-reused',/token.reus/i],['credential-changed',/credential.*chang/i],['token-get',/failed to get token/i],['workload-identity',/workload.identity/i],['agent-identity',/agent.identity/i],['keyring',/keyring/i],['expired',/expir/i],['revoked',/revok/i],['http-unauthorized',/401|unauthorized/i],['http-forbidden',/403|forbidden/i],['http-bad-request',/400|bad.request/i],['proactive',/proactive/i],['scheduled',/scheduled/i],['network',/network|connect|transport/i],['deadline',/timeout|timed.out/i]]) {
     if(pattern.test(line))diagnostic({event:'native-warning',kind});
   }
 };

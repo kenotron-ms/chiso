@@ -265,21 +265,21 @@ try {
   if(store!=='keyring') {
     const saved=await readFile(authPath,'utf8');
     const racePeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the independent admission-race chat.');await settle(racePeer.id);
-    for(const kind of ['changed','unavailable']) {
+    for(const kind of ['changed','unavailable','preflight-unreadable','postflight-unreadable']) {
       await writeFile(join(authControl,'phase'),'authority-race-'+kind);
       for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
       await writeFile(join(authControl,'hold'),'owned delayed observation');
       const oldID=randomBytes(16).toString('hex'),newID=randomBytes(16).toString('hex');
-      let olderSettled=false;
+      let olderSettled=false,preservedCredential;
       const older=api(`/api/sdk-chats/${primary.id}`,{id:oldID,content:'A superseded credential observation must never admit this input.'}).then(value=>{olderSettled=true;return value;});
       try {
         const held=await until('actual old native credential result is held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));assert.equal(held.actualNativeResult,true);assert.equal(held.version,'1-admission-send');
         const heldAt=Date.now();
         let next=authValue(0,'another-fixture-workspace');
         if(kind==='unavailable'){next=apiKeyFixture?{}:JSON.parse(saved);if(next.tokens)next.tokens.access_token='owned-opaque-auth-observation';}
-        await writeFile(authPath,JSON.stringify(next));
-        const newer=await api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');
-        (evidence.authObservationRaces ||= []).push({kind,oldID,newID,primaryChat:primary.id,peerChat:racePeer.id,heldElapsedMs:Date.now()-heldAt,newerStatus:newer.status,olderSettled,olderStatus:olderSettled?(await older).status:null});
+        if(kind.includes('unreadable')){preservedCredential=join(fixture,'preserved-credential-'+kind);await rename(authPath,preservedCredential);await symlink('auth.json',authPath);}else await writeFile(authPath,JSON.stringify(next));
+        const newer=kind==='postflight-unreadable'?null:await api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});if(newer){assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');}
+        (evidence.authObservationRaces ||= []).push({kind,oldID,newID,primaryChat:primary.id,peerChat:racePeer.id,heldElapsedMs:Date.now()-heldAt,newerStatus:newer?.status ?? null,olderSettled,olderStatus:olderSettled?(await older).status:null});
         assert.equal(olderSettled,false,'The old admission must still await its held native result');
         const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));
         await writeFile(join(authControl,'release'),'release actual native response');
@@ -287,7 +287,7 @@ try {
         assert.deepEqual((await api(`/api/sdk-chats/${primary.id}/input-receipts?ids=${oldID}`)).data.accepted,[]);
         assert.deepEqual((await api(`/api/sdk-chats/${racePeer.id}/input-receipts?ids=${newID}`)).data.accepted,[]);
         evidence.cases.push({case:'older native credential result cannot admit input after newer '+kind+' authority',oldID,newID});
-      } finally {await writeFile(join(authControl,'release'),'owned cleanup');await older.catch(()=>{});await writeFile(authPath,saved);}
+      } finally {await writeFile(join(authControl,'release'),'owned cleanup');await older.catch(()=>{});if(preservedCredential){await unlink(authPath);await rename(preservedCredential,authPath);}else await writeFile(authPath,saved);}
       await unchanged('superseded '+kind+' native observation preserved active work');
     }
   }
@@ -322,6 +322,13 @@ try {
   }
   const keychainBefore = await stat(keychain);
   const libraryBefore = (await api('/api/ai/library')).data.agents.find(agent => agent.id === 'codex');
+  if(process.platform==='darwin') {
+    const preservedHint=join(fixture,'preserved-login-metadata');await rename(keychain,preservedHint);await symlink('login.keychain-db',keychain);
+    try {
+      const hintChat=await create('Reply NATIVE_PROVIDER_CONFIRMED while unrelated keychain metadata is unreadable.');await settle(hintChat.id);
+      await unchanged('unreadable shared keychain hint cannot block authoritative native Codex admission');
+    } finally {await unlink(keychain);await rename(preservedHint,keychain);}
+  }
   await utimes(keychain, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
   await new Promise(resolve => setTimeout(resolve, 6500));
   const keychainAfter = await stat(keychain), libraryAfter = (await api('/api/ai/library')).data.agents.find(agent => agent.id === 'codex');

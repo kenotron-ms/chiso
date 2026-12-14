@@ -252,7 +252,9 @@ func libraryConfigFacts(d libraryAgentDefinition) (fingerprint, uncertainty stri
 			fmt.Fprintf(h, "%s:%v:%d:%d:%d;", p, info.Mode(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info))
 		} else {
 			fmt.Fprintf(h, "%s:%v;", p, err)
-			if !errors.Is(err, os.ErrNotExist) {
+			// Codex's shared keychain file is only a discovery hint. Native
+			// credential authority may remain readable through its OS API.
+			if !errors.Is(err, os.ErrNotExist) && !(d.ID == "codex" && relative == "Library/Keychains/login.keychain-db") {
 				uncertainty = "Configuration metadata could not be inspected"
 			}
 		}

@@ -35,17 +35,39 @@ var nativeAuthIdentityCache struct {
 type nativeAuthTargetKey struct{}
 type nativeAuthOperationKey struct{}
 
+var errNativeBearerUnavailable = errors.New("native bearer export unavailable")
+
 func nativeAuthTarget(ctx context.Context, cwd string) context.Context {
 	return context.WithValue(ctx, nativeAuthTargetKey{}, cwd)
 }
 
 func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settings map[string]any, fresh bool) (string, error) {
-	return sdkRuntimeNativeAuthObservation(parent, harness, settings, fresh, true, time.Now().Add(6*time.Second))
+	return sdkRuntimeNativeAuthObservation(parent, harness, settings, fresh, 2, time.Now().Add(6*time.Second))
 }
 
-func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, settings map[string]any, fresh, retry bool, deadline time.Time) (string, error) {
+func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, settings map[string]any, fresh bool, retries int, deadline time.Time) (string, error) {
 	if harness != "codex" {
 		return "", nil
+	}
+	nativeAuthIdentityCache.Lock()
+	nativeAuthIdentityCache.next++
+	sequence := nativeAuthIdentityCache.next
+	nativeAuthIdentityCache.Unlock()
+	var key, authority string
+	unavailable := func() {
+		nativeAuthIdentityCache.Lock()
+		defer nativeAuthIdentityCache.Unlock()
+		if nativeAuthIdentityCache.entries[harness].sequence > sequence {
+			return
+		}
+		if nativeAuthIdentityCache.entries == nil {
+			nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
+		}
+		retryAt := time.Now().Add(30 * time.Second)
+		if parent.Err() != nil {
+			retryAt = time.Now()
+		}
+		nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, authority: authority, sequence: sequence, unavailable: true, retryAt: retryAt}
 	}
 	// Managed requirements and native launch settings can override the raw
 	// user credential-store setting. Native authority must select the account
@@ -53,16 +75,19 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	path := sdkRuntimeExecutablePath(harness)
 	info, err := os.Stat(path)
 	if err != nil {
+		unavailable()
 		return "", errors.New("credential identity unavailable")
 	}
+	authority = runtimeIdentityDigest([]any{settings, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
 	d, _ := libraryDefinition(harness)
 	hint, uncertainty := libraryConfigFacts(d)
 	if uncertainty != "" {
+		unavailable()
 		return "", errors.New("credential identity unavailable")
 	}
-	key := runtimeIdentityDigest([]any{settings, hint, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
-	authority := runtimeIdentityDigest([]any{settings, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+	key = runtimeIdentityDigest([]any{settings, hint, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
 	if key == "" || parent.Err() != nil {
+		unavailable()
 		return "", errors.New("credential identity unavailable")
 	}
 	nativeAuthIdentityCache.Lock()
@@ -74,8 +99,6 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 		}
 		return previous.identity, nil
 	}
-	nativeAuthIdentityCache.next++
-	sequence := nativeAuthIdentityCache.next
 	nativeAuthIdentityCache.Unlock()
 	// Native I/O is independent for each admission and respects its caller.
 	// An older in-flight observation cannot replace a newer publication.
@@ -84,6 +107,12 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	cancel()
 	if parent.Err() != nil {
 		err = parent.Err()
+	} else if _, statErr := os.Stat(path); statErr != nil {
+		err = errors.New("credential identity unavailable")
+	} else if _, uncertainty := libraryConfigFacts(d); uncertainty != "" {
+		// Metadata-only churn is harmless; inability to inspect the source
+		// cannot be hidden by an earlier native response.
+		err = errors.New("credential identity unavailable")
 	}
 	nativeAuthIdentityCache.Lock()
 	current := nativeAuthIdentityCache.entries[harness]
@@ -91,8 +120,8 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 		nativeAuthIdentityCache.Unlock()
 		// A superseded sample cannot authorize input. A fresh read may
 		// recover within the caller's bounded lifetime, without retrying input.
-		if fresh && retry && parent.Err() == nil && time.Now().Before(deadline) && current.authority == authority {
-			return sdkRuntimeNativeAuthObservation(parent, harness, settings, true, false, deadline)
+		if fresh && retries > 0 && parent.Err() == nil && time.Now().Before(deadline) && current.authority == authority {
+			return sdkRuntimeNativeAuthObservation(parent, harness, settings, true, retries-1, deadline)
 		}
 		return "", errors.New("credential observation superseded")
 	}
@@ -114,6 +143,11 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	}
 	nativeAuthIdentityCache.Unlock()
 	if err != nil {
+		if fresh && retries > 0 && parent.Err() == nil && time.Now().Before(deadline) && errors.Is(err, errNativeBearerUnavailable) {
+			// An incomplete export is a readiness observation, not permission
+			// to reuse old claims. Only a new complete native read can recover.
+			return sdkRuntimeNativeAuthObservation(parent, harness, settings, true, retries-1, deadline)
+		}
 		return "", errors.New("credential identity unavailable")
 	}
 	return identity, nil
@@ -288,6 +322,10 @@ func readNativeCodexAuthIdentityForProvider(parent context.Context, path string,
 		phase = "authorization"
 		claims, claimErr := runtimeNativeAuthorization(status.AuthToken, account)
 		if claimErr != nil {
+			if status.AuthMethod == "chatgpt" && status.AuthToken == "" {
+				failure = "missing-export"
+				return nil, errNativeBearerUnavailable
+			}
 			switch claimErr.Error() {
 			case "native authorization claims unavailable":
 				failure = "claims"
