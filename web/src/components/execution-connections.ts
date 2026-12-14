@@ -56,10 +56,10 @@ export class ChisoExecutionConnections extends LitElement {
   }
   override render() {
     return html`
-      <header><h3>Execution connections</h3><chiso-ui-button ?disabled=${this.busy} @click=${() => {this.adding = !this.adding;}}>Add connection</chiso-ui-button></header>
+      <header><h3>Sandboxes</h3><chiso-ui-button ?disabled=${this.busy} @click=${() => {this.adding = !this.adding;}}>Add connection</chiso-ui-button></header>
       ${this.message ? html`<p role="alert">${this.message}</p>` : ''}
       ${this.adding ? html`<article>${this.providers.map(provider => html`<h3>${provider.name}</h3><div class="actions">${provider.setup.includes('import') ? html`<chiso-ui-button ?disabled=${this.busy} @click=${() => void this.action(`/api/execution-connections/import?provider=${encodeURIComponent(provider.id)}`,'POST')}>Import existing connections</chiso-ui-button>` : ''}</div>`)}<div class="actions"><chiso-ui-button variant="quiet" @click=${() => {this.adding=false;}}>Cancel</chiso-ui-button></div></article>` : ''}
-      ${!this.rows.length ? html`<p>No execution connections</p>` : ''}
+      ${!this.rows.length ? html`<p>No sandboxes connected</p>` : ''}
       ${this.rows.map(row => html`<article>
         <div class="identity"><div><div class="name">${row.name}</div><span class="status">${this.providers.find(provider => provider.id === row.provider)?.name ?? row.provider}</span></div><span class="status">${row.disconnected ? 'Disconnected' : row.readiness === 'connected' ? 'Connected' : row.readiness === 'unavailable' ? 'Unavailable' : 'Not checked'}</span></div>
         ${row.checkedAt ? html`<p class="status">Checked ${new Date(row.checkedAt).toLocaleString()}</p>` : ''}

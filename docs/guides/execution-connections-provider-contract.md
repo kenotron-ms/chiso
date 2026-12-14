@@ -1,6 +1,6 @@
-# Execution connection provider handoff
+# Sandbox connection provider handoff
 
-Settings → Execution lists execution connections independently of AI harnesses.
+Settings → Sandboxes lists execution connections independently of AI harnesses.
 The foundation imports existing Resolve aliases. Guided Resolve setup and Docker
 execution belong to the provider nodes; neither is implied by this list.
 

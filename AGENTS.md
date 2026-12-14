@@ -9,6 +9,14 @@ Do not hide essential actions behind undiscoverable gestures. During design and
 review, remove excess copy before adding more UI. Keep technical rationale and
 verification detail in Work records and PRs, outside the product interface.
 
+## Sandboxes and hosted verification
+
+Call the execution-connections Settings section **Sandboxes**.
+Use `https://staging-resolve.amplifier.ms` as the live Resolve test bed for
+Sandboxes verification, instead of substituting synthetic fixtures for hosted
+behavior. Use the canonical Resolve integration and configured staging account;
+preserve existing execution snapshots, operation identities and receipts.
+
 ## ⛔ NEVER KILL, RESTART, OR DISTURB THE RUNNING MUXTERM
 
 **The live muxterm on this machine is the user's actual working environment. It is

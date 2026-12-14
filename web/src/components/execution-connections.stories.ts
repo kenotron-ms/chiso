@@ -12,7 +12,7 @@ function fixture(rows: ExecutionConnection[], unavailable=false): ApiFixture {
     return fixtureJSON({},501);
   };
 }
-const meta={title:'Settings/Execution connections',parameters:{layout:'padded',apiFixture:fixture([connection])},render:()=>html`<chiso-execution-connections></chiso-execution-connections>`} satisfies Meta;
+const meta={title:'Settings/Sandboxes',parameters:{layout:'padded',apiFixture:fixture([connection])},render:()=>html`<chiso-execution-connections></chiso-execution-connections>`} satisfies Meta;
 export default meta;
 type Story=StoryObj;
 export const Unchecked: Story={};
