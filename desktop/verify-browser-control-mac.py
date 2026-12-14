@@ -323,8 +323,10 @@ def verify_floating_plans():
     native("click-control", "Unwatch Work")
     wait_for("first native bubble removed", lambda: not has_control(label))
     second = label.replace("Work #2", "Work #1")
-    native("click-control", second)
+    # The library hands the open card to its remaining member. Clicking that
+    # already-active bubble would collapse it instead of opening a new card.
     wait_for("remaining native plan card", lambda: has_control("Unwatch Work"))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-handoff.png")], check=True)
     native("click-control", "Unwatch Work")
     wait_for("native bubble cleanup", lambda: not has_control(second))
     print("Two-project global plans painted and accepted real input over the native browser; sessiond remained live", flush=True)
