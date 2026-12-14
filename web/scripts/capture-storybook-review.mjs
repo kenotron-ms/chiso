@@ -6,6 +6,9 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file: 'notifications-app-navigation.png', id: 'shell-global-notification-actions--new-chat', width: 1200, height: 800, ready: 'chiso-sidebar chiso-notification-bell' },
+  { file: 'notifications-drawer-390.png', id: 'shell-global-notification-actions--phone', width: 390, height: 844, ready: 'chiso-sidebar chiso-notification-bell' },
+  { file: 'notifications-drawer-320.png', id: 'shell-global-notification-actions--phone', width: 320, height: 740, ready: 'chiso-sidebar chiso-notification-bell' },
   { file:'markdown-preview-phone.png', id:'screens-utility--markdown-narrow', width:390, height:844, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-767.png', id:'screens-utility--markdown-width-767', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-768.png', id:'screens-utility--markdown-width-768', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
@@ -19,6 +22,7 @@ const captures = [
   { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
   { file: 'notification-work-attention-phone.png', id: 'ui-notifications--work-attention', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
   { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
+  { file: 'notification-work-history-320.png', id: 'ui-notification-history--work-only', width: 320, height: 740, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, readyText: 'Checking the interrupted turn.', noNotifications: true },
   { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },

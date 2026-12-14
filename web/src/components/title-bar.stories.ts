@@ -13,7 +13,6 @@ type State = {
   chatTitle?: string;
   desktop?: boolean;
   drawerOpen?: boolean;
-  showLauncher?: boolean;
   filesOpen?: boolean;
 };
 
@@ -43,7 +42,6 @@ function view(state: State = {}) {
       .chatTitle=${state.chatTitle ?? ''}
       .desktop=${state.desktop ?? false}
       .drawerOpen=${state.drawerOpen ?? false}
-      .showLauncher=${state.showLauncher ?? true}
       .terminalActive=${!state.desktop && !state.chatTitle}
       .filesOpen=${state.filesOpen ?? false}
       @drawer-toggle=${(event: Event) => { const bar = event.currentTarget as ChisoTitleBar; bar.drawerOpen = !bar.drawerOpen; }}
@@ -69,7 +67,7 @@ export const NeedsAttention: Story = { render: () => view({ attention: true }) }
 export const FilesOpen: Story = { render: () => view({ filesOpen: true }) };
 export const LightWorkspace: Story = { globals: { palette: 'github-light' } };
 export const ChatTitle: Story = { render: () => view({ chatTitle: 'Build pipeline notes' }) };
-export const NewChatTitle: Story = { render: () => view({ chatTitle: 'New Chat', showLauncher: false }) };
+export const NewChatTitle: Story = { render: () => view({ chatTitle: 'New Chat' }) };
 export const SettingsAction: Story = {
   play: async ({ canvasElement }) => {
     canvasElement.querySelector('chiso-title-bar')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Open settings"]')?.focus();

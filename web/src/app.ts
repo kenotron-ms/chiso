@@ -1891,7 +1891,6 @@ export class ChisoApp extends LitElement {
         .drawerOpen="${this._drawerOpen}"
         .chatTitle="${chatTitle}"
         .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
-        .showLauncher="${this._sdkChatId !== 'new'}"
         .terminalActive="${this._sdkChatId === null}"
         .filesOpen="${this._terminalUtilityOpen}"
         @launcher-action="${this._onLauncherAction}"
@@ -1904,6 +1903,7 @@ export class ChisoApp extends LitElement {
       <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel}>
           <chiso-sidebar
             class="navigation-motion"
+            .notificationsActive=${isWide && !this._sidebarCollapsed}
             .appTheme=${store.config.theme.app}
             .backdrop=${store.config.theme.backdrop}
             ?hidden=${!isWide}
@@ -1936,7 +1936,6 @@ export class ChisoApp extends LitElement {
           ${isWide && !this._sdkChatId && panes.length === 0
             ? html`<chiso-title-bar
                 context="screen" desktop
-                .dockActionsVisible="${false}"
                 @launcher-action="${this._onLauncherAction}"
                 @pane-select="${this._onActivePane}"
                 @pane-create-request="${this._createPaneOptimistic}"
@@ -2022,6 +2021,7 @@ export class ChisoApp extends LitElement {
               <div class="drawer-header"><div class="drawer-history"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</chiso-ui-button><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</chiso-ui-button></div><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Close navigation" tooltip="Close navigation" @click=${this._closeDrawer}>${icon(X,{size:20})}</chiso-ui-button></div>
               <chiso-sidebar
                 .drawer=${true}
+                .notificationsActive=${this._drawerOpen}
                 .newChatActive="${this._sdkChatId === 'new'}"
                 .terminalActive="${this._sdkChatId === null}"
                 .jobsActive="${this._sdkChatId === 'jobs'}"
@@ -2970,6 +2970,7 @@ export class ChisoApp extends LitElement {
     const current=()=>this._workViewIntentCurrent(navigation);
     if(!current())return;
     if(this._paletteProjectPanel)this._closePaletteProjectPanel();
+    this._closeDrawer();
     this._closeNotificationPanel();
     const n = (event as CustomEvent<AppNotification>).detail;
     const host = n.host || '';

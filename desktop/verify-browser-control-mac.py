@@ -200,6 +200,13 @@ for index, work_id in enumerate(work_ids):
                  {"id": "verify", "title": "Verify the floating controls", "status": "pending"}],
         "planRevision": 1,
     }))
+# Durable Work history reaches the app through its real notification endpoint.
+(chat_dir / "notifications.jsonl").write_text("".join(json.dumps({
+    "id": "native-notification-" + str(index + 1), "type": "work.state",
+    "severity": "info", "title": "Work #" + str(index + 1) + " · open",
+    "detail": "Native notification history " + str(index + 1),
+    "workId": work_id, "sessionId": "a" * 32, "at": "2026-12-01T00:00:00Z",
+}) + "\n" for index, work_id in enumerate(work_ids)))
 for index, (chat_id, title) in enumerate([
     ("a" * 32, "Browser control check"), ("b" * 32, "Foreground draft check"),
     ("c" * 32, "Chat pop-out check"),
@@ -257,6 +264,38 @@ def capture(name, target=None):
     return path
 
 
+def verify_notifications():
+    """Observe footer history over the real native view and floating Work plans."""
+    wait_for("unread notification history", lambda: native_ready("has-control", "Notifications, 2 unread"))
+    bell = json.loads(native("control-point", "Notifications, 2 unread"))
+    gear = json.loads(native("control-point", "Settings"))
+    assert bell["x"] < gear["x"] and abs(bell["y"] - gear["y"]) < 3, (bell, gear)
+    native("click-control", "Notifications, 2 unread")
+    wait_for("native notification popup", lambda: native_ready("has-control", "Mark all read"))
+    wait_for("notification hides native view", lambda: not action(str(socket_path), {"action": "tabs"}).get("visible"))
+    subprocess.run(["screencapture", "-x", str(captures / "notifications-footer-native.png")], check=True)
+    native("click-control", "Mark all read")
+    wait_for("read notification history", lambda: native_ready("has-control", "Notifications"))
+    native("click-control", "Close notifications")
+    wait_for("native view restored after history", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    native("click-control", "Notifications")
+    wait_for("reopened native history", lambda: native_ready("has-control", "Dismiss all"))
+    native("escape")
+    wait_for("Escape dismisses history", lambda: not native_ready("has-control", "Close notifications"))
+    wait_for("native view restored after Escape", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    native("click-control", "Notifications")
+    wait_for("native history before clear", lambda: native_ready("has-control", "Dismiss all"))
+    native("click-control", "Dismiss all")
+    wait_for("native clear dismisses history", lambda: not native_ready("has-control", "Close notifications"))
+    wait_for("native view restored after dismiss all", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    native("click-control", "Notifications")
+    wait_for("empty native history", lambda: native_ready("has-control", "Close notifications"))
+    assert not native_ready("has-control", "Dismiss all")
+    native("click-control", "Close notifications")
+    wait_for("native view restored after clear", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    print("Footer Notifications sits left of Settings; real history read/clear/Escape and native view restoration passed", flush=True)
+
+
 def verify_floating_plans():
     """Use real native input and sessiond; AX presence alone cannot prove layering."""
     def has_control(label):
@@ -292,6 +331,7 @@ def verify_floating_plans():
     native("press", "Native browser check")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
     wait_for("restored native utility browser", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    verify_notifications()
     # Derive the destination from the actually painted yellow fixture input.
     # Physical click after dragging catches a native view occluding the HTML UI.
     image = captures / "work-bubbles-before-drag.png"

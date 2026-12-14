@@ -12,7 +12,7 @@ export class ChisoUIMenu extends LitElement {
   @property({type:Boolean}) content = false;
   @property() label = 'Actions';
   @property({ attribute:false }) reference: PopupReference | null = null;
-  @property() placement: 'bottom-start' | 'bottom-end' = 'bottom-end';
+  @property() placement: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' = 'bottom-end';
   private stopFloating?: () => void;
   private stopCloseWatcher?: () => void;
   private stopViewport?: () => void;

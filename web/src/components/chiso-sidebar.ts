@@ -10,6 +10,7 @@ import { macAppVersion } from '../lib/mac-app.js';
 import { appIconImage } from '../lib/pwa-icon.js';
 import type { ChisoChatList } from './chiso-chat-list.js';
 import '../ui/button.js';
+import '../ui/notification-bell.js';
 import '../ui/nav-item.js';
 import './chiso-chat-list.js';
 
@@ -82,6 +83,7 @@ export class ChisoSidebar extends LitElement {
       flex: none;
       padding: var(--ui-space-4) var(--ui-space-3) var(--ui-space-5);
     }
+    .app-actions { display:flex; align-items:center; gap:var(--ui-space-2); flex:none; }
     .about { min-width: 0; }
     .about::part(button) { min-width: 0; gap: var(--ui-space-4); font-weight: 500; }
     .brand-mark { position: relative; flex: none; width: calc(var(--ui-icon-lg) + var(--ui-space-2)); height: calc(var(--ui-icon-lg) + var(--ui-space-2)); }
@@ -140,8 +142,10 @@ export class ChisoSidebar extends LitElement {
       flex: none;
       height: var(--ui-sidebar-footer-control-size);
     }
-    :host([drawer]) .drawer-new-chat {
+    :host([drawer]) .drawer-footer-actions .drawer-new-chat {
       width: var(--ui-sidebar-new-chat-width);
+      flex: 0 1 var(--ui-sidebar-new-chat-width);
+      min-width: 0;
     }
     :host([drawer]) .drawer-new-chat::part(button) {
       box-sizing: border-box;
@@ -176,6 +180,7 @@ export class ChisoSidebar extends LitElement {
     :host([drawer]) .drawer-footer-actions chiso-ui-button::part(button):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
   `;
 
+  @property({ type: Boolean }) notificationsActive = true;
   @property({ type: Boolean }) newChatActive = false;
   @property({ type: Boolean }) terminalActive = false;
   @property({ type: Boolean }) jobsActive = false;
@@ -241,10 +246,13 @@ export class ChisoSidebar extends LitElement {
           @click=${() => this.dispatchEvent(new CustomEvent('chat-new', { bubbles: true, composed: true }))}>
           ${icon(Plus, { size: 20 })}<span>New chat</span>
         </chiso-ui-button>
+        <div class="app-actions">
+        ${this.notificationsActive ? html`<chiso-notification-bell compact placement="top-end"></chiso-notification-bell>` : nothing}
         <chiso-ui-button class="drawer-settings" icon-only size="large" variant="secondary" accessible-label="Settings" tooltip="Settings"
           @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}>
           ${icon(Settings, { size: 20 })}
         </chiso-ui-button>
+        </div>
       </div>`;
     }
     const version = (macAppVersion() || this.updateStatus?.currentVersion || '').trim();
@@ -260,10 +268,13 @@ export class ChisoSidebar extends LitElement {
         </span>
         <span class="version">${description}</span>
       </chiso-ui-button>
+      <div class="app-actions">
+      ${this.notificationsActive ? html`<chiso-notification-bell placement="top-start"></chiso-notification-bell>` : nothing}
       <chiso-ui-button icon-only variant="quiet" tone="muted" accessible-label="Settings" tooltip="Settings"
         @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}>
         ${icon(Settings, { size: 18 })}
       </chiso-ui-button>
+      </div>
     </div>`;
   }
 
