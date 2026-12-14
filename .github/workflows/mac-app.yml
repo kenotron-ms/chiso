@@ -108,6 +108,15 @@ jobs:
       - name: Verify Mac Quit and background session choice
         run: bash desktop/verify-quit-mac.sh
 
+      - name: Verify fresh native agent onboarding
+        run: python3 desktop/verify-agent-onboarding-mac.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-onboarding-captures
+          path: ${{ runner.temp }}/agent-onboarding-captures
+
       - name: Verify native browser control
         if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: |

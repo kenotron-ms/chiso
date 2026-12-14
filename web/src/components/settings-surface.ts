@@ -423,37 +423,6 @@ export class ChisoSettingsSurface extends LitElement {
       margin: var(--ui-space-8) 0;
     }
 
-    /* ── Coding agent guides in AI settings ── */
-    .agent-intro { margin:0 0 var(--ui-space-6); color:var(--ui-text-muted); line-height:1.5; }
-    .agent-scan-actions { margin:calc(-1 * var(--ui-space-3)) 0 var(--ui-space-5); }
-    .default-harness-setting { display:block; max-width:var(--ui-settings-theme-grid-width); margin-bottom:var(--ui-space-3); }
-    .agent-list { display:grid; gap:var(--ui-space-2); }
-    .agent-list + .section-title { margin-top:var(--ui-space-9); }
-    .agent-card { border:1px solid var(--ui-border); border-radius:var(--ui-radius-lg); background:var(--ui-surface-raised); overflow:hidden; }
-    .agent-card summary { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); min-height:var(--ui-control-lg); padding:var(--ui-space-3) var(--ui-space-4); cursor:pointer; list-style:none; }
-    .agent-card summary::-webkit-details-marker { display:none; }
-    .agent-card summary:hover { background:var(--ui-surface-hover); }
-    .agent-card summary:focus-visible { outline:2px solid var(--ui-focus); outline-offset:-2px; }
-    .agent-identity { display:grid; flex:1 1 10rem; min-width:0; gap:var(--ui-space-1); overflow-wrap:anywhere; }
-    .agent-title { font-size:var(--ui-text-md); font-weight:600; }
-    .agent-description { color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .agent-chevron { display:flex; margin-left:auto; color:var(--ui-text-muted); transition:transform .15s ease; }
-    .agent-card[open] .agent-chevron { transform:rotate(180deg); }
-    .agent-body { padding:var(--ui-space-2) var(--ui-space-5) var(--ui-space-5); border-top:1px solid var(--ui-border); }
-    .agent-card p { margin:var(--ui-space-3) 0; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
-    .agent-card-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-4); }
-    .agent-card-actions a { color:var(--ui-accent); font-size:var(--ui-text-sm); text-decoration:none; }
-    .agent-runtime { margin-top:var(--ui-space-5); padding-top:var(--ui-space-4); border-top:1px solid var(--ui-border); }
-    .agent-runtime-heading { display:flex; align-items:center; gap:var(--ui-space-3); flex-wrap:wrap; font-size:var(--ui-text-sm); font-weight:600; }
-    .agent-runtime-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-2); margin-top:var(--ui-space-3); }
-    /* ── AI section ── */
-    .ai-harness-mark { display:block; width:var(--ui-icon-lg); height:var(--ui-icon-lg); flex:none; background:var(--ui-text); mask:var(--gemini-mark) center/contain no-repeat; }
-    .ai-harness p { line-height:1.5; }
-    .ai-harness code { color:var(--ui-text); overflow-wrap:anywhere; }
-    .ai-harness-actions { display:flex; gap:var(--ui-space-3); flex-wrap:wrap; margin-top:var(--ui-space-5); }
-    .ai-auth-switch { display:block; margin-top:var(--ui-space-4); }
-    .ai-login-link { display:inline-block; margin-top:var(--ui-space-4); color:var(--ui-accent); overflow-wrap:anywhere; }
-    .ai-login-code { display:block; width:100%; margin-top:var(--ui-space-4); }
     .ai-actions {
       display: flex;
       flex-wrap: wrap;
@@ -761,7 +730,6 @@ export class ChisoSettingsSurface extends LitElement {
     this._unsubRemotes = remotesStore.subscribe(() => {
       if (this._section === 'remotes') void this._loadRemotes();
     });
-    if (this._section === 'ai') this._loadAIConnections();
   }
 
   override disconnectedCallback(): void {
@@ -800,7 +768,6 @@ export class ChisoSettingsSurface extends LitElement {
     if (section === 'about') { void this._checkVersion(); void this._loadAutomaticUpdate(); }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
-    if (section === 'ai') this._loadAIConnections();
     if (section === 'remotes') void this._loadRemotes();
   }
 
@@ -1215,10 +1182,6 @@ export class ChisoSettingsSurface extends LitElement {
       </div>
 
     `;
-  }
-
-  private _loadAIConnections(): void {
-    // The library reads background-owned local facts. Heavy checks are selected-only.
   }
 
   private _renderAI() {

@@ -6,6 +6,10 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file:'onboarding-grid-desktop.png', id:'onboarding-agents--grid', width:1440, height:1000, ready:'chiso-agent-onboarding chiso-agent-library .grid' },
+  { file:'onboarding-grid-phone.png', id:'onboarding-agents--phone-grid', width:390, height:844, ready:'chiso-agent-onboarding chiso-agent-library .grid' },
+  { file:'onboarding-loading.png', id:'onboarding-agents--loading', width:1200, height:800, ready:'chiso-agent-onboarding chiso-ui-feedback[kind="loading"]' },
+  { file:'onboarding-load-error.png', id:'onboarding-agents--load-failure', width:390, height:844, ready:'chiso-agent-onboarding chiso-ui-feedback[kind="error"]', readyText:'Try again' },
   { file:'markdown-preview-phone.png', id:'screens-utility--markdown-narrow', width:390, height:844, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-767.png', id:'screens-utility--markdown-width-767', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-768.png', id:'screens-utility--markdown-width-768', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
@@ -166,10 +170,10 @@ const captures = [
   { file:'settings-force-restart-phone.png', id:'screens-settings--phone-ai-agent-force-restart', width:390, height:844, ready:'.confirm-force-restart', readyText:'Restart shared runtime?' },
   { file:'settings-force-restart-recovered.png', id:'screens-settings--ai-agent-force-restart-recovery', width:1200, height:900, ready:'chiso-ui-feedback[kind="success"]', readyText:'Runtime replaced · Responding' },
   { file:'settings-force-restart-error.png', id:'screens-settings--ai-agent-force-restart-error', width:390, height:844, ready:'.retry-runtime-impact', readyText:'Restart failed · Check impact again' },
-  { file: 'settings-ai-error-desktop.png', id: 'screens-settings--ai-agent-scan-error', width: 1200, height: 800, ready: 'chiso-agent-library chiso-ui-feedback.recovery', readyText: 'Selected agent status unavailable' },
+  { file: 'settings-ai-error-desktop.png', id: 'screens-settings--ai-agent-scan-error', width: 1200, height: 800, ready: 'chiso-agent-library chiso-ui-feedback.recovery', readyText: 'Check the action status' },
   { file: 'agent-update-compatible.png', id: 'features-agent-library--update', width: 1200, height: 800, ready: 'chiso-agent-library .details', readyText: 'Installed version 1.2.3 · Latest version 1.2.4' },
-  { file: 'agent-update-incompatible.png', id: 'features-agent-library--incompatible-update', width: 1200, height: 800, ready: 'chiso-agent-library .details', readyText: 'Codex update unavailable: 0.175.0-alpha.9-win32-x64 is incompatible with darwin/arm64. Your current installation is kept. Refresh Codex to check again' },
-  { file: 'agent-update-incompatible-phone.png', id: 'features-agent-library--phone-incompatible-update', width: 390, height: 844, ready: 'chiso-agent-library .details', readyText: 'Codex update unavailable: 0.175.0-alpha.9-win32-x64 is incompatible with darwin/arm64. Your current installation is kept. Refresh Codex to check again' },
+  { file: 'agent-update-incompatible.png', id: 'features-agent-library--incompatible-update', width: 1200, height: 800, ready: 'chiso-agent-library .details', readyText: 'Update check unavailable' },
+  { file: 'agent-update-incompatible-phone.png', id: 'features-agent-library--phone-incompatible-update', width: 390, height: 844, ready: 'chiso-agent-library .details', readyText: 'Update check unavailable' },
   { file: 'agent-update-failed.png', id: 'features-agent-library--update-failed', width: 1200, height: 800, ready: 'chiso-agent-library .recovery', readyText: 'Update didn’t finish' },
   { file: 'agent-update-failed-phone.png', id: 'features-agent-library--phone-update-failed', width: 390, height: 844, ready: 'chiso-agent-library .recovery', readyText: 'Update didn’t finish' },
   { file: 'agent-recovery-install.png', id: 'features-agent-library--install-failed', width: 1200, height: 800, ready: 'chiso-agent-library .recovery', readyText: 'Retry install' },

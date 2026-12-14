@@ -42,7 +42,20 @@ func (s *Server) handlePatchConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	persisted, err := s.persistConfigPatchLocked(patch, nil)
+	var expectedDefault *string
+	if r.Header.Get("X-Chiso-Onboarding") == "1" {
+		// A first-run retry must never reselect a default after another client
+		// has completed setup. Normal preference writes keep their usual path.
+		if s.cfg.AI.OnboardingCompleted {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Chiso-Onboarding-Outcome", "retained")
+			json.NewEncoder(w).Encode(s.cfg) //nolint:errcheck
+			return
+		}
+		before := r.Header.Get("X-Chiso-Expected-Default")
+		expectedDefault = &before
+	}
+	persisted, err := s.persistConfigPatchLocked(patch, expectedDefault)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

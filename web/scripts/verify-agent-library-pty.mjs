@@ -108,6 +108,8 @@ try {
     }
   });
   await page.goto(base);
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await page.getByRole('region', { name: 'AI setup', exact: true }).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Terminal', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'AI', exact: true }).click();
