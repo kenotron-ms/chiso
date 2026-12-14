@@ -1,0 +1,242 @@
+// Real browser + sessiond + installed native Codex. Only inference is controlled.
+// All mutations target a fresh supported Make dev-local profile and private HOME.
+import assert from 'node:assert/strict';
+import { spawn, execFile as callbackExec } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, mkdtemp, readFile, writeFile, cp, realpath, chmod, copyFile, rename, symlink, stat, utimes } from 'node:fs/promises';
+import { dirname, join, resolve, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { chromium } from 'playwright';
+import { startRuntimeProvider } from './codex-runtime-provider.mjs';
+
+const execFile = promisify(callbackExec);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const binary = process.env.CHISO_RUNTIME_VERIFY_BINARY;
+const native = process.env.CHISO_RUNTIME_VERIFY_CODEX;
+const artifacts = process.env.CHISO_RUNTIME_VERIFY_DIR;
+const store = process.env.CHISO_RUNTIME_VERIFY_STORE || 'file';
+const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
+assert.ok(['file', 'auto', 'keyring'].includes(store));
+if (store === 'keyring') assert.ok(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true', 'OS keyring mutations are allowed only in a disposable hosted Mac fixture');
+assert.ok(binary?.startsWith('/') && native?.startsWith('/') && artifacts?.startsWith('/'), 'Provide absolute binary, native Codex and artifact paths');
+assert.ok(!resolve(binary).startsWith(resolve(process.env.HOME, '.local/bin') + '/'), 'Never use an installed Chiso binary');
+await mkdir(artifacts, { recursive: true, mode: 0o700 });
+const fixture = await mkdtemp(join(artifacts, 'fixture-'));
+const fixtureHome = join(fixture, 'home');
+await mkdir(fixtureHome, { mode: 0o700 });
+const port = Number(process.env.CHISO_RUNTIME_VERIFY_PORT || 8315);
+assert.ok(Number.isInteger(port) && port > 1024 && ![8311, 9090].includes(port));
+const base = `http://127.0.0.1:${port}`;
+assert.equal(await fetch(base, { signal: AbortSignal.timeout(1000) }).then(() => true).catch(() => false), false, 'Verification port is occupied; inspect its owner');
+const profile = `work264-${process.pid}-${randomBytes(3).toString('hex')}`;
+const provider = await startRuntimeProvider();
+const executable = join(fixture, 'native', basename(await realpath(native)));
+await cp(dirname(await realpath(native)), dirname(executable), { recursive: true });
+const roots = ['root-a', 'root-b'].map(name => join(fixture, name));
+const codeRoot = join(fixture, 'codex-home');
+const cwd = join(fixture, 'project');
+await mkdir(cwd);
+const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixture ? { auth_mode: 'apikey', OPENAI_API_KEY: 'fixture-native-api-key-' + account, tokens: null, last_refresh: null } : ({
+  auth_mode: 'chatgpt', OPENAI_API_KEY: null,
+  tokens: {
+    account_id: account, login_owner_id: 'fixture-login-owner',
+    id_token: ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify({ iss: 'https://auth.openai.com', sub: 'fixture-user', aud: ['fixture-client'], email: 'fixture@example.invalid', iat: 1800000000 + iteration, exp: 1900000000 + iteration, at_hash: `fixture-${iteration}`, 'https://api.openai.com/auth': { chatgpt_account_id: account, chatgpt_user_id: 'fixture-user', chatgpt_plan_type: 'free' } })).toString('base64url'), 'fixture-signature'].join('.'),
+    access_token: `fixture-access-${iteration}`, refresh_token: `fixture-refresh-${iteration}`,
+  }, last_refresh: new Date().toISOString(),
+});
+const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${store}"\n[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${apiKeyFixture}\n`;
+for (const path of roots) {
+  await mkdir(path, { mode: 0o700 });
+  await writeFile(join(path, 'auth.json'), JSON.stringify(authValue()), { mode: 0o600 });
+  await writeFile(join(path, 'config.toml'), config);
+}
+await symlink(roots[0], codeRoot, 'dir');
+const keychain = join(fixtureHome, 'Library/Keychains/login.keychain-db');
+await mkdir(dirname(keychain), { recursive: true });
+await writeFile(keychain, 'Owned metadata-only fixture; never a real keychain.');
+const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'LANG', 'LC_ALL', 'TERM', 'SHELL'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
+Object.assign(env, { HOME: fixtureHome, CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
+const nativeVersion = (await execFile(executable, ['--version'], { env })).stdout.trim();
+assert.match(nativeVersion, /^codex-cli \d/);
+let keyringCreated = false;
+async function nativeLogin(account) {
+  assert.equal(store, 'keyring'); assert.ok(apiKeyFixture);
+  const unusedFile = await readFile(join(codeRoot, 'auth.json'), 'utf8').catch(() => JSON.stringify(authValue()));
+  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
+  child.stdin.end('fixture-native-api-key-' + account + '\n');
+  const timer = setTimeout(() => child.kill('SIGTERM'), 10000);
+  try { assert.equal(await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); }), 0, 'Owned native keyring login failed'); }
+  finally { clearTimeout(timer); }
+  keyringCreated = true;
+  // Native keyring login removes its fallback file. Recreate the same unused
+  // fixture so this verification proves native store identity, not file churn.
+  await writeFile(join(codeRoot, 'auth.json'), unusedFile, { mode: 0o600 });
+  // The metadata file is an owned stand-in for the OS notification source;
+  // actual credential selection remains the unmodified native keyring backend.
+  await utimes(keychain, new Date(), new Date());
+}
+const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
+const air = join(fixture, 'air');
+await writeFile(air, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(join(fixture, 'server.pid'))}\nprintf '%s\\n' "$XDG_RUNTIME_DIR" > ${quote(join(fixture, 'runtime.path'))}\nexec ${quote(binary)} serve --addr 127.0.0.1:${port} --no-auth\n`, { mode: 0o700 });
+let server, browser, page, serverLog = '';
+const evidence = { platform: process.platform + '/' + process.arch, nativeVersion, profile, store, apiKeyFixture, cases: [], provider: provider.observations };
+const until = async (label, inspect, ms = 45000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const value = await inspect(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
+  throw Error(`Timed out: ${label}`);
+};
+const api = (path, body, method = 'POST') => page.evaluate(async ({ path, body, method }) => {
+  const response = await fetch(path, body === undefined ? {} : { method, headers: { 'Content-Type': 'application/json', 'X-Chiso-Connection-Request': '1' }, body: JSON.stringify(body) });
+  const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
+  return { status: response.status, outcome: response.headers.get('X-Chiso-Input-Outcome'), data };
+}, { path, body, method });
+const chat = async id => { const result = await api(`/api/sdk-chats/${id}`); assert.equal(result.status, 200); return result.data; };
+const runtime = async () => { const result = await api('/api/ai/agents/runtimes'); assert.equal(result.status, 200); const value = result.data.agents.find(row => row.harness === 'codex'); assert.ok(value.instanceId); return value; };
+const history = async id => (await api(`/api/sdk-chats/${id}/history`)).data.events;
+const create = async prompt => {
+  const id = randomBytes(16).toString('hex');
+  const result = await api('/api/sdk-chats', { creationId: id, harness: 'codex', provider: 'openai', model: 'gpt-6.2-sol', effort: 'low', projectPath: cwd, memoryExcluded: true, prompt });
+  assert.equal(result.status, 201, JSON.stringify(result)); return result.data;
+};
+const settle = id => until('native completion ' + id, async () => { const current = await chat(id); return current.state === 'ready' ? current : false; });
+try {
+  if (store === 'keyring') await nativeLogin('fixture-workspace');
+  server = spawn('make', ['-o', 'web-public', '-o', 'sdk-chat-deps', 'dev-local', 'AIR=' + air, 'DEV_LOCAL_NAME=' + profile, `DEV_LOCAL_ADDR=127.0.0.1:${port}`], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stdout.on('data', data => { serverLog += data; }); server.stderr.on('data', data => { serverLog += data; });
+  await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); });
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await page.goto(base); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
+  const primary = await create('PRIMARY_HOLD_264: remain active until the owned provider is released.');
+  evidence.primary = primary;
+  await until('real native inference request', () => provider.observations.some(row => row.hold));
+  await page.goto(base + '/#chat=' + primary.id);
+  const composer = page.getByRole('textbox', { name: 'Steer running turn', exact: true }); await composer.waitFor();
+  const before = await chat(primary.id), baseline = await runtime();
+  assert.equal(before.state, 'working'); assert.ok(before.nativeId && before.nativeActivityGeneration);
+  evidence.baseline = { chat: before, runtime: baseline };
+  const unchanged = async label => {
+    const current = await chat(primary.id), status = await runtime();
+    assert.equal(status.instanceId, baseline.instanceId, label); assert.equal(current.state, 'working', label);
+    assert.equal(current.nativeId, before.nativeId); assert.equal(current.nativeActivityGeneration, before.nativeActivityGeneration);
+    evidence.cases.push({ case: label, nativeId: current.nativeId, generation: current.nativeActivityGeneration, instanceId: status.instanceId });
+  };
+  const configPath = join(codeRoot, 'config.toml'), authPath = join(codeRoot, 'auth.json');
+  for (let iteration = 1; iteration <= 3; iteration++) {
+    await writeFile(authPath, JSON.stringify(authValue(iteration), null, iteration % 2 ? 2 : 4), { mode: 0o600 });
+    await writeFile(configPath, '# Metadata/config rewrite\n' + config);
+    await utimes(authPath, new Date(), new Date());
+    const refresh = await api('/api/ai/library/codex/refresh', {}); assert.equal(refresh.status, 200, JSON.stringify(refresh));
+    await new Promise(resolve => setTimeout(resolve, 3300));
+    await unchanged((apiKeyFixture ? 'same API key metadata and config rewrite ' : 'same-account OAuth rotation and config rewrite ') + iteration);
+  }
+  const keychainBefore = await stat(keychain);
+  const libraryBefore = (await api('/api/ai/library')).data.agents.find(agent => agent.id === 'codex');
+  await utimes(keychain, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+  await new Promise(resolve => setTimeout(resolve, 6500));
+  const keychainAfter = await stat(keychain), libraryAfter = (await api('/api/ai/library')).data.agents.find(agent => agent.id === 'codex');
+  assert.notEqual(keychainAfter.mtimeMs, keychainBefore.mtimeMs);
+  if (process.platform === 'darwin') assert.ok(libraryAfter.revision > libraryBefore.revision, 'Darwin readiness must observe the owned keychain metadata change');
+  await unchanged(process.platform === 'darwin' ? 'Darwin unrelated login-keychain metadata observed without restart' : 'owned keychain fixture; Darwin qualification requires Mac CI');
+  const originalAuth = await readFile(authPath, 'utf8');
+  // Exercise the real composer, including its explicit not-sent draft recovery.
+  try {
+    await writeFile(configPath, 'model = "');
+    await composer.fill('BOUNDARY_DRAFT_264');
+    const [rejected] = await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/sdk-chats/' + primary.id) && response.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Steer current task', exact: true }).click(),
+    ]);
+    assert.equal(rejected.status(), 409); assert.equal(rejected.headers()['x-chiso-input-outcome'], 'not-sent');
+    await until('restored boundary draft', async () => await composer.inputValue() === 'BOUNDARY_DRAFT_264');
+    await page.getByText('Agent settings unavailable', { exact: true }).first().waitFor();
+    await page.screenshot({ path: join(artifacts, 'boundary-draft-desktop.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: join(artifacts, 'boundary-draft-phone.png'), animations: 'disabled' }); await page.setViewportSize({ width: 1440, height: 1000 });
+    evidence.cases.push({ case: 'real composer retains rejected boundary draft', outcome: 'not-sent', status: rejected.status() });
+  } finally { await writeFile(configPath, config); }
+  await composer.fill('');
+  const refused = async (label, mutate, restore) => {
+    const inputId = randomBytes(16).toString('hex'); let result;
+    try {
+      await mutate(); result = await api(`/api/sdk-chats/${primary.id}`, { id: inputId, content: 'This boundary probe must never reach native input.', expectedGenerationId: before.nativeActivityGeneration });
+      assert.equal(result.status, 409, JSON.stringify(result)); assert.equal(result.outcome, 'not-sent');
+      const receipt = await api(`/api/sdk-chats/${primary.id}/input-receipts?ids=${inputId}`); assert.deepEqual(receipt.data.accepted, []);
+      evidence.cases.push({ case: label, inputId, outcome: result.outcome, status: result.status, message: result.data });
+    } finally { await restore(); }
+    await unchanged(label + ' preserved active native ownership');
+  };
+  await refused('unknown settings', () => writeFile(configPath, 'model = "'), () => writeFile(configPath, config));
+  await refused('permission boundary', () => writeFile(configPath, 'sandbox_mode = "read-only"\n' + config), () => writeFile(configPath, config));
+  if (store === 'keyring') {
+    await refused('native keyring account boundary with unchanged auth file', () => nativeLogin('another-fixture-workspace'), () => nativeLogin('fixture-workspace'));
+    assert.equal(await readFile(authPath, 'utf8'), originalAuth, 'This boundary must come from native keyring selection');
+  } else await refused('account boundary', () => writeFile(authPath, JSON.stringify(authValue(4, 'another-fixture-workspace'))), () => writeFile(authPath, originalAuth));
+  const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
+  await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));
+  await copyFile(executable, executable + '.next'); await chmod(executable + '.next', 0o700); await rename(executable + '.next', executable);
+  await new Promise(resolve => setTimeout(resolve, 6500)); await unchanged('real native executable replacement while active');
+  const steerId = randomBytes(16).toString('hex');
+  const steer = await api(`/api/sdk-chats/${primary.id}`, { id: steerId, content: 'CHURN_STEER_CONFIRMED', expectedGenerationId: before.nativeActivityGeneration });
+  assert.equal(steer.status, 202, JSON.stringify(steer)); evidence.steer = { id: steerId, result: steer };
+  const concurrent = await create('Reply NATIVE_PROVIDER_CONFIRMED in this concurrent chat.'); await settle(concurrent.id); evidence.concurrent = concurrent;
+  const goalPath = `/api/sdk-chats/${concurrent.id}/goal`;
+  let goal = (await api(goalPath)).data;
+  const proposal = randomBytes(16).toString('hex'), objective = 'Keep this verification goal paused until an explicit human start.';
+  let controlled = await api(goalPath, { action: 'propose', objective, expectedVersion: goal.controlVersion, clientRef: proposal }, 'PATCH'); assert.equal(controlled.status, 202, JSON.stringify(controlled));
+  goal = controlled.data;
+  controlled = await api(goalPath, { action: 'approve', proposalId: proposal, expectedVersion: goal.controlVersion, clientRef: randomBytes(16).toString('hex') }, 'PATCH'); assert.equal(controlled.status, 202, JSON.stringify(controlled));
+  goal = await until('actual paused native goal', async () => { const value = (await api(goalPath)).data; return value.state === 'paused' && value.nativeGoal?.condition === objective ? value : false; });
+  controlled = await api(goalPath, { action: 'pause', expectedVersion: goal.controlVersion, clientRef: randomBytes(16).toString('hex') }, 'PATCH'); assert.equal(controlled.status, 202, JSON.stringify(controlled));
+  evidence.pausedGoal = await until('human pause native acknowledgement', async () => { const value = (await api(goalPath)).data; return value.humanPaused && value.state === 'paused' && value.receipts.every(receipt => receipt.status !== 'dispatching') ? value : false; });
+  await unchanged('steering and new chat admitted during pending executable update');
+  await composer.fill('UNSENT_DRAFT_264'); await page.screenshot({ path: join(artifacts, 'active-churn-desktop.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: join(artifacts, 'active-churn-phone.png'), animations: 'disabled' }); await page.setViewportSize({ width: 1440, height: 1000 });
+  provider.release(); await settle(primary.id);
+  const accepted = await history(primary.id); assert.equal(accepted.filter(event => event.type === 'input.accepted' && event.inputId === steerId).length, 1);
+  assert.ok(accepted.some(event => event.type === 'turn.completed' && event.inputIds?.includes(steerId)), 'Native completion must acknowledge the steered input identity');
+  evidence.acceptedIds = accepted.filter(event => event.type === 'input.accepted').map(event => event.inputId);
+  evidence.adopted = await until('automatic safe idle adoption', async () => { const value = await runtime(); return value.instanceId !== baseline.instanceId && value.health === 'responsive' ? value : false; });
+  const pausedAfter = (await api(goalPath)).data;
+  assert.equal(pausedAfter.humanPaused, true); assert.equal(pausedAfter.state, 'paused'); assert.equal(pausedAfter.controlVersion, evidence.pausedGoal.controlVersion); assert.equal(pausedAfter.nativeGoal?.nativeId, evidence.pausedGoal.nativeGoal.nativeId); assert.equal(pausedAfter.nativeGoal?.condition, objective); evidence.pausedAfter = pausedAfter;
+  assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'UNSENT_DRAFT_264');
+  const resumeId = randomBytes(16).toString('hex'); const resumed = await api(`/api/sdk-chats/${primary.id}`, { id: resumeId, content: 'Reply NATIVE_PROVIDER_CONFIRMED after resuming the same native thread.' }); assert.equal(resumed.status, 202, JSON.stringify(resumed));
+  const restored = await settle(primary.id); assert.equal(restored.nativeId, before.nativeId); evidence.restored = restored;
+  const finalHistory = await history(primary.id); assert.ok(finalHistory.some(event => event.type === 'input.accepted' && event.inputId === resumeId));
+  await writeFile(join(artifacts, 'native-history.json'), JSON.stringify(finalHistory, null, 2));
+  await page.screenshot({ path: join(artifacts, 'resumed-draft-desktop.png'), animations: 'disabled' });
+  await writeFile(configPath, config.replace(provider.url, provider.url.replace('/v1', '/v2')));
+  evidence.configAdopted = await until('automatic effective provider-route adoption', async () => { const value = await runtime(); return value.instanceId !== evidence.adopted.instanceId && value.health === 'responsive' ? value : false; });
+  const configured = await create('Reply NATIVE_PROVIDER_CONFIRMED on the newly configured provider route.'); await settle(configured.id);
+  assert.ok(provider.observations.some(row => row.path === '/v2/responses'), 'Actual native inference must use the changed provider route');
+  if (apiKeyFixture) assert.ok(provider.observations.filter(row => row.path.endsWith('/responses')).every(row => row.fixtureApiKey), 'Actual native inference must use only the scoped fixture key');
+  evidence.cases.push({ case: 'genuine config change adopted by actual native inference', path: '/v2/responses', instanceId: evidence.configAdopted.instanceId });
+  evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
+} catch (error) {
+  evidence.error = String(error); console.error(error); process.exitCode = 1;
+} finally {
+  provider.release();
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    // The process group belongs to this fresh Make target, never an installed
+    // service. Detached sessiond is found only by exact binary + runtime scope.
+    const runtimePath = (await readFile(join(fixture, 'runtime.path'), 'utf8').catch(() => '')).trim();
+    if (runtimePath === join(env.TMPDIR || tmpdir(), 'chiso-' + profile)) {
+      const listing = (await execFile('ps', ['-axo', 'pid=,command='])).stdout;
+      for (const line of listing.split('\n')) {
+        const match = line.trim().match(/^(\d+) (.*)$/); if (!match || !match[2].startsWith(binary + ' sessiond')) continue;
+        const pid = Number(match[1]); const detail = await execFile('ps', ['eww', '-p', String(pid), '-o', 'command=']).catch(() => ({ stdout: '' }));
+        if ((detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) process.kill(pid, 'SIGTERM');
+      }
+      const pid = Number((await readFile(join(fixture, 'server.pid'), 'utf8')).trim());
+      const detail = await execFile('ps', ['eww', '-p', String(pid), '-o', 'command=']).catch(() => ({ stdout: '' }));
+      if (detail.stdout.startsWith(binary + ' serve ') && (detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) process.kill(pid, 'SIGTERM');
+      await until('owned Make process exit', () => server.exitCode !== null || server.signalCode !== null, 35000).catch(error => { evidence.cleanupError = String(error); process.exitCode = 1; });
+    } else { evidence.cleanupError = 'Runtime ownership handshake unavailable'; process.exitCode = 1; }
+  }
+  await provider.close();
+  if (keyringCreated) await execFile(executable, ['logout'], { env, timeout: 10000 }).catch(error => { evidence.keyringCleanupError = 'Owned native keyring logout failed: ' + error.code; process.exitCode = 1; });
+  await writeFile(join(artifacts, 'server.log'), serverLog);
+  await writeFile(join(artifacts, 'verification.json'), JSON.stringify(evidence, null, 2));
+}

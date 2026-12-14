@@ -232,8 +232,9 @@ type sdkChatHost struct {
 	running           bool
 	manualStopped     bool
 	ampStopped        bool
-	ampVersion        string
-	sidecarVersions   map[string]string
+	ampVersion        sdkRuntimeIdentity
+	sidecarVersions   map[string]sdkRuntimeIdentity
+	runtimeObserved   map[string]sdkRuntimeIdentity
 	sidecarInstanceID string
 	ampSup            *amplifierchat.Host
 	ampMu             sync.Mutex
@@ -944,7 +945,8 @@ func (h *sdkChatHost) ensure(harness string) error {
 		h.mu.Lock()
 		running, stopped := h.running, h.manualStopped
 		h.mu.Unlock()
-		ready := running && !stopped && h.sidecarVersions[harness] == sdkRuntimeFingerprint(harness)
+		current := sdkRuntimeFingerprint(harness)
+		ready := running && !stopped && current.Known && h.sidecarVersions[harness] == current
 		h.runtimeGate.RUnlock()
 		if ready {
 			return nil
@@ -969,35 +971,67 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	if stopped {
 		return errors.New("shared chat runtime is stopped; restart it in AI Settings")
 	}
-	if harness == "codex" || harness == "claude" {
-		if _, err := sdkAgentExecutable(harness); err != nil {
-			return err
-		}
-	}
-	h.mu.Lock()
-	if h.running {
+	if harness == "" {
+		h.mu.Lock()
+		running := h.running
 		h.mu.Unlock()
-		if h.sidecarVersions[harness] == sdkRuntimeFingerprint(harness) {
+		if running {
 			return nil
 		}
+	}
+	current := sdkRuntimeFingerprint(harness)
+	h.mu.Lock()
+	running := h.running
+	previousIdentity := h.sidecarVersions[harness]
+	h.mu.Unlock()
+	if running {
+		if !current.Known {
+			return runtimeAdmissionRefused("Agent settings unavailable")
+		}
+		if previousIdentity == current {
+			return nil
+		}
+		deferUpdate := previousIdentity.canDefer(current)
+		disposition := "admission-guarded"
+		if deferUpdate {
+			disposition = "update-pending"
+		}
+		h.runtimeChangeEvidence(harness, previousIdentity, current, disposition)
 		if active := h.activeRuntimeChats(false); len(active) > 0 {
-			return fmt.Errorf("%s changed, but the shared chat runtime has active turns (%s); finish them before starting another chat", harness, strings.Join(active, ", "))
+			if deferUpdate {
+				return nil
+			}
+			return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
 		}
 		checkCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		busy, err := h.sharedBusy(checkCtx)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("cannot confirm shared chats are idle before refreshing %s: %w", harness, err)
+			if deferUpdate {
+				return nil
+			}
+			return runtimeAdmissionRefused("Check agent runtime status")
 		}
 		if len(busy) > 0 {
-			return fmt.Errorf("%s changed, but shared chat turns are active (%s); finish them before starting another chat", harness, strings.Join(busy, ", "))
+			if deferUpdate {
+				return nil
+			}
+			return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
 		}
+		runtimeChangeEvidence(harness, previousIdentity, current, "idle-refresh")
 		if err := h.stopNode(false); err != nil {
 			return fmt.Errorf("refresh shared chat runtime: %w", err)
 		}
-	} else {
-		h.mu.Unlock()
 	}
+	if harness == "codex" || harness == "claude" {
+		if _, err := sdkAgentExecutable(harness); err != nil {
+			return err
+		}
+	}
+	if harness != "" && !current.Known {
+		return runtimeAdmissionRefused("Agent settings unavailable")
+	}
+
 	h.mu.Lock()
 	previous, wasRunning := h.process, h.running
 	h.mu.Unlock()
@@ -1110,9 +1144,16 @@ func (h *sdkChatHost) ensureAmplifier() error {
 	version := h.ampVersion
 	sup := h.ampSup
 	h.mu.Unlock()
-	if ready && version != sdkRuntimeFingerprint("amplifier") {
+	current := sdkRuntimeFingerprint("amplifier")
+	if ready && !current.Known {
+		return runtimeAdmissionRefused("Agent settings unavailable")
+	}
+	if ready && version != current {
 		if active := h.activeRuntimeChats(true); len(active) > 0 {
-			return fmt.Errorf("Amplifier changed, but active chats (%s) must finish before its runtime refreshes", strings.Join(active, ", "))
+			if version.canDefer(current) {
+				return nil
+			}
+			return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
 		}
 		h.mu.Lock()
 		if h.ampSup == sup {
@@ -3678,6 +3719,12 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil {
+			var admission *runtimeAdmissionError
+			if errors.As(err, &admission) {
+				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+				http.Error(w, admission.Error(), http.StatusConflict)
+				return
+			}
 			if directHuman && c.Harness == "deepseek" && err.Error() == "DeepSeek does not support native steering; stop the current turn before sending another message" {
 				w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 				http.Error(w, err.Error(), http.StatusConflict)

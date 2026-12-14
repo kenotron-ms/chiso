@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -35,26 +35,33 @@ func managedChatHarness(harness string) bool {
 // The executable identity is checked before every chat start or resume. It
 // catches a new user-level install and an in-place update without asking the
 // browser or a terminal command to report whether an installer succeeded.
-func sdkRuntimeFingerprint(harness string) string {
-	configKey := ""
-	if d, ok := libraryDefinition(harness); ok {
-		configKey, _ = libraryConfigFacts(d)
+func sdkRuntimeFingerprint(harness string) sdkRuntimeIdentity {
+	configuration, credentials, err := sdkRuntimeConfigIdentity(harness)
+	if err != nil {
+		return sdkRuntimeIdentity{}
 	}
 	path := sdkRuntimeExecutablePath(harness)
 	if path == "" {
-		return configKey
+		// A retained remote Unified connection is a complete bridge launch;
+		// it deliberately does not require this computer to own its host CLI.
+		if harness == "amplifier-unified" {
+			settings, readErr := readUnifiedSettings()
+			if readErr == nil && settings.Mode == "existing" {
+				return sdkRuntimeIdentity{Executable: runtimeIdentityDigest("unified-remote-bridge"), Configuration: configuration, Credentials: credentials, Known: true}
+			}
+		}
+		return sdkRuntimeIdentity{}
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return ""
+		return sdkRuntimeIdentity{}
 	}
-	fileID := uint64(0)
-	if value := reflect.ValueOf(info.Sys()); value.IsValid() && value.Kind() == reflect.Pointer {
-		if inode := value.Elem().FieldByName("Ino"); inode.IsValid() && inode.CanUint() {
-			fileID = inode.Uint()
-		}
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return sdkRuntimeIdentity{}
 	}
-	return fmt.Sprintf("%s:%d:%d:%d:%s", path, info.Size(), info.ModTime().UnixNano(), fileID, configKey)
+	executable := runtimeIdentityDigest([]any{path, target, info.Mode().String(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+	return sdkRuntimeIdentity{Executable: executable, Configuration: configuration, Credentials: credentials, Known: true}
 }
 
 func sdkRuntimeExecutablePath(harness string) string {
@@ -91,8 +98,8 @@ func sdkRuntimeExecutablePath(harness string) string {
 	return path
 }
 
-func sdkRuntimeFingerprints() map[string]string {
-	versions := make(map[string]string, len(managedChatHarnesses))
+func sdkRuntimeFingerprints() map[string]sdkRuntimeIdentity {
+	versions := make(map[string]sdkRuntimeIdentity, len(managedChatHarnesses))
 	for _, harness := range managedChatHarnesses {
 		versions[harness] = sdkRuntimeFingerprint(harness)
 	}
@@ -116,7 +123,7 @@ func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 		}
 		current := sdkRuntimeFingerprints()
 		for _, harness := range managedChatHarnesses {
-			if current[harness] == "" || current[harness] != last[harness] {
+			if !current[harness].Known || current[harness] != last[harness] {
 				continue
 			}
 			h.runtimeGate.Lock()
@@ -523,4 +530,22 @@ func (h *sdkChatHost) markRuntimeChatsUncertain(ids []string, amplifier bool) in
 		}
 	}
 	return marked
+}
+
+// No diagnostic includes credential/config digests, paths or native auth output.
+func runtimeChangeEvidence(harness string, before, after sdkRuntimeIdentity, disposition string) {
+	log.Printf("agent_runtime_change harness=%s reasons=%s disposition=%s", harness, before.changes(after), disposition)
+}
+
+func (h *sdkChatHost) runtimeChangeEvidence(harness string, before, after sdkRuntimeIdentity, disposition string) {
+	h.mu.Lock()
+	if h.runtimeObserved == nil {
+		h.runtimeObserved = make(map[string]sdkRuntimeIdentity)
+	}
+	changed := h.runtimeObserved[harness] != after
+	h.runtimeObserved[harness] = after
+	h.mu.Unlock()
+	if changed {
+		runtimeChangeEvidence(harness, before, after, disposition)
+	}
 }

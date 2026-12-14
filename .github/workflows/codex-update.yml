@@ -5,7 +5,7 @@ on:
     paths:
       - 'internal/server/codex_update*'
       - 'internal/agentproc/runtime*'
-      - 'internal/server/agent_runtime.go'
+      - 'internal/server/agent_runtime*'
       - 'internal/server/sdk_chat.go'
       - 'internal/server/sdk_sidecar_startup*'
       - 'internal/server/agent_versions.go'
@@ -16,6 +16,7 @@ on:
       - 'web/src/components/chiso-agent-library*'
       - 'web/src/lib/agent-library-store.ts'
       - 'web/scripts/*codex-update*'
+      - 'web/scripts/*codex-runtime*'
       - 'web/scripts/verify-runtime-recovery.mjs'
       - 'web/src/lib/runtime-recovery.ts'
       - '.github/workflows/codex-update.yml'
@@ -25,6 +26,85 @@ permissions:
   contents: read
 
 jobs:
+  runtime-identity:
+    name: native runtime identity ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            platform: darwin/arm64
+            target: aarch64-apple-darwin
+          - runner: macos-26-intel
+            platform: darwin/x64
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare application, browser and actual native Codex package
+        run: |
+          npm --prefix web ci --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
+          npm --prefix web run build
+          go build -o "$RUNNER_TEMP/chiso-runtime-identity" ./cmd/chiso
+          cd web
+          npx playwright install chromium
+          mkdir -p "$RUNNER_TEMP/native-codex"
+          curl --fail --location --retry 3 "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-package-${{ matrix.target }}.tar.gz" -o "$RUNNER_TEMP/native-codex.tar.gz"
+          tar -xzf "$RUNNER_TEMP/native-codex.tar.gz" -C "$RUNNER_TEMP/native-codex"
+          native_command=$(python3 -c 'import os,pathlib; print(next(p for p in pathlib.Path(os.environ["RUNNER_TEMP"],"native-codex").rglob("codex") if p.is_file() and os.access(p,os.X_OK)))')
+          echo "CHISO_RUNTIME_VERIFY_CODEX=$native_command" >> "$GITHUB_ENV"
+      - name: Observe native churn, steering, scope fences and update adoption
+        env:
+          CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
+          CHISO_RUNTIME_VERIFY_DIR: ${{ runner.temp }}/runtime-identity-evidence
+          CHISO_RUNTIME_VERIFY_PORT: '8313'
+        run: node web/scripts/verify-codex-runtime-identity.mjs
+      - name: Observe native auto-store inspection with scoped API credentials
+        env:
+          CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
+          CHISO_RUNTIME_VERIFY_DIR: ${{ runner.temp }}/runtime-identity-evidence/auto
+          CHISO_RUNTIME_VERIFY_PORT: '8313'
+          CHISO_RUNTIME_VERIFY_STORE: auto
+          CHISO_RUNTIME_VERIFY_API_KEY: '1'
+        run: node web/scripts/verify-codex-runtime-identity.mjs
+      - name: Observe actual owned native keyring account boundaries
+        env:
+          CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
+          CHISO_RUNTIME_VERIFY_DIR: ${{ runner.temp }}/runtime-identity-evidence/keyring
+          CHISO_RUNTIME_VERIFY_PORT: '8313'
+          CHISO_RUNTIME_VERIFY_STORE: keyring
+          CHISO_RUNTIME_VERIFY_API_KEY: '1'
+        run: node web/scripts/verify-codex-runtime-identity.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-identity-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/runtime-identity-evidence/verification.json
+            ${{ runner.temp }}/runtime-identity-evidence/server.log
+            ${{ runner.temp }}/runtime-identity-evidence/native-history.json
+            ${{ runner.temp }}/runtime-identity-evidence/*.png
+            ${{ runner.temp }}/runtime-identity-evidence/auto/verification.json
+            ${{ runner.temp }}/runtime-identity-evidence/auto/server.log
+            ${{ runner.temp }}/runtime-identity-evidence/auto/native-history.json
+            ${{ runner.temp }}/runtime-identity-evidence/auto/*.png
+            ${{ runner.temp }}/runtime-identity-evidence/keyring/verification.json
+            ${{ runner.temp }}/runtime-identity-evidence/keyring/server.log
+            ${{ runner.temp }}/runtime-identity-evidence/keyring/native-history.json
+            ${{ runner.temp }}/runtime-identity-evidence/keyring/*.png
+          if-no-files-found: warn
   mac-update:
     name: ${{ matrix.platform }}
     strategy:

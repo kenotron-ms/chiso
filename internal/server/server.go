@@ -693,6 +693,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go s.recoverUpdateChats(jobContext)
 	s.meetingJobContext = jobContext
 	go s.runAgentLibrary(jobContext)
+	go s.sdkChats.watchAgentInstalls(jobContext)
 	go s.observeLibraryRuntimes(jobContext)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
