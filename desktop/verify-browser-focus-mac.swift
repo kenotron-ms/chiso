@@ -27,6 +27,17 @@ func findComposer(_ element: AXUIElement, depth: Int = 0) -> AXUIElement? {
     return nil
 }
 
+func hasText(_ element: AXUIElement, title: String, depth: Int = 0) -> Bool {
+    guard depth < 35 else { return false }
+    if [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains(where: {
+        let value = attribute(element, $0) as? String ?? ""
+        return value == title || value.hasPrefix(title + "\n")
+    }) { return true }
+    return (attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []).contains {
+        hasText($0, title: title, depth: depth + 1)
+    }
+}
+
 func findButton(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
     guard depth < 35 else { return nil }
     if [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains(where: {
@@ -195,6 +206,10 @@ case "settings-top":
         scroll.location = CGPoint(x: point.x + 20, y: point.y + dimensions.height / 2)
         scroll.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.3)
+    }
+case "has-text":
+    guard windows.contains(where: { hasText($0, title: args[2]) }) else {
+        fail("Text is missing from the Mac accessibility tree: " + args[2])
     }
 case "press", "has-control":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
