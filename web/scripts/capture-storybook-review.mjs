@@ -1,11 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { withSharedContext } from './browser/client.mjs';
 
 const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
-const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
+let outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const mode = process.env.CHISO_BROWSER_MODE || 'shared';
+if (mode === 'shared' && !process.env.STORYBOOK_REVIEW_DIR)
+  throw new Error('Set STORYBOOK_REVIEW_DIR to an absolute task artifact directory');
 if (!['shared', 'dedicated'].includes(mode)) throw new Error('CHISO_BROWSER_MODE must be shared or dedicated');
 if (mode === 'dedicated' && !process.env.CHISO_BROWSER_DEDICATED_REASON)
   throw new Error('Dedicated Chromium requires CHISO_BROWSER_DEDICATED_REASON');
@@ -234,6 +236,10 @@ async function verifyActivityDismissal(context) {
 }
 
 await mkdir(outputDir, { recursive: true });
+if (mode === 'shared') outputDir = await mkdtemp(join(outputDir, 'storybook-'));
+console.log(`Storybook review artifacts: ${outputDir}`);
+let outputBytes = 0;
+const outputLimit = Number(process.env.CHISO_BROWSER_ARTIFACT_MIB || 256) * 1024 ** 2;
 try {
   await runCase('activity-dismissal', {}, verifyActivityDismissal);
   for (const capture of captures) {
@@ -273,6 +279,8 @@ try {
           }
         }
         await page.screenshot({ path: join(outputDir, capture.file), fullPage: true });
+        outputBytes += (await stat(join(outputDir, capture.file))).size;
+        if (outputBytes > outputLimit) throw new Error(`Storybook artifact limit ${outputLimit} bytes exceeded`);
         console.log(`${capture.file}: ${url}`);
       } finally {
         await page.close();
@@ -283,5 +291,6 @@ try {
   await dedicatedBrowser?.close();
 }
 
-const links = captures.map(capture => `<li><a href="${capture.file}">${capture.file}</a> — <a href="../iframe.html?id=${capture.id}&amp;viewMode=story">open story</a></li>`).join('\n');
+const storyBase = mode === 'shared' ? `${baseURL}/` : '../';
+const links = captures.map(capture => `<li><a href="${capture.file}">${capture.file}</a> — <a href="${storyBase}iframe.html?id=${capture.id}&amp;viewMode=story">open story</a></li>`).join('\n');
 await writeFile(join(outputDir, 'index.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Chiso Storybook review screenshots</title><style>body{font:16px/1.5 system-ui;margin:3rem;max-width:55rem}li{margin:.5rem 0}</style><h1>Chiso Storybook review screenshots</h1><p>Captured from this artifact's Storybook build in Chromium. Screens are fixture states; live session behavior is described in the pull request.</p><ul>${links}</ul></html>\n`);

@@ -11,7 +11,7 @@ node web/scripts/browser/control.mjs start
 node web/scripts/browser/control.mjs status
 ```
 
-The starter detaches with only stdin/stdout/stderr, preventing inherited heavy-build `flock` descriptors. Start it outside a heavy-build critical section anyway. Its owner is the operator who starts it; record that owner in Work. Start never replaces an existing service. Defaults: two active cases, two pages per case, FIFO queue of at most 32 waiting cases, five-minute admission timeout, 30-second lease expiry, 60-second no-owner browser recycle. A later case launches a fresh browser generation. `CHISO_BROWSER_CONTEXTS`, `CHISO_BROWSER_PAGES`, `CHISO_BROWSER_IDLE_MS` and `CHISO_BROWSER_LEASE_MS` configure those limits **at service start**. Increase concurrency only after measuring the intended workload.
+The starter detaches with only stdin/stdout/stderr, preventing inherited heavy-build `flock` descriptors. Its Node service uses a 128 MiB old heap and 1 MiB semi-space; these are V8 limits, not a total Chromium/RSS cap. Start it outside a heavy-build critical section anyway. Its owner is the operator who starts it; record that owner in Work. Start never replaces an existing service. Defaults: four active cases, two pages per case, FIFO queue of at most 32 waiting cases, five-minute admission timeout, 30-second lease expiry, 60-second no-owner browser recycle. A later case launches a fresh browser generation. `CHISO_BROWSER_CONTEXTS`, `CHISO_BROWSER_PAGES`, `CHISO_BROWSER_IDLE_MS` and `CHISO_BROWSER_LEASE_MS` configure those limits **at service start**. Increase concurrency only after measuring the intended workload.
 
 ## Agent CLI
 
@@ -31,7 +31,7 @@ playwright-cli snapshot
 playwright-cli screenshot
 ```
 
-For interactive tool use, run the adapter with `-- bash` in an owned command session and send CLI commands to that handle. Exit that shell when finished. Artifacts and the generated private CLI config live in a unique owner directory printed at admission. Use `CHISO_BROWSER_ARTIFACT_DIR` for additional script output. The adapter monitors a 256 MiB task artifact budget (`CHISO_BROWSER_ARTIFACT_MIB` overrides); this is a periodic fail-and-stop guard, not a filesystem quota. Downloads are disabled by default. Keep recordings short and explicitly bound any custom downloads.
+For interactive tool use, run the adapter with `-- bash` (startup files are suppressed to preserve the adapter PATH) in an owned command session and send CLI commands to that handle. Exit that shell when finished. Artifacts and the generated private CLI config live in a unique owner directory printed at admission. Use `CHISO_BROWSER_ARTIFACT_DIR` for additional script output. The adapter monitors a 256 MiB task artifact budget (`CHISO_BROWSER_ARTIFACT_MIB` overrides); this is a periodic fail-and-stop guard, not a filesystem quota. Downloads are disabled by default. Keep recordings short and explicitly bound any custom downloads.
 
 The wrapper rejects persistent/headed/channel overrides, attachment, global close/kill and extra isolated-context options. One context per lease is the supported contract. The CLI's `initPage` hook enforces the page budget, including popups, and rejects a second context when a page is initialized. Do not create contexts through `run-code`; acquire another lease for an independent case. These are cooperative same-user tools, **not a security sandbox for hostile clients**. Anyone controlling the same OS account can bypass tooling limits or signal its processes.
 
@@ -54,7 +54,7 @@ await withSharedContext({ owner: 'work-123', contextOptions: {
 
 The helper closes the owned context in `finally` and disconnects only its connection. A killed client loses its heartbeat; the service destroys that lease's proxy transport and Playwright reclaims its connection-owned contexts. Browser loss fails every affected client; the tools never replay app mutations or turn a disconnect into a pass. Recovery means a fresh fixture, context and explicit rerun.
 
-`npm --prefix web run capture:storybook-review` uses shared admission by default, with a fresh context per capture. Set `STORYBOOK_URL` and a task-specific absolute `STORYBOOK_REVIEW_DIR` under `/home/ken/artifacts/`. A dedicated exception requires both `CHISO_BROWSER_MODE=dedicated` and `CHISO_BROWSER_DEDICATED_REASON`; the script logs the reason and uses one dedicated root sequentially. Ephemeral single-job GitHub runners declare this exception explicitly. `capture-window-modes.mjs` remains a headed/persistent-profile exception, run one at a time with its owned profile. No implicit dedicated fallback occurs when shared connection/admission fails.
+`npm --prefix web run capture:storybook-review` uses shared admission by default, with a fresh context per capture. Set `STORYBOOK_URL` and a task-specific absolute `STORYBOOK_REVIEW_DIR` under `/home/ken/artifacts/`. Shared mode creates a unique run subdirectory and prints it, preventing concurrent capture jobs from overwriting one another. Aggregate screenshot output has the same default 256 MiB post-write budget; it can overshoot by one image. A dedicated exception requires both `CHISO_BROWSER_MODE=dedicated` and `CHISO_BROWSER_DEDICATED_REASON`; the script logs the reason and uses one dedicated root sequentially. Ephemeral single-job GitHub runners declare this exception explicitly. `capture-window-modes.mjs` remains a headed/persistent-profile exception, run one at a time with its owned profile. No implicit dedicated fallback occurs when shared connection/admission fails.
 
 ## Ownership, drain and rollback
 
@@ -72,3 +72,14 @@ After an unclean **service** crash, inspect the recorded PID, command line, proc
 Rollback: drain, verify teardown, then stop using these adapters. No production config or app release is involved. An intentionally retained service must be explicitly handed to Ken in Work with the exact runtime directory, current PIDs/status and these drain/rollback commands; otherwise tear it down before finishing.
 
 Shared Chromium retains renderer, GPU/utility and per-context memory costs. Compare equivalent workloads using `/proc/*/smaps_rollup` **PSS over the entire owned process tree**, counting browser roots separately from renderer/zygote children. Record cold/warm startup definitions and include the service/controller overhead. Never infer savings from summed RSS or browser-root count alone.
+
+## Measured limits on vela0
+
+Three equivalent rounds per mode used independent Node clients, each with one real dev-local terminal/workspace and one storage/service-worker page. Sampling summed process-tree PSS every approximately 200 ms from client startup through an eight-second live hold, excluding teardown; shared totals include the service and controller. Same Playwright/Chromium build and options in both modes. These are workload observations on a shared machine, not a general performance promise.
+
+| Concurrent cases | Independent median peak PSS | Shared median peak PSS | Independent batch ready | Shared batch ready |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 621.4 MiB | 656.3 MiB | 2.065 s | 1.857 s |
+| 4 | 1109.8 MiB | 1082.3 MiB | 2.230 s | 2.221 s |
+
+At four cases the measured peak reduction was **27.6 MiB (2.5%)**; startup was effectively unchanged. At two cases shared overhead cost **34.9 MiB (5.6%)**. Each shared series included one cold browser root and two warm reuse rounds; the first four-case shared round was slower (2.417 s versus 2.230 s). Four is a conservative default because it showed a modest RAM benefit while limiting the pool to eight pages (about 1.1 GiB measured total). More cases need a new workload measurement. Browser roots fell from four to one, but eight renderers remained. This helps process reuse and predictable admission; it does not eliminate renderer memory or make small batches cheaper.

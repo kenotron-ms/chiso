@@ -12,7 +12,7 @@ const positive = (name, fallback) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Invalid ${name}`);
   return value;
 };
-const capacity = positive('CHISO_BROWSER_CONTEXTS', 2);
+const capacity = positive('CHISO_BROWSER_CONTEXTS', 4);
 const pageLimit = positive('CHISO_BROWSER_PAGES', 2);
 const idleMs = positive('CHISO_BROWSER_IDLE_MS', 60000);
 const leaseMs = positive('CHISO_BROWSER_LEASE_MS', 30000);
