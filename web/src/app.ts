@@ -897,6 +897,13 @@ export class ChisoApp extends LitElement {
 
   private _notificationFocusOrigin: HTMLElement | null = null;
   private _notificationFocusFrame = 0;
+  private _notificationFocusEpoch = 0;
+  private readonly _cancelNotificationFocus = (): void => {
+    this._notificationFocusEpoch++;
+    this._notificationFocusOrigin = null;
+    cancelAnimationFrame(this._notificationFocusFrame);
+    document.removeEventListener('pointerdown', this._cancelNotificationFocus, true);
+  };
 
   /** Keep notification focus on navigation when its responsive host changes. */
   private _rememberNotificationFocus(): void {
@@ -905,14 +912,23 @@ export class ChisoApp extends LitElement {
     if (!focused) return;
     for (const sidebar of this.renderRoot.querySelectorAll('chiso-sidebar')) {
       const bell = sidebar.shadowRoot?.querySelector<HTMLElement>('chiso-notification-bell');
-      if (bell && containsComposed(bell, focused)) { this._notificationFocusOrigin = bell; break; }
+      if (bell && containsComposed(bell, focused)) {
+        this._notificationFocusOrigin = bell;
+        document.addEventListener('pointerdown', this._cancelNotificationFocus, true);
+        break;
+      }
     }
   }
 
   private _restoreNotificationFocus(): void {
     cancelAnimationFrame(this._notificationFocusFrame);
-    this._notificationFocusFrame = requestAnimationFrame(() => {
+    const epoch = ++this._notificationFocusEpoch;
+    this._notificationFocusFrame = requestAnimationFrame(async () => {
       this._notificationFocusFrame = 0;
+      const dock = this._sdkChatId === null ? this.renderRoot.querySelector<ChisoDock>('chiso-dock') : null;
+      await dock?.whenLayoutSettled();
+      if (epoch !== this._notificationFocusEpoch) return;
+      document.removeEventListener('pointerdown', this._cancelNotificationFocus, true);
       const origin = this._notificationFocusOrigin;
       this._notificationFocusOrigin = null;
       if (!origin || !this.isConnected) return;
@@ -1580,8 +1596,7 @@ export class ChisoApp extends LitElement {
     window.removeEventListener('open-launcher', this._onOpenSettings);
     window.removeEventListener('layout-command', this._onLayoutCommand);
     window.removeEventListener('resize', this._onViewportResize);
-    cancelAnimationFrame(this._notificationFocusFrame);
-    this._notificationFocusOrigin = null;
+    this._cancelNotificationFocus();
     window.removeEventListener('hashchange', this._onChatHistory);
     window.removeEventListener('popstate', this._onChatHistory);
     this.removeEventListener('pane-close', this._onPaneCloseIntent);
