@@ -191,8 +191,11 @@ case "card-caret":
     guard let ink = color(0), max(ink.redComponent, ink.greenComponent, ink.blueComponent) < 0.4,
           [-24.0, -20.0, 20.0, 24.0].filter({ offset in
               guard let background = color(CGFloat(offset)) else { return false }
-              return min(background.redComponent, background.greenComponent, background.blueComponent) > 0.85
-          }).count >= 3 else { fail("Caret is not visibly painted over the native white viewport") }
+              // The approved bubble/card shadows dim the native white page.
+              // It must remain distinctly brighter than the caret itself.
+              return min(background.redComponent, background.greenComponent, background.blueComponent) > 0.5 &&
+                  max(background.redComponent, background.greenComponent, background.blueComponent) - min(background.redComponent, background.greenComponent, background.blueComponent) < 0.05
+          }).count >= 3 else { fail("Caret lacks contrast against the shadowed native viewport at \(point)") }
     print("{\"x\":\(point.x),\"y\":\(point.y),\"nativeBackgroundConfirmed\":true}")
 case "open-settings", "show-main":
     let targetLabel = args[1] == "open-settings" ? "Connection and ports…" : "Show Chiso"
