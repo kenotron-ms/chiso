@@ -943,13 +943,14 @@ func (h *sdkChatHost) ensure(harness string) error {
 }
 
 func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
+	var current sdkRuntimeIdentity
 	// A running, unchanged sidecar needs no lifecycle work. Keep this check
 	// under the shared gate so Stop can reach it while another call waits for
 	// a native steer receipt. The exclusive path still handles refreshes.
 	if harness != "" && harness != "amplifier" {
 		// Native credential inspection can perform bounded I/O. Keep it
 		// outside admission locks so accepted controls remain reachable.
-		current := sdkRuntimeAdmissionIdentityContext(ctx, harness)
+		current = sdkRuntimeAdmissionIdentityContext(ctx, harness)
 		h.runtimeGate.RLock()
 		h.mu.Lock()
 		running, stopped := h.running, h.manualStopped
@@ -974,13 +975,17 @@ func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
 			return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
 		}
 	}
+	versions := sdkRuntimeFingerprintsContext(ctx)
+	if harness != "" && harness != "amplifier" {
+		versions[harness] = current
+	}
 	h.runtimeGate.Lock()
 	defer h.runtimeGate.Unlock()
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
-	return h.ensureRuntimeLocked(harness)
+	return h.ensureRuntimeLocked(harness, versions)
 }
-func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
+func (h *sdkChatHost) ensureRuntimeLocked(harness string, versions map[string]sdkRuntimeIdentity) error {
 	h.mu.Lock()
 	stopped, amplifierStopped := h.manualStopped, h.ampStopped
 	h.mu.Unlock()
@@ -1001,7 +1006,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 			return nil
 		}
 	}
-	current := sdkRuntimeFingerprint(harness)
+	current := versions[harness]
 	h.mu.Lock()
 	running := h.running
 	previousIdentity := h.sidecarVersions[harness]
@@ -1140,7 +1145,7 @@ func (h *sdkChatHost) ensureRuntimeLocked(harness string) error {
 	h.process = cmd
 	h.sidecarInstanceID = sdkID()
 	h.running = true
-	h.sidecarVersions = sdkRuntimeFingerprints()
+	h.sidecarVersions = versions
 	h.done = make(chan struct{})
 	ready := make(chan error, 1)
 	go h.observe(cmd, h.socket, ready)
@@ -1408,6 +1413,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 		// A cold Unified chat may still be executing remotely. Start the
 		// adapter if needed, but never refresh an existing shared runtime.
 		if op == "archive-unified-turn" {
+			versions := sdkRuntimeFingerprintsContext(ctx)
 			h.runtimeGate.Lock()
 			h.mu.Lock()
 			running := h.running
@@ -1415,7 +1421,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 			var err error
 			if !running {
 				h.lifecycleMu.Lock()
-				err = h.ensureRuntimeLocked(harness)
+				err = h.ensureRuntimeLocked(harness, versions)
 				h.lifecycleMu.Unlock()
 			}
 			h.runtimeGate.Unlock()
@@ -1426,7 +1432,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 	} else if !retainRuntime {
 		var err error
 		if _, read := ctx.Value(sdkReadTraceKey{}).(string); read {
-			err = h.ensureReadRuntime(harness)
+			err = h.ensureReadRuntime(ctx, harness)
 		} else {
 			err = h.ensureContext(ctx, harness)
 		}

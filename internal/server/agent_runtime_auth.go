@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"sync"
@@ -78,7 +79,12 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 		}
 		if err != nil {
 			// Retain the ordering fence even for an unavailable observation.
-			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, sequence: sequence, unavailable: true, retryAt: time.Now().Add(30 * time.Second)}
+			retryAt := time.Now().Add(30 * time.Second)
+			// A caller going away is not evidence that credentials failed.
+			if parent.Err() != nil {
+				retryAt = time.Now()
+			}
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, sequence: sequence, unavailable: true, retryAt: retryAt}
 		} else {
 			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, sequence: sequence}
 		}
@@ -91,6 +97,8 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 }
 
 func readNativeCodexAuthIdentity(parent context.Context, path string) (string, error) {
+	started := time.Now()
+	phase := "start"
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "app-server", "--stdio")
@@ -127,6 +135,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 	scanner.Buffer(make([]byte, 4096), 4<<20)
 	nextID := 0
 	request := func(method string, params any) (json.RawMessage, error) {
+		phase = method
 		nextID++
 		if err := encoder.Encode(map[string]any{"id": nextID, "method": method, "params": params}); err != nil {
 			return nil, err
@@ -147,6 +156,20 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		}
 		return nil, errors.New("native credential inspection ended")
 	}
+	// Only fixed phase and context labels are emitted, never native errors,
+	// payloads, credential values, paths or identity digests.
+	completed := false
+	defer func() {
+		if !completed {
+			outcome := "unavailable"
+			if parent.Err() != nil {
+				outcome = "caller-canceled"
+			} else if ctx.Err() != nil {
+				outcome = "deadline"
+			}
+			log.Printf("sdk_auth_inspection harness=codex phase=%s outcome=%s elapsed_ms=%d", phase, outcome, time.Since(started).Milliseconds())
+		}
+	}()
 	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
 		return "", err
 	}
@@ -166,12 +189,14 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		return "", errors.New("native credential status unavailable")
 	}
 	if status.RequiresOpenAIAuth != nil && !*status.RequiresOpenAIAuth {
+		completed = true
 		return runtimeIdentityDigest("native-provider-auth-not-required"), nil
 	}
 	if status.AuthMethod == "" && status.AuthToken == "" {
 		return "", errors.New("native credential account unavailable")
 	}
 	if status.AuthMethod == "apikey" && status.AuthToken != "" {
+		completed = true
 		return runtimeIdentityDigest([]string{"native-api-key", status.AuthToken}), nil
 	}
 	// accountSession/list is the native selected-workspace contract in
@@ -193,6 +218,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 					if claimErr != nil {
 						return "", claimErr
 					}
+					completed = true
 					return runtimeIdentityDigest([]any{status.AuthMethod, session, claims}), nil
 				}
 			}
@@ -219,5 +245,6 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 	if claimErr != nil {
 		return "", claimErr
 	}
+	completed = true
 	return runtimeIdentityDigest([]any{status.AuthMethod, account, claims}), nil
 }

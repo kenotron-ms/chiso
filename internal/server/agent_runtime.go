@@ -99,7 +99,11 @@ func sdkRuntimeExecutablePath(harness string) string {
 	case "amplifier":
 		command = "amplifier"
 	case "amplifier-unified":
-		command = "amplifier-unified"
+		path, err := unifiedExecutable()
+		if err != nil {
+			return ""
+		}
+		return path
 	default:
 		return ""
 	}
@@ -170,13 +174,13 @@ func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 			launchChanged := previous.Known && (previous.Executable != current[harness].Executable || previous.Configuration != current[harness].Configuration)
 			if running && stale && launchChanged && len(h.activeRuntimeChats(amplifier)) == 0 {
 				if amplifier {
-					_ = h.ensureRuntimeLocked(harness)
+					_ = h.ensureRuntimeLocked(harness, current)
 				} else {
 					checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 					busy, err := h.sharedBusy(checkCtx)
 					cancel()
 					if err == nil && len(busy) == 0 {
-						_ = h.ensureRuntimeLocked(harness)
+						_ = h.ensureRuntimeLocked(harness, current)
 					}
 				}
 			}
@@ -412,6 +416,12 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		}
 	}
 	h := s.sdkChats
+	// Native inspection must never hold the shared lifecycle or host locks.
+	// The confirmed instance fence is still checked after acquiring them.
+	var versions map[string]sdkRuntimeIdentity
+	if action == "restart" || force {
+		versions = sdkRuntimeFingerprintsContext(r.Context())
+	}
 	h.runtimeGate.Lock()
 	defer h.runtimeGate.Unlock()
 	h.lifecycleMu.Lock()
@@ -507,7 +517,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 			// Explicit recovery starts the shared bridge independently of
 			// selected-agent readiness. Every new native input still passes
 			// fresh per-harness credential/configuration admission.
-			if err := h.ensureRuntimeLocked(""); err != nil {
+			if err := h.ensureRuntimeLocked("", versions); err != nil {
 				h.setRuntimeStopped(false, true)
 				http.Error(w, "shared chat runtime could not restart: "+err.Error(), http.StatusBadGateway)
 				return
