@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
+import { nativeLayerBlocker, containsComposed } from '../lib/native-browser-layers.js';
 import { customElement, property } from 'lit/decorators.js';
 import { visuallyHidden } from './visually-hidden.js';
 import { sheetMotion, dismissSheet, resumeSheet, revealSheet, trackSheetViewport, popupFocusTarget } from '../lib/sheet-motion.js';
@@ -13,6 +13,11 @@ export type DialogPresentation = 'centered' | 'adaptive';
 @customElement('chiso-ui-dialog')
 export class ChisoUIDialog extends LitElement {
   private static readonly modalStack: ChisoUIDialog[] = [];
+  static hasModalAbove(surface: HTMLElement, path: EventTarget[] = []): boolean {
+    const dialog = path.find((node): node is HTMLDialogElement => node instanceof HTMLDialogElement && node.matches(':modal'))
+      || [...this.modalStack].reverse().find(owner => owner._dialog?.open)?._dialog;
+    return !!dialog && !containsComposed(dialog, surface);
+  }
   static dismissTopModal(exceptLabel = ''): boolean {
     const top = [...this.modalStack].reverse().find(owner => owner._dialog?.open);
     if (!top || top.label === exceptLabel) return false;

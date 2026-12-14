@@ -5,6 +5,7 @@ import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
 import './menu-item.js';
+import { ChisoUIDialog } from './dialog.js';
 import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOutsideGesture, popupFocusTarget, watchPopupClose, targetsAnotherPopup } from '../lib/sheet-motion.js';
 
 /** An action menu for shared Menu Items. */
@@ -47,6 +48,7 @@ export class ChisoUIMenu extends LitElement {
 
   private readonly onOutsidePointer = (event: PointerEvent): void => {
     if (!this.hasAttribute('data-sheet') || event.composedPath().includes(this)) return;
+    if (ChisoUIDialog.hasModalAbove(this, event.composedPath())) return;
     if (this.hasAttribute('data-closing') && targetsAnotherPopup(event, this)) return;
     consumeOutsideGesture(event);
     if (!this.hasAttribute('data-closing')) this.dismiss();
@@ -60,7 +62,8 @@ export class ChisoUIMenu extends LitElement {
   };
 
   private readonly onModalKeyDown = (event: KeyboardEvent): void => {
-    if ((event.key === 'Tab' || event.key === 'Escape') && isTopModalBackground(this) && !event.composedPath().includes(this)) this.onKeyDown(event);
+    if ((event.key === 'Tab' || event.key === 'Escape') && isTopModalBackground(this) && !event.composedPath().includes(this)
+      && !ChisoUIDialog.hasModalAbove(this, event.composedPath())) this.onKeyDown(event);
   };
 
   static override styles = css`
