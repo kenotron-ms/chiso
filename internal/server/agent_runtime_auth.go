@@ -21,6 +21,8 @@ import (
 type nativeAuthIdentityObservation struct {
 	key, identity string
 	sequence      uint64
+	unavailable   bool
+	retryAt       time.Time
 }
 
 var nativeAuthIdentityCache struct {
@@ -52,8 +54,11 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 	}
 	nativeAuthIdentityCache.Lock()
 	previous := nativeAuthIdentityCache.entries[harness]
-	if !fresh && previous.key == key {
+	if !fresh && previous.key == key && (!previous.unavailable || time.Now().Before(previous.retryAt)) {
 		nativeAuthIdentityCache.Unlock()
+		if previous.unavailable {
+			return "", errors.New("credential identity unavailable")
+		}
 		return previous.identity, nil
 	}
 	nativeAuthIdentityCache.next++
@@ -73,7 +78,7 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 		}
 		if err != nil {
 			// Retain the ordering fence even for an unavailable observation.
-			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{sequence: sequence}
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, sequence: sequence, unavailable: true, retryAt: time.Now().Add(30 * time.Second)}
 		} else {
 			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, sequence: sequence}
 		}

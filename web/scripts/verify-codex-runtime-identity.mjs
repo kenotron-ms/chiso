@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, writeFile, cp, realpath, rename, symlink, stat, utimes } from 'node:fs/promises';
+import { open, link, unlink, mkdir, mkdtemp, readFile, writeFile, cp, realpath, rename, symlink, stat, utimes } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import { startRuntimeProvider } from './codex-runtime-provider.mjs';
 
@@ -92,18 +92,36 @@ const updateVersion = (await execFile(updateFile, ['--version'], { env })).stdou
 assert.match(updateVersion, /^codex-cli \d/);
 if (nativeUpdate) assert.notEqual(updateVersion, nativeVersion, 'Version-upgrade qualification requires different native versions');
 let keyringAccount = '';
+let nativeKeyringSetupAttempted=false;
 async function seedOwnedKeyringAccount(account, malformed = false) {
-  assert.equal(store, 'keyring'); assert.ok(apiKeyFixture);
-  assert.ok(ownedKeychain?.startsWith(process.env.RUNNER_TEMP + '/') && basename(ownedKeychain) === 'runtime-identity-owned.keychain-db', 'Require the explicitly owned hosted keychain');
-  // The direct-store namespace is pinned upstream in native 0.174 and 0.175.
-  // Seed only a synthetic entry; native Codex remains the credential reader
-  // and its actual model requests must demonstrate the selected fixture key.
-  keyringAccount = 'cli|' + createHash('sha256').update(await realpath(codeRoot)).digest('hex').slice(0,16);
-  const started = Date.now();
-  try {
-    await execFile('/usr/bin/security', ['add-generic-password', '-U', '-A', '-a', keyringAccount, '-s', 'Codex Auth', '-w', malformed ? 'owned malformed credential fixture' : JSON.stringify(authValue(0, account)), ownedKeychain], { env, timeout: 10000 });
-  } catch (error) { throw Error('Owned synthetic keychain seed failed (' + error.code + ')'); }
-  (evidence.nativeKeyringSeeds ||= []).push({backend:'native-direct',elapsedMs:Date.now()-started});
+  assert.equal(store,'keyring');assert.ok(apiKeyFixture);
+  assert.ok(ownedKeychain?.startsWith(process.env.RUNNER_TEMP+'/')&&basename(ownedKeychain)==='runtime-identity-owned.keychain-db');
+  if(malformed) {
+    assert.ok(keyringAccount,'Native setup must identify its owned entry first');
+    try {await execFile('/usr/bin/security',['add-generic-password','-U','-A','-a',keyringAccount,'-s','Codex Auth','-w','owned malformed credential fixture',ownedKeychain],{env,timeout:10000});}
+    catch(error){throw Error('Owned native entry corruption failed ('+error.code+')');}
+    return;
+  }
+  const authPath=join(codeRoot,'auth.json'),saved=await readFile(authPath),metadata=await stat(authPath);
+  const backup=join(fixture,'unused-auth-preserved');await link(authPath,backup);
+  const inputPath=join(fixture,'owned-keyring-input');
+  await writeFile(inputPath,authValue(0,account).OPENAI_API_KEY+'\n',{mode:0o600});
+  const input=await open(inputPath,'r');const started=Date.now();let timedOut=false;
+  nativeKeyringSetupAttempted=true;
+  const child=spawn(executable,['login','--with-api-key'],{env,stdio:[input.fd,'ignore','ignore']});
+  const timer=setTimeout(()=>{timedOut=true;child.kill('SIGTERM');},10000);
+  let result;
+  try {result=await new Promise((resolve,reject)=>{child.once('error',()=>reject(Error('Owned native login spawn failed')));child.once('exit',(code,signal)=>resolve({code,signal}));});}
+  finally {clearTimeout(timer);await input.close();await writeFile(backup,saved,{mode:0o600});await utimes(backup,metadata.atime,metadata.mtime);await unlink(authPath).catch(error=>{if(error.code!=='ENOENT')throw error;});await rename(backup,authPath);}
+  assert.equal(result.code,0,'Owned native login failed '+JSON.stringify({...result,timedOut}));
+  // Let the native CLI establish commit/profile metadata and the correct OS
+  // namespace. Read only this disposable keychain's account attribute afterward.
+  let description;
+  try {description=await execFile('/usr/bin/security',['find-generic-password','-s','Codex Auth',ownedKeychain],{env,timeout:10000});}
+  catch(error){throw Error('Native entry is outside the explicitly owned keychain ('+error.code+')');}
+  const match=description.stdout.match(/"acct"<blob>="([^"]+)"/);
+  assert.ok(match,'Owned native entry has no account attribute');keyringAccount=match[1];
+  (evidence.nativeKeyringSeeds ||= []).push({backend:'official-native-login',elapsedMs:Date.now()-started});
 }
 
 const air = join(fixture, 'air');
@@ -138,7 +156,7 @@ try {
     }
     await seedOwnedKeyringAccount('fixture-workspace');
     const selected=await execFile('/usr/bin/security',['find-generic-password','-a',keyringAccount,'-s','Codex Auth','-w',ownedKeychain],{env,timeout:10000});
-    assert.equal(selected.stdout.trim(),JSON.stringify(authValue(0,'fixture-workspace')),'Owned synthetic store must contain the expected fixture entry');
+    assert.equal(JSON.parse(selected.stdout).OPENAI_API_KEY,authValue(0,'fixture-workspace').OPENAI_API_KEY,'Owned native store must contain the expected synthetic key');
     evidence.nativeKeyringRead={securityToolReadsExpectedValue:true};
     const probe=spawn(executable,['app-server','--stdio'],{env,stdio:['pipe','pipe','ignore']});
     const pending=new Map();let sequence=0,buffer='',phase='initialize';
@@ -475,7 +493,8 @@ try {
     } else { evidence.cleanupError = 'Runtime ownership handshake unavailable'; process.exitCode = 1; }
   }
   await provider.close();
-  if (keyringAccount) await execFile('/usr/bin/security', ['delete-generic-password', '-a', keyringAccount, '-s', 'Codex Auth', ownedKeychain], { env, timeout: 10000 }).catch(error => { evidence.keyringCleanupError = 'Owned synthetic keychain cleanup failed: ' + error.code; process.exitCode = 1; });
+  if(nativeKeyringSetupAttempted) await execFile(executable,['logout'],{env,timeout:10000}).catch(error=>{evidence.keyringCleanupError='Owned native logout failed: '+error.code;process.exitCode=1;});
+  if (keyringAccount) await execFile('/usr/bin/security', ['delete-generic-password', '-a', keyringAccount, '-s', 'Codex Auth', ownedKeychain], { env, timeout: 10000 }).catch(error => { if(error.code===44)return; evidence.keyringCleanupError = 'Owned synthetic keychain cleanup failed: ' + error.code; process.exitCode = 1; });
   await writeFile(join(artifacts, 'server.log'), serverLog);
   await writeFile(join(artifacts, 'verification.json'), JSON.stringify(evidence, null, 2));
 }
