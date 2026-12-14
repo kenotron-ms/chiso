@@ -28,7 +28,7 @@ export class ChisoWorkBubbles extends LitElement {
   static override styles=css`
     ${workPlanStyles}
     :host { position:fixed; inset:max(calc(var(--ui-nav-height) + var(--ui-space-4)),env(safe-area-inset-top,0px)) var(--ui-space-4) max(var(--ui-space-4),env(safe-area-inset-bottom,0px)); inset-inline-start:max(var(--ui-space-4),env(safe-area-inset-left,0px)); inset-inline-end:max(var(--ui-space-4),env(safe-area-inset-right,0px)); z-index:var(--ui-z-work-bubbles); pointer-events:none; isolation:isolate; }
-    :host([data-no-room]) .library { visibility:hidden; }
+    :host([data-no-room]) .library { display:none; }
     .library > [role=button], .library > [role=region] { pointer-events:auto; }
     .library > [role=button] > div { outline-color:transparent!important; }
     .library > [role=button]:focus > div { scale:.933333!important; }
