@@ -1142,7 +1142,10 @@ export class ChisoApp extends LitElement {
     window.addEventListener('hashchange', this._onChatHistory);
     window.addEventListener('popstate', this._onChatHistory);
     // A reload preserves history.state, including an open Settings route.
-    if (history.state?.chisoSettings) this._onChatHistory();
+    if (history.state?.chisoSettings) {
+      this._applyBootSurface();
+      this._onChatHistory();
+    }
     // Opt-in AI capability: resolve the flag once on load. Fetched over HTTP
     // rather than carried on the config frame, because the key that backs it
     // deliberately never enters the config pipeline.
@@ -2890,7 +2893,7 @@ export class ChisoApp extends LitElement {
 
   private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController): void {
     if(intent && !this._workViewIntentCurrent(intent))return;
-    const preserveStartup = history === 'none' && (view === null || UTILITY_TITLES.has(view)) && window.history.state?.[HISTORY_MAIN_SURFACE_KEY] === (view ?? 'terminal');
+    const preserveStartup = history === 'none' && view === this._sdkChatId && (view === null || UTILITY_TITLES.has(view));
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;

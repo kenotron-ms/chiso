@@ -294,7 +294,28 @@ def verify_notifications():
              lambda: native_ready("has-control", "Close notifications") and not native_ready("has-control", "Dismiss all"))
     native("click-control", "Close notifications")
     wait_for("native view restored after clear", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
-    print("Footer Notifications sits left of Settings; real history read/clear/Escape and native view restoration passed", flush=True)
+    original = json.loads(native("resize-main", "760", "900"))
+    try:
+        wait_for("phone utility close control", lambda: native_ready("has-control", "Close utility pane"))
+        native("click-control", "Close utility pane")
+        wait_for("native narrow navigation", lambda: native_ready("has-control", "Open navigation"))
+        native("click-control", "Open navigation")
+        wait_for("native drawer Notifications", lambda: native_ready("has-control", "Notifications"))
+        native("click-control", "Notifications")
+        wait_for("native notification sheet", lambda: native_ready("has-control", "Close notifications"))
+        native("command-w")
+        time.sleep(0.5)
+        if not native_ready("has-control", "Close notifications"):
+            raise AssertionError("Cmd+W closed the native notification sheet's window")
+        subprocess.run(["screencapture", "-x", str(captures / "notifications-sheet-close-shortcut-native.png")], check=True)
+        native("click-control", "Close notifications")
+        native("escape")
+    finally:
+        native("resize-main", str(original["width"]), str(original["height"]))
+    wait_for("desktop utility action after sheet", lambda: native_ready("has-control", "Open utility pane"))
+    native("click-control", "Open utility pane")
+    wait_for("native browser restored after modal close shortcut", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    print("Footer Notifications/history and native sheet Cmd+W preservation passed", flush=True)
 
 
 def verify_floating_plans():

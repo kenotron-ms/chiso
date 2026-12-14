@@ -114,11 +114,12 @@ export function installAppShortcuts(
   actions: Pick<UIActions, 'closePane' | 'newPane' | 'nextTab' | 'prevTab'>,
 ): () => void {
   const handler = (e: KeyboardEvent): void => {
-    if (e.defaultPrevented || modalOwnsKey(e)) return;
+    if (e.defaultPrevented) return;
+    const modal = modalOwnsKey(e);
     if (e.key === 'w' || e.key === 'W') {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault();
-        actions.closePane?.();
+        if (!modal) actions.closePane?.();
       }
       return;
     }
@@ -127,13 +128,13 @@ export function installAppShortcuts(
       // Cmd+Ctrl+T — new pane, works in all modes. Not a browser-reserved chord.
       if (e.metaKey && e.ctrlKey) {
         e.preventDefault();
-        actions.newPane?.();
+        if (!modal) actions.newPane?.();
         return;
       }
       // Cmd/Ctrl+T alone — only in PWA standalone mode.
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && isPwa()) {
         e.preventDefault();
-        actions.newPane?.();
+        if (!modal) actions.newPane?.();
       }
       return;
     }
@@ -147,6 +148,7 @@ export function installAppShortcuts(
     // intercepted in capture phase before the terminal keydown handler fires.
     if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      if (modal) return;
       if (e.shiftKey) {
         actions.prevTab?.();
       } else {
