@@ -476,7 +476,11 @@ try {
       const recoveredID=randomBytes(16).toString('hex');let earlyRecovery;
       pendingRecovery=api(`/api/sdk-chats/${recoveryPeer.id}`,{id:recoveredID,content:'Reply NATIVE_PROVIDER_CONFIRMED after authoritative credential recovery.'}).then(value=>{earlyRecovery=value;return value;});
       await until('fresh recovered native observation held',async()=>{const held=await readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false);if(held)return held;if(earlyRecovery)throw Error('Recovery settled before native hold: '+earlyRecovery.status);return false;});
-      const count=await inspectionCount();await new Promise(resolve=>setTimeout(resolve,1100));await runtime();assert.equal(await inspectionCount(),count,'Cached negative readiness must not start another native inspection');
+      const count=await inspectionCount();assert.equal((await chat(primary.id)).state,'working');
+      // This guarded request actually collects background fingerprints before
+      // refusing restart. Passive status does not sample compatibility.
+      const guarded=await api('/api/ai/agents/codex/runtime/restart',{});assert.equal(guarded.status,409,JSON.stringify(guarded));
+      assert.equal(await inspectionCount(),count,'Cached negative readiness must not start another native inspection');
       await writeFile(join(authControl,'release'),'release actual recovered authority');const recovered=await pendingRecovery;assert.equal(recovered.status,202,JSON.stringify(recovered));
       await until('recovered exact input native completion',async()=>{const events=await history(recoveryPeer.id);return events.some(event=>event.type==='turn.completed'&&event.inputIds?.includes(recoveredID));});
       const events=await history(recoveryPeer.id);assert.equal(events.filter(event=>event.type==='input.accepted'&&event.inputId===recoveredID).length,1);assert.deepEqual((await api(`/api/sdk-chats/${recoveryPeer.id}/input-receipts?ids=${refusedID}`)).data.accepted,[]);

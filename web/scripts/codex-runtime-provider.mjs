@@ -17,11 +17,17 @@ export async function startRuntimeProvider() {
       // Synthetic credentials cannot authenticate to vendor services. Keep
       // background metadata/refresh I/O inside this owned transport instead.
       // A deliberate denied refresh still exercises Native's permanent fence.
-      const denied = path === '/oauth/token' && rejectAuth;
-      const status = denied ? 401 : 503;
-      observations.push({ id, path, kind:path === '/oauth/token' ? 'auth-refresh' : 'background-metadata', status });
+      const refresh = path === '/oauth/token', denied = refresh && rejectAuth;
+      const routing = path.endsWith('/accounts/check');
+      // Match the native fixture's workspace-routing response; absent optional
+      // plugin/MCP metadata is non-retryable, not an artificial 503 storm.
+      const status = routing ? 200 : refresh ? denied ? 401 : 503 : 404;
+      const account = String(request.headers['chatgpt-account-id'] || 'fixture-workspace');
+      const payload = routing ? {accounts:[{id:account,workspace_backend_origin:`http://127.0.0.1:${server.address().port}`,account_routing_override:'NO_CONSTRAINT'}]}
+        : {error:denied ? 'invalid_grant' : refresh ? 'temporarily_unavailable' : 'owned_metadata_not_found'};
+      observations.push({ id, path, kind:refresh ? 'auth-refresh' : 'background-metadata', status });
       response.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' });
-      response.end(JSON.stringify({ error:denied ? 'invalid_grant' : 'temporarily_unavailable' }));
+      response.end(JSON.stringify(payload));
       return;
     }
     const hold = body.includes('PRIMARY_HOLD_264') && !released;
