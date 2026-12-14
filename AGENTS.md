@@ -173,12 +173,17 @@ Verification pattern — **against `dev-local` on 8313, never production on 8311
 # 1. Start the isolated dev stack (own binary, own port, own runtime dir)
 make dev-local
 
-# 2. Open and observe — 8313 is dev-local; 8311 and 9090 are the live server
+# 2. Enter the version-matched shared CLI (own context and artifacts)
+export CHISO_BROWSER_ARTIFACTS=/home/ken/artifacts/my-verification/browser
+node web/scripts/browser/control.mjs start
+node web/scripts/browser/run.mjs --owner my-verification -- bash
+# Inside that leased shell — 8311 and 9090 remain production
 playwright-cli open http://127.0.0.1:8313
 playwright-cli snapshot
 playwright-cli click e5
 # ... verify the actual behavior
 playwright-cli close
+exit # releases the task lease
 ```
 
 `make dev-local` rebuilds on change via `air`, so a separate `make build` step is not

@@ -31,12 +31,17 @@ const queue = [];
 let browserServer;
 let starting;
 let recycling;
+let probing;
+let admitting;
 let draining = false;
 let stopping = false;
 let idleTimer;
 let generation = 0;
 const log = (event, detail = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), event, ...detail }));
-const reply = (res, status, value) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
+const reply = (res, status, value) => {
+  if (res.destroyed || res.writableEnded) return;
+  res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value));
+};
 function release(lease, reason) {
   if (!leases.delete(lease.id)) return;
   // Destroy ONLY this lease's transport. launchServer closes its connection-owned contexts.
@@ -64,6 +69,36 @@ async function ensureBrowser() {
   })().finally(() => { starting = undefined; });
   return starting;
 }
+async function validateBrowser(lease) {
+  const current = browserServer;
+  const valid = () => current && browserServer === current && leases.get(lease.id) === lease &&
+    lease.generation === generation && lease.expires >= Date.now() && lease.connected &&
+    !lease.client?.destroyed && !lease.upstream?.destroyed;
+  if (!valid()) throw new Error('Browser lease is no longer live');
+  if (probing?.browser !== current) {
+    const check = { browser: current };
+    check.promise = (async () => {
+      const probe = await chromium.connect(current.wsEndpoint(), { timeout: 3000 });
+      let timer;
+      try {
+        await Promise.race([
+          (async () => {
+            const cdp = await probe.newBrowserCDPSession();
+            await cdp.send('Browser.getVersion');
+            await cdp.detach();
+          })(),
+          new Promise((_, reject) => { timer = setTimeout(() => {
+            void probe.close().catch(() => {});
+            reject(new Error('Browser health check timed out'));
+          }, 3000); }),
+        ]);
+      } finally { clearTimeout(timer); await probe.close(); }
+    })().finally(() => { if (probing === check) probing = undefined; });
+    probing = check;
+  }
+  await probing.promise;
+  if (!valid()) throw new Error('Browser lease changed during validation');
+}
 function scheduleIdle() {
   clearTimeout(idleTimer);
   if (leases.size || queue.length || stopping) return;
@@ -87,6 +122,7 @@ async function pump() {
     while (queue.length && leases.size < capacity && !draining) {
       const pending = queue.shift();
       if (pending.res.destroyed) continue;
+      admitting = pending.owner;
       try {
         await ensureBrowser();
         if (pending.res.destroyed) continue;
@@ -96,6 +132,7 @@ async function pump() {
         reply(pending.res, 200, { id: lease.id, endpoint: `ws://127.0.0.1:${server.address().port}/browser/${lease.id}`, pageLimit, leaseMs, generation });
         log('admitted', { owner: lease.owner, generation });
       } catch (error) { reply(pending.res, 503, { error: String(error) }); }
+      finally { admitting = undefined; }
     }
   } finally { pumping = false; scheduleIdle(); }
 }
@@ -104,6 +141,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/status') return reply(res, 200, {
     pid: process.pid, version, browserPid: browserServer?.process().pid, generation, draining, capacity, pageLimit,
+    starting: Boolean(starting), admitting,
     active: [...leases.values()].map(({ owner, expires, connected }) => ({ owner, expires, connected })),
     queued: queue.map(({ owner }) => owner),
   });
@@ -123,6 +161,13 @@ const server = http.createServer((req, res) => {
     return;
   }
   const lease = leases.get(url.searchParams.get('id'));
+  if (req.method === 'POST' && url.pathname === '/validate' && lease) {
+    void validateBrowser(lease).then(
+      () => reply(res, 200, { alive: true, generation: lease.generation, checkedAt: Date.now() }),
+      error => reply(res, 409, { error: String(error) }),
+    );
+    return;
+  }
   if (req.method === 'POST' && url.pathname === '/heartbeat' && lease) {
     lease.expires = Date.now() + leaseMs;
     return reply(res, 200, { alive: true });
