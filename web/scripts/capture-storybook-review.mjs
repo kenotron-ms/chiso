@@ -1,10 +1,25 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { withSharedContext } from './browser/client.mjs';
 
 const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
-const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
-const chromePath = process.env.CHROME_PATH;
+let outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
+const mode = process.env.CHISO_BROWSER_MODE || 'shared';
+if (mode === 'shared' && !process.env.STORYBOOK_REVIEW_DIR)
+  throw new Error('Set STORYBOOK_REVIEW_DIR to an absolute task artifact directory');
+if (!['shared', 'dedicated'].includes(mode)) throw new Error('CHISO_BROWSER_MODE must be shared or dedicated');
+if (mode === 'dedicated' && !process.env.CHISO_BROWSER_DEDICATED_REASON)
+  throw new Error('Dedicated Chromium requires CHISO_BROWSER_DEDICATED_REASON');
+console.log(`Storybook browser: ${mode}${mode === 'dedicated' ? ` (${process.env.CHISO_BROWSER_DEDICATED_REASON})` : ''}`);
+let dedicatedBrowser;
+async function runCase(name, contextOptions, run) {
+  if (mode === 'shared') return withSharedContext({ owner: `storybook-${name}`, contextOptions,
+    artifactRoot: process.env.CHISO_BROWSER_ARTIFACTS || outputDir }, async ({ context }) => run(context));
+  dedicatedBrowser ||= await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  const context = await dedicatedBrowser.newContext(contextOptions);
+  try { return await run(context); } finally { await context.close(); }
+}
 const captures = [
   { file: 'unavailable-popout-phone.png', id: 'screens-chat--phone-removed-popout', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-screen-header[heading="Chat unavailable"] chiso-ui-button[accessible-label="Open in main app"]' },
   { file: 'notification-history-long-phone.png', id: 'ui-notification-history--long-drawer', width: 390, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
@@ -198,8 +213,8 @@ const captures = [
   { file: 'page-chart-phone.png', id: 'composites-page-visualization--phone', width: 390, height: 844, ready: 'chiso-blocknote-page .page-widget', readyText: 'Requests handled' },
 ];
 
-async function verifyActivityDismissal(browser) {
-  const page = await browser.newPage();
+async function verifyActivityDismissal(context) {
+  const page = await context.newPage();
   try {
     await page.goto(`${baseURL}/iframe.html?id=screens-chat--activity-dismissal&viewMode=story`);
     const trigger = page.getByRole('button', { name: 'Activity', exact: true });
@@ -230,53 +245,61 @@ async function verifyActivityDismissal(browser) {
 }
 
 await mkdir(outputDir, { recursive: true });
-const browser = await chromium.launch({ headless: true, ...(chromePath ? { executablePath: chromePath } : {}) });
+if (mode === 'shared') outputDir = await mkdtemp(join(outputDir, 'storybook-'));
+console.log(`Storybook review artifacts: ${outputDir}`);
+let outputBytes = 0;
+const outputLimit = Number(process.env.CHISO_BROWSER_ARTIFACT_MIB || 256) * 1024 ** 2;
 try {
-  await verifyActivityDismissal(browser);
+  await runCase('activity-dismissal', {}, verifyActivityDismissal);
   for (const capture of captures) {
-    const page = await browser.newPage({ viewport: { width: capture.width, height: capture.height }, deviceScaleFactor: 1, hasTouch: capture.width <= 430 });
-    try {
-      const url = `${baseURL}/iframe.html?id=${capture.id}&viewMode=story`;
-      await page.goto(url, { waitUntil: 'domcontentloaded' });
-      await page.locator(capture.ready).first().waitFor({ state: 'visible', timeout: 30000 });
-      if (capture.openActivity) {
-        await page.locator('.activity-trigger').click();
-        await page.locator('.activity-panel:popover-open').waitFor();
-      }
-      if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
-      await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(400);
-      if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
-        throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
-      }
-      if (capture.noWorkReports) {
-        const generated = await page.locator('chiso-sdk-chat').evaluate(chat =>
-          chat.blocks.some(block => block.kind === 'work-digest') ||
-          chat.transcriptRows().some(row => row.key === 'live-work-plan' || row.block.kind === 'work-digest'));
-        if (generated || await page.locator('.work-charm,.work-digest').count()) {
-          throw new Error(`${capture.id} created an automatic Work report`);
+    await runCase(capture.file.replace('.png', ''), { viewport: { width: capture.width, height: capture.height }, deviceScaleFactor: 1, hasTouch: capture.width <= 430 }, async context => {
+      const page = await context.newPage();
+      try {
+        const url = `${baseURL}/iframe.html?id=${capture.id}&viewMode=story`;
+        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        await page.locator(capture.ready).first().waitFor({ state: 'visible', timeout: 30000 });
+        if (capture.openActivity) {
+          await page.locator('.activity-trigger').click();
+          await page.locator('.activity-panel:popover-open').waitFor();
         }
-      }
-      if (capture.noNotifications) {
-        const active = await page.evaluate(() => {
-          return Object.keys(localStorage).filter(key => key.endsWith(':muxterm:notifications:v2')).flatMap(key => {
-            const saved = JSON.parse(localStorage.getItem(key) || '{}');
-            return Array.isArray(saved) ? saved : saved.rows || [];
-          }).filter(row => !row.resolved);
-        });
-        if (active.length || await page.locator('chiso-notification-host [data-sonner-toast]').count()) {
-          throw new Error(`${capture.id} promoted a recovered interruption to a notification`);
+        if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(400);
+        if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
+          throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
         }
+        if (capture.noWorkReports) {
+          const generated = await page.locator('chiso-sdk-chat').evaluate(chat =>
+            chat.blocks.some(block => block.kind === 'work-digest') ||
+            chat.transcriptRows().some(row => row.key === 'live-work-plan' || row.block.kind === 'work-digest'));
+          if (generated || await page.locator('.work-charm,.work-digest').count()) {
+            throw new Error(`${capture.id} created an automatic Work report`);
+          }
+        }
+        if (capture.noNotifications) {
+          const active = await page.evaluate(() => {
+            return Object.keys(localStorage).filter(key => key.endsWith(':muxterm:notifications:v2')).flatMap(key => {
+              const saved = JSON.parse(localStorage.getItem(key) || '{}');
+              return Array.isArray(saved) ? saved : saved.rows || [];
+            }).filter(row => !row.resolved);
+          });
+          if (active.length || await page.locator('chiso-notification-host [data-sonner-toast]').count()) {
+            throw new Error(`${capture.id} promoted a recovered interruption to a notification`);
+          }
+        }
+        await page.screenshot({ path: join(outputDir, capture.file), fullPage: true });
+        outputBytes += (await stat(join(outputDir, capture.file))).size;
+        if (outputBytes > outputLimit) throw new Error(`Storybook artifact limit ${outputLimit} bytes exceeded`);
+        console.log(`${capture.file}: ${url}`);
+      } finally {
+        await page.close();
       }
-      await page.screenshot({ path: join(outputDir, capture.file), fullPage: true });
-      console.log(`${capture.file}: ${url}`);
-    } finally {
-      await page.close();
-    }
+    });
   }
 } finally {
-  await browser.close();
+  await dedicatedBrowser?.close();
 }
 
-const links = captures.map(capture => `<li><a href="${capture.file}">${capture.file}</a> — <a href="../iframe.html?id=${capture.id}&amp;viewMode=story">open story</a></li>`).join('\n');
+const storyBase = mode === 'shared' ? `${baseURL}/` : '../';
+const links = captures.map(capture => `<li><a href="${capture.file}">${capture.file}</a> — <a href="${storyBase}iframe.html?id=${capture.id}&amp;viewMode=story">open story</a></li>`).join('\n');
 await writeFile(join(outputDir, 'index.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Chiso Storybook review screenshots</title><style>body{font:16px/1.5 system-ui;margin:3rem;max-width:55rem}li{margin:.5rem 0}</style><h1>Chiso Storybook review screenshots</h1><p>Captured from this artifact's Storybook build in Chromium. Screens are fixture states; live session behavior is described in the pull request.</p><ul>${links}</ul></html>\n`);
