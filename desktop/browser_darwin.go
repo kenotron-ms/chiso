@@ -163,7 +163,10 @@ static void browserAppLayers(void* pointer, const char* json, double x, double y
             [region[@"Width"] doubleValue],[region[@"Height"] doubleValue]);
         CGFloat radius = [region[@"Radius"] doubleValue];
         [localRegions addObject:@{@"rect":NSStringFromRect(rect),@"radius":@(radius)}];
-        CGPathRef path = CGPathCreateWithRoundedRect(NSRectToCGRect(rect),radius,radius,NULL);
+        // Outline ink can extend past the surface without owning native input.
+        CGFloat paintOutset = [region[@"PaintOutset"] doubleValue];
+        CGRect paintRect = CGRectInset(NSRectToCGRect(rect),-paintOutset,-paintOutset);
+        CGPathRef path = CGPathCreateWithRoundedRect(paintRect,radius+paintOutset,radius+paintOutset,NULL);
         CGContextAddPath(mask,path); CGContextFillPath(mask); CGPathRelease(path);
         for (NSDictionary* shadow in region[@"Shadows"]) {
             CGFloat spread = [shadow[@"Spread"] doubleValue];

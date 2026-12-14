@@ -64,6 +64,7 @@ export class ChisoWorkBubbles extends LitElement {
     // Internal focus moves are retargeted away before reaching document.
     this.renderRoot.addEventListener('focusin',this.trackFocus,true);
     window.addEventListener('focus',this.windowFocused);
+    window.addEventListener('blur',this.windowBlurred);
     window.visualViewport?.addEventListener('resize',this.viewportChanged);
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
     this.resize=new ResizeObserver(this.viewportChanged);this.resize.observe(this);
@@ -82,14 +83,16 @@ export class ChisoWorkBubbles extends LitElement {
     document.removeEventListener('focusin',this.trackFocus,true);
     this.renderRoot.removeEventListener('focusin',this.trackFocus,true);
     window.removeEventListener('focus',this.windowFocused);
+    window.removeEventListener('blur',this.windowBlurred);
     window.visualViewport?.removeEventListener('resize',this.viewportChanged);
     window.visualViewport?.removeEventListener('scroll',this.viewportChanged);
     super.disconnectedCallback();
   }
   protected override updated() { this.connectSnapshots();this.syncLibrary(); }
-  private readonly pointer=()=>this.toggleAttribute('data-keyboard-focus',false);
-  private readonly keyboard=(event:KeyboardEvent)=>{if(!event.metaKey&&!event.ctrlKey&&!event.altKey)this.toggleAttribute('data-keyboard-focus',true);};
+  private readonly pointer=()=>{this.toggleAttribute('data-keyboard-focus',false);notifyNativeLayers(250);};
+  private readonly keyboard=(event:KeyboardEvent)=>{if(!event.metaKey&&!event.ctrlKey&&!event.altKey){this.toggleAttribute('data-keyboard-focus',true);notifyNativeLayers(250);}};
   private readonly trackFocus=(event:Event)=>{
+    notifyNativeLayers(250);
     const path=event.composedPath();
     // Disabling a pending Unwatch button can return focus to body temporarily.
     if(path[0]===document.body || path[0]===document.documentElement)return;
@@ -107,7 +110,9 @@ export class ChisoWorkBubbles extends LitElement {
     const root=this.getRootNode();
     return !active || active===document.body || active===document.documentElement || active===this || root instanceof ShadowRoot && active===root.host && !root.activeElement;
   }
+  private readonly windowBlurred=()=>notifyNativeLayers(250);
   private readonly windowFocused=()=>{
+    notifyNativeLayers(250);
     if(!this.restorePending)return;
     if(this.shadowRoot?.activeElement || this.focusStranded())this.focusRemaining();
     else this.restorePending=false;

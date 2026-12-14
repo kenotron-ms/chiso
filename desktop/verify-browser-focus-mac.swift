@@ -196,12 +196,15 @@ case "settings-top":
         scroll.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.3)
     }
-case "press", "has-control":
+case "press", "has-control", "focus-control":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
         fail("Control is missing from the Mac accessibility tree: " + args[2])
     }
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
+    }
+    if args[1] == "focus-control", AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success {
+        fail("Could not focus control: " + args[2])
     }
 case "right-click-focused-control":
     guard let window = attribute(application, kAXFocusedWindowAttribute),
@@ -319,6 +322,46 @@ case "click-control", "drag-control", "control-point":
         }
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
+case "click-point":
+    guard args.count >= 4, let x = Double(args[2]), let y = Double(args[3]) else { fail("A screen point is required") }
+    click(CGPoint(x: CGFloat(x), y: CGFloat(y)))
+case "backspace", "arrow-down":
+    let key: CGKeyCode = args[1] == "backspace" ? 51 : 125
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)?.postToPid(app.processIdentifier)
+        Thread.sleep(forTimeInterval: 0.04)
+    }
+case "focus-ring":
+    guard args.count >= 4,
+          let control = windows.lazy.compactMap({ findButton($0, title: args[3]) }).first,
+          let position = attribute(control, kAXPositionAttribute), let size = attribute(control, kAXSizeAttribute),
+          let data = FileManager.default.contents(atPath: args[2]), let image = NSBitmapImageRep(data: data) else { fail("Focus ring fixture is unavailable") }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { fail("Focus bounds are unavailable") }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let center = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height / 2)
+    var colored = 0
+    var ringPoint: CGPoint?
+    for direction in 0..<16 {
+        let angle = Double(direction) * 2 * Double.pi / 16
+        for step in 0...32 {
+            let radius = Double(min(dimensions.width, dimensions.height)) * (0.32 + Double(step) * 0.48 / 32)
+            let point = CGPoint(x: center.x + CGFloat(cos(angle) * radius), y: center.y + CGFloat(sin(angle) * radius))
+            let x = Int((point.x-display.minX) / display.width * CGFloat(image.pixelsWide))
+            let y = Int((point.y-display.minY) / display.height * CGFloat(image.pixelsHigh))
+            guard x >= 0, y >= 0, x < image.pixelsWide, y < image.pixelsHigh,
+                  let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+            if channels.max()! > 0.4 && channels.max()! - channels.min()! > 0.08 {
+                colored += 1
+                if direction == 0 { ringPoint = point }
+                break
+            }
+        }
+    }
+    guard colored >= 12, let point = ringPoint else { fail("Keyboard ring obscured: \(colored)/16 directions") }
+    print("{\"directions\":\(colored),\"x\":\(point.x),\"y\":\(point.y)}")
 case "escape":
     for down in [true, false] {
         CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)

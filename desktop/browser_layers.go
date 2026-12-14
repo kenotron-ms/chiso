@@ -8,6 +8,7 @@ type browserShadow struct{ X, Y, Blur, Spread, R, G, B, A float64 }
 type browserExclusion struct {
 	X, Y, Width, Height, Radius float64
 	Shadows                     []browserShadow
+	PaintOutset                 float64
 }
 
 func validBrowserExclusions(input []browserExclusion) []browserExclusion {
@@ -24,10 +25,11 @@ func validBrowserExclusions(input []browserExclusion) []browserExclusion {
 		if len(result) == 64 {
 			break
 		}
-		if !valid(region.X, region.Y, region.Width, region.Height, region.Radius) || region.Width <= 0 || region.Height <= 0 || region.Radius < 0 {
+		if !valid(region.X, region.Y, region.Width, region.Height, region.Radius, region.PaintOutset) || region.Width <= 0 || region.Height <= 0 || region.Radius < 0 || region.PaintOutset < 0 {
 			continue
 		}
 		region.Radius = min(region.Radius, region.Width/2, region.Height/2)
+		region.PaintOutset = min(region.PaintOutset, 64)
 		shadows := make([]browserShadow, 0, 4)
 		for _, shadow := range region.Shadows {
 			if len(shadows) == 4 {

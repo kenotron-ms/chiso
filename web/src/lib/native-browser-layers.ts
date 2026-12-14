@@ -1,6 +1,6 @@
 /** Native utility WebViews must yield paint and input to app-owned surfaces. */
 export type NativeShadow={X:number;Y:number;Blur:number;Spread:number;R:number;G:number;B:number;A:number};
-export type NativeRegion={X:number;Y:number;Width:number;Height:number;Radius:number;Shadows:NativeShadow[]};
+export type NativeRegion={X:number;Y:number;Width:number;Height:number;Radius:number;PaintOutset?:number;Shadows:NativeShadow[]};
 export const nativeLayerChange='chiso-native-layer-change';
 const surfaces=new Map<HTMLElement,()=>NativeRegion[]>();
 const blockers=new Set<HTMLElement>();
@@ -45,5 +45,13 @@ export function nativeRegion(element:HTMLElement):NativeRegion|null {
     const [R,G,B,A]=colorCanvas.getImageData(0,0,1,1).data;
     return[{X,Y,Blur,Spread,R:R/255,G:G/255,B:B/255,A:A/255}];
   });
-  return {X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height,Radius:Math.min(parseFloat(style.borderTopLeftRadius)||0,rect.width/2,rect.height/2),Shadows:shadows};
+  let PaintOutset=0;
+  if(colorCanvas && style.outlineStyle!=='none' && style.outlineStyle!=='hidden') {
+    colorCanvas.clearRect(0,0,1,1);colorCanvas.fillStyle=style.outlineColor;colorCanvas.fillRect(0,0,1,1);
+    if(colorCanvas.getImageData(0,0,1,1).data[3]>0) {
+      const scale=Math.max(element.offsetWidth ? rect.width/element.offsetWidth : 1,element.offsetHeight ? rect.height/element.offsetHeight : 1);
+      PaintOutset=Math.max(0,(parseFloat(style.outlineWidth)||0)+(parseFloat(style.outlineOffset)||0))*scale;
+    }
+  }
+  return {X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height,Radius:Math.min(parseFloat(style.borderTopLeftRadius)||0,rect.width/2,rect.height/2),PaintOutset,Shadows:shadows};
 }

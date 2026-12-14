@@ -327,6 +327,38 @@ def verify_floating_plans():
     native("click-control", label)
     wait_for("physical bubble click above the native browser", lambda: has_control("Unwatch Work"))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-card.png")], check=True)
+    # The focus outline must paint above the native view without claiming its input.
+    draft_before_focus = json.loads(native("state"))["draft"]
+    native("escape")
+    wait_for("keyboard collapse before native focus check", lambda: not has_control("Unwatch Work"))
+    assert action(str(socket_path), {"action": "tabs"})["visible"], "Keyboard collapse hid the native browser"
+    native("focus-control", label)
+    native("arrow-down")
+    focus_image = captures / "work-bubbles-native-keyboard.png"
+    def focused_paint():
+        subprocess.run(["screencapture", "-x", str(focus_image)], check=True)
+        result = subprocess.run([helper, "focus-ring", str(focus_image), label], capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    focus_pixels = wait_for("complete keyboard focus ring over native browser", focused_paint)
+    assert json.loads(native("state"))["draft"] == draft_before_focus
+    def evaluate_fixture(script):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": script})
+        assert result.get("ok"), result
+        return result.get("value")
+    evaluate_fixture("window.__work265RingPointer=null; addEventListener('pointerdown', event => {window.__work265RingPointer={trusted:event.isTrusted,type:event.type};},{once:true}); return true;")
+    native("click-point", str(focus_pixels["x"]), str(focus_pixels["y"]))
+    wait_for("native input at the decorative ring", lambda: evaluate_fixture("return window.__work265RingPointer;") == {"trusted": True, "type": "pointerdown"})
+    value_before_focus = evaluate_fixture("return document.getElementById('name').value;")
+    subprocess.run(["screencapture", "-x", str(image)], check=True)
+    native("browser", str(image))
+    native("type", "a")
+    wait_for("native typing after focus-ring click", lambda: evaluate_fixture("return document.getElementById('name').value;") == value_before_focus + "a")
+    native("backspace")
+    wait_for("native input fixture restored", lambda: evaluate_fixture("return document.getElementById('name').value;") == value_before_focus)
+    assert json.loads(native("state"))["draft"] == draft_before_focus
+    print("Native keyboard focus pixels and decorative-ring input: " + json.dumps(focus_pixels), flush=True)
+    native("click-control", label)
+    wait_for("native card after keyboard focus check", lambda: has_control("Unwatch Work"))
     native("click-control", "Unwatch Work")
     wait_for("first native bubble removed", lambda: not has_control(label))
     second = label.replace("Work #2", "Work #1")
