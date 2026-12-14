@@ -46,7 +46,7 @@ export class ChisoAgentOnboarding extends LitElement {
           : html`<div class="library"><chiso-agent-library onboarding .config=${this.config}></chiso-agent-library></div>`}
       </main>
       ${this.loading ? html`<footer><chiso-ui-button variant="quiet" @click=${()=>this.dispatchEvent(new CustomEvent('onboarding-terminal',{bubbles:true,composed:true}))}>Use terminal</chiso-ui-button></footer>` : html`<footer>
-        ${this.error ? html`<chiso-ui-feedback kind="error" local>${this.error}</chiso-ui-feedback>` : ''}
+        ${this.error ? html`<chiso-ui-feedback kind="error" local>${this.error}<chiso-ui-button slot="action" variant="quiet" @click=${()=>this.dispatchEvent(new CustomEvent('onboarding-terminal',{bubbles:true,composed:true}))}>Use terminal</chiso-ui-button></chiso-ui-feedback>` : ''}
         <chiso-ui-button variant="quiet" ?disabled=${this.saving} @click=${()=>void this.skip()}>${this.saving ? 'Saving…' : 'Skip for now'}</chiso-ui-button>
         <p>More agents in AI settings</p>
       </footer>`}`;

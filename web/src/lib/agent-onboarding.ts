@@ -13,23 +13,24 @@ export async function completeAgentOnboarding(harness?: ResolvedConfig['ai']['de
   const matches = (config: ResolvedConfig) => config.ai.onboardingCompleted && (!harness || config.ai.defaultHarness === harness);
   const unavailable=()=>new Error('Couldn’t confirm setup — try again');
   // A failed observation cannot authorize another write of an uncertain save.
+  let before:ResolvedConfig;
   try {
-    const current=await readCompletionConfig();
-    if(matches(current))return current;
+    before=await readCompletionConfig();
+    if(before.ai.onboardingCompleted)return before;
   } catch {throw unavailable();}
   try {
     const response = await fetch(apiPath('/api/config'), {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, signal:AbortSignal.timeout(10000),
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Chiso-Onboarding':'1', 'X-Chiso-Expected-Default':before.ai.defaultHarness }, signal:AbortSignal.timeout(10000),
       body: JSON.stringify({ ai: { onboarding_completed: true, ...(harness ? { default_harness: harness } : {}) } }),
     });
     if (!response.ok) throw unavailable();
     const config = parseResolvedConfig(await response.json());
-    if (!matches(config)) throw unavailable();
+    if (!matches(config) && !(config.ai.onboardingCompleted&&response.headers.get('X-Chiso-Onboarding-Outcome')==='retained')) throw unavailable();
     return config;
   } catch {
     try {
       const config=await readCompletionConfig();
-      if(matches(config))return config;
+      if(config.ai.onboardingCompleted)return config;
     } catch { /* Retain setup until durable state can be observed. */ }
     throw unavailable();
   }
