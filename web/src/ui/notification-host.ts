@@ -29,6 +29,7 @@ export class ChisoNotificationHost extends LitElement {
   private pumpAgain = false;
   private restored = false;
   private visible = new Map<string, {id:number; notification:NotificationReceipt}>();
+  private claimed=new Set<string>();
   private adapted = false;
   private lastQueuedCount = 0;
   private pointers=new Set<number>();
@@ -50,6 +51,7 @@ export class ChisoNotificationHost extends LitElement {
     this.unsubscribe = appNotifications.subscribe(this.changed);
     document.addEventListener('visibilitychange', this.changed);
     window.addEventListener('focus', this.changed);
+    window.addEventListener('blur',this.interactionBlur);
     window.visualViewport?.addEventListener('resize', this.viewport);
     window.visualViewport?.addEventListener('scroll', this.viewport);
 
@@ -64,8 +66,10 @@ export class ChisoNotificationHost extends LitElement {
     this.nativePaint?.disconnect();this.nativeResize?.disconnect();
     this.nativeRows.clear();this.nativeRoot=undefined;
     window.clearTimeout(this.interactionTask);
+    this.interactionTask=undefined;
     this.pointers.clear();
     window.removeEventListener('resize',this.viewport);
+    window.removeEventListener('blur',this.interactionBlur);
     window.removeEventListener('pointerup',this.interactionEnd,true);
     window.removeEventListener('pointercancel',this.interactionEnd,true);
     window.visualViewport?.removeEventListener('scroll',this.viewport);
@@ -73,7 +77,7 @@ export class ChisoNotificationHost extends LitElement {
     this.unsubscribe?.(); document.removeEventListener('visibilitychange', this.changed); window.removeEventListener('focus', this.changed); window.visualViewport?.removeEventListener('resize', this.viewport); super.disconnectedCallback();
   }
   private viewport = () => {
-    if(this.pointers.size) return;
+    if(this.interacting()) return;
     const v = window.visualViewport;
     const keyboard=v ? Math.max(0, window.innerHeight-v.height-v.offsetTop) : 0;
     this.style.setProperty('--notification-keyboard',`${keyboard}px`);
@@ -117,8 +121,16 @@ export class ChisoNotificationHost extends LitElement {
     return regions;
   };
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
+  private interacting() { return this.pointers.size>0 || this.interactionTask!==undefined; }
   private interactionEnd = (event:PointerEvent) => {
     if(!this.pointers.delete(event.pointerId) || this.pointers.size) return;
+    this.resumeInteraction();
+  };
+  private interactionBlur = () => {
+    if(!this.interacting()) return;
+    this.pointers.clear();this.resumeInteraction();
+  };
+  private resumeInteraction() {
     // Browser events can run microtasks between capture and target listeners.
     // Let Sonner finish pointerup and its compatibility click before replacing
     // an older Work state with a queued receipt.
@@ -130,7 +142,7 @@ export class ChisoNotificationHost extends LitElement {
       stack?.configure({expand:!!stack.shadowRoot?.activeElement});
       this.viewport();this.changed();
     },0);
-  };
+  }
   private renderCard(stack:SonnerElement,n:NotificationReceipt,id:number) {
     const toast=stack.getToasts().find(t=>t.id===id);
     const content=toast?.el.querySelector<HTMLElement>('[data-slot="content"]');
@@ -152,11 +164,13 @@ export class ChisoNotificationHost extends LitElement {
     stack.add(n.type==='pending' ? 'loading' : n.severity,n.title,{id,duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000});
   }
   private async pump() {
-    if(this.pointers.size) {this.pumpAgain=true;return;}
+    if(this.interacting()) {this.pumpAgain=true;return;}
     if (this.pumping || document.hidden || !document.hasFocus()) return;
+    this.pumpAgain=false;
     this.pumping = true;
     try {
       await this.updateComplete;
+      if(this.interacting()) {this.pumpAgain=true;return;}
       const stack = this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       if (!stack?.shadowRoot) return;
       ensurePopoverStyles(stack.shadowRoot);
@@ -173,7 +187,7 @@ export class ChisoNotificationHost extends LitElement {
         // keyboard focus. Its expand configuration pauses existing timers.
         stack.shadowRoot.addEventListener('focusin', () => {stack.configure({expand:true});this.nativeChanged();});
         stack.shadowRoot.addEventListener('focusout', () => {
-          queueMicrotask(()=>{if(!this.pointers.size && !stack.shadowRoot?.activeElement) stack.configure({expand:false});this.nativeChanged();});
+          queueMicrotask(()=>{if(!this.interacting() && !stack.shadowRoot?.activeElement) stack.configure({expand:false});this.nativeChanged();});
         });
         stack.shadowRoot.addEventListener('pointerdown', event => {
           this.pointers.add((event as PointerEvent).pointerId);
@@ -205,41 +219,64 @@ export class ChisoNotificationHost extends LitElement {
       const restore = !this.restored;
       this.restored = true;
       const rows=appNotifications.history;
+      for(const id of this.claimed) if(!rows.some(row=>row.id===id && row.presented && row.presenter===appNotifications.windowId)) this.claimed.delete(id);
+      if(restore) for(const row of rows) if(row.presented && row.presenter===appNotifications.windowId && ['error','warning'].includes(row.severity)) this.claimed.add(row.id);
       for (const [id,item] of this.visible) {
         const current=rows.find(n=>n.id===id);
         if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
-        else if((current.revision || 0)>(item.notification.revision || 0)) {
-          this.renderCard(stack,current,item.id);
-          item.notification=current;
+        else {
+          if(!current.presented) {
+            if(await appNotifications.claim(id)) this.claimed.add(id);
+            this.pumpAgain=true;return;
+          }
+          if(current.presenter!==appNotifications.windowId) {this.visible.delete(id);stack.dismiss(item.id);continue;}
+          if((current.revision || 0)>(item.notification.revision || 0)) {
+            this.renderCard(stack,current,item.id);
+            item.notification=current;
+          }
+          this.claimed.delete(id);
         }
       }
 
-      const pending = rows.filter(n => !n.dismissed && (!n.presented || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
+      const pending = rows.filter(n => !n.dismissed && !this.visible.has(n.id) && (!n.presented || this.claimed.has(n.id) || (restore && n.presenter === appNotifications.windowId && ['error','warning'].includes(n.severity))));
       const latest = new Map<string, NotificationReceipt>();
       for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
-      for (const n of pending) if (n.type==='work.state' && n.workId && latest.get(`work:${n.host || ''}:${n.workId}`)?.id !== n.id) await appNotifications.claim(n.id);
+      for (const n of pending) if (n.type==='work.state' && n.workId && latest.get(`work:${n.host || ''}:${n.workId}`)?.id !== n.id) {
+        this.claimed.delete(n.id);
+        if(!n.presented) {await appNotifications.claim(n.id);this.pumpAgain=true;return;}
+      }
       this.viewport();
       const announced:NotificationReceipt[]=[];
       const priority={error:0,warning:1,info:2,success:3};
       for (const n of [...latest.values()].sort((a,b)=>priority[a.severity]-priority[b.severity])) {
+        // Claim without changing the live stack, then restart from fresh state.
+        // A press can begin while navigator.locks is granting this claim.
+        if(!this.claimed.has(n.id) && !(restore && n.presented && n.presenter===appNotifications.windowId)) {
+          const replaces=[...this.visible.values()].filter(old=>n.type==='work.state' && old.notification.type==='work.state' && n.workId && old.notification.workId===n.workId && old.notification.host===n.host).length;
+          const canReplaceInfo=n.severity==='error' && !stack.shadowRoot.activeElement && [...this.visible.values()].some(old=>['info','success'].includes(old.notification.severity));
+          if(this.visible.size-replaces>=limit && !canReplaceInfo) continue;
+          if(await appNotifications.claim(n.id)) this.claimed.add(n.id);
+          this.pumpAgain=true;return;
+        }
         for (const [id,old] of this.visible) if (n.type==='work.state' && old.notification.type==='work.state' && n.workId && old.notification.workId===n.workId && old.notification.host===n.host) { this.visible.delete(id); stack.dismiss(old.id); }
         if (this.visible.size >= limit && n.severity==='error' && !stack.shadowRoot.activeElement) {
           const replaceable=[...this.visible].find(([,item])=>['info','success'].includes(item.notification.severity));
           if(replaceable) { this.visible.delete(replaceable[0]); stack.dismiss(replaceable[1].id); }
         }
         if (this.visible.size >= limit) continue;
-        if (!(restore && n.presented && n.presenter === appNotifications.windowId) && !await appNotifications.claim(n.id)) continue;
-        const finish=() => { this.visible.delete(n.id); this.changed(); };
+        let id:number;
+        const finish=() => { if(this.visible.get(n.id)?.id===id) this.visible.delete(n.id); this.changed(); };
         // Programmatic replacement removes the map entry before asking Sonner
         // to close; only a user dismissal removes the stored notification.
-        const dismiss=() => { if(this.visible.has(n.id)) void appNotifications.dismiss(n.id); finish(); };
-        const id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
+        const dismiss=() => { const shown=this.visible.get(n.id);if(shown?.id===id) void appNotifications.dismiss(n.id,shown.notification); finish(); };
+        id=stack.add(n.type === 'pending' ? 'loading' : n.severity,n.title,{
           html:'<div></div>', duration:['error','warning'].includes(n.severity) || n.type==='pending' ? Infinity : 10000,
           closeButton:false, onDismiss:dismiss, onAutoClose:finish,
         });
         const element=stack.getToasts().find(t=>t.id===id)?.el;
         if(element) element.dataset.notificationId=n.id;
         this.visible.set(n.id,{id,notification:n});
+        this.claimed.delete(n.id);
         this.renderCard(stack,n,id);
         if (stack.shadowRoot.activeElement) stack.getToasts().forEach(t=>t.pauseTimer());
         announced.push(n);
@@ -268,7 +305,7 @@ export class ChisoNotificationHost extends LitElement {
           }
         }
       }
-    } finally { this.pumping=false; if(this.pumpAgain) { this.pumpAgain=false; queueMicrotask(()=>{void this.pump();}); } }
+    } finally { this.pumping=false; if(this.pumpAgain && !this.interacting()) { this.pumpAgain=false; queueMicrotask(()=>{void this.pump();}); } }
   }
   private announceWithin(modal:HTMLDialogElement,text:string,urgent:boolean) {
     if(!text) return;

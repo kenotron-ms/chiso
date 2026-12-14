@@ -123,7 +123,7 @@ export const appNotifications = {
       }
       if(existing && n.type==='work.attention' && (n.revision || 0)>(existing.revision || 0)) {
         const newFailure=(n.attentionVersion ?? n.occurrences ?? 0)>(existing.attentionVersion ?? existing.occurrences ?? 0);
-        rows[rows.indexOf(existing)]={...n,at:n.at || existing.at,presented:existing.presented,presenter:existing.presenter,read:newFailure ? false : existing.read};
+        rows[rows.indexOf(existing)]={...n,at:n.at || existing.at,presented:newFailure ? false : existing.presented,presenter:newFailure ? undefined : existing.presenter,read:newFailure ? false : existing.read};
         write(rows);
         return;
       }
@@ -151,11 +151,17 @@ export const appNotifications = {
       return true;
     });
   },
-  async dismiss(id: string) {
-    await transaction(() => {
+  async dismiss(id: string, displayed?:NotificationReceipt) {
+    return transaction(() => {
       const rows=read();const row=rows.find(n=>n.id===id);
-      if(row?.type==='chat.incident'&&row.occurrences!==undefined) dismissedOccurrences.set(id,row.attentionVersion ?? row.occurrences);
+      if(row && displayed && (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(displayed.attentionVersion ?? displayed.occurrences ?? displayed.revision ?? 0)) {
+        // The gesture only saw the older occurrence. Keep the new failure
+        // unread and eligible for presentation after that gesture finishes.
+        row.presented=false;delete row.presenter;write(rows);return false;
+      }
+      if(row?.type==='work.attention' && (row.attentionVersion!==undefined || row.occurrences!==undefined)) dismissedOccurrences.set(id,row.attentionVersion ?? row.occurrences!);
       dismissedIds.add(id);actions.delete(id);write(rows.filter(n=>n.id!==id));
+      return true;
     });
   },
   async dismissAll(snapshot: readonly NotificationReceipt[]) {
@@ -165,7 +171,8 @@ export const appNotifications = {
       write(rows.filter(row=>{
         const shown=targets.get(row.id);
         // A newer occurrence received while waiting for the lock still needs attention.
-        if(!shown || (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) return true;
+        if(!shown) return true;
+        if((row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) {row.presented=false;delete row.presenter;return true;}
         if(row.type==='work.attention'&&row.occurrences!==undefined) dismissedOccurrences.set(row.id,row.attentionVersion ?? row.occurrences);
         dismissedIds.add(row.id);
         actions.delete(row.id);

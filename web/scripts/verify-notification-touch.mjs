@@ -74,6 +74,18 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
     assert.equal(await opened(),1);
     observations.cases.push('A newer state for the same Work waits for swipe completion: one durable old dismissal and no primary activation');
 
+    row=await seed('android-newer-occurrence',{revision:1,occurrences:1,attentionVersion:1});
+    const occurrenceBounds=await row.boundingBox();
+    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:occurrenceBounds.x+60,y:occurrenceBounds.y+25,id:1}]});
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:occurrenceBounds.x+120,y:occurrenceBounds.y+25,id:1}]});
+    await page.evaluate(key=>{const stored=JSON.parse(localStorage.getItem(key));Object.assign(stored.rows[0],{revision:2,occurrences:2,attentionVersion:2,title:'New native failure occurrence'});localStorage.setItem(key,JSON.stringify(stored));window.dispatchEvent(new StorageEvent('storage',{key}));},key);
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:occurrenceBounds.x+175,y:occurrenceBounds.y+25,id:1}]});
+    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.waitForFunction(key=>{const stored=JSON.parse(localStorage.getItem(key));return stored.rows.some(row=>row.id==='android-newer-occurrence'&&row.attentionVersion===2&&row.presented&&!row.read)&&!stored.dismissed.includes('android-newer-occurrence');},key);
+    await page.getByText('New native failure occurrence',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await opened(),1);
+    observations.cases.push('Dismissing the displayed occurrence preserves and presents a newer unseen failure under the same receipt ID');
+
     row=await seed('android-notification-cancel');
     const bounds=await row.boundingBox();
     await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bounds.x+60,y:bounds.y+25,id:1}]});
