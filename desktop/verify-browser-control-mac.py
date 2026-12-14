@@ -342,6 +342,10 @@ def verify_floating_plans():
     native("hide-sidebar")
     native("widen-utility")
     native("click-control", "Work #1: 0%")
+    # Keep the native pixels around the caret unambiguous without moving the
+    # fixture input used by the subsequent typing check.
+    result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "document.querySelector('h1').style.visibility='hidden'; return true;"})
+    assert result.get("ok"), result
     caret_image = captures / "work-bubbles-native-caret.png"
     def painted_caret():
         subprocess.run(["screencapture", "-x", str(caret_image)], check=True)
