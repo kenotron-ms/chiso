@@ -523,6 +523,9 @@ export class ChisoApp extends LitElement {
       font-weight: 600;
     }
     .drawer-history { display:flex; align-items:center; gap:var(--ui-space-1); }
+    @media (display-mode:browser) {
+      .drawer-header { padding-left:max(var(--ui-sidebar-content-inset),env(safe-area-inset-left,0px),var(--wco-left-inset,0px)); }
+    }
 
     @media (prefers-reduced-motion: reduce) {
       .drawer {
