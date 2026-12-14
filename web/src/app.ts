@@ -1080,7 +1080,6 @@ export class ChisoApp extends LitElement {
     // rather than carried on the config frame, because the key that backs it
     // deliberately never enters the config pipeline.
     void fetchAIStatus().then((s) => store.setAIStatus(s));
-    void this._loadOnboarding();
     // Track launcher-open state on the host element for E2E assertions.
     window.addEventListener('open-launcher', this._onOpenSettings);
     // Layout-command relay: window CustomEvent from ws.ts → chiso-dock routing.
@@ -1152,6 +1151,7 @@ export class ChisoApp extends LitElement {
       terminalRegistry.applyServerResize(paneId, cols, rows);
     };
     this._applyBootSurface();
+    void this._loadOnboarding();
     // Home view session state. Opt in once per connection; the daemon does no
     // work at all until we ask.
     //
