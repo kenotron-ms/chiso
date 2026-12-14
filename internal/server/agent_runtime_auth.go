@@ -159,7 +159,13 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 	// Only fixed phase and context labels are emitted, never native errors,
 	// payloads, credential values, paths or identity digests.
 	completed := false
+	resampled := false
+	failure := "native"
+	tokenPresent := false
 	defer func() {
+		if completed && resampled {
+			log.Printf("sdk_auth_inspection harness=codex phase=authorization outcome=recovered elapsed_ms=%d", time.Since(started).Milliseconds())
+		}
 		if !completed {
 			outcome := "unavailable"
 			if parent.Err() != nil {
@@ -167,7 +173,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 			} else if ctx.Err() != nil {
 				outcome = "deadline"
 			}
-			log.Printf("sdk_auth_inspection harness=codex phase=%s outcome=%s elapsed_ms=%d", phase, outcome, time.Since(started).Milliseconds())
+			log.Printf("sdk_auth_inspection harness=codex phase=%s outcome=%s detail=%s token_present=%t elapsed_ms=%d", phase, outcome, failure, tokenPresent, time.Since(started).Milliseconds())
 		}
 	}()
 	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
@@ -187,6 +193,41 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 	}
 	if json.Unmarshal(raw, &status) != nil || status.RequiresOpenAIAuth == nil {
 		return "", errors.New("native credential status unavailable")
+	}
+	tokenPresent = status.AuthToken != ""
+	authorization := func(account string) (map[string]any, error) {
+		// Recheck a missing export after selected-session discovery.
+		// Retry only that read, never an input or a token-refresh operation.
+		if status.AuthMethod == "chatgpt" && status.AuthToken == "" {
+			resampled = true
+			next, readErr := request("getAuthStatus", map[string]any{"includeToken": true, "refreshToken": false})
+			if readErr != nil {
+				return nil, readErr
+			}
+			var currentStatus struct {
+				AuthMethod         string `json:"authMethod"`
+				AuthToken          string `json:"authToken"`
+				RequiresOpenAIAuth *bool  `json:"requiresOpenaiAuth"`
+			}
+			if json.Unmarshal(next, &currentStatus) != nil || currentStatus.AuthMethod != status.AuthMethod || currentStatus.RequiresOpenAIAuth == nil || !*currentStatus.RequiresOpenAIAuth {
+				return nil, errors.New("native credential authority unavailable")
+			}
+			status.AuthToken = currentStatus.AuthToken
+			tokenPresent = status.AuthToken != ""
+		}
+		phase = "authorization"
+		claims, claimErr := runtimeNativeAuthorization(status.AuthToken, account)
+		if claimErr != nil {
+			switch claimErr.Error() {
+			case "native authorization claims unavailable":
+				failure = "claims"
+			case "native authorization issuer unavailable":
+				failure = "issuer"
+			case "native authorization audience unavailable":
+				failure = "audience"
+			}
+		}
+		return claims, claimErr
 	}
 	if status.RequiresOpenAIAuth != nil && !*status.RequiresOpenAIAuth {
 		completed = true
@@ -214,7 +255,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		if json.Unmarshal(rawSessions, &sessions) == nil {
 			for _, session := range sessions.Sessions {
 				if session.Active && session.SessionID == sessions.ActiveSessionID && session.UserID != "" && session.AccountID != "" {
-					claims, claimErr := runtimeNativeAuthorization(status.AuthToken, session.AccountID)
+					claims, claimErr := authorization(session.AccountID)
 					if claimErr != nil {
 						return "", claimErr
 					}
@@ -241,7 +282,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 	if json.Unmarshal(raw, &account) != nil || account.UserID == "" || account.WorkspaceRouting.AccountID == "" {
 		return "", errors.New("native credential account unavailable")
 	}
-	claims, claimErr := runtimeNativeAuthorization(status.AuthToken, account.WorkspaceRouting.AccountID)
+	claims, claimErr := authorization(account.WorkspaceRouting.AccountID)
 	if claimErr != nil {
 		return "", claimErr
 	}
