@@ -61,6 +61,8 @@ export class ChisoWorkBubbles extends LitElement {
     document.addEventListener('pointerdown',this.pointer,true);
     document.addEventListener('keydown',this.keyboard,true);
     document.addEventListener('focusin',this.trackFocus,true);
+    // Internal focus moves are retargeted away before reaching document.
+    this.renderRoot.addEventListener('focusin',this.trackFocus,true);
     window.addEventListener('focus',this.windowFocused);
     window.visualViewport?.addEventListener('resize',this.viewportChanged);
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
@@ -78,6 +80,7 @@ export class ChisoWorkBubbles extends LitElement {
     document.removeEventListener('pointerdown',this.pointer,true);
     document.removeEventListener('keydown',this.keyboard,true);
     document.removeEventListener('focusin',this.trackFocus,true);
+    this.renderRoot.removeEventListener('focusin',this.trackFocus,true);
     window.removeEventListener('focus',this.windowFocused);
     window.visualViewport?.removeEventListener('resize',this.viewportChanged);
     window.visualViewport?.removeEventListener('scroll',this.viewportChanged);
@@ -86,7 +89,7 @@ export class ChisoWorkBubbles extends LitElement {
   protected override updated() { this.connectSnapshots();this.syncLibrary(); }
   private readonly pointer=()=>this.toggleAttribute('data-keyboard-focus',false);
   private readonly keyboard=(event:KeyboardEvent)=>{if(!event.metaKey&&!event.ctrlKey&&!event.altKey)this.toggleAttribute('data-keyboard-focus',true);};
-  private readonly trackFocus=(event:FocusEvent)=>{
+  private readonly trackFocus=(event:Event)=>{
     const path=event.composedPath();
     // Disabling a pending Unwatch button can return focus to body temporarily.
     if(path[0]===document.body || path[0]===document.documentElement)return;
