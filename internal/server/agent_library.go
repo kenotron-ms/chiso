@@ -42,41 +42,48 @@ var libraryAgents = []libraryAgentDefinition{
 }
 
 type libraryAgent struct {
-	ID               string            `json:"id"`
-	Name             string            `json:"name"`
-	Installation     string            `json:"installation"`
-	Enabled          bool              `json:"enabled"`
-	Ready            bool              `json:"ready"`
-	Auth             string            `json:"auth"`
-	RuntimeRevision  uint64            `json:"runtimeRevision"`
-	Runtime          string            `json:"runtime"`
-	Revision         uint64            `json:"revision"`
-	Version          string            `json:"version,omitempty"`
-	LatestVersion    string            `json:"latestVersion,omitempty"`
-	UpdateError      string            `json:"updateError,omitempty"`
-	UpdateTarget     string            `json:"updateTarget,omitempty"`
-	UpdateAvailable  bool              `json:"updateAvailable"`
-	Error            string            `json:"error,omitempty"`
-	Uncertainty      string            `json:"uncertainty,omitempty"`
-	CheckedAt        time.Time         `json:"checkedAt,omitempty"`
-	Operation        *libraryOperation `json:"operation,omitempty"`
-	Checking         bool              `json:"checking"`
-	Recovery         *libraryRecovery  `json:"recovery,omitempty"`
-	fingerprint      string
-	authFingerprint  string
-	discoveryError   error
-	localBackoff     time.Duration
-	nextLocalAttempt time.Time
-	executable       string
-	check            *libraryCheck
-	refresh          *libraryCheck
-	errorLayer       string
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Installation       string            `json:"installation"`
+	Enabled            bool              `json:"enabled"`
+	Ready              bool              `json:"ready"`
+	Auth               string            `json:"auth"`
+	RuntimeRevision    uint64            `json:"runtimeRevision"`
+	Runtime            string            `json:"runtime"`
+	Revision           uint64            `json:"revision"`
+	Version            string            `json:"version,omitempty"`
+	LatestVersion      string            `json:"latestVersion,omitempty"`
+	UpdateError        string            `json:"updateError,omitempty"`
+	UpdateTarget       string            `json:"updateTarget,omitempty"`
+	UpdateAvailable    bool              `json:"updateAvailable"`
+	Error              string            `json:"error,omitempty"`
+	Uncertainty        string            `json:"uncertainty,omitempty"`
+	CheckedAt          time.Time         `json:"checkedAt,omitempty"`
+	Operation          *libraryOperation `json:"operation,omitempty"`
+	Checking           bool              `json:"checking"`
+	Recovery           *libraryRecovery  `json:"recovery,omitempty"`
+	fingerprint        string
+	authFingerprint    string
+	discoveryError     error
+	localBackoff       time.Duration
+	nextLocalAttempt   time.Time
+	executable         string
+	check              *libraryCheck
+	refresh            *libraryCheck
+	errorLayer         string
+	localFactsRevision uint64
+	checkedIdentity    sdkRuntimeIdentity
+	checkedDefaults    string
+	checkedAuthority   uint64
 }
 type libraryCheck struct {
 	key             uint64
 	runtimeRevision uint64
 	done            chan struct{}
 	ready           bool
+	identity        sdkRuntimeIdentity
+	defaults        string
+	authority       uint64
 }
 type agentLibrary struct {
 	mu         sync.Mutex
@@ -291,6 +298,7 @@ func (s *Server) reconcileLibraryAgent(id string, force ...bool) {
 	}
 	if fingerprint != a.fingerprint {
 		a.Revision++
+		a.localFactsRevision++
 		a.fingerprint = fingerprint
 		a.executable = path
 		if a.authFingerprint != authFingerprint {
@@ -588,6 +596,15 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 		return s.inspectNewChatHarness(parent, id)
 	}
 	s.reconcileLibraryAgent(id, true)
+	// Readiness can be rechecked while its cheap metadata hints keep changing.
+	// Capture effective Codex authority outside the library lock; rendering the
+	// library itself must remain cheap and must never launch a native probe.
+	var identity sdkRuntimeIdentity
+	defaults := ""
+	if id == "codex" {
+		identity = sdkRuntimeFingerprint(id)
+		defaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
+	}
 	l := s.agentLibrary
 	l.mu.Lock()
 	a := l.records[id]
@@ -599,7 +616,16 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 		l.mu.Unlock()
 		return false
 	}
-	if c := a.check; c != nil && c.key == a.Revision && c.runtimeRevision == a.RuntimeRevision {
+	compatibleCheck := func(c *libraryCheck) bool {
+		if c == nil || c.runtimeRevision != a.RuntimeRevision {
+			return false
+		}
+		if id != "codex" {
+			return c.key == a.Revision
+		}
+		return identity.Known && c.identity == identity && c.defaults == defaults && c.authority == a.Revision-a.localFactsRevision
+	}
+	if c := a.check; compatibleCheck(c) {
 		l.mu.Unlock()
 		select {
 		case <-c.done:
@@ -608,12 +634,13 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 			return false
 		}
 	}
-	if !force && !a.CheckedAt.IsZero() && time.Since(a.CheckedAt) < 5*time.Minute {
+	cacheCurrent := id != "codex" || identity.Known && a.checkedIdentity == identity && a.checkedDefaults == defaults && a.checkedAuthority == a.Revision-a.localFactsRevision
+	if !force && cacheCurrent && !a.CheckedAt.IsZero() && time.Since(a.CheckedAt) < 5*time.Minute {
 		ready := a.Ready
 		l.mu.Unlock()
 		return ready
 	}
-	c := &libraryCheck{key: a.Revision, runtimeRevision: a.RuntimeRevision, done: make(chan struct{})}
+	c := &libraryCheck{key: a.Revision, runtimeRevision: a.RuntimeRevision, done: make(chan struct{}), identity: identity, defaults: defaults, authority: a.Revision - a.localFactsRevision}
 	a.check = c
 	l.mu.Unlock()
 	// The request's observation lifetime never owns shared work.
@@ -641,11 +668,35 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 			ctx = context.WithValue(ctx, libraryCheckSlot{}, true)
 		}
 		ready := s.inspectNewChatHarness(ctx, id)
+		var currentIdentity sdkRuntimeIdentity
+		currentDefaults := ""
+		if id == "codex" {
+			currentIdentity = sdkRuntimeFingerprint(id)
+			currentDefaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
+			// This is a bounded read-only authentication recheck, before any
+			// chat/input admission. It never retries an input or native action.
+			if !ready && currentIdentity.Known && currentIdentity == c.identity && currentDefaults == c.defaults && ctx.Err() == nil {
+				ready = s.inspectNewChatHarness(ctx, id)
+				currentIdentity = sdkRuntimeFingerprint(id)
+				currentDefaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
+			}
+		}
 		s.reconcileLibraryAgent(id)
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		a := l.records[id]
-		if a.Revision != c.key || a.check != c {
+		if a.check != c {
+			return
+		}
+		if id == "codex" {
+			// Local-fact revisions alone are only invalidation hints. A real
+			// account/config/executable/default or explicit control change
+			// still rejects the old observation, including disable/enable ABA.
+			if !currentIdentity.Known || currentIdentity != c.identity || currentDefaults != c.defaults || c.authority != a.Revision-a.localFactsRevision || !a.Enabled || a.Installation != "present" || a.Uncertainty != "" {
+				return
+			}
+			a.checkedIdentity, a.checkedDefaults, a.checkedAuthority = currentIdentity, currentDefaults, c.authority
+		} else if a.Revision != c.key {
 			return
 		}
 		a.CheckedAt = time.Now().UTC()

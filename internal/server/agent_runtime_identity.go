@@ -74,7 +74,18 @@ func (before sdkRuntimeIdentity) canDefer(after sdkRuntimeIdentity) bool {
 	return before.Known && after.Known && before.Configuration == after.Configuration && before.Credentials == after.Credentials
 }
 
+var errRuntimeConfigChanging = errors.New("configuration changing")
+
 func runtimeConfigValue(path string) (any, error) {
+	for attempt := 0; ; attempt++ {
+		value, err := runtimeConfigValueOnce(path)
+		if !errors.Is(err, errRuntimeConfigChanging) || attempt == 2 {
+			return value, err
+		}
+	}
+}
+
+func runtimeConfigValueOnce(path string) (any, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "absent", nil
@@ -98,7 +109,7 @@ func runtimeConfigValue(path string) (any, error) {
 	}
 	after, err := os.Stat(path)
 	if err != nil || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() {
-		return nil, errors.New("configuration changing")
+		return nil, errRuntimeConfigChanging
 	}
 	var value any
 	switch filepath.Ext(path) {

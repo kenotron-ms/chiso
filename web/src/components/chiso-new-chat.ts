@@ -745,12 +745,12 @@ export class ChisoNewChat extends LitElement {
   }
 
   private composeActivity() {
-    const errors = [this.error,this.catalogError,this.savedDefaultError,this.clipboardError,
+    const errors = [this.catalogError,this.savedDefaultError,this.clipboardError,
       promptStorageFailures.has(this.promptKey()) ? 'This draft could not be saved. Keep this window open.' : '',
       ...this.attachments.flatMap(file => file.error ? [`${file.file.name}: ${file.error}`] : [])].filter(Boolean);
     return chatActivity({errors:[...new Set(errors)],pending:this.creationUncertain || this.busy,
-      parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}${this.busy ? 'Creating chat' : 'Activity'}</span>`,
-      content:html`<section aria-label="Activity"><strong>Activity</strong><p class="activity-detail">${this.busy ? 'Confirming the opening message.' : 'No turn yet.'}</p>
+      parts:html`<span class="activity-chip-part">${icon(Clock,{size:13})}Activity</span>`,
+      content:html`<section aria-label="Activity"><strong>Activity</strong>
         <div class="activity-actions">
         ${promptStorageFailures.has(this.promptKey()) ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {saveAuthoredDraft(this.promptKey(),this.flushPrompt());this.requestUpdate();}}>Retry saving draft</chiso-ui-button>` : nothing}
         ${this.catalogError || this.savedDefaultError ? html`<chiso-ui-button size="small" variant="quiet" @click=${() => {if(!this.catalogLoading){if(this.startOptions?.length)void this.loadCatalog();else void this.loadStartOptions();}}}>Retry settings</chiso-ui-button>` : nothing}

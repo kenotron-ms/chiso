@@ -57,7 +57,9 @@ const keychain = join(fixtureHome, 'Library/Keychains/login.keychain-db');
 await mkdir(dirname(keychain), { recursive: true });
 await writeFile(keychain, 'Owned metadata-only fixture; never a real keychain.');
 const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'LANG', 'LC_ALL', 'TERM', 'SHELL'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
-Object.assign(env, { HOME: fixtureHome, CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
+// Keep Darwin's Unix socket paths below sockaddr_un's limit while retaining
+// Make's complete supported dev-local isolation mechanism.
+Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
 const nativeVersion = (await execFile(executable, ['--version'], { env })).stdout.trim();
 assert.match(nativeVersion, /^codex-cli \d/);
 let keyringCreated = false;
@@ -105,9 +107,11 @@ try {
   if (store === 'keyring') await nativeLogin('fixture-workspace');
   server = spawn('make', ['-o', 'web-public', '-o', 'sdk-chat-deps', 'dev-local', 'AIR=' + air, 'DEV_LOCAL_NAME=' + profile, `DEV_LOCAL_ADDR=127.0.0.1:${port}`], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', data => { serverLog += data; }); server.stderr.on('data', data => { serverLog += data; });
-  await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); });
+  await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); }, 120000);
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  evidence.browserErrors = [];
+  page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push(String(error).slice(0, 800)); });
   await page.goto(base); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
   const primary = await create('PRIMARY_HOLD_264: remain active until the owned provider is released.');
   evidence.primary = primary;
@@ -124,6 +128,24 @@ try {
     evidence.cases.push({ case: label, nativeId: current.nativeId, generation: current.nativeActivityGeneration, instanceId: status.instanceId });
   };
   const configPath = join(codeRoot, 'config.toml'), authPath = join(codeRoot, 'auth.json');
+  // Local readiness hints may change while several new chats authenticate.
+  // Every operation has a distinct durable creation identity; none is retried.
+  let touching = true, touches = 0;
+  const touchMetadata = (async () => {
+    while (touching) { await utimes(authPath, new Date(), new Date()); touches++; await new Promise(resolve => setTimeout(resolve, 5)); }
+  })();
+  let admissions;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    admissions = await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+      const creationId = randomBytes(16).toString('hex');
+      const result = await api('/api/sdk-chats', { creationId, harness: 'codex', provider: 'openai', model: 'gpt-6.2-sol', effort: 'low', projectPath: cwd, memoryExcluded: true, prompt: `Concurrent metadata admission ${index}: reply NATIVE_PROVIDER_CONFIRMED.` });
+      return { creationId, ...result };
+    }));
+  } finally { touching = false; await touchMetadata; }
+  evidence.concurrentChurn = { touches, admissions };
+  for (const result of admissions) { assert.equal(result.status, 201, JSON.stringify(result)); await settle(result.creationId); }
+  await unchanged('concurrent chat admission during continuous metadata churn');
   for (let iteration = 1; iteration <= 3; iteration++) {
     await writeFile(authPath, JSON.stringify(authValue(iteration), null, iteration % 2 ? 2 : 4), { mode: 0o600 });
     await writeFile(configPath, '# Metadata/config rewrite\n' + config);
@@ -151,7 +173,8 @@ try {
     ]);
     assert.equal(rejected.status(), 409); assert.equal(rejected.headers()['x-chiso-input-outcome'], 'not-sent');
     await until('restored boundary draft', async () => await composer.inputValue() === 'BOUNDARY_DRAFT_264');
-    await page.getByText('Agent settings unavailable', { exact: true }).first().waitFor();
+    assert.equal(await page.getByText('Agent settings unavailable', { exact: true }).count(), 0);
+    assert.equal(await page.locator('chiso-sdk-chat').locator('.body .status,.body .error,.activity-errors-indicator').count(), 0, 'Controller diagnostics must not become conversation text or generic error chips');
     await page.screenshot({ path: join(artifacts, 'boundary-draft-desktop.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: join(artifacts, 'boundary-draft-phone.png'), animations: 'disabled' }); await page.setViewportSize({ width: 1440, height: 1000 });
     evidence.cases.push({ case: 'real composer retains rejected boundary draft', outcome: 'not-sent', status: rejected.status() });
@@ -215,6 +238,10 @@ try {
   evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
 } catch (error) {
   evidence.error = String(error); console.error(error); process.exitCode = 1;
+  if (page) {
+    evidence.failureUi = await page.locator('body').ariaSnapshot().catch(() => 'Snapshot unavailable');
+    await page.screenshot({ path: join(artifacts, 'failure.png'), animations: 'disabled' }).catch(() => {});
+  }
 } finally {
   provider.release();
   await browser?.close();

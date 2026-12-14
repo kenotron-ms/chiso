@@ -138,7 +138,7 @@ import { Archive, ArchiveRestore, ArrowUp, BookOpen, Bot, Check, CircleAlert, Ch
 type GoalDocument = { nativeGoal?:{condition:string;state:string}; schema:number; chatId:string; harness:string; version:number; controlVersion:number; requestedRevision:number; appliedRevision:number; humanPaused:boolean; state:string; mode?:string; gap?:string; revisions:{revision:number;condition:string;provenance:string;at:string}[]; receipts:{humanIntent?:{source:string};id:string;action:string;revision:number;actor:string;status:string;detail?:string;objective?:string;proposalId?:string;evidence?:string[];at:string}[]; observations:{at:string;nativeId?:string;event:{type:string;goalState?:string;goalReason?:string;goalSummary?:string}}[] };
 
 type TurnRecoveryIssue = {
-  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'unsent-draft'|'command-attachments'|'work-selection'; scope:string; operation:string;
+  id:string; kind:'attachment'|'draft-storage'|'goal-command'|'settings'|'command-attachments'|'work-selection'; scope:string; operation:string;
   text:string; actions:Array<{id:string; label:string; run:()=>void|Promise<void>}>;
 };
 type Attachment = { uploadAttempt?:string; localId: string; file: File; id?: string; kind?: string; preview?: string; error?: string; uploading: boolean };
@@ -2575,7 +2575,7 @@ export class ChisoSDKChat extends LitElement {
     const text = this.workMarkdownPolicy(true, block).sentText(block.text);
     return html`<div class="bubble">${text}${block.attachments?.map(attachment => attachment.kind === 'image'
       ? html`<img src=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
-      : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>${block.inputDelivery ? html`<div class="activity-detail" role="status">${block.inputDelivery === 'uncertain' ? 'Delivery unconfirmed' : 'Waiting for confirmation'}</div>` : nothing}`;
+      : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
   }
   private hasFiles(event: DragEvent) { return Array.from(event.dataTransfer?.types || []).includes('Files'); }
   private onDragEnter(event: DragEvent) { if (!this.hasFiles(event)) return; event.preventDefault(); this.dragDepth++; this.dropActive = true; }
@@ -2835,14 +2835,14 @@ export class ChisoSDKChat extends LitElement {
     return this.detail(step.detail);
   }
   private agentWork(agent: AgentView | undefined) {
-    if (!agent) return html`<div class="block">Agent unavailable in this session.</div>`;
+    if (!agent) return nothing;
     const task = agent.legs[0]?.task;
     const reply = agent.progress || agent.legs.find(leg => leg.reply && leg.reply !== 'undefined')?.reply;
     return html`<div class="agent-chat">
-      <div class="speaker">${agent.name} · ${agent.status}</div>
+      <div class="speaker">${agent.name}</div>
       ${task && task !== 'undefined' ? html`<div class="instruction">${task}</div>` : nothing}
-      ${agent.steps.length ? html`<div class="speaker">Recorded work</div>${agent.steps.map(step => html`<div class="agent-step"><strong>${step.name} · ${step.status}</strong>${step.detail !== undefined ? html`<pre>${this.agentStepDetail(step)}</pre>` : nothing}</div>`)}` : html`<div class="agent-step">${this.agentHistoryError ? 'Saved work could not be loaded.' : this.agentEvents ? 'No individual steps were reported by this harness.' : 'Loading recorded work…'}</div>`}
-      <div class="speaker">Result</div><div class="reply">${reply || (agent.status === 'Running' || !this.agentEvents || this.busy ? 'Waiting for the delegated agent’s result…' : 'No result text was reported.')}</div>
+      ${agent.steps.length ? html`<div class="speaker">Recorded work</div>${agent.steps.map(step => html`<div class="agent-step"><strong>${step.name} · ${step.status}</strong>${step.detail !== undefined ? html`<pre>${this.agentStepDetail(step)}</pre>` : nothing}</div>`)}` : nothing}
+      ${reply ? html`<div class="speaker">Result</div><div class="reply">${reply}</div>` : nothing}
     </div>`;
   }
   private async steerAgent() {
@@ -2985,21 +2985,18 @@ export class ChisoSDKChat extends LitElement {
         else if (item.kind === 'lane-report') steps.push(this.laneCard(item));
         else if (item.kind === 'watch-alert') steps.push(html`<chiso-watch-alert .alert=${item.output}></chiso-watch-alert>`);
         else if (item.kind === 'chat-message') steps.push(this.chatMessageCard(item));
-        else if (item.kind === 'status' || item.kind === 'error') steps.push(html`<div class="${item.kind}">${item.workId ? this.workNotice(item.text, item.workId) : item.text}</div>`);
         else if (item.kind === 'voice-input' || item.kind === 'voice-output') steps.push(html`<div class="voice-work"><span class="work-icon">${icon(Mic,{size:14})}</span><span><strong>${item.kind === 'voice-input' ? item.source === 'steer' ? 'Voice steer' : 'You said' : 'Voice replied'}</strong>${item.text ? html` · ${item.text}` : nothing}</span></div>`);
       }
     }
     flush();
-    if (this.detailsError) return html`${steps}<div class="work-item" role="status">Work details could not be loaded. <chiso-ui-button size="small" variant="secondary" tooltip=${this.detailsError} @click=${() => void this.loadDetails()}>Retry work details</chiso-ui-button></div>`;
+    if (this.detailsError) return html`${steps}<div class="work-item"><chiso-ui-button size="small" variant="secondary" @click=${() => void this.loadDetails()}>Retry work details</chiso-ui-button></div>`;
     if (steps.length) return html`${steps}`;
-    if (items.some(item => item.kind === 'progress') && this.blocks.some(block => block.turn === turn && block.kind === 'question' && block.source === 'question.requested' && !block.done))
-      return html`<div class="work-item">Waiting for your answer.</div>`;
     // Lightweight message history intentionally omits raw thought and tool
     // payloads. Do not display its flattened activity summary as a timeline.
     if (this.loadingDetails) return nothing;
     if (!this.turnFinished.has(turn)) return nothing;
-    if (!this.detailsLoaded) return html`<div class="work-item">Work details are not loaded. <chiso-ui-button size="small" variant="secondary" @click=${() => void this.loadDetails()}>Load work details</chiso-ui-button></div>`;
-    return html`<div class="work-item">No work details were reported.</div>`;
+    if (!this.detailsLoaded) return html`<div class="work-item"><chiso-ui-button size="small" variant="secondary" @click=${() => void this.loadDetails()}>Load work details</chiso-ui-button></div>`;
+    return nothing;
   }
   private workDisclosureOpen(turn: number) {
     if (this.isWorkingTurn(turn)) return !this.workCollapsedWhileWorking.has(turn);
@@ -3012,7 +3009,7 @@ export class ChisoSDKChat extends LitElement {
     if (this.stopPending(turn)) return 'Turn activity';
     if (this.isWorkingTurn(turn)) return this.streamingWorkLabel(turn);
     return this.turnFinished.has(turn) ? this.workedLabel(turn)
-      : this.chat?.archived ? 'Archived · outcome unknown' : 'Outcome unknown';
+      : 'Activity';
   }
   private streamingWorkLabel(turn: number) {
     if (this.blocks.some(block => block.turn === turn && block.kind === 'question' && block.source === 'question.requested' && !block.done)) return 'Waiting for your answer';
@@ -3036,8 +3033,10 @@ export class ChisoSDKChat extends LitElement {
     // Keep whitespace in the event blocks so later text in the same segment
     // retains its intended spacing. A segment that never gains visible text
     // must not create an empty reply or progress row when a tool interrupts it.
-    const visibleBlocks = this.blocks.filter(block =>
-      (block.kind !== 'assistant' && block.kind !== 'commentary') || block.channel === 'voice' || !!block.text.trim());
+    // The conversation contains authored messages and native work. Controller
+    // status/error events remain internal and never become transcript prose.
+    const visibleBlocks = this.blocks.filter(block => block.kind !== 'status' && block.kind !== 'error' &&
+      ((block.kind !== 'assistant' && block.kind !== 'commentary') || block.channel === 'voice' || !!block.text.trim()));
     const work = new Map<number, Block[]>();
     const latestInput = new Map<number, number>();
     const latestActiveUser = new Map<number, number>();
@@ -3416,7 +3415,7 @@ export class ChisoSDKChat extends LitElement {
       <dt>${typeof usage === 'object' && usage.partial ? 'Measured tokens (partial)' : 'Tokens'}</dt><dd>${tokens}</dd>
       <dt>${estimated !== undefined ? 'Est. cost' : typeof usage === 'object' && usage.reportedCostUsd !== undefined ? 'Reported cost' : 'Cost'}</dt><dd>${cost ?? (typeof usage === 'object' ? usage.costUnavailableReason : undefined) ?? 'Unavailable'}${cost && typeof usage === 'object' && usage.partial ? ' (partial)' : nothing}</dd>
       ${attribution?.length ? html`<dt>Provider / model</dt><dd>${attribution.join(', ')}</dd>` : nothing}
-    </dl>${this.stopPending(turn) ? html`<p>${this.stopLabel(turn) === 'Stop unconfirmed' ? 'The runtime has not confirmed that this turn stopped. You can still send messages.' : 'Waiting for the runtime to confirm the stop. You can still send messages.'}</p>` : this.unsuccessfulTurns.has(turn) ? html`<p>Partial output kept.</p>` : nothing}</section>`;
+    </dl></section>`;
   }
   // Eligibility comes from an unresolved operation with a real scoped handler.
   // Native tool failures and transport/receipt diagnostics never enter this list.
@@ -3452,14 +3451,6 @@ export class ChisoSDKChat extends LitElement {
       text:'Remove attachments before running this chat command.',actions:[{id:'review',label:'Review attachments',run:() => {
         this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
         this.shadowRoot?.querySelector('chiso-ui-attachment')?.shadowRoot?.querySelector<ChisoUIButton>('.remove')?.focus();
-      }}],
-    });
-    const unsent = this.unsentIssue;
-    if (unsent && unsent.scope === scope && unsent.draft === (this.pendingDraft ?? this.draft)) issues.push({
-      id:`unsent:${unsent.id}`,kind:'unsent-draft',scope,operation:unsent.id,
-      text:unsent.detail,actions:[{id:'edit',label:'Edit unsent draft',run:() => {
-        this.shadowRoot?.querySelector<HTMLElement>('.activity-panel:popover-open')?.hidePopover();
-        this.focusComposer();
       }}],
     });
     const settings = this.settingsControl()?.recoveryIssue;
@@ -3499,7 +3490,6 @@ export class ChisoSDKChat extends LitElement {
       ${this.shadowRoot?.querySelector<HTMLElement & {issue:string}>('chiso-side-chat-start-settings')?.issue ? html`<section aria-label="Side chat settings"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.shadowRoot?.querySelector<HTMLElement & {requestReady():void}>('chiso-side-chat-start-settings')?.requestReady())}>Retry settings</chiso-ui-button></div></section>` : nothing}
       ${this.agentHistoryError ? html`<section aria-label="Agent history"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.retryAgentHistory())}>Retry agent history</chiso-ui-button></div></section>` : nothing}
       ${this.reconnectFailed ? html`<section aria-label="Connection"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" @click=${guard(() => this.retryConnection())}>Retry connection</chiso-ui-button></div></section>` : nothing}
-      ${this.chat?.recoveryChecking ? html`<section><p class="activity-detail">Checking the interrupted turn.</p></section>` : nothing}
       ${this.recoveryRequired && !this.goalDocument?.humanPaused && this.goalDocument?.state !== 'paused' && !this.stopPending() ? html`<section aria-label="Interrupted turn"><div class="activity-actions"><chiso-ui-button size="small" variant="quiet" ?disabled=${this.recoveryPending} @click=${guard(() => void this.continueInterruptedTurn())}>Continue interrupted turn</chiso-ui-button></div></section>` : nothing}`;
   }
   private activity() {
@@ -3547,16 +3537,13 @@ export class ChisoSDKChat extends LitElement {
     const target = {version:record.controlVersion, revision:record.requestedRevision};
     const scope = this.issueScope();
     const run = (action:'pause'|'resume'|'clear') => {if (scope === this.issueScope()) void this.executeChatCommand({name:'goal',action}, undefined, target);};
-    const feedback = this.goalNotice || (this.commandFailed ? this.commandNotice : '') ||
-      (pending ? 'Waiting for goal control confirmation…' : uncertain ? 'Delivery is uncertain. Open Goal to inspect before trying again.' :
-        control && ['failed','unsupported'].includes(control.status) ? control.detail || 'Goal change failed. Open Goal to inspect, then try again.' : '');
     return html`<div class="button-group activity-goal-controls" role="group" aria-label="Goal controls" aria-busy=${pending}>
       <chiso-ui-button class="goal-primary" size="small" variant="quiet" icon-only accessible-label=${primaryLabel} tooltip=${finished ? 'Goal finished. Use Reset to restart it.' : primaryLabel} ?disabled=${disabled || finished} @click=${() => run(action)}>${icon(action === 'pause' ? Pause : Play,{size:14})}</chiso-ui-button>
       <chiso-ui-button size="small" variant="quiet" icon-only accessible-label="Reset goal" tooltip=${finished ? 'Restart the same approved objective; keep goal history.' : 'Reset is available after the goal finishes.'} ?disabled=${disabled || !finished} @click=${() => run('resume')}>${icon(RotateCcw,{size:14})}</chiso-ui-button>
       <chiso-ui-button size="small" variant="quiet" tone="danger" icon-only accessible-label="Clear goal" tooltip=${record.harness === 'copilot' ? 'Clear is unavailable for Copilot.' : 'Clear goal'} ?disabled=${disabled || record.harness === 'copilot'} @click=${() => run('clear')}>${icon(Trash2,{size:14})}</chiso-ui-button>
     </div>
     ${!supported || record.harness === 'copilot' ? html`<p class="activity-goal-help">${!supported ? record.gap || 'Goal controls are unavailable for this runtime.' : 'Clear is unavailable for Copilot.'}</p>` : nothing}
-    ${feedback ? html`<p class="activity-goal-feedback" role="status">${feedback}</p>` : nothing}`;
+    `;
   }
   private async refineGoal(condition:string) {
     if (this.goalifyPending || this.busy || this.commandPending || !this.activeSession) return;
@@ -3668,8 +3655,7 @@ export class ChisoSDKChat extends LitElement {
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = ''; this.unsentIssue = undefined;
     this.pendingInputs.set(id,key);
     this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,
-      attachments:sent.filter(item=>item.id).map(item=>({id:item.id!,name:item.file.name,kind:item.kind || ''}))},
-      ...(!wasBusy ? [{key:++this.nextBlockKey,turn:this.currentTurn,kind:'progress' as const,text:'Sending message…'}] : [])];
+      attachments:sent.filter(item=>item.id).map(item=>({id:item.id!,name:item.file.name,kind:item.kind || ''}))}];
     if (!wasBusy) { this.busy = true; this.turnStarted.set(this.currentTurn,Date.now()); }
     // The composer contains only unsent text. No submitted payload or receipt
     // is saved in browser storage, and an acknowledgement never clears a draft.
@@ -3712,13 +3698,14 @@ export class ChisoSDKChat extends LitElement {
       this.pendingInputs.delete(id);
       const detail = error instanceof Error ? error.message : String(error);
       const message = detail;
-      const failed = this.blocks.findIndex(block=>block.key===key);
       const blocks = this.blocks.map(block=>block.key===key ? {...block,failed:true} : block);
-      if (failed>=0) blocks.splice(failed+1,0,{key:++this.nextBlockKey,turn:blocks[failed].turn,kind:'error',id,text:message});
       this.blocks = blocks;
       // Restore an ordinary draft only when no newer composition owns the form.
       if (!this.flushDraft() && !this.attachments.length) {
         this.setDraft(originalDraft); this.attachments=sent; this.error=message;
+        // A definitive refusal never became conversation history. Keep the
+        // authored text in its ordinary composer instead of duplicating it.
+        this.blocks = this.blocks.filter(block => block.key !== key);
         if (scope===this.issueScope()) this.unsentIssue={id,scope,draft:originalDraft,detail:message};
       }
       if (!wasBusy && this.chat?.state !== 'working') this.busy = false;
@@ -4039,7 +4026,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
-    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?below-window-chrome=${this.standalone} show-on-phone></chiso-ui-screen-header><div class="body" role="status"><p>This chat is no longer available. It may have been permanently deleted.</p><p>Linked Work and its history are retained separately.</p><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
+    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?below-window-chrome=${this.standalone} show-on-phone></chiso-ui-screen-header><div class="body"><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
@@ -4069,9 +4056,9 @@ export class ChisoSDKChat extends LitElement {
     <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
 
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
-      ${sideStart ? html`<div><h2>Side chat</h2><p>Ask or work here while the main chat continues.</p></div>` : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : this.goalDocument?.revisions.length || this.commandNotice || this.goalNotice || this.error ? nothing : html`<chiso-ui-feedback class="block" kind="loading" density="compact">Loading recent messages…</chiso-ui-feedback>`}
+      ${sideStart ? nothing : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : nothing}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">
-      ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">${this.chat.archiveCancellation === 'unconfirmed' ? 'Chat archived. Harness cancellation is unconfirmed.' : 'Chat archived.'}</chiso-ui-feedback>` : html`
+      ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">Chat archived</chiso-ui-feedback>` : html`
 
       ${this.activity()}
       ${slashSuggestions.length ? html`<chiso-ui-listbox class="slash-menu" id="chat-slash-menu" label="Chat commands" presentation="suggestions" .reference=${this.composerEl}>${slashSuggestions.map((suggestion,index) => html`<chiso-ui-listbox-option id=${`chat-slash-option-${index}`} .label=${suggestion.label} .description=${suggestion.description} layout="inline" ?selected=${index === this.slashSelection} ?active=${index === this.slashSelection} @mousedown=${(event:MouseEvent) => event.preventDefault()} @click=${() => this.selectSlashSuggestion(suggestion.insert)}></chiso-ui-listbox-option>`)}</chiso-ui-listbox>` : nothing}
