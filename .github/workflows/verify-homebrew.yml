@@ -99,7 +99,20 @@ jobs:
           cd "$browser_dir"
           node "$cli" -s=chiso-homebrew open http://127.0.0.1:8359 --browser chrome > browser-open.log
           if grep -q '^### Error' browser-open.log; then cat browser-open.log; exit 1; fi
+          browser_status=0
           node "$cli" -s=chiso-homebrew run-code 'async (page) => {
+            await page.getByRole("button", {name:"Terminal", exact:true}).waitFor();
+            const onboarding = page.locator("chiso-agent-onboarding");
+            let onboardingSkipped = false;
+            if (await onboarding.count()) {
+              await page.getByRole("button", {name:"Skip for now", exact:true}).click();
+              await onboarding.waitFor({state:"detached"});
+              onboardingSkipped = await page.evaluate(async () => {
+                const response = await fetch("/api/config", {cache:"no-store"});
+                return response.ok && (await response.json()).ai.onboarding_completed === true;
+              });
+              if (!onboardingSkipped) throw new Error("Onboarding skip was not persisted");
+            }
             await page.getByRole("button", {name:"Terminal", exact:true}).click();
             await page.waitForFunction(() => window.__chiso?.isAuthoritative(1) === true, null, {timeout:90000});
             await page.getByRole("textbox", {name:"Terminal input", exact:true}).click();
@@ -116,10 +129,10 @@ jobs:
             const accountScope = await page.locator("meta[name=chiso-account-scope]").getAttribute("content");
             if (!/^[a-f0-9]{64}$/.test(accountScope || "")) throw new Error("Authenticated document namespace is missing");
             await page.screenshot({path:"homebrew-chiso.png"});
-            return {terminal:"CHISO_HOMEBREW_RELEASE_OK",serviceWorker:worker.status(),workerURL,retiredShellCaches:shellCaches.length,accountScopeConfirmed:true};
-          }' > browser-check.log
+            return {onboardingSkipped,terminal:"CHISO_HOMEBREW_RELEASE_OK",serviceWorker:worker.status(),workerURL,retiredShellCaches:shellCaches.length,accountScopeConfirmed:true};
+          }' > browser-check.log || browser_status=$?
           cat browser-check.log
-          if grep -q '^### Error' browser-check.log; then exit 1; fi
+          if [[ "$browser_status" -ne 0 ]] || grep -q '^### Error' browser-check.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
