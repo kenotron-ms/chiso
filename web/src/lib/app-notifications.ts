@@ -155,9 +155,9 @@ export const appNotifications = {
     return transaction(() => {
       const rows=read();const row=rows.find(n=>n.id===id);
       if(row && displayed && (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(displayed.attentionVersion ?? displayed.occurrences ?? displayed.revision ?? 0)) {
-        // The gesture only saw the older occurrence. Keep the new failure
-        // unread and eligible for presentation after that gesture finishes.
-        row.presented=false;delete row.presenter;write(rows);return false;
+        // Publication already made the new occurrence eligible. Another
+        // window may now own it, so a stale dismissal must leave it intact.
+        return false;
       }
       if(row?.type==='work.attention' && (row.attentionVersion!==undefined || row.occurrences!==undefined)) dismissedOccurrences.set(id,row.attentionVersion ?? row.occurrences!);
       dismissedIds.add(id);actions.delete(id);write(rows.filter(n=>n.id!==id));
@@ -172,7 +172,7 @@ export const appNotifications = {
         const shown=targets.get(row.id);
         // A newer occurrence received while waiting for the lock still needs attention.
         if(!shown) return true;
-        if((row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) {row.presented=false;delete row.presenter;return true;}
+        if((row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0)) return true;
         if(row.type==='work.attention'&&row.occurrences!==undefined) dismissedOccurrences.set(row.id,row.attentionVersion ?? row.occurrences);
         dismissedIds.add(row.id);
         actions.delete(row.id);
@@ -180,11 +180,16 @@ export const appNotifications = {
       }));
     });
   },
-  async markRead(ids: string[]) {
-    await transaction(() => { const rows = read(); for (const row of rows) if (ids.includes(row.id)) row.read = true; write(rows); });
+  async markRead(ids: string[], displayed?:readonly AppNotification[]) {
+    const snapshots=displayed && new Map(displayed.map(n=>[n.id,n]));
+    await transaction(() => { const rows = read(); for (const row of rows) if (ids.includes(row.id)) {
+      const shown=snapshots?.get(row.id);
+      if(snapshots && (!shown || (row.attentionVersion ?? row.occurrences ?? row.revision ?? 0)>(shown.attentionVersion ?? shown.occurrences ?? shown.revision ?? 0))) continue;
+      row.read = true;
+    } write(rows); });
   },
   async act(n: AppNotification) {
-    await this.markRead([n.id]);
+    await this.markRead([n.id],[n]);
     const action = actions.get(n.id);
     if (action) { await action(); return; }
     window.dispatchEvent(new CustomEvent('chiso-notification-open', {detail:n}));

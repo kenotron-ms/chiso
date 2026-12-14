@@ -78,7 +78,7 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
     const occurrenceBounds=await row.boundingBox();
     await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:occurrenceBounds.x+60,y:occurrenceBounds.y+25,id:1}]});
     await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:occurrenceBounds.x+120,y:occurrenceBounds.y+25,id:1}]});
-    await page.evaluate(key=>{const stored=JSON.parse(localStorage.getItem(key));Object.assign(stored.rows[0],{revision:2,occurrences:2,attentionVersion:2,title:'New native failure occurrence'});localStorage.setItem(key,JSON.stringify(stored));window.dispatchEvent(new StorageEvent('storage',{key}));},key);
+    await page.evaluate(key=>{const stored=JSON.parse(localStorage.getItem(key));Object.assign(stored.rows[0],{revision:2,occurrences:2,attentionVersion:2,title:'New native failure occurrence',read:false,presented:false});delete stored.rows[0].presenter;localStorage.setItem(key,JSON.stringify(stored));window.dispatchEvent(new StorageEvent('storage',{key}));},key);
     await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:occurrenceBounds.x+175,y:occurrenceBounds.y+25,id:1}]});
     await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     await page.waitForFunction(key=>{const stored=JSON.parse(localStorage.getItem(key));return stored.rows.some(row=>row.id==='android-newer-occurrence'&&row.attentionVersion===2&&row.presented&&!row.read)&&!stored.dismissed.includes('android-newer-occurrence');},key);

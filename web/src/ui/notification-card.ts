@@ -16,7 +16,7 @@ export function notificationCard(n:NotificationReceipt, actions:CardActions, his
   const description=n.origin || n.detail || history ? `notification-description-${encodeURIComponent(n.id)}` : nothing;
   const symbol=n.type==='pending' ? LoaderCircle : ({error:CircleAlert,warning:TriangleAlert,success:CircleCheck,info:Info})[n.severity];
   const content=html`<span class="notification-symbol" aria-hidden="true">${icon(symbol,{size:16})}</span><span class="notification-copy"><span class="notification-title">${n.title}</span><span id=${description}>${n.origin ? html`<span class="notification-origin">${notificationOriginLabel(n)}</span>` : nothing}${n.detail ? html`<span class="notification-detail">${n.detail}</span>` : nothing}${history ? html`<time>${new Date(n.at).toLocaleString()}</time>` : nothing}</span></span>`;
-  return html`<div class="notification-card ${history && !n.read ? 'notification-unread' : ''}" data-severity=${n.severity}>
+  return html`<div class="notification-card ${history ? 'notification-history' : ''} ${history && !n.read ? 'notification-unread' : ''}" data-severity=${n.severity}>
     ${label ? html`<button type="button" class="notification-body" aria-label=${`${label}: ${n.title}`} aria-describedby=${description} @click=${(event:MouseEvent)=>{
       if(event.detail && window.getSelection()?.toString()) return;
       actions.activate(n);
@@ -36,6 +36,7 @@ export const notificationCardStyles=css`
   .notification-title { display:block; font-weight:600; overflow-wrap:anywhere; }
   .notification-origin, .notification-detail { display:block; color:var(--ui-text-muted); margin-top:var(--ui-space-2); overflow-wrap:anywhere; white-space:pre-wrap; }
   .notification-detail { max-height:var(--notification-detail-height,8em); overflow:auto; }
+  .notification-history .notification-detail { max-height:none; overflow:visible; }
   .notification-symbol { display:flex; flex:none; padding-top:var(--ui-space-1); color:var(--ui-accent); }
   [data-severity='error'] .notification-symbol { color:var(--ui-danger); }
   [data-severity='warning'] .notification-symbol { color:var(--ui-warning); }

@@ -88,6 +88,7 @@ export class ChisoNotificationHost extends LitElement {
     if(stack && phone!==this.phone) {
       stack.configure({swipeDirections:phone ? ['left','right'] : null,visibleToasts:phone ? 1 : 3});
       this.phone=phone;
+      if(!phone) this.changed();
     }
     // Keep the same Sonner group and receipts when rotating/resizing. Its
     // position selectors own stack lift/entry/exit as well as the anchor.
@@ -154,7 +155,7 @@ export class ChisoNotificationHost extends LitElement {
         if(!visible) return;
         this.visible.delete(notice.id);
         stack.dismiss(visible.id);
-        void appNotifications.act(appNotifications.history.find(row=>row.id===notice.id) || notice)
+        void appNotifications.act(notice)
           .catch(error=>reportAppError('Notification action failed',String(error),'notification-action'));
       },
       dismiss:()=>stack.dismiss(id),
@@ -255,6 +256,7 @@ export class ChisoNotificationHost extends LitElement {
           const replaces=[...this.visible.values()].filter(old=>n.type==='work.state' && old.notification.type==='work.state' && n.workId && old.notification.workId===n.workId && old.notification.host===n.host).length;
           const canReplaceInfo=n.severity==='error' && !stack.shadowRoot.activeElement && [...this.visible.values()].some(old=>['info','success'].includes(old.notification.severity));
           if(this.visible.size-replaces>=limit && !canReplaceInfo) continue;
+          if(announced.length) {this.pumpAgain=true;break;}
           if(await appNotifications.claim(n.id)) this.claimed.add(n.id);
           this.pumpAgain=true;return;
         }
