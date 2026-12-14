@@ -121,7 +121,7 @@ func (h *sdkChatHost) runResolveSignin(ctx context.Context, path string, op reso
 			finish("reused", "Signed in")
 			return
 		}
-		if issue != "service_auth" && issue != "service_auth_token" && issue != "service_auth_policy" {
+		if issue != "service_auth" && issue != "service_auth_token" && issue != "service_auth_policy" && issue != "service_auth_context" {
 			finish("failed", resolveConnectionRecovery(*selected, issue))
 			return
 		}

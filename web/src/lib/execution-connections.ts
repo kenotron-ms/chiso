@@ -17,6 +17,8 @@ export interface ExecutionConnection {
   readiness: 'unchecked' | 'connected' | 'unavailable';
   checkedAt?: string;
   endpoint?: string;
+  auth?: string;
+  guided?: boolean;
   audience?: string;
   tenant?: string;
   subscription?: string;

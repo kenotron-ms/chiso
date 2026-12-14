@@ -22,6 +22,10 @@ type Client struct {
 	// Existing GitHub CLI configuration, selected by the app when its own XDG
 	// config is isolated. This references the credential store; no token is copied.
 	GitHubConfigDirectory string
+	// App-owned policy for a guided binding. This is not part of a canonical
+	// request/receipt: enforcement happens only when acquiring network credentials.
+	ExpectedAzureAccount    string
+	ExpectedBindingIdentity string
 }
 
 type Request struct {
@@ -69,7 +73,11 @@ func (c Client) Invoke(ctx context.Context, request Request) (Result, error) {
 	if request.Capability == "" || request.Capability != "readiness" && request.StateDirectory == "" {
 		return result, errors.New("Resolve capability and private state directory are required")
 	}
-	input, err := json.Marshal(request)
+	input, err := json.Marshal(struct {
+		Request
+		ExpectedAccount string `json:"expected_account,omitempty"`
+		ExpectedBinding string `json:"expected_binding,omitempty"`
+	}{request, c.ExpectedAzureAccount, c.ExpectedBindingIdentity})
 	if err != nil {
 		return result, err
 	}

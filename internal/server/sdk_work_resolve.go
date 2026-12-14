@@ -484,6 +484,16 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError(err.Error(), 409)
 		return
 	}
+	client := resolveClient()
+	// Canonical receipt inspection must not depend on current credentials or
+	// metadata availability; it never acquires network credentials.
+	if capability != "receipt" {
+		client, err = h.resolveExecutionClientLocked(r.Context(), item.Execution)
+		if err != nil {
+			writeError(err.Error(), 409)
+			return
+		}
+	}
 	tool.Calls, err = compactResolveReads(root, tool.Calls)
 	if err != nil {
 		writeError("private observation history could not be retained; no operation was started", 500)
@@ -503,7 +513,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError(err.Error(), 500)
 		return
 	}
-	operation, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Begin(root, callID, resolvetool.Request{
+	operation, err := client.Begin(root, callID, resolvetool.Request{
 		Capability: capability, StateDirectory: root, Service: service, Arguments: args, BindingsDirectory: bindingsDirectory,
 	})
 	if err != nil {
@@ -765,6 +775,12 @@ func (s *Server) handleSDKResolveProjects(w http.ResponseWriter, r *http.Request
 		return
 	}
 	service, version := linked.Service, project.WorkControlVersion
+	client, err := h.resolveExecutionClientLocked(r.Context(), linked)
+	if err != nil {
+		h.mu.Unlock()
+		http.Error(w, err.Error(), 409)
+		return
+	}
 	bindingsDirectory, err := h.executionBindingsDirectoryLocked(linked)
 	if err != nil {
 		h.mu.Unlock()
@@ -777,7 +793,7 @@ func (s *Server) handleSDKResolveProjects(w http.ResponseWriter, r *http.Request
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	result, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Invoke(ctx, resolvetool.Request{
+	result, err := client.Invoke(ctx, resolvetool.Request{
 		Capability: "projects", StateDirectory: filepath.Join(h.dir, "resolve-projects", id), BindingsDirectory: bindingsDirectory,
 		Arguments: map[string]any{"service": service},
 	})

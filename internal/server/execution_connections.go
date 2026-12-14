@@ -39,7 +39,7 @@ func (resolveConnectionAdapter) Descriptor() ExecutionProvider {
 	return ExecutionProvider{ID: "resolve", Name: "Resolve", Setup: []string{"add", "import", "signin"}, Capabilities: []string{"projects", "preflight", "upload", "submit", "observe", "questions", "answer", "recover", "receive"}}
 }
 func (resolveConnectionAdapter) Check(ctx context.Context, h *sdkChatHost, row executionConnection) (bool, error) {
-	result, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Invoke(ctx, resolvetool.Request{Capability: "projects", StateDirectory: h.connectionBindingDir(row.ID), BindingsDirectory: h.connectionBindingDir(row.ID), Arguments: map[string]any{"service": row.Service}})
+	result, err := resolveConnectionClient(row).Invoke(ctx, resolvetool.Request{Capability: "projects", StateDirectory: h.connectionBindingDir(row.ID), BindingsDirectory: h.connectionBindingDir(row.ID), Arguments: map[string]any{"service": row.Service}})
 	return err == nil && result.Outcome == "completed", err
 }
 
@@ -55,6 +55,8 @@ func executionProviderDescriptors() []ExecutionProvider {
 }
 
 type executionConnection struct {
+	Auth            string     `json:"auth,omitempty"`
+	Guided          bool       `json:"guided,omitempty"`
 	ID              string     `json:"id"`
 	Scope           string     `json:"scope"`
 	Provider        string     `json:"provider"`
@@ -121,6 +123,7 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 	}
 	var catalog struct {
 		Connections []struct {
+			Auth         string `json:"auth"`
 			Service      string `json:"service"`
 			Identity     string `json:"identity"`
 			Endpoint     string `json:"endpoint"`
@@ -162,7 +165,7 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 		h.mu.Lock()
 		rows, readErr = h.readExecutionConnectionsLocked()
 		if readErr == nil && !slices.ContainsFunc(rows, func(c executionConnection) bool { return c.ID == id }) {
-			rows = append(rows, executionConnection{ID: id, Scope: scope, Provider: "resolve", Name: entry.Service, Service: entry.Service, BindingIdentity: entry.Identity, Revision: 1, Readiness: "unchecked", Endpoint: entry.Endpoint, Audience: entry.Audience, Tenant: entry.Tenant, Subscription: entry.Subscription, Account: entry.Account})
+			rows = append(rows, executionConnection{ID: id, Scope: scope, Provider: "resolve", Name: entry.Service, Service: entry.Service, BindingIdentity: entry.Identity, Revision: 1, Readiness: "unchecked", Auth: entry.Auth, Endpoint: entry.Endpoint, Audience: entry.Audience, Tenant: entry.Tenant, Subscription: entry.Subscription, Account: entry.Account})
 			readErr = h.saveExecutionConnectionsLocked(rows)
 		}
 		h.mu.Unlock()
@@ -198,6 +201,9 @@ func (s *Server) handleExecutionConnections(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
+	metadataCtx, metadataCancel := context.WithTimeout(r.Context(), 15*time.Second)
+	h.hydrateExecutionMetadata(metadataCtx, scope)
+	metadataCancel()
 	h.mu.Lock()
 	rows, err := h.readExecutionConnectionsLocked()
 	h.mu.Unlock()

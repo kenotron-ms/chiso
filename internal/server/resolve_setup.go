@@ -39,6 +39,145 @@ func resolveClient() resolvetool.Client {
 	}
 	return client
 }
+
+// Only app-generated guided aliases carry Chiso's named-account policy. Imported
+// opaque contexts keep their canonical semantics; no historical binding is edited.
+func resolveConnectionClient(row executionConnection) resolvetool.Client {
+	client := resolveClient()
+	if row.Provider == "resolve" && row.Guided && row.Auth == "az" && row.Account != "" {
+		client.ExpectedAzureAccount = row.Account
+		client.ExpectedBindingIdentity = row.BindingIdentity
+	}
+	return client
+}
+
+// Caller holds h.mu. Existing Work can use a forgotten saved binding, with the
+// same account policy, but cannot borrow another host/account's connection.
+func (h *sdkChatHost) resolveExecutionClientLocked(ctx context.Context, execution *sdkWorkExecution) (resolvetool.Client, error) {
+	if execution == nil || execution.ConnectionID == "" {
+		return resolveClient(), nil
+	}
+	scope, err := h.accountScope()
+	if err != nil {
+		return resolvetool.Client{}, err
+	}
+	rows, err := h.readExecutionConnectionsLocked()
+	if err != nil {
+		return resolvetool.Client{}, err
+	}
+	for _, row := range rows {
+		if row.ID == execution.ConnectionID && row.Scope == scope && row.Provider == execution.Target && row.Service == execution.Service {
+			if !row.Guided && strings.HasPrefix(row.Service, "sandbox-") {
+				info, ok, err := h.guidedBindingMetadata(ctx, row)
+				if err != nil {
+					return resolvetool.Client{}, err
+				}
+				if ok {
+					row.Auth = info.Auth
+					row.Account = info.Account
+					row.Guided = true
+				}
+			}
+			return resolveConnectionClient(row), nil
+		}
+	}
+	return resolvetool.Client{}, fmt.Errorf("Connection unavailable for this account or host")
+}
+
+type resolveBindingMetadata struct {
+	Service      string `json:"service"`
+	Identity     string `json:"identity"`
+	Endpoint     string `json:"endpoint"`
+	Auth         string `json:"auth"`
+	Audience     string `json:"audience"`
+	Tenant       string `json:"tenant"`
+	Subscription string `json:"subscription"`
+	Account      string `json:"account"`
+}
+
+func readResolveBindingMetadata(ctx context.Context, dir string) ([]resolveBindingMetadata, error) {
+	result, err := resolveClient().Invoke(ctx, resolvetool.Request{Capability: "connections", StateDirectory: dir, BindingsDirectory: dir})
+	if err != nil || result.Outcome != "completed" {
+		return nil, fmt.Errorf("Connection metadata unavailable")
+	}
+	var data struct {
+		Connections []resolveBindingMetadata `json:"connections"`
+	}
+	if json.Unmarshal(result.Data, &data) != nil {
+		return nil, fmt.Errorf("Connection metadata unavailable")
+	}
+	return data.Connections, nil
+}
+func (h *sdkChatHost) guidedBindingMetadata(ctx context.Context, row executionConnection) (resolveBindingMetadata, bool, error) {
+	dir := filepath.Join(h.dir, "resolve-configured-bindings")
+	if _, err := os.Stat(filepath.Join(dir, "state.sqlite3")); os.IsNotExist(err) {
+		return resolveBindingMetadata{}, false, nil
+	}
+	entries, err := readResolveBindingMetadata(ctx, dir)
+	if err != nil {
+		return resolveBindingMetadata{}, false, err
+	}
+	for _, entry := range entries {
+		if entry.Service == row.Service && entry.Identity == row.BindingIdentity && entry.Auth == "az" {
+			return entry, true, nil
+		}
+	}
+	return resolveBindingMetadata{}, false, nil
+}
+
+// Enrich old display metadata from the retained canonical binding, never from a
+// current alias or a guess. IDs, names, readiness, Work and project links stay.
+func (h *sdkChatHost) hydrateExecutionMetadata(ctx context.Context, scope string) {
+	h.mu.Lock()
+	rows, err := h.readExecutionConnectionsLocked()
+	h.mu.Unlock()
+	if err != nil {
+		return
+	}
+	for _, snapshot := range rows {
+		if snapshot.Scope != scope || snapshot.Provider != "resolve" || snapshot.Auth != "" {
+			continue
+		}
+		entries, err := readResolveBindingMetadata(ctx, h.connectionBindingDir(snapshot.ID))
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.Service != snapshot.Service || entry.Identity != snapshot.BindingIdentity {
+				continue
+			}
+			guided := false
+			if strings.HasPrefix(snapshot.Service, "sandbox-") {
+				_, guided, err = h.guidedBindingMetadata(ctx, snapshot)
+				if err != nil {
+					continue
+				}
+			}
+			h.mu.Lock()
+			current, readErr := h.readExecutionConnectionsLocked()
+			if readErr == nil {
+				for i := range current {
+					row := &current[i]
+					if row.ID == snapshot.ID && row.Scope == scope && row.BindingIdentity == entry.Identity && row.Auth == "" {
+						row.Endpoint = entry.Endpoint
+						row.Auth = entry.Auth
+						row.Audience = entry.Audience
+						row.Tenant = entry.Tenant
+						row.Subscription = entry.Subscription
+						row.Account = entry.Account
+						row.Guided = guided
+						row.Revision++
+						_ = h.saveExecutionConnectionsLocked(current)
+						break
+					}
+				}
+			}
+			h.mu.Unlock()
+			break
+		}
+	}
+}
+
 func resolveAccounts(ctx context.Context) ([]resolveAzureAccount, error) {
 	cmd := exec.CommandContext(ctx, "az", "account", "list", "--output", "json")
 	output, err := cmd.Output()
@@ -228,7 +367,7 @@ func (s *Server) handleResolveConnectionCreate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	index := slices.IndexFunc(rows, func(c executionConnection) bool { return c.ID == id && c.Scope == scope })
-	row := executionConnection{ID: id, Scope: scope, Provider: "resolve", Name: name, Service: binding.Service, BindingIdentity: binding.Identity, Revision: 1, Readiness: "unchecked", Endpoint: endpoint, Audience: audience, Tenant: account.Tenant, Subscription: account.ID, Account: account.User.Name}
+	row := executionConnection{Auth: "az", Guided: true, ID: id, Scope: scope, Provider: "resolve", Name: name, Service: binding.Service, BindingIdentity: binding.Identity, Revision: 1, Readiness: "unchecked", Endpoint: endpoint, Audience: audience, Tenant: account.Tenant, Subscription: account.ID, Account: account.User.Name}
 	if index >= 0 {
 		row.Revision = rows[index].Revision + 1
 		rows[index] = row
@@ -253,20 +392,7 @@ type resolveMemberProject struct {
 }
 
 func (h *sdkChatHost) connectionProjects(ctx context.Context, row executionConnection) ([]resolveMemberProject, string) {
-	// Guided setup names its intended account. If Azure CLI later selects
-	// another principal for that subscription, fail before contacting Resolve.
-	// Legacy opaque credential-context labels remain canonical-client owned.
-	if row.Subscription != "" && strings.Contains(row.Account, "@") {
-		output, err := exec.CommandContext(ctx, "az", "account", "show", "--subscription", row.Subscription, "--output", "json").Output()
-		if err != nil || len(output) > 1<<20 {
-			return nil, "service_auth"
-		}
-		var account resolveAzureAccount
-		if json.Unmarshal(output, &account) != nil || account.ID != row.Subscription || !strings.EqualFold(account.Tenant, row.Tenant) || !strings.EqualFold(account.User.Name, row.Account) {
-			return nil, "service_auth_context"
-		}
-	}
-	result, err := resolveClient().Invoke(ctx, resolvetool.Request{Capability: "projects", StateDirectory: h.connectionBindingDir(row.ID), BindingsDirectory: h.connectionBindingDir(row.ID), Arguments: map[string]any{"service": row.Service}})
+	result, err := resolveConnectionClient(row).Invoke(ctx, resolvetool.Request{Capability: "projects", StateDirectory: h.connectionBindingDir(row.ID), BindingsDirectory: h.connectionBindingDir(row.ID), Arguments: map[string]any{"service": row.Service}})
 	if err != nil {
 		return nil, "service_unavailable"
 	}

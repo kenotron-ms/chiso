@@ -99,9 +99,15 @@ use another repository or a model-backed substitute.
 owns the actual device-code flow and token store. The matching GET route exposes
 only the public challenge/state. For a selected connection it first checks the
 exact retained binding; valid access returns `reused`, independently of login
-completion. Guided bindings also check the intended Azure account before service
-access. DELETE on the same sign-in route cancels only its login process group,
+completion. Guided bindings check the intended Azure account at canonical
+transport credential acquisition, including Settings, Work and project catalogs.
+Local receipt reads stay available without current authentication. Imported
+opaque credential contexts retain canonical semantics. Older saved rows hydrate
+display/auth metadata only from the exact retained binding; identity and readiness
+remain unchanged. DELETE on the same sign-in route cancels only its login process group,
 including CLI wrapper children. Graceful app shutdown also cancels that group.
+Rejected sign-in admission is reconciled against the same ID. Unknown outcomes
+retain the original request and ID for Check/Retry, even after form edits.
 Reloads observe the original ID. Restarted
 observers report interrupted sign-in rather than replaying it. Human sign-in
 and consent remain required; sign-in never submits hosted Work.
