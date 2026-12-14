@@ -211,8 +211,12 @@ func (s *Server) handleSDKWorkStart(w http.ResponseWriter, r *http.Request) {
 		choiceSource = "AI default"
 	}
 	selectedRevision := item.Revision
+	isResolve := resolveWork(item)
 	h.mu.Unlock()
 	config, err := s.selectWorkConfiguration(r.Context(), selectedHarness, projectPath)
+	if err == nil && isResolve && !slices.Contains([]string{"codex", "claude", "copilot", "opencode", "amplifier-unified"}, config.Harness) {
+		err = errors.New("Resolve coordination requires Codex, Claude, Copilot, OpenCode or Amplifier Unified; select one of these Work harnesses")
+	}
 	if err != nil {
 		s.recordWorkSelectionFailure(id, req.ClientRef, selectedRevision, selectedHarness, choiceSource, err)
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -264,6 +268,7 @@ func (s *Server) handleSDKWorkStart(w http.ResponseWriter, r *http.Request) {
 	if supportsManagedWorkGoal(config.Harness) {
 		goalMode = "muxterm-work"
 	}
+	h.reserveResolveRun(&copy)
 	copy.Dispatch = &sdkWorkDispatch{ClientRef: req.ClientRef, SessionID: workerID, State: "preparing", SelectionReason: reason, Configuration: &configuration, ChoiceSource: choiceSource, GoalMode: goalMode, CreatedAt: now, UpdatedAt: now}
 	setting := func(value string) string {
 		if value == "" {
@@ -354,7 +359,7 @@ func (h *sdkChatHost) notifyWorkKickoffFailure(item sdkWorkItem) {
 
 const workExecutionGuidance = "\n\nCarry every filed deliverable through verification and delivery. Check available tools and authorized alternatives before declaring a required check unavailable. When an operation takes longer than one tool response, keep its handle and inspect its actual outcome. If acknowledgement is lost, reconcile against durable evidence before retrying a mutation. For a recoverable failure, record what happened, try an authorized recovery, and continue independent work while waiting. If no authorized path can advance a required step, record the failed action, observed evidence, recovery attempted, and the precise next action or decision needed. Leave Work incomplete at a genuine authorization or credential gate."
 
-const nativeWorkInstructions = "For the assigned Work goal, use the Chiso get_work_item tool with work_id=assigned and read the current record before executing. Confirm ownership, then update that item through update_work_item using its current expected_revision. Keep the exact filed condition. Once all required checks pass, record the concrete outcome and evidence together, finish the plan steps, and keep Work active unless review is expressly required. Chiso closes documented Work when the matched goal finishes. When a required action is genuinely blocked, record status=blocked with blocked_reason, observed evidence, and next_action in Work. Complete authorized preparation first and leave the goal incomplete." + workExecutionGuidance
+const nativeWorkInstructions = "For the assigned Work goal, use the Chiso get_work_item tool with work_id=assigned and read the current record before executing. Confirm ownership, then update that item through update_work_item using its current expected_revision. Keep the exact filed condition. Once all required checks pass, record the concrete outcome and evidence together, finish the plan steps, and keep Work active unless review is expressly required. Chiso closes documented Work when the matched goal finishes. When a required action is genuinely blocked, record status=blocked with blocked_reason, observed evidence, and next_action in Work. Complete authorized preparation first and leave the goal incomplete." + workExecutionGuidance + workResolveInstructions
 
 func workKickoffPrompt(item *sdkWorkItem) string {
 	id, workerID, goalMode := item.ID, item.Dispatch.SessionID, item.Dispatch.GoalMode
@@ -373,6 +378,9 @@ func workKickoffPrompt(item *sdkWorkItem) string {
 		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references together in update_work_item with the current expected_revision. Leave the status active unless a separate review or external decision is required. Chiso marks documented Work Done after the matched goal finishes."
 	} else {
 		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references in the Work done update."
+	}
+	if resolveWork(item) {
+		prompt += workResolveInstructions
 	}
 	prompt += workExecutionGuidance
 	return prompt

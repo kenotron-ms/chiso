@@ -103,6 +103,7 @@ export class CopilotStream {
       streaming: true, mcpServers,
       onPermissionRequest: (_request, invocation) => invocation?.managedSettingsEnabled
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
+    if (this.session.developerInstructions) config.systemMessage = { mode: 'append', content: this.session.developerInstructions };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
     this.native = this.session.nativeId
       ? await this.client.resumeSession(this.session.nativeId, config)
