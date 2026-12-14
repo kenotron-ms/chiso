@@ -155,7 +155,9 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 		unavailable()
 		return "", errors.New("credential identity unavailable")
 	}
-	authority = runtimeIdentityDigest([]any{settings, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+	// The witness fences native account/root authority, not mutable defaults.
+	// Full settings remain in the observation cache key and new-work identity.
+	authority = runtimeIdentityDigest([]any{settings["state-root"], settings["state-root-object"], path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
 	d, _ := libraryDefinition(harness)
 	hint, uncertainty := libraryConfigFacts(d)
 	if uncertainty != "" {

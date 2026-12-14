@@ -48,7 +48,7 @@ func sdkRuntimeAdmissionIdentityContext(ctx context.Context, harness string) sdk
 }
 
 func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative bool) sdkRuntimeIdentity {
-	identity := sdkRuntimeIdentity{}
+	identity := sdkRuntimeIdentity{SessionBound: harness == "codex"}
 	var observationErr error
 	if harness == "codex" {
 		var scope *nativeAuthInspectionScope
