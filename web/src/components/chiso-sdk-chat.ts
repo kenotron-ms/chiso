@@ -3646,7 +3646,7 @@ export class ChisoSDKChat extends LitElement {
     if (!this.busy && control?.sendIssue) { this.error = control.sendIssue; return; }
     const admission = control?.admission;
     const kind = this.busy ? 'steer' : 'user', generation = this.busy ? this.turnGeneration : undefined;
-    const sessionId = this.activeSession, scope = this.issueScope();
+    const sessionId = this.activeSession;
     const id = crypto.randomUUID(), target = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`);
     const receiptTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/input-receipts?${new URLSearchParams({ids:id})}`,sessionId);
     const current = () => target === this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`,sessionId);
@@ -3696,18 +3696,13 @@ export class ChisoSDKChat extends LitElement {
       if (!notSent) { this.pendingInputs.delete(id); releaseFiles(); return; }
       if (this.activeSession !== sessionId) return;
       this.pendingInputs.delete(id);
-      const detail = error instanceof Error ? error.message : String(error);
-      const message = detail;
-      const blocks = this.blocks.map(block=>block.key===key ? {...block,failed:true} : block);
-      this.blocks = blocks;
-      // Restore an ordinary draft only when no newer composition owns the form.
-      if (!this.flushDraft() && !this.attachments.length) {
-        this.setDraft(originalDraft); this.attachments=sent; this.error=message;
-        // A definitive refusal never became conversation history. Keep the
-        // authored text in its ordinary composer instead of duplicating it.
-        this.blocks = this.blocks.filter(block => block.key !== key);
-        if (scope===this.issueScope()) this.unsentIssue={id,scope,draft:originalDraft,detail:message};
-      }
+      // A definite refusal is ordinary unsent composition. Return all authored
+      // content to the existing composer, preserving newer text and files too.
+      // Never retain a second submitted-payload store or replay the request.
+      const newerDraft = this.flushDraft();
+      this.setDraft(originalDraft && newerDraft ? `${originalDraft}\n\n${newerDraft}` : originalDraft || newerDraft);
+      this.attachments = [...sent, ...this.attachments.filter(item => !sent.includes(item))];
+      this.blocks = this.blocks.filter(block => block.key !== key);
       if (!wasBusy && this.chat?.state !== 'working') this.busy = false;
     } finally {
       this.finishSubmission(submission);

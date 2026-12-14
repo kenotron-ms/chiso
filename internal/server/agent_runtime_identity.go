@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -190,7 +191,7 @@ func runtimeCodexAccount(value any) any {
 	return auth
 }
 
-func sdkRuntimeConfigIdentity(harness string) (configuration, credentials string, err error) {
+func sdkRuntimeConfigIdentity(harness string, freshNative bool) (configuration, credentials string, err error) {
 	d, ok := libraryDefinition(harness)
 	if !ok {
 		return runtimeIdentityDigest(nil), runtimeIdentityDigest(nil), nil
@@ -237,13 +238,25 @@ func sdkRuntimeConfigIdentity(harness string) (configuration, credentials string
 		}
 		settings[path] = value
 	}
-	nativeAccount, err := sdkRuntimeNativeAuthIdentity(harness, settings)
+	nativeAccount, err := sdkRuntimeNativeAuthIdentity(harness, settings, freshNative)
 	if err != nil {
 		return "", "", err
 	}
 	if nativeAccount != "" {
 		accounts["native-credential-store"] = nativeAccount
 	} else {
+		if harness == "claude" && runtime.GOOS == "darwin" {
+			// Claude has no qualified native credential-principal inspection.
+			// Retain its existing security fence until that contract is available.
+			path := filepath.Join(home, "Library/Keychains/login.keychain-db")
+			if info, statErr := os.Stat(path); statErr == nil {
+				accounts["claude-keychain-fence"] = []any{info.Mode().String(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info)}
+			} else if errors.Is(statErr, os.ErrNotExist) {
+				accounts["claude-keychain-fence"] = "absent"
+			} else {
+				return "", "", statErr
+			}
+		}
 		for _, path := range credentialPaths {
 			value, readErr := runtimeConfigValue(path)
 			if readErr != nil {

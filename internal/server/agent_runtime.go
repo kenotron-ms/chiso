@@ -36,7 +36,15 @@ func managedChatHarness(harness string) bool {
 // catches a new user-level install and an in-place update without asking the
 // browser or a terminal command to report whether an installer succeeded.
 func sdkRuntimeFingerprint(harness string) sdkRuntimeIdentity {
-	configuration, credentials, err := sdkRuntimeConfigIdentity(harness)
+	return sdkRuntimeObservedIdentity(harness, false)
+}
+
+func sdkRuntimeAdmissionIdentity(harness string) sdkRuntimeIdentity {
+	return sdkRuntimeObservedIdentity(harness, true)
+}
+
+func sdkRuntimeObservedIdentity(harness string, freshNative bool) sdkRuntimeIdentity {
+	configuration, credentials, err := sdkRuntimeConfigIdentity(harness, freshNative)
 	if err != nil {
 		return sdkRuntimeIdentity{}
 	}
@@ -126,8 +134,15 @@ func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 			if !current[harness].Known || current[harness] != last[harness] {
 				continue
 			}
-			h.runtimeGate.Lock()
-			h.lifecycleMu.Lock()
+			// A background writer must never queue behind an accepted native
+			// receipt and thereby exclude Stop or follow-up steering readers.
+			if !h.runtimeGate.TryLock() {
+				continue
+			}
+			if !h.lifecycleMu.TryLock() {
+				h.runtimeGate.Unlock()
+				continue
+			}
 			h.mu.Lock()
 			running := h.running && !h.manualStopped
 			stale := h.sidecarVersions[harness] != current[harness]

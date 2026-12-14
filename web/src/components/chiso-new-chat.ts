@@ -75,6 +75,7 @@ export class ChisoNewChat extends LitElement {
   @state() private projectCreating = false;
   @state() private projectError = '';
   @state() private folderSelecting = false;
+  @state() private folderError = '';
   @state() private harness: SDKHarnessName = 'codex';
   @state() private provider = 'openai';
   @state() private model = '';
@@ -304,9 +305,9 @@ export class ChisoNewChat extends LitElement {
     void sdkChats.folders('', bootHost).then(listing => {
       if(this.remoteHost !== bootHost) return;
       this.listing = listing; if (!this.folder) { this.folder = listing.base; void this.loadCatalog(); }
-    }).catch(error => {
+    }).catch(() => {
       if(this.remoteHost !== bootHost) return;
-      this.error=String(error);
+      this.folderError='Choose another folder';
     });
   }
   override disconnectedCallback() {
@@ -339,7 +340,7 @@ export class ChisoNewChat extends LitElement {
   }
   protected override updated(changed: Map<string, unknown>) {
     if (this.isConnected && changed.has('attachments')) saveComposeAttachments(this.promptKey(),this.attachments);
-    if (!this.pickerOpen) {
+    if (!this.isConnected || !this.pickerOpen) {
       this.stopLocationFloating?.();
       this.stopLocationFloating = undefined;
     } else if (!this.stopLocationFloating) {
@@ -395,11 +396,11 @@ export class ChisoNewChat extends LitElement {
   private async selectFolder(path: string) {
     if (this.folderSelecting) return;
     this.folderSelecting = true;
-    this.error = '';
+    this.folderError = '';
     try {
       const project = await sdkChats.useFolderProject(path, this.remoteHost);
       this.selectFolderProject(project);
-    } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
+    } catch { this.folderError = 'Choose another folder'; this.pickerOpen = true; }
     finally { this.folderSelecting = false; }
   }
   private selectExistingProject(project: {id:string;path:string}) {
@@ -407,6 +408,7 @@ export class ChisoNewChat extends LitElement {
     this.selectFolderProject(project);
   }
   private selectFolderProject(project: {id:string;path:string}) {
+    this.folderError = '';
     this.projectId = project.id;
     this.folder = project.path;
     this.pickerOpen = false;
@@ -442,7 +444,7 @@ export class ChisoNewChat extends LitElement {
         desktop.send({type:'choose-chat-folder', id});
       });
       if (result.path) { await this.selectFolder(result.path); return; }
-      if (result.error) { this.error = result.error; return; }
+      if (result.error) { this.openFolderDialog(); return; }
       if (!result.fallback) return;
     }
     this.openFolderDialog();
@@ -498,7 +500,7 @@ export class ChisoNewChat extends LitElement {
       this.listing = listing;
       this.folder = listing.base;
       await this.loadStartOptions();
-    } catch (error) { if (this.remoteHost === host) this.error = error instanceof Error ? error.message : String(error); }
+    } catch { if (this.remoteHost === host) { this.folderError = 'Choose another folder'; this.pickerOpen = true; } }
   }
   private openRemoteSettings() {
     this.pickerOpen = false;
@@ -803,6 +805,7 @@ export class ChisoNewChat extends LitElement {
           ${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:15})}<span>${selectedProject?.name || (this.remoteHost ? sdkChats.remoteHosts.find(host => host.id === this.remoteHost)?.name || 'Remote chat' : 'Chat')}</span>${icon(ChevronDown,{size:14})}
         </button>
         ${this.pickerOpen ? html`<div class="project-options" role="menu" aria-label="Session location">
+          ${this.folderError ? html`<chiso-ui-feedback kind="error" density="compact">${this.folderError}</chiso-ui-feedback>` : nothing}
           ${this.nodePickerOpen ? html`
             <chiso-ui-menu-item @click=${() => { this.nodePickerOpen = false; }}>${icon(ArrowLeft,{size:16})}<strong>Choose machine</strong></chiso-ui-menu-item>
             <div class="project-divider"></div>

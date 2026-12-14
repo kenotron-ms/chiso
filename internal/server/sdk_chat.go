@@ -943,15 +943,31 @@ func (h *sdkChatHost) ensure(harness string) error {
 	// under the shared gate so Stop can reach it while another call waits for
 	// a native steer receipt. The exclusive path still handles refreshes.
 	if harness != "" && harness != "amplifier" {
+		// Native credential inspection can perform bounded I/O. Keep it
+		// outside admission locks so accepted controls remain reachable.
+		current := sdkRuntimeAdmissionIdentity(harness)
 		h.runtimeGate.RLock()
 		h.mu.Lock()
 		running, stopped := h.running, h.manualStopped
 		h.mu.Unlock()
-		current := sdkRuntimeFingerprint(harness)
 		ready := running && !stopped && current.Known && h.sidecarVersions[harness] == current
+		previous := h.sidecarVersions[harness]
+		compatibleBusy := running && !stopped && previous.canDefer(current)
 		h.runtimeGate.RUnlock()
 		if ready {
 			return nil
+		}
+		if running && !stopped && !current.Known {
+			return runtimeAdmissionRefused("Agent settings unavailable")
+		}
+		if running && !stopped && len(h.activeRuntimeChats(false)) > 0 {
+			if compatibleBusy {
+				return nil
+			}
+			// Refuse a new incompatible input before becoming a waiting
+			// writer. Accepted Stop/pause controls must remain reachable.
+			h.runtimeChangeEvidence(harness, previous, current, "admission-guarded")
+			return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
 		}
 	}
 	h.runtimeGate.Lock()
@@ -3645,6 +3661,11 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		if err := h.resume(ctx, c); err != nil {
+			var admission *runtimeAdmissionError
+			if errors.As(err, &admission) {
+				http.Error(w, admission.Error(), http.StatusConflict)
+				return
+			}
 			http.Error(w, err.Error(), 502)
 			return
 		}

@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, open, readFile, writeFile, rm, cp, realpath, rename, symlink, stat, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, cp, realpath, rename, symlink, stat, utimes } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import { startRuntimeProvider } from './codex-runtime-provider.mjs';
 
@@ -19,6 +19,7 @@ const nativeUpdate = process.env.CHISO_RUNTIME_VERIFY_CODEX_UPDATE;
 const artifacts = process.env.CHISO_RUNTIME_VERIFY_DIR;
 const store = process.env.CHISO_RUNTIME_VERIFY_STORE || 'file';
 const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
+const ownedKeychain = process.env.CHISO_RUNTIME_VERIFY_KEYCHAIN;
 assert.ok(['file', 'auto', 'keyring'].includes(store));
 if (store === 'keyring') assert.ok(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true', 'OS keyring mutations are allowed only in a disposable hosted Mac fixture');
 assert.ok(binary?.startsWith('/') && native?.startsWith('/') && artifacts?.startsWith('/'), 'Provide absolute binary, native Codex and artifact paths');
@@ -51,7 +52,8 @@ const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixtur
     access_token: `fixture-access-${iteration}`, refresh_token: `fixture-refresh-${iteration}`,
   }, last_refresh: new Date().toISOString(),
 });
-const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${store}"\n[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${apiKeyFixture}\n`;
+const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
+const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${store}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = true\n`;
 for (const path of roots) {
   await mkdir(path, { mode: 0o700 });
   await writeFile(join(path, 'auth.json'), JSON.stringify(authValue()), { mode: 0o600 });
@@ -71,42 +73,21 @@ const updateFile = nativeUpdate ? await realpath(nativeUpdate) : nativeFile;
 const updateVersion = (await execFile(updateFile, ['--version'], { env })).stdout.trim();
 assert.match(updateVersion, /^codex-cli \d/);
 if (nativeUpdate) assert.notEqual(updateVersion, nativeVersion, 'Version-upgrade qualification requires different native versions');
-let keyringCreated = false;
-async function nativeLogin(account) {
+let keyringAccount = '';
+async function seedOwnedKeyringAccount(account, malformed = false) {
   assert.equal(store, 'keyring'); assert.ok(apiKeyFixture);
-  const unusedFile = await readFile(join(codeRoot, 'auth.json'), 'utf8').catch(() => JSON.stringify(authValue()));
-  // The CLI reads to EOF. A private regular file makes EOF unambiguous on
-  // Darwin as well as Linux; its descriptor is the only credential transport.
-  const inputPath = join(fixture, 'keyring-input-' + randomBytes(6).toString('hex'));
-  await writeFile(inputPath, 'fixture-native-api-key-' + account + String.fromCharCode(10), { mode: 0o600, flag: 'wx' });
-  const input = await open(inputPath, 'r');
-  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: [input.fd, 'pipe', 'pipe'] });
-  const exited = new Promise(resolve => {
-    child.once('error', error => resolve({ exitCode: null, signal: null, spawnError: error.code }));
-    child.once('exit', (exitCode, signal) => resolve({ exitCode, signal }));
-  });
-  let output = '', timedOut = false;
+  assert.ok(ownedKeychain?.startsWith(process.env.RUNNER_TEMP + '/') && basename(ownedKeychain) === 'runtime-identity-owned.keychain-db', 'Require the explicitly owned hosted keychain');
+  // The direct-store namespace is pinned upstream in native 0.174 and 0.175.
+  // Seed only a synthetic entry; native Codex remains the credential reader
+  // and its actual model requests must demonstrate the selected fixture key.
+  keyringAccount = 'cli|' + createHash('sha256').update(await realpath(codeRoot)).digest('hex').slice(0,16);
   const started = Date.now();
-  const collect = data => { output = (output + data).slice(-2000); };
-  child.stdout.on('data', collect); child.stderr.on('data', collect);
-  const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, 10000);
   try {
-    await input.close(); await rm(inputPath);
-    const outcome = await exited;
-    const observation = { ...outcome, timedOut, elapsedMs: Date.now() - started,
-      diagnostic: output.replace(/fixture-native-api-key-[^\s"']+/g, '[fixture-key]').slice(-1000) };
-    (evidence.nativeKeyringLogins ||= []).push(observation);
-    assert.equal(outcome.exitCode, 0, 'Owned native keyring login failed: ' + JSON.stringify(observation));
-  }
-  finally { clearTimeout(timer); await input.close().catch(() => {}); await rm(inputPath, { force: true }); }
-  keyringCreated = true;
-  // Native keyring login removes its fallback file. Recreate the same unused
-  // fixture so this verification proves native store identity, not file churn.
-  await writeFile(join(codeRoot, 'auth.json'), unusedFile, { mode: 0o600 });
-  // The metadata file is an owned stand-in for the OS notification source;
-  // actual credential selection remains the unmodified native keyring backend.
-  await utimes(keychain, new Date(), new Date());
+    await execFile('/usr/bin/security', ['add-generic-password', '-U', '-A', '-a', keyringAccount, '-s', 'Codex Auth', '-w', malformed ? 'owned malformed credential fixture' : JSON.stringify(authValue(0, account)), ownedKeychain], { env, timeout: 10000 });
+  } catch (error) { throw Error('Owned synthetic keychain seed failed (' + error.code + ')'); }
+  (evidence.nativeKeyringSeeds ||= []).push({backend:'native-direct',elapsedMs:Date.now()-started});
 }
+
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const air = join(fixture, 'air');
 await writeFile(air, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(join(fixture, 'server.pid'))}\nprintf '%s\\n' "$XDG_RUNTIME_DIR" > ${quote(join(fixture, 'runtime.path'))}\nexec ${quote(binary)} serve --addr 127.0.0.1:${port} --no-auth\n`, { mode: 0o700 });
@@ -132,15 +113,28 @@ const create = async prompt => {
 };
 const settle = id => until('native completion ' + id, async () => { const current = await chat(id); return current.state === 'ready' ? current : false; });
 try {
-  if (store === 'keyring') await nativeLogin('fixture-workspace');
+  if (store === 'keyring') await seedOwnedKeyringAccount('fixture-workspace');
   server = spawn('make', ['-o', 'web-public', '-o', 'sdk-chat-deps', 'dev-local', 'AIR=' + air, 'DEV_LOCAL_NAME=' + profile, `DEV_LOCAL_ADDR=127.0.0.1:${port}`], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', data => { serverLog += data; }); server.stderr.on('data', data => { serverLog += data; });
   await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); }, 120000);
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   evidence.browserErrors = [];
-  page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push(String(error).slice(0, 800)); });
+  page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push((error.stack || String(error)).slice(0, 2000)); });
   await page.goto(base); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
+  await page.goto(base + '/#chat=new');
+  await page.getByRole('textbox', {name:'First message',exact:true}).waitFor();
+  await page.evaluate(path => { window.__muxtermDesktopBrowser={chooseChatFolder:true,send:message => window.dispatchEvent(new CustomEvent('muxterm-folder-chosen',{detail:{id:message.id,path}}))}; },cwd);
+  const folderFailure = route => route.request().method()==='POST' ? route.fulfill({status:503,body:'Owned folder failure'}) : route.continue();
+  await page.route(base+'/api/sdk-projects',folderFailure);
+  await page.getByRole('button',{name:'Session location',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Add local folder…',exact:true}).click();
+  await page.getByRole('menu',{name:'Session location',exact:true}).getByText('Choose another folder',{exact:true}).waitFor();
+  assert.equal(await page.locator('chiso-new-chat').locator('.content > chiso-ui-feedback').count(),0);
+  await page.screenshot({path:join(artifacts,'folder-recovery-menu.png'),animations:'disabled'});
+  evidence.cases.push({case:'folder failure remains scoped to the existing location menu'});
+  await page.unroute(base+'/api/sdk-projects',folderFailure);
+  await page.evaluate(() => { delete window.__muxtermDesktopBrowser; });
   const primary = await create('PRIMARY_HOLD_264: remain active until the owned provider is released.');
   evidence.primary = primary;
   await until('real native inference request', () => provider.observations.some(row => row.hold));
@@ -208,6 +202,39 @@ try {
     evidence.cases.push({ case: 'real composer retains rejected boundary draft', outcome: 'not-sent', status: rejected.status() });
   } finally { await writeFile(configPath, config); }
   await composer.fill('');
+  // Delay only the real server's definite refusal. A new composition must
+  // survive together with the refused text in the ordinary persisted draft.
+  const submissionUrl = base + '/api/sdk-chats/' + primary.id;
+  await page.evaluate(target => {
+    const original = globalThis.fetch;
+    let release, held = false;
+    const hold = new Promise(resolve => { release = resolve; });
+    window.__work264Refusal = {seen:false,release,restore:() => {globalThis.fetch=original;}};
+    globalThis.fetch = async (input,init) => {
+      const response = await original(input,init);
+      if (!held && new URL(input instanceof Request ? input.url : String(input),location.href).href === target && (init?.method || 'GET') === 'POST') {
+        held = true;
+        Object.assign(window.__work264Refusal,{seen:true,status:response.status,outcome:response.headers.get('X-Chiso-Input-Outcome'),id:JSON.parse(init.body).id});
+        await hold;
+      }
+      return response;
+    };
+  },submissionUrl);
+  try {
+    await writeFile(configPath, 'model = "');
+    await composer.fill('REFUSED_ORIGINAL_264');
+    await page.getByRole('button', {name:'Steer current task', exact:true}).click();
+    const actualRefusal = await until('real browser refusal held',() => page.evaluate(() => window.__work264Refusal.seen ? {status:window.__work264Refusal.status,outcome:window.__work264Refusal.outcome,id:window.__work264Refusal.id} : false));
+    assert.equal(actualRefusal.status,409); assert.equal(actualRefusal.outcome,'not-sent');
+    await composer.fill('NEWER_COMPOSITION_264');
+    await page.evaluate(() => {window.__work264Refusal.release();window.__work264Refusal.restore();});
+    await until('both authored drafts restored', async () => await composer.inputValue() === 'REFUSED_ORIGINAL_264\n\nNEWER_COMPOSITION_264');
+    await page.reload(); await composer.waitFor();
+    assert.equal(await composer.inputValue(), 'REFUSED_ORIGINAL_264\n\nNEWER_COMPOSITION_264');
+    assert.equal((await history(primary.id)).filter(event => event.type === 'input.accepted' && event.inputId === actualRefusal.id).length, 0);
+    evidence.cases.push({case:'definite refusal preserves newer composition across reload without replay',inputId:actualRefusal.id});
+  } finally { await page.evaluate(() => {window.__work264Refusal?.release();window.__work264Refusal?.restore();}).catch(()=>{}); await writeFile(configPath,config); }
+  await composer.fill('');
   const refused = async (label, mutate, restore) => {
     const inputId = randomBytes(16).toString('hex'); let result;
     try {
@@ -221,8 +248,10 @@ try {
   await refused('unknown settings', () => writeFile(configPath, 'model = "'), () => writeFile(configPath, config));
   await refused('permission boundary', () => writeFile(configPath, 'sandbox_mode = "read-only"\n' + config), () => writeFile(configPath, config));
   if (store === 'keyring') {
-    await refused('native keyring account boundary with unchanged auth file', () => nativeLogin('another-fixture-workspace'), () => nativeLogin('fixture-workspace'));
+    const unchangedKeychainHint = await stat(keychain);
+    await refused('native keyring account boundary with unchanged filesystem hints', () => seedOwnedKeyringAccount('another-fixture-workspace'), () => seedOwnedKeyringAccount('fixture-workspace'));
     assert.equal(await readFile(authPath, 'utf8'), originalAuth, 'This boundary must come from native keyring selection');
+    assert.equal((await stat(keychain)).mtimeMs,unchangedKeychainHint.mtimeMs,'External keyring changes must not depend on a login-file hint');
   } else await refused('account boundary', () => writeFile(authPath, JSON.stringify(authValue(4, 'another-fixture-workspace'))), () => writeFile(authPath, originalAuth));
   const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
   await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));
@@ -269,6 +298,22 @@ try {
   assert.ok(provider.observations.some(row => row.path === '/v2/responses'), 'Actual native inference must use the changed provider route');
   if (apiKeyFixture) assert.ok(provider.observations.filter(row => row.path.endsWith('/responses')).every(row => row.fixtureApiKey), 'Actual native inference must use only the scoped fixture key');
   evidence.cases.push({ case: 'genuine config change adopted by actual native inference', path: '/v2/responses', instanceId: evidence.configAdopted.instanceId });
+  if (store === 'keyring') {
+    const warm = await create('Reply NATIVE_PROVIDER_CONFIRMED before the owned credential-read failure.');await settle(warm.id);
+    const unknownID=randomBytes(16).toString('hex');
+    const unchangedHints=[await stat(authPath),await stat(keychain)];
+    try {
+      await seedOwnedKeyringAccount('fixture-workspace',true);
+      const refusedUnknown=await api(`/api/sdk-chats/${warm.id}`,{id:unknownID,content:'This uncertain credential observation must never reach native input.'});
+      assert.equal(refusedUnknown.status,409,JSON.stringify(refusedUnknown));assert.equal(refusedUnknown.outcome,'not-sent');
+      assert.deepEqual((await api(`/api/sdk-chats/${warm.id}/input-receipts?ids=${unknownID}`)).data.accepted,[]);
+      assert.equal((await stat(authPath)).mtimeMs,unchangedHints[0].mtimeMs);assert.equal((await stat(keychain)).mtimeMs,unchangedHints[1].mtimeMs);
+      evidence.cases.push({case:'failed fresh native keyring observation refuses idle input despite warm prior identity',inputId:unknownID});
+    } finally {await seedOwnedKeyringAccount('fixture-workspace');}
+    const explicit=await api(`/api/sdk-chats/${warm.id}`,{id:randomBytes(16).toString('hex'),content:'Reply NATIVE_PROVIDER_CONFIRMED after explicitly sending with restored owned credentials.'});
+    assert.equal(explicit.status,202,JSON.stringify(explicit));await settle(warm.id);
+  }
+  assert.deepEqual(evidence.browserErrors,[],'Unexpected browser exceptions');
   evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, updateVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
 } catch (error) {
   evidence.error = String(error); console.error(error); process.exitCode = 1;
@@ -297,7 +342,7 @@ try {
     } else { evidence.cleanupError = 'Runtime ownership handshake unavailable'; process.exitCode = 1; }
   }
   await provider.close();
-  if (keyringCreated) await execFile(executable, ['logout'], { env, timeout: 10000 }).catch(error => { evidence.keyringCleanupError = 'Owned native keyring logout failed: ' + error.code; process.exitCode = 1; });
+  if (keyringAccount) await execFile('/usr/bin/security', ['delete-generic-password', '-a', keyringAccount, '-s', 'Codex Auth', ownedKeychain], { env, timeout: 10000 }).catch(error => { evidence.keyringCleanupError = 'Owned synthetic keychain cleanup failed: ' + error.code; process.exitCode = 1; });
   await writeFile(join(artifacts, 'server.log'), serverLog);
   await writeFile(join(artifacts, 'verification.json'), JSON.stringify(evidence, null, 2));
 }

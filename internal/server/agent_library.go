@@ -602,7 +602,7 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 	var identity sdkRuntimeIdentity
 	defaults := ""
 	if id == "codex" {
-		identity = sdkRuntimeFingerprint(id)
+		identity = sdkRuntimeAdmissionIdentity(id)
 		defaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
 	}
 	l := s.agentLibrary
@@ -671,13 +671,13 @@ func (s *Server) checkLibraryAgent(parent context.Context, id string, force bool
 		var currentIdentity sdkRuntimeIdentity
 		currentDefaults := ""
 		if id == "codex" {
-			currentIdentity = sdkRuntimeFingerprint(id)
+			currentIdentity = sdkRuntimeAdmissionIdentity(id)
 			currentDefaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
 			// This is a bounded read-only authentication recheck, before any
 			// chat/input admission. It never retries an input or native action.
 			if !ready && currentIdentity.Known && currentIdentity == c.identity && currentDefaults == c.defaults && ctx.Err() == nil {
 				ready = s.inspectNewChatHarness(ctx, id)
-				currentIdentity = sdkRuntimeFingerprint(id)
+				currentIdentity = sdkRuntimeAdmissionIdentity(id)
 				currentDefaults = runtimeIdentityDigest(s.aiHarnessDefault(id))
 			}
 		}

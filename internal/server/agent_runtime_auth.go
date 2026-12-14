@@ -18,12 +18,17 @@ import (
 	"github.com/kenotron-ms/chiso/internal/agentproc"
 )
 
-var nativeAuthIdentityCache struct {
-	sync.Mutex
+type nativeAuthIdentityObservation struct {
 	key, identity string
+	checkedAt     time.Time
 }
 
-func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any) (string, error) {
+var nativeAuthIdentityCache struct {
+	sync.Mutex
+	entries map[string]nativeAuthIdentityObservation
+}
+
+func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh bool) (string, error) {
 	if harness != "codex" {
 		return "", nil
 	}
@@ -58,14 +63,24 @@ func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any) (stri
 	key := runtimeIdentityDigest([]any{settings, hint, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
 	nativeAuthIdentityCache.Lock()
 	defer nativeAuthIdentityCache.Unlock()
-	if nativeAuthIdentityCache.key == key {
-		return nativeAuthIdentityCache.identity, nil
+	// Filesystem hints cannot authoritatively invalidate a Linux Secret
+	// Service or a non-default keychain. Admission always samples native auth;
+	// background observation only reuses a short-lived result.
+	previous := nativeAuthIdentityCache.entries[harness]
+	if !fresh && previous.key == key && time.Since(previous.checkedAt) < 3*time.Second {
+		return previous.identity, nil
 	}
 	identity, err := readNativeCodexAuthIdentity(path)
 	if err != nil {
+		// A failed fresh sample must not fall back to a prior successful
+		// background observation on the following lifecycle check.
+		delete(nativeAuthIdentityCache.entries, harness)
 		return "", errors.New("credential identity unavailable")
 	}
-	nativeAuthIdentityCache.key, nativeAuthIdentityCache.identity = key, identity
+	if nativeAuthIdentityCache.entries == nil {
+		nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
+	}
+	nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, checkedAt: time.Now()}
 	return identity, nil
 }
 
@@ -120,7 +135,7 @@ func readNativeCodexAuthIdentity(path string) (string, error) {
 		}
 		return nil, errors.New("native credential inspection ended")
 	}
-	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": "1"}}); err != nil {
+	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
 		return "", err
 	}
 	if err := encoder.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
@@ -146,6 +161,26 @@ func readNativeCodexAuthIdentity(path string) (string, error) {
 	}
 	if status.AuthMethod == "apikey" && status.AuthToken != "" {
 		return runtimeIdentityDigest([]string{"native-api-key", status.AuthToken}), nil
+	}
+	// accountSession/list is the native selected-workspace contract in
+	// 0.174/0.175. It reads the retained login without provider network I/O.
+	if rawSessions, sessionErr := request("accountSession/list", map[string]bool{"refreshWorkspaceMetadata": false}); sessionErr == nil {
+		var sessions struct {
+			ActiveSessionID string `json:"activeSessionId"`
+			Sessions        []struct {
+				SessionID string `json:"sessionId"`
+				UserID    string `json:"userId"`
+				AccountID string `json:"selectedWorkspaceAccountId"`
+				Active    bool   `json:"isActive"`
+			} `json:"sessions"`
+		}
+		if json.Unmarshal(rawSessions, &sessions) == nil {
+			for _, session := range sessions.Sessions {
+				if session.Active && session.SessionID == sessions.ActiveSessionID && session.UserID != "" && session.AccountID != "" {
+					return runtimeIdentityDigest(session), nil
+				}
+			}
+		}
 	}
 	// Native account/read supplies the selected workspace as well as the user;
 	// a bearer JWT alone cannot prove the currently selected workspace.
