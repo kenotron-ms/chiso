@@ -24,7 +24,7 @@ export class ChisoNotificationBell extends LitElement {
   private suppressClick=false;
   private swipeTask?:number;
   private pressed?:NotificationReceipt;
-  private pressedAction?:{kind:string;sessionId?:string};
+  private pressedAction?:{kind:string;sessionId?:string;control:HTMLElement;pointerType:string};
   private retainedFocus?:HTMLElement;
   private pendingRevision=false;
   private changed=()=>{if(this.swipe)this.pendingRevision=true;else this.refreshHistory();};
@@ -86,7 +86,7 @@ export class ChisoNotificationBell extends LitElement {
     if(event.isPrimary && event.button===0 && !this.swipe) {
       this.pressed=notification;
       const control=event.composedPath().find(node=>node instanceof HTMLElement && node.dataset.notificationAction) as HTMLElement|undefined;
-      this.pressedAction=control ? {kind:control.dataset.notificationAction!,sessionId:control.dataset.notificationSessionId} : undefined;
+      this.pressedAction=control ? {kind:control.dataset.notificationAction!,sessionId:control.dataset.notificationSessionId,control,pointerType:event.pointerType} : undefined;
     }
     if(!this.swipe) this.suppressClick=false;
     if(event.pointerType!=='touch' || !event.isPrimary || !matchMedia(phoneNotificationMedia).matches || this.swipe) return;
@@ -133,6 +133,7 @@ export class ChisoNotificationBell extends LitElement {
     if(!pressed && !this.suppressClick) return;
     event.preventDefault();event.stopImmediatePropagation();
     if(this.suppressClick || !pressed || (event.currentTarget as HTMLElement).dataset.notificationId!==pressed.id) return;
+    if(action && action.pointerType!=='touch' && !event.composedPath().includes(action.control)) return;
     if(action?.kind==='activate' && !action.sessionId && window.getSelection()?.toString()) return;
     if(action?.kind==='activate') this.activateNotice(action.sessionId ? {...pressed,workId:undefined,sessionId:action.sessionId} : pressed);
     else if(action?.kind==='dismiss') void this.dismissNotice(pressed);

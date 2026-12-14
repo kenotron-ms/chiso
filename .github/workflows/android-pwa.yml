@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   installed-pwa:
+    name: ${{ inputs.notifications_only && 'notification-native-touch' || 'installed-pwa' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

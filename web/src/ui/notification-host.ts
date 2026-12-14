@@ -220,6 +220,7 @@ export class ChisoNotificationHost extends LitElement {
       const restore = !this.restored;
       this.restored = true;
       const rows=appNotifications.history;
+      const announced:NotificationReceipt[]=[];
       for(const id of this.claimed) if(!rows.some(row=>row.id===id && row.presented && row.presenter===appNotifications.windowId)) this.claimed.delete(id);
       if(restore) for(const row of rows) if(row.presented && row.presenter===appNotifications.windowId && ['error','warning'].includes(row.severity)) this.claimed.add(row.id);
       for (const [id,item] of this.visible) {
@@ -227,12 +228,14 @@ export class ChisoNotificationHost extends LitElement {
         if(!current || current.dismissed) { this.visible.delete(id); stack.dismiss(item.id); }
         else {
           if(!current.presented) {
+            if(announced.length) {this.pumpAgain=true;break;}
             if(await appNotifications.claim(id)) this.claimed.add(id);
             this.pumpAgain=true;return;
           }
           if(current.presenter!==appNotifications.windowId) {this.visible.delete(id);stack.dismiss(item.id);continue;}
           if((current.revision || 0)>(item.notification.revision || 0)) {
             this.renderCard(stack,current,item.id);
+            if(current.type==='work.attention' && (current.attentionVersion ?? current.occurrences ?? 0)>(item.notification.attentionVersion ?? item.notification.occurrences ?? 0)) announced.push(current);
             item.notification=current;
           }
           this.claimed.delete(id);
@@ -244,10 +247,12 @@ export class ChisoNotificationHost extends LitElement {
       for (const n of pending) latest.set(n.type==='work.state' && n.workId ? `work:${n.host || ''}:${n.workId}` : n.id, n);
       for (const n of pending) if (n.type==='work.state' && n.workId && latest.get(`work:${n.host || ''}:${n.workId}`)?.id !== n.id) {
         this.claimed.delete(n.id);
-        if(!n.presented) {await appNotifications.claim(n.id);this.pumpAgain=true;return;}
+        if(!n.presented) {
+          if(announced.length) {this.pumpAgain=true;break;}
+          await appNotifications.claim(n.id);this.pumpAgain=true;return;
+        }
       }
       this.viewport();
-      const announced:NotificationReceipt[]=[];
       const priority={error:0,warning:1,info:2,success:3};
       for (const n of [...latest.values()].sort((a,b)=>priority[a.severity]-priority[b.severity])) {
         // Claim without changing the live stack, then restart from fresh state.
