@@ -158,12 +158,23 @@ export class ChisoWorkBubbles extends LitElement {
       const manager=this.manager=createBubbles(this.options());
       manager.on('dismiss',({id})=>{
         if(this.manager!==manager)return;
-        // A committed library exit owns this member until removal.
-        const slot=this.slots.get(id);if(slot)slot.dismissing=true;
+        // Persist intent before a view change can cancel the visual exit.
+        const slot=this.slots.get(id);
+        if(slot) {
+          slot.dismissing=true;
+          const control=slot.icon.closest<HTMLElement>('[role=button]');
+          if(control){control.setAttribute('aria-hidden','true');control.removeAttribute('aria-label');control.tabIndex=-1;control.style.pointerEvents='none';}
+          const panel=slot.content.closest('[role=region]');panel?.setAttribute('aria-hidden','true');panel?.removeAttribute('aria-label');
+        }
+        this.dismissBubble(id);
       });
       manager.on('remove',({id,reason})=>{
         if(this.manager!==manager)return;
+        const slot=this.slots.get(id);
+        if(this.ids.includes(id) && slot?.icon.isConnected)return;
         this.slots.delete(id);
+        // A later explicit Watch is reconciled after the committed exit.
+        this.requestUpdate();
         if(reason==='user' && !this.ids.length && document.hasFocus() && this.focusStranded())this.focusRemaining();
       });
       this.paint=new MutationObserver(()=>notifyNativeLayers());
@@ -186,7 +197,7 @@ export class ChisoWorkBubbles extends LitElement {
       const ref=(item?.reference || 'Work unavailable')+(machine ? ` on ${sdkChats.remoteHosts.find(host=>host.id===machine)?.name || machine}` : '');
       render(html`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" opacity=".15"/>${p===undefined ? nothing : svg`<circle cx="24" cy="24" r="22" pathLength="100" stroke-dasharray=${`${p} 100`}/>`}</svg><span>${item?.reference?.replace(/^Work\s*/,'') || '?'}</span>`,slot.icon);
       render(this.card(id),slot.content);
-      if(!slot.dismissing)this.manager.add({id,label:`${ref}: ${this.planLabel(item,p)}`,icon:slot.icon,content:slot.content,onDismiss:()=>this.dismissBubble(id)});
+      if(!slot.dismissing)this.manager.add({id,label:`${ref}: ${this.planLabel(item,p)}`,icon:slot.icon,content:slot.content});
     }
     if(restoreFocus)this.focusRemaining();
   }
