@@ -247,7 +247,7 @@ export class ChisoSidebar extends LitElement {
           ${icon(Plus, { size: 20 })}<span>New chat</span>
         </chiso-ui-button>
         <div class="app-actions">
-        ${this.notificationsActive ? html`<chiso-notification-bell compact placement="top-end"></chiso-notification-bell>` : nothing}
+        ${this.notificationsActive ? html`<chiso-notification-bell compact sheet placement="top-end"></chiso-notification-bell>` : nothing}
         <chiso-ui-button class="drawer-settings" icon-only size="large" variant="secondary" accessible-label="Settings" tooltip="Settings"
           @click=${() => this.dispatchEvent(new CustomEvent('launcher-action', { detail: { action: 'settings' }, bubbles: true, composed: true }))}>
           ${icon(Settings, { size: 20 })}

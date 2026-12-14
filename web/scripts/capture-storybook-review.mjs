@@ -6,6 +6,8 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file: 'notification-drawer-history-701.png', id: 'ui-notification-history--drawer', width: 701, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
+  { file: 'notification-drawer-history-767.png', id: 'ui-notification-history--drawer', width: 767, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
   { file: 'notifications-app-navigation.png', id: 'shell-global-notification-actions--new-chat', width: 1200, height: 800, ready: 'chiso-sidebar chiso-notification-bell' },
   { file: 'notifications-drawer-390.png', id: 'shell-global-notification-actions--phone', width: 390, height: 844, ready: 'chiso-sidebar chiso-notification-bell' },
   { file: 'notifications-drawer-320.png', id: 'shell-global-notification-actions--phone', width: 320, height: 740, ready: 'chiso-sidebar chiso-notification-bell' },

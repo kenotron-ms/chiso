@@ -6,7 +6,7 @@ import { appNotifications } from '../lib/app-notifications.js';
 import './notification-bell.js';
 import './notification-host.js';
 import type { ChisoNotificationBell } from './notification-bell.js';
-const meta:Meta={title:'UI/Notification history',component:'chiso-notification-bell',parameters:{layout:'fullscreen'},render:()=>html`<nav aria-label="App actions" style="position:fixed;bottom:16px;left:16px;display:flex;align-items:center;gap:4px"><chiso-notification-bell compact placement="top-start"></chiso-notification-bell><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Settings">${icon(Settings,{size:18})}</chiso-ui-button></nav><chiso-notification-host></chiso-notification-host>`};
+const meta:Meta={title:'UI/Notification history',component:'chiso-notification-bell',parameters:{layout:'fullscreen'},render:args=>html`<nav aria-label="App actions" style="position:fixed;bottom:16px;left:16px;display:flex;align-items:center;gap:4px"><chiso-notification-bell compact .sheet=${!!args.sheet} placement="top-start"></chiso-notification-bell><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Settings">${icon(Settings,{size:18})}</chiso-ui-button></nav><chiso-notification-host></chiso-notification-host>`};
 export default meta;
 type Story=StoryObj;
 async function clear(){await appNotifications.dismissAll(appNotifications.history);}
@@ -24,3 +24,5 @@ export const DismissAll:Story={play:async(context)=>{await WorkOnly.play?.(conte
 export const Phone:Story={...WorkOnly,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Light:Story={...WorkOnly,globals:{appMode:'light'}};
 export const Dark:Story={...WorkOnly,globals:{appMode:'dark'}};
+
+export const Drawer:Story={...WorkOnly,args:{sheet:true}};

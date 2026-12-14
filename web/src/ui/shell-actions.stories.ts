@@ -11,7 +11,7 @@ import '../components/chiso-sidebar.js';
 const meta:Meta = {
   title:'Shell/Global notification actions', component:'chiso-shell-actions', parameters:{layout:'fullscreen',fullBleed:true},
   render:args=>{
-    return html`<div style="display:flex;height:100dvh"><chiso-sidebar style="width:${args.compact ? '100%' : '280px'}" .drawer=${!!args.compact}></chiso-sidebar><main style="flex:1;min-width:0;${args.compact ? 'display:none' : ''}">
+    return html`<div style="display:flex;height:100dvh"><chiso-sidebar style="width:${args.compact ? '100%' : '280px'};${args.compact ? 'min-width:0;max-width:none' : ''}" .drawer=${!!args.compact}></chiso-sidebar><main style="flex:1;min-width:0;${args.compact ? 'display:none' : ''}">
       <chiso-ui-screen-header context="screen" heading=${args.heading || 'New Chat'} show-on-phone>
         <chiso-shell-actions slot="shell-actions" context="screen" .compact=${!!args.compact} .library=${!!args.library} .utility=${!!args.utility} .utilityOpen=${!!args.utilityOpen}></chiso-shell-actions>
       </chiso-ui-screen-header>

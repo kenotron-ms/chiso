@@ -10,6 +10,8 @@ import { sheetMotion, dismissSheet, resumeSheet, trackSheetViewport, consumeOuts
 @customElement('chiso-ui-menu')
 export class ChisoUIMenu extends LitElement {
   @property({type:Boolean}) content = false;
+  /** Explicit drawer surfaces retain sheet layout and focus behavior. */
+  @property({type:Boolean}) sheet = false;
   @property() label = 'Actions';
   @property({ attribute:false }) reference: PopupReference | null = null;
   @property() placement: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' = 'bottom-end';
@@ -66,21 +68,19 @@ export class ChisoUIMenu extends LitElement {
       -webkit-user-select:none; user-select:none;
     }
     ::slotted([role='separator']) { display:block; height:var(--ui-divider-thickness); margin:var(--ui-space-3) var(--ui-space-2); background:var(--ui-border); }
-    @media(max-width:700px) {
-      :host {
-        position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 var(--ui-sheet-bottom,0px); width:100vw; min-width:0; max-width:none;
-        max-height:min(78dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)),var(--ui-dialog-height)); padding:var(--ui-space-6) var(--ui-space-6) calc(var(--ui-space-6) + env(safe-area-inset-bottom));
-        border-radius:var(--ui-radius-xl) var(--ui-radius-xl) 0 0; border-bottom:0; box-shadow:var(--ui-shadow-sheet);
-      }
-      :host::before { content:''; display:block; width:var(--ui-control-md); height:var(--ui-space-2); margin:0 auto var(--ui-space-5); border-radius:var(--ui-radius-pill); background:var(--ui-border); }
+    :host([data-sheet]) {
+      position:fixed; z-index:var(--ui-z-sheet); inset:auto 0 var(--ui-sheet-bottom,0px); width:100vw; min-width:0; max-width:none;
+      max-height:min(78dvh,calc(var(--ui-sheet-viewport-height,100dvh) - var(--ui-space-8)),var(--ui-dialog-height)); padding:var(--ui-space-6) var(--ui-space-6) calc(var(--ui-space-6) + env(safe-area-inset-bottom));
+      border-radius:var(--ui-radius-xl) var(--ui-radius-xl) 0 0; border-bottom:0; box-shadow:var(--ui-shadow-sheet);
     }
+    :host([data-sheet])::before { content:''; display:block; width:var(--ui-control-md); height:var(--ui-space-2); margin:0 auto var(--ui-space-5); border-radius:var(--ui-radius-pill); background:var(--ui-border); }
   `;
 
   override updated(changed: Map<string, unknown>): void {
-    if (!this.stopFloating || changed.has('reference') || changed.has('placement')) {
+    if (!this.stopFloating || changed.has('reference') || changed.has('placement') || changed.has('sheet')) {
       this.stopFloating?.();
       const reference = this.reference || this.previousElementSibling || this.parentElement;
-      if (reference) this.stopFloating = floatPopup(reference, this, this.placement);
+      if (reference) this.stopFloating = floatPopup(reference, this, this.placement, 6, this.sheet ? 'always' : true);
     }
   }
   async dismissMotion(): Promise<void> {
