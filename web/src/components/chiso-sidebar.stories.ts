@@ -1,3 +1,4 @@
+import { inertWhen } from '../lib/inert-background.js';
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { LitElement, css, html } from 'lit';
 import { navigationPaneMotion } from '../ui/utility-pane-motion.js';
@@ -96,7 +97,7 @@ class SidebarMotionStory extends LitElement {
   `];
   override render() {
     return html`<div class="shell ${this.narrowSidebar ? 'narrow' : ''}">
-      <chiso-sidebar class="navigation-motion" ?data-open=${!this.closed} ?inert=${this.closed} aria-hidden=${this.closed} .selectedSDKChat=${'sidebar-claude'}></chiso-sidebar>
+      <chiso-sidebar class="navigation-motion" ?data-open=${!this.closed} ${inertWhen(this.closed)} aria-hidden=${this.closed} .selectedSDKChat=${'sidebar-claude'}></chiso-sidebar>
       <chiso-ui-pane-divider fixed></chiso-ui-pane-divider>
       <main><header>
         <chiso-ui-button @click=${() => { this.closed = !this.closed; }}>${this.closed ? 'Show sidebar' : 'Hide sidebar'}</chiso-ui-button>

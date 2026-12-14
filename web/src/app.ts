@@ -1,3 +1,4 @@
+import { inertWhen, hasModalBackground } from './lib/inert-background.js';
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
 import './components/chiso-work-bubbles.js';
@@ -2034,7 +2035,7 @@ export class ChisoApp extends LitElement {
 
     return html`
       ${this._renderWorkBubbles()}
-      <div class="window-chrome ${isWide ? 'integrated' : ''}" ?inert=${onboardingScreen}>
+      <div class="window-chrome ${isWide ? 'integrated' : ''}" ${inertWhen(onboardingScreen)}>
         <chiso-title-bar window-chrome .chatTitle=${chatTitle}></chiso-title-bar>
       </div>
       ${!isWide && !settingsPage && !onboardingScreen && !selectedSDKChat ? html`<chiso-title-bar
@@ -2051,7 +2052,7 @@ export class ChisoApp extends LitElement {
         @drawer-toggle="${this._onDrawerToggle}"
         @voice-transcript="${this._onVoiceTranscript}"
       ></chiso-title-bar>` : ''}
-      <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel || onboardingScreen}>
+      <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ${inertWhen(settingsPage || !!this._paletteProjectPanel || onboardingScreen)}>
           <chiso-sidebar
             class="navigation-motion"
             .notificationsActive=${isWide && !this._sidebarCollapsed}
@@ -2059,7 +2060,7 @@ export class ChisoApp extends LitElement {
             .backdrop=${store.config.theme.backdrop}
             ?hidden=${!isWide}
             ?data-open=${!this._sidebarCollapsed}
-            ?inert=${!isWide || this._sidebarCollapsed}
+            ${inertWhen(!isWide || this._sidebarCollapsed)}
             aria-hidden=${!isWide || this._sidebarCollapsed}
             .newChatActive="${this._sdkChatId === 'new'}"
             .terminalActive="${this._sdkChatId === null}"
@@ -2127,7 +2128,7 @@ export class ChisoApp extends LitElement {
                   @layout-save="${this._onLayoutSave}"
                 ></chiso-dock>
                 ${(this._terminalUtilityOpen || this._terminalUtilityMounted) && !this._sdkChatId ? html`
-                  <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ?inert=${!this._terminalUtilityOpen} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
+                  <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ${inertWhen(!this._terminalUtilityOpen)} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
                     style=${this._terminalFilesWidth === undefined ? '' : `--terminal-files-width:${this._terminalFilesWidth}px`}>
                     <chiso-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
                       aria-orientation="vertical" aria-controls="terminal-files" tabindex="0"
@@ -3271,7 +3272,7 @@ export class ChisoApp extends LitElement {
     if (event.key.toLowerCase() !== 'p' || event.altKey || event.shiftKey || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu[content][data-sheet]'))) return;
+    if (hasModalBackground() || event.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu[content][data-sheet]'))) return;
     this._openPalette('all');
   };
   private _onPaletteOpen = (event: Event): void => {

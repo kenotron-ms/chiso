@@ -1,4 +1,5 @@
 import type { ResolvedConfig } from './config';
+import { hasModalBackground } from './inert-background.js';
 
 export type Keys = ResolvedConfig['keys'];
 
@@ -16,7 +17,7 @@ export interface UIActions {
 }
 
 function modalOwnsKey(event: KeyboardEvent): boolean {
-  return event.composedPath().some(node => node instanceof Element && node.getAttribute('aria-modal') === 'true');
+  return hasModalBackground() || event.composedPath().some(node => node instanceof Element && node.getAttribute('aria-modal') === 'true');
 }
 
 /** Normalizes a KeyboardEvent to a canonical chord string: ctrl+alt+shift+meta+key. */
