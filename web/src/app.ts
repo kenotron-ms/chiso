@@ -943,7 +943,7 @@ export class ChisoApp extends LitElement {
       const bell = sidebar?.shadowRoot?.querySelector('chiso-notification-bell')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button');
       const chat = this.renderRoot.querySelector('chiso-sdk-chat')?.shadowRoot;
       const title = this.renderRoot.querySelector('chiso-title-bar.mobile-title-bar')?.shadowRoot;
-      const utility = chat?.querySelector('aside.drawer[data-open] chiso-sdk-utility')?.shadowRoot;
+      const utility = chat?.querySelector('aside.drawer[data-open] chiso-sdk-utility');
       const targets = this._layoutMode === 'wide'
         ? [bell, this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position chiso-ui-button')]
         : [bell, chat?.querySelector<HTMLElement>('.mobile-nav'),
