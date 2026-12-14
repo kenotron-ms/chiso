@@ -2163,6 +2163,7 @@ export class ChisoApp extends LitElement {
       ${onboardingScreen ? html`<section class="onboarding-screen" aria-label="AI setup"><chiso-agent-onboarding
         .config=${store.config} .loading=${this._onboarding==='loading'} .loadError=${this._onboardingError}
         @onboarding-terminal=${()=>{this._leaveOnboarding();this._onTerminalOpen();}}
+        @chat-open=${this._onChatOpen}
         @onboarding-retry=${()=>void this._loadOnboarding()} @onboarding-complete=${this._onOnboardingComplete}
       ></chiso-agent-onboarding></section>` : ''}
       ${!onboardingScreen && this._overlayPanel ? html`
