@@ -31,6 +31,7 @@ export class ChisoNotificationHost extends LitElement {
   private adapted = false;
   private lastQueuedCount = 0;
   private pointers=new Set<number>();
+  private interactionTask?:number;
   private phone?:boolean;
   static override styles = css`
     :host { font:var(--ui-text-md)/1.45 var(--ui-font-sans); color:var(--ui-text); }
@@ -51,6 +52,8 @@ export class ChisoNotificationHost extends LitElement {
     void this.updateComplete.then(this.changed);
   }
   override disconnectedCallback() {
+    window.clearTimeout(this.interactionTask);
+    this.pointers.clear();
     window.removeEventListener('resize',this.viewport);
     window.removeEventListener('pointerup',this.interactionEnd,true);
     window.removeEventListener('pointercancel',this.interactionEnd,true);
@@ -81,12 +84,17 @@ export class ChisoNotificationHost extends LitElement {
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
   private interactionEnd = (event:PointerEvent) => {
     if(!this.pointers.delete(event.pointerId) || this.pointers.size) return;
-    // Finish Sonner's current event before applying queued receipt/layout updates.
-    queueMicrotask(()=>{
+    // Browser events can run microtasks between capture and target listeners.
+    // Let Sonner finish pointerup and its compatibility click before replacing
+    // an older Work state with a queued receipt.
+    window.clearTimeout(this.interactionTask);
+    this.interactionTask=window.setTimeout(()=>{
+      this.interactionTask=undefined;
+      if(!this.isConnected || this.pointers.size) return;
       const stack=this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       stack?.configure({expand:!!stack.shadowRoot?.activeElement});
       this.viewport();this.changed();
-    });
+    },0);
   };
   private renderCard(stack:SonnerElement,n:NotificationReceipt,id:number) {
     const toast=stack.getToasts().find(t=>t.id===id);

@@ -20,11 +20,11 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
   const session=await page.context().newCDPSession(page);
   const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
   const opened=()=>page.evaluate(()=>window.__notificationTouchOpens.length);
-  const seed=async id=>{
-    await page.evaluate(({key,id})=>{
-      localStorage.setItem(key,JSON.stringify({rows:[{id,type:'work.attention',workId:'notification-touch-fixture',severity:'error',title:'Android notification fixture',detail:'Review the recorded outcome.',at:new Date().toISOString()}],dismissed:[]}));
+  const seed=async (id,extra={})=>{
+    await page.evaluate(({key,id,extra})=>{
+      localStorage.setItem(key,JSON.stringify({rows:[{id,type:'work.attention',workId:'notification-touch-fixture',severity:'error',title:'Android notification fixture',detail:'Review the recorded outcome.',at:new Date().toISOString(),...extra}],dismissed:[]}));
       window.dispatchEvent(new StorageEvent('storage',{key}));
-    },{key,id});
+    },{key,id,extra});
     const row=page.locator(`chiso-notification-host [data-notification-id="${id}"]`);
     await row.waitFor({state:'visible'});await page.waitForTimeout(500);
     return row;
@@ -51,6 +51,28 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
     await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).dismissed.includes('android-notification-swipe'),key);
     assert.equal(await opened(),1);
     observations.cases.push('OS touch swipe dismisses without primary activation');
+
+    row=await seed('android-notification-old-state',{type:'work.state',workId:'shared-notification-work'});
+    await page.evaluate(()=>{
+      function find(root){for(const node of root.querySelectorAll('*')){if(node.localName==='chiso-notification-host')return node;if(node.shadowRoot){const found=find(node.shadowRoot);if(found)return found;}}}
+      const toast=find(document).shadowRoot.querySelector('sonner-toaster').getToasts().find(toast=>toast.el.dataset.notificationId==='android-notification-old-state');
+      const original=toast.dismiss.bind(toast);window.__notificationTouchDismissals=0;
+      toast.dismiss=()=>{window.__notificationTouchDismissals++;return original();};
+    });
+    const oldBounds=await row.boundingBox();
+    await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:oldBounds.x+60,y:oldBounds.y+25,id:1}]});
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:oldBounds.x+120,y:oldBounds.y+25,id:1}]});
+    await page.evaluate(key=>{
+      const stored=JSON.parse(localStorage.getItem(key));stored.rows.push({id:'android-notification-new-state',type:'work.state',workId:'shared-notification-work',severity:'warning',title:'Updated native Work state',at:new Date().toISOString()});
+      localStorage.setItem(key,JSON.stringify(stored));window.dispatchEvent(new StorageEvent('storage',{key}));
+    },key);
+    await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:oldBounds.x+175,y:oldBounds.y+25,id:1}]});
+    await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).dismissed.includes('android-notification-old-state'),key);
+    await page.locator('chiso-notification-host [data-notification-id="android-notification-new-state"]').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>window.__notificationTouchDismissals),1);
+    assert.equal(await opened(),1);
+    observations.cases.push('A newer state for the same Work waits for swipe completion: one durable old dismissal and no primary activation');
 
     row=await seed('android-notification-cancel');
     const bounds=await row.boundingBox();
