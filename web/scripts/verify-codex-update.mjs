@@ -79,7 +79,7 @@ async function update(expectedCode,expectedVersion){
   await until('installed version visible',async()=>{const text=await page.locator('chiso-agent-library .details').innerText();return text.includes('Installed version '+expectedVersion)&&!text.includes('Updating…');});
   return settled;
  }
- await until('failed update visible',async()=>{const text=await page.locator('chiso-agent-library .details').innerText();return text.includes(a.updateError)&&!text.includes('Updating…');});
+ await until('failed update visible',async()=>{const text=await page.locator('chiso-agent-library .details').innerText();return text.includes('Update check unavailable')&&!text.includes('Updating…');});
  return a;
 }
 try{
@@ -100,7 +100,7 @@ try{
  server.stdout.on('data',data=>{serverLog+=data});server.stderr.on('data',data=>{serverLog+=data});
  await until('dev-local server',async()=>{if(server.exitCode!==null)throw Error('dev-local exited: '+serverLog);try{return (await fetch(base+'/api/ai/library')).ok}catch{return false}});
  browser=await chromium.launch({headless:true});page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(60000);
- await page.goto(base);await page.getByRole('button',{name:'Terminal',exact:true}).click();
+ await page.goto(base);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByRole('region',{name:'AI setup',exact:true}).waitFor({state:'detached'});await page.getByRole('button',{name:'Terminal',exact:true}).click();
  await page.getByRole('textbox',{name:'Terminal input'}).waitFor();
  await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'AI',exact:true}).click();await page.getByRole('button',{name:/^Codex\./}).click();
  let a=await until('incompatible metadata rejection',async()=>{const a=await agent();return a.updateError?a:false;});

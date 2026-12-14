@@ -290,7 +290,8 @@ def verify_notifications():
     wait_for("native view restored after dismiss all", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
     native("click-control", "Notifications")
     wait_for("empty native history", lambda: native_ready("has-control", "Close notifications"))
-    assert not native_ready("has-control", "Dismiss all")
+    wait_for("dismiss-all storage settled in reopened history",
+             lambda: native_ready("has-control", "Close notifications") and not native_ready("has-control", "Dismiss all"))
     native("click-control", "Close notifications")
     wait_for("native view restored after clear", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
     print("Footer Notifications sits left of Settings; real history read/clear/Escape and native view restoration passed", flush=True)

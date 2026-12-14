@@ -12,6 +12,7 @@ export class ChisoUIMenu extends LitElement {
   @property({type:Boolean}) content = false;
   /** Explicit drawer surfaces retain sheet layout and focus behavior. */
   @property({type:Boolean}) sheet = false;
+  @property({type:Boolean,attribute:'data-sheet'}) private sheetActive = false;
   @property() label = 'Actions';
   @property({ attribute:false }) reference: PopupReference | null = null;
   @property() placement: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' = 'bottom-end';
@@ -142,7 +143,7 @@ export class ChisoUIMenu extends LitElement {
   }
 
   override render() {
-    return html`<div role=${this.content ? "dialog" : "menu"} aria-label=${this.label || nothing} @keydown=${this.onKeyDown}><slot @slotchange=${this.focusFirst}></slot></div>`;
+    return html`<div role=${this.content ? "dialog" : "menu"} aria-label=${this.label || nothing} aria-modal=${this.content && this.sheetActive ? 'true' : nothing} @keydown=${this.onKeyDown}><slot @slotchange=${this.focusFirst}></slot></div>`;
   }
 }
 

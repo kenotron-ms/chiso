@@ -23,7 +23,7 @@ export class ChisoNotificationBell extends LitElement {
   static override styles = css`
     :host { display:flex; position:relative; -webkit-app-region:no-drag; app-region:no-drag; }
     .dot { position:absolute; top:20%; right:20%; width:var(--ui-space-3); height:var(--ui-space-3); border-radius:var(--ui-radius-pill); background:var(--ui-attention); pointer-events:none; }
-    chiso-ui-menu { --ui-menu-width:var(--ui-notification-history-width); width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-8))); padding:var(--ui-space-5); }
+    chiso-ui-menu:not([data-sheet]) { --ui-menu-width:var(--ui-notification-history-width); width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-8))); padding:var(--ui-space-5); }
     header, .actions { display:flex; align-items:center; gap:var(--ui-space-2); }
     .actions { flex-wrap:wrap; }
     .actions chiso-ui-button { min-width:0; max-width:100%; }
@@ -40,7 +40,6 @@ export class ChisoNotificationBell extends LitElement {
     p { color:var(--ui-text-muted); overflow-wrap:anywhere; margin:var(--ui-space-2) 0; white-space:pre-wrap; }
     time { color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .empty { padding:var(--ui-space-7) 0; }
-    chiso-ui-menu[data-sheet] { width:100vw; }
   `;
   override connectedCallback() { super.connectedCallback(); this.unsubscribe=appNotifications.subscribe(()=>this.revision++); document.addEventListener('pointerdown',this.outside,true); }
   override disconnectedCallback() { this.unsubscribe?.(); document.removeEventListener('pointerdown',this.outside,true); super.disconnectedCallback(); }

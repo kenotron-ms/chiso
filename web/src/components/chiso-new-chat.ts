@@ -770,7 +770,7 @@ export class ChisoNewChat extends LitElement {
       ${this.renderTopbar(projectName)}
       <div class="main setup"><div class="content">
         <h1>Choose your coding agent</h1>
-        <p class="setup-intro">Install and enable an agent in Settings to start a chat. Available agents appear automatically.</p>
+        <p class="setup-intro">Add an agent in Settings</p>
         ${this.composeActivity()}
         <chiso-ui-button variant="primary" @click=${this.openAgentSettings}>Open agent settings</chiso-ui-button>
       </div></div>`;

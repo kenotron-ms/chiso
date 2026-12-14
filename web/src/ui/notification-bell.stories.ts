@@ -26,3 +26,12 @@ export const Light:Story={...WorkOnly,globals:{appMode:'light'}};
 export const Dark:Story={...WorkOnly,globals:{appMode:'dark'}};
 
 export const Drawer:Story={...WorkOnly,args:{sheet:true}};
+
+export const LongDrawer:Story={args:{sheet:true},globals:{viewport:{value:'phone390',isRotated:false}},play:async({canvasElement})=>{
+ await clear();
+ for(let index=1;index<=12;index++)await appNotifications.publish({id:crypto.randomUUID(),type:'work.state',workId:String(index),severity:'info',title:`Work #${index} · done`,detail:'History check'});
+ await open(canvasElement);
+ const bell=canvasElement.querySelector<ChisoNotificationBell>('chiso-notification-bell');
+ const menu=bell?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-menu');
+ if(menu)await new Promise<void>(resolve=>requestAnimationFrame(()=>{menu.scrollTop=menu.scrollHeight;resolve();}));
+}};

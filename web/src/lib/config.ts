@@ -87,7 +87,7 @@ export interface ResolvedConfig {
     /** Live workspace preview density. 'off' also stops all preview traffic. */
     preview: 'full' | 'compact' | 'off';
   };
-  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity'; harnessDefaults: Record<string, AIHarnessDefault> };
+  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity'; harnessDefaults: Record<string, AIHarnessDefault>; onboardingCompleted?: boolean };
   keys: {
     nextSession: string;
     split: string;
@@ -262,6 +262,7 @@ export function parseResolvedConfig(raw: unknown): ResolvedConfig {
     },
     ai: {
       defaultHarness: defaultHarness(ai['default_harness']),
+      onboardingCompleted: bool(ai['onboarding_completed'], false),
       harnessDefaults: Object.fromEntries(Object.entries(obj(ai['harness_defaults'])).map(([harness, entry]) => {
         const choice = obj(entry);
         return [harness, { provider: str(choice.provider, ''), model: str(choice.model, ''), effort: str(choice.effort, '') }];
