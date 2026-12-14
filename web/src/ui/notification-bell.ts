@@ -9,11 +9,14 @@ import { popupPresence } from '../lib/popup-presence.js';
 import { notificationCard, notificationCardStyles } from './notification-card.js';
 import './button.js';
 import './menu.js';
+import type { ChisoUIMenu } from './menu.js';
 
 /** History entry point; app-global toast delivery stays in the host. */
 @customElement('chiso-notification-bell')
 export class ChisoNotificationBell extends LitElement {
   @property({type:Boolean}) compact = false;
+  @property({type:Boolean}) sheet = false;
+  @property() placement: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' = 'top-start';
   @state() private open = false;
   @state() private revision = 0;
   private unsubscribe?: () => void;
@@ -24,13 +27,13 @@ export class ChisoNotificationBell extends LitElement {
   private pressedAction?:{kind:string;sessionId?:string};
   private retainedFocus?:HTMLElement;
   private pendingRevision=false;
-  private changed=()=>{if(this.swipe)this.pendingRevision=true;else this.revision++;};
-  private flushRevision(){if(this.pendingRevision){this.pendingRevision=false;this.revision++;}};
+  private changed=()=>{if(this.swipe)this.pendingRevision=true;else this.refreshHistory();};
+  private flushRevision(){if(this.pendingRevision){this.pendingRevision=false;this.refreshHistory();}};
   static override styles = css`
     ${notificationCardStyles}
     :host { display:flex; position:relative; -webkit-app-region:no-drag; app-region:no-drag; }
     .dot { position:absolute; top:20%; right:20%; width:var(--ui-space-3); height:var(--ui-space-3); border-radius:var(--ui-radius-pill); background:var(--ui-attention); pointer-events:none; }
-    chiso-ui-menu { --ui-menu-width:var(--ui-notification-history-width); width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-8))); padding:var(--ui-space-5); }
+    chiso-ui-menu:not([data-sheet]) { --ui-menu-width:var(--ui-notification-history-width); width:min(var(--ui-notification-history-width),calc(100vw - var(--ui-space-8))); padding:var(--ui-space-5); }
     header, .actions { display:flex; align-items:center; gap:var(--ui-space-2); }
     .actions { flex-wrap:wrap; }
     .actions chiso-ui-button { min-width:0; max-width:100%; }
@@ -43,9 +46,18 @@ export class ChisoNotificationBell extends LitElement {
     @media(prefers-reduced-motion:reduce) { li { transition:none; } }
     li:last-child { border-bottom:0; }
     .empty { padding:var(--ui-space-7) 0; }
-    @media(max-width:700px) { chiso-ui-menu { width:100vw; } }
   `;
   override connectedCallback() { super.connectedCallback(); this.unsubscribe=appNotifications.subscribe(this.changed); document.addEventListener('pointerdown',this.outside,true); }
+  private refreshHistory = () => {
+    const panel = this.renderRoot.querySelector('chiso-ui-menu');
+    const hadFocus = panel?.matches(':focus-within');
+    this.revision++;
+    if (hadFocus) void this.updateComplete.then(() => {
+      if (this.open && panel?.isConnected && !panel.matches(':focus-within') && document.activeElement === document.body) {
+        this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
+      }
+    });
+  };
   protected override willUpdate() {
     this.retainedFocus=undefined;
     for(const control of this.renderRoot.querySelectorAll<HTMLElement>('.notification-secondary chiso-ui-button')) {
@@ -131,7 +143,7 @@ export class ChisoNotificationBell extends LitElement {
     const panel=this.renderRoot.querySelector('chiso-ui-menu');
     if(this.open && panel && !panel.hasAttribute('data-sheet') && !event.composedPath().includes(this)) this.close(false);
   };
-  private close(restore=true) { this.cancelSwipe();this.open=false; if(restore) this.renderRoot.querySelector<HTMLElement>('chiso-ui-button')?.focus(); }
+  private close(restore=true) { this.cancelSwipe();this.renderRoot.querySelector<ChisoUIMenu>('chiso-ui-menu')?.releaseModalBackground();this.open=false; if(restore) this.renderRoot.querySelector<HTMLElement>('chiso-ui-button')?.focus(); }
   private async markRead(snapshot:NotificationReceipt[]) {
     await appNotifications.markRead(snapshot.map(n=>n.id),snapshot);
     await this.updateComplete;
@@ -157,7 +169,7 @@ export class ChisoNotificationBell extends LitElement {
     const rows=appNotifications.history;
     const unread=rows.filter(n=>!n.read).length;
     return html`<chiso-ui-button icon-only variant="quiet" size=${this.compact ? 'large' : 'small'} accessible-label=${unread ? `Notifications, ${unread} unread` : 'Notifications'} tooltip="Notifications" haspopup="dialog" .expanded=${this.open} @click=${()=>this.open ? this.close() : this.open=true}>${icon(Bell,{size:17})}${unread ? html`<span class="dot" aria-hidden="true"></span>` : nothing}</chiso-ui-button>
-      ${popupPresence(this.open ? html`<chiso-ui-menu content label="Notification history" .reference=${this.renderRoot.querySelector('chiso-ui-button')} @menu-dismiss=${(e:CustomEvent)=>{e.stopPropagation();this.close(e.detail?.restoreFocus !== false);}}><section><header><h2>Notifications</h2><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Close notifications" @click=${()=>this.close()}>${icon(X,{size:16})}</chiso-ui-button></header>
+      ${popupPresence(this.open ? html`<chiso-ui-menu content .sheet=${this.sheet} label="Notification history" .placement=${this.placement} .reference=${this.renderRoot.querySelector('chiso-ui-button')} @menu-dismiss=${(e:CustomEvent)=>{e.stopPropagation();this.close(e.detail?.restoreFocus !== false);}}><section><header><h2>Notifications</h2><chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Close notifications" @click=${()=>this.close()}>${icon(X,{size:16})}</chiso-ui-button></header>
       ${rows.length ? html`<div class="actions">${unread ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.markRead(rows)}>Mark all read</chiso-ui-button>` : nothing}<chiso-ui-button size="small" variant="quiet" @click=${()=>void this.dismissAll(rows)}>Dismiss all</chiso-ui-button></div><ol>${repeat([...rows].reverse(),n=>n.id,n=>html`<li @pointerdown=${(event:PointerEvent)=>this.swipeStart(event,n)} @pointermove=${this.swipeMove} @pointerup=${this.swipeEnd} @pointercancel=${this.swipeEnd} @lostpointercapture=${this.swipeEnd} @click=${{handleEvent:(event:MouseEvent)=>this.swipeClick(event),capture:true}} class=${n.read ? '' : 'unread'} data-notification-id=${n.id}>${notificationCard(n,{
         activate:notice=>{this.activateNotice(notice);},
         dismiss:notice=>{void this.dismissNotice(notice);},

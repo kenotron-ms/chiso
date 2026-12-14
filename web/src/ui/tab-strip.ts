@@ -135,6 +135,12 @@ export class ChisoUITabStrip extends LitElement {
     this.syncThumb();
   }
 
+  focusActiveTab() {
+    if (!this.activeId) {
+      void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLButtonElement>('.add')?.focus({preventScroll:true}));
+    } else this.focusSelectedAfterChange();
+  }
+
   private focusSelectedAfterChange() {
     window.requestAnimationFrame(() => { if (this.isConnected) this.focusTab(this.activeId); });
   }

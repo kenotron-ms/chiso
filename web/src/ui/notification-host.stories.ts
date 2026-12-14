@@ -1,4 +1,6 @@
 import { html, LitElement } from 'lit';
+import { Settings } from 'lucide';
+import { icon } from '../lib/icons.js';
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import './notification-host.js';
 import './notification-bell.js';
@@ -10,7 +12,7 @@ class InlineDiagnosticExample extends LitElement {
   override render(){void this.errors;return html`<p role="alert">Folder unavailable. Choose another folder or retry.</p><button @click=${()=>{void reportAppError('Folder unavailable','Folder unavailable','files');}}>Retry</button>`;}
 }
 if(!customElements.get('chiso-inline-diagnostic-example'))customElements.define('chiso-inline-diagnostic-example',InlineDiagnosticExample);
-const meta:Meta={title:'UI/Notifications',component:'chiso-notification-host',parameters:{layout:'fullscreen'},render:()=>html`<header style="height:var(--ui-nav-height);display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--ui-surface-nav);color:var(--ui-text)"><span>Chiso</span><chiso-notification-bell></chiso-notification-bell></header><main style="padding:24px;color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)"><h2>Work notifications</h2><p>Work updates appear here. Errors stay beside the action that needs attention.</p><chiso-inline-diagnostic-example></chiso-inline-diagnostic-example><input placeholder="Check focus preservation"><chiso-notification-host></chiso-notification-host></main>`};
+const meta:Meta={title:'UI/Notifications',component:'chiso-notification-host',parameters:{layout:'fullscreen'},render:()=>html`<header style="height:var(--ui-nav-height);display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--ui-surface-nav);color:var(--ui-text)"><span>Chiso</span></header><nav aria-label="App actions" style="position:fixed;bottom:16px;left:16px;display:flex;align-items:center;gap:4px"><chiso-notification-bell compact placement="top-start"></chiso-notification-bell><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Settings">${icon(Settings,{size:18})}</chiso-ui-button></nav><main style="padding:24px;color:var(--ui-text);font:var(--ui-text-md)/1.5 var(--ui-font-sans)"><h2>Work notifications</h2><p>Work updates appear here. Errors stay beside the action that needs attention.</p><chiso-inline-diagnostic-example></chiso-inline-diagnostic-example><input placeholder="Check focus preservation"><chiso-notification-host></chiso-notification-host></main>`};
 export default meta;
 type Story=StoryObj;
 async function clear(){await appNotifications.dismissAll(appNotifications.history);}

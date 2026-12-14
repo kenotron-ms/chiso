@@ -90,6 +90,7 @@ export class ChisoWorkReference extends LitElement {
     return sdkChats.chats.find(chat=>chat.id===work.ownerSessionId && (chat.remoteHost || '')===host && !chat.archived);
   }
   private close(restore=true) {
+    this.renderRoot.querySelector('chiso-ui-menu')?.releaseModalBackground();
     this.expanded=false; document.removeEventListener('pointerdown',this.outside,true);
     if(restore) (this.infoTrigger?.isConnected ? this.infoTrigger : this.renderRoot.querySelector<HTMLElement>('.action'))?.focus();
   }
