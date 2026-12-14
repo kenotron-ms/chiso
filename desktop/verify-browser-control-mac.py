@@ -324,9 +324,41 @@ def verify_floating_plans():
 
     wait_for("real native edge docking after drag", drag_arrived)
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
+    # Clear bubble focus, then exercise hover without clicking the bubble.
+    native("composer")
+    subprocess.run(["screencapture", "-x", str(image)], check=True)
+    native("browser", str(image))
+    hover_receipts = []
+    for attempt in range(4):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "window.__work265HoverPointer=null; addEventListener('pointerdown',event=>{window.__work265HoverPointer=event.isTrusted;},{once:true}); return true;"})
+        assert result.get("ok"), result
+        hover_receipts.append(json.loads(native("hover-exit-input", label, str(captures / "work-bubbles-native-hover.png"))))
+        wait_for("native input immediately after hover exit", lambda: action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "return window.__work265HoverPointer;"}).get("value") is True)
+    print("Native hover-exit input before the800ms poll: " + json.dumps(hover_receipts), flush=True)
     native("click-control", label)
     wait_for("physical bubble click above the native browser", lambda: has_control("Unwatch Work"))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-card.png")], check=True)
+    # Put the caret itself over native content, not merely the card's far edge.
+    native("hide-sidebar")
+    native("widen-utility")
+    native("click-control", "Work #1: 0%")
+    caret_image = captures / "work-bubbles-native-caret.png"
+    def painted_caret():
+        subprocess.run(["screencapture", "-x", str(caret_image)], check=True)
+        result = subprocess.run([helper, "card-caret", str(caret_image), "Work #1: 0%"], capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    caret_pixels = wait_for("card caret over the native viewport", painted_caret)
+    def evaluate_caret_fixture(script):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": script})
+        assert result.get("ok"), result
+        return result.get("value")
+    evaluate_caret_fixture("window.__work265CaretPointer=null; addEventListener('pointerdown',event=>{window.__work265CaretPointer=event.isTrusted;},{once:true}); return true;")
+    native("click-point", str(caret_pixels["x"]), str(caret_pixels["y"]))
+    wait_for("native input through the decorative caret", lambda: evaluate_caret_fixture("return window.__work265CaretPointer;") is True)
+    native("press", "Show sidebar")
+    native("click-control", label)
+    wait_for("native card restored after caret input", lambda: has_control("Unwatch Work"))
+    print("Native caret paint and input: " + json.dumps(caret_pixels), flush=True)
     # The focus outline must paint above the native view without claiming its input.
     draft_before_focus = json.loads(native("state"))["draft"]
     native("escape")

@@ -1,6 +1,6 @@
 /** Native utility WebViews must yield paint and input to app-owned surfaces. */
 export type NativeShadow={X:number;Y:number;Blur:number;Spread:number;R:number;G:number;B:number;A:number};
-export type NativeRegion={X:number;Y:number;Width:number;Height:number;Radius:number;PaintOutset?:number;Shadows:NativeShadow[]};
+export type NativeRegion={X:number;Y:number;Width:number;Height:number;Radius:number;PaintOutset?:number;PaintOnly?:boolean;PaintDiamond?:boolean;Shadows:NativeShadow[]};
 export const nativeLayerChange='chiso-native-layer-change';
 const surfaces=new Map<HTMLElement,()=>NativeRegion[]>();
 const blockers=new Set<HTMLElement>();

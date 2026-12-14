@@ -9,6 +9,8 @@ type browserExclusion struct {
 	X, Y, Width, Height, Radius float64
 	Shadows                     []browserShadow
 	PaintOutset                 float64
+	PaintOnly                   bool
+	PaintDiamond                bool
 }
 
 func validBrowserExclusions(input []browserExclusion) []browserExclusion {

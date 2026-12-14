@@ -68,7 +68,13 @@ export class ChisoWorkBubbles extends LitElement {
     window.visualViewport?.addEventListener('resize',this.viewportChanged);
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
     this.resize=new ResizeObserver(this.viewportChanged);this.resize.observe(this);
-    this.stopNativeSurface=registerNativeSurface(this,()=>[...this.renderRoot.querySelectorAll<HTMLElement>('.library > [role=button] > div,.library > [role=region] > div:last-child,.library > [aria-hidden=true] > div')].flatMap(element=>{const region=nativeRegion(element);return region?[region]:[];}));
+    this.stopNativeSurface=registerNativeSurface(this,()=>[...this.renderRoot.querySelectorAll<HTMLElement>('.library > [role=button] > div,.library > [role=region] > div,.library > [aria-hidden=true] > div')].flatMap(element=>{
+      const region=nativeRegion(element);
+      if(!region)return[];
+      // The library's first panel child is a decorative rotated caret.
+      if(element.parentElement?.getAttribute('role')==='region' && element.nextElementSibling){region.PaintOnly=true;region.PaintDiamond=true;}
+      return[region];
+    }));
     void this.updateComplete.then(()=>{if(this.isConnected)this.syncLibrary();});
   }
   override disconnectedCallback() {
@@ -177,7 +183,8 @@ export class ChisoWorkBubbles extends LitElement {
         this.requestUpdate();
         if(reason==='user' && !this.ids.length && document.hasFocus() && this.focusStranded())this.focusRemaining();
       });
-      this.paint=new MutationObserver(()=>notifyNativeLayers());
+      // A style mutation starts the library's 150ms CSS hover transition.
+      this.paint=new MutationObserver(()=>notifyNativeLayers(200));
       this.paint.observe(this.renderRoot,{subtree:true,attributes:true,attributeFilter:['style']});
     }
     this.manager.configure(this.options());
