@@ -1,4 +1,5 @@
 import type { ResolvedConfig } from './config';
+import { hasModalBackground } from './inert-background.js';
 
 export type Keys = ResolvedConfig['keys'];
 
@@ -13,6 +14,10 @@ export interface UIActions {
   newPane?: () => void;
   nextTab?: () => void;
   prevTab?: () => void;
+}
+
+function modalOwnsKey(event: KeyboardEvent): boolean {
+  return hasModalBackground() || event.composedPath().some(node => node instanceof Element && node.getAttribute('aria-modal') === 'true');
 }
 
 /** Normalizes a KeyboardEvent to a canonical chord string: ctrl+alt+shift+meta+key. */
@@ -46,10 +51,11 @@ export function makeKeyHandler(
   ];
 
   return (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return;
     for (const [chord, action] of table) {
       if (action && matchChord(chord, e)) {
         e.preventDefault();
-        action();
+        if (!modalOwnsKey(e)) action();
         return;
       }
     }
@@ -78,10 +84,10 @@ export function makeKeyHandler(
  */
 export function installHomeToggle(chord: string, action: () => void): () => void {
   const handler = (e: KeyboardEvent): void => {
-    if (!matchChord(chord, e)) return;
+    if (e.defaultPrevented || !matchChord(chord, e)) return;
     e.preventDefault();
     e.stopPropagation();
-    action();
+    if (!modalOwnsKey(e)) action();
   };
   window.addEventListener('keydown', handler, { capture: true });
   return () => window.removeEventListener('keydown', handler, { capture: true });
@@ -109,10 +115,12 @@ export function installAppShortcuts(
   actions: Pick<UIActions, 'closePane' | 'newPane' | 'nextTab' | 'prevTab'>,
 ): () => void {
   const handler = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented) return;
+    const modal = modalOwnsKey(e);
     if (e.key === 'w' || e.key === 'W') {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault();
-        actions.closePane?.();
+        if (!modal) actions.closePane?.();
       }
       return;
     }
@@ -121,13 +129,13 @@ export function installAppShortcuts(
       // Cmd+Ctrl+T — new pane, works in all modes. Not a browser-reserved chord.
       if (e.metaKey && e.ctrlKey) {
         e.preventDefault();
-        actions.newPane?.();
+        if (!modal) actions.newPane?.();
         return;
       }
       // Cmd/Ctrl+T alone — only in PWA standalone mode.
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && isPwa()) {
         e.preventDefault();
-        actions.newPane?.();
+        if (!modal) actions.newPane?.();
       }
       return;
     }
@@ -141,6 +149,7 @@ export function installAppShortcuts(
     // intercepted in capture phase before the terminal keydown handler fires.
     if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      if (modal) return;
       if (e.shiftKey) {
         actions.prevTab?.();
       } else {

@@ -44,6 +44,9 @@ export class ChisoUIScreenHeader extends LitElement {
       :host([show-on-phone]) header { gap:var(--ui-space-3); padding-left:var(--ui-space-5); padding-right:var(--ui-space-5); }
       :host([show-on-phone]) header { height:calc(var(--ui-nav-height) + env(safe-area-inset-top, 0px)); padding-top:env(safe-area-inset-top, 0px); }
     }
+    @media (display-mode:browser) and (max-width:767.98px) {
+      :host([context='screen'][show-on-phone]:not([below-window-chrome])) header { padding-left:max(var(--ui-space-5),var(--wco-left-inset,0px)); }
+    }
     @media (display-mode:window-controls-overlay) and (min-width:768px) { :host([context='screen']:not([below-window-chrome])) header,:host([context='screen']:not([below-window-chrome])) .section,:host([context='screen']:not([below-window-chrome])) .divider,:host([context='screen']:not([below-window-chrome])) .heading { -webkit-app-region:drag; app-region:drag; } }
     @media (display-mode:window-controls-overlay) and (min-width:768px) {
       /* Keep the native reservation outside the animated width. Switching

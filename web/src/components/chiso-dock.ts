@@ -457,6 +457,12 @@ export class ChisoDock extends LitElement {
     });
     this._pendingFrames.add(frame);
   }
+  /** Wait for responsive panel restore and its final focus frames. */
+  async whenLayoutSettled(): Promise<void> {
+    do {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    } while (this.isConnected && (this.isUpdatePending || this._pendingFrames.size || this._restoringLayout || this._settingActive));
+  }
   /** User-defined pane names, isolated by workspace-local pane identity. */
   private _customTitles = new Map<string, string>();
   /** Debounce timer for layout-save events. */

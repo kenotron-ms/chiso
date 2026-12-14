@@ -111,6 +111,7 @@ export class ChisoChatLibrary extends LitElement {
   }
 
   private close(restoreFocus = true) {
+    this.renderRoot.querySelector('chiso-ui-menu')?.releaseModalBackground();
     this.open = false;
     this.opening++;
     if (restoreFocus) this.renderRoot.querySelector('chiso-ui-button')?.focus();
