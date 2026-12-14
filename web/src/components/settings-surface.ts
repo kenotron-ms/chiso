@@ -423,6 +423,13 @@ export class ChisoSettingsSurface extends LitElement {
       margin: var(--ui-space-8) 0;
     }
 
+    .ai-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--ui-space-4);
+      margin-top: var(--ui-space-5);
+    }
+
     .settings-feedback {
       margin-top: var(--ui-space-5);
     }
