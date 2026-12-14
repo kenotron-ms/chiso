@@ -52,8 +52,12 @@ const captures = [
   { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'notification-work-history-320.png', id: 'ui-notification-history--work-only', width: 320, height: 740, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
-  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, readyText: 'Checking the interrupted turn.', noNotifications: true },
-  { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', noNotifications: true },
+  { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, quietController: true, noActivityErrors: true, noNotifications: true },
+  { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', quietController: true, noActivityErrors: true, noNotifications: true },
+  { file: 'chat-steering-pending.png', id: 'screens-chat--human-steering-pending', width: 1200, height: 800, ready: '[aria-label="Your steering message"]', quietController: true, noActivityErrors: true },
+  { file: 'chat-steering-uncertain.png', id: 'screens-chat--human-steering-uncertain', width: 1200, height: 800, ready: '[aria-label="Your steering message"]', quietController: true, noActivityErrors: true },
+  { file: 'chat-steering-pending-phone.png', id: 'screens-chat--phone-human-steering-pending', width: 390, height: 844, ready: '[aria-label="Your steering message"]', quietController: true, noActivityErrors: true },
+  { file: 'chat-steering-uncertain-phone.png', id: 'screens-chat--phone-human-steering-uncertain', width: 390, height: 844, ready: '[aria-label="Your steering message"]', quietController: true, noActivityErrors: true },
   { file: 'settings-remotes-recovered.png', id: 'screens-settings--remotes-recovered-transient', width: 1200, height: 800, ready: 'chiso-settings-surface', readyText: 'build-box', noNotifications: true },
   { file: 'side-chat-source-citations.png', id: 'screens-chat--side-chat-source-citations', width: 1200, height: 900, ready: 'chiso-side-chat chiso-sdk-chat .md-file-link' },
   { file: 'side-chat-source-file.png', id: 'screens-chat--side-chat-source-file', width: 1200, height: 900, ready: 'chiso-monaco-source .monaco-editor' },
@@ -273,6 +277,15 @@ try {
         if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(400);
+        if (capture.quietController) {
+          if (await page.locator('chiso-sdk-chat .body .status,chiso-sdk-chat .body .error').count() ||
+              await page.getByText(/^(Waiting for confirmation|Delivery unconfirmed|Checking the interrupted turn\.)$/).count()) {
+            throw new Error(`${capture.id} rendered controller or receipt chatter in the conversation`);
+          }
+          if (await page.locator('chiso-sdk-chat .composer textarea').isDisabled()) {
+            throw new Error(`${capture.id} disabled human input during controller recovery`);
+          }
+        }
         if (capture.noActivityErrors && await page.locator('.activity-errors-indicator').count()) {
           throw new Error(`${capture.id} promoted an interrupted status to a chip error`);
         }

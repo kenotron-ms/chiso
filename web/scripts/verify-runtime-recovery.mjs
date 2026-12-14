@@ -41,9 +41,13 @@ export async function verifyRuntimeRecovery(page,fixture,artifacts) {
  const confirmReady=async()=>until(async()=>{const retry=page.locator('.retry-runtime-impact');if(await retry.count())await retry.click();return await page.locator('.confirm-force-restart:not([disabled])').count()>0});
  const force=async()=>{
   const previous=await readFile(fixture.pidFile,'utf8').catch(()=>'');
-  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')),page.locator('.confirm-force-restart').click()]);
-  const body=await response.text();await appendFile(join(artifacts,'runtime-force-responses.ndjson'),JSON.stringify({status:response.status(),body})+'\n');
-  assert.equal(response.status(),200,body);
+  await page.locator('.runtime-menu-trigger').click();await page.locator('.force-restart').click();await confirmReady();
+  // Capture the actual response body immediately, before the UI action can
+  // complete a navigation or discard Chromium's network response handle.
+  const receipt=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/runtime/force-restart')).then(async response=>({status:response.status(),body:await response.text()}));
+  await page.locator('.confirm-force-restart').click();
+  const {status:code,body}=await receipt;await appendFile(join(artifacts,'runtime-force-responses.ndjson'),JSON.stringify({status:code,body})+'\n');
+  assert.equal(code,200,body);
   // A delayed health probe is reconciled only through the visible read-only
   // action, never by sending another restart.
   await page.waitForFunction(()=>{const library=document.querySelector('chiso-app').renderRoot.querySelector('chiso-settings-surface').renderRoot.querySelector('chiso-agent-library');return !library.restarting});

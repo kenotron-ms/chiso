@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -35,26 +35,54 @@ func managedChatHarness(harness string) bool {
 // The executable identity is checked before every chat start or resume. It
 // catches a new user-level install and an in-place update without asking the
 // browser or a terminal command to report whether an installer succeeded.
-func sdkRuntimeFingerprint(harness string) string {
-	configKey := ""
-	if d, ok := libraryDefinition(harness); ok {
-		configKey, _ = libraryConfigFacts(d)
+func sdkRuntimeFingerprint(harness string) sdkRuntimeIdentity {
+	return sdkRuntimeObservedIdentity(context.Background(), harness, false)
+}
+
+func sdkRuntimeAdmissionIdentity(harness string) sdkRuntimeIdentity {
+	return sdkRuntimeAdmissionIdentityContext(context.Background(), harness)
+}
+
+func sdkRuntimeAdmissionIdentityContext(ctx context.Context, harness string) sdkRuntimeIdentity {
+	return sdkRuntimeObservedIdentity(ctx, harness, true)
+}
+
+func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative bool) sdkRuntimeIdentity {
+	identity := sdkRuntimeIdentity{}
+	var observationErr error
+	if harness == "codex" {
+		var scope *nativeAuthInspectionScope
+		ctx, scope = nativeAuthInspectionScopeFor(ctx)
+		defer func() {
+			if !identity.Known && (identity.Executable == "" || !errors.Is(observationErr, errNativeAuthCachedUnavailable)) {
+				publishNativeAuthUnavailable(ctx, scope.sequence, "", "")
+			}
+		}()
 	}
 	path := sdkRuntimeExecutablePath(harness)
 	if path == "" {
-		return configKey
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	fileID := uint64(0)
-	if value := reflect.ValueOf(info.Sys()); value.IsValid() && value.Kind() == reflect.Pointer {
-		if inode := value.Elem().FieldByName("Ino"); inode.IsValid() && inode.CanUint() {
-			fileID = inode.Uint()
+		// A retained remote Unified connection is a complete bridge launch;
+		// it deliberately does not require this computer to own its host CLI.
+		if harness == "amplifier-unified" {
+			settings, readErr := readUnifiedSettings()
+			if readErr == nil && settings.Mode == "existing" {
+				identity.Executable = runtimeIdentityDigest("unified-remote-bridge")
+			}
+		}
+	} else {
+		info, err := os.Stat(path)
+		if err == nil {
+			target, resolveErr := filepath.EvalSymlinks(path)
+			if resolveErr == nil {
+				identity.Executable = runtimeIdentityDigest([]any{path, target, info.Mode().String(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+			}
 		}
 	}
-	return fmt.Sprintf("%s:%d:%d:%d:%s", path, info.Size(), info.ModTime().UnixNano(), fileID, configKey)
+	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
+	observationErr = err
+	identity.Configuration, identity.Credentials = configuration, credentials
+	identity.Known = err == nil && identity.Executable != "" && configuration != "" && credentials != ""
+	return identity
 }
 
 func sdkRuntimeExecutablePath(harness string) string {
@@ -80,7 +108,11 @@ func sdkRuntimeExecutablePath(harness string) string {
 	case "amplifier":
 		command = "amplifier"
 	case "amplifier-unified":
-		command = "amplifier-unified"
+		path, err := unifiedExecutable()
+		if err != nil {
+			return ""
+		}
+		return path
 	default:
 		return ""
 	}
@@ -91,10 +123,14 @@ func sdkRuntimeExecutablePath(harness string) string {
 	return path
 }
 
-func sdkRuntimeFingerprints() map[string]string {
-	versions := make(map[string]string, len(managedChatHarnesses))
+func sdkRuntimeFingerprints() map[string]sdkRuntimeIdentity {
+	return sdkRuntimeFingerprintsContext(context.Background())
+}
+
+func sdkRuntimeFingerprintsContext(ctx context.Context) map[string]sdkRuntimeIdentity {
+	versions := make(map[string]sdkRuntimeIdentity, len(managedChatHarnesses))
 	for _, harness := range managedChatHarnesses {
-		versions[harness] = sdkRuntimeFingerprint(harness)
+		versions[harness] = sdkRuntimeObservedIdentity(ctx, harness, false)
 	}
 	return versions
 }
@@ -107,38 +143,53 @@ func sdkRuntimeFingerprints() map[string]string {
 func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
-	last := sdkRuntimeFingerprints()
+	last := sdkRuntimeFingerprintsContext(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		current := sdkRuntimeFingerprints()
+		current := sdkRuntimeFingerprintsContext(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		for _, harness := range managedChatHarnesses {
-			if current[harness] == "" || current[harness] != last[harness] {
+			if !current[harness].Known || current[harness] != last[harness] {
 				continue
 			}
-			h.runtimeGate.Lock()
-			h.lifecycleMu.Lock()
+			// A background writer must never queue behind an accepted native
+			// receipt and thereby exclude Stop or follow-up steering readers.
+			if !h.runtimeGate.TryLock() {
+				continue
+			}
+			if !h.lifecycleMu.TryLock() {
+				h.runtimeGate.Unlock()
+				continue
+			}
 			h.mu.Lock()
 			running := h.running && !h.manualStopped
-			stale := h.sidecarVersions[harness] != current[harness]
+			previous := h.sidecarVersions[harness]
+			stale := previous != current[harness]
 			amplifier := harness == "amplifier"
 			if amplifier {
 				running = h.ampSup != nil && !h.ampStopped
-				stale = h.ampVersion != current[harness]
+				previous = h.ampVersion
+				stale = previous != current[harness]
 			}
 			h.mu.Unlock()
-			if running && stale && len(h.activeRuntimeChats(amplifier)) == 0 {
+			// Credential readiness is enforced freshly at admission. It must
+			// not churn an otherwise idle shared bridge in the background.
+			launchChanged := previous.Executable != current[harness].Executable || previous.Configuration != "" && previous.Configuration != current[harness].Configuration
+			if running && stale && launchChanged && len(h.activeRuntimeChats(amplifier)) == 0 {
 				if amplifier {
-					_ = h.ensureRuntimeLocked(harness)
+					_ = h.ensureRuntimeLocked(harness, current)
 				} else {
 					checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 					busy, err := h.sharedBusy(checkCtx)
 					cancel()
 					if err == nil && len(busy) == 0 {
-						_ = h.ensureRuntimeLocked(harness)
+						_ = h.ensureRuntimeLocked(harness, current)
 					}
 				}
 			}
@@ -374,6 +425,12 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		}
 	}
 	h := s.sdkChats
+	// Native inspection must never hold the shared lifecycle or host locks.
+	// The confirmed instance fence is still checked after acquiring them.
+	var versions map[string]sdkRuntimeIdentity
+	if action == "restart" || force {
+		versions = sdkRuntimeFingerprintsContext(r.Context())
+	}
 	h.runtimeGate.Lock()
 	defer h.runtimeGate.Unlock()
 	h.lifecycleMu.Lock()
@@ -466,7 +523,10 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		}
 		if action == "restart" || force {
 			h.setRuntimeStopped(false, false)
-			if err := h.ensureRuntimeLocked(harness); err != nil {
+			// Explicit recovery starts the shared bridge independently of
+			// selected-agent readiness. Every new native input still passes
+			// fresh per-harness credential/configuration admission.
+			if err := h.ensureRuntimeLocked("", versions); err != nil {
 				h.setRuntimeStopped(false, true)
 				http.Error(w, "shared chat runtime could not restart: "+err.Error(), http.StatusBadGateway)
 				return
@@ -523,4 +583,22 @@ func (h *sdkChatHost) markRuntimeChatsUncertain(ids []string, amplifier bool) in
 		}
 	}
 	return marked
+}
+
+// No diagnostic includes credential/config digests, paths or native auth output.
+func runtimeChangeEvidence(harness string, before, after sdkRuntimeIdentity, disposition string) {
+	log.Printf("agent_runtime_change harness=%s reasons=%s disposition=%s", harness, before.changes(after), disposition)
+}
+
+func (h *sdkChatHost) runtimeChangeEvidence(harness string, before, after sdkRuntimeIdentity, disposition string) {
+	h.mu.Lock()
+	if h.runtimeObserved == nil {
+		h.runtimeObserved = make(map[string]sdkRuntimeIdentity)
+	}
+	changed := h.runtimeObserved[harness] != after
+	h.runtimeObserved[harness] = after
+	h.mu.Unlock()
+	if changed {
+		runtimeChangeEvidence(harness, before, after, disposition)
+	}
 }

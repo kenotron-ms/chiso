@@ -48,7 +48,7 @@ export function chatActivity(options: {working?:boolean; stopping?:boolean; part
     panel.hidePopover();
     row.querySelector<HTMLButtonElement>('.activity-trigger')?.focus();
   }}>
-    <button class="activity-trigger" type="button" popovertarget="chat-activity" aria-label=${['Activity',options.pending ? 'send pending' : '',options.errors?.length ? 'errors on this turn' : ''].filter(Boolean).join(', ')}
+    <button class="activity-trigger" type="button" popovertarget="chat-activity" aria-label=${['Activity',options.errors?.length ? 'errors on this turn' : ''].filter(Boolean).join(', ')}
       ?data-working=${options.working} ?data-stopping=${options.stopping}>
       ${options.parts ?? html`<span class="activity-chip-part">${icon(Clock,{size:13})}Activity</span>`}
       ${options.errors?.length ? html`<span class="activity-chip-part activity-errors-indicator" role="status">${icon(CircleAlert,{size:13})}<span>Errors on this turn</span></span>` : ''}
@@ -56,7 +56,7 @@ export function chatActivity(options: {working?:boolean; stopping?:boolean; part
     </button>
     <div class="activity-panel" id="chat-activity" popover="auto">
       ${options.errors?.length && !options.issueDetails ? html`<section aria-label="Errors on this turn"><strong>Errors on this turn</strong><ul class="activity-errors">${options.errors.map(error => html`<li>${error}</li>`)}</ul></section>` : ''}
-      ${options.content ?? html`<section aria-label="Activity"><strong>Activity</strong><p>No turn yet. Usage and cost will appear here when available.</p></section>`}
+      ${options.content ?? html`<section aria-label="Activity"><strong>Activity</strong></section>`}
     </div>
   </div>`;
 }

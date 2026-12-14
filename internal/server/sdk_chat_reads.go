@@ -264,7 +264,7 @@ func sdkReadError(w http.ResponseWriter, r *http.Request, receipt, harness, oper
 // Reading options must not refresh or stop an existing shared runtime simply
 // because an installed adapter changed. The next explicit chat action owns
 // that migration and its active-turn checks.
-func (h *sdkChatHost) ensureReadRuntime(harness string) error {
+func (h *sdkChatHost) ensureReadRuntime(ctx context.Context, harness string) error {
 	h.runtimeGate.RLock()
 	h.mu.Lock()
 	ready := harness == "amplifier" && h.ampSup != nil && !h.ampStopped || harness != "amplifier" && h.running && !h.manualStopped
@@ -272,6 +272,15 @@ func (h *sdkChatHost) ensureReadRuntime(harness string) error {
 	h.runtimeGate.RUnlock()
 	if ready {
 		return nil
+	}
+	// Selected preparation is an explicit operation, not background polling.
+	// Do not let a cached unavailable sample prevent its cold recovery.
+	versions := sdkRuntimeFingerprintsContext(ctx)
+	if harness != "" && harness != "amplifier" {
+		versions[harness] = sdkRuntimeAdmissionIdentityContext(ctx, harness)
+		if !versions[harness].Known {
+			return runtimeAdmissionRefused("Agent settings unavailable")
+		}
 	}
 	h.runtimeGate.Lock()
 	defer h.runtimeGate.Unlock()
@@ -296,5 +305,5 @@ func (h *sdkChatHost) ensureReadRuntime(harness string) error {
 			return nil
 		}
 	}
-	return h.ensureRuntimeLocked(harness)
+	return h.ensureRuntimeLocked(harness, versions)
 }
