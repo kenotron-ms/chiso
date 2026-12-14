@@ -48,7 +48,7 @@ const until=async(description,inspect,timeout=60000)=>{
 };
 const base='http://127.0.0.1:8313';
 async function agent(){return page.evaluate(async()=>{const response=await fetch('/api/ai/library');if(!response.ok)throw Error('library '+response.status);return (await response.json()).agents.find(a=>a.id==='codex');});}
-async function reset(version,latest,expectedLatest=latest){
+async function reset(version,latest,expectedLatest=latest,expectedError){
  await install(version);registry.setLatest(latest);
  const metadataRequests=()=>registry.requests.filter(request=>decodeURIComponent(request.path.split('?')[0])==='/@openai/codex').length;
  const before=metadataRequests();
@@ -65,7 +65,12 @@ async function reset(version,latest,expectedLatest=latest){
   await refresh();
  }
  assert.ok(metadataRequests()>before,'Expected an observed registry check for the new fixture');
- return until('fresh target '+expectedLatest,async()=>{const a=await agent();return a.version===version&&(a.latestVersion===expectedLatest||!!a.updateError)&&!a.checking?a:false;});
+ return until('fresh target '+expectedLatest,async()=>{
+  const a=await agent();
+  // A preceding scenario's error cannot complete a new positive check.
+  const matched=expectedError?expectedError.test(a.updateError||''):a.latestVersion===expectedLatest&&a.updateAvailable;
+  return a.version===version&&matched&&!a.checking?a:false;
+ });
 }
 async function capture(name){await page.screenshot({path:join(artifacts,name+'.png'),animations:'disabled'});}
 async function update(expectedCode,expectedVersion){
@@ -142,9 +147,9 @@ try{
   a=await update(0,'0.176.0');
   observations.push({case:'setup project npmrc cannot change global update registry scope',agent:a});
  }finally{await rm(join(setupDirectory,'.npmrc'),{force:true});await rm(join(setupDirectory,'package.json'),{force:true});}
- a=await reset('0.174.0','0.176.1');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible platform payload/);assert.equal(await version(),'0.174.0');
+ a=await reset('0.174.0','0.176.1','0.176.1',/incompatible platform payload/);assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible platform payload/);assert.equal(await version(),'0.174.0');
  observations.push({case:'mis-tagged applicable payload rejected',agent:a});
- a=await reset('0.174.0','0.176.2');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/no payload/);
+ a=await reset('0.174.0','0.176.2','0.176.2',/no payload/);assert.equal(a.updateAvailable,false);assert.match(a.updateError,/no payload/);
  observations.push({case:'missing applicable platform payload rejected',agent:a});
  a=await reset('0.174.0','0.175.0');assert.equal(a.updateAvailable,true);registry.setLatest('0.175.0-alpha.9-win32-x64');
  a=await update(1,'0.174.0');assert.equal(a.updateAvailable,false);
@@ -163,7 +168,7 @@ try{
  const explicitTag=await run('npm',['view','@openai/codex@latest','version','--json'],{env:{...env,npm_config_tag:'alpha-win32-x64'}});
  assert.equal(explicitTag.code,0,explicitTag.stderr);assert.equal(JSON.parse(explicitTag.stdout),'0.175.0');
  observations.push({case:'actual npm unqualified view follows configured tag; explicit channel stays stable',unqualified:JSON.parse(customTag.stdout),explicit:JSON.parse(explicitTag.stdout)});
- a=await reset('0.174.0','9.9.9');assert.equal(a.updateAvailable,false);assert.match(a.updateError,/no manifest/);
+ a=await reset('0.174.0','9.9.9','9.9.9',/no manifest/);assert.equal(a.updateAvailable,false);assert.match(a.updateError,/no manifest/);
  observations.push({case:'missing channel target fails closed',agent:a});
  a=await reset('0.174.0','0.177.0');assert.equal(a.updateAvailable,true);a=await update(1,'0.174.0');
  await capture('failed-update-preserved');observations.push({case:'failing npm postinstall restores working command',agent:a});
