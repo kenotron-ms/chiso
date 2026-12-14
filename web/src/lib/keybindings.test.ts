@@ -17,6 +17,7 @@ function evt(opts: {
     shiftKey: opts.shiftKey ?? false,
     metaKey: opts.metaKey ?? false,
     preventDefault: vi.fn(),
+    composedPath: () => [],
   } as unknown as KeyboardEvent;
 }
 
