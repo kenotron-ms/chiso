@@ -2843,7 +2843,7 @@ export class ChisoApp extends LitElement {
       if (/^[0-9a-f]{32}$/i.test(id)) {
         let host = '';
         try { host = decodeURIComponent(encodedHost); } catch { /* invalid stored host */ }
-        if (host) rememberChatHost(id, host);
+        rememberChatHost(id, host);
         this._bootChatId = id;
         this._bootChatHost = host;
         this._selectedChatHost = host;
@@ -2908,7 +2908,8 @@ export class ChisoApp extends LitElement {
     if (view !== null) { this._pendingTerminalOpen = null; this._terminalActionWaiting = false; }
     if (chatId) this._lastSelectedSDKChatId = chatId;
     (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = chatId ?? '';
-    const host = chatId ? chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '' : '';
+    const route = history === 'none' ? new URLSearchParams(window.location.hash.slice(1)) : null;
+    const host = chatId ? route?.get('chat') === chatId ? route.get('host') || '' : chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '' : '';
     const unchanged = previousView === view && previousHost === host;
     this._selectedChatHost = host;
     if (chatId && host) rememberChatHost(chatId, host);
@@ -3263,6 +3264,7 @@ export class ChisoApp extends LitElement {
     if (event.key.toLowerCase() !== 'p' || event.altKey || event.shiftKey || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu[content][data-sheet]'))) return;
     this._openPalette('all');
   };
   private _onPaletteOpen = (event: Event): void => {
