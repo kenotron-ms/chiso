@@ -1801,6 +1801,12 @@ export class ChisoApp extends LitElement {
       }
     }
   }
+  private readonly _workBubblePanelBottom=():number|undefined=>{
+    const composer=this.renderRoot.querySelector('chiso-sdk-chat,chiso-new-chat')?.shadowRoot?.querySelector<HTMLElement>('.composer');
+    if(!composer?.getClientRects().length)return;
+    const rect=composer.getBoundingClientRect();
+    return rect.width>0 && rect.height>0 ? rect.top : undefined;
+  };
   private _renderWorkBubbles(location:'root'|'settings'|'project'|'notification'|'detail'='root') {
     const context=this._workBubbleContext();
     if(!this._globalWorkBubbles) {
@@ -1824,6 +1830,7 @@ export class ChisoApp extends LitElement {
       this._globalWorkBubbles.addEventListener('bubble-work-open',event=>void this._onBubbleWorkOpen(event as CustomEvent<{id:string;host:string;ownerOnly:boolean;ownerSessionId?:string;projectId:string}>));
     }
     this._globalWorkBubbles.hostIds=['',...sdkChats.remoteHosts.filter(host=>host.state==='connected').map(host=>host.id)];
+    this._globalWorkBubbles.panelBottom=context==='root' ? this._workBubblePanelBottom : undefined;
     if(location!==context)return '';
     return this._globalWorkBubbles;
   }

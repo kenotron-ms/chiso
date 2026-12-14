@@ -15,6 +15,7 @@ export class ChisoWorkBubbles extends LitElement {
   @property() hostId='';
   @property() projectId='';
   @property({attribute:false}) hostIds?:readonly string[];
+  @property({attribute:false}) panelBottom?:()=>number|undefined;
   @state() private items:readonly WorkSnapshot[]=[];
   @state() private ids:string[]=[];
   private sources=new Map<string,{key:string; namespace:string;ready:boolean;items?:readonly WorkSnapshot[];stop?:()=>void}>();
@@ -94,7 +95,7 @@ export class ChisoWorkBubbles extends LitElement {
   };
   private options():BubblesOptions {
     const viewport=this.getBoundingClientRect();
-    return {host:this,side:'right',vertical:.15,maxBubbles:Math.max(5,this.ids.length),panelWidth:Math.max(1,Math.min(360,viewport.width-24)),panelMaxHeight:Math.min(360,Math.max(120,viewport.height/2-100)),colors:{
+    return {host:this,panelBottom:()=>this.panelBottom?.(),side:'right',vertical:.15,maxBubbles:Math.max(5,this.ids.length),panelWidth:Math.max(1,Math.min(360,viewport.width-24)),panelMaxHeight:360,colors:{
       bubbleSurface:'var(--ui-work-bubble-surface)',bubbleIcon:'var(--ui-work-bubble-accent)',bubbleShadow:'var(--ui-work-bubble-shadow)',focusRing:'transparent',
       panelSurface:'var(--ui-work-bubble-surface)',panelText:'var(--ui-text)',panelShadow:'var(--ui-work-bubble-card-shadow)',
       dismissSurface:'var(--ui-surface-raised)',dismissBorder:'var(--ui-border)',dismissIcon:'var(--ui-text)',

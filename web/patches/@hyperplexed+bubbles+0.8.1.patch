@@ -237,7 +237,7 @@ index 14b27d6..e9dcd70 100644
          nodes = [make(), make()];
          return nodes;
 diff --git a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
-index 505ac55..d0c9881 100644
+index 505ac55..70d65d0 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
 @@ -2,7 +2,7 @@ import { prefersReducedMotion } from "../behaviors/reduced-motion.js";
@@ -245,7 +245,7 @@ index 505ac55..d0c9881 100644
  import { BUBBLE_SIZE } from "../elements/bubble.js";
  import { toCssLength } from "../panel-length.js";
 -import { viewportWidth } from "../viewport.js";
-+import { bubbleContainer, viewportLeft, viewportRight, viewportBottom } from "../viewport.js";
++import { bubbleContainer, viewportLeft, viewportRight, panelViewportBottom } from "../viewport.js";
  /** Gap between the bubble and the panel below it. */
  const PANEL_GAP = 18;
  /** Panel top edge when the bubble rests at the active (top center) spot. */
@@ -274,12 +274,12 @@ index 505ac55..d0c9881 100644
 +        const left = Math.min(Math.max(centered, viewportLeft() + EDGE_MARGIN), maxLeft);
          el.style.left = `${left}px`;
          el.style.top = `${point.bottom + PANEL_GAP}px`;
-+        el.style.maxHeight = `min(var(--bubble-panel-cap), ${Math.max(0, viewportBottom() - point.bottom - PANEL_GAP - EDGE_MARGIN)}px)`;
++        el.style.maxHeight = `min(var(--bubble-panel-cap), ${Math.max(0, panelViewportBottom() - point.bottom - PANEL_GAP - EDGE_MARGIN)}px)`;
          // The caret aims at this panel's own bubble, not the panel center.
          const bubbleRect = bubble.getBoundingClientRect();
          const aimed = bubbleRect.left + bubbleRect.width / 2 - left - CARET_SIZE / 2;
 diff --git a/node_modules/@hyperplexed/bubbles/dist/index.js b/node_modules/@hyperplexed/bubbles/dist/index.js
-index b9dbebf..da640c2 100644
+index b9dbebf..cb492d0 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/index.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/index.js
 @@ -1,3 +1,4 @@
@@ -291,7 +291,7 @@ index b9dbebf..da640c2 100644
   * for adding and removing bubbles.
   */
  export const createBubbles = (options) => {
-+    setBubbleHost(options?.host);
++    setBubbleHost(options?.host, options?.panelBottom);
      let config = resolveOptions(options);
      const bubbles = new Map();
      // Ids whose exit animation is in flight. They stay registered so a
@@ -352,23 +352,25 @@ index b9dbebf..da640c2 100644
      };
  };
 diff --git a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
-index b3a7290..03c8904 100644
+index b3a7290..d94a50b 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
 +++ b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
-@@ -40,6 +40,8 @@ export interface BubbleTheme {
+@@ -40,6 +40,10 @@ export interface BubbleTheme {
  export type PanelLength = number | `${number}px` | `${number}%`;
  /** Manager-wide configuration; every field is optional. */
  export interface BubblesOptions {
 +    /** Chiso: single app host; mount in its shadow root and use its usable viewport. */
 +    host?: HTMLElement;
++    /** Chiso: live nonmodal content boundary; does not constrain dragging/docking. */
++    panelBottom?: () => number | undefined;
      /**
       * Preset color scheme. "auto" (the default) follows the browser's
       * prefers-color-scheme, tracking changes live.
 diff --git a/node_modules/@hyperplexed/bubbles/dist/viewport.js b/node_modules/@hyperplexed/bubbles/dist/viewport.js
-index a3c30db..c595315 100644
+index a3c30db..25f8a09 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/viewport.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/viewport.js
-@@ -1,10 +1,15 @@
+@@ -1,10 +1,20 @@
 -/**
 - * Usable viewport for layout math. window.innerWidth/innerHeight include
 - * any page scrollbars, but fixed-position elements live in the viewport
@@ -382,10 +384,11 @@ index a3c30db..c595315 100644
 \ No newline at end of file
 +// Chiso integration: one application-level manager per document. All positions
 +// remain viewport coordinates, including pointer events and DOM geometry.
-+let host;
-+export const setBubbleHost = (next) => {
++let host, panelBottom;
++export const setBubbleHost = (next, bottom) => {
 +    if (next && host && host !== next) throw new Error("A bubble host already exists");
 +    host = next;
++    panelBottom = bottom;
 +};
 +export const bubbleContainer = () => host?.shadowRoot?.querySelector(".library") ?? document.body;
 +const bounds = () => host?.getBoundingClientRect();
@@ -395,3 +398,7 @@ index a3c30db..c595315 100644
 +export const viewportHeight = () => bounds()?.height ?? document.documentElement.clientHeight;
 +export const viewportRight = () => viewportLeft() + viewportWidth();
 +export const viewportBottom = () => viewportTop() + viewportHeight();
++export const panelViewportBottom = () => {
++    const bottom = panelBottom?.();
++    return Number.isFinite(bottom) ? Math.max(viewportTop(), Math.min(viewportBottom(), bottom)) : viewportBottom();
++};
