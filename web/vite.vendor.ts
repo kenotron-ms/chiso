@@ -51,8 +51,14 @@ export function monacoVendor(): Plugin {
           define:{ 'process.env.NODE_ENV':JSON.stringify('production') },
         });
         // Another build may have populated the same content-addressed cache.
-        if (existsSync(vendorDir)) rmSync(temporary, { recursive:true, force:true });
-        else renameSync(temporary, vendorDir);
+        try { renameSync(temporary, vendorDir); }
+        catch (error) {
+          const code=(error as NodeJS.ErrnoException).code;
+          const published=(code==='EEXIST'||code==='ENOTEMPTY')
+            && existsSync(resolve(vendorDir,'monaco.js')) && existsSync(resolve(vendorDir,'notes.js'));
+          if(!published)throw error;
+          rmSync(temporary,{recursive:true,force:true});
+        }
       } catch (error) {
         rmSync(temporary, { recursive:true, force:true });
         throw error;

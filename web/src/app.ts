@@ -632,6 +632,8 @@ export class ChisoApp extends LitElement {
   @state() private _sdkChatId: string | null = null;
   @state() private _onboarding:'loading'|'setup'|'done' = 'loading';
   @state() private _onboardingError = '';
+  private _onboardingLoad?:AbortController;
+  @state() private _onboardingChatChoice:{key:number;harness:ResolvedConfig['ai']['defaultHarness']}|null=null;
   private readonly _chatPopout = new URLSearchParams(window.location.search).get('view') === 'chat-popout' && !!chatFromHash();
   @state() private _deferChatSettings = false;
   private _lastSelectedSDKChatId: string | null = null;
@@ -1507,6 +1509,7 @@ export class ChisoApp extends LitElement {
   }
 
   disconnectedCallback(): void {
+    this._onboardingLoad?.abort();
     this._workViewIntent?.abort();
     this._closeNotificationPanel();
     this._unsubscribeAgents?.();
@@ -1868,31 +1871,55 @@ export class ChisoApp extends LitElement {
   };
 
   private async _loadOnboarding():Promise<void> {
+    if(this._onboarding==='done')return;
     this._onboardingError='';
-    if(this._chatPopout||chatFromHash()){this._onboarding='done';return;}
+    if(this._chatPopout||chatFromHash()){this._dismissOnboarding();return;}
+    this._onboardingLoad?.abort();
+    const controller=this._onboardingLoad=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),10000);
+    const before=store.config;
+    const current=()=>this.isConnected&&this._onboarding==='loading'&&this._onboardingLoad===controller;
     try {
-      const response=await globalThis.fetch(apiPath('/api/config'),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      const response=await globalThis.fetch(apiPath('/api/config'),{cache:'no-store',signal:controller.signal});
       if(!response.ok)throw new Error('Couldn’t load setup');
       const config=parseResolvedConfig(await response.json());
-      store.setConfig(config);
-      if(config.ai.onboardingCompleted){this._onboarding='done';return;}
-      const history=await globalThis.fetch(apiPath('/api/sdk-chats?archived=false'),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!current())return;
+      // Ordered broadcasts observed during this request outrank its snapshot.
+      if(store.config===before)store.setConfig(config);
+      if(store.config.ai.onboardingCompleted){this._dismissOnboarding();return;}
+      const history=await globalThis.fetch(apiPath('/api/sdk-chats?archived=false'),{cache:'no-store',signal:controller.signal});
       if(!history.ok)throw new Error('Couldn’t check chats');
       const chats=await history.json() as unknown[];
-      if(this.isConnected&&this._onboarding==='loading')this._onboarding=chats.length||Number(history.headers.get('X-Archived-Count')||0)?'done':'setup';
+      if(!current())return;
+      if(store.config.ai.onboardingCompleted||chats.length||Number(history.headers.get('X-Archived-Count')||0))this._dismissOnboarding();
+      else this._onboarding='setup';
     } catch {
-      if(this.isConnected)this._onboardingError='Couldn’t load setup';
+      if(current())this._onboardingError='Couldn’t load setup';
+    } finally {
+      window.clearTimeout(timer);
+      if(this._onboardingLoad===controller)this._onboardingLoad=undefined;
     }
   }
 
-  private _onOnboardingComplete=(event:CustomEvent<{config:ResolvedConfig}>):void=>{
-    store.setConfig(event.detail.config);
+  private _onOnboardingComplete=(event:CustomEvent<{config:ResolvedConfig;before:ResolvedConfig;harness?:ResolvedConfig['ai']['defaultHarness']}>):void=>{
+    if(this._onboarding==='done')return;
+    if(store.config===event.detail.before)store.setConfig(event.detail.config);
     this._leaveOnboarding();
     this._onChatNew();
+    // Keep this explicit choice for this composer, even if another tab has
+    // since selected a different shared default. New composer keys expire it.
+    if(event.detail.harness)this._onboardingChatChoice={key:this._newChatKey,harness:event.detail.harness};
   };
 
-  private _leaveOnboarding():void {
+  private _dismissOnboarding():void {
     this._onboarding='done';
+    const controller=this._onboardingLoad;
+    this._onboardingLoad=undefined;
+    controller?.abort();
+  }
+
+  private _leaveOnboarding():void {
+    this._dismissOnboarding();
     this._overlayPanel=null;
     this._settingsOpenSection=null;
     const route={...history.state};
@@ -2034,7 +2061,7 @@ export class ChisoApp extends LitElement {
               </div>
               `}
           ${this._sdkChatId ? this._sdkChatId === 'new' ? this._onboarding==='done' ? keyed(this._newChatKey, html`
-            <chiso-new-chat .backdrop=${store.config.theme.backdrop} .appTheme=${store.config.theme.app} .initialHarness=${newChatDefaultHarness(store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} .initialMemoryExcluded=${this._newChatMemoryExcluded} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></chiso-new-chat>`) : '' : this._sdkChatId === 'jobs' ? html`
+            <chiso-new-chat .backdrop=${store.config.theme.backdrop} .appTheme=${store.config.theme.app} .initialHarness=${newChatDefaultHarness(this._onboardingChatChoice?.key===this._newChatKey?this._onboardingChatChoice.harness:store.config.ai.defaultHarness)} .initialFolder=${this._newChatFolder} .initialProject=${this._newChatProject} .initialRemoteHost=${this._newChatRemoteHost} .initialPrompt=${this._newChatPrompt} .initialMemoryExcluded=${this._newChatMemoryExcluded} @chat-created=${this._onChatCreated} @workspace-create=${this._onOpenCreateModal} @launcher-action=${this._onLauncherAction}></chiso-new-chat>`) : '' : this._sdkChatId === 'jobs' ? html`
             <chiso-scheduled-jobs .createFromChat=${this._jobEditorChatId} @job-new=${this._onJobNew} @chat-open=${this._onChatOpen}></chiso-scheduled-jobs>` : this._sdkChatId === 'connections' ? html`
             <chiso-connections .initialSelection=${this._connectionSelection} @connection-setup-chat=${this._onConnectionSetupChat}></chiso-connections>` : this._sdkChatId === 'skills' ? html`
             <chiso-skills></chiso-skills>` : this._sdkChatId === 'memory' ? html`
@@ -2793,6 +2820,7 @@ export class ChisoApp extends LitElement {
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
+    if(chatId&&/^[0-9a-f]{32}$/i.test(chatId))this._dismissOnboarding();
     // Utility screens share a URL with the terminal. Give each navigation a
     // history entry so the sidebar Back/Forward controls can revisit them.
     if (history === 'push' && view !== this._sdkChatId && !chatId && !chatFromHash()) {

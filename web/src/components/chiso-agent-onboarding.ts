@@ -2,6 +2,7 @@ import { LitElement, css, html } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { DEFAULT_RESOLVED_CONFIG, type ResolvedConfig } from '../lib/config.js';
 import { completeAgentOnboarding } from '../lib/agent-onboarding.js';
+import { store } from '../state.js';
 import './chiso-agent-library.js';
 import '../ui/button.js';
 import '../ui/feedback.js';
@@ -30,9 +31,10 @@ export class ChisoAgentOnboarding extends LitElement {
   private async skip():Promise<void> {
     if (this.saving) return;
     this.saving=true; this.error='';
+    const before=store.config;
     try {
       const config=await completeAgentOnboarding();
-      this.dispatchEvent(new CustomEvent('onboarding-complete',{detail:{config},bubbles:true,composed:true}));
+      this.dispatchEvent(new CustomEvent('onboarding-complete',{detail:{config,before},bubbles:true,composed:true}));
     } catch(error) { this.error=error instanceof Error ? error.message : 'Couldn’t save setup'; }
     finally { this.saving=false; }
   }

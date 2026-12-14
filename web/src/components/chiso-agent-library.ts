@@ -398,14 +398,14 @@ export class ChisoAgentLibrary extends LitElement {
       </div>
     </chiso-ui-dialog>`;
   }
-  private async action(a: LibraryAgent, action: string): Promise<boolean> {
+  private async action(a: LibraryAgent, action: string, options:{signal?:AbortSignal;selectedOnly?:boolean}={}): Promise<boolean> {
     if (this.busy.has(a.id)||(action==='repair-runtime'&&(this.restarting||this.restartUncertain))) return false;
     this.busy = new Set([...this.busy, a.id]);
     this.outputOperation='';
     this.actionStatuses.delete(a.id);this.actionKinds.set(a.id,action);
     try {
       const path=action==='repair-runtime'?`/api/ai/agents/${a.id}/runtime/restart`:`/api/ai/library/${a.id}/${action}`;
-      let response = await fetch(apiPath(path), { method: 'POST', headers: { 'X-Chiso-Connection-Request': '1','X-Chiso-Operation':a.operation?.id||'',...(a.id==='codex'&&action==='update'?{'X-Chiso-Update-Target':a.updateTarget||''}:{}) } });
+      let response = await fetch(apiPath(path), { method: 'POST', signal:options.signal, headers: { 'X-Chiso-Connection-Request': '1','X-Chiso-Operation':a.operation?.id||'',...(a.id==='codex'&&action==='update'?{'X-Chiso-Update-Target':a.updateTarget||''}:{}) } });
       this.actionStatuses.set(a.id,response.status);
       if (!response.ok) throw new Error((await response.text()).trim() || 'Agent operation failed');
       if(action==='repair-runtime')response=await fetch(apiPath(`/api/ai/library/${a.id}/refresh`),{method:'POST',headers:{'X-Chiso-Connection-Request':'1'}});
@@ -413,7 +413,7 @@ export class ChisoAgentLibrary extends LitElement {
       agentLibrary.adopt(await response.json());
       const errors = new Map(this.actionErrors); errors.delete(a.id); this.actionErrors = errors;
       this.modelKey='';this.modelsError='';
-      await this.load();
+      if(!options.selectedOnly)await this.load();
       return true;
     } catch (error) { this.actionErrors = new Map([...this.actionErrors, [a.id, error instanceof Error ? error.message : 'Agent operation failed']]); return false; }
     finally { this.busy = new Set([...this.busy].filter(id => id !== a.id)); }
@@ -567,7 +567,7 @@ export class ChisoAgentLibrary extends LitElement {
         ${installed&&a.enabled&&!terminal&&(a.ready||this.models?.models.length||!a.recovery)?this.renderPreferences(a):nothing}
         ${this.onboarding ? html`<div class="preferences">
           ${this.onboardingError ? html`<chiso-ui-feedback kind="error" local>${this.onboardingError}</chiso-ui-feedback>` : nothing}
-          <p class="preference-status">Default for new chats</p>
+          <p class="preference-status">${this.draft.provider&&!this.draft.model&&JSON.stringify(this.draft)!==this.preferenceSignature?'Choose a model':'Default for new chats'}</p>
           <chiso-ui-button variant="primary" ?disabled=${!this.canCompleteOnboarding(a) || this.onboardingSaving} @click=${()=>void this.completeOnboarding(a)}>${this.onboardingSaving ? 'Saving…' : 'Start chatting'}</chiso-ui-button>
         </div>` : nothing}
       </div>
@@ -600,6 +600,7 @@ export class ChisoAgentLibrary extends LitElement {
       && !!this.models?.models.length && !this.modelsLoading && !this.modelsError
       && !this.restarting && !this.restartUncertain && !this.connectionBusy && !this.busy.has(a.id) && !a.checking
       && !this.connectionError && !this.configSaving && !this.preferenceError && !this.preferenceSaveUncertain
+      && JSON.stringify(this.draft)===this.preferenceSignature
       && (!this.draft.model || this.models.models.some(model=>model.id===this.draft.model));
   }
 
@@ -609,11 +610,12 @@ export class ChisoAgentLibrary extends LitElement {
     try {
       // Saving preferences invalidates cached readiness. Recheck this selected
       // agent through the library before recording it as the first default.
-      if(!await this.action(a,'refresh') || !this.agents.find(agent=>agent.id===a.id)?.ready)
+      if(!await this.action(a,'refresh',{signal:AbortSignal.timeout(60000),selectedOnly:true}) || !this.agents.find(agent=>agent.id===a.id)?.ready)
         throw new Error('Finish agent setup');
+      const before=store.config;
       const config=await completeAgentOnboarding(a.id as ResolvedConfig['ai']['defaultHarness']);
-      this.acceptConfig(config,store.config);
-      this.dispatchEvent(new CustomEvent('onboarding-complete',{detail:{config:this.config},bubbles:true,composed:true}));
+      this.acceptConfig(config,before);
+      this.dispatchEvent(new CustomEvent('onboarding-complete',{detail:{config:this.config,before,harness:a.id as ResolvedConfig['ai']['defaultHarness']},bubbles:true,composed:true}));
     } catch(error) { this.onboardingError=error instanceof Error ? error.message : 'Couldn’t save setup'; }
     finally { this.onboardingSaving=false;this.configSaving=false; }
   }
