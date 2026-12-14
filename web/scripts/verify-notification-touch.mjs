@@ -16,7 +16,7 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
   await page.locator('chiso-notification-host sonner-toaster').waitFor({state:'attached'});
   const key=await page.evaluate(()=>`chiso.browser.data:/:${document.querySelector('meta[name="chiso-account-scope"]').content}:muxterm:notifications:v2`);
   const previous=await page.evaluate(key=>localStorage.getItem(key),key);
-  const observations={surface:'Android Chrome emulator',physicalDevice:false,cases:[]};
+  const observations={surface:'Android Chrome emulator',physicalDevice:false,cases:[],targets:[]};
   const session=await page.context().newCDPSession(page);
   const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
   const opened=()=>page.evaluate(()=>window.__notificationTouchOpens.length);
@@ -26,9 +26,26 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
       window.dispatchEvent(new StorageEvent('storage',{key}));
     },{key,id,extra});
     const row=page.locator(`chiso-notification-host [data-notification-id="${id}"]`);
-    await row.waitFor({state:'visible'});await page.waitForTimeout(500);
+    await page.locator(`chiso-notification-host [data-notification-id="${id}"][data-state="mounted"]`).waitFor({state:'visible'});
+    await row.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await row.evaluate(element=>Promise.all((element.closest('[data-sonner-toaster]') || element).getAnimations({subtree:true}).filter(animation=>animation.effect?.getComputedTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{}))));
+    observations.targets.push(await row.evaluate(element=>({id:element.dataset.notificationId,state:element.dataset.state,rect:element.getBoundingClientRect().toJSON(),transform:getComputedStyle(element).transform,dpr:devicePixelRatio,viewport:{scale:visualViewport.scale,offsetTop:visualViewport.offsetTop,height:visualViewport.height}})));
     return row;
   };
+  await page.evaluate(()=>{
+    window.__notificationSwipeTrace=[];
+    const cleanup=[];
+    for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','click']) for(const capture of [true,false]) {
+      const record=event=>{
+        if(window.__notificationSwipeTrace.length>=256) return;
+        const row=event.composedPath().find(node=>node instanceof HTMLElement&&node.hasAttribute('data-sonner-toast'));
+        window.__notificationSwipeTrace.push({type,capture,pointerId:event.pointerId,pointerType:event.pointerType,x:event.clientX,y:event.clientY,detail:event.detail,target:event.target?.localName,id:row?.dataset.notificationId,swipe:row?.dataset.swipe,offset:row?.style.getPropertyValue('--swipe-amount-x'),selection:getSelection()?.toString(),at:performance.now()});
+      };
+      window.addEventListener(type,record,{capture,passive:true});
+      cleanup.push(()=>window.removeEventListener(type,record,capture));
+    }
+    window.__notificationSwipeStop=()=>cleanup.forEach(stop=>stop());
+  });
   try {
     let row=await seed('android-notification-primary');
     assert(await nativeTap(['View work: Android notification fixture']),'Native Android primary target unavailable');
@@ -112,12 +129,14 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
     return observations;
   } catch(error) {
     observations.status='FAIL';observations.error=String(error);
+    observations.failureState=await page.evaluate(key=>({stored:JSON.parse(localStorage.getItem(key)),opens:window.__notificationTouchOpens,trace:window.__notificationSwipeTrace,selection:getSelection()?.toString(),hasFocus:document.hasFocus(),visibility:document.visibilityState,viewport:{width:innerWidth,height:innerHeight,scale:visualViewport?.scale}}),key).catch(failure=>({error:String(failure)}));
     await screenshot('notification-touch-failure').catch(()=>{});
     error.notificationTouchEvidence=observations;
     throw error;
   } finally {
     await session.detach().catch(()=>{});
     await page.evaluate(({key,previous,flag})=>{
+      window.__notificationSwipeStop?.();delete window.__notificationSwipeStop;
       sessionStorage.removeItem(flag);
       if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);
       window.dispatchEvent(new StorageEvent('storage',{key}));
