@@ -279,7 +279,7 @@ index 505ac55..70d65d0 100644
          const bubbleRect = bubble.getBoundingClientRect();
          const aimed = bubbleRect.left + bubbleRect.width / 2 - left - CARET_SIZE / 2;
 diff --git a/node_modules/@hyperplexed/bubbles/dist/index.js b/node_modules/@hyperplexed/bubbles/dist/index.js
-index b9dbebf..cb492d0 100644
+index b9dbebf..ab1782d 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/index.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/index.js
 @@ -1,3 +1,4 @@
@@ -295,7 +295,7 @@ index b9dbebf..cb492d0 100644
      let config = resolveOptions(options);
      const bubbles = new Map();
      // Ids whose exit animation is in flight. They stay registered so a
-@@ -105,11 +107,11 @@ export const createBubbles = (options) => {
+@@ -105,13 +107,14 @@ export const createBubbles = (options) => {
      // (the final row bubble deleted) focus returns there instead of stranding
      // on <body>; a registered trigger is the fallback.
      let returnFocusEl = null;
@@ -309,8 +309,11 @@ index b9dbebf..cb492d0 100644
 +            returnFocusEl = event.composedPath()[0] ?? event.target;
      };
      const restoreFocus = () => {
++        if (!document.hasFocus()) return;
          for (const candidate of [returnFocusEl, ...triggers]) {
-@@ -177,11 +179,11 @@ export const createBubbles = (options) => {
+             if (candidate?.isConnected) {
+                 candidate.focus();
+@@ -177,11 +180,11 @@ export const createBubbles = (options) => {
      // the click still reaches whatever the user pressed (the panel is
      // non-modal). Lives only while the overlay does.
      const onDocumentPointerDown = (event) => {
@@ -324,7 +327,7 @@ index b9dbebf..cb492d0 100644
      };
      const ensureGroup = () => {
          if (group)
-@@ -219,7 +221,8 @@ export const createBubbles = (options) => {
+@@ -219,7 +222,8 @@ export const createBubbles = (options) => {
          // Seed the return target with focus that predates the listener: a flock
          // opened over an already-focused control (the listener attaches here, on
          // the first add) still hands focus back when it empties.
@@ -334,7 +337,7 @@ index b9dbebf..cb492d0 100644
          if (preexisting instanceof HTMLElement && preexisting !== document.body && !isInFlock(preexisting))
              returnFocusEl = preexisting;
          scheme = window.matchMedia("(prefers-color-scheme: dark)");
-@@ -260,7 +263,7 @@ export const createBubbles = (options) => {
+@@ -260,7 +264,7 @@ export const createBubbles = (options) => {
              // The bubble mounts before its panel so tab order flows bubble →
              // panel content (createPanel appends to the body itself).
              const el = createBubbleElement(themeTokens(), icon.el, options.label);
@@ -343,7 +346,7 @@ index b9dbebf..cb492d0 100644
              const panelId = `bubble-panel-${options.id}`;
              const panel = content.el
                  ? createPanel(() => bubbleGroup.attachPoint(), el, content.el, {
-@@ -347,6 +350,7 @@ export const createBubbles = (options) => {
+@@ -347,6 +351,7 @@ export const createBubbles = (options) => {
              // Covers the never-added case; removeById tears down otherwise.
              teardownGroup();
              live.destroy();

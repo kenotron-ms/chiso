@@ -22,6 +22,8 @@ export class ChisoWorkBubbles extends LitElement {
   private rows=new Map<string,{id:string;host:string;key:string;item?:WorkSnapshot}>();
   private manager?:BubbleManager;
   private slots=new Map<string,{icon:HTMLElement;content:HTMLElement}>();
+  private focused='';
+  private restorePending=false;
   private resize?:ResizeObserver;
   private paint?:MutationObserver;
   private stopNativeSurface?:()=>void;
@@ -36,7 +38,7 @@ export class ChisoWorkBubbles extends LitElement {
     :host([data-keyboard-focus]) .library > [role=button]:focus-visible > div { outline:2px solid var(--ui-work-bubble-focus)!important; outline-offset:4px; }
     .bubble-icon { position:relative; display:grid; place-items:center; width:100%; height:100%; color:var(--ui-work-bubble-accent); font-size:var(--ui-text-sm); font-weight:700; }
     .bubble-icon svg { position:absolute; inset:var(--ui-space-2); width:var(--ui-work-bubble-ring-size); height:var(--ui-work-bubble-ring-size); fill:none; stroke:currentColor; stroke-width:1.6; transform:rotate(-90deg); }
-    .card { min-height:0; max-height:var(--ui-work-bubble-card-height); overflow:hidden; padding:var(--ui-space-6); box-sizing:border-box; display:flex; flex-direction:column; color:var(--ui-text); }
+    .card { min-height:0; max-height:var(--ui-work-bubble-card-height); overflow:auto; overscroll-behavior:contain; padding:var(--ui-space-6); box-sizing:border-box; display:flex; flex-direction:column; color:var(--ui-text); }
     .details { min-height:0; overflow:auto; overscroll-behavior:contain; }
     header,footer { flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-3); }
     header { color:var(--ui-work-bubble-accent); font-weight:650; }
@@ -58,6 +60,8 @@ export class ChisoWorkBubbles extends LitElement {
     window.addEventListener(workBubbleChange,this.selectionChanged);
     document.addEventListener('pointerdown',this.pointer,true);
     document.addEventListener('keydown',this.keyboard,true);
+    document.addEventListener('focusin',this.trackFocus,true);
+    window.addEventListener('focus',this.windowFocused);
     window.visualViewport?.addEventListener('resize',this.viewportChanged);
     window.visualViewport?.addEventListener('scroll',this.viewportChanged);
     this.resize=new ResizeObserver(this.viewportChanged);this.resize.observe(this);
@@ -65,6 +69,7 @@ export class ChisoWorkBubbles extends LitElement {
     void this.updateComplete.then(()=>{if(this.isConnected)this.syncLibrary();});
   }
   override disconnectedCallback() {
+    this.focused='';this.restorePending=false;
     this.stopNativeSurface?.();this.stopNativeSurface=undefined;
     for(const source of this.sources.values())source.stop?.();this.sources.clear();
     this.paint?.disconnect();this.resize?.disconnect();
@@ -72,6 +77,8 @@ export class ChisoWorkBubbles extends LitElement {
     window.removeEventListener(workBubbleChange,this.selectionChanged);
     document.removeEventListener('pointerdown',this.pointer,true);
     document.removeEventListener('keydown',this.keyboard,true);
+    document.removeEventListener('focusin',this.trackFocus,true);
+    window.removeEventListener('focus',this.windowFocused);
     window.visualViewport?.removeEventListener('resize',this.viewportChanged);
     window.visualViewport?.removeEventListener('scroll',this.viewportChanged);
     super.disconnectedCallback();
@@ -79,6 +86,42 @@ export class ChisoWorkBubbles extends LitElement {
   protected override updated() { this.connectSnapshots();this.syncLibrary(); }
   private readonly pointer=()=>this.toggleAttribute('data-keyboard-focus',false);
   private readonly keyboard=(event:KeyboardEvent)=>{if(!event.metaKey&&!event.ctrlKey&&!event.altKey)this.toggleAttribute('data-keyboard-focus',true);};
+  private readonly trackFocus=(event:FocusEvent)=>{
+    const path=event.composedPath();
+    // Disabling a pending Unwatch button can return focus to body temporarily.
+    if(path[0]===document.body || path[0]===document.documentElement)return;
+    this.focused='';
+    for(const [id,slot] of this.slots) {
+      if(!this.ids.includes(id))continue;
+      const bubble=slot.icon.closest('[role=button]');
+      if(path.includes(slot.content) || !!bubble && path.includes(bubble)){this.focused=id;this.restorePending=false;return;}
+    }
+    if(!path.includes(this))this.restorePending=false;
+  };
+  private focusStranded():boolean {
+    let active=document.activeElement;
+    while(active?.shadowRoot?.activeElement)active=active.shadowRoot.activeElement;
+    const root=this.getRootNode();
+    return !active || active===document.body || active===document.documentElement || active===this || root instanceof ShadowRoot && active===root.host && !root.activeElement;
+  }
+  private readonly windowFocused=()=>{
+    if(!this.restorePending)return;
+    if(this.shadowRoot?.activeElement || this.focusStranded())this.focusRemaining();
+    else this.restorePending=false;
+  };
+  private focusRemaining() {
+    this.focused='';
+    if(!document.hasFocus()){this.restorePending=true;return;}
+    this.restorePending=false;
+    const active=this.manager?.active();
+    const order=active ? [active,...this.ids.filter(id=>id!==active)] : this.ids;
+    for(const id of order) {
+      if(!this.ids.includes(id))continue;
+      const bubble=this.slots.get(id)?.icon.closest<HTMLElement>('[role=button]');
+      if(bubble?.isConnected && bubble.getClientRects().length && bubble.getAttribute('aria-hidden')!=='true'){bubble.focus({preventScroll:true});return;}
+    }
+    this.dispatchEvent(new CustomEvent('bubble-focus-return',{bubbles:true,composed:true}));
+  }
   private readonly viewportChanged=()=>{
     const viewport=window.visualViewport;
     this.style.marginTop=viewport ? `${Math.max(0,viewport.offsetTop)}px` : '';
@@ -105,12 +148,19 @@ export class ChisoWorkBubbles extends LitElement {
     if(!this.isConnected || !this.renderRoot.querySelector('.library'))return;
     if(!this.manager) {
       const manager=this.manager=createBubbles(this.options());
-      manager.on('remove',({id,reason})=>{this.slots.delete(id);if(reason==='user'&&!this.ids.length)this.dispatchEvent(new CustomEvent('bubble-focus-return',{bubbles:true,composed:true}));});
+      manager.on('remove',({id,reason})=>{
+        if(this.manager!==manager)return;
+        this.slots.delete(id);
+        if(reason==='user' && !this.ids.length && document.hasFocus() && this.focusStranded())this.focusRemaining();
+      });
       this.paint=new MutationObserver(()=>notifyNativeLayers());
       this.paint.observe(this.renderRoot,{subtree:true,attributes:true,attributeFilter:['style']});
     }
     this.manager.configure(this.options());
+    const focused=this.shadowRoot?.activeElement;
+    let restoreFocus=false;
     for(const [id,slot] of this.slots)if(!this.ids.includes(id)) {
+      restoreFocus ||= this.focused===id || !!focused && (focused===slot.icon.closest('[role=button]') || slot.content.contains(focused));
       // Access/root changes must clear content before the library's exit fade.
       render(nothing,slot.content);render(nothing,slot.icon);
       this.manager.remove(id);
@@ -125,6 +175,7 @@ export class ChisoWorkBubbles extends LitElement {
       render(this.card(id),slot.content);
       this.manager.add({id,label:`${ref}: ${this.planLabel(item,p)}`,icon:slot.icon,content:slot.content,onDismiss:()=>this.dismissBubble(id)});
     }
+    if(restoreFocus)this.focusRemaining();
   }
   private collapse() {if(this.expanded)this.manager?.toggle();}
   private dismissBubble(id:string) {const row=this.rows.get(id);if(row)selectBubble(row.key,row.id,false);}
