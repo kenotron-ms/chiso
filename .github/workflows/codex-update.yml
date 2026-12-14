@@ -123,6 +123,10 @@ jobs:
               security('default-keychain', '-d', 'user', '-s', keychain)
               os.environ['CHISO_RUNTIME_VERIFY_KEYCHAIN'] = keychain
               result = subprocess.run(['node', 'web/scripts/verify-codex-runtime-identity.mjs'])
+              if result.returncode == 0:
+                  os.environ['CHISO_RUNTIME_VERIFY_USER_STORE'] = 'file'
+                  os.environ['CHISO_RUNTIME_VERIFY_DIR'] += '-file-override'
+                  result = subprocess.run(['node', 'web/scripts/verify-codex-runtime-identity.mjs'])
           finally:
               if created:
                   cleanup_errors = []
@@ -155,6 +159,9 @@ jobs:
             ${{ runner.temp }}/runtime-identity-evidence/keyring/server.log
             ${{ runner.temp }}/runtime-identity-evidence/keyring/native-history.json
             ${{ runner.temp }}/runtime-identity-evidence/keyring/*.png
+            ${{ runner.temp }}/runtime-identity-evidence/keyring-file-override/verification.json
+            ${{ runner.temp }}/runtime-identity-evidence/keyring-file-override/server.log
+            ${{ runner.temp }}/runtime-identity-evidence/keyring-file-override/*.png
           if-no-files-found: warn
   mac-update:
     name: ${{ matrix.platform }}

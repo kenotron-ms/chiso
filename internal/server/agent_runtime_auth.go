@@ -20,7 +20,6 @@ import (
 
 type nativeAuthIdentityObservation struct {
 	key, identity string
-	checkedAt     time.Time
 }
 
 var nativeAuthIdentityCache struct {
@@ -32,24 +31,9 @@ func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh
 	if harness != "codex" {
 		return "", nil
 	}
-	store := ""
-	for _, value := range settings {
-		if config, ok := value.(map[string]any); ok {
-			store, _ = config["cli_auth_credentials_store"].(string)
-			if store != "" {
-				break
-			}
-		}
-	}
-	// Codex's default is file. Its file-based account identity is already
-	// inspected without a subprocess. Ephemeral credentials have no external
-	// store to inspect, and cannot be inherited by a fresh native process.
-	if store == "" || store == "file" || store == "ephemeral" {
-		return "", nil
-	}
-	if store != "auto" && store != "keyring" {
-		return "", errors.New("credential identity unavailable")
-	}
+	// Managed requirements and native launch settings can override the raw
+	// user credential-store setting. Native authority must select the account
+	// even when the user file says file or leaves the setting absent.
 	path := sdkRuntimeExecutablePath(harness)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -65,9 +49,9 @@ func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh
 	defer nativeAuthIdentityCache.Unlock()
 	// Filesystem hints cannot authoritatively invalidate a Linux Secret
 	// Service or a non-default keychain. Admission always samples native auth;
-	// background observation only reuses a short-lived result.
+	// background observations may reuse the last sample until their hints change.
 	previous := nativeAuthIdentityCache.entries[harness]
-	if !fresh && previous.key == key && time.Since(previous.checkedAt) < 3*time.Second {
+	if !fresh && previous.key == key {
 		return previous.identity, nil
 	}
 	identity, err := readNativeCodexAuthIdentity(path)
@@ -80,7 +64,7 @@ func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh
 	if nativeAuthIdentityCache.entries == nil {
 		nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
 	}
-	nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, checkedAt: time.Now()}
+	nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity}
 	return identity, nil
 }
 

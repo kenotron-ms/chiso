@@ -2975,6 +2975,12 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.ensure(req.Harness); err != nil {
+		var admission *runtimeAdmissionError
+		if errors.As(err, &admission) {
+			w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+			http.Error(w, admission.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		http.Error(w, err.Error(), 503)
 		return
 	}

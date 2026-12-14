@@ -18,6 +18,9 @@ const native = process.env.CHISO_RUNTIME_VERIFY_CODEX;
 const nativeUpdate = process.env.CHISO_RUNTIME_VERIFY_CODEX_UPDATE;
 const artifacts = process.env.CHISO_RUNTIME_VERIFY_DIR;
 const store = process.env.CHISO_RUNTIME_VERIFY_STORE || 'file';
+const declaredStore=process.env.CHISO_RUNTIME_VERIFY_USER_STORE || store;
+assert.ok(['file','auto','keyring'].includes(declaredStore));
+assert.ok(declaredStore===store || store==='keyring' && declaredStore==='file');
 const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
 const ownedKeychain = process.env.CHISO_RUNTIME_VERIFY_KEYCHAIN;
 assert.ok(['file', 'auto', 'keyring'].includes(store));
@@ -34,12 +37,21 @@ const base = `http://127.0.0.1:${port}`;
 assert.equal(await fetch(base, { signal: AbortSignal.timeout(1000) }).then(() => true).catch(() => false), false, 'Verification port is occupied; inspect its owner');
 const profile = `work264-${process.pid}-${randomBytes(3).toString('hex')}`;
 const provider = await startRuntimeProvider();
+const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const nativeFile = await realpath(native);
 const initialPackage = join(fixture, 'native');
 await cp(dirname(nativeFile), initialPackage, { recursive: true });
+async function nativeCommand(directory) {
+  const command=join(directory,basename(nativeFile));
+  if(declaredStore===store)return command;
+  const shim=join(directory,'scoped-native-command');
+  // Exercise actual native precedence over an unchanged file-store setting.
+  await writeFile(shim,`#!/bin/sh\nexec ${quote(command)} -c 'cli_auth_credentials_store="keyring"' "$@"\n`,{mode:0o700});
+  return shim;
+}
 const executable = join(fixture, 'command', basename(nativeFile));
 await mkdir(dirname(executable));
-await symlink(join(initialPackage, basename(nativeFile)), executable);
+await symlink(await nativeCommand(initialPackage), executable);
 const roots = ['root-a', 'root-b'].map(name => join(fixture, name));
 const codeRoot = join(fixture, 'codex-home');
 const cwd = join(fixture, 'project');
@@ -53,7 +65,7 @@ const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixtur
   }, last_refresh: new Date().toISOString(),
 });
 const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
-const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${store}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = true\n`;
+const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = true\n`;
 for (const path of roots) {
   await mkdir(path, { mode: 0o700 });
   await writeFile(join(path, 'auth.json'), JSON.stringify(authValue()), { mode: 0o600 });
@@ -88,11 +100,10 @@ async function seedOwnedKeyringAccount(account, malformed = false) {
   (evidence.nativeKeyringSeeds ||= []).push({backend:'native-direct',elapsedMs:Date.now()-started});
 }
 
-const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const air = join(fixture, 'air');
 await writeFile(air, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(join(fixture, 'server.pid'))}\nprintf '%s\\n' "$XDG_RUNTIME_DIR" > ${quote(join(fixture, 'runtime.path'))}\nexec ${quote(binary)} serve --addr 127.0.0.1:${port} --no-auth\n`, { mode: 0o700 });
 let server, browser, page, serverLog = '';
-const evidence = { platform: process.platform + '/' + process.arch, nativeVersion, updateVersion, profile, store, apiKeyFixture, cases: [], provider: provider.observations };
+const evidence = { platform: process.platform + '/' + process.arch, nativeVersion, updateVersion, profile, store, declaredStore, apiKeyFixture, cases: [], provider: provider.observations };
 const until = async (label, inspect, ms = 45000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) { const value = await inspect(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
@@ -121,7 +132,7 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   evidence.browserErrors = [];
   page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push((error.stack || String(error)).slice(0, 2000)); });
-  await page.goto(base); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
+  await page.goto(base);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByRole('region',{name:'AI setup',exact:true}).waitFor({state:'detached'}); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
   await page.goto(base + '/#chat=new');
   await page.getByRole('textbox', {name:'First message',exact:true}).waitFor();
   await page.evaluate(path => { window.__muxtermDesktopBrowser={chooseChatFolder:true,send:message => window.dispatchEvent(new CustomEvent('muxterm-folder-chosen',{detail:{id:message.id,path}}))}; },cwd);
@@ -253,13 +264,40 @@ try {
     assert.equal(await readFile(authPath, 'utf8'), originalAuth, 'This boundary must come from native keyring selection');
     assert.equal((await stat(keychain)).mtimeMs,unchangedKeychainHint.mtimeMs,'External keyring changes must not depend on a login-file hint');
   } else await refused('account boundary', () => writeFile(authPath, JSON.stringify(authValue(4, 'another-fixture-workspace'))), () => writeFile(authPath, originalAuth));
+  // A known refusal happens before creation; it must retain the opening draft
+  // instead of entering receipt polling for a chat that does not exist.
+  await page.goto(base+'/#chat=new');
+  const opening=page.getByRole('textbox',{name:'First message',exact:true});await opening.waitFor();
+  await until('new-chat settings ready',()=>page.locator('chiso-new-chat').evaluate(screen=>!!screen.catalog&&!screen.catalogLoading&&!screen.catalogError));
+  await opening.fill('OPENING_REFUSED_264');
+  let refusedCreation;
+  try {
+    if(store==='keyring')await seedOwnedKeyringAccount('another-fixture-workspace');
+    else await writeFile(authPath,JSON.stringify(authValue(4,'another-fixture-workspace')));
+    await until('new-chat settings remain ready',()=>page.locator('chiso-new-chat').evaluate(screen=>!!screen.catalog&&!screen.catalogLoading&&!screen.catalogError));
+    const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/sdk-chats'&&r.request().method()==='POST'),page.getByRole('button',{name:'Send message',exact:true}).click()]);
+    refusedCreation=response.request().postDataJSON().creationId;
+    assert.equal(response.status(),422,await response.text());assert.equal(response.headers()['x-chiso-input-outcome'],'not-sent');
+    await until('opening draft restored',async()=>await opening.inputValue()==='OPENING_REFUSED_264');
+    assert.deepEqual(await page.locator('chiso-new-chat').evaluate(screen=>({uncertain:screen.creationUncertain,attempt:!!screen.creationAttempt})),{uncertain:false,attempt:false});
+    assert.equal((await api(`/api/sdk-chats/${refusedCreation}`)).status,404);
+    await page.screenshot({path:join(artifacts,'opening-draft-retained.png'),animations:'disabled'});
+    await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(artifacts,'opening-draft-retained-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+    evidence.cases.push({case:'definite new-chat refusal retains opening draft without creation polling',creationId:refusedCreation});
+  } finally {
+    if(store==='keyring')await seedOwnedKeyringAccount('fixture-workspace');else await writeFile(authPath,originalAuth);
+  }
+  const [explicitOpening]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/sdk-chats'&&r.request().method()==='POST'),page.getByRole('button',{name:'Send message',exact:true}).click()]);
+  assert.equal(explicitOpening.status(),201,await explicitOpening.text());const opened=await explicitOpening.json();await settle(opened.id);
+  assert.notEqual(opened.id,refusedCreation);assert.equal((await history(opened.id)).filter(event=>event.type==='input.accepted'&&event.text==='OPENING_REFUSED_264').length,1);
+  await page.goto(base+'/#chat='+primary.id);await composer.waitFor();
   const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
   await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));
   // Match a versioned native installation: accepted work retains its original
   // executable and helpers while new launches resolve the updated command.
   const updatedPackage = join(fixture, 'native-update');
   await cp(dirname(updateFile), updatedPackage, { recursive: true });
-  await symlink(join(updatedPackage, basename(updateFile)), executable + '.next'); await rename(executable + '.next', executable);
+  await symlink(await nativeCommand(updatedPackage), executable + '.next'); await rename(executable + '.next', executable);
   assert.equal((await execFile(executable, ['--version'], { env })).stdout.trim(), updateVersion);
   await new Promise(resolve => setTimeout(resolve, 6500)); await unchanged(nativeUpdate ? `native version upgrade deferred ${nativeVersion} to ${updateVersion}` : 'same-version native identity replacement while active');
   const steerId = randomBytes(16).toString('hex');
@@ -313,6 +351,17 @@ try {
     const explicit=await api(`/api/sdk-chats/${warm.id}`,{id:randomBytes(16).toString('hex'),content:'Reply NATIVE_PROVIDER_CONFIRMED after explicitly sending with restored owned credentials.'});
     assert.equal(explicit.status,202,JSON.stringify(explicit));await settle(warm.id);
   }
+  if(process.env.CHISO_RUNTIME_VERIFY_SERVER_EXIT==='1') {
+    const runtimePath=(await readFile(join(fixture,'runtime.path'),'utf8')).trim();
+    assert.equal(runtimePath,join(env.TMPDIR || tmpdir(),'chiso-'+profile));
+    const pid=Number((await readFile(join(fixture,'server.pid'),'utf8')).trim());
+    const owned=await execFile('ps',['eww','-p',String(pid),'-o','command=']);
+    assert.ok(owned.stdout.startsWith(binary+' serve ')&&(owned.stdout+' ').includes('XDG_RUNTIME_DIR='+runtimePath+' '));
+    process.kill(pid,'SIGTERM');
+    await until('Make exited before independent sessiond cleanup',()=>server.exitCode!==null||server.signalCode!==null,35000);
+    evidence.makeExitedBeforeCleanup=true;
+    evidence.cases.push({case:'owned server and Make exit before detached sessiond cleanup'});
+  }
   assert.deepEqual(evidence.browserErrors,[],'Unexpected browser exceptions');
   evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, updateVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
 } catch (error) {
@@ -323,8 +372,8 @@ try {
   }
 } finally {
   provider.release();
-  await browser?.close();
-  if (server && server.exitCode === null) {
+  await browser?.close().catch(error=>{evidence.browserCleanupError=String(error);process.exitCode=1;});
+  if (server) {
     // The process group belongs to this fresh Make target, never an installed
     // service. Detached sessiond is found only by exact binary + runtime scope.
     const runtimePath = (await readFile(join(fixture, 'runtime.path'), 'utf8').catch(() => '')).trim();
@@ -333,12 +382,15 @@ try {
       for (const line of listing.split('\n')) {
         const match = line.trim().match(/^(\d+) (.*)$/); if (!match || !match[2].startsWith(binary + ' sessiond')) continue;
         const pid = Number(match[1]); const detail = await execFile('ps', ['eww', '-p', String(pid), '-o', 'command=']).catch(() => ({ stdout: '' }));
-        if ((detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) process.kill(pid, 'SIGTERM');
+        if ((detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) { try { process.kill(pid,'SIGTERM'); } catch(error) { if(error.code!=='ESRCH')throw error; } (evidence.ownedCleanup ||= []).push({role:'sessiond',pid}); }
       }
       const pid = Number((await readFile(join(fixture, 'server.pid'), 'utf8')).trim());
       const detail = await execFile('ps', ['eww', '-p', String(pid), '-o', 'command=']).catch(() => ({ stdout: '' }));
-      if (detail.stdout.startsWith(binary + ' serve ') && (detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) process.kill(pid, 'SIGTERM');
+      if (detail.stdout.startsWith(binary + ' serve ') && (detail.stdout + ' ').includes('XDG_RUNTIME_DIR=' + runtimePath + ' ')) { try { process.kill(pid,'SIGTERM'); } catch(error) { if(error.code!=='ESRCH')throw error; } (evidence.ownedCleanup ||= []).push({role:'server',pid}); }
       await until('owned Make process exit', () => server.exitCode !== null || server.signalCode !== null, 35000).catch(error => { evidence.cleanupError = String(error); process.exitCode = 1; });
+      for(const target of evidence.ownedCleanup || []) {
+        await until('owned '+target.role+' exit',async()=>{const value=await execFile('ps',['-p',String(target.pid),'-o','stat=']).catch(()=>({stdout:''}));return !value.stdout.trim()||value.stdout.trim().startsWith('Z');},15000).then(()=>{target.exited=true;}).catch(error=>{evidence.cleanupError=String(error);process.exitCode=1;});
+      }
     } else { evidence.cleanupError = 'Runtime ownership handshake unavailable'; process.exitCode = 1; }
   }
   await provider.close();
