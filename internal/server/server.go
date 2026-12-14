@@ -697,7 +697,8 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	go s.recoverUpdateChats(jobContext)
 	s.meetingJobContext = jobContext
 	go s.runAgentLibrary(jobContext)
-	go s.sdkChats.watchAgentInstalls(jobContext)
+	installsDone := make(chan struct{})
+	go func() { defer close(installsDone); s.sdkChats.watchAgentInstalls(jobContext) }()
 	go s.observeLibraryRuntimes(jobContext)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
@@ -725,7 +726,14 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	defer close(sweepDone)
 	go s.sweepPublications(sweepDone)
 	// Stop scheduling before waiting for other server work or closing adapters.
-	defer func() { stopJobs(); <-workDone; <-jobsDone; s.sdkJobs.dispatchWG.Wait(); s.meetingJobs.Wait() }()
+	defer func() {
+		stopJobs()
+		<-installsDone
+		<-workDone
+		<-jobsDone
+		s.sdkJobs.dispatchWG.Wait()
+		s.meetingJobs.Wait()
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {

@@ -111,9 +111,13 @@ func sdkRuntimeExecutablePath(harness string) string {
 }
 
 func sdkRuntimeFingerprints() map[string]sdkRuntimeIdentity {
+	return sdkRuntimeFingerprintsContext(context.Background())
+}
+
+func sdkRuntimeFingerprintsContext(ctx context.Context) map[string]sdkRuntimeIdentity {
 	versions := make(map[string]sdkRuntimeIdentity, len(managedChatHarnesses))
 	for _, harness := range managedChatHarnesses {
-		versions[harness] = sdkRuntimeFingerprint(harness)
+		versions[harness] = sdkRuntimeObservedIdentity(ctx, harness, false)
 	}
 	return versions
 }
@@ -126,14 +130,17 @@ func sdkRuntimeFingerprints() map[string]sdkRuntimeIdentity {
 func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
-	last := sdkRuntimeFingerprints()
+	last := sdkRuntimeFingerprintsContext(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		current := sdkRuntimeFingerprints()
+		current := sdkRuntimeFingerprintsContext(ctx)
+		if ctx.Err() != nil {
+			return
+		}
 		for _, harness := range managedChatHarnesses {
 			if !current[harness].Known || current[harness] != last[harness] {
 				continue
