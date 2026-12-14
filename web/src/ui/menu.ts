@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
+import { inertBackground } from '../lib/inert-background.js';
 import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
@@ -19,6 +20,7 @@ export class ChisoUIMenu extends LitElement {
   private stopFloating?: () => void;
   private stopCloseWatcher?: () => void;
   private stopViewport?: () => void;
+  private releaseBackground?: () => void;
   popupFocusTarget: HTMLElement | null = null;
 
   override connectedCallback(): void {
@@ -38,6 +40,7 @@ export class ChisoUIMenu extends LitElement {
   }
 
   private dismiss(): void {
+    this.releaseModalBackground();
     this.dispatchEvent(new CustomEvent('menu-dismiss', { bubbles:true, composed:true, detail:{restoreFocus:true} }));
   }
 
@@ -77,20 +80,34 @@ export class ChisoUIMenu extends LitElement {
     :host([data-sheet])::before { content:''; display:block; width:var(--ui-control-md); height:var(--ui-space-2); margin:0 auto var(--ui-space-5); border-radius:var(--ui-radius-pill); background:var(--ui-border); }
   `;
 
+  private syncModalBackground(): void {
+    if (this.content && this.sheetActive && this.isConnected && !this.hasAttribute('data-closing')) {
+      this.releaseBackground ??= inertBackground(this);
+      if (document.activeElement === document.body && !this.matches(':focus-within')) this.focusFirst();
+    } else this.releaseModalBackground();
+  }
+  releaseModalBackground(): void {
+    this.releaseBackground?.();
+    this.releaseBackground = undefined;
+  }
+
   override updated(changed: Map<string, unknown>): void {
     if (!this.stopFloating || changed.has('reference') || changed.has('placement') || changed.has('sheet')) {
       this.stopFloating?.();
       const reference = this.reference || this.previousElementSibling || this.parentElement;
       if (reference) this.stopFloating = floatPopup(reference, this, this.placement, 6, this.sheet ? 'always' : true);
     }
+    this.syncModalBackground();
   }
   async dismissMotion(): Promise<void> {
+    this.releaseModalBackground();
     this.stopCloseWatcher?.();
     this.stopCloseWatcher = undefined;
     await dismissSheet(this);
   }
-  resumeMotion(): void { resumeSheet(this); this.watchClose(); }
+  resumeMotion(): void { resumeSheet(this); this.watchClose(); this.syncModalBackground(); }
   override disconnectedCallback(): void {
+    this.releaseModalBackground();
     nativeLayerBlocker(this,false);
     this.stopViewport?.();
     document.removeEventListener('pointerdown', this.onOutsidePointer, true);

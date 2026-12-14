@@ -8,6 +8,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { popupPresence } from '../lib/popup-presence.js';
 import './button.js';
 import './menu.js';
+import type { ChisoUIMenu } from './menu.js';
 
 /** History entry point; app-global toast delivery stays in the host. */
 @customElement('chiso-notification-bell')
@@ -98,7 +99,7 @@ export class ChisoNotificationBell extends LitElement {
     const panel=this.renderRoot.querySelector('chiso-ui-menu');
     if(this.open && panel && !panel.hasAttribute('data-sheet') && !event.composedPath().includes(this)) this.close(false);
   };
-  private close(restore=true) { this.open=false; if(restore) this.renderRoot.querySelector<HTMLElement>('chiso-ui-button')?.focus(); }
+  private close(restore=true) { this.renderRoot.querySelector<ChisoUIMenu>('chiso-ui-menu')?.releaseModalBackground(); this.open=false; if(restore) this.renderRoot.querySelector<HTMLElement>('chiso-ui-button')?.focus(); }
   private async markRead(ids:string[]) {
     await appNotifications.markRead(ids);
     await this.updateComplete;
