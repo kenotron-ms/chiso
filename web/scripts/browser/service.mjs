@@ -55,7 +55,7 @@ async function ensureBrowser() {
   if (browserServer) return;
   if (starting) return starting;
   starting = (async () => {
-    const current = await chromium.launchServer({ headless: true, args: ['--disk-cache-size=33554432', '--media-cache-size=8388608'], host: '127.0.0.1', port: 0,
+    const current = await chromium.launchServer({ headless: true, handleSIGTERM: false, args: ['--disk-cache-size=33554432', '--media-cache-size=8388608'], host: '127.0.0.1', port: 0,
       ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
     browserServer = current;
     generation++;
@@ -221,7 +221,7 @@ async function stop() {
   log('service-stopped');
 }
 process.once('SIGINT', () => void stop());
-process.once('SIGTERM', () => {
+process.on('SIGTERM', () => {
   // Signals drain active owners too; normal operators use /drain instead.
   draining = true;
   for (const item of queue.splice(0)) reply(item.res, 503, { error: 'Service draining' });

@@ -46,6 +46,7 @@ try {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     !name.startsWith('PLAYWRIGHT_MCP_') && !name.startsWith('BASH_FUNC_') && !['BASH_ENV', 'ENV'].includes(name)));
   const commandArgs = basename(args[3]) === 'bash' ? ['--noprofile', '--norc', '+H', ...args.slice(4)] : args.slice(4);
+  if (failure) throw failure;
   lease.assertHealthy();
   child = spawn(args[3], commandArgs, { detached: true, stdio: 'inherit', env: { ...env,
     PATH: `${lease.artifactDir}:${process.env.PATH}`, CHISO_BROWSER_PAGE_LIMIT: String(lease.pageLimit),

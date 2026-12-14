@@ -49,13 +49,16 @@ export async function withSharedContext({ owner, contextOptions = {}, ...options
   try {
     browser = await chromium.connect(lease.endpoint);
     browser.on('disconnected', disconnected);
+    lease.assertHealthy();
     const ownedOptions = { acceptDownloads: false, ...contextOptions };
     if (ownedOptions.recordVideo) ownedOptions.recordVideo = { ...ownedOptions.recordVideo, dir: join(lease.artifactDir, 'video') };
     if (ownedOptions.recordHar) ownedOptions.recordHar = { ...ownedOptions.recordHar, path: join(lease.artifactDir, 'network.har') };
     context = await browser.newContext(ownedOptions);
+    lease.assertHealthy();
     if (ownedOptions.recordVideo) context.on('page', page => { if (page.video()) videos.push(page.video()); });
     browser.newContext = async () => { throw new Error('One fresh context per lease; acquire another case for a second context'); };
     guardContext(context, lease.pageLimit, lease.fail);
+    lease.assertHealthy();
     result = await run({ context, artifactDir: lease.artifactDir, signal: lease.signal });
     lease.assertHealthy();
     await context.close();
