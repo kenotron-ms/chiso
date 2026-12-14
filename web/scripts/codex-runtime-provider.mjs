@@ -6,11 +6,24 @@ export async function startRuntimeProvider() {
   const observations = [];
   const held = new Set();
   let released = false;
+  let rejectAuth = false;
   let next = 0;
   const server = http.createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
     const id = ++next;
+    const path = new URL(request.url, 'http://owned.invalid').pathname;
+    if (!path.endsWith('/responses')) {
+      // Synthetic credentials cannot authenticate to vendor services. Keep
+      // background metadata/refresh I/O inside this owned transport instead.
+      // A deliberate denied refresh still exercises Native's permanent fence.
+      const denied = path === '/oauth/token' && rejectAuth;
+      const status = denied ? 401 : 503;
+      observations.push({ id, path, kind:path === '/oauth/token' ? 'auth-refresh' : 'background-metadata', status });
+      response.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' });
+      response.end(JSON.stringify({ error:denied ? 'invalid_grant' : 'temporarily_unavailable' }));
+      return;
+    }
     const hold = body.includes('PRIMARY_HOLD_264') && !released;
     const steered = body.includes('CHURN_STEER_CONFIRMED');
     observations.push({ id, path: request.url, hold, steered, fixtureApiKey: request.headers.authorization === 'Bearer fixture-native-api-key-fixture-workspace', fixtureOAuth: /^Bearer eyJ/.test(request.headers.authorization || '') });
@@ -40,7 +53,8 @@ export async function startRuntimeProvider() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   return {
-    url: `http://127.0.0.1:${server.address().port}/v1`, observations,
+    url: `http://127.0.0.1:${server.address().port}/v1`, backendURL:`http://127.0.0.1:${server.address().port}/backend-api`, authURL:`http://127.0.0.1:${server.address().port}/oauth/token`, observations,
+    setAuthRejected(value) { rejectAuth = value === true; },
     release() { released = true; for (const finish of [...held]) finish(); },
     async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); },
   };

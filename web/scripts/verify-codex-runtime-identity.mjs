@@ -82,7 +82,7 @@ await writeFile(modelCatalogPath,JSON.stringify({models:[{
  experimental_supported_tools:[],input_modalities:['text','image'],context_window:500000,supports_reasoning_effort_updates:true,
 }]}));
 const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
-const config = `model_catalog_json = ${JSON.stringify(modelCatalogPath)}\nmodel = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${!noAuthDefault}\n${noAuthDefault?'[projects.'+JSON.stringify(cwd)+']\ntrust_level = "trusted"\n':''}`;
+const config = `chatgpt_base_url = ${JSON.stringify(provider.backendURL)}\nmodel_catalog_json = ${JSON.stringify(modelCatalogPath)}\nmodel = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${!noAuthDefault}\n${noAuthDefault?'[projects.'+JSON.stringify(cwd)+']\ntrust_level = "trusted"\n':''}`;
 const authControl=join(fixture,'auth-control');await mkdir(authControl);
 for (const path of roots) {
   await mkdir(path, { mode: 0o700 });
@@ -96,7 +96,7 @@ await writeFile(keychain, 'Owned metadata-only fixture; never a real keychain.')
 const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'LANG', 'LC_ALL', 'TERM', 'SHELL'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
 // Keep Darwin's Unix socket paths below sockaddr_un's limit while retaining
 // Make's complete supported dev-local isolation mechanism.
-Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache'), CHISO_RUNTIME_VERIFY_AUTH_CONTROL:authControl });
+Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache'), CHISO_RUNTIME_VERIFY_AUTH_CONTROL:authControl, CODEX_REFRESH_TOKEN_URL_OVERRIDE:provider.authURL });
 if(process.platform==='darwin') {
   const legacyClaude=join(fixture,'legacy-claude');
   await writeFile(legacyClaude,'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.0 (owned metadata fixture)"; else exit 1; fi\n',{mode:0o700});
@@ -449,6 +449,11 @@ try {
       await refused('effective native OAuth '+label+' boundary',()=>changeClaims(mutate),()=>writeFile(authPath,originalAuth));
     }
     await refused('unqualified opaque native OAuth bearer',async()=>{const value=JSON.parse(originalAuth);value.tokens.access_token='owned-opaque-token';await writeFile(authPath,JSON.stringify(value));},()=>writeFile(authPath,originalAuth));
+    const previousDenied=provider.observations.filter(row=>row.kind==='auth-refresh'&&row.status===401).length;
+    await refused('native permanently denied OAuth refresh remains fenced',async()=>{
+      provider.setAuthRejected(true);const value=JSON.parse(originalAuth),parts=value.tokens.access_token.split('.');const claims=JSON.parse(Buffer.from(parts[1],'base64url').toString());claims.iat=Math.floor(Date.now()/1000)-7200;claims.exp=Math.floor(Date.now()/1000)-3600;value.tokens.access_token=signedFixtureToken(claims);await writeFile(authPath,JSON.stringify(value));
+    },async()=>{provider.setAuthRejected(false);await writeFile(authPath,originalAuth);});
+    assert.ok(provider.observations.filter(row=>row.kind==='auth-refresh'&&row.status===401).length>previousDenied,'Actual native refresh must reach the owned denied endpoint');
   }
 
   if (store === 'keyring') {
