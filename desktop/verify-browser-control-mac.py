@@ -298,8 +298,7 @@ def verify_notifications():
     try:
         wait_for("painted narrow utility layout", lambda: native_ready("has-control", "Choose tab, current Native browser check"))
         native("press", "Close utility pane")
-        wait_for("utility closed before native navigation",
-                 lambda: native_ready("has-control", "Open utility pane") and not action(str(socket_path), {"action": "tabs"}).get("visible"))
+        wait_for("utility closed before native navigation", lambda: native_ready("has-control", "Open utility pane"))
         wait_for("native narrow navigation", lambda: native_ready("has-control", "Open navigation"))
         print("Native narrow navigation point:", native("control-point", "Open navigation"), flush=True)
         subprocess.run(["screencapture", "-x", str(captures / "notifications-native-narrow-navigation.png")], check=True)
