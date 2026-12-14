@@ -1535,7 +1535,13 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		copy.Brief = *req.Brief
 	}
 	if req.Execution != nil {
-		copy.Execution = cloneWorkExecution(req.Execution)
+		snapshot, err := h.snapshotExecutionConnectionLocked(req.Execution)
+		if err != nil {
+			h.mu.Unlock()
+			http.Error(w, err.Error(), 409)
+			return
+		}
+		copy.Execution = snapshot
 		copy.ExecutionSource = "item"
 	}
 	if req.ResolveRun != nil {

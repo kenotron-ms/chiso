@@ -1,0 +1,78 @@
+# Execution connection provider handoff
+
+Settings → Execution lists execution connections independently of AI harnesses.
+The foundation imports existing Resolve aliases. Guided Resolve setup and Docker
+execution belong to the provider nodes; neither is implied by this list.
+
+## Public API
+
+All routes use the existing authenticated same-origin API protection and return
+`Cache-Control: no-store`. No credentials or canonical binding objects are public.
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/execution-connections` | `{scope, providers, connections}` |
+| `POST /api/execution-connections/import?provider=resolve` | Add canonical aliases; preserve existing rows/tombstones |
+| `PATCH /api/execution-connections/{id}` | `{expectedRevision, name?, disconnected?}` |
+| `POST /api/execution-connections/{id}/check` | `{expectedRevision}`; authenticated provider read |
+
+Mutations return the updated row, except import returns the list. Stale revisions
+return 409; unknown or foreign-scope identities return 404. Failed authentication
+is recorded as `unavailable`, never inferred from client importability. `connected`
+means the last member-project read succeeded, at `checkedAt`; it does not certify
+that a hosted Goal can execute. Reconnect resets the observation to `unchecked`.
+
+Shared browser types are in `web/src/lib/execution-connections.ts`. A provider
+advertises its ID/name, supported setup actions and supported lifecycle capabilities.
+The Settings component renders provider metadata and existing import entry points.
+Provider-specific forms can extend this destination without changing AI selection.
+
+## Identity, storage and adapter boundary
+
+`executionConnectionAdapter` supplies `Descriptor`, `Import` and `Check`. Register
+an adapter in `executionConnectionAdapters`. Capabilities describe supported
+operations; they do not introduce another scheduler, goal loop, or automatic retry.
+The existing Work execution contract continues to own lifecycle/effect authorization.
+A Docker adapter must advertise its own subset and retain native process/container
+identity; it must not imitate hosted Resolve receipts.
+
+The ID hashes the account scope, provider, canonical binding identity and alias.
+Account scope includes hostname, OS UID and private Chiso state root. Metadata is
+stored atomically in `execution-connections.json` (0600). Imported canonical
+bindings are retained in private `execution-connections/{id}` storage using the
+canonical client. The binding references its credential context; credentials stay
+in canonical credential stores. Name edits cannot replace an endpoint or account.
+A changed canonical alias imports as another identity; an ambiguous alias requires
+explicit selection. Existing aliases are never reconfigured by this foundation.
+
+Disconnect is a persisted tombstone. It suppresses new selection, retains private
+bindings and leaves projects, old Work and remote operations untouched. Import
+cannot resurrect a tombstone. Reconnect preserves the same identity. Deleting
+credentials or cancelling remote work requires a separate authorized provider flow.
+
+## Project and Work integration
+
+`sdkWorkExecution` adds optional `connectionId`; existing `target`, `service`,
+`projectId`, `allowed` and harness semantics remain. Native remains independent.
+New filing (including graph filing) enriches an unambiguous imported alias with its
+connection ID. Existing drafted/queued/running records are never backfilled.
+Explicit item selections and project settings validate current scope and connection
+availability, including legacy alias-only project updates. Existing Work continues using its immutable retained binding after
+disconnect. Resolve invocations validate the current host/account scope before using the retained
+binding directory; a copied foreign connection cannot fall back to another account. Existing
+operations still reconcile their original receipts rather than replaying.
+
+Provider setup should save the chosen connection ID into the project preference
+and linked Resolve selection. Reuse the existing project version and Work revision
+controls. Item editing must continue loading the item's own project, independent
+of the visible Work list. Keep effects and source authorization unchanged.
+
+## Delivery gates
+
+This document defines the reusable boundary; it is not verification evidence.
+The Work record and PR carry actual browser/sessiond, authenticated readiness,
+persistence/restart, isolation, snapshot, disconnect, desktop/phone and static-check
+results. Provider nodes own guided setup/real execution qualification. Integration
+owns final merge/release and resource cleanup. Product explanations remain short
+phrases. No automated/external PR review should be requested without an explicit
+human request for that review.

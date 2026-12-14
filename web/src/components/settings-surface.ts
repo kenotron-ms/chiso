@@ -1,3 +1,4 @@
+import './execution-connections.js';
 import './chiso-agent-library.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
@@ -47,12 +48,13 @@ import {
   type MeetingTURNStatus,
 } from '../lib/meeting-turn-settings.js';
 
-export type SettingsSection = 'appearance' | 'terminal' | 'notifications' | 'ai' | 'voice' | 'meetings' | 'remotes' | 'shortcuts' | 'about';
+export type SettingsSection = 'appearance' | 'terminal' | 'notifications' | 'ai' | 'execution' | 'voice' | 'meetings' | 'remotes' | 'shortcuts' | 'about';
 const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'ai', label: 'AI' },
+  { id: 'execution', label: 'Execution' },
   { id: 'voice', label: 'Voice' },
   { id: 'meetings', label: 'Meetings' },
   { id: 'remotes', label: 'Remotes' },
@@ -1906,6 +1908,7 @@ export class ChisoSettingsSurface extends LitElement {
             : section.id === 'shortcuts' ? this._renderShortcuts()
             : section.id === 'notifications' ? this._renderNotifications()
             : section.id === 'remotes' ? this._renderRemotes()
+            : section.id === 'execution' ? html`<chiso-execution-connections></chiso-execution-connections>`
             : section.id === 'voice' ? this._renderVoice()
             : section.id === 'meetings' ? this._renderMeetings() : this._renderAI()}
         </div>`)}

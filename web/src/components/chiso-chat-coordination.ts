@@ -28,7 +28,7 @@ import type { ChisoUITextArea } from '../ui/text-area.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
 
 
-type WorkExecution = {target:'native'|'resolve';service?:string;projectId?:string;allowed?:string[]};
+type WorkExecution = {connectionId?:string;target:'native'|'resolve';service?:string;projectId?:string;allowed?:string[]};
 type ResolveProject = {project_id:string;name:string;archived?:boolean};
 type ResolveOperation = {id:string;state:string;error?:string;result?:{capability:string;outcome:string;data:Record<string,unknown>;issues?:{id?:string;code?:string;message?:string;question?:unknown}[]}};
 type ResolveRun = {operationId:string;stateDirectory:string;phase:string;reference?:{instance_id?:string;project_id?:string};snapshot?:string;lifecycle?:string;reportedOutcome?:string;receivedPath?:string;verification?:string;tool?:{source:{repository:string;revision:string};model?:{provider?:string;model?:string};calls?:{id:string;capability:string}[]}};
@@ -649,7 +649,7 @@ export class ChisoChatCoordination extends LitElement {
     const cached=item && this.itemExecutionControls?.workId===item.id && this.itemExecutionControls.projects===JSON.stringify([...new Set(item.projectIds || [])].sort()) ? this.itemExecutionControls : undefined;
     if(item && !execution && cached && !cached.loading && cached.controls.length){
       const connections=cached.controls.map(linked), first=connections[0];
-      const key=(value?:WorkExecution)=>value ? JSON.stringify([value.service,value.projectId,[...(value.allowed || [])].sort()]) : '';
+      const key=(value?:WorkExecution)=>value ? JSON.stringify([value.connectionId,value.service,value.projectId,[...(value.allowed || [])].sort()]) : '';
       if(first && connections.every(value=>key(value)===key(first)))execution=first;
     }
     return execution?.service ? {...execution,allowed:[...(execution.allowed || [])]} : undefined;

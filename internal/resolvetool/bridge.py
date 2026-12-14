@@ -31,6 +31,24 @@ async def main():
             return {"capability": capability, "outcome": "completed", "data": {
                 "client_version": importlib.metadata.version("amplifier-smart-tool-resolve"),
                 "service_checked": False, "local_model_required": False}, "issues": []}
+        if capability == "connections":
+            # Canonical store owns aliases and binding validation. Export only
+            # identity metadata; credentials never cross the browser boundary.
+            with Resolve(envelope.get("bindings_directory")) as client:
+                with client.store.connect() as db:
+                    names = [row["name"] for row in db.execute("SELECT name FROM config ORDER BY name")]
+                connections = [{"service": name, "identity": client.binding(name).identity}
+                               for name in names]
+            return {"capability": capability, "outcome": "completed",
+                    "data": {"connections": connections}, "issues": []}
+        if capability == "retain-binding":
+            with Resolve(envelope.get("bindings_directory")) as source:
+                binding = source.binding(envelope["service"])
+                if binding.identity != envelope["request"]["identity"]:
+                    raise ToolError("binding_changed", "Refresh the connection")
+                with Resolve(envelope["state_directory"]) as destination:
+                    destination.configure(envelope["service"], binding)
+            return {"capability": capability, "outcome": "completed", "data": {}, "issues": []}
         if capability == "projects":
             # Catalog reads use the selected current configured binding/account,
             # never a retained Work binding from a previous connection.
