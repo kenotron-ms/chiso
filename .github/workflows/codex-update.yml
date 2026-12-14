@@ -17,6 +17,7 @@ on:
       - 'web/src/lib/agent-library-store.ts'
       - 'web/scripts/*codex-update*'
       - 'web/scripts/*codex-runtime*'
+      - 'web/scripts/codex-auth-observation-proxy.mjs'
       - 'web/scripts/verify-runtime-recovery.mjs'
       - 'web/src/lib/runtime-recovery.ts'
       - '.github/workflows/codex-update.yml'
@@ -94,6 +95,13 @@ jobs:
           CHISO_RUNTIME_VERIFY_PORT: '8313'
           CHISO_RUNTIME_VERIFY_STORE: auto
         run: node web/scripts/verify-codex-runtime-identity.mjs
+      - name: Observe native account fences with a no-auth provider
+        env:
+          CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
+          CHISO_RUNTIME_VERIFY_DIR: ${{ runner.temp }}/runtime-identity-evidence/noauth-default
+          CHISO_RUNTIME_VERIFY_PORT: '8313'
+          CHISO_RUNTIME_VERIFY_NO_AUTH_DEFAULT: '1'
+        run: node web/scripts/verify-codex-runtime-identity.mjs
       - name: Observe actual owned native keyring account boundaries
         env:
           CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
@@ -156,6 +164,9 @@ jobs:
             ${{ runner.temp }}/runtime-identity-evidence/oauth-auto/verification.json
             ${{ runner.temp }}/runtime-identity-evidence/oauth-auto/server.log
             ${{ runner.temp }}/runtime-identity-evidence/oauth-auto/*.png
+            ${{ runner.temp }}/runtime-identity-evidence/noauth-default/verification.json
+            ${{ runner.temp }}/runtime-identity-evidence/noauth-default/server.log
+            ${{ runner.temp }}/runtime-identity-evidence/noauth-default/*.png
             ${{ runner.temp }}/runtime-identity-evidence/keyring/verification.json
             ${{ runner.temp }}/runtime-identity-evidence/keyring/server.log
             ${{ runner.temp }}/runtime-identity-evidence/keyring/native-history.json

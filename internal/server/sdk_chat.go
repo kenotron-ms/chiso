@@ -1403,6 +1403,19 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 		existingControl = true
 	}
 	newWork := op == "start" || op == "resume" || op == "send" || op == "catalog" || op == "select" || op == "prepare-continuation" || op == "process-memory" || op == "goal"
+	if newWork && !existingControl {
+		cwd, _ := args["cwd"].(string)
+		if cwd == "" {
+			id, _ := args["sessionId"].(string)
+			h.mu.Lock()
+			if chat := h.chats[id]; chat != nil {
+				cwd = chat.ProjectPath
+			}
+			h.mu.Unlock()
+		}
+		ctx = nativeAuthTarget(ctx, cwd)
+		ctx = context.WithValue(ctx, nativeAuthOperationKey{}, op)
+	}
 	if newWork && !existingControl && h.libraryEnabled != nil && harness != "" && !h.libraryEnabled(harness) {
 		return nil, errors.New("Agent is unavailable for new input; check AI Settings")
 	}
@@ -2483,6 +2496,9 @@ func (s *Server) inspectNewChatHarness(parent context.Context, harness string) b
 		info, err := os.Stat(filepath.Join(home, ".amplifier", "settings.yaml"))
 		return err == nil && info.Size() > 0 && s.sdkChats.ensure("amplifier") == nil
 	}
+	if harness == "codex" {
+		return sdkRuntimeAdmissionIdentityContext(parent, harness).Known
+	}
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	switch harness {
@@ -2984,7 +3000,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := h.ensureContext(r.Context(), req.Harness); err != nil {
+	if err := h.ensureContext(nativeAuthTarget(r.Context(), req.ProjectPath), req.Harness); err != nil {
 		var admission *runtimeAdmissionError
 		if errors.As(err, &admission) {
 			w.Header().Set("X-Chiso-Input-Outcome", "not-sent")

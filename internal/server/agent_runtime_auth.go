@@ -20,10 +20,10 @@ import (
 )
 
 type nativeAuthIdentityObservation struct {
-	key, identity string
-	sequence      uint64
-	unavailable   bool
-	retryAt       time.Time
+	key, authority, identity string
+	sequence                 uint64
+	unavailable              bool
+	retryAt                  time.Time
 }
 
 var nativeAuthIdentityCache struct {
@@ -32,7 +32,18 @@ var nativeAuthIdentityCache struct {
 	next    uint64
 }
 
+type nativeAuthTargetKey struct{}
+type nativeAuthOperationKey struct{}
+
+func nativeAuthTarget(ctx context.Context, cwd string) context.Context {
+	return context.WithValue(ctx, nativeAuthTargetKey{}, cwd)
+}
+
 func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settings map[string]any, fresh bool) (string, error) {
+	return sdkRuntimeNativeAuthObservation(parent, harness, settings, fresh, true, time.Now().Add(6*time.Second))
+}
+
+func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, settings map[string]any, fresh, retry bool, deadline time.Time) (string, error) {
 	if harness != "codex" {
 		return "", nil
 	}
@@ -50,6 +61,7 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 		return "", errors.New("credential identity unavailable")
 	}
 	key := runtimeIdentityDigest([]any{settings, hint, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+	authority := runtimeIdentityDigest([]any{settings, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
 	if key == "" || parent.Err() != nil {
 		return "", errors.New("credential identity unavailable")
 	}
@@ -67,12 +79,23 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 	nativeAuthIdentityCache.Unlock()
 	// Native I/O is independent for each admission and respects its caller.
 	// An older in-flight observation cannot replace a newer publication.
-	identity, err := readNativeCodexAuthIdentity(parent, path)
+	readCtx, cancel := context.WithDeadline(parent, deadline)
+	identity, err := readNativeCodexAuthIdentity(readCtx, path)
+	cancel()
 	if parent.Err() != nil {
 		err = parent.Err()
 	}
 	nativeAuthIdentityCache.Lock()
 	current := nativeAuthIdentityCache.entries[harness]
+	if current.sequence > sequence && (current.unavailable || current.identity != identity || current.authority != authority) {
+		nativeAuthIdentityCache.Unlock()
+		// A superseded sample cannot authorize input. A fresh read may
+		// recover within the caller's bounded lifetime, without retrying input.
+		if fresh && retry && parent.Err() == nil && time.Now().Before(deadline) && current.authority == authority {
+			return sdkRuntimeNativeAuthObservation(parent, harness, settings, true, false, deadline)
+		}
+		return "", errors.New("credential observation superseded")
+	}
 	if current.sequence <= sequence {
 		if nativeAuthIdentityCache.entries == nil {
 			nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
@@ -84,9 +107,9 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 			if parent.Err() != nil {
 				retryAt = time.Now()
 			}
-			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, sequence: sequence, unavailable: true, retryAt: retryAt}
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, authority: authority, sequence: sequence, unavailable: true, retryAt: retryAt}
 		} else {
-			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, sequence: sequence}
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, authority: authority, identity: identity, sequence: sequence}
 		}
 	}
 	nativeAuthIdentityCache.Unlock()
@@ -97,11 +120,22 @@ func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settin
 }
 
 func readNativeCodexAuthIdentity(parent context.Context, path string) (string, error) {
+	return readNativeCodexAuthIdentityForProvider(parent, path, false, false)
+}
+
+func readNativeCodexAuthIdentityForProvider(parent context.Context, path string, accountOnly, allowOmitted bool) (string, error) {
 	started := time.Now()
 	phase := "start"
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "app-server", "--stdio")
+	args := []string{"app-server", "--stdio"}
+	if accountOnly {
+		// Legacy status uses non-project provider settings. Query the actual
+		// credential store independently, with model transport disabled: port
+		// zero cannot host a listener. These overrides affect only this probe.
+		args = append(args, "-c", `model_provider="chiso-auth-inspection"`, "-c", `model_providers.chiso-auth-inspection={name="Chiso credential inspection",base_url="http://127.0.0.1:0",wire_api="responses",requires_openai_auth=true}`)
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = append(os.Environ(), sdkSidecarXDGEnv()...)
 	cmd.Stderr = io.Discard // Native errors and bearer tokens are never diagnostics.
 	in, err := cmd.StdinPipe()
@@ -168,7 +202,7 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		}
 		if !completed {
 			outcome := "unavailable"
-			if parent.Err() != nil {
+			if errors.Is(parent.Err(), context.Canceled) {
 				outcome = "caller-canceled"
 			} else if ctx.Err() != nil {
 				outcome = "deadline"
@@ -176,7 +210,14 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 			log.Printf("sdk_auth_inspection harness=codex phase=%s outcome=%s detail=%s token_present=%t elapsed_ms=%d", phase, outcome, failure, tokenPresent, time.Since(started).Milliseconds())
 		}
 	}()
-	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": "1"}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
+	version := "1"
+	if _, targeted := parent.Value(nativeAuthTargetKey{}).(string); targeted {
+		version = "1-admission"
+		if operation, _ := parent.Value(nativeAuthOperationKey{}).(string); operation == "send" {
+			version = "1-admission-send"
+		}
+	}
+	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": version}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
 		return "", err
 	}
 	if err := encoder.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
@@ -195,6 +236,35 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		return "", errors.New("native credential status unavailable")
 	}
 	tokenPresent = status.AuthToken != ""
+	noAuthTarget := func() bool {
+		if accountOnly {
+			return allowOmitted
+		}
+		cwd, targeted := parent.Value(nativeAuthTargetKey{}).(string)
+		if !targeted {
+			return !*status.RequiresOpenAIAuth
+		}
+		if cwd == "" {
+			return false
+		}
+		rawConfig, err := request("config/read", map[string]any{"cwd": cwd, "includeLayers": false})
+		if err != nil {
+			return false
+		}
+		var effective struct {
+			Config struct {
+				Provider  string `json:"model_provider"`
+				Providers map[string]struct {
+					RequiresAuth *bool `json:"requires_openai_auth"`
+				} `json:"model_providers"`
+			} `json:"config"`
+		}
+		if json.Unmarshal(rawConfig, &effective) != nil {
+			return false
+		}
+		provider, exists := effective.Config.Providers[effective.Config.Provider]
+		return exists && provider.RequiresAuth != nil && !*provider.RequiresAuth
+	}
 	authorization := func(account string) (map[string]any, error) {
 		// Recheck a missing export after selected-session discovery.
 		// Retry only that read, never an input or a token-refresh operation.
@@ -230,10 +300,21 @@ func readNativeCodexAuthIdentity(parent context.Context, path string) (string, e
 		return claims, claimErr
 	}
 	if status.RequiresOpenAIAuth != nil && !*status.RequiresOpenAIAuth {
-		completed = true
-		return runtimeIdentityDigest("native-provider-auth-not-required"), nil
+		if accountOnly {
+			return "", errors.New("native credential authority unavailable")
+		}
+		identity, err := readNativeCodexAuthIdentityForProvider(ctx, path, true, noAuthTarget())
+		if err == nil && identity == runtimeIdentityDigest("native-no-account-for-no-auth-route") && !noAuthTarget() {
+			return "", errors.New("native target authority changed")
+		}
+		completed = err == nil
+		return identity, err
 	}
 	if status.AuthMethod == "" && status.AuthToken == "" {
+		if noAuthTarget() {
+			completed = true
+			return runtimeIdentityDigest("native-no-account-for-no-auth-route"), nil
+		}
 		return "", errors.New("native credential account unavailable")
 	}
 	if status.AuthMethod == "apikey" && status.AuthToken != "" {

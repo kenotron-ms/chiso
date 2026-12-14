@@ -309,6 +309,7 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 			}
 		}()
 	}
+	configDigests := make(map[string]string)
 	for _, path := range libraryConfigPaths(d) {
 		// A shared keychain is a readiness hint, never a launch identity.
 		if path == "Library/Keychains/login.keychain-db" {
@@ -327,7 +328,23 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 			return "", "", readErr
 		}
 		settings[path] = value
+		configDigests[path] = runtimeIdentityDigest(value)
 	}
+	// Native I/O may outlive a settings rewrite. Recheck semantic contents,
+	// allowing ordinary formatting/timestamp churn but never an old policy.
+	defer func() {
+		if ctx.Err() != nil {
+			configuration, credentials, err = "", "", ctx.Err()
+			return
+		}
+		for path, before := range configDigests {
+			latest, readErr := runtimeConfigValue(path)
+			if readErr != nil || runtimeIdentityDigest(latest) != before {
+				configuration, credentials, err = "", "", errRuntimeConfigChanging
+				return
+			}
+		}
+	}()
 	configuration = runtimeIdentityDigest(settings)
 	nativeAccount, err := sdkRuntimeNativeAuthIdentity(ctx, harness, settings, freshNative)
 	if err != nil {

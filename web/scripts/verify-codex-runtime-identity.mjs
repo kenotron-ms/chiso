@@ -22,6 +22,7 @@ const declaredStore=process.env.CHISO_RUNTIME_VERIFY_USER_STORE || store;
 assert.ok(['file','auto','keyring'].includes(declaredStore));
 assert.ok(declaredStore===store || store==='keyring' && declaredStore==='file');
 const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
+const noAuthDefault = process.env.CHISO_RUNTIME_VERIFY_NO_AUTH_DEFAULT === '1';
 const ownedKeychain = process.env.CHISO_RUNTIME_VERIFY_KEYCHAIN;
 const nativeHome=store==='keyring'?process.env.CHISO_RUNTIME_VERIFY_NATIVE_HOME:undefined;
 if(store==='keyring')assert.ok(nativeHome===process.env.HOME&&nativeHome?.startsWith('/'),'Native keychain context must use the disposable runner account HOME');
@@ -45,10 +46,10 @@ const initialPackage = join(fixture, 'native');
 await cp(dirname(nativeFile), initialPackage, { recursive: true });
 async function nativeCommand(directory) {
   const command=join(directory,basename(nativeFile));
-  if(declaredStore===store&&!nativeHome)return command;
   const shim=join(directory,'scoped-native-command');
   // Exercise actual native precedence over an unchanged file-store setting.
-  await writeFile(shim,`#!/bin/sh\n${nativeHome?'export HOME='+quote(nativeHome)+'\n':''}exec ${quote(command)}${declaredStore===store?'':" -c 'cli_auth_credentials_store=\"keyring\"'"} "$@"\n`,{mode:0o700});
+  const proxy = fileURLToPath(new URL('./codex-auth-observation-proxy.mjs',import.meta.url));
+  await writeFile(shim,`#!/bin/sh\n${nativeHome?'export HOME='+quote(nativeHome)+'\n':''}exec ${quote(process.execPath)} ${quote(proxy)} ${quote(command)}${declaredStore===store?'':" -c 'cli_auth_credentials_store=\"keyring\"'"} "$@"\n`,{mode:0o700});
   return shim;
 }
 const executable = join(fixture, 'command', basename(nativeFile));
@@ -68,7 +69,8 @@ const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixtur
   }, last_refresh: new Date().toISOString(),
 });
 const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
-const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = true\n`;
+const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${!noAuthDefault}\n${noAuthDefault?'[projects.'+JSON.stringify(cwd)+']\ntrust_level = "trusted"\n':''}`;
+const authControl=join(fixture,'auth-control');await mkdir(authControl);
 for (const path of roots) {
   await mkdir(path, { mode: 0o700 });
   await writeFile(join(path, 'auth.json'), JSON.stringify(authValue()), { mode: 0o600 });
@@ -81,7 +83,7 @@ await writeFile(keychain, 'Owned metadata-only fixture; never a real keychain.')
 const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', 'LANG', 'LC_ALL', 'TERM', 'SHELL'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
 // Keep Darwin's Unix socket paths below sockaddr_un's limit while retaining
 // Make's complete supported dev-local isolation mechanism.
-Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
+Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache'), CHISO_RUNTIME_VERIFY_AUTH_CONTROL:authControl });
 if(process.platform==='darwin') {
   const legacyClaude=join(fixture,'legacy-claude');
   await writeFile(legacyClaude,'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.0 (owned metadata fixture)"; else exit 1; fi\n',{mode:0o700});
@@ -143,7 +145,7 @@ const api = (path, body, method = 'POST') => page.evaluate(async ({ path, body, 
   return { status: response.status, outcome: response.headers.get('X-Chiso-Input-Outcome'), data };
 }, { path, body, method });
 const chat = async id => { const result = await api(`/api/sdk-chats/${id}`); assert.equal(result.status, 200); return result.data; };
-const runtime = async () => { const result = await api('/api/ai/agents/runtimes'); assert.equal(result.status, 200); const value = result.data.agents.find(row => row.harness === 'codex'); assert.ok(value.instanceId); return value; };
+const runtime = async () => { const result = await api('/api/ai/agents/runtimes'); assert.equal(result.status, 200); const value = result.data.agents.find(row => row.harness === 'codex'); assert.ok(value); return value; };
 const history = async id => (await api(`/api/sdk-chats/${id}/history`)).data.events;
 const create = async prompt => {
   const id = randomBytes(16).toString('hex');
@@ -201,7 +203,7 @@ try {
   const coldBridge=await api('/api/ai/agents/pi/runtime/restart',{});assert.equal(coldBridge.status,200,JSON.stringify(coldBridge));
   const absentBaseline=await runtime();
   await rename(executable+'.not-installed',executable);
-  const installedBridge=await until('idle bridge adopts a previously absent native installation',async()=>{const value=await runtime();return value.instanceId!==absentBaseline.instanceId&&value.health==='responsive'?value:false;});
+  const installedBridge=await until('idle bridge adopts a previously absent native installation',async()=>{const value=await runtime();return value.instanceId&&value.instanceId!==absentBaseline.instanceId&&value.health==='responsive'?value:false;});
   const enabledNative=await api('/api/ai/library/codex/enable',{});assert.equal(enabledNative.status,200,JSON.stringify(enabledNative));
   evidence.cases.push({case:'stable absent-to-installed native launch refreshes an idle bridge',before:absentBaseline.instanceId,after:installedBridge.instanceId});
   let discoveryBlocked=true,creationPosts=0;
@@ -255,6 +257,36 @@ try {
     evidence.cases.push({ case: label, nativeId: current.nativeId, generation: current.nativeActivityGeneration, instanceId: status.instanceId });
   };
   const configPath = join(codeRoot, 'config.toml'), authPath = join(codeRoot, 'auth.json');
+
+  if(store!=='keyring') {
+    const saved=await readFile(authPath,'utf8');
+    const racePeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the independent admission-race chat.');await settle(racePeer.id);
+    for(const kind of ['changed','unavailable']) {
+      for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      await writeFile(join(authControl,'hold'),'owned delayed observation');
+      const oldID=randomBytes(16).toString('hex'),newID=randomBytes(16).toString('hex');
+      let olderSettled=false;
+      const older=api(`/api/sdk-chats/${primary.id}`,{id:oldID,content:'A superseded credential observation must never admit this input.'}).then(value=>{olderSettled=true;return value;});
+      try {
+        const held=await until('actual old native credential result is held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));assert.equal(held.actualNativeResult,true);assert.equal(held.version,'1-admission-send');
+        const heldAt=Date.now();
+        let next=authValue(0,'another-fixture-workspace');
+        if(kind==='unavailable'){next=apiKeyFixture?{}:JSON.parse(saved);if(next.tokens)next.tokens.access_token='owned-opaque-auth-observation';}
+        await writeFile(authPath,JSON.stringify(next));
+        const newer=await api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');
+        (evidence.authObservationRaces ||= []).push({kind,oldID,newID,primaryChat:primary.id,peerChat:racePeer.id,heldElapsedMs:Date.now()-heldAt,newerStatus:newer.status,olderSettled,olderStatus:olderSettled?(await older).status:null});
+        assert.equal(olderSettled,false,'The old admission must still await its held native result');
+        const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));
+        await writeFile(join(authControl,'release'),'release actual native response');
+        const stale=await older;assert.equal(stale.status,409,JSON.stringify(stale));assert.equal(stale.outcome,'not-sent');
+        assert.deepEqual((await api(`/api/sdk-chats/${primary.id}/input-receipts?ids=${oldID}`)).data.accepted,[]);
+        assert.deepEqual((await api(`/api/sdk-chats/${racePeer.id}/input-receipts?ids=${newID}`)).data.accepted,[]);
+        evidence.cases.push({case:'older native credential result cannot admit input after newer '+kind+' authority',oldID,newID});
+      } finally {await writeFile(join(authControl,'release'),'owned cleanup');await older.catch(()=>{});await writeFile(authPath,saved);}
+      await unchanged('superseded '+kind+' native observation preserved active work');
+    }
+  }
+
   // Local readiness hints may change while several new chats authenticate.
   // Every operation has a distinct durable creation identity; none is retried.
   let touching = true, touches = 0;
@@ -427,7 +459,7 @@ try {
   const accepted = await history(primary.id); assert.equal(accepted.filter(event => event.type === 'input.accepted' && event.inputId === steerId).length, 1);
   assert.ok(accepted.some(event => event.type === 'turn.completed' && event.inputIds?.includes(steerId)), 'Native completion must acknowledge the steered input identity');
   evidence.acceptedIds = accepted.filter(event => event.type === 'input.accepted').map(event => event.inputId);
-  evidence.adopted = await until('automatic safe idle adoption', async () => { const value = await runtime(); return value.instanceId !== baseline.instanceId && value.health === 'responsive' ? value : false; });
+  evidence.adopted = await until('automatic safe idle adoption', async () => { const value = await runtime(); return value.instanceId && value.instanceId !== baseline.instanceId && value.health === 'responsive' ? value : false; });
   const pausedAfter = (await api(goalPath)).data;
   assert.equal(pausedAfter.humanPaused, true); assert.equal(pausedAfter.state, 'paused'); assert.equal(pausedAfter.controlVersion, evidence.pausedGoal.controlVersion); assert.equal(pausedAfter.nativeGoal?.nativeId, evidence.pausedGoal.nativeGoal.nativeId); assert.equal(pausedAfter.nativeGoal?.condition, objective); evidence.pausedAfter = pausedAfter;
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'UNSENT_DRAFT_264');
@@ -438,7 +470,7 @@ try {
   await writeFile(join(artifacts, 'native-history.json'), JSON.stringify(finalHistory, null, 2));
   await page.screenshot({ path: join(artifacts, 'resumed-draft-desktop.png'), animations: 'disabled' });
   await writeFile(configPath, config.replace(provider.url, provider.url.replace('/v1', '/v2')));
-  evidence.configAdopted = await until('automatic effective provider-route adoption', async () => { const value = await runtime(); return value.instanceId !== evidence.adopted.instanceId && value.health === 'responsive' ? value : false; });
+  evidence.configAdopted = await until('automatic effective provider-route adoption', async () => { const value = await runtime(); return value.instanceId && value.instanceId !== evidence.adopted.instanceId && value.health === 'responsive' ? value : false; });
   const configured = await create('Reply NATIVE_PROVIDER_CONFIRMED on the newly configured provider route.'); await settle(configured.id);
   assert.ok(provider.observations.some(row => row.path === '/v2/responses'), 'Actual native inference must use the changed provider route');
   if(process.platform==='darwin') {
@@ -471,6 +503,22 @@ try {
     }
     const explicit=await api(`/api/sdk-chats/${warm.id}`,{id:randomBytes(16).toString('hex'),content:'Reply NATIVE_PROVIDER_CONFIRMED after explicitly sending with restored owned credentials.'});
     assert.equal(explicit.status,202,JSON.stringify(explicit));await settle(warm.id);
+  }
+  if(noAuthDefault) {
+    assert.ok(provider.observations.filter(row=>row.path.endsWith('/responses')).every(row=>!row.fixtureOAuth&&!row.fixtureApiKey),'The selected native provider must actually operate without bearer authentication');
+    evidence.cases.push({case:'actual no-auth inference preserves native account and authorization fences'});
+    const implicitSettings=(await readFile(configPath,'utf8')).replace('requires_openai_auth = false\n','');
+    await writeFile(configPath,implicitSettings);
+    await unlink(authPath);
+    const anonymous=await create('Reply NATIVE_PROVIDER_CONFIRMED with the actual no-auth project and no saved OpenAI account.');await settle(anonymous.id);
+    const last=provider.observations.filter(row=>row.path.endsWith('/responses')).at(-1);assert.equal(last.fixtureOAuth,false);assert.equal(last.fixtureApiKey,false);
+    evidence.cases.push({case:'actual no-auth native inference supports an omitted default flag without an OpenAI credential'});
+    const currentSettings=await readFile(configPath,'utf8');
+    await writeFile(configPath,currentSettings.replace('wire_api = "responses"\n','wire_api = "responses"\nrequires_openai_auth = true\n'));
+    const missingID=randomBytes(16).toString('hex');
+    const missing=await api('/api/sdk-chats',{creationId:missingID,harness:'codex',provider:'openai',model:'gpt-6.2-sol',effort:'low',projectPath:cwd,prompt:'An authentication-requiring route must not use the no-account identity.'});
+    assert.equal(missing.status,422,JSON.stringify(missing));assert.equal((await api(`/api/sdk-chats/${missingID}`)).status,404);
+    evidence.cases.push({case:'enabling native authentication refuses missing authority despite a warm accountless bridge',creationId:missingID});
   }
   if(process.env.CHISO_RUNTIME_VERIFY_SERVER_EXIT==='1') {
     const runtimePath=(await readFile(join(fixture,'runtime.path'),'utf8')).trim();

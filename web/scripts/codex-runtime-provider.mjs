@@ -13,7 +13,7 @@ export async function startRuntimeProvider() {
     const id = ++next;
     const hold = body.includes('PRIMARY_HOLD_264') && !released;
     const steered = body.includes('CHURN_STEER_CONFIRMED');
-    observations.push({ id, path: request.url, hold, steered, fixtureApiKey: request.headers.authorization === 'Bearer fixture-native-api-key-fixture-workspace' });
+    observations.push({ id, path: request.url, hold, steered, fixtureApiKey: request.headers.authorization === 'Bearer fixture-native-api-key-fixture-workspace', fixtureOAuth: /^Bearer eyJ/.test(request.headers.authorization || '') });
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     let sequence = 0;
     const send = (type, data) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: sequence++, ...data })}\n\n`);
