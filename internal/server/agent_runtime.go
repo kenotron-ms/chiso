@@ -49,6 +49,16 @@ func sdkRuntimeAdmissionIdentityContext(ctx context.Context, harness string) sdk
 
 func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative bool) sdkRuntimeIdentity {
 	identity := sdkRuntimeIdentity{}
+	var observationErr error
+	if harness == "codex" {
+		var scope *nativeAuthInspectionScope
+		ctx, scope = nativeAuthInspectionScopeFor(ctx)
+		defer func() {
+			if !identity.Known && (identity.Executable == "" || !errors.Is(observationErr, errNativeAuthCachedUnavailable)) {
+				publishNativeAuthUnavailable(ctx, scope.sequence, "", "")
+			}
+		}()
+	}
 	path := sdkRuntimeExecutablePath(harness)
 	if path == "" {
 		// A retained remote Unified connection is a complete bridge launch;
@@ -69,6 +79,7 @@ func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative
 		}
 	}
 	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
+	observationErr = err
 	identity.Configuration, identity.Credentials = configuration, credentials
 	identity.Known = err == nil && identity.Executable != "" && configuration != "" && credentials != ""
 	return identity

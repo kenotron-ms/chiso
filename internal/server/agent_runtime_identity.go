@@ -256,6 +256,20 @@ func runtimeNativeAuthorization(token, account string) (map[string]any, error) {
 }
 
 func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative bool) (configuration, credentials string, err error) {
+	if harness == "codex" {
+		var scope *nativeAuthInspectionScope
+		ctx, scope = nativeAuthInspectionScopeFor(ctx)
+		// Register first so this runs after all deferred root/settings rechecks.
+		// A failed policy read must invalidate earlier inputs awaiting dispatch,
+		// even when native inspection was never reached.
+		defer func() {
+			// A reused negative sample keeps its original fence and backoff.
+			// Deferred source failures overwrite it and still publish below.
+			if err != nil && !errors.Is(err, errNativeAuthCachedUnavailable) {
+				publishNativeAuthUnavailable(ctx, scope.sequence, "", "")
+			}
+		}()
+	}
 	d, ok := libraryDefinition(harness)
 	if !ok {
 		return runtimeIdentityDigest(nil), runtimeIdentityDigest(nil), nil

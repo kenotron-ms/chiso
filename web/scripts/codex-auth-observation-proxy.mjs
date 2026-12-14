@@ -18,7 +18,7 @@ const diagnostic = data => {
   if (!control || !inspector) return;
   let phase='other';
   try {const value=readFileSync(join(control,'phase'),'utf8');if(phases.has(value))phase=value;}catch{}
-  appendFileSync(join(control,'diagnostics.ndjson'),JSON.stringify({at:Date.now(),pid:process.pid,phase,...data})+'\n');
+  appendFileSync(join(control,'diagnostics.ndjson'),JSON.stringify({at:Date.now(),pid:process.pid,phase,version:/^1(?:-admission(?:-(?:start|resume|send))?)?$/.test(version)?version:'other',...data})+'\n');
 };
 const nativeError = line => {
   if (!clientKnown) {pendingErrors.push(line);return;}
@@ -37,6 +37,7 @@ if (protocol) {
         inspector = message.params?.clientInfo?.name === 'chiso-auth-inspection';
         version = message.params?.clientInfo?.version || '';
         clientKnown=true;
+        diagnostic({event:'inspection-start'});
         for(const line of pendingErrors.splice(0))nativeError(line);
       }
       if (message.id !== undefined) methods.set(message.id, message.method);

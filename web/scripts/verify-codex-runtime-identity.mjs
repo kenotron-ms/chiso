@@ -1,4 +1,4 @@
-// Real browser + sessiond + installed native Codex. Only inference is controlled.
+// Real browser/sessiond/native Codex with owned inference and model-catalog fixtures.
 // All mutations target a fresh supported Make dev-local profile and private HOME.
 // Dedicated exception: one bounded native lifecycle case; serialize host runs
 // under the heavy-build lock. CI runs each case on a disposable native runner.
@@ -72,8 +72,17 @@ const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixtur
     access_token: accessToken(iteration,account), refresh_token: `fixture-refresh-${iteration}`,
   }, last_refresh: new Date().toISOString(),
 });
+// Keep synthetic OAuth credentials out of native background vendor-catalog
+// traffic. Native auth/session inspection and model inference remain real.
+const modelCatalogPath=join(fixture,'owned-model-catalog.json');
+await writeFile(modelCatalogPath,JSON.stringify({models:[{
+ slug:'gpt-6.2-sol',display_name:'GPT-6.2-Sol',description:'Owned native verification provider',base_instructions:'Use the configured provider for this owned native transport fixture.',default_reasoning_level:'low',
+ supported_reasoning_levels:[{effort:'low',description:'Owned verification'}],shell_type:'shell_command',visibility:'list',supported_in_api:true,priority:1,
+ support_verbosity:true,default_verbosity:'low',apply_patch_tool_type:'freeform',truncation_policy:{mode:'tokens',limit:10000},
+ experimental_supported_tools:[],input_modalities:['text','image'],context_window:500000,supports_reasoning_effort_updates:true,
+}]}));
 const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
-const config = `model = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${!noAuthDefault}\n${noAuthDefault?'[projects.'+JSON.stringify(cwd)+']\ntrust_level = "trusted"\n':''}`;
+const config = `model_catalog_json = ${JSON.stringify(modelCatalogPath)}\nmodel = "gpt-6.2-sol"\nmodel_provider = "fixture"\ncli_auth_credentials_store = "${declaredStore}"\n${keyringFeature}[model_providers.fixture]\nname = "Owned verification provider"\nbase_url = "${provider.url}"\nwire_api = "responses"\nrequires_openai_auth = ${!noAuthDefault}\n${noAuthDefault?'[projects.'+JSON.stringify(cwd)+']\ntrust_level = "trusted"\n':''}`;
 const authControl=join(fixture,'auth-control');await mkdir(authControl);
 for (const path of roots) {
   await mkdir(path, { mode: 0o700 });
@@ -265,17 +274,17 @@ try {
   if(store!=='keyring') {
     const saved=await readFile(authPath,'utf8');
     const racePeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the independent admission-race chat.');await settle(racePeer.id);
-    for(const kind of ['changed','unavailable','preflight-unreadable','postflight-unreadable','dispatch-changed']) {
+    for(const kind of ['changed','unavailable','preflight-unreadable','postflight-unreadable','dispatch-changed','dispatch-config-malformed','dispatch-config-unreadable','dispatch-config-postflight','dispatch-root-postflight']) {
       await writeFile(join(authControl,'phase'),'authority-race-'+kind);
       for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
       await writeFile(join(authControl,'hold'),'owned delayed observation');
       const oldID=randomBytes(16).toString('hex'),newID=randomBytes(16).toString('hex');
-      let olderSettled=false,preservedCredential,heldSocket,socket;
+      let olderSettled=false,preservedCredential,preservedPolicy,rootMoved=false,heldSocket,socket,pendingNewer;
       const older=api(`/api/sdk-chats/${primary.id}`,{id:oldID,content:'A superseded credential observation must never admit this input.'}).then(value=>{olderSettled=true;return value;});
       try {
         const held=await until('actual old native credential result is held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));assert.equal(held.actualNativeResult,true);assert.equal(held.version,'1-admission-send');
         const heldAt=Date.now();
-        if(kind==='dispatch-changed') {
+        if(kind.startsWith('dispatch-')) {
           const runtimeDir=(await readFile(join(fixture,'runtime.path'),'utf8')).trim();assert.equal(runtimeDir,join(env.TMPDIR || tmpdir(),'chiso-'+profile));
           socket=join(runtimeDir,'data/chiso/sdk-chat/sidecar.sock');heldSocket=socket+'.held';assert.ok((await stat(socket)).isSocket());
           const previousWaits=serverLog.split('sdk_auth_dispatch_wait operation=send').length;
@@ -284,18 +293,46 @@ try {
         }
         let next=authValue(0,'another-fixture-workspace');
         if(kind==='unavailable'){next=apiKeyFixture?{}:JSON.parse(saved);if(next.tokens)next.tokens.access_token='owned-opaque-auth-observation';}
-        if(kind.includes('unreadable')){preservedCredential=join(fixture,'preserved-credential-'+kind);await rename(authPath,preservedCredential);await symlink('auth.json',authPath);}else await writeFile(authPath,JSON.stringify(next));
-        const newer=kind==='postflight-unreadable'?null:await api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});if(newer){assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');}
+        let newer;
+        const newerRequest=()=>api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});
+        if(kind==='dispatch-config-postflight'||kind==='dispatch-root-postflight') {
+          for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+          // Existing-chat input resumes before its final send. Hold that
+          // actual inspection before it can wait at the same missing socket.
+          await writeFile(join(authControl,'hold-stage'),'resume');await writeFile(join(authControl,'hold'),'hold newer full inspection');
+          let earlyNewer;pendingNewer=newerRequest().then(value=>{earlyNewer=value;return value;});
+          const newerHeld=await until('newer actual observation held before deferred revalidation',async()=>{
+            const value=await readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false);
+            if(value)return value;if(earlyNewer)throw Error('Newer request settled before hold: '+earlyNewer.status+' '+earlyNewer.outcome);return false;
+          });assert.equal(newerHeld.version,'1-admission-resume');
+          if(kind==='dispatch-root-postflight'){await symlink(roots[1],join(fixture,'next-home'),'dir');await rename(join(fixture,'next-home'),codeRoot);rootMoved=true;}
+          else await writeFile(configPath,'model = "');
+          await writeFile(join(authControl,'release'),'release newer full inspection');newer=await pendingNewer;
+        } else {
+          if(kind==='dispatch-config-malformed')await writeFile(configPath,'model = "');
+          else if(kind==='dispatch-config-unreadable'){preservedPolicy=join(fixture,'preserved-policy');await rename(configPath,preservedPolicy);await symlink('config.toml',configPath);}
+          else if(kind.includes('unreadable')){preservedCredential=join(fixture,'preserved-credential-'+kind);await rename(authPath,preservedCredential);await symlink('auth.json',authPath);}
+          else await writeFile(authPath,JSON.stringify(next));
+          newer=kind==='postflight-unreadable'?null:await newerRequest();
+        }
+        if(newer){assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');}
         (evidence.authObservationRaces ||= []).push({kind,oldID,newID,primaryChat:primary.id,peerChat:racePeer.id,heldElapsedMs:Date.now()-heldAt,newerStatus:newer?.status ?? null,olderSettled,olderStatus:olderSettled?(await older).status:null});
         assert.equal(olderSettled,false,'The old admission must still await its held native result');
-        if(kind!=='dispatch-changed'){const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));}
+        if(!kind.startsWith('dispatch-')){const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));}
         if(heldSocket){await rename(heldSocket,socket);heldSocket=undefined;}
         await writeFile(join(authControl,'release'),'release actual native response');
         const stale=await older;assert.equal(stale.status,409,JSON.stringify(stale));assert.equal(stale.outcome,'not-sent');
         assert.deepEqual((await api(`/api/sdk-chats/${primary.id}/input-receipts?ids=${oldID}`)).data.accepted,[]);
         assert.deepEqual((await api(`/api/sdk-chats/${racePeer.id}/input-receipts?ids=${newID}`)).data.accepted,[]);
         evidence.cases.push({case:'older native credential result cannot admit input after newer '+kind+' authority',oldID,newID});
-      } finally {await writeFile(join(authControl,'release'),'owned cleanup');if(heldSocket)await rename(heldSocket,socket);await older.catch(()=>{});if(preservedCredential){await unlink(authPath);await rename(preservedCredential,authPath);}else await writeFile(authPath,saved);}
+      } finally {
+        await writeFile(join(authControl,'release'),'owned cleanup');if(heldSocket)await rename(heldSocket,socket);
+        if(pendingNewer){const result=await pendingNewer.catch(()=>null);(evidence.deferredNewerResults ||= []).push({kind,status:result?.status ?? null,outcome:result?.outcome ?? null});}
+        await older.catch(()=>{});await unlink(join(authControl,'hold-stage')).catch(()=>{});
+        if(rootMoved){await symlink(roots[0],join(fixture,'next-home'),'dir');await rename(join(fixture,'next-home'),codeRoot);}
+        if(preservedPolicy){await unlink(configPath);await rename(preservedPolicy,configPath);}else await writeFile(configPath,config);
+        if(preservedCredential){await unlink(authPath);await rename(preservedCredential,authPath);}else await writeFile(authPath,saved);
+      }
       await unchanged('superseded '+kind+' native observation preserved active work');
     }
   }
@@ -420,6 +457,28 @@ try {
     assert.equal(await readFile(authPath, 'utf8'), originalAuth, 'This boundary must come from native keyring selection');
     assert.equal((await stat(keychain)).mtimeMs,unchangedKeychainHint.mtimeMs,'External keyring changes must not depend on a login-file hint');
   } else await refused('account boundary', () => writeFile(authPath, JSON.stringify(authValue(4, 'another-fixture-workspace'))), () => writeFile(authPath, originalAuth));
+  if(store==='file'&&!noAuthDefault&&!apiKeyFixture) {
+    const recoveryPeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the readiness recovery chat.');await settle(recoveryPeer.id);
+    const restoredAuth=await readFile(authPath,'utf8'),originalInfo=await stat(authPath),stamp=new Date(Math.floor(Date.now()/1000)*1000-5000);
+    const hint=info=>[info.ino,info.size,info.mode,info.mtimeMs];let pendingRecovery;
+    const inspectionCount=async()=>{const rows=await readFile(join(authControl,'diagnostics.ndjson'),'utf8').catch(()=>'');return rows.split('\n').filter(Boolean).map(JSON.parse).filter(row=>row.event==='inspection-start').length;};
+    try {
+      for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      await writeFile(authPath,'{}'.padEnd(Buffer.byteLength(restoredAuth),' '));await utimes(authPath,stamp,stamp);const unavailableHint=hint(await stat(authPath));
+      const refusedID=randomBytes(16).toString('hex'),refused=await api(`/api/sdk-chats/${recoveryPeer.id}`,{id:refusedID,content:'Unavailable credentials must never admit this probe.'});assert.equal(refused.status,409,JSON.stringify(refused));assert.equal(refused.outcome,'not-sent');
+      await writeFile(authPath,restoredAuth);await utimes(authPath,stamp,stamp);assert.deepEqual(hint(await stat(authPath)),unavailableHint,'Recovery deliberately preserves every filesystem hint');
+      await writeFile(join(authControl,'hold-stage'),'resume');await writeFile(join(authControl,'hold'),'hold fresh restored native authority');
+      const recoveredID=randomBytes(16).toString('hex');let earlyRecovery;
+      pendingRecovery=api(`/api/sdk-chats/${recoveryPeer.id}`,{id:recoveredID,content:'Reply NATIVE_PROVIDER_CONFIRMED after authoritative credential recovery.'}).then(value=>{earlyRecovery=value;return value;});
+      await until('fresh recovered native observation held',async()=>{const held=await readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false);if(held)return held;if(earlyRecovery)throw Error('Recovery settled before native hold: '+earlyRecovery.status);return false;});
+      const count=await inspectionCount();await new Promise(resolve=>setTimeout(resolve,1100));await runtime();assert.equal(await inspectionCount(),count,'Cached negative readiness must not start another native inspection');
+      await writeFile(join(authControl,'release'),'release actual recovered authority');const recovered=await pendingRecovery;assert.equal(recovered.status,202,JSON.stringify(recovered));
+      await until('recovered exact input native completion',async()=>{const events=await history(recoveryPeer.id);return events.some(event=>event.type==='turn.completed'&&event.inputIds?.includes(recoveredID));});
+      const events=await history(recoveryPeer.id);assert.equal(events.filter(event=>event.type==='input.accepted'&&event.inputId===recoveredID).length,1);assert.deepEqual((await api(`/api/sdk-chats/${recoveryPeer.id}/input-receipts?ids=${refusedID}`)).data.accepted,[]);
+      evidence.cases.push({case:'cached negative readiness cannot fence fresh same-hint native credential recovery',fileHintsUnchanged:true,backgroundInspections:0,refusedID,recoveredID,nativeCompletion:true});
+    } finally {await writeFile(join(authControl,'release'),'owned cleanup');await pendingRecovery?.catch(()=>{});await writeFile(authPath,restoredAuth);await utimes(authPath,originalInfo.atime,originalInfo.mtime);await unlink(join(authControl,'hold-stage')).catch(()=>{});}
+    await unchanged('negative readiness recovery preserves active native ownership');
+  }
   // A known refusal happens before creation; it must retain the opening draft
   // instead of entering receipt polling for a chat that does not exist.
   await page.goto(base+'/#chat=new');
@@ -484,6 +543,98 @@ try {
       evidence.cases.push({case:'definite '+stage+' refusal reconciles created chat and restores original/newer text/files through reload and explicit send',chatId:created.id,conversationRetained:true,nativeThreadRetained:!!beforeExplicit.nativeId});
     } finally {await writeFile(configPath,config);await writeFile(join(authControl,'release'),'owned cleanup');await responsePromise.catch(()=>{});await unlink(join(authControl,'hold-stage')).catch(()=>{});}
   }
+  // A browser-only remote transport forwards each request once to this same
+  // owned native backend. Catalogs omit retained remote IDs; no SSH host or
+  // external account is used or claimed qualified by this routing fixture.
+  const remoteHost='ssh:work264-route',remotePrefix='/api/remote-chat/'+encodeURIComponent(remoteHost),remoteOnly=new Set(),remotePosts=new Map(),localMisroutes=[];
+  let remoteMode='response',activeRemoteCreate;
+  const remoteRecord=async id=>{const result=await api(remotePrefix+`/api/sdk-chats/${id}`);assert.equal(result.status,200);return result.data;};
+  const remoteHistory=async id=>(await api(remotePrefix+`/api/sdk-chats/${id}/history`)).data.events;
+  const remoteResponses=[],routeErrors=[],snapshotGates=new Map(),heldSnapshots=new Set();evidence.remoteRouting={responses:remoteResponses,localMisroutes,errors:routeErrors,abortedReads:0};
+  const guardedRoute=handler=>async route=>{
+    try {await handler(route);}catch(error){
+      if(route.request().method()==='GET'&&/Route is already handled|Target page, context or browser has been closed|Request context disposed|ERR_ABORTED/.test(String(error))){evidence.remoteRouting.abortedReads++;return;}
+      routeErrors.push({method:route.request().method(),kind:'fixture-forward-error'});await route.abort().catch(()=>{});
+    }
+  };
+  const remoteInventory=guardedRoute(async route=>route.fulfill({json:{connected:[{id:remoteHost,name:'Owned route fixture',state:'connected'}],discovered:[],errors:[]}}));
+  const localOnly=guardedRoute(async route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(request.method()==='GET'&&url.pathname==='/api/sdk-chats') {
+      const response=await route.fetch(),rows=await response.json();await route.fulfill({response,json:rows.filter(row=>!remoteOnly.has(row.id))});return;
+    }
+    const id=/^\/api\/sdk-chats\/([^/]+)/.exec(url.pathname)?.[1];
+    if(id&&remoteOnly.has(id)){localMisroutes.push({id,path:url.pathname});await route.fulfill({status:404,body:'Owned fixture is remote only'});return;}
+    await route.continue();
+  });
+  const remoteWire=guardedRoute(async route=>{
+    const request=route.request(),url=new URL(request.url()),path=url.pathname.slice(remotePrefix.length)+url.search;
+    if(request.method()==='GET'&&/^\/api\/sdk-chats(?:\?|$)/.test(path)){await route.fulfill({json:[]});return;}
+    if(path.includes('/events')){
+      // Forward the actual server's first complete SSE frame (its snapshot),
+      // then close this bounded read. Never fabricate chat/native events.
+      const controller=new AbortController();
+      try {
+        const stream=await fetch(base+path,{headers:{'Sec-Fetch-Site':'same-origin'},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+        if(!stream.ok){await route.fulfill({status:stream.status,body:await stream.text()});return;}
+        const reader=stream.body.getReader();let body=Buffer.alloc(0);
+        while(!body.includes(Buffer.from('\n\n'))&&body.length<65536){const part=await reader.read();if(part.done)break;body=Buffer.concat([body,Buffer.from(part.value)]);}
+        await reader.cancel();assert.ok(body.includes(Buffer.from('\n\n')),'Expected an observed complete SSE frame');
+        const id=/^\/api\/sdk-chats\/([^/]+)\/events/.exec(path)?.[1];if(id){heldSnapshots.add(id);await snapshotGates.get(id)?.promise;}
+        await route.fulfill({status:200,contentType:'text/event-stream',body});
+      } finally {controller.abort();}
+      return;
+    }
+    const creation=request.method()==='POST'&&path==='/api/sdk-chats'?request.postDataJSON():null;
+    if(creation){activeRemoteCreate=creation.creationId;remoteOnly.add(creation.creationId);remotePosts.set(creation.creationId,(remotePosts.get(creation.creationId)||0)+1);let release;const promise=new Promise(resolve=>{release=resolve;});snapshotGates.set(creation.creationId,{promise,release});}
+    // API forwarding must preserve the same human-browser classification as
+    // this fixture's Node API helper; it never targets another host/service.
+    const headers=await request.allHeaders(),browserHeaderPresent=headers['sec-fetch-site']==='same-origin';headers['sec-fetch-site']='same-origin';
+    const response=await route.fetch({url:base+path,headers});
+    if(creation){const body=await response.text();remoteResponses.push({id:creation.creationId,status:response.status(),outcome:response.headers()['x-chiso-input-outcome'] || null,browserHeaderPresent,reason:body.includes('invalid browser creation identity')?'browser-identity':body.includes('remote host is not connected')?'host-not-connected':body.includes('Agent settings unavailable')?'settings-unavailable':'other'});}
+
+    if(creation&&remoteMode==='reconcile'&&response.status()===422){await route.fulfill({status:503,contentType:'text/plain',body:'Owned lost acknowledgement'});return;}
+    await route.fulfill({response});
+  });
+  await page.route(base+'/api/remotes',remoteInventory);await page.route(base+'/api/sdk-chats**',localOnly);await page.route(base+remotePrefix+'/**',remoteWire);
+  try {
+    for(remoteMode of ['response','reconcile']) {
+      await page.goto(base+'/#chat=new');await page.reload();await opening.waitFor();
+      await page.getByRole('button',{name:'Session location',exact:true}).click();await page.getByRole('menuitem',{name:'Choose machine…',exact:true}).click();await page.getByRole('menuitem',{name:/Owned route fixture/}).click();
+      await until('remote settings ready',()=>page.locator('chiso-new-chat').evaluate(screen=>screen.remoteHost==='ssh:work264-route'&&!!screen.catalog&&!screen.catalogLoading&&!screen.catalogError));
+      const original='REMOTE_'+remoteMode.toUpperCase()+'_REFUSED_264',newer='REMOTE_NEWER_'+remoteMode.toUpperCase()+'_264';await opening.fill(original);
+      for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+      await writeFile(join(authControl,'hold-stage'),'send');await writeFile(join(authControl,'hold'),'hold actual remote-route opening');
+      const responsePromise=page.waitForResponse(r=>r.url()===base+remotePrefix+'/api/sdk-chats'&&r.request().method()==='POST');await page.getByRole('button',{name:'Send message',exact:true}).click();
+      try {
+        await until('actual remote-route opening held',async()=>{
+          const held=await readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false);if(held)return held;
+          const early=remoteResponses.find(row=>row.id===activeRemoteCreate);if(early)throw Error('Remote creation settled before native hold: '+JSON.stringify(early));if(routeErrors.length)throw Error('Owned remote transport failed: '+JSON.stringify(routeErrors));return false;
+        });await opening.fill(newer);
+        await writeFile(configPath,'sandbox_mode = "read-only"\n'+config);await writeFile(join(authControl,'release'),'release owned remote opening');
+        const response=await responsePromise;assert.equal(response.status(),remoteMode==='reconcile'?503:422);const id=response.request().postDataJSON().creationId;await writeFile(configPath,config);
+        const restored=page.locator('chiso-sdk-chat .composer textarea');await restored.waitFor();await until('retained remote draft restored',async()=>await restored.inputValue()===original+'\n\n'+newer);
+        await until('actual remote snapshot held',()=>heldSnapshots.has(id));
+        assert.equal(await page.locator('chiso-sdk-chat').evaluate(screen=>!!screen.chat),false,'This check must run before catalog/snapshot metadata is available');
+        assert.equal(await page.locator('chiso-sdk-chat-settings').evaluate(control=>control.remoteHost),remoteHost);assert.deepEqual(localMisroutes,[]);
+        (evidence.remoteRouting.beforeSnapshot ||= []).push({mode:remoteMode,chatMetadataPresent:false,settingsHostCorrect:true,localRequests:0});snapshotGates.get(id).release();
+        await until('actual remote snapshot loaded',()=>page.locator('chiso-sdk-chat').evaluate(screen=>screen.chat?.remoteHost==='ssh:work264-route'));
+        assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('host'),remoteHost);assert.deepEqual(localMisroutes,[]);assert.deepEqual(routeErrors,[]);assert.equal(remotePosts.get(id),1);
+        assert.equal(await page.getByText('Chat unavailable',{exact:true}).count(),0);assert.deepEqual((await api(remotePrefix+`/api/sdk-chats/${id}/input-receipts?ids=${id}:opening`)).data.accepted,[]);
+        await page.screenshot({path:join(artifacts,'remote-opening-'+remoteMode+'-draft.png'),animations:'disabled'});
+        await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(artifacts,'remote-opening-'+remoteMode+'-draft-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+        const beforeRemote=await remoteRecord(id);
+        const [sent]=await Promise.all([page.waitForResponse(r=>r.url()===base+remotePrefix+`/api/sdk-chats/${id}`&&r.request().method()==='POST'),page.getByRole('button',{name:'Send message',exact:true}).click()]);assert.equal(sent.status(),202,await sent.text());const acknowledgement=await sent.json();assert.ok(acknowledgement.inputId);
+        const nativeHistory=await until('remote native completion for exact input',async()=>{const events=await remoteHistory(id);return events.some(event=>event.type==='turn.completed'&&event.inputIds?.includes(acknowledgement.inputId))?events:false;});
+        assert.ok(nativeHistory.some(event=>event.type!=='input.accepted'&&JSON.stringify(event).includes('NATIVE_PROVIDER_CONFIRMED')),'Actual native output must confirm inference');
+        const afterRemote=await remoteRecord(id);assert.ok(afterRemote.nativeId);if(beforeRemote.nativeId)assert.equal(afterRemote.nativeId,beforeRemote.nativeId);
+        assert.equal(nativeHistory.filter(event=>event.type==='input.accepted'&&event.text===original+'\n\n'+newer).length,1);assert.equal(remotePosts.get(id),1);assert.deepEqual(localMisroutes,[]);
+        evidence.cases.push({case:'retained remote '+remoteMode+' refusal omitted from catalogs preserves host routing/draft and one explicit native send',chatId:id,remoteWireFixture:true});
+      } finally {for(const gate of snapshotGates.values())gate.release();await writeFile(configPath,config);await writeFile(join(authControl,'release'),'owned cleanup');await responsePromise.catch(()=>{});await unlink(join(authControl,'hold-stage')).catch(()=>{});}
+    }
+  } finally {for(const gate of snapshotGates.values())gate.release();await page.unrouteAll({behavior:'wait'});}
+  await page.goto(base+'/#chat='+primary.id);await page.reload();await composer.waitFor();assert.deepEqual(routeErrors,[]);
+
   // Walk the visible side-chat action and composer; a late refusal must return
   // authored text to this same created conversation without another send.
   await page.goto(base+'/#chat='+primary.id);await composer.waitFor();
@@ -623,6 +774,12 @@ try {
   evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, updateVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
 } catch (error) {
   evidence.error = String(error); console.error(error); process.exitCode = 1;
+  const failedID=/native completion ([a-f0-9]{32})/.exec(String(error))?.[1];
+  if(failedID) {
+    const record=await chat(failedID).catch(()=>null),events=await history(failedID).catch(()=>[]);
+    const categories=['auth','unauthorized','forbidden','permission','provider','model','catalog','sandbox','thread','resume','timeout','transport','connection'];
+    evidence.failedNative={id:failedID,state:record?.state,nativeId:record?.nativeId,events:events.map(event=>({type:event.type,...(/error|failed|uncertain/.test(event.type)?{kinds:categories.filter(kind=>JSON.stringify(event).toLowerCase().includes(kind))}:{})}))};
+  }
   if (page) {
     evidence.failureUi = await page.locator('body').ariaSnapshot().catch(() => 'Snapshot unavailable');
     await page.screenshot({ path: join(artifacts, 'failure.png'), animations: 'disabled' }).catch(() => {});

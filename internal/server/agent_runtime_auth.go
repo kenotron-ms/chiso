@@ -77,10 +77,59 @@ func validateNativeAuthWitness(ctx context.Context) error {
 	return nil
 }
 
+// Each full configuration inspection owns its scope. A native retry advances
+// the same scope so deferred root/settings failures fence its latest sample.
+type nativeAuthInspectionScopeKey struct{}
+type nativeAuthInspectionScope struct{ sequence uint64 }
+
+func nativeAuthInspectionScopeFor(ctx context.Context) (context.Context, *nativeAuthInspectionScope) {
+	if scope, ok := ctx.Value(nativeAuthInspectionScopeKey{}).(*nativeAuthInspectionScope); ok {
+		return ctx, scope
+	}
+	scope := &nativeAuthInspectionScope{}
+	ctx = context.WithValue(ctx, nativeAuthInspectionScopeKey{}, scope)
+	reserveNativeAuthObservation(ctx)
+	return ctx, scope
+}
+
+func reserveNativeAuthObservation(ctx context.Context) uint64 {
+	nativeAuthIdentityCache.Lock()
+	nativeAuthIdentityCache.next++
+	sequence := nativeAuthIdentityCache.next
+	nativeAuthIdentityCache.Unlock()
+	if scope, ok := ctx.Value(nativeAuthInspectionScopeKey{}).(*nativeAuthInspectionScope); ok {
+		scope.sequence = sequence
+	}
+	return sequence
+}
+
+func publishNativeAuthUnavailable(ctx context.Context, sequence uint64, key, authority string) {
+	nativeAuthDispatchFence.Lock()
+	defer nativeAuthDispatchFence.Unlock()
+	nativeAuthIdentityCache.Lock()
+	defer nativeAuthIdentityCache.Unlock()
+	current := nativeAuthIdentityCache.entries["codex"]
+	if current.sequence > sequence || current.sequence == sequence && current.unavailable {
+		// Preserve a native failure's hint/backoff when the outer scope also fails.
+		return
+	}
+	if nativeAuthIdentityCache.entries == nil {
+		nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
+	}
+	retryAt := time.Now().Add(30 * time.Second)
+	if ctx.Err() != nil {
+		retryAt = time.Now()
+	}
+	nativeAuthIdentityCache.entries["codex"] = nativeAuthIdentityObservation{key: key, authority: authority, sequence: sequence, unavailable: true, retryAt: retryAt}
+}
+
 type nativeAuthTargetKey struct{}
 type nativeAuthOperationKey struct{}
 
 var errNativeBearerUnavailable = errors.New("native bearer export unavailable")
+
+// Reusing a negative readiness sample supplies no new authority observation.
+var errNativeAuthCachedUnavailable = errors.New("credential identity unavailable")
 
 func nativeAuthTarget(ctx context.Context, cwd string) context.Context {
 	return context.WithValue(ctx, nativeAuthTargetKey{}, cwd)
@@ -94,28 +143,9 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	if harness != "codex" {
 		return "", nil
 	}
-	nativeAuthIdentityCache.Lock()
-	nativeAuthIdentityCache.next++
-	sequence := nativeAuthIdentityCache.next
-	nativeAuthIdentityCache.Unlock()
+	sequence := reserveNativeAuthObservation(parent)
 	var key, authority string
-	unavailable := func() {
-		nativeAuthDispatchFence.Lock()
-		defer nativeAuthDispatchFence.Unlock()
-		nativeAuthIdentityCache.Lock()
-		defer nativeAuthIdentityCache.Unlock()
-		if nativeAuthIdentityCache.entries[harness].sequence > sequence {
-			return
-		}
-		if nativeAuthIdentityCache.entries == nil {
-			nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
-		}
-		retryAt := time.Now().Add(30 * time.Second)
-		if parent.Err() != nil {
-			retryAt = time.Now()
-		}
-		nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, authority: authority, sequence: sequence, unavailable: true, retryAt: retryAt}
-	}
+	unavailable := func() { publishNativeAuthUnavailable(parent, sequence, key, authority) }
 	// Managed requirements and native launch settings can override the raw
 	// user credential-store setting. Native authority must select the account
 	// even when the user file says file or leaves the setting absent.
@@ -142,7 +172,7 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	if !fresh && previous.key == key && (!previous.unavailable || time.Now().Before(previous.retryAt)) {
 		nativeAuthIdentityCache.Unlock()
 		if previous.unavailable {
-			return "", errors.New("credential identity unavailable")
+			return "", errNativeAuthCachedUnavailable
 		}
 		return previous.identity, nil
 	}

@@ -13,7 +13,7 @@ export function sdkHarnessLabel(harness: SDKHarnessName): string {
 }
 export interface SDKChat { id: string; openingRefused?: boolean; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; nativeActivityGeneration?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; recoveryChecking?: boolean; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
 export class SDKOpeningRefusalError extends Error {
-  constructor(readonly chat:SDKChat,message='Opening message not sent') {super(message);}
+  constructor(readonly chat:SDKChat,message='Opening message not sent') {super(message);rememberChatHost(chat.id,chat.remoteHost || '');}
 }
 
 export interface SDKProject { id: string; remoteHost?: string; name: string; path: string; managedFolder?: boolean; sourceFolders?: string[]; pinned?: boolean }

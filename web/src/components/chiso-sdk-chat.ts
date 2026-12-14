@@ -168,7 +168,7 @@ export class ChisoSDKChat extends LitElement {
   private popOutChat() {
     if (!this.chat || !/^[0-9a-f]{32}$/i.test(this.sessionId) || this.chat.id !== this.sessionId) return;
     this.closeChatMenu(true);
-    this.chatActionError = openChatPopout({sessionId:this.sessionId, host:this.chat.remoteHost || chatHost(this.sessionId)});
+    this.chatActionError = openChatPopout({sessionId:this.sessionId, host:this.currentChatHost()});
   }
 
   private readonly flushPopoutDraft = (event: Event) => {
@@ -1181,7 +1181,7 @@ export class ChisoSDKChat extends LitElement {
     this.workViewSignal=signal;
     this.workReturnFocus = this.compact ? trigger : undefined;
     this.mobileWorkDetail = this.compact;
-    this.openWorkTitle = title || this.workSources.get(host ?? this.chat?.remoteHost ?? '')?.items.find(work=>work.id===id)?.title || 'Work item';
+    this.openWorkTitle = title || this.workSources.get(host ?? this.currentChatHost())?.items.find(work=>work.id===id)?.title || 'Work item';
     this.setPaneMode('split');
     await this.updateComplete;
     await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showWorkItem(id,host,notice,goalRevision,signal);
@@ -1801,7 +1801,7 @@ export class ChisoSDKChat extends LitElement {
   }
   private syncWorkSubscriptions() {
     if (!this.isConnected || !this.workReferenceScope) return;
-    const selected=this.chat?.remoteHost || '';
+    const selected=this.currentChatHost();
     const hosts=new Set(['',selected,...sdkChats.remoteHosts.filter(host=>host.state==='connected').map(host=>host.id)]);
     for (const [host,unsubscribe] of this.workSubscriptions) if (!hosts.has(host)) {
       unsubscribe();this.workSubscriptions.delete(host);
@@ -1827,7 +1827,7 @@ export class ChisoSDKChat extends LitElement {
     this.rebuildWorkReferences();
   }
   private rebuildWorkReferences() {
-    const selected=this.chat?.remoteHost || '';
+    const selected=this.currentChatHost();
     const source=this.workSources.get(selected);
     this.workReferences=source && !source.error ? source.items.flatMap(work=>work.reference ? [{id:work.id,reference:work.reference,title:work.title,remoteHost:selected,status:work.status,ownerSessionId:work.ownerSessionId}] : []) : [];
     this.rowsCache=undefined;
@@ -2508,7 +2508,7 @@ export class ChisoSDKChat extends LitElement {
         .path=${reference.path}
         .projectPath=${this.chat?.projectPath || ''}
         .sessionId=${this.sessionId}
-        .remoteHost=${this.chat?.remoteHost || ''}
+        .remoteHost=${this.currentChatHost()}
         mode=${reference.mode === 'wide' ? 'wide' : ''}
       ></chiso-chat-visualization>`);
       position = end + markerEnd.length;
@@ -2520,7 +2520,7 @@ export class ChisoSDKChat extends LitElement {
   private async openFileCitation(path: string, line?: number) {
     const detail: FileReferenceNavigation = {
       path, line, sessionId:this.sessionId,
-      remoteHost:this.chat?.remoteHost || this.sideRemoteHost || '',
+      remoteHost:this.currentChatHost(),
       projectPath:this.chat?.projectPath || '',
     };
     // An embedded chat offers navigation to its enclosing utility host first.
@@ -2533,7 +2533,7 @@ export class ChisoSDKChat extends LitElement {
     await this.renderRoot.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showCitation(path, line, detail);
   }
   private workMarkdownPolicy(showRawIds: boolean, block: Block) {
-    const host = this.chat?.remoteHost || '';
+    const host = this.currentChatHost();
     const messageId = block.id || block.firstDeltaAt || block.at;
     const storageKey = this.sessionId && messageId && (['user', 'assistant', 'commentary'].includes(block.kind))
       ? `chiso-chat-references:v1:${JSON.stringify([host, this.sessionId, block.kind, messageId])}`
@@ -2574,8 +2574,8 @@ export class ChisoSDKChat extends LitElement {
   private userBubble(block: Block) {
     const text = this.workMarkdownPolicy(true, block).sentText(block.text);
     return html`<div class="bubble">${text}${block.attachments?.map(attachment => attachment.kind === 'image'
-      ? html`<img src=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
-      : html`<a href=${apiPath(remoteChatPath(this.chat?.remoteHost || '', `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
+      ? html`<img src=${apiPath(remoteChatPath(this.currentChatHost(), `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} alt=${attachment.name} loading="lazy">`
+      : html`<a href=${apiPath(remoteChatPath(this.currentChatHost(), `/api/sdk-chat-attachments/${encodeURIComponent(attachment.id)}`))} target="_blank" rel="noopener">${attachment.name}</a>`)}</div>`;
   }
   private hasFiles(event: DragEvent) { return Array.from(event.dataTransfer?.types || []).includes('Files'); }
   private onDragEnter(event: DragEvent) { if (!this.hasFiles(event)) return; event.preventDefault(); this.dragDepth++; this.dropActive = true; }
@@ -3929,15 +3929,15 @@ export class ChisoSDKChat extends LitElement {
     this.setPaneMode('split');
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<ChisoSDKUtility>('chiso-sdk-utility')?.showPanel('goal'));
   }
-  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.chat?.remoteHost || '', ownerOnly = false, goalRevision?: number) {
+  private openWorkItem(id: string, trigger?: HTMLElement, title?: string, host = this.currentChatHost(), ownerOnly = false, goalRevision?: number) {
     const event = new CustomEvent('work-open', {bubbles:true, composed:true, cancelable:true, detail:{id, host, source:this, trigger, ownerOnly, goalRevision}});
     if (this.dispatchEvent(event) && !ownerOnly) void this.navigateWork(id, host, undefined, title, trigger, goalRevision);
   }
-  private workHref(id: string, goalRevision?: number, workHost=this.chat?.remoteHost || ''): string {
+  private workHref(id: string, goalRevision?: number, workHost=this.currentChatHost()): string {
     const hash = new URLSearchParams({chat:this.sessionId, work:id});
     if (goalRevision) hash.set('workGoalRevision', String(goalRevision));
-    if (this.chat?.remoteHost) hash.set('host', this.chat.remoteHost);
-    if (workHost!==(this.chat?.remoteHost || '')) hash.set('workHost',workHost);
+    if (this.currentChatHost()) hash.set('host', this.currentChatHost());
+    if (workHost!==(this.currentChatHost())) hash.set('workHost',workHost);
     return `#${hash}`;
   }
   private workNotice(text: string, id: string) {
@@ -3959,12 +3959,12 @@ export class ChisoSDKChat extends LitElement {
       .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/^#{1,6}\s*|^(?:[-*+]|\d+\.)\s+/g, '')
       .replace(/[*_`]/g, '') || 'Lane update';
-    return html`<article class="lane-report-table ${expanded ? 'expanded' : ''}" aria-label=${`Report from lane ${name}`}><div class="lane-report-row"><chiso-ui-button class="lane-report-toggle" variant="quiet" full-width expandable .expanded=${expanded} .controls=${detailId} accessible-label=${`${expanded ? 'Collapse' : 'Expand'} report from ${name}, ${state}`} @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}><span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span><span class="lane-report-meta"><span class="lane-report-harness">${harness}</span><chiso-ui-status-badge appearance="plain" tone=${tone} dot>${state}</chiso-ui-status-badge></span></span></chiso-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.chat?.remoteHost || ''}, name, { variant:'icon', label:title => `Open lane chat: ${title}` }) : nothing}</div></div>${expanded ? html`<div class="lane-report-detail" id=${detailId}>${this.markdown(block, block.key)}</div>` : nothing}</article>`;
+    return html`<article class="lane-report-table ${expanded ? 'expanded' : ''}" aria-label=${`Report from lane ${name}`}><div class="lane-report-row"><chiso-ui-button class="lane-report-toggle" variant="quiet" full-width expandable .expanded=${expanded} .controls=${detailId} accessible-label=${`${expanded ? 'Collapse' : 'Expand'} report from ${name}, ${state}`} @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}><span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span><span class="lane-report-meta"><span class="lane-report-harness">${harness}</span><chiso-ui-status-badge appearance="plain" tone=${tone} dot>${state}</chiso-ui-status-badge></span></span></chiso-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.currentChatHost()}, name, { variant:'icon', label:title => `Open lane chat: ${title}` }) : nothing}</div></div>${expanded ? html`<div class="lane-report-detail" id=${detailId}>${this.markdown(block, block.key)}</div>` : nothing}</article>`;
   }
   private chatMessageTarget(block: Block): ChatReferenceTarget | undefined {
     const sessionId = block.id;
     if (!sessionId) return;
-    const host = this.chat?.remoteHost || '';
+    const host = this.currentChatHost();
     if (block.source !== 'remote-chat') return {sessionId, host};
     const bound = this.chatReferenceBindings.get(block.key)?.get(sessionId);
     if (bound) return {sessionId, host:bound.host};
@@ -4007,7 +4007,7 @@ export class ChisoSDKChat extends LitElement {
         @click=${() => { if (expanded) this.laneReportsExpanded.delete(block.key); else this.laneReportsExpanded.add(block.key); this.requestUpdate(); }}>
         <span class="lane-report-chevron" aria-hidden="true">${icon(ChevronRight,{size:14})}</span><span class="chat-message-mark" aria-hidden="true">${sourceIcon}</span>
         <span class="lane-report-primary" title=${name}><span class="lane-report-title">${name}</span>${label ? html`<span class="lane-report-meta"><span class="lane-report-harness">${label}</span></span>` : nothing}</span>
-      </chiso-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.chat?.remoteHost || ''}, name, { variant:'icon', label:title => `Open source chat: ${title}` }) : nothing}</div></div>
+      </chiso-ui-button><div class="lane-report-preview" title=${preview}>${preview}</div><div class="lane-report-open-cell">${block.id ? renderChatReference({sessionId:block.id, host:this.currentChatHost()}, name, { variant:'icon', label:title => `Open source chat: ${title}` }) : nothing}</div></div>
       ${expanded ? html`<div class="lane-report-detail input-message-detail" id=${detailId}>${this.markdown(block, block.key, true)}</div>` : nothing}</article>`;
   }
   private utilityContent() {
@@ -4017,7 +4017,7 @@ export class ChisoSDKChat extends LitElement {
       const label = goalStateLabels[event.goalState || ''];
       if (label && transitions.at(-1)?.label !== label) transitions.push({at,label});
     }
-    return html`<chiso-sdk-utility .sessionId=${this.sessionId} .projectId=${this.chat?.workspaceId || ''} .voiceEntries=${this.voiceEntries} .voiceState=${this.voiceState} .voiceStartedAt=${this.voiceStartedAt} .voiceAvailable=${this.voiceAvailable} .voiceCanStart=${!this.voiceStartPending && !this.settingsPending && !this.dictationActive && !this.chat?.branchPending && (!sdkVoiceCall.active || sdkVoiceCall.active.chatId === this.sessionId)} .voiceError=${this.voiceError} @voice-toggle=${() => void this.toggleVoice()} .remoteHost=${this.chat?.remoteHost || ''} .projectPath=${this.chat?.projectPath || ''} @work-reference-open=${(event: CustomEvent<{id:string; host:string; trigger:HTMLElement; ownerOnly?:boolean}>) => {
+    return html`<chiso-sdk-utility .sessionId=${this.sessionId} .projectId=${this.chat?.workspaceId || ''} .voiceEntries=${this.voiceEntries} .voiceState=${this.voiceState} .voiceStartedAt=${this.voiceStartedAt} .voiceAvailable=${this.voiceAvailable} .voiceCanStart=${!this.voiceStartPending && !this.settingsPending && !this.dictationActive && !this.chat?.branchPending && (!sdkVoiceCall.active || sdkVoiceCall.active.chatId === this.sessionId)} .voiceError=${this.voiceError} @voice-toggle=${() => void this.toggleVoice()} .remoteHost=${this.currentChatHost()} .projectPath=${this.chat?.projectPath || ''} @work-reference-open=${(event: CustomEvent<{id:string; host:string; trigger:HTMLElement; ownerOnly?:boolean}>) => {
       event.preventDefault();
       this.openWorkItem(event.detail.id, event.detail.trigger, undefined, event.detail.host, event.detail.ownerOnly);
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
@@ -4047,7 +4047,7 @@ export class ChisoSDKChat extends LitElement {
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
       </div>
       <chiso-shell-actions slot="shell-actions" .context=${this.sideMode ? 'modal' : 'screen'} .sessionId=${this.sessionId}
-        .library=${!!this.chat && !this.chat.remoteHost} .utility=${true} .utilityOpen=${this.drawerOpen} .compact=${this.compact}
+        .library=${!!this.chat && !this.currentChatHost()} .utility=${true} .utilityOpen=${this.drawerOpen} .compact=${this.compact}
         @utility-toggle=${() => this.toggleUtilityPane()}></chiso-shell-actions>
     </chiso-ui-screen-header>
     <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
@@ -4064,7 +4064,7 @@ export class ChisoSDKChat extends LitElement {
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls">${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
       ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
-      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; this.requestUpdate(); }}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.sideMode ? this.sideRemoteHost : this.chat?.remoteHost || ''} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
+      <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; this.requestUpdate(); }}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.currentChatHost()} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
         this.amplifierVision = this.chat?.harness === 'amplifier-unified'
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;
       }} @settings-readiness=${() => { this.requestUpdate(); }} @settings-pending=${(e: CustomEvent<boolean>) => { this.settingsPending = e.detail; }}></chiso-sdk-chat-settings>`)}`}${this.dictationButton()}${this.sendVoiceButton()}</div>`}
