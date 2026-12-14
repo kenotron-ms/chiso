@@ -641,7 +641,7 @@ export class ChisoApp extends LitElement {
   @state() private _onboardingChatChoice:{key:number;harness:ResolvedConfig['ai']['defaultHarness']}|null=null;
   private readonly _chatPopout = new URLSearchParams(window.location.search).get('view') === 'chat-popout' && !!chatFromHash();
   @state() private _deferChatSettings = false;
-  private _lastSelectedSDKChatId: string | null = null;
+  private _lastSelectedSDKChat: ChatReferenceTarget | null = null;
   @state() private _terminalUtilityOpen = false;
   private _terminalUtilityMounted = false;
   private _closeTerminalUtility = (): void => {
@@ -1094,7 +1094,8 @@ export class ChisoApp extends LitElement {
     if (!window.__muxtermDesktopBrowser || window.__muxtermBrowserUtilityReady) return;
     if (!window.__muxtermPendingBrowserOpens?.some(tab => !tab.background)) return;
     if (!this._sdkChatId || UTILITY_TITLES.has(this._sdkChatId)) {
-      const chat = sdkChats.chats.find(item => item.id === this._lastSelectedSDKChatId && !item.archived)
+      const last = this._lastSelectedSDKChat;
+      const chat = sdkChats.chats.find(item => last !== null && item.id === last.sessionId && (item.remoteHost || '') === last.host && !item.archived)
         || sdkChats.chats.find(item => !item.archived);
       if (!chat) return;
       this._selectMainSurface(chat.id, 'push', false, undefined, false, chat.remoteHost || '');
@@ -2856,7 +2857,7 @@ export class ChisoApp extends LitElement {
         this._bootChatHost = host;
         this._selectedChatHost = host;
         this._sdkChatId = id;
-        this._lastSelectedSDKChatId = id;
+        this._lastSelectedSDKChat = {sessionId:id, host};
         (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = id;
         setChatHash(id, true);
         this._rememberHistorySurface(id);
@@ -2914,10 +2915,10 @@ export class ChisoApp extends LitElement {
     this._deferChatSettings = deferChatSettings;
     this._sdkChatId = view;
     if (view !== null) { this._pendingTerminalOpen = null; this._terminalActionWaiting = false; }
-    if (chatId) this._lastSelectedSDKChatId = chatId;
     (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = chatId ?? '';
     const route = history === 'none' ? new URLSearchParams(window.location.hash.slice(1)) : null;
     const host = chatId ? targetHost ?? (route?.get('chat') === chatId ? route.get('host') || '' : chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '') : '';
+    if (chatId) this._lastSelectedSDKChat = {sessionId:chatId, host};
     const unchanged = previousView === view && previousHost === host;
     this._selectedChatHost = host;
     if (chatId) rememberChatHost(chatId, host);
