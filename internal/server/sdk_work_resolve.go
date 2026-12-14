@@ -91,6 +91,10 @@ func resolveEffectCapability(capability string) bool {
 	return slices.Contains([]string{"submit", "upload", "download", "download-data", "download-workspace", "restore-bundle", "submit-goal", "continue-submit-goal", "answer", "receive"}, capability)
 }
 
+func resolveReadOnlyCapability(capability string) bool {
+	return slices.Contains([]string{"receipt", "observe", "wait", "pending", "diagnostics", "workspace-tree"}, capability)
+}
+
 // Work, rather than the coordinator process, owns the service/source/model,
 // effect scope and original invocation identity across coordinator recovery.
 func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +217,8 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		writeError("Work changed; read its current revision", 409)
 		return
 	}
-	if item.Status == "done" || item.Status == "cancelled" {
+	finished := item.Status == "done" || item.Status == "cancelled"
+	if finished && !resolveReadOnlyCapability(req.Capability) && req.Capability != "recover" {
 		writeError("Work is finished", 409)
 		return
 	}
@@ -409,6 +414,10 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		writeError("unsupported Work Resolve capability", 400)
+		return
+	}
+	if finished && !resolveReadOnlyCapability(capability) {
+		writeError("Finished Work supports inspection only", 409)
 		return
 	}
 	for _, key := range originalKeys {
