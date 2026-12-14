@@ -36,7 +36,7 @@ type executionConnectionAdapter interface {
 type resolveConnectionAdapter struct{}
 
 func (resolveConnectionAdapter) Descriptor() ExecutionProvider {
-	return ExecutionProvider{ID: "resolve", Name: "Resolve", Setup: []string{"import"}, Capabilities: []string{"projects", "preflight", "upload", "submit", "observe", "questions", "answer", "recover", "receive"}}
+	return ExecutionProvider{ID: "resolve", Name: "Resolve", Setup: []string{"add", "import", "signin"}, Capabilities: []string{"projects", "preflight", "upload", "submit", "observe", "questions", "answer", "recover", "receive"}}
 }
 func (resolveConnectionAdapter) Check(ctx context.Context, h *sdkChatHost, row executionConnection) (bool, error) {
 	result, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Invoke(ctx, resolvetool.Request{Capability: "projects", StateDirectory: h.connectionBindingDir(row.ID), BindingsDirectory: h.connectionBindingDir(row.ID), Arguments: map[string]any{"service": row.Service}})
@@ -64,6 +64,12 @@ type executionConnection struct {
 	Revision        int        `json:"revision"`
 	Disconnected    bool       `json:"disconnected"` // Legacy wire field: forgotten saved choice, not a remote disconnect.
 	Readiness       string     `json:"readiness"`
+	Endpoint        string     `json:"endpoint,omitempty"`
+	Audience        string     `json:"audience,omitempty"`
+	Tenant          string     `json:"tenant,omitempty"`
+	Subscription    string     `json:"subscription,omitempty"`
+	Account         string     `json:"account,omitempty"`
+	IssueCode       string     `json:"issueCode,omitempty"`
 	CheckedAt       *time.Time `json:"checkedAt,omitempty"`
 }
 
@@ -115,8 +121,13 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 	}
 	var catalog struct {
 		Connections []struct {
-			Service  string `json:"service"`
-			Identity string `json:"identity"`
+			Service      string `json:"service"`
+			Identity     string `json:"identity"`
+			Endpoint     string `json:"endpoint"`
+			Audience     string `json:"audience"`
+			Tenant       string `json:"tenant"`
+			Subscription string `json:"subscription"`
+			Account      string `json:"account"`
 		} `json:"connections"`
 	}
 	if json.Unmarshal(result.Data, &catalog) != nil {
@@ -151,7 +162,7 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 		h.mu.Lock()
 		rows, readErr = h.readExecutionConnectionsLocked()
 		if readErr == nil && !slices.ContainsFunc(rows, func(c executionConnection) bool { return c.ID == id }) {
-			rows = append(rows, executionConnection{ID: id, Scope: scope, Provider: "resolve", Name: entry.Service, Service: entry.Service, BindingIdentity: entry.Identity, Revision: 1, Readiness: "unchecked"})
+			rows = append(rows, executionConnection{ID: id, Scope: scope, Provider: "resolve", Name: entry.Service, Service: entry.Service, BindingIdentity: entry.Identity, Revision: 1, Readiness: "unchecked", Endpoint: entry.Endpoint, Audience: entry.Audience, Tenant: entry.Tenant, Subscription: entry.Subscription, Account: entry.Account})
 			readErr = h.saveExecutionConnectionsLocked(rows)
 		}
 		h.mu.Unlock()
@@ -250,10 +261,14 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 		}
 		snapshot := *row
 		h.mu.Unlock()
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
 		adapter := executionConnectionAdapters[snapshot.Provider]
 		connected := false
-		if adapter != nil {
+		issue := "service_unavailable"
+		if snapshot.Provider == "resolve" {
+			_, issue = h.connectionProjects(ctx, snapshot)
+			connected = issue == ""
+		} else if adapter != nil {
 			connected, _ = adapter.Check(ctx, h, snapshot)
 		}
 		cancel()
@@ -272,6 +287,7 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 		now := time.Now().UTC()
 		row.CheckedAt = &now
 		row.Readiness = "unavailable"
+		row.IssueCode = issue
 		if connected {
 			row.Readiness = "connected"
 		}

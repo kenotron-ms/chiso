@@ -1,8 +1,8 @@
 # Sandbox connection provider handoff
 
 Settings → Sandboxes lists execution connections independently of AI harnesses.
-The foundation imports existing Resolve aliases. Guided Resolve setup and Docker
-execution belong to the provider nodes; neither is implied by this list.
+Resolve supports guided endpoint/account setup and import of existing aliases.
+Docker execution remains a separate provider.
 
 ## Public API
 
@@ -79,3 +79,41 @@ results. Provider nodes own guided setup/real execution qualification. Integrati
 owns final merge/release and resource cleanup. Product explanations remain short
 phrases. No automated/external PR review should be requested without an explicit
 human request for that review.
+
+## Guided Resolve setup
+
+`GET /api/resolve-setup` reports API-client importability, installer availability
+and Azure CLI account metadata. Tokens are never part of this response.
+`POST /api/resolve-setup/client` takes a caller-generated `callId` and retains an
+installation operation; `GET /api/resolve-setup/client/{callId}` observes it.
+The client is pinned to a canonical source revision and installed without the
+Agent extra. Its interpreter and environment live together in the app cache.
+Legacy Python overrides remain operator managed.
+
+`POST /api/resolve-setup/signin` accepts `callId`, tenant and audience. Azure CLI
+owns the actual device-code flow and token store. The matching GET route exposes
+only the public challenge/state. For a selected connection it first checks the
+exact retained binding; valid access returns `reused`, independently of login
+completion. Guided bindings also check the intended Azure account before service
+access. DELETE on the same sign-in route cancels only its login process group,
+including CLI wrapper children. Graceful app shutdown also cancels that group.
+Reloads observe the original ID. Restarted
+observers report interrupted sign-in rather than replaying it. Human sign-in
+and consent remain required; sign-in never submits hosted Work.
+
+`POST /api/execution-connections/resolve` creates an immutable canonical binding
+from an HTTPS origin, explicit Azure account selection and audience. First-party
+production/staging Resolve use `api://amplifier-resolve`; other services require
+an explicit operator-provided audience. `replaceId` and `expectedRevision` edit
+a saved choice by creating another binding and forgetting the old choice when
+identity changes. Existing Work and project snapshots retain their identities.
+Name-only edits use the original PATCH.
+
+`GET /api/execution-connections/{id}/projects` returns the actual member-only
+inventory and connection revision. `POST /api/execution-connections/{id}/project`
+requires connection/project revisions and explicit Chiso/Resolve project IDs. It
+rechecks membership and saves defaults for future Work, retaining any existing
+project effect policy. A first link permits submit/upload; publication and merge
+are never granted by setup. Item-level overrides are unchanged. Check records
+authenticated catalog access, separately from client availability or hosted
+execution/return verification.

@@ -248,9 +248,11 @@ When filing Work with `create_work_item` (or a `create_work_graph` node), includ
 }
 ```
 
-The named service must be configured in `amplifier-smart-tool-resolve` on the
-Chiso host. Set `CHISO_RESOLVE_PYTHON` to a Python environment containing
-`amplifier-smart-tool-resolve[agent]`. `get_resolve_readiness` checks local availability; they do not establish service
+Configure hosted services in Settings → Sandboxes. Chiso installs the pinned
+canonical API client in an app-managed environment without the local Agent extra.
+Existing canonical aliases can be imported; a legacy operator-selected
+`CHISO_RESOLVE_PYTHON` remains supported. `get_resolve_readiness` checks local
+client availability; it does not establish service
 credentials or model access. Work uses its reserved private state directory for receipts;
 the app imports only the selected service's public binding metadata there without
 copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;

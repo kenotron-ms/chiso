@@ -16,6 +16,12 @@ export interface ExecutionConnection {
   disconnected: boolean;
   readiness: 'unchecked' | 'connected' | 'unavailable';
   checkedAt?: string;
+  endpoint?: string;
+  audience?: string;
+  tenant?: string;
+  subscription?: string;
+  account?: string;
+  issueCode?: string;
 }
 export interface ExecutionConnections {
   connections: ExecutionConnection[];

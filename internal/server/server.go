@@ -537,6 +537,15 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/work-inbox/{id}/refresh", protect(http.HandlerFunc(s.handleWorkInboxSource)))
 	s.mux.Handle("DELETE /api/work-inbox/{id}", protect(http.HandlerFunc(s.handleWorkInboxSource)))
 	s.mux.Handle("POST /api/work-inbox/{id}/items/{issue}/{action}", protect(http.HandlerFunc(s.handleWorkInboxItem)))
+	s.mux.Handle("GET /api/resolve-setup", protect(http.HandlerFunc(s.handleResolveSetup)))
+	s.mux.Handle("POST /api/resolve-setup/client", protect(http.HandlerFunc(s.handleResolveClientInstall)))
+	s.mux.Handle("GET /api/resolve-setup/client/{call}", protect(http.HandlerFunc(s.handleResolveClientInstall)))
+	s.mux.Handle("POST /api/resolve-setup/signin", protect(http.HandlerFunc(s.handleResolveSignin)))
+	s.mux.Handle("DELETE /api/resolve-setup/signin/{call}", protect(http.HandlerFunc(s.handleResolveSignin)))
+	s.mux.Handle("GET /api/resolve-setup/signin/{call}", protect(http.HandlerFunc(s.handleResolveSignin)))
+	s.mux.Handle("GET /api/execution-connections/{id}/projects", protect(http.HandlerFunc(s.handleResolveConnectionProjects)))
+	s.mux.Handle("POST /api/execution-connections/{id}/project", protect(http.HandlerFunc(s.handleResolveProjectSelection)))
+	s.mux.Handle("POST /api/execution-connections/resolve", protect(http.HandlerFunc(s.handleResolveConnectionCreate)))
 	s.mux.Handle("GET /api/execution-connections", protect(http.HandlerFunc(s.handleExecutionConnections)))
 	s.mux.Handle("POST /api/execution-connections/import", protect(http.HandlerFunc(s.handleExecutionConnections)))
 	s.mux.Handle("PATCH /api/execution-connections/{id}", protect(http.HandlerFunc(s.handleExecutionConnection)))
@@ -679,6 +688,7 @@ func (s *Server) Handler() http.Handler {
 // It performs a graceful shutdown with a 5-second timeout and returns nil
 // when the server closes normally.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	defer s.cancelResolveSignin()
 	srv := &http.Server{
 		Addr:              s.addr,
 		Handler:           s.Handler(),

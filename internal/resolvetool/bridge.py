@@ -19,11 +19,11 @@ async def main():
     capability = envelope["capability"]
     try:
         from resolve_smart_tool import Resolve
-        from resolve_smart_tool.models import ToolError
+        from resolve_smart_tool.models import ToolError, Binding
         from resolve_smart_tool.surface import invoke
     except ImportError:
         return failure(capability, "client_missing",
-                       "Install amplifier-smart-tool-resolve in the configured Chiso Resolve Python environment.")
+                       "Install the Resolve client in Sandboxes.")
 
     try:
         if capability == "readiness":
@@ -37,10 +37,23 @@ async def main():
             with Resolve(envelope.get("bindings_directory")) as client:
                 with client.store.connect() as db:
                     names = [row["name"] for row in db.execute("SELECT name FROM config ORDER BY name")]
-                connections = [{"service": name, "identity": client.binding(name).identity}
-                               for name in names]
+                connections = []
+                for name in names:
+                    binding = client.binding(name)
+                    connections.append({"service": name, "identity": binding.identity,
+                        "endpoint": binding.endpoint, "audience": binding.audience,
+                        "tenant": binding.tenant, "subscription": binding.subscription,
+                        "account": binding.credential_context})
             return {"capability": capability, "outcome": "completed",
                     "data": {"connections": connections}, "issues": []}
+        if capability == "configure-connection":
+            binding = Binding.model_validate(envelope["request"]["binding"])
+            # Account/endpoint edits create another alias; old Work is immutable.
+            name = "sandbox-" + binding.identity[:24]
+            with Resolve(envelope["state_directory"]) as client:
+                client.configure(name, binding)
+            return {"capability": capability, "outcome": "completed", "data": {
+                "service": name, "identity": binding.identity}, "issues": []}
         if capability == "retain-binding":
             with Resolve(envelope.get("bindings_directory")) as source:
                 binding = source.binding(envelope["service"])

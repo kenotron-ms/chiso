@@ -735,7 +735,7 @@ func (s *Server) handleSDKResolveReadiness(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeSDKJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"code":    "resolve_client_unavailable",
-			"message": "Set CHISO_RESOLVE_PYTHON to a Python environment containing amplifier-smart-tool-resolve. No service was contacted.",
+			"message": "Install the Resolve client in Sandboxes.",
 		})
 		return
 	}
