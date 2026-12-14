@@ -943,12 +943,13 @@ export class ChisoApp extends LitElement {
       const bell = sidebar?.shadowRoot?.querySelector('chiso-notification-bell')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button');
       const chat = this.renderRoot.querySelector('chiso-sdk-chat')?.shadowRoot;
       const title = this.renderRoot.querySelector('chiso-title-bar.mobile-title-bar')?.shadowRoot;
+      const utility = chat?.querySelector('aside.drawer[data-open] chiso-sdk-utility')?.shadowRoot;
       const targets = this._layoutMode === 'wide'
         ? [bell, this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position chiso-ui-button')]
-        : [bell, chat?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Open navigation"]'),
-          title?.querySelector<HTMLElement>('chiso-ui-button[accessible-label="Open navigation"]'),
+        : [bell, chat?.querySelector<HTMLElement>('.mobile-nav'),
+          title?.querySelector<HTMLElement>('.drawer-action'),
           chat?.querySelector<HTMLElement>('.work-detail-return'),
-          ...(chat?.querySelectorAll<HTMLElement>('chiso-ui-button[accessible-label="Close utility pane"]') || [])];
+          utility?.querySelector<HTMLElement>('button[aria-label="Close utility pane"]')];
       for (const target of targets) {
         target?.focus({preventScroll:true});
         let active: Element | null = document.activeElement;

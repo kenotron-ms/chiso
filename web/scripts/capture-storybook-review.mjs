@@ -6,8 +6,9 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file: 'unavailable-popout-phone.png', id: 'screens-chat--phone-removed-popout', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-screen-header[heading="Chat unavailable"] chiso-ui-button[accessible-label="Open in main app"]' },
   { file: 'notification-history-long-phone.png', id: 'ui-notification-history--long-drawer', width: 390, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
-  { file: 'chat-unavailable-navigation-phone.png', id: 'screens-chat--phone-removed-chat', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-button[accessible-label="Open navigation"]' },
+  { file: 'chat-unavailable-navigation-phone.png', id: 'screens-chat--phone-removed-chat', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-screen-header[heading="Chat unavailable"] .mobile-nav' },
   { file: 'notification-drawer-history-701.png', id: 'ui-notification-history--drawer', width: 701, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
   { file: 'notification-drawer-history-767.png', id: 'ui-notification-history--drawer', width: 767, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
   { file: 'notifications-app-navigation.png', id: 'shell-global-notification-actions--new-chat', width: 1200, height: 800, ready: 'chiso-sidebar chiso-notification-bell' },
