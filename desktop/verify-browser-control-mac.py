@@ -282,7 +282,8 @@ def verify_floating_plans():
         native("press", "Close")
         wait_for("native Work menu dismissed", lambda: not has_control("Unwatch Work"))
 
-    label = "Work #1: 0% plan complete. Open plan. Arrow keys move; Delete removes bubble."
+    # The last selected Work leads the library's overlapping collapsed stack.
+    label = "Work #2: 0%"
     wait_for("global native Work bubble", lambda: has_control(label))
     # Restore the existing utility tab through its real controls after the
     # terminal roundtrip. The agent control API intentionally cannot close tabs.
@@ -292,6 +293,13 @@ def verify_floating_plans():
     native("press", "Native browser check")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
     wait_for("restored native utility browser", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    # AXPress is the real accessibility action, without physical pointer input.
+    native("press", label)
+    wait_for("AXPress opens the native plan card", lambda: has_control("Unwatch Work"))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-accessibility.png")], check=True)
+    native("press", label)
+    wait_for("AXPress collapses the native plan card", lambda: not has_control("Unwatch Work"))
+    print("Native AXPress opened and collapsed the Work plan", flush=True)
     # Derive the destination from the actually painted yellow fixture input.
     # Physical click after dragging catches a native view occluding the HTML UI.
     image = captures / "work-bubbles-before-drag.png"
@@ -301,6 +309,8 @@ def verify_floating_plans():
         return json.loads(result.stdout) if result.returncode == 0 else None
 
     point = wait_for("painted native input after terminal roundtrip", painted_input)
+    dock = json.loads(subprocess.run(
+        [helper, "control-point", label], capture_output=True, text=True, check=True).stdout)
     native("drag-control", label, str(point["x"]), str(point["y"]))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
     def drag_arrived():
@@ -308,18 +318,90 @@ def verify_floating_plans():
         if result.returncode != 0:
             return False
         actual = json.loads(result.stdout)
-        return abs(actual["x"] - point["x"]) < 8 and abs(actual["y"] - point["y"]) < 8
+        # The library flings back to the window edge, retaining real drag
+        # movement. Free interior placement was the interaction regression.
+        return abs(actual["x"] - dock["x"]) < 8 and abs(actual["y"] - dock["y"]) > 10
 
-    wait_for("real native drag destination", drag_arrived)
+    wait_for("real native edge docking after drag", drag_arrived)
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
+    # Clear bubble focus, then exercise hover without clicking the bubble.
+    native("composer")
+    subprocess.run(["screencapture", "-x", str(image)], check=True)
+    native("browser", str(image))
+    hover_receipts = []
+    for attempt in range(4):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "window.__work265HoverPointer=null; addEventListener('pointerdown',event=>{window.__work265HoverPointer=event.isTrusted;},{once:true}); return true;"})
+        assert result.get("ok"), result
+        hover_receipts.append(json.loads(native("hover-exit-input", label, str(captures / "work-bubbles-native-hover.png"))))
+        wait_for("native input immediately after hover exit", lambda: action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "return window.__work265HoverPointer;"}).get("value") is True)
+    print("Native hover-exit input before the800ms poll: " + json.dumps(hover_receipts), flush=True)
     native("click-control", label)
     wait_for("physical bubble click above the native browser", lambda: has_control("Unwatch Work"))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-card.png")], check=True)
+    # Put the caret itself over native content, not merely the card's far edge.
+    native("hide-sidebar")
+    native("widen-utility")
+    native("click-control", "Work #1: 0%")
+    # Keep the native pixels around the caret unambiguous without moving the
+    # fixture input used by the subsequent typing check.
+    result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": "document.querySelector('h1').style.visibility='hidden'; return true;"})
+    assert result.get("ok"), result
+    caret_image = captures / "work-bubbles-native-caret.png"
+    def painted_caret():
+        subprocess.run(["screencapture", "-x", str(caret_image)], check=True)
+        result = subprocess.run([helper, "card-caret", str(caret_image), "Work #1: 0%"], capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    caret_pixels = wait_for("card caret over the native viewport", painted_caret)
+    def evaluate_caret_fixture(script):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": script})
+        assert result.get("ok"), result
+        return result.get("value")
+    evaluate_caret_fixture("window.__work265CaretPointer=null; addEventListener('pointerdown',event=>{window.__work265CaretPointer=event.isTrusted;},{once:true}); return true;")
+    native("click-point", str(caret_pixels["x"]), str(caret_pixels["y"]))
+    wait_for("native input through the decorative caret", lambda: evaluate_caret_fixture("return window.__work265CaretPointer;") is True)
+    native("press", "Show sidebar")
+    native("click-control", label)
+    wait_for("native card restored after caret input", lambda: has_control("Unwatch Work"))
+    print("Native caret paint and input: " + json.dumps(caret_pixels), flush=True)
+    # The focus outline must paint above the native view without claiming its input.
+    draft_before_focus = json.loads(native("state"))["draft"]
+    native("escape")
+    wait_for("keyboard collapse before native focus check", lambda: not has_control("Unwatch Work"))
+    assert action(str(socket_path), {"action": "tabs"})["visible"], "Keyboard collapse hid the native browser"
+    native("focus-control", label)
+    native("arrow-down")
+    focus_image = captures / "work-bubbles-native-keyboard.png"
+    def focused_paint():
+        subprocess.run(["screencapture", "-x", str(focus_image)], check=True)
+        result = subprocess.run([helper, "focus-ring", str(focus_image), label], capture_output=True, text=True)
+        return json.loads(result.stdout) if result.returncode == 0 else None
+    focus_pixels = wait_for("complete keyboard focus ring over native browser", focused_paint)
+    assert json.loads(native("state"))["draft"] == draft_before_focus
+    def evaluate_fixture(script):
+        result = action(str(socket_path), {"action": "evaluate", "id": tab_id, "script": script})
+        assert result.get("ok"), result
+        return result.get("value")
+    evaluate_fixture("window.__work265RingPointer=null; addEventListener('pointerdown', event => {window.__work265RingPointer={trusted:event.isTrusted,type:event.type};},{once:true}); return true;")
+    native("click-point", str(focus_pixels["x"]), str(focus_pixels["y"]))
+    wait_for("native input at the decorative ring", lambda: evaluate_fixture("return window.__work265RingPointer;") == {"trusted": True, "type": "pointerdown"})
+    value_before_focus = evaluate_fixture("return document.getElementById('name').value;")
+    subprocess.run(["screencapture", "-x", str(image)], check=True)
+    native("browser", str(image))
+    native("type", "a")
+    wait_for("native typing after focus-ring click", lambda: evaluate_fixture("return document.getElementById('name').value;") == value_before_focus + "a")
+    native("backspace")
+    wait_for("native input fixture restored", lambda: evaluate_fixture("return document.getElementById('name').value;") == value_before_focus)
+    assert json.loads(native("state"))["draft"] == draft_before_focus
+    print("Native keyboard focus pixels and decorative-ring input: " + json.dumps(focus_pixels), flush=True)
+    native("click-control", label)
+    wait_for("native card after keyboard focus check", lambda: has_control("Unwatch Work"))
     native("click-control", "Unwatch Work")
     wait_for("first native bubble removed", lambda: not has_control(label))
-    second = label.replace("Work #1", "Work #2")
-    native("click-control", second)
+    second = label.replace("Work #2", "Work #1")
+    # The library hands the open card to its remaining member. Clicking that
+    # already-active bubble would collapse it instead of opening a new card.
     wait_for("remaining native plan card", lambda: has_control("Unwatch Work"))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-handoff.png")], check=True)
     native("click-control", "Unwatch Work")
     wait_for("native bubble cleanup", lambda: not has_control(second))
     print("Two-project global plans painted and accepted real input over the native browser; sessiond remained live", flush=True)

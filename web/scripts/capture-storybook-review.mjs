@@ -21,6 +21,10 @@ async function runCase(name, contextOptions, run) {
   try { return await run(context); } finally { await context.close(); }
 }
 const captures = [
+  { file:'work-bubbles-collapsed.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]' },
+  { file:'work-bubbles-expanded.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
+  { file:'work-bubbles-phone.png', id:'work-floating-plans--phone', width:390, height:844, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
+  { file:'work-bubbles-narrow.png', id:'work-floating-plans--selected', width:320, height:844, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
   { file:'onboarding-grid-desktop.png', id:'onboarding-agents--grid', width:1440, height:1000, ready:'chiso-agent-onboarding chiso-agent-library .grid' },
   { file:'onboarding-grid-phone.png', id:'onboarding-agents--phone-grid', width:390, height:844, ready:'chiso-agent-onboarding chiso-agent-library .grid' },
   { file:'onboarding-loading.png', id:'onboarding-agents--loading', width:1200, height:800, ready:'chiso-agent-onboarding chiso-ui-feedback[kind="loading"]' },
@@ -256,6 +260,10 @@ try {
         if (capture.openActivity) {
           await page.locator('.activity-trigger').click();
           await page.locator('.activity-panel:popover-open').waitFor();
+        }
+        if (capture.openBubbles) {
+          await page.locator('chiso-work-bubbles').getByRole('button', {name:/Work #/}).click();
+          await page.locator('chiso-work-bubbles [role=region]:visible').first().waitFor();
         }
         if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
         await page.evaluate(() => document.fonts.ready);
