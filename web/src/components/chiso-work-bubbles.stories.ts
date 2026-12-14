@@ -14,7 +14,7 @@ const fixture:ApiFixture=({url})=>url.pathname.endsWith('/api/sdk-work')
   : fixtureJSON({error:'No floating-plan fixture for this request'},404);
 const meta:Meta={
   title:'Work/Floating plans',component:'chiso-work-bubbles',
-  parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture},
+  parameters:{layout:'fullscreen',fullBleed:true,apiFixture:fixture,docs:{story:{inline:false}}},
   render:()=>{
     const key=bubbleKey('bubble-story','bubble-story',namespace);
     works.forEach(item=>selectBubble(key,item.id,true));

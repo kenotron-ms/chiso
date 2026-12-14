@@ -59,6 +59,15 @@ func describeFields(_ element: AXUIElement, depth: Int = 0) {
     }
 }
 
+func findNamedElement(_ element: AXUIElement, title: String, depth: Int = 0) -> AXUIElement? {
+    guard depth < 35 else { return nil }
+    if [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as? String == title }) { return element }
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+        if let found = findNamedElement(child, title: title, depth: depth + 1) { return found }
+    }
+    return nil
+}
+
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
@@ -154,6 +163,40 @@ func browserInputPoint(_ path: String) -> CGPoint? {
 }
 
 switch args[1] {
+case "widen-utility":
+    guard let divider = windows.lazy.compactMap({ findNamedElement($0, title: "Resize right drawer") }).first,
+          AXUIElementSetAttributeValue(divider, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else { fail("Utility divider is not keyboard accessible") }
+    for _ in 0..<12 {
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: nil, virtualKey: 123, keyDown: down)?.postToPid(app.processIdentifier)
+            Thread.sleep(forTimeInterval: 0.025)
+        }
+    }
+case "card-caret":
+    guard args.count >= 4,
+          let control = windows.lazy.compactMap({ findButton($0, title: args[3]) }).first,
+          let position = attribute(control, kAXPositionAttribute), let size = attribute(control, kAXSizeAttribute),
+          let data = FileManager.default.contents(atPath: args[2]), let image = NSBitmapImageRep(data: data) else { fail("Card caret fixture is unavailable") }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { fail("Card bubble bounds are unavailable") }
+    let point = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height + 14)
+    let display = CGDisplayBounds(CGMainDisplayID())
+    func color(_ offset: CGFloat) -> NSColor? {
+        let x = Int((point.x + offset - display.minX) / display.width * CGFloat(image.pixelsWide))
+        let y = Int((point.y - display.minY) / display.height * CGFloat(image.pixelsHigh))
+        guard x >= 0, y >= 0, x < image.pixelsWide, y < image.pixelsHigh else { return nil }
+        return image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
+    }
+    guard let ink = color(0), max(ink.redComponent, ink.greenComponent, ink.blueComponent) < 0.4,
+          [-24.0, -20.0, 20.0, 24.0].filter({ offset in
+              guard let background = color(CGFloat(offset)) else { return false }
+              // The approved bubble/card shadows dim the native white page.
+              // It must remain distinctly brighter than the caret itself.
+              return min(background.redComponent, background.greenComponent, background.blueComponent) > 0.5 &&
+                  max(background.redComponent, background.greenComponent, background.blueComponent) - min(background.redComponent, background.greenComponent, background.blueComponent) < 0.05
+          }).count >= 3 else { fail("Caret lacks contrast against the shadowed native viewport at \(point)") }
+    print("{\"x\":\(point.x),\"y\":\(point.y),\"nativeBackgroundConfirmed\":true}")
 case "open-settings", "show-main":
     let targetLabel = args[1] == "open-settings" ? "Connection and ports…" : "Show Chiso"
     guard let rawBar = attribute(application, kAXMenuBarAttribute) else {
@@ -196,12 +239,15 @@ case "settings-top":
         scroll.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.3)
     }
-case "press", "has-control":
+case "press", "has-control", "focus-control":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first else {
         fail("Control is missing from the Mac accessibility tree: " + args[2])
     }
     if args[1] == "press", AXUIElementPerformAction(control, kAXPressAction as CFString) != .success {
         fail("Could not press control: " + args[2])
+    }
+    if args[1] == "focus-control", AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue) != .success {
+        fail("Could not focus control: " + args[2])
     }
 case "right-click-focused-control":
     guard let window = attribute(application, kAXFocusedWindowAttribute),
@@ -288,7 +334,7 @@ case "browser-point":
         fail("The native browser input was not located in the screen capture")
     }
     print("{\"x\":\(point.x),\"y\":\(point.y)}")
-case "click-control", "drag-control", "control-point":
+case "click-control", "drag-control", "control-point", "hover-exit-input":
     guard let control = windows.lazy.compactMap({ findButton($0, title: args[2]) }).first,
           let position = attribute(control, kAXPositionAttribute),
           let size = attribute(control, kAXSizeAttribute) else {
@@ -301,7 +347,23 @@ case "click-control", "drag-control", "control-point":
         fail("Control bounds could not be read: " + args[2])
     }
     let start = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height / 2)
-    if args[1] == "control-point" {
+    if args[1] == "hover-exit-input" {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.22)
+        if args.count > 3 {
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", args[3]]
+            try capture.run(); capture.waitUntilExit()
+            guard capture.terminationStatus == 0 else { fail("Hover screenshot failed") }
+        }
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: start.x - 80, y: start.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.22)
+        // One pixel outside the resting circle, inside its hovered footprint.
+        let target = CGPoint(x: start.x + dimensions.width / 2 + 1, y: start.y)
+        click(target)
+        print("{\"exitToClickMs\":220,\"x\":\(target.x),\"y\":\(target.y)}")
+    } else if args[1] == "control-point" {
         print("{\"x\":\(start.x),\"y\":\(start.y)}")
     } else if args[1] == "click-control" {
         click(start)
@@ -337,6 +399,46 @@ case "command-w":
         event.postToPid(app.processIdentifier)
         Thread.sleep(forTimeInterval: 0.05)
     }
+case "click-point":
+    guard args.count >= 4, let x = Double(args[2]), let y = Double(args[3]) else { fail("A screen point is required") }
+    click(CGPoint(x: CGFloat(x), y: CGFloat(y)))
+case "backspace", "arrow-down":
+    let key: CGKeyCode = args[1] == "backspace" ? 51 : 125
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)?.postToPid(app.processIdentifier)
+        Thread.sleep(forTimeInterval: 0.04)
+    }
+case "focus-ring":
+    guard args.count >= 4,
+          let control = windows.lazy.compactMap({ findButton($0, title: args[3]) }).first,
+          let position = attribute(control, kAXPositionAttribute), let size = attribute(control, kAXSizeAttribute),
+          let data = FileManager.default.contents(atPath: args[2]), let image = NSBitmapImageRep(data: data) else { fail("Focus ring fixture is unavailable") }
+    var origin = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { fail("Focus bounds are unavailable") }
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let center = CGPoint(x: origin.x + dimensions.width / 2, y: origin.y + dimensions.height / 2)
+    var colored = 0
+    var ringPoint: CGPoint?
+    for direction in 0..<16 {
+        let angle = Double(direction) * 2 * Double.pi / 16
+        for step in 0...32 {
+            let radius = Double(min(dimensions.width, dimensions.height)) * (0.32 + Double(step) * 0.48 / 32)
+            let point = CGPoint(x: center.x + CGFloat(cos(angle) * radius), y: center.y + CGFloat(sin(angle) * radius))
+            let x = Int((point.x-display.minX) / display.width * CGFloat(image.pixelsWide))
+            let y = Int((point.y-display.minY) / display.height * CGFloat(image.pixelsHigh))
+            guard x >= 0, y >= 0, x < image.pixelsWide, y < image.pixelsHigh,
+                  let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+            if channels.max()! > 0.4 && channels.max()! - channels.min()! > 0.08 {
+                colored += 1
+                if direction == 0 { ringPoint = point }
+                break
+            }
+        }
+    }
+    guard colored >= 12, let point = ringPoint else { fail("Keyboard ring obscured: \(colored)/16 directions") }
+    print("{\"directions\":\(colored),\"x\":\(point.x),\"y\":\(point.y)}")
 case "escape":
     for down in [true, false] {
         CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
