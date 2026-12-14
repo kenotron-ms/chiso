@@ -296,9 +296,13 @@ def verify_notifications():
     wait_for("native view restored after clear", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
     original = json.loads(native("resize-main", "760", "900"))
     try:
-        wait_for("phone utility close control", lambda: native_ready("has-control", "Close utility pane"))
-        native("click-control", "Close utility pane")
+        wait_for("painted narrow utility layout", lambda: native_ready("has-control", "Choose tab, current Native browser check"))
+        native("press", "Close utility pane")
+        wait_for("utility closed before native navigation",
+                 lambda: native_ready("has-control", "Open utility pane") and not action(str(socket_path), {"action": "tabs"}).get("visible"))
         wait_for("native narrow navigation", lambda: native_ready("has-control", "Open navigation"))
+        print("Native narrow navigation point:", native("control-point", "Open navigation"), flush=True)
+        subprocess.run(["screencapture", "-x", str(captures / "notifications-native-narrow-navigation.png")], check=True)
         native("click-control", "Open navigation")
         wait_for("native drawer Notifications", lambda: native_ready("has-control", "Notifications"))
         native("click-control", "Notifications")
@@ -310,6 +314,9 @@ def verify_notifications():
         subprocess.run(["screencapture", "-x", str(captures / "notifications-sheet-close-shortcut-native.png")], check=True)
         native("click-control", "Close notifications")
         native("escape")
+    except Exception:
+        subprocess.run(["screencapture", "-x", str(captures / "notifications-native-sheet-failure.png")], check=True)
+        raise
     finally:
         native("resize-main", str(original["width"]), str(original["height"]))
     wait_for("desktop utility action after sheet", lambda: native_ready("has-control", "Open utility pane"))
