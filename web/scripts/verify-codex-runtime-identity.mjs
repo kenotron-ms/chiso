@@ -1,5 +1,7 @@
 // Real browser + sessiond + installed native Codex. Only inference is controlled.
 // All mutations target a fresh supported Make dev-local profile and private HOME.
+// Dedicated exception: one bounded native lifecycle case; serialize host runs
+// under the heavy-build lock. CI runs each case on a disposable native runner.
 import assert from 'node:assert/strict';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
