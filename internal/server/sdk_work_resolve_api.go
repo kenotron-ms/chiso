@@ -85,10 +85,49 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 			return nil, "", fmt.Errorf("retained preflight preparation unavailable")
 		}
 		var prepared struct {
-			Inputs map[string]any `json:"inputs"`
+			Inputs  map[string]any `json:"inputs"`
+			Binding map[string]any `json:"binding"`
 		}
 		if json.Unmarshal(data.Prepared, &prepared) != nil || prepared.Inputs["goal_condition"] != item.GoalCondition {
 			return nil, "", fmt.Errorf("preflight belongs to a different Work goal revision")
+		}
+		// Validate app-owned upload references before freezing this submission.
+		// An attempt ID or a foreign call must not turn a correctable local
+		// argument error into an immutable, unresolvable create reservation.
+		uploads, supplied := args["uploads"]
+		mapping, valid := uploads.(map[string]any)
+		if supplied && !valid {
+			return nil, "", fmt.Errorf("select this Work's completed upload")
+		}
+		for field, input := range prepared.Inputs {
+			if handle, ok := input.(string); ok && strings.HasPrefix(handle, "upload:") && stringValue(mapping[field]) == "" {
+				return nil, "", fmt.Errorf("select this Work's completed upload")
+			}
+		}
+		for field, value := range mapping {
+			id := stringValue(value)
+			uploadCall, found, err := retainedResolveCall(root, id, tool.Calls)
+			if err != nil || !found || uploadCall.Capability != "upload" {
+				return nil, "", fmt.Errorf("select this Work's completed upload")
+			}
+			upload, err := resolvetool.ReadOperation(root, id)
+			if err != nil || upload.State != "returned" || upload.Result == nil || upload.Result.Capability != "upload" || upload.Result.Outcome != "completed" || upload.Result.OperationID != id {
+				return nil, "", fmt.Errorf("select this Work's completed upload")
+			}
+			var receipt struct {
+				Binding       map[string]any `json:"binding"`
+				ServerReceipt struct {
+					Handle string `json:"handle"`
+				} `json:"server_receipt"`
+			}
+			if json.Unmarshal(upload.Result.Data, &receipt) != nil || receipt.ServerReceipt.Handle == "" || receipt.ServerReceipt.Handle != stringValue(prepared.Inputs[field]) {
+				return nil, "", fmt.Errorf("upload does not match the prepared file")
+			}
+			preparedBinding, _ := json.Marshal(prepared.Binding)
+			uploadBinding, _ := json.Marshal(receipt.Binding)
+			if string(preparedBinding) != string(uploadBinding) {
+				return nil, "", fmt.Errorf("upload belongs to another connection")
+			}
 		}
 		// Prepared, including binding, project, inputs and guidance, comes only
 		// from the private canonical result, never a caller-substituted object.

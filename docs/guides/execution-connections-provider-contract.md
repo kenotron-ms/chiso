@@ -128,3 +128,9 @@ project effect policy. A first link permits submit/upload; publication and merge
 are never granted by setup. Item-level overrides are unchanged. Check records
 authenticated catalog access, separately from client availability or hosted
 execution/return verification.
+
+Before freezing a deterministic submit, Chiso validates each upload reference
+against this Work’s completed canonical upload operation, prepared file handle
+and binding. Map file fields to the upload result’s `operation_id`, never its
+`attempt_id`. Invalid arguments create no invocation or submission reservation.
+Existing frozen submissions and uncertain receipts remain unchanged.
