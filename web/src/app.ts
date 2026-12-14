@@ -2824,7 +2824,10 @@ export class ChisoApp extends LitElement {
       return;
     }
     let saved: string | null = null;
-    try { saved = localStorage.getItem(LAST_MAIN_SURFACE_KEY); } catch { /* storage unavailable */ }
+    const entry = window.history.state?.[HISTORY_MAIN_SURFACE_KEY];
+    if (entry === 'terminal') saved = 'terminal';
+    else if (typeof entry === 'string' && UTILITY_TITLES.has(entry)) saved = `utility:${entry}`;
+    else try { saved = localStorage.getItem(LAST_MAIN_SURFACE_KEY); } catch { /* storage unavailable */ }
     if (saved === 'terminal') {
       this._rememberHistorySurface(null);
       return;

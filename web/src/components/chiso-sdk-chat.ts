@@ -188,8 +188,8 @@ export class ChisoSDKChat extends LitElement {
     const url = new URL(window.location.href);
     url.searchParams.delete('view');
     url.hash = '';
-    try { localStorage.removeItem(browserStorageKey('last-main-surface')); } catch { /* No readable saved surface in storage-restricted contexts. */ }
-    window.location.assign(url.href);
+    window.history.replaceState({muxtermMainSurface:'new'}, '', url.href);
+    window.location.reload();
   }
   private openMainApp() {
     this.flushDraft();
