@@ -21,6 +21,8 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
   const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
   const opened=()=>page.evaluate(()=>window.__notificationTouchOpens.length);
   const seed=async (id,extra={})=>{
+    const origin=new URL(page.url()).origin;
+    assert.equal(page.context().pages().filter(candidate=>candidate.url().startsWith(origin+'/')).length,1,'Notification touch fixture has competing site tabs');
     await page.evaluate(({key,id,extra})=>{
       localStorage.setItem(key,JSON.stringify({rows:[{id,type:'work.attention',workId:'notification-touch-fixture',severity:'error',title:'Android notification fixture',detail:'Review the recorded outcome.',at:new Date().toISOString(),...extra}],dismissed:[]}));
       window.dispatchEvent(new StorageEvent('storage',{key}));
@@ -129,7 +131,11 @@ export async function verifyNotificationTouch(page,{nativeTap,nativeSwipe,screen
     return observations;
   } catch(error) {
     observations.status='FAIL';observations.error=String(error);
-    observations.failureState=await page.evaluate(key=>({stored:JSON.parse(localStorage.getItem(key)),opens:window.__notificationTouchOpens,trace:window.__notificationSwipeTrace,selection:getSelection()?.toString(),hasFocus:document.hasFocus(),visibility:document.visibilityState,viewport:{width:innerWidth,height:innerHeight,scale:visualViewport?.scale}}),key).catch(failure=>({error:String(failure)}));
+    observations.failureState=await page.evaluate(key=>{
+      function find(root){for(const node of root.querySelectorAll('*')){if(node.localName==='chiso-notification-host')return node;if(node.shadowRoot){const found=find(node.shadowRoot);if(found)return found;}}}
+      const host=find(document),stack=host?.shadowRoot?.querySelector('sonner-toaster');
+      return {stored:JSON.parse(localStorage.getItem(key)),windowId:sessionStorage.getItem(key+':window'),opens:window.__notificationTouchOpens,trace:window.__notificationSwipeTrace,selection:getSelection()?.toString(),hasFocus:document.hasFocus(),visibility:document.visibilityState,viewport:{width:innerWidth,height:innerHeight,scale:visualViewport?.scale},host:host?{pumping:host.pumping,restored:host.restored,visible:[...host.visible.keys()],claimed:[...host.claimed],pointers:[...host.pointers],toasts:stack?.getToasts().map(toast=>({id:toast.id,connected:toast.el.isConnected,data:{...toast.el.dataset}}))}:null};
+    },key).catch(failure=>({error:String(failure)}));
     await screenshot('notification-touch-failure').catch(()=>{});
     error.notificationTouchEvidence=observations;
     throw error;

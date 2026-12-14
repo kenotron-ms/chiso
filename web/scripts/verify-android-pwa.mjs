@@ -175,6 +175,13 @@ try{
   result.warm={authenticatedNamespace:await page.locator('meta[name=chiso-account-scope]').getAttribute('content'),draft:await page.getByRole('textbox',{name:'Message',exact:true}).inputValue()};
   assert(/^[a-f0-9]{64}$/.test(result.warm.authenticatedNamespace||'')&&result.warm.draft===draft);
   phase='notification-native-touch';console.log('PHASE',phase);
+  const sitePages=browser.contexts().flatMap(context=>context.pages()).filter(candidate=>candidate.url().startsWith(origin+'/'));
+  result.notificationFixture={sitePagesBefore:sitePages.length,closedDuplicateSiteTabs:0};
+  for(const candidate of sitePages) if(candidate!==page) {
+    await candidate.close();result.notificationFixture.closedDuplicateSiteTabs++;
+  }
+  await page.bringToFront();
+  await page.waitForFunction(()=>document.visibilityState==='visible'&&document.hasFocus());
   result.notifications=await verifyNotificationTouch(page,{
     nativeTap:labels=>tap(labels),screenshot,
     nativeSwipe:async label=>{
