@@ -182,6 +182,10 @@ export class ChisoSDKChat extends LitElement {
     return html`<chiso-ui-button slot=${slot || nothing} icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>`;
   }
   private returnToChats() {
+    if (this.sideMode) {
+      this.dispatchEvent(new CustomEvent('side-chat-close', {detail:{tabId:this.sideTabId}, bubbles:true, composed:true}));
+      return;
+    }
     if (this.standalone && window.__muxtermChatPopout) { this.openMainApp(); return; }
     this.flushDraft();
     this.flushAgentDraft();
