@@ -1,4 +1,5 @@
 import type * as Monaco from 'monaco-editor';
+import monacoDirectory from 'virtual:muxterm-monaco';
 import { applyMuxMonacoTheme, chisoMonacoThemeKey } from './chiso-monaco-theme.js';
 import { browserStorageKey, hasBrowserStorageScope } from '../lib/browser-storage.js';
 
@@ -17,24 +18,21 @@ try {
   }
 } catch { /* Editor state still survives view changes in memory. */ }
 
-/** Load the editor and Vite workers only when a chat opens source. */
+/** Load the independently built editor only when a chat opens source. */
 export function loadMonaco(): Promise<{ monaco: Runtime; stylesheet: string }> {
+  const base = new URL(`${monacoDirectory}/`, document.baseURI);
+  const moduleURL = new URL('monaco.js', base).href;
   runtime ??= Promise.all([
-    import('monaco-editor'),
+    import(/* @vite-ignore */ moduleURL) as Promise<Runtime>,
     import('../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline'),
-    import('../../node_modules/monaco-editor/esm/vs/editor/editor.worker.js?worker'),
-    import('../../node_modules/monaco-editor/esm/vs/language/json/json.worker.js?worker'),
-    import('../../node_modules/monaco-editor/esm/vs/language/css/css.worker.js?worker'),
-    import('../../node_modules/monaco-editor/esm/vs/language/html/html.worker.js?worker'),
-    import('../../node_modules/monaco-editor/esm/vs/language/typescript/ts.worker.js?worker'),
-  ]).then(([monaco, stylesheet, editor, json, css, html, typescript]) => {
+  ]).then(([monaco, stylesheet]) => {
     self.MonacoEnvironment = {
       getWorker(_id: string, label: string): Worker {
-        if (label === 'json') return new json.default();
-        if (label === 'css' || label === 'scss' || label === 'less') return new css.default();
-        if (label === 'html' || label === 'handlebars' || label === 'razor') return new html.default();
-        if (label === 'typescript' || label === 'javascript') return new typescript.default();
-        return new editor.default();
+        const entry = label === 'json' ? 'json'
+          : ['css', 'scss', 'less'].includes(label) ? 'css'
+          : ['html', 'handlebars', 'razor'].includes(label) ? 'html'
+          : ['typescript', 'javascript'].includes(label) ? 'typescript' : 'editor';
+        return new Worker(new URL(`${entry}.js`, base), { type:'module', name:label });
       },
     };
     return { monaco, stylesheet: stylesheet.default };

@@ -1,10 +1,9 @@
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
-import { createElement, type ComponentType, type ReactNode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, type DefaultReactSuggestionItem } from '@blocknote/react';
-import { BlockNoteView } from '@blocknote/mantine';
-import { filterSuggestionItems } from '@blocknote/core/extensions';
-import { BlockNoteSchema, type PartialBlock } from '@blocknote/core';
+import type { ComponentType, ReactNode } from 'react';
+import type { Root } from 'react-dom/client';
+import type { DefaultReactSuggestionItem } from '@blocknote/react';
+import type { PartialBlock } from '@blocknote/core';
+import { createElement, createRoot, getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, BlockNoteView, filterSuggestionItems, BlockNoteSchema } from 'virtual:muxterm-notes';
 import blockNoteCSS from '@blocknote/core/style.css?inline';
 import mantineCSS from '@blocknote/mantine/style.css?inline';
 import { apiPath } from '../lib/base-path.js';
