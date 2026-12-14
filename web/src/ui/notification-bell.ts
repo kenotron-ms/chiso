@@ -41,8 +41,18 @@ export class ChisoNotificationBell extends LitElement {
     time { color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
     .empty { padding:var(--ui-space-7) 0; }
   `;
-  override connectedCallback() { super.connectedCallback(); this.unsubscribe=appNotifications.subscribe(()=>this.revision++); document.addEventListener('pointerdown',this.outside,true); }
+  override connectedCallback() { super.connectedCallback(); this.unsubscribe=appNotifications.subscribe(this.refreshHistory); document.addEventListener('pointerdown',this.outside,true); }
   override disconnectedCallback() { this.unsubscribe?.(); document.removeEventListener('pointerdown',this.outside,true); super.disconnectedCallback(); }
+  private refreshHistory = () => {
+    const panel = this.renderRoot.querySelector('chiso-ui-menu');
+    const hadFocus = panel?.matches(':focus-within');
+    this.revision++;
+    if (hadFocus) void this.updateComplete.then(() => {
+      if (this.open && panel?.isConnected && !panel.matches(':focus-within') && document.activeElement === document.body) {
+        this.renderRoot.querySelector<HTMLElement>('[accessible-label="Close notifications"]')?.focus();
+      }
+    });
+  };
   private swipeStart(event:PointerEvent) {
     if(event.pointerType!=='touch' || !event.isPrimary || !matchMedia(phoneNotificationMedia).matches || this.swipe) return;
     if(event.composedPath().some(node=>node instanceof Element && node.matches('button,a,input,textarea,select,chiso-ui-button'))) return;

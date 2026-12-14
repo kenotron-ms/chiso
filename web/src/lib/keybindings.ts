@@ -15,6 +15,10 @@ export interface UIActions {
   prevTab?: () => void;
 }
 
+function modalOwnsKey(event: KeyboardEvent): boolean {
+  return event.composedPath().some(node => node instanceof Element && node.getAttribute('aria-modal') === 'true');
+}
+
 /** Normalizes a KeyboardEvent to a canonical chord string: ctrl+alt+shift+meta+key. */
 function chordOf(e: KeyboardEvent): string {
   const parts: string[] = [];
@@ -46,6 +50,7 @@ export function makeKeyHandler(
   ];
 
   return (e: KeyboardEvent) => {
+    if (e.defaultPrevented || modalOwnsKey(e)) return;
     for (const [chord, action] of table) {
       if (action && matchChord(chord, e)) {
         e.preventDefault();
@@ -78,7 +83,7 @@ export function makeKeyHandler(
  */
 export function installHomeToggle(chord: string, action: () => void): () => void {
   const handler = (e: KeyboardEvent): void => {
-    if (!matchChord(chord, e)) return;
+    if (e.defaultPrevented || modalOwnsKey(e) || !matchChord(chord, e)) return;
     e.preventDefault();
     e.stopPropagation();
     action();
@@ -109,6 +114,7 @@ export function installAppShortcuts(
   actions: Pick<UIActions, 'closePane' | 'newPane' | 'nextTab' | 'prevTab'>,
 ): () => void {
   const handler = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented || modalOwnsKey(e)) return;
     if (e.key === 'w' || e.key === 'W') {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault();

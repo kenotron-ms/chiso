@@ -2816,7 +2816,7 @@ export class ChisoApp extends LitElement {
     this._bootSurfaceApplied = true;
     // An authorization return or explicit chat link has already chosen a view.
     if (this._sdkChatId !== null) {
-      if (!this._chatPopout) {
+      if (!this._chatPopout && !UTILITY_TITLES.has(this._sdkChatId)) {
         const id=this._sdkChatId, host=chatHost(id);
         const selected=/^[0-9a-f]{32}$/i.test(id) ? `chat:${id}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${id}`;
         try {localStorage.setItem(LAST_MAIN_SURFACE_KEY,selected);} catch { /* Storage unavailable. */ }
@@ -2890,6 +2890,7 @@ export class ChisoApp extends LitElement {
 
   private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController): void {
     if(intent && !this._workViewIntentCurrent(intent))return;
+    const preserveStartup = history === 'none' && (view === null || UTILITY_TITLES.has(view)) && window.history.state?.[HISTORY_MAIN_SURFACE_KEY] === (view ?? 'terminal');
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
@@ -2913,7 +2914,7 @@ export class ChisoApp extends LitElement {
     this._syncTerminalConnection();
     this.requestUpdate(); // A same-ID host change is a different conversation.
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
-    if (this._chatPopout) return;
+    if (this._chatPopout || preserveStartup) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
   }
 
