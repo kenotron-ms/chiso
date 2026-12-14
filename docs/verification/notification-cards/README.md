@@ -1,1 +1,1 @@
-Final live-card and history states for PR #871, captured from isolated dev-local with real sessiond at source `03fca8ac927cbcc670faa3986f991e0126014f18`. Full interaction evidence and platform limits are recorded in the PR.
+Final card/history states captured in isolated dev-local with real sessiond at product source `01bc468699ae23e32ad9fcb5891106c8b588068c`. Android images come from successful native OS-touch/pinch verification run 49263992306 (emulator, not a physical device). Full interaction evidence and surface limits are in PR #871.
