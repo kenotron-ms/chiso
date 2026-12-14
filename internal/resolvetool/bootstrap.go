@@ -98,7 +98,10 @@ func (c Client) bootstrap(ctx context.Context) (Result, error) {
 		cmd := exec.CommandContext(ctx, uv, args...)
 		var diagnostic cappedBuffer
 		cmd.Stderr = &diagnostic
-		cmd.Env = append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(filepath.Dir(root), "python"))
+		cmd.Env = append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(filepath.Dir(root), "python"), "GH_PROMPT_DISABLED=1")
+		if c.GitHubConfigDirectory != "" {
+			cmd.Env = append(cmd.Env, "GH_CONFIG_DIR="+c.GitHubConfigDirectory)
+		}
 		// Retain the install lock even if the observing app exits first.
 		cmd.ExtraFiles = []*os.File{lock}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -112,7 +115,7 @@ func (c Client) bootstrap(ctx context.Context) (Result, error) {
 		if err := cmd.Run(); err != nil {
 			reason := "failed"
 			lower := strings.ToLower(string(diagnostic.Bytes()))
-			for _, known := range []string{"permission denied", "no space left", "failed to fetch", "failed to download", "no interpreter found", "failed to build", "failed to acquire lock", "no solution found", "file exists", "certificate"} {
+			for _, known := range []string{"could not read username", "authentication failed", "permission denied", "no space left", "failed to fetch", "failed to download", "no interpreter found", "failed to build", "failed to acquire lock", "no solution found", "file exists", "certificate"} {
 				if strings.Contains(lower, known) {
 					reason = known
 					break
@@ -129,7 +132,7 @@ func (c Client) bootstrap(ctx context.Context) (Result, error) {
 			return result, nil
 		}
 	}
-	if err = run("pip", "install", "--python", managedPython(), "amplifier-smart-tool-resolve @ git+https://github.com/microsoft/amplifier-smart-tool-resolve@"+clientRevision); err != nil {
+	if err = run("pip", "install", "--link-mode", "copy", "--python", managedPython(), "amplifier-smart-tool-resolve @ git+https://github.com/microsoft/amplifier-smart-tool-resolve@"+clientRevision); err != nil {
 		result := clientFailure("install-client", "installation_failed", "Could not install Resolve client")
 		result.Data, _ = json.Marshal(map[string]string{"diagnostic": err.Error()})
 		return result, nil

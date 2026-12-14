@@ -88,7 +88,12 @@ and Azure CLI account metadata. Tokens are never part of this response.
 installation operation; `GET /api/resolve-setup/client/{callId}` observes it.
 The client is pinned to a canonical source revision and installed without the
 Agent extra. Its interpreter and environment live together in the app cache.
-Legacy Python overrides remain operator managed.
+Legacy Python overrides remain operator managed. When Chiso isolates its own
+config, installation uses file copies rather than filesystem cloning and
+references the existing GitHub CLI account store for the
+pinned client's source access; tokens are not copied and XDG isolation stays intact.
+Unavailable source access remains an installation failure, never permission to
+use another repository or a model-backed substitute.
 
 `POST /api/resolve-setup/signin` accepts `callId`, tenant and audience. Azure CLI
 owns the actual device-code flow and token store. The matching GET route exposes

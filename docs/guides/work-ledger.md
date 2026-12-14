@@ -255,9 +255,9 @@ Existing canonical aliases can be imported; a legacy operator-selected
 client availability; it does not establish service
 credentials or model access. Work uses its reserved private state directory for receipts;
 the app imports only the selected service's public binding metadata there without
-copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;
-Chiso does not deploy a Resolve service or silently install the client. Model-backed
-preparation also needs explicit local Agent model configuration. A missing client,
+copying bearer credentials or changing existing bindings. Client installation is
+an explicit Settings action; Chiso never deploys a Resolve service. Work uses
+deterministic hosted Goal delegation without a local preparation model. A missing client,
 service, credential or required choice is recorded as a Work blocker. Coordination
 supports Codex, Claude, Copilot, OpenCode and Amplifier Unified. An unsupported
 selected coordinator blocks visibly without falling back to local implementation.

@@ -19,6 +19,9 @@ var bridge string
 // Client discovers the app-managed API environment. Python is a legacy operator override.
 type Client struct {
 	Python string
+	// Existing GitHub CLI configuration, selected by the app when its own XDG
+	// config is isolated. This references the credential store; no token is copied.
+	GitHubConfigDirectory string
 }
 
 type Request struct {

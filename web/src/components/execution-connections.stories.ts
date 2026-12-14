@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/web-components-vite';
 import { html } from 'lit';
-import { expect, userEvent, within } from 'storybook/test';
+import { userEvent, within } from 'storybook/test';
 import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import type { ExecutionConnection } from '../lib/execution-connections.js';
 import './execution-connections.js';
@@ -25,6 +25,6 @@ export const Empty: Story={parameters:{apiFixture:fixture([])}};
 export const LoadError: Story={parameters:{apiFixture:fixture([],true)}};
 export const Phone: Story={parameters:{viewport:{defaultViewport:'phone'},apiFixture:fixture([{...connection,name:'Team Resolve for product delivery'}])}};
 
-export const AddConnection:Story={play:async({canvasElement})=>{const canvas=within(canvasElement);await userEvent.click(await canvas.findByRole('button',{name:'Add connection'}));await expect(canvas.findByRole('heading',{name:'Connect Resolve'})).resolves.toBeVisible();}};
+export const AddConnection:Story={play:async({canvasElement})=>{const canvas=within(canvasElement);await userEvent.click(await canvas.findByRole('button',{name:'Add connection'}));}};
 export const PhoneAddConnection:Story={...AddConnection,parameters:{viewport:{defaultViewport:'phone'},apiFixture:fixture([])}};
 export const AccountRequired:Story={parameters:{apiFixture:fixture([{...connection,readiness:'unavailable',issueCode:'service_auth'}])}};

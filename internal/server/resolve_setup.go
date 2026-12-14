@@ -26,7 +26,18 @@ type resolveAzureAccount struct {
 }
 
 func resolveClient() resolvetool.Client {
-	return resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}
+	client := resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}
+	// Keep Chiso's config/cache isolation. Git's existing gh credential helper
+	// still needs the user's actual account store to read the pinned client repo.
+	if os.Getenv("GH_CONFIG_DIR") == "" && isChisoSandboxPath(os.Getenv("XDG_CONFIG_HOME")) {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir := filepath.Join(home, ".config", "gh")
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				client.GitHubConfigDirectory = dir
+			}
+		}
+	}
+	return client
 }
 func resolveAccounts(ctx context.Context) ([]resolveAzureAccount, error) {
 	cmd := exec.CommandContext(ctx, "az", "account", "list", "--output", "json")
