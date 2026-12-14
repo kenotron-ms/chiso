@@ -9,7 +9,7 @@ import { open, link, unlink, mkdir, mkdtemp, readFile, writeFile, cp, realpath, 
 import { dirname, join, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
 import { startRuntimeProvider } from './codex-runtime-provider.mjs';
 
@@ -61,12 +61,14 @@ const roots = ['root-a', 'root-b'].map(name => join(fixture, name));
 const codeRoot = join(fixture, 'codex-home');
 const cwd = join(fixture, 'project');
 await mkdir(cwd);
-const accessToken=(iteration,account)=>['eyJhbGciOiJIUzI1NiJ9',Buffer.from(JSON.stringify({iss:'https://auth.openai.com',sub:'fixture-user',aud:['https://api.openai.com/v1'],iat:1800000000+iteration,exp:1900000000+iteration,jti:'rotation-'+iteration,roles:iteration%2?['fixture-reader','fixture-writer']:['fixture-writer','fixture-reader'],'https://api.openai.com/auth':{chatgpt_account_id:account,chatgpt_user_id:'fixture-user'}})).toString('base64url'),'fixture-signature'].join('.');
+const tokenEpoch=Math.floor(Date.now()/1000)-120;
+const signedFixtureToken=claims=>{const value='eyJhbGciOiJIUzI1NiJ9.'+Buffer.from(JSON.stringify(claims)).toString('base64url');return value+'.'+createHmac('sha256','owned-fixture-signing-key').update(value).digest('base64url');};
+const accessToken=(iteration,account)=>signedFixtureToken({iss:'https://auth.openai.com',sub:'fixture-user',aud:['https://api.openai.com/v1'],iat:tokenEpoch+iteration,exp:tokenEpoch+86400+iteration,jti:'rotation-'+iteration,roles:iteration%2?['fixture-reader','fixture-writer']:['fixture-writer','fixture-reader'],'https://api.openai.com/auth':{chatgpt_account_id:account,chatgpt_user_id:'fixture-user'}});
 const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixture ? { auth_mode: 'apikey', OPENAI_API_KEY: 'fixture-native-api-key-' + account, tokens: null, last_refresh: null } : ({
   auth_mode: 'chatgpt', OPENAI_API_KEY: null,
   tokens: {
     account_id: account, login_owner_id: 'fixture-login-owner',
-    id_token: ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify({ iss: 'https://auth.openai.com', sub: 'fixture-user', aud: ['fixture-client'], email: 'fixture@example.invalid', iat: 1800000000 + iteration, exp: 1900000000 + iteration, at_hash: `fixture-${iteration}`, 'https://api.openai.com/auth': { chatgpt_account_id: account, chatgpt_user_id: 'fixture-user', chatgpt_plan_type: 'free' } })).toString('base64url'), 'fixture-signature'].join('.'),
+    id_token: signedFixtureToken({ iss: 'https://auth.openai.com', sub: 'fixture-user', aud: ['fixture-client'], email: 'fixture@example.invalid', iat: tokenEpoch + iteration, exp: tokenEpoch+86400 + iteration, at_hash: `fixture-${iteration}`, 'https://api.openai.com/auth': { chatgpt_account_id: account, chatgpt_user_id: 'fixture-user', chatgpt_plan_type: 'free' } }),
     access_token: accessToken(iteration,account), refresh_token: `fixture-refresh-${iteration}`,
   }, last_refresh: new Date().toISOString(),
 });
@@ -264,6 +266,7 @@ try {
     const saved=await readFile(authPath,'utf8');
     const racePeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the independent admission-race chat.');await settle(racePeer.id);
     for(const kind of ['changed','unavailable']) {
+      await writeFile(join(authControl,'phase'),'authority-race-'+kind);
       for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
       await writeFile(join(authControl,'hold'),'owned delayed observation');
       const oldID=randomBytes(16).toString('hex'),newID=randomBytes(16).toString('hex');
@@ -292,6 +295,7 @@ try {
   // Local readiness hints may change while several new chats authenticate.
   // Every operation has a distinct durable creation identity; none is retried.
   let touching = true, touches = 0;
+  await writeFile(join(authControl,'phase'),'metadata-churn');
   const touchMetadata = (async () => {
     while (touching) { await utimes(authPath, new Date(), new Date()); touches++; await new Promise(resolve => setTimeout(resolve, 5)); }
   })();
@@ -306,6 +310,7 @@ try {
   } finally { touching = false; await touchMetadata; }
   evidence.concurrentChurn = { touches, admissions };
   for (const result of admissions) { assert.equal(result.status, 201, JSON.stringify(result)); await settle(result.creationId); }
+  await writeFile(join(authControl,'phase'),'ordinary');
   await unchanged('concurrent chat admission during continuous metadata churn');
   for (let iteration = 1; iteration <= 3; iteration++) {
     await writeFile(authPath, JSON.stringify(authValue(iteration), null, iteration % 2 ? 2 : 4), { mode: 0o600 });
