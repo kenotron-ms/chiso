@@ -293,6 +293,13 @@ def verify_floating_plans():
     native("press", "Native browser check")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
     wait_for("restored native utility browser", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    # AXPress is the real accessibility action, without physical pointer input.
+    native("press", label)
+    wait_for("AXPress opens the native plan card", lambda: has_control("Unwatch Work"))
+    subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-accessibility.png")], check=True)
+    native("press", label)
+    wait_for("AXPress collapses the native plan card", lambda: not has_control("Unwatch Work"))
+    print("Native AXPress opened and collapsed the Work plan", flush=True)
     # Derive the destination from the actually painted yellow fixture input.
     # Physical click after dragging catches a native view occluding the HTML UI.
     image = captures / "work-bubbles-before-drag.png"

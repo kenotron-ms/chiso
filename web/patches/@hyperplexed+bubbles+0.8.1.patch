@@ -178,6 +178,24 @@ index 53d5af8..2c0277f 100644
      };
  };
  /** The dock a landed member teaches the group: its side, and the stack center its slot implies. */
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/keyboard.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/keyboard.js
+index bb55acc..6ddc427 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/keyboard.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/keyboard.js
+@@ -4,6 +4,13 @@
+  * panning it, and Backspace from triggering legacy back-navigation.
+  */
+ export const makeKeyInteractive = (el, handlers) => {
++    // Assistive technology can activate without pointer or keyboard events.
++    // Physical taps already use the drag behavior's activation path.
++    el.addEventListener("click", (event) => {
++        if (event.detail !== 0) return;
++        handlers.onActivate();
++        event.preventDefault();
++    });
+     el.addEventListener("keydown", (event) => {
+         switch (event.key) {
+             case "Enter":
 diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js
 index a5a95fc..9f96cd3 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js
