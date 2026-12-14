@@ -467,10 +467,11 @@ export class ChisoAgentLibrary extends LitElement {
     if(kind==='retry-models') {if(await this.action(a,'refresh'))await this.ensureModels(true);return;}
     await this.action(a,kind);
   }
-  private recoveryPanel(a:LibraryAgent,recovery:AgentRecovery,_diagnostic='') {
+  private recoveryPanel(a:LibraryAgent,recovery:AgentRecovery,diagnostic='') {
     const unavailable=this.busy.has(a.id)||this.configSaving||this.connectionBusy||this.modelsLoading;
     return html`<chiso-ui-feedback class="recovery" kind="warning" appearance="panel" local>
       <h4 class="recovery-title">${icon(Wrench,{size:17})}${recovery.title}</h4>
+      ${a.id==='amplifier-unified'&&diagnostic?html`<p class="diagnostic">${diagnostic}</p>`:nothing}
       <div slot="action" class="recovery-actions">${recovery.actions.map((item,index)=>html`<chiso-ui-button size="small" variant=${index===0?'primary':'quiet'} ?disabled=${unavailable||(item.kind==='repair-runtime'&&(this.restarting||this.restartUncertain))} @click=${()=>void this.recoveryAction(a,item.kind)}>${item.label}</chiso-ui-button>`)}</div>
     </chiso-ui-feedback>`;
   }
@@ -486,7 +487,7 @@ export class ChisoAgentLibrary extends LitElement {
     }
     if(this.models?.models.length&&this.draft.model&&!this.models.models.some(m=>m.id===this.draft.model))return this.recoveryPanel(a,{code:'model-unavailable',title:'Choose an available model',message:'The saved model is no longer offered by this agent. Choose a supported model to continue.',actions:[{kind:'choose-model',label:'Choose model'},{kind:'retry-models',label:'Retry models'}]});
     if(this.preferenceError)return this.recoveryPanel(a,this.preferenceSaveUncertain?{code:'save-unconfirmed',title:'Check whether preferences were saved',message:'Chiso couldn’t confirm this save. Check the latest settings before trying again.',actions:[{kind:'check-preferences',label:'Check status'}]}:{code:'save-failed',title:'Preferences weren’t saved',message:'Your previous settings are still in use. Try saving this selection again.',actions:[{kind:'save-preferences',label:'Try again'}]},this.preferenceError);
-    if(a.recovery)return this.recoveryPanel(a,a.recovery,a.error||a.operation?.error||this.favorite?.harness===a.id&&this.favorite.state==='failed'&&this.favorite.error||'');
+    if(a.recovery)return this.recoveryPanel(a,a.recovery,a.error||this.modelsError||a.operation?.error||this.favorite?.harness===a.id&&this.favorite.state==='failed'&&this.favorite.error||'');
     if(this.modelsError&&!pending)return this.recoveryPanel(a,{code:'models-failed',title:'Models couldn’t be loaded',message:'Try the connection again, or continue this agent’s setup.',actions:[{kind:'retry-models',label:'Retry models'},{kind:a.id==='amplifier-unified'?'connection':'setup',label:a.id==='amplifier-unified'?'Connection settings':'Finish setup'}]},this.modelsError);
     if(this.models&&!this.models.models.length&&!this.modelsLoading)return this.recoveryPanel(a,{code:'no-models',title:'No models are available yet',message:'Finish configuring the provider, then load its available models.',actions:[{kind:this.models.providers?.length?'choose-provider':a.id==='amplifier-unified'?'connection':'setup',label:this.models.providers?.length?'Choose provider':a.id==='amplifier-unified'?'Connection settings':'Finish setup'},{kind:'retry-models',label:'Retry models'}]});
     return nothing;
@@ -504,6 +505,7 @@ export class ChisoAgentLibrary extends LitElement {
   }
   private async saveConnection(a:LibraryAgent):Promise<void> {
     if(this.connectionBusy)return;this.connectionBusy=true;this.connectionSaveError='';
+    let savedConnection=false;
     try{
       const response=await fetch(apiPath('/api/ai/unified/connection'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:this.connectionMode,url:this.connectionURL,token:this.connectionToken,sessionMcp:this.connectionLocal()?this.connectionSessionMcp:false})});
       if(!response.ok)throw Error((await response.text()).trim()||'The connection could not be saved');
@@ -511,11 +513,12 @@ export class ChisoAgentLibrary extends LitElement {
       this.connectionMode=saved.mode;this.connectionURL=saved.url;
       this.connectionSavedURL=saved.mode==='existing'?saved.url:'';this.connectionSavedMode=saved.mode;
       this.connectionSessionMcp=saved.sessionMcp;this.connectionSavedTools=saved.sessionMcp;
+      savedConnection=true;this.connectionToken='';
       const checked=await fetch(apiPath('/api/ai/unified/check'),{method:'POST'});
       if(!checked.ok)throw Error((await checked.text()).trim()||'The host could not be reached. Check its address and token.');
       this.connectionToken='';this.showConnection=false;
       await this.action(a,'refresh');
-    }catch(error){this.connectionSaveError=String(error instanceof Error?error.message:error);}
+    }catch(error){const detail=error instanceof Error?error.message:String(error);this.connectionSaveError=savedConnection?`Connection saved; host check failed: ${detail}`:detail;}
     finally{this.connectionBusy=false;}
   }
   private resetToolsForConnectionHost():void {
@@ -533,8 +536,8 @@ export class ChisoAgentLibrary extends LitElement {
       ${this.connectionMode==='existing'?html`<chiso-ui-text-field label="Host URL" type="url" .value=${this.connectionURL} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionURL=(e.target as ChisoUITextField).value;this.resetToolsForConnectionHost();}}></chiso-ui-text-field>
       <chiso-ui-text-field label="Control token" type="password" .value=${this.connectionToken} .placeholder=${this.connectionHasToken&&this.connectionURL===this.connectionSavedURL?'Leave blank to keep the saved token':'Enter the host’s control token'} ?disabled=${this.connectionBusy} @input=${(e:Event)=>{this.connectionToken=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>`:nothing}
       <chiso-ui-switch label="Chiso session tools" .checked=${this.connectionLocal()&&this.connectionSessionMcp} ?disabled=${this.connectionBusy||!this.connectionLocal()} @change=${(e:CustomEvent<{checked:boolean}>)=>{this.connectionSessionMcp=e.detail.checked;}}></chiso-ui-switch>
-      <p class="preference-status">${this.connectionLocal()?'Chat tools after reconnect':'Local hosts only'}</p>
-      ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" local>Couldn’t save connection</chiso-ui-feedback>`:nothing}
+      ${this.connectionLocal()?nothing:html`<p class="preference-status">Local hosts only</p>`}
+      ${this.connectionSaveError?html`<chiso-ui-feedback kind="error" local>${this.connectionSaveError}</chiso-ui-feedback>`:nothing}
       <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.connectionBusy} @click=${()=>void this.saveConnection(a)}>Save and check</chiso-ui-button>${this.connectionMode==='existing'&&this.connectionURL===this.connectionSavedURL&&this.connectionSavedURL?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>window.open(this.connectionSavedURL,'_blank','noopener,noreferrer')}>Open host</chiso-ui-button>`:nothing}<chiso-ui-button size="small" variant="quiet" ?disabled=${this.connectionBusy} @click=${()=>{this.showConnection=false;this.connectionToken='';}}>Cancel</chiso-ui-button></div>
     </section>`;
   }

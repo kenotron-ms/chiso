@@ -252,12 +252,35 @@ func sdkReadError(w http.ResponseWriter, r *http.Request, receipt, harness, oper
 	if kind == "permission" {
 		message = "This agent denied access. Check its permissions in AI Settings."
 	}
+	if harness == "amplifier-unified" {
+		// Expose fixed recovery guidance, never the native error or response
+		// body: those can contain credentials and other private configuration.
+		text := strings.ToLower(err.Error())
+		switch {
+		case strings.Contains(text, "returned http 401"), strings.Contains(text, "returned http 403"):
+			kind = "authentication"
+			message = "Check the Amplifier control token in Connection settings"
+		case strings.Contains(text, "could not reach the configured host"), strings.Contains(text, "connection refused"):
+			kind = "unavailable"
+			message = "Check the Amplifier address in Connection settings"
+		case strings.Contains(text, "local ca certificate"):
+			kind = "configuration"
+			message = "Check Unified’s local HTTPS certificate"
+		case strings.Contains(text, "control token is unavailable"), strings.Contains(text, "control token is empty"):
+			kind = "authentication"
+			message = "Reconnect Amplifier to restore its control token"
+		}
+	}
 	log.Printf("sdk_read_failure receipt=%s route=%s machine=local harness=%s operation=%s elapsed_ms=%d timeout_ms=40000 kind=%s native_type=%T native_fingerprint=%s", receipt, r.Pattern, harness, operation, time.Since(started).Milliseconds(), kind, err, fingerprint)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Retry-After", "5")
 	w.Header().Set("X-Chiso-Error-Origin", "application")
 	w.Header().Set("X-Chiso-Error-Code", kind)
 	w.Header().Set("X-Chiso-Read-ID", receipt)
+	if harness == "amplifier-unified" {
+		http.Error(w, message, http.StatusBadGateway)
+		return
+	}
 	http.Error(w, fmt.Sprintf("%s Reference: %s (%s).", message, receipt, kind), http.StatusBadGateway)
 }
 

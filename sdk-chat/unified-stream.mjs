@@ -4,7 +4,9 @@ import { accessSync, constants, linkSync, mkdirSync, readFileSync, renameSync, r
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
+import { Agent, fetch } from 'undici';
+import { parse as parseYAML } from 'yaml';
 import { attachChisoMcp } from './unified-mcp.mjs';
 import { isUnifiedLoopbackOrigin } from './unified-loopback.mjs';
 import { chisoEnv, instanceMcpEnv, instanceStateDir } from './instance-xdg.mjs';
@@ -22,6 +24,36 @@ function nativeSessionId(chisoId) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function localConnection() {
+  const dataDir = join(homedir(), '.amplifier-unified');
+  let config = {};
+  try {
+    config = parseYAML(readFileSync(join(dataDir, 'config', 'server.yaml'), 'utf8')) ?? {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error('Could not read Unified server configuration.');
+  }
+  if (typeof config !== 'object' || Array.isArray(config) ||
+      config.tls != null && (typeof config.tls !== 'object' || Array.isArray(config.tls)))
+    throw new Error('Invalid Unified server configuration.');
+  const url = new URL(policy.localURL);
+  const port = config.port ?? Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error('Invalid port in Unified server configuration.');
+  let ca;
+  switch (config.tls?.method ?? 'none') {
+    case '': case 'none': break;
+    case 'ca':
+      url.protocol = 'https:';
+      try { ca = readFileSync(join(dataDir, 'config', 'tls', 'ca.crt'), 'utf8'); }
+      catch { throw new Error("Could not read Unified's local CA certificate."); }
+      if (!ca.trim()) throw new Error('Invalid Unified local CA certificate.');
+      break;
+    default: throw new Error('Unsupported TLS method in Unified server configuration.');
+  }
+  url.port = String(port);
+  return { base: url.origin, ca };
+}
+
 function connection() {
   let settings = { mode: 'local' };
   try {
@@ -30,7 +62,8 @@ function connection() {
     if (error.code !== 'ENOENT') throw new Error('Could not read Unified connection settings. Reconnect in AI settings.');
   }
   if (!['local', 'existing'].includes(settings.mode)) throw new Error('Invalid Unified connection mode. Reconnect in AI settings.');
-  const configured = settings.mode === 'local' ? policy.localURL : settings.url;
+  const local = settings.mode === 'local' ? localConnection() : undefined;
+  const configured = local ? local.base : settings.url;
   const tokenFile = settings.mode === 'local'
     ? join(homedir(), '.amplifier-unified', 'config', 'auth', 'control-token')
     : join(instanceStateDir(), 'sdk-chat', 'unified', 'control-token');
@@ -50,7 +83,7 @@ function connection() {
     throw new Error('Invalid Unified session tools setting. Reconnect in AI settings.');
   if (settings.sessionMcp === true && !sameHost)
     throw new Error('Unified session tools require a same-host loopback Unified origin. Disable session tools for a remote host in AI settings.');
-  return { base: url.origin, token, sameHost, sessionMcp: sameHost && (settings.sessionMcp ?? policy.sessionMcpDefault) };
+  return { base: url.origin, token, ca: local?.ca, sameHost, sessionMcp: sameHost && (settings.sessionMcp ?? policy.sessionMcpDefault) };
 }
 
 function stageError(stage, status) {
@@ -132,6 +165,9 @@ export class UnifiedStream {
     this.lastRevision = -1;
     this.controller = null;
     this.connection = connection();
+    // Trust only this local Unified connection. Other hosts and harnesses keep
+    // normal certificate verification; the SSE stream uses this dispatcher too.
+    this.dispatcher = this.connection.ca ? new Agent({ connect: { ca: this.connection.ca } }) : undefined;
     this.mountMcp = mountMcp;
     this.ready = this.initialize();
   }
@@ -140,6 +176,7 @@ export class UnifiedStream {
     let response;
     try {
       response = await fetch(this.connection.base + path, {
+        dispatcher: this.dispatcher,
         method, redirect: 'manual', signal: AbortSignal.timeout(stage === 'message acceptance' ? 60000 : 15000),
         headers: { Authorization: `Bearer ${this.connection.token}`,
           ...(!this.session.catalog ? { 'X-Amplifier-Client': this.clientId } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -212,10 +249,11 @@ export class UnifiedStream {
       const selection = this.session.model
         ? checkedSelection(await this.readOptions(this.session.provider, {}), this.session.model, this.session.effort)
         : undefined;
+      const bundle = await this.creationBundle();
       try {
         await this.request('POST', '/api/actions', { id: `chiso-create-${this.nativeId}`,
           action: 'session.create', args: { id: this.nativeId, workspace: this.session.cwd,
-            ...(this.session.bundle ? { bundle: this.session.bundle } : {}),
+            ...(bundle ? { bundle } : {}),
             ...(selection ? { selection } : {}),
             ...(this.session.openingTitle ? { title: this.session.openingTitle } : {}), select: false } }, 'session creation');
       } catch (error) {
@@ -256,6 +294,43 @@ export class UnifiedStream {
     return this.action('conversation.configuration', { sessionId: this.nativeId });
   }
 
+  async creationBundle() {
+    if (!this.mountMcp || !this.connection.sessionMcp) return this.session.bundle;
+    let record;
+    try { record = JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (record && (record.base !== this.connection.base || record.nativeId !== this.nativeId))
+      throw new Error('Restore this chat’s original Unified connection');
+    // Keep the original creation intent across a lost response or sidecar exit.
+    if (record?.initialBundle) return record.initialBundle;
+    let selected = this.session.bundle;
+    if (!selected) {
+      // Resolve this project's actual Unified default, rather than borrowing
+      // another client's current workspace or duplicating native YAML policy.
+      // Registering the folder is also part of ordinary native chat creation.
+      const workspace = await this.action('workspace.add', { path: this.session.cwd }, `chiso-workspace-${this.nativeId}`);
+      const defaults = await this.action('workspace.bundleDefault.inspect', { workspaceId: workspace?.workspaceId });
+      selected = defaults?.effective;
+    }
+    if (typeof selected !== 'string' || !selected)
+      throw new Error('Choose a Unified project bundle before sending');
+    record ||= { nativeId: this.nativeId, base: this.connection.base };
+    const overlay = this.scopedBundle(selected, record);
+    record.initialBundle = overlay.bundle;
+    this.writeScopeRecord(record);
+    return overlay.bundle;
+  }
+
+  visibleBundle(bundle) {
+    if (!bundle) return bundle;
+    try {
+      const record = JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8'));
+      if (record.base === this.connection.base && record.nativeId === this.nativeId)
+        return record.bundles?.[bundle] || bundle;
+    } catch { /* Catalog reads do not change tools ownership. */ }
+    return bundle;
+  }
+
   async options(requestedProvider = this.session.catalog ? this.session.provider : '') {
     await this.ready;
     if (this.session.catalog) return this.readOptions(requestedProvider, {});
@@ -279,8 +354,10 @@ export class UnifiedStream {
     const enabledProviders = (setup.providers || [])
       .filter(row => row.enabled !== false && row.config?.chat_enabled !== false);
     const providers = enabledProviders.map(row => row.id);
+    // Choose a catalog to browse even before the user pins a model. Keeping
+    // the model empty still lets Unified resolve its bundle default at send.
     const provider = requestedProvider && requestedProvider !== 'configured'
-      ? requestedProvider : selection.instance || '';
+      ? requestedProvider : selection.instance || providers[0] || '';
     const providerRow = enabledProviders.find(row => row.id === provider);
     const catalog = providerRow && (state.modelCatalogs?.[providerRow.sharedCatalogKey] || setup.providerCatalogs?.[provider]);
     const models = (catalog?.models || []).map(row => ({
@@ -299,8 +376,8 @@ export class UnifiedStream {
           .map(row => ({ value: row.value, label: row.label || row.value }))
         : undefined,
       unifiedConfiguration: {
-        bundle: configuration.bundle,
-        nextBundle: configuration.pendingBundleSelection?.bundle,
+        bundle: this.visibleBundle(configuration.bundle),
+        nextBundle: this.visibleBundle(configuration.pendingBundleSelection?.bundle),
         model: configuration.selection?.model,
         nextModel: configuration.pendingModelSelection?.model,
         blockedReason: configuration.blockedReason || this.mcpError,
@@ -359,13 +436,15 @@ export class UnifiedStream {
         break;
       }
       case 'bundle': {
+        await this.restoreMcp();
         const current = await this.options();
         if (!current.unifiedBundles?.some(row => row.value === value))
           throw new Error('Choose a bundle from the Unified catalog');
         if (cmd.configurationRevision !== String(current.configurationRevision))
           throw new Error('Unified settings changed. Reload the options before selecting again.');
+        const bundle = this.connection.sessionMcp ? this.scopedBundle(value).bundle : value;
         await this.action('conversation.configure', {
-          sessionId, bundle: value, expectedRevision: current.configurationRevision,
+          sessionId, bundle, expectedRevision: current.configurationRevision,
         });
         break;
       }
@@ -506,6 +585,48 @@ export class UnifiedStream {
     } finally { rmSync(temporary, { force: true }); }
   }
 
+  scopedServer() {
+    const originFile = this.scopeRecordPath().replace(/\.json$/, '.token');
+    const command = chisoEnv('MUXTERM_CHAT_MCP_BIN');
+    if (!this.session.originFile || !command)
+      throw new Error('Chiso session tools require a scoped connector. Reopen this chat from Chiso.');
+    this.refreshScopedOrigin(this.scopeRecordPath());
+    return { command, args: ['mcp'], env: { ...instanceMcpEnv(),
+      CHISO_CHAT_ORIGIN_FILE: originFile, MUXTERM_CHAT_ORIGIN_FILE: originFile,
+      CHISO_CHAT_MCP_LOCAL_ONLY: '1', MUXTERM_CHAT_MCP_LOCAL_ONLY: '1',
+      CHISO_SESSION_MCP_GENERATION: new URL('.', import.meta.url).pathname } };
+  }
+
+  scopedBundle(baseBundle, record) {
+    record ||= JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8'));
+    if (record.nativeId !== this.nativeId || record.base !== this.connection.base)
+      throw new Error('Restore this chat’s original Unified connection');
+    const server = this.scopedServer();
+    // Native bundle references are relative to the project, while the overlay
+    // lives in Chiso's private state. Preserve those original path semantics.
+    let included = baseBundle;
+    if (baseBundle.startsWith('~/')) included = join(homedir(), baseBundle.slice(2));
+    else if (!isAbsolute(baseBundle) && !baseBundle.includes('://') &&
+        (baseBundle.startsWith('.') || baseBundle.includes('/')))
+      included = resolve(this.session.cwd, baseBundle);
+    // JSON is YAML too. This immutable, per-chat overlay contains capability
+    // file paths, never tokens. Unified qualifies its module before mounting it.
+    const manifest = JSON.stringify({ bundle: { name: 'chiso-session-tools', version: '1.0.0' },
+      includes: [{ bundle: included }], tools: [{ module: 'tool-mcp', source: policy.mcpModuleSource,
+        config: { servers: { chiso: server } } }] }, null, 2) + '\n';
+    const digest = createHash('sha256').update(manifest).digest('hex');
+    const bundle = join(instanceStateDir(), 'sdk-chat', 'unified-bundles', digest, 'bundle.yaml');
+    mkdirSync(join(bundle, '..'), { recursive: true, mode: 0o700 });
+    try { writeFileSync(bundle, manifest, { flag: 'wx', mode: 0o600 }); }
+    catch (error) {
+      if (error.code !== 'EEXIST' || readFileSync(bundle, 'utf8') !== manifest) throw error;
+    }
+    record.bundles = { ...record.bundles, [bundle]: baseBundle };
+    record.server = server;
+    this.writeScopeRecord(record);
+    return { bundle, record };
+  }
+
   async configureScopedMcp() {
     const path = this.scopeRecordPath();
     let record;
@@ -562,16 +683,17 @@ export class UnifiedStream {
       throw new Error('The selected Unified bundle does not support Chiso session tools. Choose a supported bundle in Unified.');
     if (Object.values(inspected.disabledModules || {}).some(items => items?.length))
       throw new Error('Unified has disabled runtime modules. Chiso preserved those restrictions; review the conversation configuration in Unified before enabling session tools.');
-    const plan = structuredClone(inspected.plan);
-    let module = plan.tools.find(item => item.module === 'tool-mcp');
+    let module = inspected.plan.tools.find(item => item.module === 'tool-mcp');
     if (module?.enabled === false)
       throw new Error('The selected Unified bundle disables tool-mcp. Enable it in Unified before using Chiso session tools.');
     if (!module) {
       if (!this.connection.sessionMcp) return;
-      module = { module: 'tool-mcp', source: 'git+https://github.com/microsoft/amplifier-module-tool-mcp@main' };
-      plan.tools.push(module);
+      // Root replacement resets saved module edits, modes and budgets. Never
+      // discard an existing conversation's settings to install a connector.
+      throw new Error('Start a new chat with session tools enabled');
     }
-    const originFile = path.replace(/\.json$/, '.token');
+    const plan = structuredClone(inspected.plan);
+    module = plan.tools.find(item => item.module === 'tool-mcp');
     const servers = module.config?.servers || {};
     const existing = servers.chiso;
     if (managedLegacyMcp(servers.muxterm)) delete servers.muxterm;
@@ -580,17 +702,10 @@ export class UnifiedStream {
     if (existing && !owned)
       throw new Error('This Unified conversation already has a custom chiso MCP server. Chiso preserved it; review that server in Unified before enabling session tools.');
     if (this.connection.sessionMcp) {
-      const command = chisoEnv('MUXTERM_CHAT_MCP_BIN');
-      if (!this.session.originFile || !command)
-        throw new Error('Chiso session tools require a scoped connector. Reopen this chat from Chiso.');
-      this.refreshScopedOrigin(path);
       // The host owns this stdio process across connected-client reconnects.
       // Only instance routing and a per-chat capability path cross the boundary.
       // The file rotates atomically; chiso mcp reads it anew for every request.
-      servers.chiso = { command, args: ['mcp'], env: { ...instanceMcpEnv(),
-        CHISO_CHAT_ORIGIN_FILE: originFile, MUXTERM_CHAT_ORIGIN_FILE: originFile,
-        CHISO_CHAT_MCP_LOCAL_ONLY: '1', MUXTERM_CHAT_MCP_LOCAL_ONLY: '1',
-        CHISO_SESSION_MCP_GENERATION: new URL('.', import.meta.url).pathname } };
+      servers.chiso = this.scopedServer();
     } else { delete servers.chiso; }
     module.config = { ...module.config, servers };
     record ||= { nativeId: this.nativeId, base: this.connection.base };
@@ -620,7 +735,7 @@ export class UnifiedStream {
   async restoreMcp() {
     if (!this.mountMcp) return;
     const current = connection();
-    if (current.base !== this.connection.base || current.token !== this.connection.token)
+    if (current.base !== this.connection.base || current.token !== this.connection.token || current.ca !== this.connection.ca)
       throw new Error('The Unified connection changed. Reopen this chat before sending another input.');
     if (current.sessionMcp !== this.connection.sessionMcp) {
       this.connection = current;
@@ -1115,6 +1230,7 @@ export class UnifiedStream {
     try {
       response = await fetch(this.connection.base +
         `/api/sessions/${encodeURIComponent(this.nativeId)}/events`, {
+        dispatcher: this.dispatcher,
         redirect: 'manual',
         signal: controller.signal,
         headers: { Authorization: `Bearer ${this.connection.token}`,
@@ -1187,6 +1303,7 @@ export class UnifiedStream {
     await this.followPromise?.catch(() => {});
     await this.mcpReconnect?.catch(() => {});
     await this.mcp?.close();
+    await this.dispatcher?.close();
     // Closing a Chiso view never stops Unified execution.
   }
 }

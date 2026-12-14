@@ -1,5 +1,6 @@
 {
   "localURL": "http://127.0.0.1:8941",
   "loopbackHosts": ["127.0.0.1", "localhost", "::1"],
-  "sessionMcpDefault": true
+  "sessionMcpDefault": true,
+  "mcpModuleSource": "git+https://github.com/microsoft/amplifier-module-tool-mcp@e7da386fb2d632793e4f92614a40647f53aeb880"
 }
