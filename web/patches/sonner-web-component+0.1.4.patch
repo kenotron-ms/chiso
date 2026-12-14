@@ -1,0 +1,288 @@
+diff --git a/node_modules/sonner-web-component/dist/index-c45skt9c.js b/node_modules/sonner-web-component/dist/index-c45skt9c.js
+index ad4be76..6ff792d 100644
+--- a/node_modules/sonner-web-component/dist/index-c45skt9c.js
++++ b/node_modules/sonner-web-component/dist/index-c45skt9c.js
+@@ -687,6 +687,7 @@ class SonnerToast {
+   #titleEl = null;
+   #descEl = null;
+   #contentEl = null;
++  #swipeCleanup = () => {};
+   constructor(init) {
+     this.id = init.id;
+     this.groupKey = init.groupKey;
+@@ -750,6 +751,7 @@ class SonnerToast {
+   }
+   updateLayout(index, offset, visible, expanded, totalInGroup) {
+     const el = this.el;
++    el.inert = !visible || this.isRemoving;
+     el.dataset.visible = String(visible);
+     el.dataset.expanded = String(expanded);
+     el.dataset.index = String(index);
+@@ -797,12 +799,15 @@ class SonnerToast {
+     this.#remainingTime = this.duration || fallbackDuration;
+   }
+   beginRemoval(offset) {
++    this.#swipeCleanup();
++    this.el.inert = true;
+     this.offsetBeforeRemove = offset;
+     this.el.dataset.state = "removing";
+     this.el.style.setProperty("--offset", `${offset}px`);
+     this.clearTimer();
+   }
+   remove() {
++    this.#swipeCleanup();
+     this.el.remove();
+   }
+   update(data, defaultDuration) {
+@@ -865,7 +870,7 @@ class SonnerToast {
+     }
+     this.measureHeight();
+     if (this.type !== "loading") {
+-      if (this.duration === Infinity) {
++      if (this.duration === Infinity && data.duration === undefined && data.type !== undefined) {
+         this.duration = defaultDuration;
+       }
+       this.clearTimer();
+@@ -951,31 +956,61 @@ class SonnerToast {
+       direction: null,
+       startX: 0,
+       startY: 0,
+-      startTime: null
++      startTime: null,
++      pointer: null,
++      moved: false,
++      suppressClick: false
+     };
++    const stopTracking = () => {
++      window.removeEventListener("pointerup", outsideEnd, true);
++      window.removeEventListener("pointercancel", outsideEnd, true);
++      window.removeEventListener("blur", blurred);
++    };
++    this.#swipeCleanup = () => { stopTracking(); swipe.pointer = null; swipe.startTime = null; };
++    const reset = () => {
++      stopTracking();
++      el.style.setProperty("--swipe-amount-x", "0px");
++      el.style.setProperty("--swipe-amount-y", "0px");
++      el.dataset.swipe = "idle";
++      swipe.direction = null;
++      swipe.startTime = null;
++      swipe.pointer = null;
++    };
++    el.addEventListener("click", (e) => {
++      if (e.detail && swipe.suppressClick) {
++        e.preventDefault();
++        e.stopImmediatePropagation();
++      }
++    }, true);
+     el.addEventListener("pointerdown", (e) => {
+-      if (e.button === 2 || this.type === "loading" || !this.dismissible)
++      if (!e.isPrimary || e.button !== 0 || swipe.pointer !== null || this.type === "loading" || !this.dismissible)
+         return;
+       swipe.startTime = new Date;
+       swipe.direction = null;
+-      const target = e.target;
+-      target.setPointerCapture(e.pointerId);
+-      if (target.tagName === "BUTTON")
+-        return;
++      swipe.pointer = e.pointerId;
++      swipe.moved = false;
++      swipe.suppressClick = false;
+       el.dataset.swipe = "active";
+       swipe.startX = e.clientX;
+       swipe.startY = e.clientY;
++      window.addEventListener("pointerup", outsideEnd, true);
++      window.addEventListener("pointercancel", outsideEnd, true);
++      window.addEventListener("blur", blurred);
+     });
+     el.addEventListener("pointermove", (e) => {
+-      if (!swipe.startTime || !this.dismissible)
++      if (!swipe.startTime || swipe.pointer !== e.pointerId || !this.dismissible)
+         return;
+       if ((window.getSelection?.()?.toString().length ?? 0) > 0)
+         return;
+       const xDelta = e.clientX - swipe.startX;
+       const yDelta = e.clientY - swipe.startY;
+       const allowed = this.#getAllowedSwipeDirections();
+-      if (!swipe.direction && (Math.abs(xDelta) > 1 || Math.abs(yDelta) > 1)) {
++      if (Math.max(Math.abs(xDelta), Math.abs(yDelta)) >= 10) swipe.moved = true;
++      if (!swipe.direction && swipe.moved) {
+         swipe.direction = Math.abs(xDelta) > Math.abs(yDelta) ? "x" : "y";
++        // Keep tap targets intact; transfer capture only once a swipe owns the gesture.
++        if (swipe.direction === "x" || allowed.includes("top") || allowed.includes("bottom"))
++          el.setPointerCapture(e.pointerId);
+       }
+       const amount = { x: 0, y: 0 };
+       const dampen = (delta) => 1 / (1.5 + Math.abs(delta) / 20);
+@@ -1001,9 +1036,11 @@ class SonnerToast {
+       el.style.setProperty("--swipe-amount-x", `${amount.x}px`);
+       el.style.setProperty("--swipe-amount-y", `${amount.y}px`);
+     });
+-    el.addEventListener("pointerup", () => {
+-      if (!swipe.startTime || !this.dismissible)
++    el.addEventListener("pointerup", (e) => {
++      if (!swipe.startTime || swipe.pointer !== e.pointerId || !this.dismissible)
+         return;
++      swipe.suppressClick = swipe.moved;
++      if ((window.getSelection?.()?.toString().length ?? 0) > 0) { reset(); return; }
+       const amtX = parseFloat(el.style.getPropertyValue("--swipe-amount-x")) || 0;
+       const amtY = parseFloat(el.style.getPropertyValue("--swipe-amount-y")) || 0;
+       const elapsed = Date.now() - swipe.startTime.getTime();
+@@ -1013,20 +1050,28 @@ class SonnerToast {
+         const outDirection = swipe.direction === "x" ? amtX > 0 ? "right" : "left" : amtY > 0 ? "down" : "up";
+         el.dataset.swipe = "committed";
+         el.dataset.swipeDirection = outDirection;
++        stopTracking();
++        swipe.pointer = null;
++        swipe.startTime = null;
+         this.dismiss();
+         return;
+       }
+-      el.style.setProperty("--swipe-amount-x", "0px");
+-      el.style.setProperty("--swipe-amount-y", "0px");
+-      el.dataset.swipe = "idle";
+-      swipe.direction = null;
+-      swipe.startTime = null;
+-    });
+-    el.addEventListener("dragend", () => {
+-      el.dataset.swipe = "idle";
+-      swipe.direction = null;
+-      swipe.startTime = null;
++      reset();
+     });
++    const cancel = (e) => {
++      if (swipe.pointer !== e.pointerId) return;
++      // A child's implicit capture loss during transfer is not a canceled swipe.
++      if (e.type === "lostpointercapture" && (e.target !== el || el.hasPointerCapture(e.pointerId))) return;
++      swipe.suppressClick = true;
++      reset();
++    };
++    const outsideEnd = (e) => {
++      if (!e.composedPath().includes(el)) cancel(e);
++    };
++    const blurred = () => { swipe.suppressClick = true; reset(); };
++    el.addEventListener("pointercancel", cancel);
++    el.addEventListener("lostpointercapture", cancel);
++    el.addEventListener("dragend", reset);
+   }
+ }
+ 
+@@ -1096,7 +1141,7 @@ class SonnerToaster {
+       const g = this.#groups.get(t.groupKey);
+       if (this.#documentHidden) {
+         t.pauseTimer();
+-      } else if (!g?.expanded && !g?.interacting) {
++      } else if (!g?.expanded && !g?.interacting && !this.#config.expand) {
+         t.startTimer();
+       }
+     }
+@@ -1253,11 +1298,13 @@ class SonnerToaster {
+   reset() {
+     for (const t of this.#toasts) {
+       t.clearTimer();
++      t.remove();
+     }
+     this.#toasts = [];
+     const defaultKey = this.#positionKey(this.#getPosition());
+     const keysToDelete = [];
+     for (const [key, group] of this.#groups) {
++      group.cleanupInteraction?.();
+       group.heights = [];
+       group.expanded = false;
+       group.interacting = false;
+@@ -1278,8 +1325,10 @@ class SonnerToaster {
+   destroy() {
+     for (const t of this.#toasts) {
+       t.clearTimer();
++      t.remove();
+     }
+     this.#toasts = [];
++    for (const group of this.#groups.values()) group.cleanupInteraction?.();
+     this.#groups.clear();
+   }
+   getToasts() {
+@@ -1419,13 +1468,32 @@ class SonnerToaster {
+         this.#updateAll();
+       }
+     });
++    let pointer = null;
++    group.cleanupInteraction = () => {
++      window.removeEventListener("pointerup", finishInteraction, true);
++      window.removeEventListener("pointercancel", finishInteraction, true);
++      window.removeEventListener("blur", blurred);
++      pointer = null;
++      group.interacting = false;
++    };
++    const finishInteraction = (e) => {
++      if (e && e.pointerId !== pointer) return;
++      group.cleanupInteraction();
++      if (!e || !e.composedPath().includes(listEl)) group.expanded = false;
++      this.#updateAll();
++    };
++    const blurred = () => { group.expanded = false; finishInteraction(); };
+     listEl.addEventListener("pointerdown", (e) => {
+-      if (e.target instanceof HTMLElement && e.target.dataset.dismissible === "false")
+-        return;
++      if (!e.isPrimary || e.button !== 0 || pointer !== null || e.target instanceof HTMLElement && e.target.dataset.dismissible === "false") return;
++      pointer = e.pointerId;
+       group.interacting = true;
++      window.addEventListener("pointerup", finishInteraction, true);
++      window.addEventListener("pointercancel", finishInteraction, true);
++      window.addEventListener("blur", blurred);
++      this.#updateAll();
+     });
+-    listEl.addEventListener("pointerup", () => {
+-      group.interacting = false;
++    listEl.addEventListener("lostpointercapture", (e) => {
++      if (e.target instanceof HTMLElement && e.target.hasAttribute("data-sonner-toast") && !e.target.hasPointerCapture(e.pointerId)) finishInteraction(e);
+     });
+     this.#groups.set(key, group);
+     this.#updateGroupStyles(group);
+@@ -1439,6 +1507,7 @@ class SonnerToaster {
+       return;
+     const hasToasts = this.#toasts.some((t) => t.groupKey === group.key && !t.isRemoving);
+     if (!hasToasts) {
++      group.cleanupInteraction?.();
+       group.listEl.remove();
+       this.#groups.delete(group.key);
+     }
+@@ -1572,7 +1641,8 @@ class SonnerToaster {
+     group.lastToastTime = now;
+     requestAnimationFrame(() => {
+       t.mount();
+-      t.startTimer();
++      if (group.expanded || group.interacting || this.#config.expand || this.#documentHidden) t.pauseTimer();
++      else t.startTimer();
+     });
+     return id;
+   }
+@@ -1592,7 +1662,8 @@ class SonnerToaster {
+     if (!t)
+       return;
+     const group = this.#groups.get(t.groupKey);
+-    const offset = this.#getToastOffset(t);
++    const renderedOffset = parseFloat(t.el.style.getPropertyValue("--offset"));
++    const offset = Number.isFinite(renderedOffset) ? renderedOffset : this.#getToastOffset(t);
+     t.beginRemoval(offset);
+     if (group) {
+       group.heights = group.heights.filter((h) => h.toastId !== id);
+@@ -1630,12 +1701,17 @@ class SonnerToaster {
+     for (const group of this.#groups.values()) {
+       this.#updateGroupStyles(group);
+       const groupToasts = this.#toasts.filter((t) => t.groupKey === group.key);
++      const active = this.#sectionEl.getRootNode().activeElement;
++      // A focused receipt is the one-card presentation until focus leaves.
++      // Receipt/DOM ordering stays intact and no focused node is reparented.
++      const focused = this.#config.visibleToasts === 1 ? groupToasts.find((t) => !t.isRemoving && t.el.contains(active)) : null;
+       for (let i = 0;i < groupToasts.length; i++) {
+         const t = groupToasts[i];
+-        const isVisible = i < this.#config.visibleToasts;
++        if (t.isRemoving) { t.el.inert = true; continue; }
++        const isVisible = focused ? t === focused : i < this.#config.visibleToasts;
+         const isExpanded = group.expanded || this.#config.expand;
+-        const offset = t.isRemoving ? t.offsetBeforeRemove : this.#getToastOffset(t);
+-        t.updateLayout(i, offset, isVisible, isExpanded, groupToasts.length);
++        const offset = focused === t ? 0 : this.#getToastOffset(t);
++        t.updateLayout(focused === t ? 0 : i, offset, isVisible, isExpanded, groupToasts.length);
+         if (!t.isRemoving) {
+           if (isExpanded || group.interacting || this.#documentHidden) {
+             t.pauseTimer();

@@ -9,3 +9,11 @@ The patch mounts library elements inside the app host's shadow root and uses tha
 The native adapter includes the separate panel caret as paint-only geometry and follows the library's existing CSS hover transition for 200ms after style changes. Decorative caret and focus ink do not claim native input.
 
 On upgrade, review the patch against upstream, then verify real app motion, modal/focus behavior, safe areas, touch and native browser paint/input with the supported isolated stack. Do not replace the library with custom interaction code.
+
+# Sonner integration
+
+`sonner-web-component` stays pinned to 0.1.4. Its patch keeps the library's motion,
+thresholds and lifecycle while fixing pointer ownership, cancellation, accidental
+clicks after movement, and interaction timer pausing. It also preserves explicitly
+infinite durations during receipt updates. Outside releases clean up gesture/timer ownership; hidden cards are inert and a focused card stays visible in the one-card layout. `npm ci` applies the patch with
+`patch-package`; upgrades must reconcile it against the new upstream source.

@@ -477,6 +477,59 @@ def verify_floating_plans():
     wait_for("native bubble cleanup", lambda: not has_control(second))
     print("Two-project global plans painted and accepted real input over the native browser; sessiond remained live", flush=True)
 
+def verify_notification_cards():
+    """Physical native input must reach live cards above the utility WebView."""
+    def present(identifier, title, work_id):
+        receipt = {"id": identifier, "type": "work.state", "severity": "warning",
+                   "workId": work_id, "title": title, "detail": "Review the recorded outcome.",
+                   "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        with (chat_dir / "notifications.jsonl").open("a") as stream:
+            stream.write(json.dumps(receipt) + "\n")
+        label = "View work: " + title
+        wait_for("native live notification " + identifier, lambda: native_ready("has-control", label))
+        time.sleep(0.6)  # Let the existing 400ms Sonner entry finish before physical input.
+        return label
+
+    def work_authority():
+        records = [json.loads((chat_dir / "work" / (work_id + ".json")).read_text()) for work_id in work_ids]
+        return [{key: record.get(key) for key in ("status", "plan", "goalCondition")} for record in records]
+
+    before = work_authority()
+    prefix = "notification-reduced" if expect_reduced else "notification-normal"
+    target_title = "Native floating plan 2"
+    wait_for("closed native Work details before notification", lambda: not native_ready("has-text", target_title))
+    close_label = present("native-card-close", "Native notification close fixture", work_ids[0])
+    subprocess.run(["screencapture", "-x", str(captures / (prefix + "-live-native.png"))], check=True)
+    native("click-control", "Dismiss notification")
+    wait_for("physical native X dismissed only its receipt", lambda: not native_ready("has-control", close_label))
+    assert not native_ready("has-text", target_title)
+    assert work_authority() == before, "Dismissing a receipt changed Work authority"
+
+    body_label = present("native-card-primary", "Native notification action fixture", work_ids[1])
+    native("click-control", body_label)
+    wait_for("native body opened the correct Work", lambda: native_ready("has-text", target_title))
+    wait_for("native primary presentation closed", lambda: not native_ready("has-control", body_label))
+    subprocess.run(["screencapture", "-x", str(captures / (prefix + "-primary-native.png"))], check=True)
+    assert work_authority() == before, "Opening a receipt changed Work authority"
+    native("press", "Native browser check")
+    action(str(socket_path), {"action": "select_tab", "id": tab_id})
+    wait_for("native browser restored after notification action", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+
+    native("click-control", "Notifications")
+    wait_for("native notification history", lambda: native_ready("has-control", "Close notifications"))
+    wait_for("history owns the native input layer", lambda: not action(str(socket_path), {"action": "tabs"}).get("visible"))
+    subprocess.run(["screencapture", "-x", str(captures / (prefix + "-history-native.png"))], check=True)
+    native("click-control", "Dismiss notification")
+    wait_for("native history X removes the read receipt", lambda: not native_ready("has-control", "Dismiss all"))
+    native("click-control", "Close notifications")
+    wait_for("native browser restored after notification history", lambda: action(str(socket_path), {"action": "tabs"}).get("visible"))
+    native("click-control", "Notifications")
+    wait_for("native dismissed history stays empty", lambda: native_ready("has-control", "Close notifications") and not native_ready("has-control", "Dismiss all"))
+    native("click-control", "Close notifications")
+    assert work_authority() == before, "History dismissal changed Work authority"
+    print("Native notification body/right-X/history physical input passed; Work authority preserved", flush=True)
+
+
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
@@ -590,6 +643,7 @@ try:
 
     page = wait_for("fixture page in WKWebView", inspected)
     verify_floating_plans()
+    verify_notification_cards()
     preference = f"Reduced motion: {str(expect_reduced).lower()}"
     reduced = "Reduced motion: true" in page["text"]
     print(f"WKWebView reports Reduced motion: {str(reduced).lower()}", flush=True)
