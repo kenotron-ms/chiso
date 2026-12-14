@@ -3485,7 +3485,7 @@ export class ChisoApp extends LitElement {
     if (e.key !== 'Escape' || !this._overlayPanel || this._paletteOpen || this._paletteProjectPanel) return;
     // A nested plan or popup owns Escape before the enclosing Settings surface.
     if(this._globalWorkBubbles?.expanded && e.composedPath().includes(this._globalWorkBubbles))return;
-    if (e.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu'))) return;
+    if (hasModalBackground() || e.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu'))) return;
     e.preventDefault();
     e.stopPropagation();
     // Async terminal removal can leave focus on the document. Use modal

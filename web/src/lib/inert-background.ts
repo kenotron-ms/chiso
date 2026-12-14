@@ -19,6 +19,7 @@ export const inertWhen = directive(class extends Directive {
 });
 
 export function hasModalBackground(): boolean { return modalOwners.size > 0; }
+export function isTopModalBackground(owner: HTMLElement): boolean { return [...modalOwners].at(-1) === owner; }
 
 /** Keep composed siblings inert while an existing popup owns modal input. */
 export function inertBackground(owner: HTMLElement): () => void {

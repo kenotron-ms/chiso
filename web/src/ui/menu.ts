@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { nativeLayerBlocker } from '../lib/native-browser-layers.js';
-import { inertBackground } from '../lib/inert-background.js';
+import { inertBackground, isTopModalBackground } from '../lib/inert-background.js';
 import { customElement, property } from 'lit/decorators.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup, type PopupReference } from '../lib/floating-popup.js';
@@ -31,6 +31,7 @@ export class ChisoUIMenu extends LitElement {
       : this.previousElementSibling instanceof HTMLElement ? this.previousElementSibling : popupFocusTarget();
     this.stopViewport = trackSheetViewport(this);
     document.addEventListener('pointerdown', this.onOutsidePointer, true);
+    document.addEventListener('keydown', this.onModalKeyDown, true);
     this.addEventListener('click', this.onSurfaceClick, true);
     this.watchClose();
   }
@@ -56,6 +57,10 @@ export class ChisoUIMenu extends LitElement {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
+  };
+
+  private readonly onModalKeyDown = (event: KeyboardEvent): void => {
+    if ((event.key === 'Tab' || event.key === 'Escape') && isTopModalBackground(this) && !event.composedPath().includes(this)) this.onKeyDown(event);
   };
 
   static override styles = css`
@@ -111,6 +116,7 @@ export class ChisoUIMenu extends LitElement {
     nativeLayerBlocker(this,false);
     this.stopViewport?.();
     document.removeEventListener('pointerdown', this.onOutsidePointer, true);
+    document.removeEventListener('keydown', this.onModalKeyDown, true);
     this.removeEventListener('click', this.onSurfaceClick, true);
     this.stopCloseWatcher?.();
     this.stopCloseWatcher = undefined;
@@ -134,7 +140,7 @@ export class ChisoUIMenu extends LitElement {
         const controls = [...this.querySelectorAll<HTMLElement>('button:not([disabled]),chiso-ui-button:not([disabled]),input:not([disabled]):not([type="hidden"]),[tabindex="0"]')];
         const current = controls.findIndex(item => event.composedPath().includes(item));
         if (this.hasAttribute('data-sheet')) {
-          event.preventDefault(); controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+          event.preventDefault(); controls[current < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
         } else if ((event.shiftKey && current === 0) || (!event.shiftKey && current === controls.length - 1)) {
           this.dispatchEvent(new CustomEvent('menu-dismiss', {bubbles:true,composed:true,detail:{restoreFocus:false}}));
         }
