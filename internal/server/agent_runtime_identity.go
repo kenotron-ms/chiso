@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
 )
@@ -274,6 +275,7 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 		if err != nil {
 			return "", "", err
 		}
+		requestedRoot := root
 		resolved, resolveErr := filepath.EvalSymlinks(root)
 		if resolveErr == nil {
 			root = resolved
@@ -281,6 +283,31 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 			return "", "", resolveErr
 		}
 		settings["state-root"] = root
+		rootInfo, statErr := os.Stat(root)
+		if statErr == nil {
+			object, ok := rootInfo.Sys().(*syscall.Stat_t)
+			if !ok || !rootInfo.IsDir() {
+				return "", "", errors.New("state root unavailable")
+			}
+			// Directory timestamps change during ordinary native work.
+			settings["state-root-object"] = []uint64{uint64(object.Dev), uint64(object.Ino)} //nolint:unconvert // Darwin and Linux widths differ.
+		} else if errors.Is(statErr, os.ErrNotExist) {
+			settings["state-root-object"] = "absent"
+		} else {
+			return "", "", statErr
+		}
+		// A native inspection can outlive a root swap. Publish neither its
+		// credentials nor its launch facts across that boundary.
+		defer func() {
+			latestRoot, resolveErr := filepath.EvalSymlinks(requestedRoot)
+			latest, latestErr := os.Stat(requestedRoot)
+			if rootInfo == nil && errors.Is(latestErr, os.ErrNotExist) && errors.Is(resolveErr, os.ErrNotExist) {
+				return
+			}
+			if resolveErr != nil || latestRoot != root || latestErr != nil || rootInfo == nil || !os.SameFile(rootInfo, latest) {
+				configuration, credentials, err = "", "", errRuntimeConfigChanging
+			}
+		}()
 	}
 	for _, path := range libraryConfigPaths(d) {
 		// A shared keychain is a readiness hint, never a launch identity.
@@ -301,9 +328,10 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 		}
 		settings[path] = value
 	}
+	configuration = runtimeIdentityDigest(settings)
 	nativeAccount, err := sdkRuntimeNativeAuthIdentity(ctx, harness, settings, freshNative)
 	if err != nil {
-		return "", "", err
+		return configuration, "", err
 	}
 	if nativeAccount != "" {
 		accounts["native-credential-store"] = nativeAccount

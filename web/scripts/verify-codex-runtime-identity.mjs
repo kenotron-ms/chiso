@@ -95,13 +95,15 @@ assert.match(updateVersion, /^codex-cli \d/);
 if (nativeUpdate) assert.notEqual(updateVersion, nativeVersion, 'Version-upgrade qualification requires different native versions');
 let keyringAccount = '';
 let nativeKeyringSetupAttempted=false;
-async function seedOwnedKeyringAccount(account, malformed = false) {
+async function seedOwnedKeyringAccount(account, unavailable = false) {
   assert.equal(store,'keyring');assert.ok(apiKeyFixture);
   assert.ok(ownedKeychain?.startsWith(process.env.RUNNER_TEMP+'/')&&basename(ownedKeychain)==='runtime-identity-owned.keychain-db');
-  if(malformed) {
+  if(unavailable) {
     assert.ok(keyringAccount,'Native setup must identify its owned entry first');
-    try {await execFile('/usr/bin/security',['add-generic-password','-U','-A','-a',keyringAccount,'-s','Codex Auth','-w','owned malformed credential fixture',ownedKeychain],{env,timeout:10000});}
-    catch(error){throw Error('Owned native entry corruption failed ('+error.code+')');}
+    // Remove only our native-created entry; native login restores it.
+    // Leave native access controls out of the failure fixture.
+    try {await execFile('/usr/bin/security',['delete-generic-password','-a',keyringAccount,'-s','Codex Auth',ownedKeychain],{env,timeout:10000});}
+    catch(error){throw Error('Owned native credential removal failed ('+error.code+')');}
     return;
   }
   const authPath=join(codeRoot,'auth.json'),saved=await readFile(authPath),metadata=await stat(authPath);
@@ -186,6 +188,8 @@ try {
     finally {clearTimeout(timer);probe.kill('SIGTERM');await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,2000))]);}
 
   }
+  // The bridge starts before this owned native executable is installed.
+  await rename(executable,executable+'.not-installed');
   server = spawn('make', ['-o', 'web-public', '-o', 'sdk-chat-deps', 'dev-local', 'AIR=' + air, 'DEV_LOCAL_NAME=' + profile, `DEV_LOCAL_ADDR=127.0.0.1:${port}`], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', data => { serverLog += data; }); server.stderr.on('data', data => { serverLog += data; });
   await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); }, 120000);
@@ -194,6 +198,12 @@ try {
   evidence.browserErrors = [];
   page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push((error.stack || String(error)).slice(0, 2000)); });
   await page.goto(base);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByRole('region',{name:'AI setup',exact:true}).waitFor({state:'detached'}); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
+  const coldBridge=await api('/api/ai/agents/pi/runtime/restart',{});assert.equal(coldBridge.status,200,JSON.stringify(coldBridge));
+  const absentBaseline=await runtime();
+  await rename(executable+'.not-installed',executable);
+  const installedBridge=await until('idle bridge adopts a previously absent native installation',async()=>{const value=await runtime();return value.instanceId!==absentBaseline.instanceId&&value.health==='responsive'?value:false;});
+  const enabledNative=await api('/api/ai/library/codex/enable',{});assert.equal(enabledNative.status,200,JSON.stringify(enabledNative));
+  evidence.cases.push({case:'stable absent-to-installed native launch refreshes an idle bridge',before:absentBaseline.instanceId,after:installedBridge.instanceId});
   let discoveryBlocked=true,creationPosts=0;
   const discoveryRoutes=route=>discoveryBlocked?route.fulfill({status:503,body:'Owned discovery failure'}):route.continue();
   const discoveryPattern=/\/api\/(?:ai\/library|sdk-chat-start-options|sdk-chat-names\/events)(?:\?|$)/;
@@ -385,6 +395,11 @@ try {
   await page.goto(base+'/#chat='+primary.id);await composer.waitFor();
   const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
   await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));
+  const preservedRoot=join(fixture,'root-a-preserved'),replacementRoot=join(fixture,'root-a-replacement');
+  await mkdir(replacementRoot,{mode:0o700});
+  for(const name of ['auth.json','config.toml'])await cp(join(roots[0],name),join(replacementRoot,name));
+  await refused('same-path state directory replacement with copied credentials and settings',async()=>{await rename(roots[0],preservedRoot);await rename(replacementRoot,roots[0]);},async()=>{await rename(roots[0],replacementRoot);await rename(preservedRoot,roots[0]);});
+
   // Match a versioned native installation: accepted work retains its original
   // executable and helpers while new launches resolve the updated command.
   const updatedPackage = join(fixture, 'native-update');
@@ -448,7 +463,12 @@ try {
       assert.deepEqual((await api(`/api/sdk-chats/${warm.id}/input-receipts?ids=${unknownID}`)).data.accepted,[]);
       assert.equal((await stat(authPath)).mtimeMs,unchangedHints[0].mtimeMs);assert.equal((await stat(keychain)).mtimeMs,unchangedHints[1].mtimeMs);
       evidence.cases.push({case:'failed fresh native keyring observation refuses idle input despite warm prior identity',inputId:unknownID});
-    } finally {await seedOwnedKeyringAccount('fixture-workspace');}
+    } catch(error) {
+      evidence.nativeKeyringUnknownFailure=String(error);throw error;
+    } finally {
+      try {await seedOwnedKeyringAccount('fixture-workspace');}
+      catch(error){evidence.nativeKeyringRestoreFailure=String(error);if(!evidence.nativeKeyringUnknownFailure)throw error;}
+    }
     const explicit=await api(`/api/sdk-chats/${warm.id}`,{id:randomBytes(16).toString('hex'),content:'Reply NATIVE_PROVIDER_CONFIRMED after explicitly sending with restored owned credentials.'});
     assert.equal(explicit.status,202,JSON.stringify(explicit));await settle(warm.id);
   }

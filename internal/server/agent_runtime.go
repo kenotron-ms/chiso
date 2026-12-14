@@ -48,10 +48,7 @@ func sdkRuntimeAdmissionIdentityContext(ctx context.Context, harness string) sdk
 }
 
 func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative bool) sdkRuntimeIdentity {
-	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
-	if err != nil || configuration == "" || credentials == "" {
-		return sdkRuntimeIdentity{}
-	}
+	identity := sdkRuntimeIdentity{}
 	path := sdkRuntimeExecutablePath(harness)
 	if path == "" {
 		// A retained remote Unified connection is a complete bridge launch;
@@ -59,21 +56,22 @@ func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative
 		if harness == "amplifier-unified" {
 			settings, readErr := readUnifiedSettings()
 			if readErr == nil && settings.Mode == "existing" {
-				return sdkRuntimeIdentity{Executable: runtimeIdentityDigest("unified-remote-bridge"), Configuration: configuration, Credentials: credentials, Known: true}
+				identity.Executable = runtimeIdentityDigest("unified-remote-bridge")
 			}
 		}
-		return sdkRuntimeIdentity{}
+	} else {
+		info, err := os.Stat(path)
+		if err == nil {
+			target, resolveErr := filepath.EvalSymlinks(path)
+			if resolveErr == nil {
+				identity.Executable = runtimeIdentityDigest([]any{path, target, info.Mode().String(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
+			}
+		}
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return sdkRuntimeIdentity{}
-	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return sdkRuntimeIdentity{}
-	}
-	executable := runtimeIdentityDigest([]any{path, target, info.Mode().String(), info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
-	return sdkRuntimeIdentity{Executable: executable, Configuration: configuration, Credentials: credentials, Known: true}
+	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
+	identity.Configuration, identity.Credentials = configuration, credentials
+	identity.Known = err == nil && identity.Executable != "" && configuration != "" && credentials != ""
+	return identity
 }
 
 func sdkRuntimeExecutablePath(harness string) string {
@@ -171,7 +169,7 @@ func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 			h.mu.Unlock()
 			// Credential readiness is enforced freshly at admission. It must
 			// not churn an otherwise idle shared bridge in the background.
-			launchChanged := previous.Known && (previous.Executable != current[harness].Executable || previous.Configuration != current[harness].Configuration)
+			launchChanged := previous.Executable != current[harness].Executable || previous.Configuration != "" && previous.Configuration != current[harness].Configuration
 			if running && stale && launchChanged && len(h.activeRuntimeChats(amplifier)) == 0 {
 				if amplifier {
 					_ = h.ensureRuntimeLocked(harness, current)
