@@ -96,6 +96,11 @@ export class ChisoNewChat extends LitElement {
   private catalogVersion = 0;
   private catalogController?: AbortController;
   private startOptionsVersion = 0;
+  @state() private discoveryFailed = false;
+  private discoveryFailures = 0;
+  private discoveryRetry?: number;
+  private discoveryTask?: {host:string;version:number;promise:Promise<void>};
+  private discoveryFailureHost = '';
   private userSelectedHarness = false;
   private catalogHarness = '';
   private catalogPath = '';
@@ -315,6 +320,7 @@ export class ChisoNewChat extends LitElement {
     window.removeEventListener('online',this.retryChoices);
     window.removeEventListener('focus',this.retryChoices);
     window.clearTimeout(this.creationRetry);
+    window.clearTimeout(this.discoveryRetry);
     this.catalogVersion++;
     this.catalogController?.abort();
     window.removeEventListener('pagehide',this.flushPromptOnHide);
@@ -600,13 +606,24 @@ export class ChisoNewChat extends LitElement {
 
     </chiso-ui-choice-picker>`;
   }
-  private async loadStartOptions() {
-    const version = ++this.startOptionsVersion;
+  private loadStartOptions(): Promise<void> {
     const host = this.remoteHost;
+    if (this.discoveryTask?.host === host && this.discoveryTask.version === this.startOptionsVersion) return this.discoveryTask.promise;
+    const promise = this.discoverStartOptions(host);
+    this.discoveryTask = {host,version:this.startOptionsVersion,promise};
+    void promise.finally(() => { if (this.discoveryTask?.promise === promise) this.discoveryTask = undefined; });
+    return promise;
+  }
+  private async discoverStartOptions(host:string) {
+    const version = ++this.startOptionsVersion;
+    if (host !== this.discoveryFailureHost) { this.discoveryFailureHost = host; this.discoveryFailures = 0; this.discoveryFailed = false; }
+    window.clearTimeout(this.discoveryRetry);
     try {
 
       const options = (await agentLibraryFor(host).startOptions()).filter(option => option.harness !== 'amplifier');
       if (!this.isConnected || version !== this.startOptionsVersion || host !== this.remoteHost) return;
+      this.discoveryFailed = false;
+      this.discoveryFailures = 0;
       this.startOptions = options;
       const selected = options.find(item => item.harness === (this.userSelectedHarness || this.explicitChoice ? this.harness : this.initialHarness)) || options[0];
       if (selected) {
@@ -624,6 +641,11 @@ export class ChisoNewChat extends LitElement {
     } catch (error) {
       if (this.isConnected && version === this.startOptionsVersion && host === this.remoteHost) {
         this.error = error instanceof Error ? error.message : String(error);
+        this.discoveryFailed = true;
+        // Retry discovery only; no message is captured, queued or resent.
+        if (this.discoveryFailures++ < 2) this.discoveryRetry = window.setTimeout(() => {
+          if (this.isConnected && host === this.remoteHost) void this.loadStartOptions();
+        }, 1200);
       }
     }
   }
@@ -692,7 +714,11 @@ export class ChisoNewChat extends LitElement {
     const prompt = draft;
     if (this.creationUncertain) {this.creationChecks=0;await this.reconcileCreatedChat();return;}
     if ((!prompt.trim() && !this.attachments.length) || this.busy || this.folderSelecting || this.attachments.some(a => a.uploading || a.error)) return;
-    if (this.catalogLoading || !this.catalog || this.catalogError || !this.startOptions?.some(item => item.harness === this.harness)) {
+    if (!this.startOptions?.some(item => item.harness === this.harness)) {
+      await this.loadStartOptions();
+      return;
+    }
+    if (this.catalogLoading || !this.catalog || this.catalogError) {
       this.error = 'Choose an available agent and confirm its settings, then send again.';
       if (!this.catalogLoading) void this.loadCatalog();
       return;
@@ -790,10 +816,11 @@ export class ChisoNewChat extends LitElement {
         <div class="composer-actions">
           <input class="file-input" type="file" multiple aria-label="Choose files to attach" @change=${this.onPick}>
           ${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), this.acceptsImages ? () => void this.pasteImageFromClipboard() : undefined)}
-          <div class="compose-choices">${this.startOptions?.length ? html`<chiso-ui-choice-picker class="agent-picker" label="Agent" .summary=${sdkHarnessLabel(this.harness)} placement="above" appearance="plain" panel-align="left">
-            <chiso-ui-choice-section heading="Available agents"><chiso-ui-choice-list>${this.startOptions.map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} ?selected=${this.harness === option.harness} @click=${(event:Event) => { this.userSelectedHarness = true; this.onHarnessChange(option.harness); (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); }}></chiso-ui-choice-item>`)}</chiso-ui-choice-list></chiso-ui-choice-section>
+          <div class="compose-choices"><chiso-ui-choice-picker class="agent-picker" label="Agent" .summary=${sdkHarnessLabel(this.harness)} placement="above" appearance="plain" panel-align="left">
+            <chiso-ui-choice-section heading="Available agents"><chiso-ui-choice-list>${(this.startOptions || []).map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} ?selected=${this.harness === option.harness} @click=${(event:Event) => { this.userSelectedHarness = true; this.onHarnessChange(option.harness); (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); }}></chiso-ui-choice-item>`)}</chiso-ui-choice-list></chiso-ui-choice-section>
+            ${this.discoveryFailed ? html`<chiso-ui-choice-section separated><chiso-ui-choice-item label="Retry settings" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); void this.loadStartOptions(); }}></chiso-ui-choice-item></chiso-ui-choice-section>` : nothing}
             <chiso-ui-choice-section separated><chiso-ui-choice-item label="Add or manage agents…" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); this.openAgentSettings(); }}></chiso-ui-choice-item></chiso-ui-choice-section>
-          </chiso-ui-choice-picker>` : nothing}
+          </chiso-ui-choice-picker>
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}</div>
           <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
         </div>

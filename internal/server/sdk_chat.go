@@ -939,13 +939,17 @@ func sdkSidecarXDGEnv() []string {
 	return entries
 }
 func (h *sdkChatHost) ensure(harness string) error {
+	return h.ensureContext(context.Background(), harness)
+}
+
+func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
 	// A running, unchanged sidecar needs no lifecycle work. Keep this check
 	// under the shared gate so Stop can reach it while another call waits for
 	// a native steer receipt. The exclusive path still handles refreshes.
 	if harness != "" && harness != "amplifier" {
 		// Native credential inspection can perform bounded I/O. Keep it
 		// outside admission locks so accepted controls remain reachable.
-		current := sdkRuntimeAdmissionIdentity(harness)
+		current := sdkRuntimeAdmissionIdentityContext(ctx, harness)
 		h.runtimeGate.RLock()
 		h.mu.Lock()
 		running, stopped := h.running, h.manualStopped
@@ -1424,7 +1428,7 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 		if _, read := ctx.Value(sdkReadTraceKey{}).(string); read {
 			err = h.ensureReadRuntime(harness)
 		} else {
-			err = h.ensure(harness)
+			err = h.ensureContext(ctx, harness)
 		}
 		if err != nil {
 			return nil, err
@@ -2974,7 +2978,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := h.ensure(req.Harness); err != nil {
+	if err := h.ensureContext(r.Context(), req.Harness); err != nil {
 		var admission *runtimeAdmissionError
 		if errors.As(err, &admission) {
 			w.Header().Set("X-Chiso-Input-Outcome", "not-sent")

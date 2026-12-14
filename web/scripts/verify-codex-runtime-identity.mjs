@@ -56,12 +56,13 @@ const roots = ['root-a', 'root-b'].map(name => join(fixture, name));
 const codeRoot = join(fixture, 'codex-home');
 const cwd = join(fixture, 'project');
 await mkdir(cwd);
+const accessToken=(iteration,account)=>['eyJhbGciOiJIUzI1NiJ9',Buffer.from(JSON.stringify({iss:'https://auth.openai.com',sub:'fixture-user',aud:['https://api.openai.com/v1'],iat:1800000000+iteration,exp:1900000000+iteration,jti:'rotation-'+iteration,roles:iteration%2?['fixture-reader','fixture-writer']:['fixture-writer','fixture-reader'],'https://api.openai.com/auth':{chatgpt_account_id:account,chatgpt_user_id:'fixture-user'}})).toString('base64url'),'fixture-signature'].join('.');
 const authValue = (iteration = 0, account = 'fixture-workspace') => apiKeyFixture ? { auth_mode: 'apikey', OPENAI_API_KEY: 'fixture-native-api-key-' + account, tokens: null, last_refresh: null } : ({
   auth_mode: 'chatgpt', OPENAI_API_KEY: null,
   tokens: {
     account_id: account, login_owner_id: 'fixture-login-owner',
     id_token: ['eyJhbGciOiJIUzI1NiJ9', Buffer.from(JSON.stringify({ iss: 'https://auth.openai.com', sub: 'fixture-user', aud: ['fixture-client'], email: 'fixture@example.invalid', iat: 1800000000 + iteration, exp: 1900000000 + iteration, at_hash: `fixture-${iteration}`, 'https://api.openai.com/auth': { chatgpt_account_id: account, chatgpt_user_id: 'fixture-user', chatgpt_plan_type: 'free' } })).toString('base64url'), 'fixture-signature'].join('.'),
-    access_token: `fixture-access-${iteration}`, refresh_token: `fixture-refresh-${iteration}`,
+    access_token: accessToken(iteration,account), refresh_token: `fixture-refresh-${iteration}`,
   }, last_refresh: new Date().toISOString(),
 });
 const keyringFeature = store === 'keyring' ? '[features]\nsecret_auth_storage = false\n' : '';
@@ -79,6 +80,11 @@ const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', '
 // Keep Darwin's Unix socket paths below sockaddr_un's limit while retaining
 // Make's complete supported dev-local isolation mechanism.
 Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
+if(process.platform==='darwin') {
+  const legacyClaude=join(fixture,'legacy-claude');
+  await writeFile(legacyClaude,'#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.0 (owned metadata fixture)"; else exit 1; fi\n',{mode:0o700});
+  env.CHISO_CLAUDE_COMMAND=legacyClaude;
+}
 const nativeVersion = (await execFile(executable, ['--version'], { env })).stdout.trim();
 assert.match(nativeVersion, /^codex-cli \d/);
 const updateFile = nativeUpdate ? await realpath(nativeUpdate) : nativeFile;
@@ -124,7 +130,42 @@ const create = async prompt => {
 };
 const settle = id => until('native completion ' + id, async () => { const current = await chat(id); return current.state === 'ready' ? current : false; });
 try {
-  if (store === 'keyring') await seedOwnedKeyringAccount('fixture-workspace');
+  if (store === 'keyring') {
+    // Security preferences are resolved in the same private HOME as native
+    // Codex; the owned login metadata hint remains a separate fixture file.
+    for(const args of [['list-keychains','-d','user','-s',ownedKeychain],['default-keychain','-d','user','-s',ownedKeychain]]) {
+      try {await execFile('/usr/bin/security',args,{env,timeout:10000});}catch(error){throw Error('Owned native keychain preference failed ('+error.code+')');}
+    }
+    await seedOwnedKeyringAccount('fixture-workspace');
+    const selected=await execFile('/usr/bin/security',['find-generic-password','-a',keyringAccount,'-s','Codex Auth','-w',ownedKeychain],{env,timeout:10000});
+    assert.equal(selected.stdout.trim(),JSON.stringify(authValue(0,'fixture-workspace')),'Owned synthetic store must contain the expected fixture entry');
+    evidence.nativeKeyringRead={securityToolReadsExpectedValue:true};
+    const probe=spawn(executable,['app-server','--stdio'],{env,stdio:['pipe','pipe','ignore']});
+    const pending=new Map();let sequence=0,buffer='',phase='initialize';
+    const exited=new Promise(resolve=>probe.once('exit',(code,signal)=>resolve({code,signal})));
+    probe.stdin.on('error',()=>{});
+    const stopRequests=()=>{for(const row of pending.values())row.reject(Error('transport ended'));pending.clear();};
+    probe.once('error',stopRequests);probe.once('exit',stopRequests);
+    probe.stdout.on('data',data=>{buffer+=data;while(buffer.includes('\n')){const end=buffer.indexOf('\n'),line=buffer.slice(0,end);buffer=buffer.slice(end+1);try{const message=JSON.parse(line),row=pending.get(message.id);if(row){pending.delete(message.id);message.error?row.reject(Error('native RPC error')):row.resolve(message.result);}}catch{}}});
+    const request=(method,params)=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});probe.stdin.write(JSON.stringify({id,method,params})+'\n');});
+    const timer=setTimeout(stopRequests,8000);
+    try {
+      await request('initialize',{clientInfo:{name:'owned-keyring-probe',version:'1'},capabilities:{experimentalApi:true}});
+      probe.stdin.write(JSON.stringify({method:'initialized',params:{}})+'\n');
+      phase='config/read';const configResult=await request('config/read',{includeLayers:false});
+      const selectedConfig=configResult.config || {};
+      const selectedStore=selectedConfig.cli_auth_credentials_store || selectedConfig.cliAuthCredentialsStore;
+      evidence.nativeKeyringRead.nativeStore=['file','auto','keyring','ephemeral'].includes(selectedStore)?selectedStore:'unreported';
+      evidence.nativeKeyringRead.secretAuthStorage=selectedConfig.features?.secret_auth_storage ?? 'unreported';
+      phase='getAuthStatus';const status=await request('getAuthStatus',{includeToken:true,refreshToken:false});
+      evidence.nativeKeyringRead.authMethod=status.authMethod || 'none';
+      evidence.nativeKeyringRead.requiresOpenaiAuth=status.requiresOpenaiAuth;
+      evidence.nativeKeyringRead.nativeTokenMatchesFixture=status.authToken===authValue().OPENAI_API_KEY;
+      assert.equal(evidence.nativeKeyringRead.nativeTokenMatchesFixture,true,'Actual native keyring must select the owned fixture credential');
+    } catch {throw Error('Owned native keyring probe failed at '+phase+'; sanitized observation '+JSON.stringify(evidence.nativeKeyringRead));}
+    finally {clearTimeout(timer);probe.kill('SIGTERM');await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,2000))]);}
+
+  }
   server = spawn('make', ['-o', 'web-public', '-o', 'sdk-chat-deps', 'dev-local', 'AIR=' + air, 'DEV_LOCAL_NAME=' + profile, `DEV_LOCAL_ADDR=127.0.0.1:${port}`], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', data => { serverLog += data; }); server.stderr.on('data', data => { serverLog += data; });
   await until('supported dev-local startup', async () => { if (server.exitCode !== null) throw Error('dev-local exited: ' + serverLog); return fetch(base + '/api/ai/library').then(response => response.ok).catch(() => false); }, 120000);
@@ -133,6 +174,29 @@ try {
   evidence.browserErrors = [];
   page.on('pageerror', error => { if (evidence.browserErrors.length < 12) evidence.browserErrors.push((error.stack || String(error)).slice(0, 2000)); });
   await page.goto(base);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByRole('region',{name:'AI setup',exact:true}).waitFor({state:'detached'}); await page.getByRole('button', { name: 'Terminal', exact: true }).click(); await page.getByRole('textbox', { name: 'Terminal input' }).waitFor();
+  let discoveryBlocked=true,creationPosts=0;
+  const discoveryRoutes=route=>discoveryBlocked?route.fulfill({status:503,body:'Owned discovery failure'}):route.continue();
+  const discoveryPattern=/\/api\/(?:ai\/library|sdk-chat-start-options|sdk-chat-names\/events)(?:\?|$)/;
+  const countCreation=request=>{if(request.method()==='POST'&&request.url()===base+'/api/sdk-chats')creationPosts++;};
+  page.on('request',countCreation);await page.route(discoveryPattern,discoveryRoutes);
+  await page.goto('about:blank');await page.goto(base);await page.getByRole('button',{name:'New Chat',exact:true}).click();
+  const discoveryInput=page.getByRole('textbox',{name:'First message',exact:true});await discoveryInput.waitFor();
+  await until('discovery failure is recoverable in Agent menu',()=>page.locator('chiso-new-chat').evaluate(screen=>screen.discoveryFailed));
+  await discoveryInput.fill('DISCOVERY_DRAFT_264');await page.getByRole('button',{name:'Send message',exact:true}).click();
+  assert.equal(await discoveryInput.inputValue(),'DISCOVERY_DRAFT_264');assert.equal(creationPosts,0);
+  discoveryBlocked=false;
+  await until('automatic discovery recovery without sending',()=>page.locator('chiso-new-chat').evaluate(screen=>!!screen.catalog&&!screen.catalogLoading&&!screen.discoveryFailed));
+  assert.equal(await discoveryInput.inputValue(),'DISCOVERY_DRAFT_264');assert.equal(creationPosts,0);
+  discoveryBlocked=true;await page.goto('about:blank');await page.goto(base);await page.getByRole('button',{name:'New Chat',exact:true}).click();await discoveryInput.waitFor();
+  await until('bounded retries remain manually recoverable',()=>page.locator('chiso-new-chat').evaluate(screen=>screen.discoveryFailed&&screen.discoveryFailures>=3));
+  await page.locator('chiso-new-chat .agent-picker summary').click();
+  await page.getByText('Retry settings',{exact:true}).waitFor();
+  await page.screenshot({path:join(artifacts,'discovery-retry-menu.png'),animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(artifacts,'discovery-retry-menu-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+  discoveryBlocked=false;await page.getByText('Retry settings',{exact:true}).click();
+  await until('Agent menu Retry recovers choices',()=>page.locator('chiso-new-chat').evaluate(screen=>!!screen.catalog&&!screen.catalogLoading&&!screen.discoveryFailed));
+  assert.equal(creationPosts,0);await page.unroute(discoveryPattern,discoveryRoutes);page.off('request',countCreation);
+  evidence.cases.push({case:'discovery retries automatically and through existing Agent menu without sending or adding chat status text'});
   await page.goto(base + '/#chat=new');
   await page.getByRole('textbox', {name:'First message',exact:true}).waitFor();
   await page.evaluate(path => { window.__muxtermDesktopBrowser={chooseChatFolder:true,send:message => window.dispatchEvent(new CustomEvent('muxterm-folder-chosen',{detail:{id:message.id,path}}))}; },cwd);
@@ -258,6 +322,14 @@ try {
   };
   await refused('unknown settings', () => writeFile(configPath, 'model = "'), () => writeFile(configPath, config));
   await refused('permission boundary', () => writeFile(configPath, 'sandbox_mode = "read-only"\n' + config), () => writeFile(configPath, config));
+  if(!apiKeyFixture) {
+    const changeClaims=async mutate=>{const value=JSON.parse(originalAuth),parts=value.tokens.access_token.split('.');const claims=JSON.parse(Buffer.from(parts[1],'base64url').toString());mutate(claims);parts[1]=Buffer.from(JSON.stringify(claims)).toString('base64url');value.tokens.access_token=parts.join('.');await writeFile(authPath,JSON.stringify(value));};
+    for(const [label,mutate] of [['issuer',claims=>{claims.iss='https://different-issuer.invalid';}],['audience',claims=>{claims.aud=['different-native-audience'];}],['roles',claims=>{claims.roles=['different-native-role'];}],['missing issuer',claims=>{delete claims.iss;}]]) {
+      await refused('effective native OAuth '+label+' boundary',()=>changeClaims(mutate),()=>writeFile(authPath,originalAuth));
+    }
+    await refused('unqualified opaque native OAuth bearer',async()=>{const value=JSON.parse(originalAuth);value.tokens.access_token='owned-opaque-token';await writeFile(authPath,JSON.stringify(value));},()=>writeFile(authPath,originalAuth));
+  }
+
   if (store === 'keyring') {
     const unchangedKeychainHint = await stat(keychain);
     await refused('native keyring account boundary with unchanged filesystem hints', () => seedOwnedKeyringAccount('another-fixture-workspace'), () => seedOwnedKeyringAccount('fixture-workspace'));
@@ -334,6 +406,15 @@ try {
   evidence.configAdopted = await until('automatic effective provider-route adoption', async () => { const value = await runtime(); return value.instanceId !== evidence.adopted.instanceId && value.health === 'responsive' ? value : false; });
   const configured = await create('Reply NATIVE_PROVIDER_CONFIRMED on the newly configured provider route.'); await settle(configured.id);
   assert.ok(provider.observations.some(row => row.path === '/v2/responses'), 'Actual native inference must use the changed provider route');
+  if(process.platform==='darwin') {
+    const idleBaseline=await runtime();
+    for(let iteration=0;iteration<3;iteration++) {
+      await utimes(keychain,new Date(),new Date(Date.now()+(iteration+1)*1000));await new Promise(resolve=>setTimeout(resolve,3300));
+      assert.equal((await runtime()).instanceId,idleBaseline.instanceId,'Unrelated legacy keychain discovery must not restart an idle shared bridge');
+    }
+    const id=randomBytes(16).toString('hex');const resumed=await api(`/api/sdk-chats/${primary.id}`,{id,content:'Reply NATIVE_PROVIDER_CONFIRMED after idle unrelated keychain metadata churn.'});assert.equal(resumed.status,202,JSON.stringify(resumed));const after=await settle(primary.id);assert.equal(after.nativeId,before.nativeId);assert.equal((await runtime()).instanceId,idleBaseline.instanceId);
+    evidence.cases.push({case:'unrelated legacy keychain hints do not churn an idle bridge; real Codex input remains live',instanceId:idleBaseline.instanceId});
+  }
   if (apiKeyFixture) assert.ok(provider.observations.filter(row => row.path.endsWith('/responses')).every(row => row.fixtureApiKey), 'Actual native inference must use only the scoped fixture key');
   evidence.cases.push({ case: 'genuine config change adopted by actual native inference', path: '/v2/responses', instanceId: evidence.configAdopted.instanceId });
   if (store === 'keyring') {

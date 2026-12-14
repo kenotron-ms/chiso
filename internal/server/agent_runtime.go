@@ -36,16 +36,20 @@ func managedChatHarness(harness string) bool {
 // catches a new user-level install and an in-place update without asking the
 // browser or a terminal command to report whether an installer succeeded.
 func sdkRuntimeFingerprint(harness string) sdkRuntimeIdentity {
-	return sdkRuntimeObservedIdentity(harness, false)
+	return sdkRuntimeObservedIdentity(context.Background(), harness, false)
 }
 
 func sdkRuntimeAdmissionIdentity(harness string) sdkRuntimeIdentity {
-	return sdkRuntimeObservedIdentity(harness, true)
+	return sdkRuntimeAdmissionIdentityContext(context.Background(), harness)
 }
 
-func sdkRuntimeObservedIdentity(harness string, freshNative bool) sdkRuntimeIdentity {
-	configuration, credentials, err := sdkRuntimeConfigIdentity(harness, freshNative)
-	if err != nil {
+func sdkRuntimeAdmissionIdentityContext(ctx context.Context, harness string) sdkRuntimeIdentity {
+	return sdkRuntimeObservedIdentity(ctx, harness, true)
+}
+
+func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative bool) sdkRuntimeIdentity {
+	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
+	if err != nil || configuration == "" || credentials == "" {
 		return sdkRuntimeIdentity{}
 	}
 	path := sdkRuntimeExecutablePath(harness)
@@ -145,14 +149,19 @@ func (h *sdkChatHost) watchAgentInstalls(ctx context.Context) {
 			}
 			h.mu.Lock()
 			running := h.running && !h.manualStopped
-			stale := h.sidecarVersions[harness] != current[harness]
+			previous := h.sidecarVersions[harness]
+			stale := previous != current[harness]
 			amplifier := harness == "amplifier"
 			if amplifier {
 				running = h.ampSup != nil && !h.ampStopped
-				stale = h.ampVersion != current[harness]
+				previous = h.ampVersion
+				stale = previous != current[harness]
 			}
 			h.mu.Unlock()
-			if running && stale && len(h.activeRuntimeChats(amplifier)) == 0 {
+			// Credential readiness is enforced freshly at admission. It must
+			// not churn an otherwise idle shared bridge in the background.
+			launchChanged := previous.Known && (previous.Executable != current[harness].Executable || previous.Configuration != current[harness].Configuration)
+			if running && stale && launchChanged && len(h.activeRuntimeChats(amplifier)) == 0 {
 				if amplifier {
 					_ = h.ensureRuntimeLocked(harness)
 				} else {
@@ -488,7 +497,10 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 		}
 		if action == "restart" || force {
 			h.setRuntimeStopped(false, false)
-			if err := h.ensureRuntimeLocked(harness); err != nil {
+			// Explicit recovery starts the shared bridge independently of
+			// selected-agent readiness. Every new native input still passes
+			// fresh per-harness credential/configuration admission.
+			if err := h.ensureRuntimeLocked(""); err != nil {
 				h.setRuntimeStopped(false, true)
 				http.Error(w, "shared chat runtime could not restart: "+err.Error(), http.StatusBadGateway)
 				return

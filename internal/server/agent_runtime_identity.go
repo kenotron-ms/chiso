@@ -6,6 +6,7 @@ package server
 // changed components and never print paths, configuration, or credentials.
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -63,7 +65,7 @@ func (before sdkRuntimeIdentity) changes(after sdkRuntimeIdentity) string {
 		reasons = append(reasons, "settings")
 	}
 	if before.Credentials != after.Credentials {
-		reasons = append(reasons, "account")
+		reasons = append(reasons, "credentials")
 	}
 	return strings.Join(reasons, ",")
 }
@@ -166,6 +168,10 @@ func runtimeCodexAccount(value any) any {
 	if decoder.Decode(&claims) != nil {
 		return value
 	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return value
+	}
 	principal, _ := claims["sub"].(string)
 	account, _ := tokens["account_id"].(string)
 	if details, ok := claims["https://api.openai.com/auth"].(map[string]any); ok {
@@ -191,7 +197,64 @@ func runtimeCodexAccount(value any) any {
 	return auth
 }
 
-func sdkRuntimeConfigIdentity(harness string, freshNative bool) (configuration, credentials string, err error) {
+// Only recognized effective native OAuth claims can establish a stable
+// authorization boundary. Opaque or incomplete bearer observations are refused.
+func runtimeNativeAuthorization(token, account string) (map[string]any, error) {
+	value := runtimeCodexAccount(map[string]any{"tokens": map[string]any{"id_token": token, "account_id": account}})
+	auth, _ := value.(map[string]any)
+	tokens, _ := auth["tokens"].(map[string]any)
+	claims, ok := tokens["id_token"].(map[string]any)
+	if !ok {
+		return nil, errors.New("native authorization claims unavailable")
+	}
+	issuer, _ := claims["iss"].(string)
+	if issuer == "" {
+		return nil, errors.New("native authorization issuer unavailable")
+	}
+	set := func(value any) ([]string, bool) {
+		var values []string
+		switch data := value.(type) {
+		case string:
+			values = strings.Fields(data)
+		case []any:
+			for _, item := range data {
+				text, valid := item.(string)
+				if !valid || text == "" {
+					return nil, false
+				}
+				values = append(values, text)
+			}
+		default:
+			return nil, false
+		}
+		if len(values) == 0 {
+			return nil, false
+		}
+		sort.Strings(values)
+		result := values[:0]
+		for _, text := range values {
+			if len(result) == 0 || result[len(result)-1] != text {
+				result = append(result, text)
+			}
+		}
+		return result, true
+	}
+	audience, valid := set(claims["aud"])
+	if !valid {
+		return nil, errors.New("native authorization audience unavailable")
+	}
+	claims["aud"] = audience
+	for _, name := range []string{"scope", "scp", "roles", "groups"} {
+		if current, present := claims[name]; present {
+			if values, recognized := set(current); recognized {
+				claims[name] = values
+			}
+		}
+	}
+	return claims, nil
+}
+
+func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative bool) (configuration, credentials string, err error) {
 	d, ok := libraryDefinition(harness)
 	if !ok {
 		return runtimeIdentityDigest(nil), runtimeIdentityDigest(nil), nil
@@ -238,7 +301,7 @@ func sdkRuntimeConfigIdentity(harness string, freshNative bool) (configuration, 
 		}
 		settings[path] = value
 	}
-	nativeAccount, err := sdkRuntimeNativeAuthIdentity(harness, settings, freshNative)
+	nativeAccount, err := sdkRuntimeNativeAuthIdentity(ctx, harness, settings, freshNative)
 	if err != nil {
 		return "", "", err
 	}

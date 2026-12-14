@@ -1,6 +1,6 @@
 package server
 
-// Native Codex owns non-file credential stores. Inspect those stores through
+// Native Codex selects effective credential stores. Inspect its authority through
 // a fresh, read-only native transport, never through a whole-keychain digest or
 // a second implementation of the OS credential format. The running app-server
 // intentionally caches auth, so asking that existing process is insufficient.
@@ -20,14 +20,16 @@ import (
 
 type nativeAuthIdentityObservation struct {
 	key, identity string
+	sequence      uint64
 }
 
 var nativeAuthIdentityCache struct {
 	sync.Mutex
 	entries map[string]nativeAuthIdentityObservation
+	next    uint64
 }
 
-func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh bool) (string, error) {
+func sdkRuntimeNativeAuthIdentity(parent context.Context, harness string, settings map[string]any, fresh bool) (string, error) {
 	if harness != "codex" {
 		return "", nil
 	}
@@ -45,31 +47,46 @@ func sdkRuntimeNativeAuthIdentity(harness string, settings map[string]any, fresh
 		return "", errors.New("credential identity unavailable")
 	}
 	key := runtimeIdentityDigest([]any{settings, hint, path, info.Size(), info.ModTime().UnixNano(), libraryFileID(info)})
-	nativeAuthIdentityCache.Lock()
-	defer nativeAuthIdentityCache.Unlock()
-	// Filesystem hints cannot authoritatively invalidate a Linux Secret
-	// Service or a non-default keychain. Admission always samples native auth;
-	// background observations may reuse the last sample until their hints change.
-	previous := nativeAuthIdentityCache.entries[harness]
-	if !fresh && previous.key == key {
-		return previous.identity, nil
-	}
-	identity, err := readNativeCodexAuthIdentity(path)
-	if err != nil {
-		// A failed fresh sample must not fall back to a prior successful
-		// background observation on the following lifecycle check.
-		delete(nativeAuthIdentityCache.entries, harness)
+	if key == "" || parent.Err() != nil {
 		return "", errors.New("credential identity unavailable")
 	}
-	if nativeAuthIdentityCache.entries == nil {
-		nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
+	nativeAuthIdentityCache.Lock()
+	previous := nativeAuthIdentityCache.entries[harness]
+	if !fresh && previous.key == key {
+		nativeAuthIdentityCache.Unlock()
+		return previous.identity, nil
 	}
-	nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity}
+	nativeAuthIdentityCache.next++
+	sequence := nativeAuthIdentityCache.next
+	nativeAuthIdentityCache.Unlock()
+	// Native I/O is independent for each admission and respects its caller.
+	// An older in-flight observation cannot replace a newer publication.
+	identity, err := readNativeCodexAuthIdentity(parent, path)
+	if parent.Err() != nil {
+		err = parent.Err()
+	}
+	nativeAuthIdentityCache.Lock()
+	current := nativeAuthIdentityCache.entries[harness]
+	if current.sequence <= sequence {
+		if nativeAuthIdentityCache.entries == nil {
+			nativeAuthIdentityCache.entries = make(map[string]nativeAuthIdentityObservation)
+		}
+		if err != nil {
+			// Retain the ordering fence even for an unavailable observation.
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{sequence: sequence}
+		} else {
+			nativeAuthIdentityCache.entries[harness] = nativeAuthIdentityObservation{key: key, identity: identity, sequence: sequence}
+		}
+	}
+	nativeAuthIdentityCache.Unlock()
+	if err != nil {
+		return "", errors.New("credential identity unavailable")
+	}
 	return identity, nil
 }
 
-func readNativeCodexAuthIdentity(path string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+func readNativeCodexAuthIdentity(parent context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "app-server", "--stdio")
 	cmd.Env = append(os.Environ(), sdkSidecarXDGEnv()...)
@@ -78,10 +95,16 @@ func readNativeCodexAuthIdentity(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer in.Close()
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", err
 	}
+	defer out.Close()
+	// A spawn-based launcher may exit while its native child retains stdout.
+	// Closing our pipe ends unblocks Scan so owned-tree cleanup always runs.
+	cmd.Cancel = func() error { _ = in.Close(); _ = out.Close(); return nil }
+	cmd.WaitDelay = 2 * time.Second
 	agentproc.IsolateRuntime(cmd)
 	if err := cmd.Start(); err != nil {
 		agentproc.ForgetRuntime(cmd)
@@ -161,7 +184,11 @@ func readNativeCodexAuthIdentity(path string) (string, error) {
 		if json.Unmarshal(rawSessions, &sessions) == nil {
 			for _, session := range sessions.Sessions {
 				if session.Active && session.SessionID == sessions.ActiveSessionID && session.UserID != "" && session.AccountID != "" {
-					return runtimeIdentityDigest(session), nil
+					claims, claimErr := runtimeNativeAuthorization(status.AuthToken, session.AccountID)
+					if claimErr != nil {
+						return "", claimErr
+					}
+					return runtimeIdentityDigest([]any{status.AuthMethod, session, claims}), nil
 				}
 			}
 		}
@@ -183,11 +210,9 @@ func readNativeCodexAuthIdentity(path string) (string, error) {
 	if json.Unmarshal(raw, &account) != nil || account.UserID == "" || account.WorkspaceRouting.AccountID == "" {
 		return "", errors.New("native credential account unavailable")
 	}
-	return runtimeIdentityDigest(runtimeCodexAccount(map[string]any{
-		"native_account": account,
-		"tokens": map[string]any{
-			"account_id": account.WorkspaceRouting.AccountID,
-			"id_token":   status.AuthToken,
-		},
-	})), nil
+	claims, claimErr := runtimeNativeAuthorization(status.AuthToken, account.WorkspaceRouting.AccountID)
+	if claimErr != nil {
+		return "", claimErr
+	}
+	return runtimeIdentityDigest([]any{status.AuthMethod, account, claims}), nil
 }
