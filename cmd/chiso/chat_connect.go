@@ -83,7 +83,8 @@ func runChatConnect() error {
 		// Notification history is an app-level feed outside /api/sdk-.
 		// Forward reads while keeping notification publication local-only.
 		notificationRead := r.Method == http.MethodGet && r.URL.Path == "/api/notifications"
-		if !strings.HasPrefix(r.URL.Path, "/api/sdk-") && r.URL.Path != "/api/chat-ui/navigate" && !notificationRead {
+		resolveReadiness := r.Method == http.MethodGet && r.URL.Path == "/api/resolve/readiness"
+		if !strings.HasPrefix(r.URL.Path, "/api/sdk-") && r.URL.Path != "/api/chat-ui/navigate" && !notificationRead && !resolveReadiness {
 			http.NotFound(w, r)
 			return
 		}
