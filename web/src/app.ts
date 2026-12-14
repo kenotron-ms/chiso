@@ -633,6 +633,7 @@ export class ChisoApp extends LitElement {
   private _drawerReturnFocus: HTMLElement | null = null;
 
   @state() private _sdkChatId: string | null = null;
+  private _selectedChatHost = '';
   @state() private _onboarding:'loading'|'setup'|'done' = 'loading';
   @state() private _onboardingError = '';
   private _onboardingLoad?:AbortController;
@@ -1138,7 +1139,7 @@ export class ChisoApp extends LitElement {
     if (this._sdkChatId === null) {
       const fromHash = chatFromHash();
       if (fromHash) {
-        this._selectMainSurface(fromHash, 'none', !!workLinkFromHash(fromHash));
+        this._selectMainSurface(fromHash, 'none', !!workLinkFromHash(fromHash), undefined, !!history.state?.chisoSettings);
         void this._openWorkFromHash(fromHash);
       }
     }
@@ -2821,14 +2822,7 @@ export class ChisoApp extends LitElement {
     if (this._bootSurfaceApplied) return;
     this._bootSurfaceApplied = true;
     // An authorization return or explicit chat link has already chosen a view.
-    if (this._sdkChatId !== null) {
-      if (!this._chatPopout && !UTILITY_TITLES.has(this._sdkChatId)) {
-        const id=this._sdkChatId, host=chatHost(id);
-        const selected=/^[0-9a-f]{32}$/i.test(id) ? `chat:${id}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${id}`;
-        try {localStorage.setItem(LAST_MAIN_SURFACE_KEY,selected);} catch { /* Storage unavailable. */ }
-      }
-      return;
-    }
+    if (this._sdkChatId !== null) return;
     let saved: string | null = null;
     const entry = window.history.state?.[HISTORY_MAIN_SURFACE_KEY];
     if (entry === 'terminal') saved = 'terminal';
@@ -2852,6 +2846,7 @@ export class ChisoApp extends LitElement {
         if (host) rememberChatHost(id, host);
         this._bootChatId = id;
         this._bootChatHost = host;
+        this._selectedChatHost = host;
         this._sdkChatId = id;
         this._lastSelectedSDKChatId = id;
         (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = id;
@@ -2894,9 +2889,9 @@ export class ChisoApp extends LitElement {
     return chatHost(id);
   }
 
-  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController): void {
+  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController, preserveStartup = false): void {
     if(intent && !this._workViewIntentCurrent(intent))return;
-    const preserveStartup = history === 'none' && view === this._sdkChatId && (view === null || UTILITY_TITLES.has(view));
+    const previousView = this._sdkChatId, previousHost = this._selectedChatHost;
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
@@ -2914,13 +2909,15 @@ export class ChisoApp extends LitElement {
     if (chatId) this._lastSelectedSDKChatId = chatId;
     (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = chatId ?? '';
     const host = chatId ? chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '' : '';
+    const unchanged = previousView === view && previousHost === host;
+    this._selectedChatHost = host;
     if (chatId && host) rememberChatHost(chatId, host);
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     this._syncTerminalConnection();
     this.requestUpdate(); // A same-ID host change is a different conversation.
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
-    if (this._chatPopout || preserveStartup) return;
+    if (this._chatPopout || preserveStartup || (history === 'none' && unchanged)) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
   }
 
