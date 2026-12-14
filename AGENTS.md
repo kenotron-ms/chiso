@@ -187,6 +187,10 @@ will contend with the production sessiond socket.
 
 **You are not done until playwright-cli (or the muxterm-verify skill) confirms the feature works in a real browser.**
 
+### Shared headless verification
+
+For parallel headless passes, use the [shared browser adapter](docs/guides/shared-verification-browser.md) and the repository's version-matched Playwright CLI. Acquire a fresh task-owned context per case, keep fresh supported dev-local/sessiond fixtures, and release the lease when finished. Default capacity is two cases with two pages each. Native, headed and persistent-profile flows retain explicit bounded dedicated exceptions. Never attach human profiles or migrate a peer's active browser pass.
+
 ### Verification evidence storage
 
 Write verification artifacts to `/home/ken/artifacts/` in a task-specific directory.
