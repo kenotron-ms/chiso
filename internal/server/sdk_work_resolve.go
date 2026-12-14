@@ -253,6 +253,10 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			writeError("explicit source repository and immutable 40-character revision required", 400)
 			return
 		}
+		if tool.Source.Repository != "" && tool.Source != req.Source {
+			writeError("the original source repository and revision are frozen", 409)
+			return
+		}
 		model, ok := args["model"]
 		if !ok {
 			writeError("explicit local preparation model required", 400)

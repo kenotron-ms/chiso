@@ -613,6 +613,7 @@ export class ChisoChatCoordination extends LitElement {
     if(!call)return nothing;
     const response=this.resolveResponse?.workId===item.id && this.resolveResponse.callId===call.id ? this.resolveResponse : undefined;
     const result=response?.operation?.result;
+    const verified=item.resolveRun?.phase==='verified' && !!item.resolveRun.verification?.trim();
     return html`<div class="resolve-response">
       <p>Latest Smart Tool call: ${call.capability}.</p>
       <chiso-ui-button variant="quiet" size="small" ?disabled=${this.resolveResponseLoading} @click=${()=>void this.readResolveResponse(item,call.id)}>${this.resolveResponseLoading ? 'Reading Resolve response…' : 'Read Resolve response'}</chiso-ui-button>
@@ -621,7 +622,7 @@ export class ChisoChatCoordination extends LitElement {
         ${response.operation.error ? html`<p>${response.operation.error}</p>` : nothing}
         ${(result?.issues || []).map(issue=>html`<p>${issue.id ? html`<strong>Question ${issue.id}: </strong>` : nothing}${typeof issue.question==='string' ? issue.question : issue.question ? JSON.stringify(issue.question) : issue.message || issue.code}</p>`)}
         ${result ? html`<details><summary>Exact Resolve response</summary><pre>${JSON.stringify(result,null,2)}</pre></details>` : nothing}
-        <p>Awaiting independent verification.</p>` : nothing}
+        ${verified ? nothing : html`<p>Awaiting independent verification.</p>`}` : nothing}
     </div>`;
   }
   private linkedResolveExecution(item?:WorkItem,control=this.control):WorkExecution|undefined {
