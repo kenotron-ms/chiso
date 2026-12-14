@@ -4,6 +4,7 @@ import { customElement, state } from 'lit/decorators.js';
 import 'sonner-web-component';
 import { phoneNotificationMedia } from '../lib/notification-layout.js';
 import { ensurePopoverStyles } from '../lib/popover-support.js';
+import { containsComposed, nativeRegion, notifyNativeLayers, registerNativeSurface, type NativeRegion } from '../lib/native-browser-layers.js';
 import type { ConfigureOptions, Toast, ToastOptions } from 'sonner-web-component';
 interface SonnerElement extends HTMLElement { add(level:string, message:string, options?:ToastOptions):number; dismiss(id:number):void; configure(options:ConfigureOptions):void; getToasts():(Toast & {el:HTMLLIElement;pauseTimer():void;startTimer():void;measureHeight():number})[] }
 import { appNotifications, reportAppError, type NotificationReceipt } from '../lib/app-notifications.js';
@@ -33,12 +34,19 @@ export class ChisoNotificationHost extends LitElement {
   private pointers=new Set<number>();
   private interactionTask?:number;
   private phone?:boolean;
+  private nativeRoot?:ShadowRoot;
+  private nativePaint?:MutationObserver;
+  private nativeResize?:ResizeObserver;
+  private nativeRows=new Set<HTMLElement>();
+  private stopNativeSurface?:()=>void;
   static override styles = css`
     :host { font:var(--ui-text-md)/1.45 var(--ui-font-sans); color:var(--ui-text); }
     .announcer { position:absolute; width:var(--ui-space-px); height:var(--ui-space-px); overflow:hidden; clip-path:inset(50%); }
   `;
   override connectedCallback() {
     super.connectedCallback();
+    this.nativeResize=new ResizeObserver(()=>notifyNativeLayers(450));
+    this.stopNativeSurface=registerNativeSurface(this,this.nativeRegions);
     this.unsubscribe = appNotifications.subscribe(this.changed);
     document.addEventListener('visibilitychange', this.changed);
     window.addEventListener('focus', this.changed);
@@ -52,6 +60,9 @@ export class ChisoNotificationHost extends LitElement {
     void this.updateComplete.then(this.changed);
   }
   override disconnectedCallback() {
+    this.stopNativeSurface?.();this.stopNativeSurface=undefined;
+    this.nativePaint?.disconnect();this.nativeResize?.disconnect();
+    this.nativeRows.clear();this.nativeRoot=undefined;
     window.clearTimeout(this.interactionTask);
     this.pointers.clear();
     window.removeEventListener('resize',this.viewport);
@@ -79,7 +90,31 @@ export class ChisoNotificationHost extends LitElement {
     stack?.shadowRoot?.querySelectorAll<HTMLElement>('[data-sonner-toaster]').forEach(list=>{
       list.dataset.yPosition=phone ? 'top' : 'bottom';
     });
-
+    notifyNativeLayers(450);
+  };
+  private nativeChanged = () => {
+    const rows=new Set(this.nativeRoot?.querySelectorAll<HTMLElement>('[data-sonner-toast]') || []);
+    for(const row of this.nativeRows) if(!rows.has(row)) this.nativeResize?.unobserve(row);
+    for(const row of rows) if(!this.nativeRows.has(row)) this.nativeResize?.observe(row);
+    this.nativeRows=rows;
+    // Follow Sonner's existing 400ms CSS motion without taking gesture ownership.
+    notifyNativeLayers(450);
+  };
+  private nativeRegions = ():NativeRegion[] => {
+    const regions:NativeRegion[]=[];
+    let focused=this.nativeRoot?.activeElement;
+    while(focused?.shadowRoot?.activeElement) focused=focused.shadowRoot.activeElement;
+    for(const row of this.nativeRows) {
+      if(!row.isConnected || row.dataset.visible==='false' || Number(getComputedStyle(row).opacity)===0) continue;
+      const region=nativeRegion(row);
+      if(!region) continue;
+      regions.push(region);
+      if(focused instanceof HTMLElement && containsComposed(row,focused)) {
+        const ink=nativeRegion(focused);
+        if(ink?.PaintOutset) {ink.PaintOnly=true;regions.push(ink);}
+      }
+    }
+    return regions;
   };
   private changed = () => { this.revision++; if(this.pumping) { this.pumpAgain=true; return; } void this.pump(); };
   private interactionEnd = (event:PointerEvent) => {
@@ -125,14 +160,20 @@ export class ChisoNotificationHost extends LitElement {
       const stack = this.renderRoot.querySelector('sonner-toaster') as SonnerElement | null;
       if (!stack?.shadowRoot) return;
       ensurePopoverStyles(stack.shadowRoot);
+      if(this.nativeRoot!==stack.shadowRoot) {
+        this.nativeRoot=stack.shadowRoot;
+        this.nativePaint??=new MutationObserver(this.nativeChanged);
+        this.nativePaint.observe(stack.shadowRoot,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class','data-state','data-visible','data-swipe','data-expanded','data-index']});
+        this.nativeChanged();
+      }
       if(!this.adapted) this.phone=undefined;
       if (!this.adapted) {
         this.adapted = true;
         // The selected port currently pauses for hover/visibility, but not
         // keyboard focus. Its expand configuration pauses existing timers.
-        stack.shadowRoot.addEventListener('focusin', () => stack.configure({expand:true}));
+        stack.shadowRoot.addEventListener('focusin', () => {stack.configure({expand:true});this.nativeChanged();});
         stack.shadowRoot.addEventListener('focusout', () => {
-          queueMicrotask(()=>{if(!this.pointers.size && !stack.shadowRoot?.activeElement) stack.configure({expand:false});});
+          queueMicrotask(()=>{if(!this.pointers.size && !stack.shadowRoot?.activeElement) stack.configure({expand:false});this.nativeChanged();});
         });
         stack.shadowRoot.addEventListener('pointerdown', event => {
           this.pointers.add((event as PointerEvent).pointerId);
