@@ -6,6 +6,10 @@ const baseURL = process.env.STORYBOOK_URL || 'http://127.0.0.1:6006';
 const outputDir = process.env.STORYBOOK_REVIEW_DIR || new URL('../storybook-static/review-screenshots/', import.meta.url).pathname;
 const chromePath = process.env.CHROME_PATH;
 const captures = [
+  { file:'work-bubbles-collapsed.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]' },
+  { file:'work-bubbles-expanded.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
+  { file:'work-bubbles-phone.png', id:'work-floating-plans--phone', width:390, height:844, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
+  { file:'work-bubbles-narrow.png', id:'work-floating-plans--selected', width:320, height:844, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
   { file:'markdown-preview-phone.png', id:'screens-utility--markdown-narrow', width:390, height:844, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-767.png', id:'screens-utility--markdown-width-767', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
   { file:'markdown-preview-768.png', id:'screens-utility--markdown-width-768', width:1280, height:900, ready:'chiso-markdown-chunk[data-preview-visible] .md-h' },
@@ -229,6 +233,10 @@ try {
       if (capture.openActivity) {
         await page.locator('.activity-trigger').click();
         await page.locator('.activity-panel:popover-open').waitFor();
+      }
+      if (capture.openBubbles) {
+        await page.locator('chiso-work-bubbles').getByRole('button', {name:/Work #/}).click();
+        await page.locator('chiso-work-bubbles [role=region]:visible').first().waitFor();
       }
       if (capture.readyText) await page.getByText(capture.readyText, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30000 });
       await page.evaluate(() => document.fonts.ready);

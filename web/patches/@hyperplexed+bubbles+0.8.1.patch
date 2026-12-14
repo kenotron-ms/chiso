@@ -1,0 +1,397 @@
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/clamp.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/clamp.js
+index 1042a6f..48e99e6 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/clamp.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/clamp.js
+@@ -1,7 +1,7 @@
+ import { EDGE_MARGIN } from "../constants.js";
+-import { viewportHeight } from "../viewport.js";
++import { viewportTop, viewportBottom } from "../viewport.js";
+ /** Lowest top position that keeps the bottom edge gap. */
+-export const maxRestTop = (el) => viewportHeight() - el.offsetHeight - EDGE_MARGIN;
++export const maxRestTop = (el) => viewportBottom() - el.offsetHeight - EDGE_MARGIN;
+ /** Clamps a top position so the bubble keeps the edge gap from the top and bottom of the viewport. */
+-export const clampTop = (el, top) => Math.min(Math.max(top, EDGE_MARGIN), maxRestTop(el));
++export const clampTop = (el, top) => Math.min(Math.max(top, viewportTop() + EDGE_MARGIN), maxRestTop(el));
+ //# sourceMappingURL=clamp.js.map
+\ No newline at end of file
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/dismiss.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/dismiss.js
+index 8fb9c6a..a2eca0f 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/dismiss.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/dismiss.js
+@@ -2,7 +2,7 @@ import { startGlide } from "../behaviors/glide.js";
+ import { prefersReducedMotion } from "../behaviors/reduced-motion.js";
+ import { DISMISS_ATTRACT_RADIUS, DISMISS_CAPTURE_RADIUS } from "../constants.js";
+ import { createDismissTargetElement, DISMISS_TARGET_SIZE } from "../elements/dismiss-target.js";
+-import { viewportHeight, viewportWidth } from "../viewport.js";
++import { viewportLeft, viewportWidth, viewportHeight, viewportBottom } from "../viewport.js";
+ /** Gap between the resting target and the bottom of the screen. */
+ const BOTTOM_MARGIN = 24;
+ /** Extra slack before a captured bubble is released — prevents flicker at the boundary. */
+@@ -31,11 +31,11 @@ export const createDismissZone = (theme) => {
+     let settled = false;
+     let lastX = 0;
+     let lastY = 0;
+-    const restLeft = () => (viewportWidth() - DISMISS_TARGET_SIZE) / 2;
+-    const restTop = () => viewportHeight() - DISMISS_TARGET_SIZE - BOTTOM_MARGIN;
++    const restLeft = () => viewportLeft() + (viewportWidth() - DISMISS_TARGET_SIZE) / 2;
++    const restTop = () => viewportBottom() - DISMISS_TARGET_SIZE - BOTTOM_MARGIN;
+     const restCenterX = () => restLeft() + DISMISS_TARGET_SIZE / 2;
+     const restCenterY = () => restTop() + DISMISS_TARGET_SIZE / 2;
+-    const offScreenTop = () => viewportHeight() + DISMISS_TARGET_SIZE;
++    const offScreenTop = () => viewportBottom() + DISMISS_TARGET_SIZE;
+     const center = () => {
+         const rect = el.getBoundingClientRect();
+         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/fling.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/fling.js
+index d136ba8..7c569a4 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/fling.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/fling.js
+@@ -6,7 +6,7 @@ import { EDGE_MARGIN } from "../constants.js";
+ import { MAX_EDGE_DIP, REST_DISTANCE, REST_VELOCITY } from "../physics/config.js";
+ import { frictionDecay, projectDistance } from "../physics/friction.js";
+ import { springStep } from "../physics/spring.js";
+-import { viewportWidth } from "../viewport.js";
++import { viewportLeft, viewportTop, viewportRight } from "../viewport.js";
+ /**
+  * Simulates the bubble from release until it rests against a wall.
+  *
+@@ -41,17 +41,17 @@ export const startFling = (el, releaseVelocity, restitution, onRest) => {
+     }
+     // A bubble released outside the vertical bounds (dragged off-screen)
+     // springs back to the violated edge instead of teleporting to it.
+-    const verticalReturnEdge = rect.top < EDGE_MARGIN ? "top" : rect.top > maxRestTop(el) ? "bottom" : undefined;
++    const verticalReturnEdge = rect.top < viewportTop() + EDGE_MARGIN ? "top" : rect.top > maxRestTop(el) ? "bottom" : undefined;
+     const verticalReturnTarget = () => verticalReturnEdge === "top"
+-        ? EDGE_MARGIN
++        ? viewportTop() + EDGE_MARGIN
+         : verticalReturnEdge === "bottom"
+             ? maxRestTop(el)
+             : undefined;
+     // The off-screen dip cap arms only once the bubble is inside the screen:
+     // a throw from inside gets its overshoot capped at the wall, while a
+     // bubble released off-screen first springs back in uncapped.
+-    const minDipLeft = -MAX_EDGE_DIP;
+-    const maxDipLeft = () => viewportWidth() - el.offsetWidth + MAX_EDGE_DIP;
++    const minDipLeft = viewportLeft() - MAX_EDGE_DIP;
++    const maxDipLeft = () => viewportRight() - el.offsetWidth + MAX_EDGE_DIP;
+     let dipCapArmed = rect.left >= minDipLeft && rect.left <= maxDipLeft();
+     let x = { position: rect.left, velocity: releaseVelocity.x };
+     let y = { position: rect.top, velocity: releaseVelocity.y };
+@@ -77,8 +77,8 @@ export const startFling = (el, releaseVelocity, restitution, onRest) => {
+         }
+         y = { position: y.position + y.velocity * dt, velocity: y.velocity * frictionDecay(dt) };
+         const max = maxRestTop(el);
+-        if (y.position <= EDGE_MARGIN)
+-            y = { position: EDGE_MARGIN, velocity: -y.velocity * restitution };
++        if (y.position <= viewportTop() + EDGE_MARGIN)
++            y = { position: viewportTop() + EDGE_MARGIN, velocity: -y.velocity * restitution };
+         else if (y.position >= max)
+             y = { position: max, velocity: -y.velocity * restitution };
+     };
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/group/index.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/group/index.js
+index 044af11..a1f2d3a 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/group/index.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/group/index.js
+@@ -9,7 +9,7 @@ import { chooseSide } from "../../behaviors/snap.js";
+ import { EDGE_MARGIN, Z_BUBBLE_TOP } from "../../constants.js";
+ import { setBubbleHover, setBubblePressed } from "../../elements/bubble.js";
+ import { TOUCH_CHASE_RATE } from "../../physics/config.js";
+-import { viewportHeight, viewportWidth } from "../../viewport.js";
++import { viewportTop, viewportHeight, viewportRight, viewportBottom } from "../../viewport.js";
+ /** How close (px) a bubble must be to its row slot before its panel appears. */
+ const PANEL_APPEAR_DISTANCE = 100;
+ /** Initial speed (px/s) for entrances and exits — fast launch, long spring tail. */
+@@ -53,7 +53,7 @@ export const createBubbleGroup = (zone, callbacks, config) => {
+         callbacks.onChange();
+     };
+     /** Where the dock centers until an interaction teaches it otherwise. */
+-    const defaultCenterY = () => viewportHeight() * config.vertical;
++    const defaultCenterY = () => viewportTop() + viewportHeight() * config.vertical;
+     // All layout math sees only the docked members: a retiring bubble stops
+     // counting the moment its exit starts, so the others redistribute
+     // while it's still flying out.
+@@ -209,7 +209,7 @@ export const createBubbleGroup = (zone, callbacks, config) => {
+         return true;
+     };
+     /** Off-screen left position just past the group's docked side. */
+-    const offscreenLeft = (el) => side === "left" ? -(el.offsetWidth + EDGE_MARGIN) : viewportWidth() + EDGE_MARGIN;
++    const offscreenLeft = (el) => side === "left" ? -(el.offsetWidth + EDGE_MARGIN) : viewportRight() + EDGE_MARGIN;
+     return {
+         // Panels position off the group, not any one bubble: below the
+         // flock's centroid. At rest the open row is page-centered, so the
+@@ -374,7 +374,7 @@ export const createBubbleGroup = (zone, callbacks, config) => {
+                 return {
+                     left: exitSide === "left"
+                         ? -(member.el.offsetWidth + EDGE_MARGIN)
+-                        : viewportWidth() + EDGE_MARGIN,
++                        : viewportRight() + EDGE_MARGIN,
+                     top: member.el.getBoundingClientRect().top
+                 };
+             };
+@@ -405,9 +405,9 @@ export const createBubbleGroup = (zone, callbacks, config) => {
+             // screen keeps reversing smoothly from where it is.
+             const rect = member.el.getBoundingClientRect();
+             const gone = rect.right <= 0 ||
+-                rect.left >= viewportWidth() ||
++                rect.left >= viewportRight() ||
+                 rect.bottom <= 0 ||
+-                rect.top >= viewportHeight();
++                rect.top >= viewportBottom();
+             if (gone) {
+                 if (mode === "open") {
+                     member.el.style.left = `${rowSlot(member, docked()).left}px`;
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/group/layout.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/group/layout.js
+index 53d5af8..2c0277f 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/group/layout.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/group/layout.js
+@@ -1,6 +1,6 @@
+ import { chooseSide, getSnappedSide, sideRestLeft } from "../../behaviors/snap.js";
+ import { EDGE_MARGIN, ROW_GAP, STACK_OFFSET } from "../../constants.js";
+-import { viewportHeight, viewportWidth } from "../../viewport.js";
++import { viewportLeft, viewportTop, viewportWidth, viewportBottom } from "../../viewport.js";
+ /** Where the element already is — the no-op glide target. */
+ export const restingPosition = (el) => {
+     const rect = el.getBoundingClientRect();
+@@ -10,8 +10,8 @@ export const restingPosition = (el) => {
+ export const stackHalf = (count) => ((count - 1) * STACK_OFFSET) / 2;
+ /** Keeps the whole stack inside the vertical edge gaps. */
+ export const clampCenter = (center, el, count) => {
+-    const min = EDGE_MARGIN + el.offsetHeight / 2 + stackHalf(count);
+-    const max = viewportHeight() - EDGE_MARGIN - el.offsetHeight / 2 - stackHalf(count);
++    const min = viewportTop() + EDGE_MARGIN + el.offsetHeight / 2 + stackHalf(count);
++    const max = viewportBottom() - EDGE_MARGIN - el.offsetHeight / 2 - stackHalf(count);
+     return Math.min(Math.max(center, min), max);
+ };
+ /** Docked slot: pure function of the group center, side, and member index. */
+@@ -30,10 +30,11 @@ export const rowSlot = (member, row) => {
+     if (index === -1)
+         return restingPosition(member.el);
+     const width = member.el.offsetWidth;
+-    const total = row.length * width + (row.length - 1) * ROW_GAP;
++    const gap = row.length > 1 ? Math.min(ROW_GAP, (viewportWidth() - 2 * EDGE_MARGIN - row.length * width) / (row.length - 1)) : 0;
++    const total = row.length * width + (row.length - 1) * gap;
+     return {
+-        left: (viewportWidth() - total) / 2 + index * (width + ROW_GAP),
+-        top: EDGE_MARGIN
++        left: viewportLeft() + (viewportWidth() - total) / 2 + index * (width + gap),
++        top: viewportTop() + EDGE_MARGIN
+     };
+ };
+ /** The dock a landed member teaches the group: its side, and the stack center its slot implies. */
+diff --git a/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js b/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js
+index a5a95fc..9f96cd3 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js
++++ b/node_modules/@hyperplexed/bubbles/dist/behaviors/snap.js
+@@ -1,5 +1,5 @@
+ import { EDGE_MARGIN } from "../constants.js";
+-import { viewportWidth } from "../viewport.js";
++import { viewportLeft, viewportWidth, viewportRight } from "../viewport.js";
+ export const getSnappedSide = (el) => el.dataset.bubbleSide;
+ export const setSnappedSide = (el, side) => {
+     el.dataset.bubbleSide = side;
+@@ -8,7 +8,7 @@ export const clearSnappedSide = (el) => {
+     delete el.dataset.bubbleSide;
+ };
+ /** Which side the bubble should settle on, given where its center would coast to. */
+-export const chooseSide = (projectedCenterX) => projectedCenterX < viewportWidth() / 2 ? "left" : "right";
++export const chooseSide = (projectedCenterX) => projectedCenterX < viewportLeft() + viewportWidth() / 2 ? "left" : "right";
+ /** Resting left position against a side, honoring the edge gap. */
+-export const sideRestLeft = (el, side) => side === "left" ? EDGE_MARGIN : viewportWidth() - el.offsetWidth - EDGE_MARGIN;
++export const sideRestLeft = (el, side) => side === "left" ? viewportLeft() + EDGE_MARGIN : viewportRight() - el.offsetWidth - EDGE_MARGIN;
+ //# sourceMappingURL=snap.js.map
+\ No newline at end of file
+diff --git a/node_modules/@hyperplexed/bubbles/dist/elements/dismiss-target.js b/node_modules/@hyperplexed/bubbles/dist/elements/dismiss-target.js
+index c9c8db6..4b7137f 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/elements/dismiss-target.js
++++ b/node_modules/@hyperplexed/bubbles/dist/elements/dismiss-target.js
+@@ -1,3 +1,4 @@
++import { bubbleContainer } from "../viewport.js";
+ import { Z_DISMISS_TARGET } from "../constants.js";
+ import { BUBBLE_SIZE } from "../elements/bubble.js";
+ export const DISMISS_TARGET_SIZE = BUBBLE_SIZE * 2;
+@@ -52,7 +53,7 @@ export const createDismissTargetElement = (theme) => {
+     // Purely a pointer-drag affordance; keyboard dismissal has its own
+     // path, so assistive tech never needs to know this exists.
+     el.setAttribute("aria-hidden", "true");
+-    document.body.appendChild(el);
++    bubbleContainer().appendChild(el);
+     const setCaptured = (captured) => {
+         surface.style.scale = captured ? `${CAPTURED_SCALE}` : "1";
+     };
+diff --git a/node_modules/@hyperplexed/bubbles/dist/elements/live-region.js b/node_modules/@hyperplexed/bubbles/dist/elements/live-region.js
+index 14b27d6..e9dcd70 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/elements/live-region.js
++++ b/node_modules/@hyperplexed/bubbles/dist/elements/live-region.js
+@@ -1,3 +1,4 @@
++import { bubbleContainer } from "../viewport.js";
+ import { visuallyHidden } from "../elements/visually-hidden.js";
+ /**
+  * Two polite regions, announced into alternately. Re-setting a node to the
+@@ -19,7 +20,7 @@ export const createLiveRegion = () => {
+             el.setAttribute("aria-live", "polite");
+             el.setAttribute("aria-atomic", "true");
+             Object.assign(el.style, visuallyHidden);
+-            return document.body.appendChild(el);
++            return bubbleContainer().appendChild(el);
+         };
+         nodes = [make(), make()];
+         return nodes;
+diff --git a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
+index 505ac55..d0c9881 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
++++ b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
+@@ -2,7 +2,7 @@ import { prefersReducedMotion } from "../behaviors/reduced-motion.js";
+ import { EDGE_MARGIN, Z_PANEL } from "../constants.js";
+ import { BUBBLE_SIZE } from "../elements/bubble.js";
+ import { toCssLength } from "../panel-length.js";
+-import { viewportWidth } from "../viewport.js";
++import { bubbleContainer, viewportLeft, viewportRight, viewportBottom } from "../viewport.js";
+ /** Gap between the bubble and the panel below it. */
+ const PANEL_GAP = 18;
+ /** Panel top edge when the bubble rests at the active (top center) spot. */
+@@ -81,6 +81,7 @@ export const createPanel = (attachPoint, bubble, content, options) => {
+     // fixed, so % resolves against the scrollbar-free viewport while vw/vh
+     // would include page scrollbars.
+     const setAppearance = ({ theme, width, maxHeight }) => {
++        el.style.setProperty("--bubble-panel-cap", maxHeight === undefined ? "100%" : toCssLength(maxHeight));
+         el.style.width = `min(${toCssLength(width)}, calc(100% - ${EDGE_MARGIN * 2}px))`;
+         el.style.maxHeight =
+             maxHeight === undefined
+@@ -95,16 +96,17 @@ export const createPanel = (attachPoint, bubble, content, options) => {
+     surface.appendChild(content);
+     el.appendChild(caret);
+     el.appendChild(surface);
+-    document.body.appendChild(el);
++    bubbleContainer().appendChild(el);
+     const position = () => {
+         const point = attachPoint();
+         if (point === undefined)
+             return;
+-        const maxLeft = viewportWidth() - el.offsetWidth - EDGE_MARGIN;
++        const maxLeft = viewportRight() - el.offsetWidth - EDGE_MARGIN;
+         const centered = point.x - el.offsetWidth / 2;
+-        const left = Math.min(Math.max(centered, EDGE_MARGIN), maxLeft);
++        const left = Math.min(Math.max(centered, viewportLeft() + EDGE_MARGIN), maxLeft);
+         el.style.left = `${left}px`;
+         el.style.top = `${point.bottom + PANEL_GAP}px`;
++        el.style.maxHeight = `min(var(--bubble-panel-cap), ${Math.max(0, viewportBottom() - point.bottom - PANEL_GAP - EDGE_MARGIN)}px)`;
+         // The caret aims at this panel's own bubble, not the panel center.
+         const bubbleRect = bubble.getBoundingClientRect();
+         const aimed = bubbleRect.left + bubbleRect.width / 2 - left - CARET_SIZE / 2;
+diff --git a/node_modules/@hyperplexed/bubbles/dist/index.js b/node_modules/@hyperplexed/bubbles/dist/index.js
+index b9dbebf..da640c2 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/index.js
++++ b/node_modules/@hyperplexed/bubbles/dist/index.js
+@@ -1,3 +1,4 @@
++import { setBubbleHost, bubbleContainer } from "./viewport.js";
+ import { createDismissZone } from "./behaviors/dismiss.js";
+ import { makeDraggable } from "./behaviors/drag.js";
+ import { createBubbleGroup } from "./behaviors/group/index.js";
+@@ -15,6 +16,7 @@ export { bubbleThemes } from "./theme.js";
+  * for adding and removing bubbles.
+  */
+ export const createBubbles = (options) => {
++    setBubbleHost(options?.host);
+     let config = resolveOptions(options);
+     const bubbles = new Map();
+     // Ids whose exit animation is in flight. They stay registered so a
+@@ -105,11 +107,11 @@ export const createBubbles = (options) => {
+     // (the final row bubble deleted) focus returns there instead of stranding
+     // on <body>; a registered trigger is the fallback.
+     let returnFocusEl = null;
+-    const isInFlock = (node) => node !== null &&
++    const isInFlock = (node) => node instanceof Node &&
+         [...bubbles.values()].some((b) => b.el.contains(node) || b.panel?.contains(node) === true);
+     const onFocusIn = (event) => {
+-        if (!isInFlock(event.target))
+-            returnFocusEl = event.target;
++        if (!event.composedPath().some(node => isInFlock(node)))
++            returnFocusEl = event.composedPath()[0] ?? event.target;
+     };
+     const restoreFocus = () => {
+         for (const candidate of [returnFocusEl, ...triggers]) {
+@@ -177,11 +179,11 @@ export const createBubbles = (options) => {
+     // the click still reaches whatever the user pressed (the panel is
+     // non-modal). Lives only while the overlay does.
+     const onDocumentPointerDown = (event) => {
+-        const node = event.target instanceof Node ? event.target : null;
++        const node = event.composedPath().find(node => isInFlock(node)) ?? event.target;
+         for (const trigger of triggers)
+             if (trigger.contains(node))
+                 return;
+-        group?.onOutsidePointer(event.target);
++        group?.onOutsidePointer(node);
+     };
+     const ensureGroup = () => {
+         if (group)
+@@ -219,7 +221,8 @@ export const createBubbles = (options) => {
+         // Seed the return target with focus that predates the listener: a flock
+         // opened over an already-focused control (the listener attaches here, on
+         // the first add) still hands focus back when it empties.
+-        const preexisting = document.activeElement;
++        let preexisting = document.activeElement;
++        while (preexisting?.shadowRoot?.activeElement) preexisting = preexisting.shadowRoot.activeElement;
+         if (preexisting instanceof HTMLElement && preexisting !== document.body && !isInFlock(preexisting))
+             returnFocusEl = preexisting;
+         scheme = window.matchMedia("(prefers-color-scheme: dark)");
+@@ -260,7 +263,7 @@ export const createBubbles = (options) => {
+             // The bubble mounts before its panel so tab order flows bubble →
+             // panel content (createPanel appends to the body itself).
+             const el = createBubbleElement(themeTokens(), icon.el, options.label);
+-            document.body.appendChild(el);
++            bubbleContainer().appendChild(el);
+             const panelId = `bubble-panel-${options.id}`;
+             const panel = content.el
+                 ? createPanel(() => bubbleGroup.attachPoint(), el, content.el, {
+@@ -347,6 +350,7 @@ export const createBubbles = (options) => {
+             // Covers the never-added case; removeById tears down otherwise.
+             teardownGroup();
+             live.destroy();
++            setBubbleHost(undefined);
+         }
+     };
+ };
+diff --git a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
+index b3a7290..03c8904 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
++++ b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
+@@ -40,6 +40,8 @@ export interface BubbleTheme {
+ export type PanelLength = number | `${number}px` | `${number}%`;
+ /** Manager-wide configuration; every field is optional. */
+ export interface BubblesOptions {
++    /** Chiso: single app host; mount in its shadow root and use its usable viewport. */
++    host?: HTMLElement;
+     /**
+      * Preset color scheme. "auto" (the default) follows the browser's
+      * prefers-color-scheme, tracking changes live.
+diff --git a/node_modules/@hyperplexed/bubbles/dist/viewport.js b/node_modules/@hyperplexed/bubbles/dist/viewport.js
+index a3c30db..c595315 100644
+--- a/node_modules/@hyperplexed/bubbles/dist/viewport.js
++++ b/node_modules/@hyperplexed/bubbles/dist/viewport.js
+@@ -1,10 +1,15 @@
+-/**
+- * Usable viewport for layout math. window.innerWidth/innerHeight include
+- * any page scrollbars, but fixed-position elements live in the viewport
+- * that excludes them — innerWidth math butts right-docked elements
+- * against a vertical scrollbar. documentElement.clientWidth/clientHeight
+- * measure the scrollbar-free area.
+- */
+-export const viewportWidth = () => document.documentElement.clientWidth;
+-export const viewportHeight = () => document.documentElement.clientHeight;
+-//# sourceMappingURL=viewport.js.map
+\ No newline at end of file
++// Chiso integration: one application-level manager per document. All positions
++// remain viewport coordinates, including pointer events and DOM geometry.
++let host;
++export const setBubbleHost = (next) => {
++    if (next && host && host !== next) throw new Error("A bubble host already exists");
++    host = next;
++};
++export const bubbleContainer = () => host?.shadowRoot?.querySelector(".library") ?? document.body;
++const bounds = () => host?.getBoundingClientRect();
++export const viewportLeft = () => bounds()?.left ?? 0;
++export const viewportTop = () => bounds()?.top ?? 0;
++export const viewportWidth = () => bounds()?.width ?? document.documentElement.clientWidth;
++export const viewportHeight = () => bounds()?.height ?? document.documentElement.clientHeight;
++export const viewportRight = () => viewportLeft() + viewportWidth();
++export const viewportBottom = () => viewportTop() + viewportHeight();

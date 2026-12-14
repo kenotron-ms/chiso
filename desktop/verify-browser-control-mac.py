@@ -282,7 +282,8 @@ def verify_floating_plans():
         native("press", "Close")
         wait_for("native Work menu dismissed", lambda: not has_control("Unwatch Work"))
 
-    label = "Work #1: 0% plan complete. Open plan. Arrow keys move; Delete removes bubble."
+    # The last selected Work leads the library's overlapping collapsed stack.
+    label = "Work #2: 0%"
     wait_for("global native Work bubble", lambda: has_control(label))
     # Restore the existing utility tab through its real controls after the
     # terminal roundtrip. The agent control API intentionally cannot close tabs.
@@ -301,6 +302,8 @@ def verify_floating_plans():
         return json.loads(result.stdout) if result.returncode == 0 else None
 
     point = wait_for("painted native input after terminal roundtrip", painted_input)
+    dock = json.loads(subprocess.run(
+        [helper, "control-point", label], capture_output=True, text=True, check=True).stdout)
     native("drag-control", label, str(point["x"]), str(point["y"]))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
     def drag_arrived():
@@ -308,16 +311,18 @@ def verify_floating_plans():
         if result.returncode != 0:
             return False
         actual = json.loads(result.stdout)
-        return abs(actual["x"] - point["x"]) < 8 and abs(actual["y"] - point["y"]) < 8
+        # The library flings back to the window edge, retaining real drag
+        # movement. Free interior placement was the interaction regression.
+        return abs(actual["x"] - dock["x"]) < 8 and abs(actual["y"] - dock["y"]) > 10
 
-    wait_for("real native drag destination", drag_arrived)
+    wait_for("real native edge docking after drag", drag_arrived)
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-over-native-view.png")], check=True)
     native("click-control", label)
     wait_for("physical bubble click above the native browser", lambda: has_control("Unwatch Work"))
     subprocess.run(["screencapture", "-x", str(captures / "work-bubbles-native-card.png")], check=True)
     native("click-control", "Unwatch Work")
     wait_for("first native bubble removed", lambda: not has_control(label))
-    second = label.replace("Work #1", "Work #2")
+    second = label.replace("Work #2", "Work #1")
     native("click-control", second)
     wait_for("remaining native plan card", lambda: has_control("Unwatch Work"))
     native("click-control", "Unwatch Work")
