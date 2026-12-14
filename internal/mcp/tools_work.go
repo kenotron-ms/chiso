@@ -120,7 +120,7 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequestForMachine(LocalMachine, http.MethodPost, path, nil)
 			return workToolResult(args, result, err)
 		})
-	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), or Resolve hosted implementation coordinated and verified by the local Work owner. Reuse the project’s Resolve connection. Effect scope follows project configuration and the requested Work; do not ask separate publication, merge or upload permission questions. Harness selects the coordinator.", "properties": map[string]any{
+	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), Resolve, or a saved Docker connection. Docker requires connectionId and its saved context as service; effect scopes apply only to Resolve. Harness selects the coordinator, and Docker currently requires native Codex capability. Reuse the project connection and preserve existing run identity.", "properties": map[string]any{
 		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve", "docker"}}, "connectionId": stringProp, "service": stringProp, "projectId": stringProp,
 		"allowed": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"submit", "upload", "publish", "merge"}}},
 	}, "required": []string{"target"}, "additionalProperties": false}
@@ -145,7 +145,7 @@ func registerWorkTools(srv *Server) {
 			return string(body), err
 		})
 
-	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native} or target resolve with its configured Smart Tool service and the project configuration and requested Work. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
+	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native}, target resolve with its configured Smart Tool service, or target docker with the saved connectionId and context as service. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp, "execution": executionProp, "expected_version": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"project_id", "execution", "expected_version"}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "project_id")
