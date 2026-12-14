@@ -1097,7 +1097,7 @@ export class ChisoApp extends LitElement {
       const chat = sdkChats.chats.find(item => item.id === this._lastSelectedSDKChatId && !item.archived)
         || sdkChats.chats.find(item => !item.archived);
       if (!chat) return;
-      this._selectMainSurface(chat.id);
+      this._selectMainSurface(chat.id, 'push', false, undefined, false, chat.remoteHost || '');
     }
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.openBrowserUtility());
   };
@@ -2897,7 +2897,7 @@ export class ChisoApp extends LitElement {
     return chatHost(id);
   }
 
-  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController, preserveStartup = false): void {
+  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController, preserveStartup = false, targetHost?: string): void {
     if(intent && !this._workViewIntentCurrent(intent))return;
     const previousView = this._sdkChatId, previousHost = this._selectedChatHost;
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
@@ -2917,10 +2917,10 @@ export class ChisoApp extends LitElement {
     if (chatId) this._lastSelectedSDKChatId = chatId;
     (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = chatId ?? '';
     const route = history === 'none' ? new URLSearchParams(window.location.hash.slice(1)) : null;
-    const host = chatId ? route?.get('chat') === chatId ? route.get('host') || '' : chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '' : '';
+    const host = chatId ? targetHost ?? (route?.get('chat') === chatId ? route.get('host') || '' : chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '') : '';
     const unchanged = previousView === view && previousHost === host;
     this._selectedChatHost = host;
-    if (chatId && host) rememberChatHost(chatId, host);
+    if (chatId) rememberChatHost(chatId, host);
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     this._syncTerminalConnection();
@@ -3221,8 +3221,7 @@ export class ChisoApp extends LitElement {
       const owner = await read<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`).catch(() => undefined);
       if (!current()) return;
       if (owner?.id === ownerId && !owner.archived) {
-        rememberChatHost(ownerId, host);
-        this._selectMainSurface(ownerId,fromHash ? 'none' : 'push',true,intent);
+        this._selectMainSurface(ownerId,fromHash ? 'none' : 'push',true,intent,false,host);
         this._jobEditorChatId = '';
         this._newChatForJob = false;
         this._closeDrawer();
@@ -3246,8 +3245,7 @@ export class ChisoApp extends LitElement {
       await this._showChatReference({sessionId:detail.sessionId, host:detail.host || ''});
       return;
     }
-    if (detail.host !== undefined) rememberChatHost(detail.sessionId, detail.host);
-    this._selectMainSurface(detail.sessionId);
+    this._selectMainSurface(detail.sessionId,'push',false,undefined,false,detail.host);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
@@ -3257,8 +3255,7 @@ export class ChisoApp extends LitElement {
     if(intent && !this._workViewIntentCurrent(intent))return;
     this._workNavigation?.abort();
     const sameConversation = this._sdkChatId === sessionId && this._chatHostForSurface(sessionId) === host;
-    rememberChatHost(sessionId, host);
-    this._selectMainSurface(sessionId,replace ? 'replace' : 'push',false,intent);
+    this._selectMainSurface(sessionId,replace ? 'replace' : 'push',false,intent,false,host);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
@@ -3348,8 +3345,7 @@ export class ChisoApp extends LitElement {
       return;
     }
     this._paletteProjectPanel = null;
-    rememberChatHost(chat.id,chat.remoteHost||'');
-    this._onChatOpen(new CustomEvent('chat-open',{detail:{sessionId:chat.id}}));
+    this._onChatOpen(new CustomEvent('chat-open',{detail:{sessionId:chat.id,host:chat.remoteHost||''}}));
     if (target.kind === 'chat') return;
     await this.updateComplete;
     const view=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
