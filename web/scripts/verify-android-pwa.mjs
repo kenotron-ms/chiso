@@ -3,6 +3,7 @@ import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {verifyNotificationTouch} from './verify-notification-touch.mjs';
 
 const work=process.env.CHISO_ANDROID_PWA_WORK;
 const serial=process.env.CHISO_ANDROID_PWA_SERIAL;
@@ -173,6 +174,21 @@ try{
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   result.warm={authenticatedNamespace:await page.locator('meta[name=chiso-account-scope]').getAttribute('content'),draft:await page.getByRole('textbox',{name:'Message',exact:true}).inputValue()};
   assert(/^[a-f0-9]{64}$/.test(result.warm.authenticatedNamespace||'')&&result.warm.draft===draft);
+  phase='notification-native-touch';console.log('PHASE',phase);
+  result.notifications=await verifyNotificationTouch(page,{
+    nativeTap:labels=>tap(labels),screenshot,
+    nativeSwipe:async label=>{
+      const node=(await tree()).find(node=>node.enabled==='true'&&[node.text,node['content-desc']].includes(label));
+      const bounds=node?.bounds?.match(/\d+/g)?.map(Number);
+      assert(bounds?.length===4,'Native Android swipe target unavailable');
+      const [left,top,right,bottom]=bounds;
+      const y=Math.round((top+bottom)/2),start=Math.round(left+(right-left)*.2),end=Math.round(left+(right-left)*.75);
+      adb('shell','input','swipe',String(start),String(y),String(end),String(y),'180');
+      return {source:'adb shell input swipe',bounds,start,end,y,durationMs:180};
+    },
+  });
+  assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
+  await save();
   phase='settings-back-browser';console.log('PHASE',phase);await verifySettingsBack(page,'browser');
   phase='install-from-Chrome';console.log('PHASE',phase);await screenshot('chrome-before-install');
   const before=packages();
@@ -254,6 +270,7 @@ try{
   result.status='PASS';await screenshot('installed-pwa-reconnected');await save();
   console.log('ANDROID_CHROME_PWA_PASS',JSON.stringify(result));
 }catch(error){
+  if(error.notificationTouchEvidence)result.notifications=error.notificationTouchEvidence;
   result.status=String(error).includes('BLOCKED-')?'BLOCKED':'FAIL';result.phase=phase;result.error=String(error);
   await screenshot('FAIL-Android-PWA').catch(()=>{});
   await tree().catch(()=>{});

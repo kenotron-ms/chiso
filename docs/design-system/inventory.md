@@ -161,3 +161,5 @@ This is a scoped exception to web `--ui-*` tokens and Storybook. The native
 palette matches the Chiso launcher, while the working web app continues using the
 existing component library. Real Android screenshots of the welcome, install and
 ready states are in [Android setup](../images/android-linux-setup.png).
+
+Notification cards share the `notificationCard` template across Sonner and history: a native primary body button, separate round 44px shared Dismiss button, and sibling history controls. Passive cards expose no primary control. `UI/Notification card` catalogs actionable, passive, history and phone states. The pinned Sonner patch retains library motion and repairs pointer cancellation/capture and interaction timers.

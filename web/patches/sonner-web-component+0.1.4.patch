@@ -1,0 +1,149 @@
+diff --git a/node_modules/sonner-web-component/dist/index-c45skt9c.js b/node_modules/sonner-web-component/dist/index-c45skt9c.js
+index ad4be76..bea257f 100644
+--- a/node_modules/sonner-web-component/dist/index-c45skt9c.js
++++ b/node_modules/sonner-web-component/dist/index-c45skt9c.js
+@@ -865,7 +865,7 @@ class SonnerToast {
+     }
+     this.measureHeight();
+     if (this.type !== "loading") {
+-      if (this.duration === Infinity) {
++      if (this.duration === Infinity && data.duration === undefined && data.type !== undefined) {
+         this.duration = defaultDuration;
+       }
+       this.clearTimer();
+@@ -951,31 +951,51 @@ class SonnerToast {
+       direction: null,
+       startX: 0,
+       startY: 0,
+-      startTime: null
++      startTime: null,
++      pointer: null,
++      moved: false,
++      suppressClick: false
+     };
++    const reset = () => {
++      el.style.setProperty("--swipe-amount-x", "0px");
++      el.style.setProperty("--swipe-amount-y", "0px");
++      el.dataset.swipe = "idle";
++      swipe.direction = null;
++      swipe.startTime = null;
++      swipe.pointer = null;
++    };
++    el.addEventListener("click", (e) => {
++      if (e.detail && swipe.suppressClick) {
++        e.preventDefault();
++        e.stopImmediatePropagation();
++      }
++    }, true);
+     el.addEventListener("pointerdown", (e) => {
+-      if (e.button === 2 || this.type === "loading" || !this.dismissible)
++      if (!e.isPrimary || e.button !== 0 || swipe.pointer !== null || this.type === "loading" || !this.dismissible)
+         return;
+       swipe.startTime = new Date;
+       swipe.direction = null;
+-      const target = e.target;
+-      target.setPointerCapture(e.pointerId);
+-      if (target.tagName === "BUTTON")
+-        return;
++      swipe.pointer = e.pointerId;
++      swipe.moved = false;
++      swipe.suppressClick = false;
+       el.dataset.swipe = "active";
+       swipe.startX = e.clientX;
+       swipe.startY = e.clientY;
+     });
+     el.addEventListener("pointermove", (e) => {
+-      if (!swipe.startTime || !this.dismissible)
++      if (!swipe.startTime || swipe.pointer !== e.pointerId || !this.dismissible)
+         return;
+       if ((window.getSelection?.()?.toString().length ?? 0) > 0)
+         return;
+       const xDelta = e.clientX - swipe.startX;
+       const yDelta = e.clientY - swipe.startY;
+       const allowed = this.#getAllowedSwipeDirections();
+-      if (!swipe.direction && (Math.abs(xDelta) > 1 || Math.abs(yDelta) > 1)) {
++      if (Math.max(Math.abs(xDelta), Math.abs(yDelta)) >= 10) swipe.moved = true;
++      if (!swipe.direction && swipe.moved) {
+         swipe.direction = Math.abs(xDelta) > Math.abs(yDelta) ? "x" : "y";
++        // Keep tap targets intact; transfer capture only once a swipe owns the gesture.
++        if (swipe.direction === "x" || allowed.includes("top") || allowed.includes("bottom"))
++          el.setPointerCapture(e.pointerId);
+       }
+       const amount = { x: 0, y: 0 };
+       const dampen = (delta) => 1 / (1.5 + Math.abs(delta) / 20);
+@@ -1001,9 +1021,11 @@ class SonnerToast {
+       el.style.setProperty("--swipe-amount-x", `${amount.x}px`);
+       el.style.setProperty("--swipe-amount-y", `${amount.y}px`);
+     });
+-    el.addEventListener("pointerup", () => {
+-      if (!swipe.startTime || !this.dismissible)
++    el.addEventListener("pointerup", (e) => {
++      if (!swipe.startTime || swipe.pointer !== e.pointerId || !this.dismissible)
+         return;
++      swipe.suppressClick = swipe.moved;
++      if ((window.getSelection?.()?.toString().length ?? 0) > 0) { reset(); return; }
+       const amtX = parseFloat(el.style.getPropertyValue("--swipe-amount-x")) || 0;
+       const amtY = parseFloat(el.style.getPropertyValue("--swipe-amount-y")) || 0;
+       const elapsed = Date.now() - swipe.startTime.getTime();
+@@ -1013,20 +1035,23 @@ class SonnerToast {
+         const outDirection = swipe.direction === "x" ? amtX > 0 ? "right" : "left" : amtY > 0 ? "down" : "up";
+         el.dataset.swipe = "committed";
+         el.dataset.swipeDirection = outDirection;
++        swipe.pointer = null;
++        swipe.startTime = null;
+         this.dismiss();
+         return;
+       }
+-      el.style.setProperty("--swipe-amount-x", "0px");
+-      el.style.setProperty("--swipe-amount-y", "0px");
+-      el.dataset.swipe = "idle";
+-      swipe.direction = null;
+-      swipe.startTime = null;
+-    });
+-    el.addEventListener("dragend", () => {
+-      el.dataset.swipe = "idle";
+-      swipe.direction = null;
+-      swipe.startTime = null;
++      reset();
+     });
++    const cancel = (e) => {
++      if (swipe.pointer !== e.pointerId) return;
++      // A child's implicit capture loss during transfer is not a canceled swipe.
++      if (e.type === "lostpointercapture" && (e.target !== el || el.hasPointerCapture(e.pointerId))) return;
++      swipe.suppressClick = true;
++      reset();
++    };
++    el.addEventListener("pointercancel", cancel);
++    el.addEventListener("lostpointercapture", cancel);
++    el.addEventListener("dragend", reset);
+   }
+ }
+ 
+@@ -1423,9 +1448,16 @@ class SonnerToaster {
+       if (e.target instanceof HTMLElement && e.target.dataset.dismissible === "false")
+         return;
+       group.interacting = true;
++      this.#updateAll();
+     });
+-    listEl.addEventListener("pointerup", () => {
++    const finishInteraction = () => {
+       group.interacting = false;
++      this.#updateAll();
++    };
++    listEl.addEventListener("pointerup", finishInteraction);
++    listEl.addEventListener("pointercancel", finishInteraction);
++    listEl.addEventListener("lostpointercapture", (e) => {
++      if (e.target instanceof HTMLElement && e.target.hasAttribute("data-sonner-toast") && !e.target.hasPointerCapture(e.pointerId)) finishInteraction();
+     });
+     this.#groups.set(key, group);
+     this.#updateGroupStyles(group);
+@@ -1572,7 +1604,8 @@ class SonnerToaster {
+     group.lastToastTime = now;
+     requestAnimationFrame(() => {
+       t.mount();
+-      t.startTimer();
++      if (group.expanded || group.interacting || this.#config.expand || this.#documentHidden) t.pauseTimer();
++      else t.startTimer();
+     });
+     return id;
+   }

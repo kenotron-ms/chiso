@@ -38,6 +38,10 @@ export function notificationOriginLabel(n:AppNotification):string {
 export function notificationDescription(n:AppNotification):string | undefined {
   return [notificationOriginLabel(n),n.detail].filter(Boolean).join('\n') || undefined;
 }
+export function notificationActionLabel(n:AppNotification):string | undefined {
+  if(!(n.workId || n.sessionId || n.repo || n.sourceId || actions.has(n.id))) return undefined;
+  return n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat');
+}
 export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
 const key = browserStorageKey('muxterm:notifications:v2');
 const windowIdKey = key + ':window';

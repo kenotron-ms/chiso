@@ -13,6 +13,7 @@ import { DockviewComponent } from 'dockview-core';
 import dockviewCss from 'dockview-core/dist/styles/dockview.css?inline';
 import xtermCss from '@xterm/xterm/css/xterm.css?inline';
 import { terminalRegistry } from '../lib/terminal-registry.js';
+import { notificationOwnsFocus } from '../lib/notification-focus.js';
 import { chisoLog } from '../lib/chiso-log.js';
 import type { CloseTarget, SessiondPaneInfo, LayoutCommand } from '../types.js';
 import { store } from '../state.js';
@@ -1614,7 +1615,7 @@ export class ChisoDock extends LitElement {
                 if (focusToken !== this._focusRestoreToken) return;
                 if (this._panels.get(paneId)?.api.setActive) {
                   this._panels.get(paneId)?.api.setActive();
-                  terminalRegistry.focus(paneId);
+                  if (!notificationOwnsFocus()) terminalRegistry.focus(paneId);
                 }
                 // Terminal attachment may focus another group after fromJSON.
                 // Keep dockview's focus events from replacing the chosen pane

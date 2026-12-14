@@ -29,6 +29,7 @@ import type { StructuredSnapshot, SnapshotSource } from './snapshot.js';
 import type { ResolvedConfig } from './config.js';
 import { DEFAULT_RESOLVED_CONFIG } from './config.js';
 import { store } from '../state.js';
+import { notificationOwnsFocus } from './notification-focus.js';
 
 /**
  * Build an xterm.js Terminal options object from a ResolvedConfig.
@@ -726,7 +727,7 @@ export const terminalRegistry = {
         // dockview's onDidFocus would activate that pane's group, and the last
         // attach would clobber the restored active-group selection. Focusing only
         // the active pane keeps the restored cross-group selection intact.
-        if (focus) entry.term.focus();
+        if (focus && !notificationOwnsFocus()) entry.term.focus();
         requestAnimationFrame(() => terminalRegistry._settleAndDrain(paneId));
       };
       // Fall back to opening immediately if the font fails to load (e.g. offline).
@@ -736,7 +737,7 @@ export const terminalRegistry = {
         { pending: entry.pendingData.length, ready: entry.ready });
       // Move host element into the new container.
       container.appendChild(entry.hostEl);
-      if (focus) entry.term.focus();
+      if (focus && !notificationOwnsFocus()) entry.term.focus();
     }
 
     // NOTE: xterm.js's stylesheet is injected deterministically into chiso-app's
