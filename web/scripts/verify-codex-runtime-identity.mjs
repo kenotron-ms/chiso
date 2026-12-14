@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFile as callbackExec } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, writeFile, cp, realpath, chmod, copyFile, rename, symlink, stat, utimes } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, writeFile, rm, cp, realpath, rename, symlink, stat, utimes } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ const execFile = promisify(callbackExec);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const binary = process.env.CHISO_RUNTIME_VERIFY_BINARY;
 const native = process.env.CHISO_RUNTIME_VERIFY_CODEX;
+const nativeUpdate = process.env.CHISO_RUNTIME_VERIFY_CODEX_UPDATE;
 const artifacts = process.env.CHISO_RUNTIME_VERIFY_DIR;
 const store = process.env.CHISO_RUNTIME_VERIFY_STORE || 'file';
 const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
@@ -32,8 +33,12 @@ const base = `http://127.0.0.1:${port}`;
 assert.equal(await fetch(base, { signal: AbortSignal.timeout(1000) }).then(() => true).catch(() => false), false, 'Verification port is occupied; inspect its owner');
 const profile = `work264-${process.pid}-${randomBytes(3).toString('hex')}`;
 const provider = await startRuntimeProvider();
-const executable = join(fixture, 'native', basename(await realpath(native)));
-await cp(dirname(await realpath(native)), dirname(executable), { recursive: true });
+const nativeFile = await realpath(native);
+const initialPackage = join(fixture, 'native');
+await cp(dirname(nativeFile), initialPackage, { recursive: true });
+const executable = join(fixture, 'command', basename(nativeFile));
+await mkdir(dirname(executable));
+await symlink(join(initialPackage, basename(nativeFile)), executable);
 const roots = ['root-a', 'root-b'].map(name => join(fixture, name));
 const codeRoot = join(fixture, 'codex-home');
 const cwd = join(fixture, 'project');
@@ -62,25 +67,38 @@ const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'SystemRoot', '
 Object.assign(env, { HOME: fixtureHome, TMPDIR: '/tmp', CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: executable, CHISO_SDK_CHAT_SIDECAR: join(root, 'sdk-chat/sidecar.mjs'), CHISO_DEV_CACHE_HOME: join(fixture, 'cache') });
 const nativeVersion = (await execFile(executable, ['--version'], { env })).stdout.trim();
 assert.match(nativeVersion, /^codex-cli \d/);
+const updateFile = nativeUpdate ? await realpath(nativeUpdate) : nativeFile;
+const updateVersion = (await execFile(updateFile, ['--version'], { env })).stdout.trim();
+assert.match(updateVersion, /^codex-cli \d/);
+if (nativeUpdate) assert.notEqual(updateVersion, nativeVersion, 'Version-upgrade qualification requires different native versions');
 let keyringCreated = false;
 async function nativeLogin(account) {
   assert.equal(store, 'keyring'); assert.ok(apiKeyFixture);
   const unusedFile = await readFile(join(codeRoot, 'auth.json'), 'utf8').catch(() => JSON.stringify(authValue()));
-  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  // The CLI reads to EOF. A private regular file makes EOF unambiguous on
+  // Darwin as well as Linux; its descriptor is the only credential transport.
+  const inputPath = join(fixture, 'keyring-input-' + randomBytes(6).toString('hex'));
+  await writeFile(inputPath, 'fixture-native-api-key-' + account + String.fromCharCode(10), { mode: 0o600, flag: 'wx' });
+  const input = await open(inputPath, 'r');
+  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: [input.fd, 'pipe', 'pipe'] });
+  const exited = new Promise(resolve => {
+    child.once('error', error => resolve({ exitCode: null, signal: null, spawnError: error.code }));
+    child.once('exit', (exitCode, signal) => resolve({ exitCode, signal }));
+  });
   let output = '', timedOut = false;
   const started = Date.now();
   const collect = data => { output = (output + data).slice(-2000); };
   child.stdout.on('data', collect); child.stderr.on('data', collect);
-  child.stdin.end('fixture-native-api-key-' + account + '\n');
   const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, 10000);
   try {
-    const exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
-    const observation = { exitCode, signal: child.signalCode, timedOut, elapsedMs: Date.now() - started,
+    await input.close(); await rm(inputPath);
+    const outcome = await exited;
+    const observation = { ...outcome, timedOut, elapsedMs: Date.now() - started,
       diagnostic: output.replace(/fixture-native-api-key-[^\s"']+/g, '[fixture-key]').slice(-1000) };
     (evidence.nativeKeyringLogins ||= []).push(observation);
-    assert.equal(exitCode, 0, 'Owned native keyring login failed: ' + JSON.stringify(observation));
+    assert.equal(outcome.exitCode, 0, 'Owned native keyring login failed: ' + JSON.stringify(observation));
   }
-  finally { clearTimeout(timer); }
+  finally { clearTimeout(timer); await input.close().catch(() => {}); await rm(inputPath, { force: true }); }
   keyringCreated = true;
   // Native keyring login removes its fallback file. Recreate the same unused
   // fixture so this verification proves native store identity, not file churn.
@@ -93,7 +111,7 @@ const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const air = join(fixture, 'air');
 await writeFile(air, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(join(fixture, 'server.pid'))}\nprintf '%s\\n' "$XDG_RUNTIME_DIR" > ${quote(join(fixture, 'runtime.path'))}\nexec ${quote(binary)} serve --addr 127.0.0.1:${port} --no-auth\n`, { mode: 0o700 });
 let server, browser, page, serverLog = '';
-const evidence = { platform: process.platform + '/' + process.arch, nativeVersion, profile, store, apiKeyFixture, cases: [], provider: provider.observations };
+const evidence = { platform: process.platform + '/' + process.arch, nativeVersion, updateVersion, profile, store, apiKeyFixture, cases: [], provider: provider.observations };
 const until = async (label, inspect, ms = 45000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) { const value = await inspect(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
@@ -208,8 +226,13 @@ try {
   } else await refused('account boundary', () => writeFile(authPath, JSON.stringify(authValue(4, 'another-fixture-workspace'))), () => writeFile(authPath, originalAuth));
   const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
   await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));
-  await copyFile(executable, executable + '.next'); await chmod(executable + '.next', 0o700); await rename(executable + '.next', executable);
-  await new Promise(resolve => setTimeout(resolve, 6500)); await unchanged('real native executable replacement while active');
+  // Match a versioned native installation: accepted work retains its original
+  // executable and helpers while new launches resolve the updated command.
+  const updatedPackage = join(fixture, 'native-update');
+  await cp(dirname(updateFile), updatedPackage, { recursive: true });
+  await symlink(join(updatedPackage, basename(updateFile)), executable + '.next'); await rename(executable + '.next', executable);
+  assert.equal((await execFile(executable, ['--version'], { env })).stdout.trim(), updateVersion);
+  await new Promise(resolve => setTimeout(resolve, 6500)); await unchanged(nativeUpdate ? `native version upgrade deferred ${nativeVersion} to ${updateVersion}` : 'same-version native identity replacement while active');
   const steerId = randomBytes(16).toString('hex');
   const steer = await api(`/api/sdk-chats/${primary.id}`, { id: steerId, content: 'CHURN_STEER_CONFIRMED', expectedGenerationId: before.nativeActivityGeneration });
   assert.equal(steer.status, 202, JSON.stringify(steer)); evidence.steer = { id: steerId, result: steer };
@@ -236,6 +259,7 @@ try {
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'UNSENT_DRAFT_264');
   const resumeId = randomBytes(16).toString('hex'); const resumed = await api(`/api/sdk-chats/${primary.id}`, { id: resumeId, content: 'Reply NATIVE_PROVIDER_CONFIRMED after resuming the same native thread.' }); assert.equal(resumed.status, 202, JSON.stringify(resumed));
   const restored = await settle(primary.id); assert.equal(restored.nativeId, before.nativeId); evidence.restored = restored;
+  assert.equal((await execFile(executable, ['--version'], { env })).stdout.trim(), updateVersion);
   const finalHistory = await history(primary.id); assert.ok(finalHistory.some(event => event.type === 'input.accepted' && event.inputId === resumeId));
   await writeFile(join(artifacts, 'native-history.json'), JSON.stringify(finalHistory, null, 2));
   await page.screenshot({ path: join(artifacts, 'resumed-draft-desktop.png'), animations: 'disabled' });
@@ -245,7 +269,7 @@ try {
   assert.ok(provider.observations.some(row => row.path === '/v2/responses'), 'Actual native inference must use the changed provider route');
   if (apiKeyFixture) assert.ok(provider.observations.filter(row => row.path.endsWith('/responses')).every(row => row.fixtureApiKey), 'Actual native inference must use only the scoped fixture key');
   evidence.cases.push({ case: 'genuine config change adopted by actual native inference', path: '/v2/responses', instanceId: evidence.configAdopted.instanceId });
-  evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
+  evidence.result = 'passed'; console.log(JSON.stringify({ result: evidence.result, platform: evidence.platform, nativeVersion, updateVersion, cases: evidence.cases.length, before: baseline.instanceId, after: evidence.adopted.instanceId, nativeId: before.nativeId }));
 } catch (error) {
   evidence.error = String(error); console.error(error); process.exitCode = 1;
   if (page) {

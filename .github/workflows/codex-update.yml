@@ -35,9 +35,11 @@ jobs:
           - runner: macos-26
             platform: darwin/arm64
             target: aarch64-apple-darwin
+            update_sha256: b945d88aa513c6eaa7bb8cacf8e81622e87653e72b205babacd8962362000915
           - runner: macos-26-intel
             platform: darwin/x64
             target: x86_64-apple-darwin
+            update_sha256: a90885a085ac952293f87ce98e521948bf9cdb2482e003a76bc64a862e67932c
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -65,6 +67,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/native-codex.tar.gz" -C "$RUNNER_TEMP/native-codex"
           native_command=$(python3 -c 'import os,pathlib; print(next(p for p in pathlib.Path(os.environ["RUNNER_TEMP"],"native-codex").rglob("codex") if p.is_file() and os.access(p,os.X_OK)))')
           echo "CHISO_RUNTIME_VERIFY_CODEX=$native_command" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/native-codex-update"
+          curl --fail --location --retry 3 "https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-${{ matrix.target }}.tar.gz" -o "$RUNNER_TEMP/native-codex-update.tar.gz"
+          echo "${{ matrix.update_sha256 }}  $RUNNER_TEMP/native-codex-update.tar.gz" | shasum -a 256 --check
+          tar -xzf "$RUNNER_TEMP/native-codex-update.tar.gz" -C "$RUNNER_TEMP/native-codex-update"
+          native_update=$(python3 -c 'import os,pathlib; print(next(p for p in pathlib.Path(os.environ["RUNNER_TEMP"],"native-codex-update").rglob("codex") if p.is_file() and os.access(p,os.X_OK)))')
+          echo "CHISO_RUNTIME_VERIFY_CODEX_UPDATE=$native_update" >> "$GITHUB_ENV"
       - name: Observe native churn, steering, scope fences and update adoption
         env:
           CHISO_RUNTIME_VERIFY_BINARY: ${{ runner.temp }}/chiso-runtime-identity
