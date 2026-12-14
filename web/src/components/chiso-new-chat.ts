@@ -10,7 +10,7 @@ import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { floatPopup } from '../lib/floating-popup.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { sdkChats, sdkHarnessLabel, type FolderListing, type SDKProject, type SDKHarnessName } from '../lib/sdk-chats.js';
+import { sdkChats, sdkHarnessLabel, SDKOpeningRefusalError, type FolderListing, type SDKProject, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { apiPath, apiPathForHost } from '../lib/base-path.js';
 import { agentLibraryFor } from '../lib/agent-library-store.js';
 import { store } from '../state.js';
@@ -90,7 +90,7 @@ export class ChisoNewChat extends LitElement {
   private creationId = '';
   private creationHost = '';
   private startTarget() { return JSON.stringify([this.remoteHost,this.projectId,this.folder,this.workMode]); }
-  private creationAttempt?: {key:string;id:string;host:string;attachmentIds:string[]};
+  private creationAttempt?: {key:string;id:string;host:string;attachmentIds:string[];prompt:string;files:Attachment[];refusedRestored?:boolean};
   @state() private waitingForAgent = false;
   @state() private catalogError = '';
   private catalogVersion = 0;
@@ -730,29 +730,56 @@ export class ChisoNewChat extends LitElement {
     this.creationId = crypto.randomUUID().replaceAll('-', ''); this.creationHost = this.remoteHost;
     const target = this.startTarget(), key = this.promptKey(), sent = [...this.attachments];
     const request = { memoryExcluded:this.initialMemoryExcluded, creationId:this.creationId, remoteHost:this.remoteHost, workspaceId:this.projectId === 'ungrouped' ? undefined : this.projectId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:sent.map(a => a.id!) };
-    this.creationAttempt = {key,id:this.creationId,host:this.creationHost,attachmentIds:sent.flatMap(item => item.id ? [item.id] : [])};
+    this.creationAttempt = {key,id:this.creationId,host:this.creationHost,attachmentIds:sent.flatMap(item => item.id ? [item.id] : []),prompt:draft,files:sent};
     this.prompt = ''; this.pendingPrompt = undefined; this.promptHasContent = false; saveAuthoredDraft(key,'');
     try {
       const chat = await sdkChats.create(request);
       this.completeCreatedChat(chat,key,target);
     } catch (error) {
+      if(error instanceof SDKOpeningRefusalError) {this.restoreRefusedOpening(error.chat,key,target);return;}
       this.creationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
-      if (!this.creationUncertain) { this.creationAttempt = undefined; if (!this.flushPrompt()) { this.prompt = draft; this.promptHasContent = !!draft.trim(); saveAuthoredDraft(key,draft); } }
+      if (!this.creationUncertain) {
+        this.creationAttempt = undefined;
+        if(target===this.startTarget()) {const newer=this.flushPrompt();this.prompt=[draft,newer].filter(Boolean).join('\n\n');this.promptHasContent=!!this.prompt.trim();saveAuthoredDraft(key,this.prompt);const retained=new Set(this.attachments.map(file=>file.localId));this.attachments=[...sent.filter(file=>!retained.has(file.localId)),...this.attachments];}
+        else saveAuthoredDraft(key,[draft,promptMemory.get(key) || ''].filter(Boolean).join('\n\n'));
+      }
       this.error = this.creationUncertain ? '' : error instanceof Error ? error.message.trim() : String(error);
     } finally { this.busy = false; this.scheduleCreationCheck(); }
   }
-  private completeCreatedChat(chat:Awaited<ReturnType<typeof sdkChats.create>>,key:string,target:string) {
+  private restoreRefusedOpening(chat:Awaited<ReturnType<typeof sdkChats.create>>,key:string,target:string) {
+    const receipt=this.creationAttempt?.key===key?this.creationAttempt:undefined;
+    if(!receipt)return;
+    this.creationUncertain=false;
+    if(!receipt.refusedRestored) {
+      receipt.refusedRestored=true;
+      if(this.isConnected&&target===this.startTarget()) {
+        const newer=this.flushPrompt();this.prompt=[receipt.prompt,newer].filter(Boolean).join('\n\n');this.promptHasContent=!!this.prompt.trim();saveAuthoredDraft(key,this.prompt);
+        const retained=new Set(this.attachments.map(file=>file.localId));this.attachments=[...receipt.files.filter(file=>!retained.has(file.localId)),...this.attachments];
+      } else {
+        const host=chat.remoteHost || receipt.host;
+        const draftKey=browserStorageKey(`chat-draft:message:${JSON.stringify([host,chat.id])}`);
+        saveAuthoredDraft(draftKey,[receipt.prompt,promptMemory.get(draftKey) || ''].filter(Boolean).join('\n\n'));
+        const composeTarget=apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),newerFiles=retainedComposeFiles.get(composeTarget) || readComposeAttachments(draftKey);
+        const retained=new Set(newerFiles.map(file=>file.localId)),files=[...receipt.files.filter(file=>!retained.has(file.localId)),...newerFiles];
+        retainedComposeFiles.set(composeTarget,files);saveComposeAttachments(draftKey,files);
+        this.creationAttempt=undefined;return;
+      }
+    }
+    this.completeCreatedChat(chat,key,target,true);
+  }
+  private completeCreatedChat(chat:Awaited<ReturnType<typeof sdkChats.create>>,key:string,target:string,unadmitted=false) {
     const receipt=this.creationAttempt?.key === key ? this.creationAttempt : undefined;
     if (!this.isConnected || target !== this.startTarget()) return;
     this.flushPrompt();
     // Finish any newer uploads in their owning composer before handoff.
     if(this.attachments.some(file=>file.uploading)) {this.creationUncertain=true;return;}
     const newer=!!this.prompt;
-    const draftKey=browserStorageKey(`chat-draft:message:${JSON.stringify([receipt?.host || this.remoteHost,chat.id])}`);
+    const host=chat.remoteHost || receipt?.host || this.remoteHost;
+    const draftKey=browserStorageKey(`chat-draft:message:${JSON.stringify([host,chat.id])}`);
     if(newer && this.prompt) saveAuthoredDraft(draftKey,this.prompt);
-    const accepted=new Set(receipt?.attachmentIds || []);
+    const accepted=new Set(unadmitted?[]:receipt?.attachmentIds || []);
     const files=this.attachments.filter(file=>!file.id || !accepted.has(file.id));
-    retainedComposeFiles.set(apiPathForHost(receipt?.host || this.remoteHost,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),files);
+    retainedComposeFiles.set(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),files);
     saveComposeAttachments(draftKey,files);
     for (const file of this.attachments) if (file.id && accepted.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);
     this.attachments=[]; this.prompt=''; this.promptHasContent=false; saveAuthoredDraft(key,'');
@@ -768,7 +795,7 @@ export class ChisoNewChat extends LitElement {
     try {
       const chat = await sdkChats.reconcileCreation(receipt.id,receipt.host);
       if (chat) this.completeCreatedChat(chat,key,target);
-    } catch { /* Keep the original receipt; reconnect only inspects it. */ }
+    } catch(error) {if(error instanceof SDKOpeningRefusalError)this.restoreRefusedOpening(error.chat,key,target); /* Reconciliation never resends input. */ }
     finally { this.busy = false; this.scheduleCreationCheck(); }
   }
 

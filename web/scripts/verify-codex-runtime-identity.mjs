@@ -265,29 +265,37 @@ try {
   if(store!=='keyring') {
     const saved=await readFile(authPath,'utf8');
     const racePeer=await create('Reply NATIVE_PROVIDER_CONFIRMED in the independent admission-race chat.');await settle(racePeer.id);
-    for(const kind of ['changed','unavailable','preflight-unreadable','postflight-unreadable']) {
+    for(const kind of ['changed','unavailable','preflight-unreadable','postflight-unreadable','dispatch-changed']) {
       await writeFile(join(authControl,'phase'),'authority-race-'+kind);
       for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
       await writeFile(join(authControl,'hold'),'owned delayed observation');
       const oldID=randomBytes(16).toString('hex'),newID=randomBytes(16).toString('hex');
-      let olderSettled=false,preservedCredential;
+      let olderSettled=false,preservedCredential,heldSocket,socket;
       const older=api(`/api/sdk-chats/${primary.id}`,{id:oldID,content:'A superseded credential observation must never admit this input.'}).then(value=>{olderSettled=true;return value;});
       try {
         const held=await until('actual old native credential result is held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));assert.equal(held.actualNativeResult,true);assert.equal(held.version,'1-admission-send');
         const heldAt=Date.now();
+        if(kind==='dispatch-changed') {
+          const runtimeDir=(await readFile(join(fixture,'runtime.path'),'utf8')).trim();assert.equal(runtimeDir,join(env.TMPDIR || tmpdir(),'chiso-'+profile));
+          socket=join(runtimeDir,'data/chiso/sdk-chat/sidecar.sock');heldSocket=socket+'.held';assert.ok((await stat(socket)).isSocket());
+          const previousWaits=serverLog.split('sdk_auth_dispatch_wait operation=send').length;
+          await rename(socket,heldSocket);await writeFile(join(authControl,'release'),'finish actual native inspection');
+          await until('old request passed admission and waits at actual dispatch',()=>serverLog.split('sdk_auth_dispatch_wait operation=send').length>previousWaits,1500);
+        }
         let next=authValue(0,'another-fixture-workspace');
         if(kind==='unavailable'){next=apiKeyFixture?{}:JSON.parse(saved);if(next.tokens)next.tokens.access_token='owned-opaque-auth-observation';}
         if(kind.includes('unreadable')){preservedCredential=join(fixture,'preserved-credential-'+kind);await rename(authPath,preservedCredential);await symlink('auth.json',authPath);}else await writeFile(authPath,JSON.stringify(next));
         const newer=kind==='postflight-unreadable'?null:await api(`/api/sdk-chats/${racePeer.id}`,{id:newID,content:'This changed or unavailable authority must be refused.'});if(newer){assert.equal(newer.status,409,JSON.stringify(newer));assert.equal(newer.outcome,'not-sent');}
         (evidence.authObservationRaces ||= []).push({kind,oldID,newID,primaryChat:primary.id,peerChat:racePeer.id,heldElapsedMs:Date.now()-heldAt,newerStatus:newer?.status ?? null,olderSettled,olderStatus:olderSettled?(await older).status:null});
         assert.equal(olderSettled,false,'The old admission must still await its held native result');
-        const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));
+        if(kind!=='dispatch-changed'){const heldProcess=await execFile('ps',['-p',String(held.pid),'-o','stat=']);assert.ok(heldProcess.stdout.trim()&&!heldProcess.stdout.trim().startsWith('Z'));}
+        if(heldSocket){await rename(heldSocket,socket);heldSocket=undefined;}
         await writeFile(join(authControl,'release'),'release actual native response');
         const stale=await older;assert.equal(stale.status,409,JSON.stringify(stale));assert.equal(stale.outcome,'not-sent');
         assert.deepEqual((await api(`/api/sdk-chats/${primary.id}/input-receipts?ids=${oldID}`)).data.accepted,[]);
         assert.deepEqual((await api(`/api/sdk-chats/${racePeer.id}/input-receipts?ids=${newID}`)).data.accepted,[]);
         evidence.cases.push({case:'older native credential result cannot admit input after newer '+kind+' authority',oldID,newID});
-      } finally {await writeFile(join(authControl,'release'),'owned cleanup');await older.catch(()=>{});if(preservedCredential){await unlink(authPath);await rename(preservedCredential,authPath);}else await writeFile(authPath,saved);}
+      } finally {await writeFile(join(authControl,'release'),'owned cleanup');if(heldSocket)await rename(heldSocket,socket);await older.catch(()=>{});if(preservedCredential){await unlink(authPath);await rename(preservedCredential,authPath);}else await writeFile(authPath,saved);}
       await unchanged('superseded '+kind+' native observation preserved active work');
     }
   }
@@ -438,6 +446,72 @@ try {
   const [explicitOpening]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/sdk-chats'&&r.request().method()==='POST'),page.getByRole('button',{name:'Send message',exact:true}).click()]);
   assert.equal(explicitOpening.status(),201,await explicitOpening.text());const opened=await explicitOpening.json();await settle(opened.id);
   assert.notEqual(opened.id,refusedCreation);assert.equal((await history(opened.id)).filter(event=>event.type==='input.accepted'&&event.text==='OPENING_REFUSED_264').length,1);
+  for(const stage of ['start','send']) {
+    await page.goto(base+'/#chat=new');await opening.waitFor();
+    await until('late opening settings ready',()=>page.locator('chiso-new-chat').evaluate(screen=>!!screen.catalog&&!screen.catalogLoading&&!screen.catalogError));
+    const firstName='opening-'+stage+'.txt',secondName='newer-'+stage+'.txt',firstText='LATE_'+stage.toUpperCase()+'_REFUSED_264',secondText='NEWER_'+stage.toUpperCase()+'_DRAFT_264';
+    await page.locator('chiso-new-chat input[type=file]').setInputFiles({name:firstName,mimeType:'text/plain',buffer:Buffer.from('owned opening attachment')});
+    await until('opening upload ready',()=>page.locator('chiso-new-chat').evaluate(screen=>screen.attachments.length===1&&screen.attachments.every(file=>file.id&&!file.uploading)));
+    await opening.fill(firstText);
+    for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    await writeFile(join(authControl,'hold-stage'),stage);await writeFile(join(authControl,'hold'),'hold actual late opening admission');
+    const responsePromise=page.waitForResponse(r=>r.url()===base+'/api/sdk-chats'&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Send message',exact:true}).click();
+    try {
+      const held=await until('actual '+stage+' opening observation held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));assert.equal(held.version,'1-admission-'+stage);
+      assert.equal(await opening.isEnabled(),true);await opening.fill(secondText);
+      await page.locator('chiso-new-chat input[type=file]').setInputFiles({name:secondName,mimeType:'text/plain',buffer:Buffer.from('owned newer attachment')});
+      await until('newer upload ready during creation',()=>page.locator('chiso-new-chat').evaluate(screen=>screen.attachments.length===2&&screen.attachments.every(file=>file.id&&!file.uploading)));
+      await writeFile(configPath,'sandbox_mode = "read-only"\n'+config);await writeFile(join(authControl,'release'),'release actual opening metadata');
+      const response=await responsePromise;assert.equal(response.status(),422,await response.text());assert.equal(response.headers()['x-chiso-input-outcome'],'not-sent');
+      const record=await response.json();const created=record.chat;assert.equal(created.openingRefused,true);assert.equal(created.state,'ready');assert.equal(created.userTurns || 0,0);
+      assert.equal(created.id,response.request().postDataJSON().creationId,'The already-created conversation identity must be retained');
+      await writeFile(configPath,config);
+      const restored=page.locator('chiso-sdk-chat .composer textarea');await restored.waitFor();
+      await until('late opening text restored into ordinary composer',async()=>await restored.inputValue()===firstText+'\n\n'+secondText);
+      await page.getByText(firstName,{exact:true}).first().waitFor();await page.getByText(secondName,{exact:true}).first().waitFor();
+      assert.deepEqual((await api(`/api/sdk-chats/${created.id}/input-receipts?ids=${created.id}:opening`)).data.accepted,[]);
+      await page.screenshot({path:join(artifacts,'late-opening-'+stage+'-draft.png'),animations:'disabled'});
+      assert.equal(await page.locator('chiso-sdk-chat .body .status,chiso-sdk-chat .body .error').count(),0);
+      await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(artifacts,'late-opening-'+stage+'-draft-phone.png'),animations:'disabled'});await page.setViewportSize({width:1440,height:1000});
+      await page.reload();await restored.waitFor();await until('late opening ordinary draft survives reload',async()=>await restored.inputValue()===firstText+'\n\n'+secondText);
+      await page.getByText(firstName,{exact:true}).first().waitFor();await page.getByText(secondName,{exact:true}).first().waitFor();
+      const beforeExplicit=await chat(created.id);
+      const [sent]=await Promise.all([page.waitForResponse(r=>r.url()===base+`/api/sdk-chats/${created.id}`&&r.request().method()==='POST'),page.getByRole('button',{name:'Send message',exact:true}).click()]);assert.equal(sent.status(),202,await sent.text());await settle(created.id);
+      const afterExplicit=await chat(created.id);assert.ok(afterExplicit.nativeId);if(beforeExplicit.nativeId)assert.equal(afterExplicit.nativeId,beforeExplicit.nativeId);
+      assert.equal((await history(created.id)).filter(event=>event.type==='input.accepted'&&event.text===firstText+'\n\n'+secondText).length,1);
+      assert.deepEqual((await api(`/api/sdk-chats/${created.id}/input-receipts?ids=${created.id}:opening`)).data.accepted,[]);
+      evidence.cases.push({case:'definite '+stage+' refusal reconciles created chat and restores original/newer text/files through reload and explicit send',chatId:created.id,conversationRetained:true,nativeThreadRetained:!!beforeExplicit.nativeId});
+    } finally {await writeFile(configPath,config);await writeFile(join(authControl,'release'),'owned cleanup');await responsePromise.catch(()=>{});await unlink(join(authControl,'hold-stage')).catch(()=>{});}
+  }
+  // Walk the visible side-chat action and composer; a late refusal must return
+  // authored text to this same created conversation without another send.
+  await page.goto(base+'/#chat='+primary.id);await composer.waitFor();
+  await page.getByRole('button',{name:'Ask in side chat',exact:true}).first().click();
+  const side=page.locator('chiso-side-chat chiso-sdk-chat');
+  const sideComposer=side.locator('.composer textarea');await sideComposer.waitFor();
+  await until('side-chat settings ready',()=>side.evaluate(screen=>!!screen.sideSelection));
+  const sideFirst='SIDE_OPENING_REFUSED_264',sideNewer='SIDE_NEWER_DRAFT_264';
+  await sideComposer.fill(sideFirst);
+  for(const name of ['hold','claimed','held.json','release'])await unlink(join(authControl,name)).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  await writeFile(join(authControl,'hold-stage'),'send');await writeFile(join(authControl,'hold'),'hold actual side opening');
+  const sideResponsePromise=page.waitForResponse(r=>r.url()===base+'/api/sdk-chats'&&r.request().method()==='POST');
+  await side.getByRole('button',{name:'Send message',exact:true}).click();
+  try {
+    await until('actual side opening held',()=>readFile(join(authControl,'held.json'),'utf8').then(JSON.parse).catch(()=>false));
+    await sideComposer.fill(sideNewer);
+    await writeFile(configPath,'sandbox_mode = "read-only"\n'+config);await writeFile(join(authControl,'release'),'release side observation');
+    const response=await sideResponsePromise;assert.equal(response.status(),422,await response.text());assert.equal(response.headers()['x-chiso-input-outcome'],'not-sent');
+    const {chat:created}=await response.json();assert.equal(created.openingRefused,true);assert.equal(created.sideParentId,primary.id);
+    await writeFile(configPath,config);
+    await until('side original and newer drafts restored',async()=>await sideComposer.inputValue()===sideFirst+'\n\n'+sideNewer);
+    assert.deepEqual((await api(`/api/sdk-chats/${created.id}/input-receipts?ids=${created.id}:opening`)).data.accepted,[]);
+    await page.screenshot({path:join(artifacts,'late-side-opening-draft.png'),animations:'disabled'});
+    const [sent]=await Promise.all([page.waitForResponse(r=>r.url()===base+`/api/sdk-chats/${created.id}`&&r.request().method()==='POST'),side.getByRole('button',{name:'Send message',exact:true}).click()]);assert.equal(sent.status(),202,await sent.text());await settle(created.id);
+    assert.equal((await history(created.id)).filter(event=>event.type==='input.accepted'&&event.text===sideFirst+'\n\n'+sideNewer).length,1);
+    evidence.cases.push({case:'visible side-chat late refusal restores original and newer ordinary draft; explicit native send accepted once',chatId:created.id});
+  } finally {await writeFile(configPath,config);await writeFile(join(authControl,'release'),'owned cleanup');await sideResponsePromise.catch(()=>{});await unlink(join(authControl,'hold-stage')).catch(()=>{});}
+  await page.getByRole('button',{name:'Close utility pane',exact:true}).click();
   await page.goto(base+'/#chat='+primary.id);await composer.waitFor();
   const replaceRoot = async path => { await symlink(path, join(fixture, 'next-home'), 'dir'); await rename(join(fixture, 'next-home'), codeRoot); };
   await refused('state-root boundary', () => replaceRoot(roots[1]), () => replaceRoot(roots[0]));

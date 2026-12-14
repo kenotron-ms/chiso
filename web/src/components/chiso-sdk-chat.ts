@@ -25,7 +25,7 @@ import { chatFileReference, chatMarkdownPolicyForWork, type ChatReferenceBinding
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
-import { sdkChats, sdkHarnessLabel, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
+import { sdkChats, sdkHarnessLabel, SDKOpeningRefusalError, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
 import { CONTINUATION_HARNESSES } from './chiso-chat-continuation.js';
 import { apiPath, apiPathForHost, BASE_PATH } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
@@ -292,7 +292,7 @@ export class ChisoSDKChat extends LitElement {
     try {
       const chat = await sdkChats.reconcileCreation(receipt.id,receipt.host);
       if (chat && this.isConnected && !this.sessionId && key === this.sideCreationKey()) this.completeSideCreation(tab,chat,key,receipt.host);
-    } catch { /* A transport failure cannot authorize another creation. */ }
+    } catch(error) {if(error instanceof SDKOpeningRefusalError)this.completeSideCreation(tab,error.chat,key,receipt.host,receipt.prompt); /* Reconciliation never resends input. */ }
     finally {
       this.sideCreationFlight = false;
       if (this.isConnected && !this.sessionId && key === this.sideCreationKey() && this.sideAttempt?.key === key && this.sideCreationChecks++ < 12) {
@@ -301,7 +301,7 @@ export class ChisoSDKChat extends LitElement {
       }
     }
   }
-  private sideAttempt?: {key:string;id:string;host:string};
+  private sideAttempt?: {key:string;id:string;host:string;prompt:string};
   private sideCreationKey() { return `side:${this.sideStartTarget()}`; }
   private sideStartTarget() { return JSON.stringify([this.sideRemoteHost,this.sideParentId,this.sideTabId]); }
   private settingsControl() { return this.shadowRoot?.querySelector<ChisoSDKChatSettings>('chiso-sdk-chat-settings'); }
@@ -3722,14 +3722,15 @@ export class ChisoSDKChat extends LitElement {
     this.error = '';
     try {
       this.sideCreationId = crypto.randomUUID().replaceAll('-', ''); this.sideCreationHost = remoteHost;
-      this.sideAttempt = {key:creationKey,id:this.sideCreationId,host:remoteHost};
+      this.sideAttempt = {key:creationKey,id:this.sideCreationId,host:remoteHost,prompt};
       this.setDraft('');
       const chat = await sdkChats.create({ creationId:this.sideCreationId, remoteHost, sideParentId:parentId, prompt, sideConfig:true, ...selection });
       this.completeSideCreation(tabId,chat,creationKey,remoteHost);
     } catch (error) {
+      if(error instanceof SDKOpeningRefusalError) {this.completeSideCreation(tabId,error.chat,creationKey,remoteHost,prompt);return;}
       if (this.sideTabId === tabId && this.sideParentId === parentId && !this.sessionId) {
         this.sideCreationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
-        if (!this.sideCreationUncertain) { this.sideAttempt = undefined; if (!this.flushDraft()) this.setDraft(prompt); }
+        if (!this.sideCreationUncertain) { this.sideAttempt = undefined; this.setDraft([prompt,this.flushDraft()].filter(Boolean).join('\n\n')); }
         this.error = error instanceof Error ? error.message : String(error);
       }
     } finally {
@@ -3737,14 +3738,15 @@ export class ChisoSDKChat extends LitElement {
       if (this.sideCreationUncertain) void this.recoverSideCreation();
     }
   }
-  private completeSideCreation(tabId:string, chat:SDKChat, key:string, host:string) {
+  private completeSideCreation(tabId:string, chat:SDKChat, key:string, host:string,unadmittedPrompt?:string) {
     const receipt = this.sideAttempt?.key === key ? this.sideAttempt : undefined;
     window.clearTimeout(this.sideCreationRetry);this.sideCreationRetry=undefined;
     rememberChatHost(chat.id,host);
     if (receipt && this.sideCreationKey() === key) {
       const newerDraft = this.flushDraft();
-      if (newerDraft) this.writeDraft(chat.id,'message',newerDraft,host);
-    }
+      const restored=unadmittedPrompt===undefined?newerDraft:[unadmittedPrompt,newerDraft].filter(Boolean).join('\n\n');
+      if (restored) this.writeDraft(chat.id,'message',restored,host);
+    } else if(unadmittedPrompt!==undefined) this.writeDraft(chat.id,'message',[unadmittedPrompt,readDraft(chat.id,'message',host)].filter(Boolean).join('\n\n'),host);
     if (this.sideAttempt?.key === key) this.sideAttempt = undefined;
     if (tabId === this.sideTabId) this.sideCreationUncertain = false;
     this.onSideChatCreated?.(tabId,chat);

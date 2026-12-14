@@ -32,6 +32,51 @@ var nativeAuthIdentityCache struct {
 	next    uint64
 }
 
+// Publication and the bounded dispatch write share a fence. Native inspection
+// and receipt waiting never hold it, and accepted controls do not acquire it.
+var nativeAuthDispatchFence sync.RWMutex
+
+type nativeAuthWitnessKey struct{}
+type nativeAuthWitness struct {
+	sync.Mutex
+	required            bool
+	sequence            uint64
+	authority, identity string
+}
+
+func withNativeAuthWitness(ctx context.Context, required bool) context.Context {
+	if _, exists := ctx.Value(nativeAuthWitnessKey{}).(*nativeAuthWitness); exists {
+		return ctx
+	}
+	return context.WithValue(ctx, nativeAuthWitnessKey{}, &nativeAuthWitness{required: required})
+}
+
+func validateNativeAuthWitness(ctx context.Context) error {
+	witness, exists := ctx.Value(nativeAuthWitnessKey{}).(*nativeAuthWitness)
+	if !exists {
+		return nil
+	}
+	witness.Lock()
+	sequence, authority, identity, required := witness.sequence, witness.authority, witness.identity, witness.required
+	witness.Unlock()
+	if sequence == 0 {
+		if required {
+			return runtimeAdmissionRefused("Agent settings unavailable")
+		}
+		return nil
+	}
+	nativeAuthIdentityCache.Lock()
+	current := nativeAuthIdentityCache.entries["codex"]
+	nativeAuthIdentityCache.Unlock()
+	if current.unavailable || current.sequence < sequence {
+		return runtimeAdmissionRefused("Agent settings unavailable")
+	}
+	if current.authority != authority || current.identity != identity {
+		return runtimeAdmissionRefused("Agent settings changed; refresh when idle")
+	}
+	return nil
+}
+
 type nativeAuthTargetKey struct{}
 type nativeAuthOperationKey struct{}
 
@@ -55,6 +100,8 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 	nativeAuthIdentityCache.Unlock()
 	var key, authority string
 	unavailable := func() {
+		nativeAuthDispatchFence.Lock()
+		defer nativeAuthDispatchFence.Unlock()
 		nativeAuthIdentityCache.Lock()
 		defer nativeAuthIdentityCache.Unlock()
 		if nativeAuthIdentityCache.entries[harness].sequence > sequence {
@@ -114,10 +161,12 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 		// cannot be hidden by an earlier native response.
 		err = errors.New("credential identity unavailable")
 	}
+	nativeAuthDispatchFence.Lock()
 	nativeAuthIdentityCache.Lock()
 	current := nativeAuthIdentityCache.entries[harness]
 	if current.sequence > sequence && (current.unavailable || current.identity != identity || current.authority != authority) {
 		nativeAuthIdentityCache.Unlock()
+		nativeAuthDispatchFence.Unlock()
 		// A superseded sample cannot authorize input. A fresh read may
 		// recover within the caller's bounded lifetime, without retrying input.
 		if fresh && retries > 0 && parent.Err() == nil && time.Now().Before(deadline) && current.authority == authority {
@@ -142,6 +191,7 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 		}
 	}
 	nativeAuthIdentityCache.Unlock()
+	nativeAuthDispatchFence.Unlock()
 	if err != nil {
 		if fresh && retries > 0 && parent.Err() == nil && time.Now().Before(deadline) && errors.Is(err, errNativeBearerUnavailable) {
 			// An incomplete export is a readiness observation, not permission
@@ -149,6 +199,13 @@ func sdkRuntimeNativeAuthObservation(parent context.Context, harness string, set
 			return sdkRuntimeNativeAuthObservation(parent, harness, settings, true, retries-1, deadline)
 		}
 		return "", errors.New("credential identity unavailable")
+	}
+	if fresh {
+		if witness, exists := parent.Value(nativeAuthWitnessKey{}).(*nativeAuthWitness); exists {
+			witness.Lock()
+			witness.sequence, witness.authority, witness.identity = sequence, authority, identity
+			witness.Unlock()
+		}
 	}
 	return identity, nil
 }
@@ -247,8 +304,8 @@ func readNativeCodexAuthIdentityForProvider(parent context.Context, path string,
 	version := "1"
 	if _, targeted := parent.Value(nativeAuthTargetKey{}).(string); targeted {
 		version = "1-admission"
-		if operation, _ := parent.Value(nativeAuthOperationKey{}).(string); operation == "send" {
-			version = "1-admission-send"
+		if operation, _ := parent.Value(nativeAuthOperationKey{}).(string); operation == "send" || operation == "start" || operation == "resume" {
+			version = "1-admission-" + operation
 		}
 	}
 	if _, err := request("initialize", map[string]any{"clientInfo": map[string]string{"name": "chiso-auth-inspection", "version": version}, "capabilities": map[string]bool{"experimentalApi": true}}); err != nil {

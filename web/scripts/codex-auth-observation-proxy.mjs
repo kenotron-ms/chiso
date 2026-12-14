@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const [command, ...args] = process.argv.slice(2);
 const protocol = args.includes('app-server');
 const child = spawn(command, args, { stdio: protocol ? ['pipe', 'pipe', 'pipe'] : 'inherit' });
-let inspector = false, admission = false, held;
+let inspector = false, version = '', held;
 let clientKnown = false;
 const pendingErrors = [];
 const methods = new Map();
@@ -35,7 +35,7 @@ if (protocol) {
       const message = JSON.parse(line);
       if (message.method === 'initialize') {
         inspector = message.params?.clientInfo?.name === 'chiso-auth-inspection';
-        admission = message.params?.clientInfo?.version === '1-admission-send';
+        version = message.params?.clientInfo?.version || '';
         clientKnown=true;
         for(const line of pendingErrors.splice(0))nativeError(line);
       }
@@ -62,11 +62,12 @@ if (protocol) {
       }
       const active = message.result?.sessions?.some(session => session.isActive && session.sessionId === message.result.activeSessionId && session.userId && session.selectedWorkspaceAccountId);
       const final = method === 'accountSession/list' && active || method === 'getAuthStatus' && message.result?.authMethod === 'apikey' && message.result.authToken;
-      if (inspector && admission && final && message.result && control && existsSync(join(control, 'hold'))) {
+      let stage='send';try {const selected=readFileSync(join(control,'hold-stage'),'utf8');if(['send','start','resume'].includes(selected))stage=selected;}catch{}
+      if (inspector && version === '1-admission-'+stage && final && message.result && control && existsSync(join(control, 'hold'))) {
         try {
           renameSync(join(control, 'hold'), join(control, 'claimed'));
           held = line;
-          writeFileSync(join(control, 'held.json'), JSON.stringify({ actualNativeResult: true, method, version:'1-admission-send', pid: process.pid }));
+          writeFileSync(join(control, 'held.json'), JSON.stringify({ actualNativeResult: true, method, version, pid: process.pid }));
           return;
         } catch { /* Another inspector claimed the fixture. */ }
       }

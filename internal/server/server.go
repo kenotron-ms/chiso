@@ -238,7 +238,9 @@ func New(cfg Config) *Server {
 			return true
 		}
 		mutating := libraryOperationPending(a.Operation) && (a.Operation.Kind == "install" || a.Operation.Kind == "update")
-		return a.Enabled && a.Installation == "present" && a.Uncertainty == "" && !mutating
+		// Codex's fresh native admission checks current metadata and authority;
+		// a cached discovery failure must not suppress that recovery attempt.
+		return a.Enabled && a.Installation == "present" && (id == "codex" || a.Uncertainty == "") && !mutating
 	}
 	s.hub.SetResolvedConfig(s.cfg)
 	s.autoUpdate = newAutomaticUpdateState(cfg.ConfigPath)

@@ -57,6 +57,7 @@ type sdkChat struct {
 	TitleSource         string     `json:"titleSource,omitempty"`
 	TitleCheckedTurn    int        `json:"titleCheckedTurn,omitempty"`
 	UserTurns           int        `json:"userTurns,omitempty"`
+	OpeningRefused      bool       `json:"openingRefused,omitempty"`
 	Harness             string     `json:"harness"`
 	RuntimeFlavor       string     `json:"runtimeFlavor,omitempty"`
 	LegacyNativeID      string     `json:"legacyNativeId,omitempty"`
@@ -943,6 +944,9 @@ func (h *sdkChatHost) ensure(harness string) error {
 }
 
 func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
+	if harness == "codex" {
+		ctx = withNativeAuthWitness(ctx, true)
+	}
 	var current sdkRuntimeIdentity
 	// A running, unchanged sidecar needs no lifecycle work. Keep this check
 	// under the shared gate so Stop can reach it while another call waits for
@@ -958,7 +962,11 @@ func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
 		ready := running && !stopped && current.Known && h.sidecarVersions[harness] == current
 		previous := h.sidecarVersions[harness]
 		compatibleBusy := running && !stopped && previous.canDefer(current)
+		observationErr := validateNativeAuthWitness(ctx)
 		h.runtimeGate.RUnlock()
+		if observationErr != nil {
+			return observationErr
+		}
 		if ready {
 			return nil
 		}
@@ -983,6 +991,9 @@ func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
 	defer h.runtimeGate.Unlock()
 	h.lifecycleMu.Lock()
 	defer h.lifecycleMu.Unlock()
+	if err := validateNativeAuthWitness(ctx); err != nil {
+		return err
+	}
 	return h.ensureRuntimeLocked(harness, versions)
 }
 func (h *sdkChatHost) ensureRuntimeLocked(harness string, versions map[string]sdkRuntimeIdentity) error {
@@ -1447,6 +1458,9 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 		if _, read := ctx.Value(sdkReadTraceKey{}).(string); read {
 			err = h.ensureReadRuntime(ctx, harness)
 		} else {
+			if harness == "codex" {
+				ctx = withNativeAuthWitness(ctx, true)
+			}
 			err = h.ensureContext(ctx, harness)
 		}
 		if err != nil {
@@ -1487,6 +1501,11 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 		if err == nil {
 			break
 		}
+		if attempt == 0 && op == "send" {
+			if _, witnessed := ctx.Value(nativeAuthWitnessKey{}).(*nativeAuthWitness); witnessed {
+				log.Printf("sdk_auth_dispatch_wait operation=send")
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -1510,7 +1529,23 @@ func (h *sdkChatHost) callNode(ctx context.Context, op string, args map[string]a
 	args["requestId"] = id
 	args["op"] = op
 	data, _ := json.Marshal(args)
-	if _, err := conn.Write(append(data, '\n')); err != nil {
+	write := func() error {
+		if _, witnessed := ctx.Value(nativeAuthWitnessKey{}).(*nativeAuthWitness); witnessed {
+			nativeAuthDispatchFence.RLock()
+			defer nativeAuthDispatchFence.RUnlock()
+			if err := validateNativeAuthWitness(ctx); err != nil {
+				return err
+			}
+			writeDeadline := time.Now().Add(2 * time.Second)
+			if deadline, ok := ctx.Deadline(); ok && deadline.Before(writeDeadline) {
+				writeDeadline = deadline
+			}
+			_ = conn.SetWriteDeadline(writeDeadline)
+		}
+		_, err := conn.Write(append(data, '\n'))
+		return err
+	}
+	if err := write(); err != nil {
 		return nil, err
 	}
 	reader := bufio.NewReader(conn)
@@ -3176,6 +3211,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if _, err = h.call(ctx, "start", startParams); err != nil {
+		if h.writeOpeningRefusal(w, c, err) {
+			return
+		}
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "error", Message: err.Error()})
 		http.Error(w, fmt.Sprintf("chat %s could not start: %v", c.ID, err), 502)
 		return
@@ -3228,6 +3266,9 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		if h.writeOpeningRefusal(w, c, err) {
+			return
+		}
 		message := fmt.Sprintf("chat %s opening turn acceptance uncertain: %v", c.ID, err)
 		h.appendEvent(sdkEvent{SessionID: c.ID, Type: "session.uncertain", Message: message})
 		w.Header().Set("X-Chiso-Recovery", "checking")
@@ -3235,6 +3276,35 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSDKJSON(w, 201, c)
+}
+
+// The conversation may already own a native thread, but this opening input was
+// refused before dispatch. Preserve that identity for an explicit composer send.
+func (h *sdkChatHost) writeOpeningRefusal(w http.ResponseWriter, c *sdkChat, cause error) bool {
+	var refusal *runtimeAdmissionError
+	if !errors.As(cause, &refusal) {
+		return false
+	}
+	h.mu.Lock()
+	if h.chats[c.ID] != c {
+		h.mu.Unlock()
+		return false
+	}
+	c.OpeningRefused = true
+	if c.State == "starting" && c.UserTurns == 0 {
+		c.State = "ready"
+	}
+	err := h.saveLocked(c)
+	updated := *c
+	h.notifyCatalogLocked(c.ID)
+	h.mu.Unlock()
+	w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+	status := http.StatusUnprocessableEntity
+	if err != nil {
+		status = http.StatusInternalServerError
+	}
+	writeSDKJSON(w, status, map[string]any{"error": refusal.Error(), "chat": updated})
+	return true
 }
 
 // Search the existing per-chat event journals without changing their format.

@@ -11,7 +11,11 @@ export type SDKHarnessName = typeof SDK_HARNESSES[number] | 'amplifier' | 'gemin
 export function sdkHarnessLabel(harness: SDKHarnessName): string {
   return { codex:'Codex', claude:'Claude Code', copilot:'GitHub Copilot', amplifier:'Amplifier (legacy)', 'amplifier-unified':'Amplifier', pi:'Pi', opencode:'OpenCode', deepseek:'DeepSeek Harness', gemini:'Gemini CLI', antigravity:'Antigravity', 'antigravity-sdk':'Antigravity SDK (legacy)' }[harness];
 }
-export interface SDKChat { id: string; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; nativeActivityGeneration?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; recoveryChecking?: boolean; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
+export interface SDKChat { id: string; openingRefused?: boolean; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; nativeActivityGeneration?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; recoveryChecking?: boolean; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }
+export class SDKOpeningRefusalError extends Error {
+  constructor(readonly chat:SDKChat,message='Opening message not sent') {super(message);}
+}
+
 export interface SDKProject { id: string; remoteHost?: string; name: string; path: string; managedFolder?: boolean; sourceFolders?: string[]; pinned?: boolean }
 export interface SDKRemoteHost { id: string; name: string; state: string }
 export interface FolderListing { path: string; base: string; parent: string; folders: string[] }
@@ -250,14 +254,25 @@ class SDKChatStore {
     let definitive = false;
     try {
       const response = await fetch(apiPath(remoteChatPath(host, '/api/sdk-chats')), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) }, {reportErrors:false});
-      if (!response.ok) { definitive = response.status >= 400 && response.status < 500 && response.status !== 409; throw new Error(await response.text()); }
+      if (!response.ok) {
+        definitive = response.headers.get('X-Chiso-Input-Outcome') === 'not-sent' || response.status >= 400 && response.status < 500 && response.status !== 409;
+        const body=await response.text();
+        if(definitive) {
+          let refusal: {error?:string;chat?:SDKChat} | undefined;
+          try {refusal=JSON.parse(body) as typeof refusal;} catch { /* Plain preflight failures have no created chat. */ }
+          if(refusal?.chat?.openingRefused) throw new SDKOpeningRefusalError({...refusal.chat,remoteHost:host || undefined},refusal.error);
+        }
+        throw new Error(body);
+      }
       const chat = {...await response.json() as SDKChat, remoteHost: host || undefined};
       rememberChatHost(chat.id, host);
       void this.refresh();
+      if(chat.openingRefused) throw new SDKOpeningRefusalError(chat);
       return chat;
     } catch (error) {
+      if(error instanceof SDKOpeningRefusalError) throw error;
       if (!definitive && request.creationId) {
-        const accepted = await this.reconcileCreation(request.creationId, host).catch(() => undefined);
+        const accepted = await this.reconcileCreation(request.creationId, host).catch(error => {if(error instanceof SDKOpeningRefusalError)throw error;return undefined;});
         if (accepted) return accepted;
         throw Object.assign(new Error('The opening message is still being checked. Your draft is kept.'), {creationUncertain:true});
       }
@@ -272,7 +287,7 @@ class SDKChatStore {
     const receipt = await fetch(apiPath(remoteChatPath(host, `/api/sdk-chats/${encodeURIComponent(id)}/input-receipts?${new URLSearchParams({ids:id+':opening'})}`)), {cache:'no-store'}, {reportErrors:false});
     if (!receipt.ok) return undefined;
     const {accepted} = await receipt.json() as {accepted:string[]};
-    if (!accepted.includes(id+':opening')) return undefined;
+    if (!accepted.includes(id+':opening')) {if(chat.openingRefused)throw new SDKOpeningRefusalError(chat);return undefined;}
     rememberChatHost(id,host); void this.refresh(); return chat;
   }
   async rename(id: string, title: string) {
