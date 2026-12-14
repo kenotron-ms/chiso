@@ -66,10 +66,20 @@ let keyringCreated = false;
 async function nativeLogin(account) {
   assert.equal(store, 'keyring'); assert.ok(apiKeyFixture);
   const unusedFile = await readFile(join(codeRoot, 'auth.json'), 'utf8').catch(() => JSON.stringify(authValue()));
-  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
+  const child = spawn(executable, ['login', '--with-api-key'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let output = '', timedOut = false;
+  const started = Date.now();
+  const collect = data => { output = (output + data).slice(-2000); };
+  child.stdout.on('data', collect); child.stderr.on('data', collect);
   child.stdin.end('fixture-native-api-key-' + account + '\n');
-  const timer = setTimeout(() => child.kill('SIGTERM'), 10000);
-  try { assert.equal(await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); }), 0, 'Owned native keyring login failed'); }
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, 10000);
+  try {
+    const exitCode = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
+    const observation = { exitCode, signal: child.signalCode, timedOut, elapsedMs: Date.now() - started,
+      diagnostic: output.replace(/fixture-native-api-key-[^\s"']+/g, '[fixture-key]').slice(-1000) };
+    (evidence.nativeKeyringLogins ||= []).push(observation);
+    assert.equal(exitCode, 0, 'Owned native keyring login failed: ' + JSON.stringify(observation));
+  }
   finally { clearTimeout(timer); }
   keyringCreated = true;
   // Native keyring login removes its fallback file. Recreate the same unused

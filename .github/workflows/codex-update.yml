@@ -86,7 +86,39 @@ jobs:
           CHISO_RUNTIME_VERIFY_PORT: '8313'
           CHISO_RUNTIME_VERIFY_STORE: keyring
           CHISO_RUNTIME_VERIFY_API_KEY: '1'
-        run: node web/scripts/verify-codex-runtime-identity.mjs
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, platform, secrets, shlex, subprocess, sys
+          assert platform.system() == 'Darwin' and os.environ.get('GITHUB_ACTIONS') == 'true'
+          keychain = str(pathlib.Path(os.environ['RUNNER_TEMP'], 'runtime-identity-owned.keychain-db'))
+          previous = shlex.split(subprocess.check_output(['security', 'list-keychains', '-d', 'user'], text=True))
+          previous_default = shlex.split(subprocess.check_output(['security', 'default-keychain', '-d', 'user'], text=True))[0]
+          password = secrets.token_hex(24)
+          def security(*args):
+              result = subprocess.run(['security', *args], capture_output=True, text=True)
+              if result.returncode:
+                  raise RuntimeError('Owned keychain ' + args[0] + ' failed (' + str(result.returncode) + ')')
+          created = False
+          try:
+              security('create-keychain', '-p', password, keychain)
+              created = True
+              security('unlock-keychain', '-p', password, keychain)
+              security('set-keychain-settings', '-lut', '600', keychain)
+              security('list-keychains', '-d', 'user', '-s', keychain)
+              security('default-keychain', '-d', 'user', '-s', keychain)
+              result = subprocess.run(['node', 'web/scripts/verify-codex-runtime-identity.mjs'])
+          finally:
+              if created:
+                  cleanup_errors = []
+                  for args in [('list-keychains', '-d', 'user', '-s', *previous), ('default-keychain', '-d', 'user', '-s', previous_default), ('delete-keychain', keychain)]:
+                      try:
+                          security(*args)
+                      except RuntimeError as error:
+                          cleanup_errors.append(str(error))
+                  if cleanup_errors:
+                      raise RuntimeError('; '.join(cleanup_errors))
+          sys.exit(result.returncode)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
