@@ -4,4 +4,4 @@ Ordinary browser, actual motion, composer-growth and native MCP/steering capture
 
 The same-account/SSH identity capture uses the corresponding isolated native PAM/SSH verification; identity/watch-store code is unchanged. The short-window captures document the unchanged zero-geometry hiding rule. All displayed accounts, plans and chats are verification fixtures. Detailed commands, observations and limitations are in the PR; transient logs and JSON are excluded.
 
-`modal-live-plan.png` captures a real canonical plan update to100% after the host moved into Settings, using the review-fix source later committed as7296cd5b. The following fixture reset was rejected as an illegal done-to-pending transition; this image proves the modal live-update state, not completion of the remaining focus/short-card regression.
+`modal-live-plan.png` shows canonical progress updating to100% after the host moved into Settings. `short-card-controls.png` shows both actions reached by whole-card scrolling above an18-line composer in a500px-high window. Both use the review-fix source committed as7296cd5b.
