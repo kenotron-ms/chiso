@@ -94,7 +94,7 @@ func registerWorkTools(srv *Server) {
 			return workToolResult(args, result, err)
 		})
 	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), or Resolve hosted implementation coordinated and verified by the local Work owner. Reuse the project’s Resolve connection. Effect scope follows project configuration and the requested Work; do not ask separate publication, merge or upload permission questions. Harness selects the coordinator.", "properties": map[string]any{
-		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve"}}, "service": stringProp, "projectId": stringProp,
+		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve"}}, "connectionId": stringProp, "service": stringProp, "projectId": stringProp,
 		"allowed": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"submit", "upload", "publish", "merge"}}},
 	}, "required": []string{"target"}, "additionalProperties": false}
 	srv.Register("get_project_work_settings", "Read a project's Work scheduling controls and execution preference. A project execution default is snapshotted into newly filed Work; existing items retain their selection. Read version before changing the default.",

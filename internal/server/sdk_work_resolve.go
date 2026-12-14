@@ -479,6 +479,11 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	bindingsDirectory, err := h.executionBindingsDirectoryLocked(item.Execution)
+	if err != nil {
+		writeError(err.Error(), 409)
+		return
+	}
 	tool.Calls, err = compactResolveReads(root, tool.Calls)
 	if err != nil {
 		writeError("private observation history could not be retained; no operation was started", 500)
@@ -499,7 +504,7 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	operation, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Begin(root, callID, resolvetool.Request{
-		Capability: capability, StateDirectory: root, Service: service, Arguments: args,
+		Capability: capability, StateDirectory: root, Service: service, Arguments: args, BindingsDirectory: bindingsDirectory,
 	})
 	if err != nil {
 		writeError("Resolve reservation could not be acknowledged; inspect its original receipt before retrying", 409)
@@ -760,6 +765,12 @@ func (s *Server) handleSDKResolveProjects(w http.ResponseWriter, r *http.Request
 		return
 	}
 	service, version := linked.Service, project.WorkControlVersion
+	bindingsDirectory, err := h.executionBindingsDirectoryLocked(linked)
+	if err != nil {
+		h.mu.Unlock()
+		http.Error(w, err.Error(), 409)
+		return
+	}
 	if version == 0 {
 		version = 1
 	}
@@ -767,7 +778,7 @@ func (s *Server) handleSDKResolveProjects(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	result, err := (resolvetool.Client{Python: os.Getenv("CHISO_RESOLVE_PYTHON")}).Invoke(ctx, resolvetool.Request{
-		Capability: "projects", StateDirectory: filepath.Join(h.dir, "resolve-projects", id),
+		Capability: "projects", StateDirectory: filepath.Join(h.dir, "resolve-projects", id), BindingsDirectory: bindingsDirectory,
 		Arguments: map[string]any{"service": service},
 	})
 	if err != nil || result.Outcome != "completed" {

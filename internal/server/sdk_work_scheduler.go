@@ -269,6 +269,15 @@ func (s *Server) handleSDKProjectWorkControl(w http.ResponseWriter, r *http.Requ
 			http.Error(w, "project work controls changed; refresh", 409)
 			return
 		}
+		if req.Execution != nil {
+			selected, err := h.snapshotExecutionConnectionLocked(req.Execution)
+			if err != nil {
+				h.mu.Unlock()
+				http.Error(w, err.Error(), 409)
+				return
+			}
+			req.Execution = selected
+		}
 		previous := *project
 		if req.Execution != nil {
 			// Keep the linked project configuration when choosing Chiso, so the

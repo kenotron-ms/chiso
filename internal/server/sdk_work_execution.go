@@ -14,10 +14,11 @@ import (
 // Execution selects where implementation runs. Harness still selects the local
 // Work owner, which coordinates delivery and independently verifies the result.
 type sdkWorkExecution struct {
-	Target    string   `json:"target"`
-	Service   string   `json:"service,omitempty"`
-	ProjectID string   `json:"projectId,omitempty"`
-	Allowed   []string `json:"allowed,omitempty"`
+	ConnectionID string   `json:"connectionId,omitempty"`
+	Target       string   `json:"target"`
+	Service      string   `json:"service,omitempty"`
+	ProjectID    string   `json:"projectId,omitempty"`
+	Allowed      []string `json:"allowed,omitempty"`
 }
 
 // The reference is the complete opaque InstanceRef returned by the Smart Tool,
@@ -51,7 +52,8 @@ func cloneWorkExecution(value *sdkWorkExecution) *sdkWorkExecution {
 // queued, drafted or running Work, including after reload or dispatch recovery.
 func (h *sdkChatHost) newWorkExecutionLocked(requested *sdkWorkExecution, projects []string) (*sdkWorkExecution, string, error) {
 	if requested != nil {
-		return cloneWorkExecution(requested), "item", nil
+		snapshot, err := h.snapshotExecutionConnectionLocked(requested)
+		return snapshot, "item", err
 	}
 	var selected, effective *sdkWorkExecution
 	for _, id := range projects {
@@ -81,7 +83,8 @@ func (h *sdkChatHost) newWorkExecutionLocked(requested *sdkWorkExecution, projec
 		}
 	}
 	if selected != nil {
-		return selected, "project default", nil
+		snapshot, err := h.snapshotExecutionConnectionLocked(selected)
+		return snapshot, "project default", err
 	}
 	return nil, "native default", nil
 }
@@ -120,10 +123,10 @@ func validateWorkExecution(execution *sdkWorkExecution) error {
 	if execution == nil {
 		return nil
 	}
-	if execution.Target == "native" && execution.Service == "" && execution.ProjectID == "" && len(execution.Allowed) == 0 {
+	if execution.Target == "native" && execution.ConnectionID == "" && execution.Service == "" && execution.ProjectID == "" && len(execution.Allowed) == 0 {
 		return nil
 	}
-	if execution.Target != "resolve" || strings.TrimSpace(execution.Service) == "" || strings.TrimSpace(execution.Service) != execution.Service || len(execution.Service) > 100 || strings.ContainsAny(execution.Service, "\r\n\t") || len(execution.ProjectID) > 200 {
+	if (execution.ConnectionID != "" && (len(execution.ConnectionID) != 64 || strings.Trim(execution.ConnectionID, "0123456789abcdef") != "")) || execution.Target != "resolve" || strings.TrimSpace(execution.Service) == "" || strings.TrimSpace(execution.Service) != execution.Service || len(execution.Service) > 100 || strings.ContainsAny(execution.Service, "\r\n\t") || len(execution.ProjectID) > 200 {
 		return errors.New("execution requires target native, or target resolve with a configured service name")
 	}
 	if !slices.Contains(execution.Allowed, "submit") || len(execution.Allowed) > 4 {
