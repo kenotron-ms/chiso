@@ -460,8 +460,9 @@ type SidebarConfig struct {
 
 // AIConfig controls default selections for new chats and workers.
 type AIConfig struct {
-	DefaultHarness  string                      `toml:"default_harness" json:"default_harness"`
-	HarnessDefaults map[string]AIHarnessDefault `toml:"harness_defaults" json:"harness_defaults"`
+	DefaultHarness      string                      `toml:"default_harness" json:"default_harness"`
+	HarnessDefaults     map[string]AIHarnessDefault `toml:"harness_defaults" json:"harness_defaults"`
+	OnboardingCompleted bool                        `toml:"onboarding_completed" json:"onboarding_completed"`
 }
 
 type AIHarnessDefault struct {
