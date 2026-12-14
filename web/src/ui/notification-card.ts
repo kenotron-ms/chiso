@@ -13,10 +13,11 @@ interface CardActions {
 /** One semantic primary control, with dismissal and secondary actions as siblings. */
 export function notificationCard(n:NotificationReceipt, actions:CardActions, history=false) {
   const label=notificationActionLabel(n);
+  const description=n.origin || n.detail || history ? `notification-description-${encodeURIComponent(n.id)}` : nothing;
   const symbol=n.type==='pending' ? LoaderCircle : ({error:CircleAlert,warning:TriangleAlert,success:CircleCheck,info:Info})[n.severity];
-  const content=html`<span class="notification-symbol" aria-hidden="true">${icon(symbol,{size:16})}</span><span class="notification-copy"><span class="notification-title">${n.title}</span>${n.origin ? html`<span class="notification-origin">${notificationOriginLabel(n)}</span>` : nothing}${n.detail ? html`<span class="notification-detail">${n.detail}</span>` : nothing}${history ? html`<time>${new Date(n.at).toLocaleString()}</time>` : nothing}</span>`;
+  const content=html`<span class="notification-symbol" aria-hidden="true">${icon(symbol,{size:16})}</span><span class="notification-copy"><span class="notification-title">${n.title}</span><span id=${description}>${n.origin ? html`<span class="notification-origin">${notificationOriginLabel(n)}</span>` : nothing}${n.detail ? html`<span class="notification-detail">${n.detail}</span>` : nothing}${history ? html`<time>${new Date(n.at).toLocaleString()}</time>` : nothing}</span></span>`;
   return html`<div class="notification-card ${history && !n.read ? 'notification-unread' : ''}" data-severity=${n.severity}>
-    ${label ? html`<button type="button" class="notification-body" aria-label=${`${label}: ${n.title}`} @click=${(event:MouseEvent)=>{
+    ${label ? html`<button type="button" class="notification-body" aria-label=${`${label}: ${n.title}`} aria-describedby=${description} @click=${(event:MouseEvent)=>{
       if(event.detail && window.getSelection()?.toString()) return;
       actions.activate(n);
     }}>${content}</button>` : html`<div class="notification-body">${content}</div>`}

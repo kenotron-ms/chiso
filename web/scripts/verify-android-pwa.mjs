@@ -189,6 +189,11 @@ try{
   });
   assert.equal(await page.getByRole('textbox',{name:'Message',exact:true}).inputValue(),draft);
   await save();
+  if(process.env.CHISO_ANDROID_NOTIFICATION_ONLY==='1'){
+    result.scenario='Android Chrome native notification touch';
+    result.status='PASS';await screenshot('notification-touch-complete');await save();
+    console.log('ANDROID_NOTIFICATION_TOUCH_PASS',JSON.stringify(result));
+  }else{
   phase='settings-back-browser';console.log('PHASE',phase);await verifySettingsBack(page,'browser');
   phase='install-from-Chrome';console.log('PHASE',phase);await screenshot('chrome-before-install');
   const before=packages();
@@ -269,6 +274,7 @@ try{
   await screenshot('installed-pwa-cold-online');
   result.status='PASS';await screenshot('installed-pwa-reconnected');await save();
   console.log('ANDROID_CHROME_PWA_PASS',JSON.stringify(result));
+  }
 }catch(error){
   if(error.notificationTouchEvidence)result.notifications=error.notificationTouchEvidence;
   result.status=String(error).includes('BLOCKED-')?'BLOCKED':'FAIL';result.phase=phase;result.error=String(error);
