@@ -64,6 +64,10 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		writeSDKJSON(w, http.StatusAccepted, item)
 		return
 	}
+	if resolveWork(item) && item.ResolveRun != nil {
+		http.Error(w, "Resolve submission scope is frozen; inspect the existing job and file new Work for a different outcome", http.StatusConflict)
+		return
+	}
 	if item.Dispatch == nil || item.Dispatch.SessionID != item.OwnerSessionID ||
 		(item.Status != "active" && item.Status != "blocked") || item.GoalCondition == condition {
 		http.Error(w, "Work changed or has no replaceable dispatched goal", http.StatusConflict)

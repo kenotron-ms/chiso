@@ -202,3 +202,123 @@ stale assignment or approval from silently replacing newer work. Sparse
 `work.goal.proposed` and `work.attention` notices reach the relevant chat;
 ordinary Work updates remain on the record and in topic subscriptions rather
 than flooding the main transcript.
+
+
+## Delegate implementation to Amplifier Resolve
+
+Open the project's Work list and choose **Work settings → Run new Work with →
+Amplifier Resolve**. The choice saves immediately and uses the project's linked
+Resolve configuration. Choosing **Chiso** keeps future Work local. Switching back
+to Resolve reuses the connection; it does not repeat setup.
+
+New Work, graph nodes and Inbox intake snapshot the choice. Existing drafted,
+queued and running items keep theirs. An individual Work can choose Chiso or
+Amplifier Resolve in its Execution tab before dispatch.
+
+Connection details and publication/merge policy belong to the project and the
+requested Work. Chiso does not present upload, publication or merge permission
+switches. Only an actual missing connection or another blocker needs a question.
+
+Work tagged to several projects inherits their preference when the effective
+selections agree. Conflicting defaults require an explicit per-item execution
+choice. A filing retry retains its original snapshot even if those defaults
+later disagree.
+
+When Resolve is selected, **Resolve project** lists member projects from the linked
+service. Loading or a listing failure preserves the configured selection. The
+project chat can read the same catalog with `get_project_resolve_projects`.
+
+You can also tell a chat to make Resolve the project's preference. It reads
+`get_project_work_settings`, then uses `set_project_work_execution` with the current
+version. A one-off delegation request changes only that Work, not the project.
+
+Work can use `execution.target: "resolve"` independently of its `harness`.
+The harness selects the local coordinator; the Resolve smart-tool owns hosted
+preparation, submission, observation, questions and receiving. The coordinator
+reviews and verifies the returned work against the filed condition before normal
+Work completion. Projects without a saved preference and existing items without an execution selection retain native execution.
+
+When filing Work with `create_work_item` (or a `create_work_graph` node), include:
+
+```json
+"execution": {
+  "target": "resolve",
+  "service": "my-configured-service",
+  "allowed": ["submit", "upload"]
+}
+```
+
+The named service must be configured in `amplifier-smart-tool-resolve` on the
+Chiso host. Set `CHISO_RESOLVE_PYTHON` to a Python environment containing
+`amplifier-smart-tool-resolve[agent]`. `get_resolve_readiness` checks local availability; they do not establish service
+credentials or model access. Work uses its reserved private state directory for receipts;
+the app imports only the selected service's public binding metadata there without
+copying bearer credentials or changing existing bindings. Install/configure that client using its own instructions;
+Chiso does not deploy a Resolve service or silently install the client. Model-backed
+preparation also needs explicit local Agent model configuration. A missing client,
+service, credential or required choice is recorded as a Work blocker. Coordination
+supports Codex, Claude, Copilot, OpenCode and Amplifier Unified. An unsupported
+selected coordinator blocks visibly without falling back to local implementation.
+
+`allowed` is the effect ceiling, not a service grant. `submit` is required;
+`upload` permits sending selected source files. Add `publish` only for authorized
+publication and both `publish` and `merge` for authorized merge. Repository access,
+immutable source revision and service policy still apply. Optional `projectId`
+preserves a caller-selected Resolve project; otherwise the smart-tool handles
+ordinary default selection. Authentication is configured privately; never put
+credentials in Work, source archives or tool requests.
+
+Before dispatch, open the Work item's Execution tab and choose **Change execution**
+to select **Chiso** or **Amplifier Resolve** using the linked project configuration.
+Save the selection before making the Work eligible to run. Execution freezes
+at dispatch. Work's normal project pause, dependency and parallelism controls still
+apply. The local coordinator occupies its ordinary Work slot while hosted work runs.
+
+Dispatch reserves `resolveRun.operationId` and a private `stateDirectory` before
+starting the coordinator. The owner calls `run_resolve_work`, then polls the returned
+ID with `read_resolve_work_operation`. These use the canonical Python library's
+`Resolve` and `surface.invoke`; the CLI is a thin adapter over that same surface.
+Chiso retains private invocation requests and responses and never automatically
+retries a lost acknowledgement. Repeating a `client_ref` returns its original
+invocation. A server restart without a durable response leaves it uncertain.
+The exact complete returned `InstanceRef`, explicit source revision, local model,
+service/project and effects remain bound to the original submission. The owner
+can record independent observations through `update_work_item`, but cannot replace
+the app-owned invocation scope. Receipt-safe continuation uses that same private state,
+including after a Chiso restart or coordinator recovery; an uncertain create must
+be inspected rather than submitted under a new identity. Hosted goal scope cannot
+be replaced in place; file new Work for a different outcome.
+
+For a lost acknowledgement, call `run_resolve_work` with capability `recover` and
+`arguments: {"call_id": "ORIGINAL_INVOCATION_ID"}`. Recovery reads the exact
+submission/answer receipt. For continuation or receiving, it uses the canonical
+tool's retained request with the original answers, model, scope and destination.
+Receiving verifies existing files and its receipt without overwriting them.
+A missing or unknown receipt never establishes remote absence or authorizes a
+replacement create. If the original call is still running, keep polling its ID.
+
+The Execution tab separates coordinator-reported lifecycle/outcome, actually received
+files and caller verification. **Read Resolve response** shows the client outcome,
+exact questions/issues and full canonical response without starting another call.
+The received destination is app-owned. Coordinator observations must retain it;
+completion also checks that it matches the destination recorded by receiving.
+Older app records without that destination must recover their canonical receipt
+before independent acceptance can close Work.
+The owner brings exact pending questions into its
+chat, recording the blocker and next action on Work. A comment is context, not new
+submission, publication, merge or answer authority. Hosted completion is not Work
+completion. The coordinator records `phase: "verified"`, a concrete `verification`
+account and evidence only after an actual app-received return and independent
+acceptance checks pass; both ordinary and automatic completion enforce that gate.
+Human **Mark complete** remains an
+explicit decision that claims no additional verification.
+
+Both `answer` and `continue-submit-goal` require `answer_authorized: true` for the
+human-authorized answers to those exact retained questions. Source, service, model
+and permitted effects cannot be broadened by a clarification. Preparation model
+settings accept only provider, model and an optional bounded timeout; credentials
+remain in the provider's private configuration.
+
+Pausing, archiving or closing a coordinator does **not** cancel an admitted hosted
+job. Inspect the same retained remote reference before any further action. Chiso
+does not supply remote cancellation or recurring enrollment through this selection.
