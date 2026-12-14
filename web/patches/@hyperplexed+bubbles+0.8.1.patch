@@ -255,7 +255,7 @@ index 14b27d6..e9dcd70 100644
          nodes = [make(), make()];
          return nodes;
 diff --git a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
-index 505ac55..70d65d0 100644
+index 505ac55..adb29f7 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/elements/panel.js
 @@ -2,7 +2,7 @@ import { prefersReducedMotion } from "../behaviors/reduced-motion.js";
@@ -296,8 +296,17 @@ index 505ac55..70d65d0 100644
          // The caret aims at this panel's own bubble, not the panel center.
          const bubbleRect = bubble.getBoundingClientRect();
          const aimed = bubbleRect.left + bubbleRect.width / 2 - left - CARET_SIZE / 2;
+@@ -168,6 +170,6 @@ export const createPanel = (attachPoint, bubble, content, options) => {
+         cancelAnimationFrame(followFrame);
+         el.remove();
+     };
+-    return { show, hide, setAppearance, contains: (node) => el.contains(node), destroy };
++    return { show, hide, setAppearance, setLabel: (label) => label ? el.setAttribute("aria-label", label) : el.removeAttribute("aria-label"), contains: (node) => el.contains(node), destroy };
+ };
+ //# sourceMappingURL=panel.js.map
+\ No newline at end of file
 diff --git a/node_modules/@hyperplexed/bubbles/dist/index.js b/node_modules/@hyperplexed/bubbles/dist/index.js
-index b9dbebf..ab1782d 100644
+index b9dbebf..8766197 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/index.js
 +++ b/node_modules/@hyperplexed/bubbles/dist/index.js
 @@ -1,3 +1,4 @@
@@ -355,7 +364,19 @@ index b9dbebf..ab1782d 100644
          if (preexisting instanceof HTMLElement && preexisting !== document.body && !isInFlock(preexisting))
              returnFocusEl = preexisting;
          scheme = window.matchMedia("(prefers-color-scheme: dark)");
-@@ -260,7 +264,7 @@ export const createBubbles = (options) => {
+@@ -245,8 +249,10 @@ export const createBubbles = (options) => {
+                 existing.panelWidth = options.panelWidth;
+                 existing.panelMaxHeight = options.panelMaxHeight;
+                 existing.panel?.setAppearance(panelAppearance(existing));
+-                if (options.label)
++                if (options.label) {
+                     existing.el.setAttribute("aria-label", options.label);
++                    existing.panel?.setLabel(options.label);
++                }
+                 return true;
+             }
+             if (bubbles.size - retiring.size >= config.maxBubbles)
+@@ -260,7 +266,7 @@ export const createBubbles = (options) => {
              // The bubble mounts before its panel so tab order flows bubble →
              // panel content (createPanel appends to the body itself).
              const el = createBubbleElement(themeTokens(), icon.el, options.label);
@@ -364,7 +385,20 @@ index b9dbebf..ab1782d 100644
              const panelId = `bubble-panel-${options.id}`;
              const panel = content.el
                  ? createPanel(() => bubbleGroup.attachPoint(), el, content.el, {
-@@ -347,6 +351,7 @@ export const createBubbles = (options) => {
+@@ -301,8 +307,11 @@ export const createBubbles = (options) => {
+             return true;
+         },
+         remove(id) {
+-            if (!bubbles.has(id))
++            const bubble = bubbles.get(id);
++            if (!bubble)
+                 return;
++            bubble.el.removeAttribute("aria-label");
++            bubble.panel?.setLabel("");
+             // Programmatic removal animates the bubble off-screen first.
+             if (group) {
+                 retiring.add(id);
+@@ -347,6 +356,7 @@ export const createBubbles = (options) => {
              // Covers the never-added case; removeById tears down otherwise.
              teardownGroup();
              live.destroy();
@@ -373,7 +407,7 @@ index b9dbebf..ab1782d 100644
      };
  };
 diff --git a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
-index b3a7290..d94a50b 100644
+index b3a7290..a63b4d1 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
 +++ b/node_modules/@hyperplexed/bubbles/dist/types/index.d.ts
 @@ -40,6 +40,10 @@ export interface BubbleTheme {
@@ -387,6 +421,15 @@ index b3a7290..d94a50b 100644
      /**
       * Preset color scheme. "auto" (the default) follows the browser's
       * prefers-color-scheme, tracking changes live.
+@@ -215,6 +219,8 @@ export interface PanelController {
+     hide(): void;
+     /** Repaints colors and sizing in place, open or closed. */
+     setAppearance(appearance: PanelAppearance): void;
++    /** Refreshes the region name when its bubble is reused. */
++    setLabel(label: string): void;
+     /** True if the node is the panel or lives inside it — for outside-click tests. */
+     contains(node: Node | null): boolean;
+     destroy(): void;
 diff --git a/node_modules/@hyperplexed/bubbles/dist/viewport.js b/node_modules/@hyperplexed/bubbles/dist/viewport.js
 index a3c30db..25f8a09 100644
 --- a/node_modules/@hyperplexed/bubbles/dist/viewport.js
