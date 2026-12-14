@@ -21,7 +21,7 @@ export class ChisoWorkBubbles extends LitElement {
   private sources=new Map<string,{key:string; namespace:string;ready:boolean;items?:readonly WorkSnapshot[];stop?:()=>void}>();
   private rows=new Map<string,{id:string;host:string;key:string;item?:WorkSnapshot}>();
   private manager?:BubbleManager;
-  private slots=new Map<string,{icon:HTMLElement;content:HTMLElement}>();
+  private slots=new Map<string,{icon:HTMLElement;content:HTMLElement;dismissing?:boolean}>();
   private focused='';
   private restorePending=false;
   private resize?:ResizeObserver;
@@ -151,6 +151,11 @@ export class ChisoWorkBubbles extends LitElement {
     if(!this.isConnected || !this.renderRoot.querySelector('.library'))return;
     if(!this.manager) {
       const manager=this.manager=createBubbles(this.options());
+      manager.on('dismiss',({id})=>{
+        if(this.manager!==manager)return;
+        // A committed library exit owns this member until removal.
+        const slot=this.slots.get(id);if(slot)slot.dismissing=true;
+      });
       manager.on('remove',({id,reason})=>{
         if(this.manager!==manager)return;
         this.slots.delete(id);
@@ -166,7 +171,7 @@ export class ChisoWorkBubbles extends LitElement {
       restoreFocus ||= this.focused===id || !!focused && (focused===slot.icon.closest('[role=button]') || slot.content.contains(focused));
       // Access/root changes must clear content before the library's exit fade.
       render(nothing,slot.content);render(nothing,slot.icon);
-      this.manager.remove(id);
+      if(!slot.dismissing)this.manager.remove(id);
     }
     for(const id of this.ids) {
       let slot=this.slots.get(id);
@@ -176,7 +181,7 @@ export class ChisoWorkBubbles extends LitElement {
       const ref=(item?.reference || 'Work unavailable')+(machine ? ` on ${sdkChats.remoteHosts.find(host=>host.id===machine)?.name || machine}` : '');
       render(html`<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" opacity=".15"/>${p===undefined ? nothing : svg`<circle cx="24" cy="24" r="22" pathLength="100" stroke-dasharray=${`${p} 100`}/>`}</svg><span>${item?.reference?.replace(/^Work\s*/,'') || '?'}</span>`,slot.icon);
       render(this.card(id),slot.content);
-      this.manager.add({id,label:`${ref}: ${this.planLabel(item,p)}`,icon:slot.icon,content:slot.content,onDismiss:()=>this.dismissBubble(id)});
+      if(!slot.dismissing)this.manager.add({id,label:`${ref}: ${this.planLabel(item,p)}`,icon:slot.icon,content:slot.content,onDismiss:()=>this.dismissBubble(id)});
     }
     if(restoreFocus)this.focusRemaining();
   }
