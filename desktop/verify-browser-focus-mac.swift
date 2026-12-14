@@ -381,6 +381,24 @@ case "click-control", "drag-control", "control-point", "hover-exit-input":
         }
         CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
+case "resize-main":
+    guard args.count >= 4, let width = Double(args[2]), let height = Double(args[3]),
+          let window = windows.first(where: { (attribute($0, kAXTitleAttribute) as? String) == "Chiso" }),
+          let value = attribute(window, kAXSizeAttribute) else { fail("Main window size is unavailable") }
+    var original = CGSize.zero
+    guard AXValueGetValue(value as! AXValue, .cgSize, &original) else { fail("Main window size could not be read") }
+    var size = CGSize(width: width, height: height)
+    guard AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!) == .success else { fail("Main window resize refused") }
+    let data = try JSONSerialization.data(withJSONObject: ["width": original.width, "height": original.height])
+    FileHandle.standardOutput.write(data)
+case "command-w":
+    _ = app.activate(options: [])
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: down) else { fail("Could not create close shortcut") }
+        event.flags = .maskCommand
+        event.postToPid(app.processIdentifier)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
 case "click-point":
     guard args.count >= 4, let x = Double(args[2]), let y = Double(args[3]) else { fail("A screen point is required") }
     click(CGPoint(x: CGFloat(x), y: CGFloat(y)))

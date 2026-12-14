@@ -21,6 +21,14 @@ async function runCase(name, contextOptions, run) {
   try { return await run(context); } finally { await context.close(); }
 }
 const captures = [
+  { file: 'unavailable-popout-phone.png', id: 'screens-chat--phone-removed-popout', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-screen-header[heading="Chat unavailable"] chiso-ui-button[accessible-label="Open in main app"]' },
+  { file: 'notification-history-long-phone.png', id: 'ui-notification-history--long-drawer', width: 390, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
+  { file: 'chat-unavailable-navigation-phone.png', id: 'screens-chat--phone-removed-chat', width: 390, height: 844, ready: 'chiso-sdk-chat chiso-ui-screen-header[heading="Chat unavailable"] .mobile-nav' },
+  { file: 'notification-drawer-history-701.png', id: 'ui-notification-history--drawer', width: 701, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
+  { file: 'notification-drawer-history-767.png', id: 'ui-notification-history--drawer', width: 767, height: 844, ready: 'chiso-notification-bell chiso-ui-menu[data-sheet]' },
+  { file: 'notifications-app-navigation.png', id: 'shell-global-notification-actions--new-chat', width: 1200, height: 800, ready: 'chiso-sidebar chiso-notification-bell' },
+  { file: 'notifications-drawer-390.png', id: 'shell-global-notification-actions--phone', width: 390, height: 844, ready: 'chiso-sidebar chiso-notification-bell' },
+  { file: 'notifications-drawer-320.png', id: 'shell-global-notification-actions--phone', width: 320, height: 740, ready: 'chiso-sidebar chiso-notification-bell' },
   { file:'work-bubbles-collapsed.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]' },
   { file:'work-bubbles-expanded.png', id:'work-floating-plans--selected', width:1440, height:1000, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
   { file:'work-bubbles-phone.png', id:'work-floating-plans--phone', width:390, height:844, ready:'chiso-work-bubbles [role=button]', openBubbles:true },
@@ -42,6 +50,7 @@ const captures = [
   { file: 'notification-work-attention.png', id: 'ui-notifications--work-attention', width: 1200, height: 800, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
   { file: 'notification-work-attention-phone.png', id: 'ui-notifications--work-attention', width: 390, height: 844, ready: 'chiso-notification-host [data-sonner-toast][data-type="error"]' },
   { file: 'notification-work-history.png', id: 'ui-notification-history--work-only', width: 1200, height: 800, ready: 'chiso-notification-bell [data-notification-id]' },
+  { file: 'notification-work-history-320.png', id: 'ui-notification-history--work-only', width: 320, height: 740, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'notification-work-history-phone.png', id: 'ui-notification-history--work-only', width: 390, height: 844, ready: 'chiso-notification-bell [data-notification-id]' },
   { file: 'chat-recovery-checking.png', id: 'screens-chat--recovery-checking', width: 1200, height: 800, ready: '.activity-trigger', openActivity: true, quietController: true, noActivityErrors: true, noNotifications: true },
   { file: 'chat-recovery-reconciled.png', id: 'screens-chat--recovery-reconciled', width: 1200, height: 800, ready: 'chiso-sdk-chat .composer', quietController: true, noActivityErrors: true, noNotifications: true },

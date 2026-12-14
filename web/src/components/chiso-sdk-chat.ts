@@ -1,3 +1,4 @@
+import { inertWhen } from '../lib/inert-background.js';
 import { composeDraftMemory as draftCache, composeDraftFailures as draftStorageFailures, retainedComposeFiles as retainedComposeAttachments, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
@@ -178,6 +179,23 @@ export class ChisoSDKChat extends LitElement {
     this.flushAgentDraft();
   };
 
+  private mainAppAction(slot = '') {
+    return html`<chiso-ui-button slot=${slot || nothing} icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>`;
+  }
+  private returnToChats() {
+    if (this.sideMode) {
+      this.dispatchEvent(new CustomEvent('side-chat-close', {detail:{tabId:this.sideTabId}, bubbles:true, composed:true}));
+      return;
+    }
+    if (this.standalone && window.__muxtermChatPopout) { this.openMainApp(); return; }
+    this.flushDraft();
+    this.flushAgentDraft();
+    const url = new URL(window.location.href);
+    url.searchParams.delete('view');
+    url.hash = '';
+    window.history.replaceState({muxtermMainSurface:'new'}, '', url.href);
+    window.location.reload();
+  }
   private openMainApp() {
     this.flushDraft();
     this.flushAgentDraft();
@@ -4023,7 +4041,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
-    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?below-window-chrome=${this.standalone} show-on-phone></chiso-ui-screen-header><div class="body"><chiso-ui-button @click=${()=>{location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
+    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?with-actions=${this.standalone} ?below-window-chrome=${this.standalone} ?with-leading=${this.compact && !this.standalone && !this.sideMode} show-on-phone>${this.compact && !this.standalone && !this.sideMode ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}${this.standalone ? this.mainAppAction('actions') : nothing}</chiso-ui-screen-header><div class="body"><chiso-ui-button @click=${this.returnToChats}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
@@ -4037,20 +4055,20 @@ export class ChisoSDKChat extends LitElement {
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
     ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''} ${this.utilityOverlay ? 'utility-overlay' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
-    <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} ?below-window-chrome=${this.standalone} class="chat-screen-header ${this.utilityOverlay ? 'utility-overlay-header' : ''} ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''}" .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ?inert=${this.compact && this.drawerOpen} ?with-leading=${this.compact && !this.standalone} show-on-phone>
+    <chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} ?below-window-chrome=${this.standalone} class="chat-screen-header ${this.utilityOverlay ? 'utility-overlay-header' : ''} ${this.drawerOpen && !this.previewFocused ? 'with-utility' : ''}" .section=${workspaceName} .heading=${this.scheduledJob?.name || this.chat?.title || 'Chat'} .label=${this.chat?.title || 'Chat'} with-section-icon with-actions ${inertWhen(this.compact && this.drawerOpen)} ?with-leading=${this.compact && !this.standalone} show-on-phone>
       ${this.compact && !this.standalone ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}
       <span slot="section-icon">${icon(Folder,{size:14})}</span>
       ${this.selectedAgent ? this.agentBreadcrumbs(agents) : html`<div slot="heading" class="chat-title"><h1 title=${this.scheduledJob?.name || this.chat?.title || 'Chat'}>${this.scheduledJob?.name || this.chat?.title || 'Chat'}</h1></div>`}
       <div slot="actions" class="topbar-actions">
       ${this.compact && !this.standalone ? html`<chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Search and launch" tooltip="Search" @click=${() => this.dispatchEvent(new CustomEvent('palette-open',{detail:{scope:'all'},bubbles:true,composed:true}))}>${icon(Search,{size:19})}</chiso-ui-button>` : nothing}
-      ${this.standalone ? html`<chiso-ui-button icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>` : nothing}
+      ${this.standalone ? this.mainAppAction() : nothing}
       ${this.chat && !this.standalone ? html`<div class="chat-actions-wrap"><chiso-ui-button class="chat-menu-trigger" icon-only size=${this.compact ? "large" : "small"} variant="quiet" accessible-label="Chat options" tooltip="Chat options" haspopup="menu" .expanded=${this.chatMenuOpen} @click=${() => { this.chatMenuOpen = !this.chatMenuOpen; this.movingChat = false; }}>${icon(Ellipsis,{size:20})}</chiso-ui-button>${popupPresence(this.chatActionsMenu())}</div>` : nothing}
       </div>
       <chiso-shell-actions slot="shell-actions" .context=${this.sideMode ? 'modal' : 'screen'} .sessionId=${this.sessionId}
         .library=${!!this.chat && !this.currentChatHost()} .utility=${true} .utilityOpen=${this.drawerOpen} .compact=${this.compact}
         @utility-toggle=${() => this.toggleUtilityPane()}></chiso-shell-actions>
     </chiso-ui-screen-header>
-    <div class="chat" ?inert=${(this.compact || this.utilityOverlay) && this.drawerOpen}>
+    <div class="chat" ${inertWhen((this.compact || this.utilityOverlay) && this.drawerOpen)}>
 
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? nothing : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : nothing}
@@ -4074,7 +4092,7 @@ export class ChisoSDKChat extends LitElement {
     </div></div>
       ${this.drawerOpen || this.drawerMounted ? keyed(this.sessionId, this.mobileWorkDetail
         ? html`<dialog class="drawer work-detail-dialog" aria-label=${`Work detail: ${this.openWorkTitle}`} aria-modal="true" @cancel=${(event:Event) => { event.preventDefault(); this.dismissWorkDetail(); }}><chiso-ui-button class="work-detail-return" variant="quiet" size="large" align="start" full-width @click=${this.dismissWorkDetail}>← Back to chat</chiso-ui-button>${this.utilityContent()}<div data-app-work-layer style="display:contents"></div></dialog>`
-        : html`<aside class="drawer utility-motion" ?data-restoring=${this.restoringView} ?data-open=${this.drawerOpen} ?inert=${!this.drawerOpen} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><chiso-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></chiso-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
+        : html`<aside class="drawer utility-motion" ?data-restoring=${this.restoringView} ?data-open=${this.drawerOpen} ${inertWhen(!this.drawerOpen)} aria-hidden=${!this.drawerOpen} aria-label="Right drawer" style=${`--utility-width:${this.drawerWidth}px`}><chiso-ui-pane-divider class="drawer-resizer" role="separator" aria-label="Resize right drawer" aria-orientation="vertical" tabindex="0" @pointerdown=${this.startDrawerResize} @pointermove=${this.moveDrawerResize} @pointerup=${this.endDrawerResize} @lostpointercapture=${this.endDrawerResize} @keydown=${(e: KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const {min,max}=this.widthLimits(); this.drawerWidth=Math.round(Math.max(min,Math.min(max,this.drawerWidth+(e.key === 'ArrowLeft' ? 20 : -20)))); try { localStorage.setItem(this.drawerKey(),String(this.drawerWidth)); } catch { /* private browsing */ } e.preventDefault(); } }}></chiso-ui-pane-divider>${this.utilityContent()}</aside>`) : nothing}
     </div>${this.dropActive ? html`<div class="drop-overlay" role="status">Drop files to attach</div>` : nothing}`;
   }
 }

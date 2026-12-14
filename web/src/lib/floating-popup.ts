@@ -3,9 +3,9 @@ import { revealSheet } from './sheet-motion.js';
 
 export type PopupReference = Element | VirtualElement;
 
-/** Position an open desktop popup; phone sheets keep their own layout. */
-export function floatPopup(reference: PopupReference, popup: HTMLElement, placement: Placement, distance = 6, phoneSheet = true): () => void {
-  const phone = window.matchMedia('(max-width:700px)');
+/** Position desktop popups; explicit drawer sheets retain their own layout. */
+export function floatPopup(reference: PopupReference, popup: HTMLElement, placement: Placement, distance = 6, phoneSheet: boolean | 'always' = true): () => void {
+  const phone = window.matchMedia(phoneSheet === 'always' ? 'all' : '(max-width:700px)');
   const original = {
     position: popup.style.position, left: popup.style.left, top: popup.style.top,
     right: popup.style.right, bottom: popup.style.bottom, margin: popup.style.margin, maxHeight: popup.style.maxHeight,

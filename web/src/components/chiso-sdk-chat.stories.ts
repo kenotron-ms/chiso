@@ -1294,3 +1294,6 @@ export const AntigravityNewMessageAfterStop: Story = {
   parameters:{apiFixture:chatFixture('storybook-antigravity-remapped-input','ready')},
 };
 export const AntigravityNewMessageAfterStopPhone: Story = {...AntigravityNewMessageAfterStop,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const RemovedPopout:Story={args:{sessionId:'storybook-removed-popout',standalone:true},parameters:{apiFixture:missingFixture('storybook-removed-popout')}};
+export const PhoneRemovedPopout:Story={...RemovedPopout,args:{sessionId:'storybook-removed-popout-phone',standalone:true,compact:true},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:missingFixture('storybook-removed-popout-phone')}};

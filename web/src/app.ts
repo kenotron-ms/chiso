@@ -1,3 +1,4 @@
+import { inertWhen, hasModalBackground } from './lib/inert-background.js';
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
 import './components/chiso-work-bubbles.js';
@@ -523,6 +524,9 @@ export class ChisoApp extends LitElement {
       font-weight: 600;
     }
     .drawer-history { display:flex; align-items:center; gap:var(--ui-space-1); }
+    @media (display-mode:browser) {
+      .drawer-header { padding-left:max(var(--ui-sidebar-content-inset),env(safe-area-inset-left,0px),var(--wco-left-inset,0px)); }
+    }
 
     @media (prefers-reduced-motion: reduce) {
       .drawer {
@@ -630,13 +634,14 @@ export class ChisoApp extends LitElement {
   private _drawerReturnFocus: HTMLElement | null = null;
 
   @state() private _sdkChatId: string | null = null;
+  private _selectedChatHost = '';
   @state() private _onboarding:'loading'|'setup'|'done' = 'loading';
   @state() private _onboardingError = '';
   private _onboardingLoad?:AbortController;
   @state() private _onboardingChatChoice:{key:number;harness:ResolvedConfig['ai']['defaultHarness']}|null=null;
   private readonly _chatPopout = new URLSearchParams(window.location.search).get('view') === 'chat-popout' && !!chatFromHash();
   @state() private _deferChatSettings = false;
-  private _lastSelectedSDKChatId: string | null = null;
+  private _lastSelectedSDKChat: ChatReferenceTarget | null = null;
   @state() private _terminalUtilityOpen = false;
   private _terminalUtilityMounted = false;
   private _closeTerminalUtility = (): void => {
@@ -895,10 +900,77 @@ export class ChisoApp extends LitElement {
     this._openSettings();
   };
 
+  private _notificationFocusOrigin: HTMLElement | null = null;
+  private _notificationFocusFrame = 0;
+  private _notificationFocusEpoch = 0;
+  private readonly _cancelNotificationFocus = (): void => {
+    this._notificationFocusEpoch++;
+    this._notificationFocusOrigin = null;
+    cancelAnimationFrame(this._notificationFocusFrame);
+    document.removeEventListener('pointerdown', this._cancelNotificationFocus, true);
+  };
+
+  /** Keep notification focus on navigation when its responsive host changes. */
+  private _rememberNotificationFocus(): void {
+    let focused: Element | null = document.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    if (!focused) return;
+    for (const sidebar of this.renderRoot.querySelectorAll('chiso-sidebar')) {
+      const bell = sidebar.shadowRoot?.querySelector<HTMLElement>('chiso-notification-bell');
+      if (bell && containsComposed(bell, focused)) {
+        this._notificationFocusOrigin = bell;
+        document.addEventListener('pointerdown', this._cancelNotificationFocus, true);
+        break;
+      }
+    }
+  }
+
+  private _restoreNotificationFocus(): void {
+    cancelAnimationFrame(this._notificationFocusFrame);
+    const epoch = ++this._notificationFocusEpoch;
+    this._notificationFocusFrame = requestAnimationFrame(async () => {
+      this._notificationFocusFrame = 0;
+      const dock = this._sdkChatId === null ? this.renderRoot.querySelector<ChisoDock>('chiso-dock') : null;
+      await dock?.whenLayoutSettled();
+      if (epoch !== this._notificationFocusEpoch) return;
+      document.removeEventListener('pointerdown', this._cancelNotificationFocus, true);
+      const origin = this._notificationFocusOrigin;
+      this._notificationFocusOrigin = null;
+      if (!origin || !this.isConnected) return;
+      let focused: Element | null = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+      // Preserve a new modal/editor, but not automatic terminal reattachment focus.
+      if (focused instanceof HTMLElement && focused.isConnected && !focused.classList.contains('xterm-helper-textarea') && !containsComposed(origin, focused)
+        && (focused.matches('button,input,textarea,select,a[href],[tabindex="0"],[role="dialog"]') || focused.isContentEditable)) return;
+      const sidebar = this._layoutMode === 'wide'
+        ? this.renderRoot.querySelector('chiso-sidebar:not([hidden]):not([inert])')
+        : this._drawerEl?.matches(':popover-open') ? this._drawerEl.querySelector('chiso-sidebar') : null;
+      const bell = sidebar?.shadowRoot?.querySelector('chiso-notification-bell')?.shadowRoot?.querySelector<HTMLElement>('chiso-ui-button');
+      const chat = this.renderRoot.querySelector('chiso-sdk-chat')?.shadowRoot;
+      const title = this.renderRoot.querySelector('chiso-title-bar.mobile-title-bar')?.shadowRoot;
+      const utility = chat?.querySelector('aside.drawer[data-open] chiso-sdk-utility');
+      const targets = this._layoutMode === 'wide'
+        ? [bell, this.renderRoot.querySelector<HTMLElement>('.sidebar-toggle-position chiso-ui-button')]
+        : [bell, chat?.querySelector<HTMLElement>('.mobile-nav'),
+          title?.querySelector<HTMLElement>('.drawer-action'),
+          chat?.querySelector<HTMLElement>('.work-detail-return'),
+          utility?.querySelector<HTMLElement>('button[aria-label="Close utility pane"]')];
+      for (const target of targets) {
+        target?.focus({preventScroll:true});
+        let active: Element | null = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        if (target && active && containsComposed(target, active)) break;
+      }
+    });
+  }
+
   /** Handles window resize; updates _layoutMode when crossing the 768px threshold. */
   private _onViewportResize = (): void => {
     const mode = currentLayoutMode();
-    if (mode !== this._layoutMode) this._layoutMode = mode;
+    if (mode !== this._layoutMode) {
+      this._rememberNotificationFocus();
+      this._layoutMode = mode;
+    }
   };
 
   // ── Surface 1: the workspace drawer ───────────────────────────────────────
@@ -1022,10 +1094,11 @@ export class ChisoApp extends LitElement {
     if (!window.__muxtermDesktopBrowser || window.__muxtermBrowserUtilityReady) return;
     if (!window.__muxtermPendingBrowserOpens?.some(tab => !tab.background)) return;
     if (!this._sdkChatId || UTILITY_TITLES.has(this._sdkChatId)) {
-      const chat = sdkChats.chats.find(item => item.id === this._lastSelectedSDKChatId && !item.archived)
+      const last = this._lastSelectedSDKChat;
+      const chat = sdkChats.chats.find(item => last !== null && item.id === last.sessionId && (item.remoteHost || '') === last.host && !item.archived)
         || sdkChats.chats.find(item => !item.archived);
       if (!chat) return;
-      this._selectMainSurface(chat.id);
+      this._selectMainSurface(chat.id, 'push', false, undefined, false, chat.remoteHost || '');
     }
     void this.updateComplete.then(() => this.shadowRoot?.querySelector<ChisoSDKChat>('chiso-sdk-chat')?.openBrowserUtility());
   };
@@ -1068,14 +1141,17 @@ export class ChisoApp extends LitElement {
     if (this._sdkChatId === null) {
       const fromHash = chatFromHash();
       if (fromHash) {
-        this._selectMainSurface(fromHash, 'none', !!workLinkFromHash(fromHash));
+        this._selectMainSurface(fromHash, 'none', !!workLinkFromHash(fromHash), undefined, !!history.state?.chisoSettings);
         void this._openWorkFromHash(fromHash);
       }
     }
     window.addEventListener('hashchange', this._onChatHistory);
     window.addEventListener('popstate', this._onChatHistory);
     // A reload preserves history.state, including an open Settings route.
-    if (history.state?.chisoSettings) this._onChatHistory();
+    if (history.state?.chisoSettings) {
+      this._applyBootSurface();
+      this._onChatHistory();
+    }
     // Opt-in AI capability: resolve the flag once on load. Fetched over HTTP
     // rather than carried on the config frame, because the key that backs it
     // deliberately never enters the config pipeline.
@@ -1530,6 +1606,7 @@ export class ChisoApp extends LitElement {
     window.removeEventListener('open-launcher', this._onOpenSettings);
     window.removeEventListener('layout-command', this._onLayoutCommand);
     window.removeEventListener('resize', this._onViewportResize);
+    this._cancelNotificationFocus();
     window.removeEventListener('hashchange', this._onChatHistory);
     window.removeEventListener('popstate', this._onChatHistory);
     this.removeEventListener('pane-close', this._onPaneCloseIntent);
@@ -1600,6 +1677,7 @@ export class ChisoApp extends LitElement {
 
   override updated(changed: Map<PropertyKey, unknown>): void {
     super.updated(changed);
+    if (changed.has('_layoutMode') && this._notificationFocusOrigin) this._restoreNotificationFocus();
     this._mountWorkDetailBubbles();
     this._syncTerminalConnection();
     if (changed.has('_paletteProjectPanel') && this._paletteProjectPanel) {
@@ -1958,7 +2036,7 @@ export class ChisoApp extends LitElement {
 
     return html`
       ${this._renderWorkBubbles()}
-      <div class="window-chrome ${isWide ? 'integrated' : ''}" ?inert=${onboardingScreen}>
+      <div class="window-chrome ${isWide ? 'integrated' : ''}" ${inertWhen(onboardingScreen)}>
         <chiso-title-bar window-chrome .chatTitle=${chatTitle}></chiso-title-bar>
       </div>
       ${!isWide && !settingsPage && !onboardingScreen && !selectedSDKChat ? html`<chiso-title-bar
@@ -1966,7 +2044,6 @@ export class ChisoApp extends LitElement {
         .drawerOpen="${this._drawerOpen}"
         .chatTitle="${chatTitle}"
         .section=${this._sdkChatId === 'jobs' || this._sdkChatId === 'memory' || this._sdkChatId === 'skills' ? this._sdkChatId : ''}
-        .showLauncher="${this._sdkChatId !== 'new'}"
         .terminalActive="${this._sdkChatId === null}"
         .filesOpen="${this._terminalUtilityOpen}"
         @launcher-action="${this._onLauncherAction}"
@@ -1976,14 +2053,15 @@ export class ChisoApp extends LitElement {
         @drawer-toggle="${this._onDrawerToggle}"
         @voice-transcript="${this._onVoiceTranscript}"
       ></chiso-title-bar>` : ''}
-      <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ?inert=${settingsPage || !!this._paletteProjectPanel || onboardingScreen}>
+      <div class="content-area" style=${`--navigation-motion-width:${this._sidebarWidthPx}px`} ${inertWhen(settingsPage || !!this._paletteProjectPanel || onboardingScreen)}>
           <chiso-sidebar
             class="navigation-motion"
+            .notificationsActive=${isWide && !this._sidebarCollapsed}
             .appTheme=${store.config.theme.app}
             .backdrop=${store.config.theme.backdrop}
             ?hidden=${!isWide}
             ?data-open=${!this._sidebarCollapsed}
-            ?inert=${!isWide || this._sidebarCollapsed}
+            ${inertWhen(!isWide || this._sidebarCollapsed)}
             aria-hidden=${!isWide || this._sidebarCollapsed}
             .newChatActive="${this._sdkChatId === 'new'}"
             .terminalActive="${this._sdkChatId === null}"
@@ -2011,7 +2089,6 @@ export class ChisoApp extends LitElement {
           ${isWide && !this._sdkChatId && panes.length === 0
             ? html`<chiso-title-bar
                 context="screen" desktop
-                .dockActionsVisible="${false}"
                 @launcher-action="${this._onLauncherAction}"
                 @pane-select="${this._onActivePane}"
                 @pane-create-request="${this._createPaneOptimistic}"
@@ -2052,7 +2129,7 @@ export class ChisoApp extends LitElement {
                   @layout-save="${this._onLayoutSave}"
                 ></chiso-dock>
                 ${(this._terminalUtilityOpen || this._terminalUtilityMounted) && !this._sdkChatId ? html`
-                  <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ?inert=${!this._terminalUtilityOpen} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
+                  <aside id="terminal-files" class="terminal-utility utility-motion" ?data-open=${this._terminalUtilityOpen} ${inertWhen(!this._terminalUtilityOpen)} aria-hidden=${!this._terminalUtilityOpen} aria-label="File explorer"
                     style=${this._terminalFilesWidth === undefined ? '' : `--terminal-files-width:${this._terminalFilesWidth}px`}>
                     <chiso-ui-pane-divider ${ref(this._observeTerminalFilesDivider)} role="separator" aria-label="Resize file explorer"
                       aria-orientation="vertical" aria-controls="terminal-files" tabindex="0"
@@ -2097,6 +2174,7 @@ export class ChisoApp extends LitElement {
               <div class="drawer-header"><div class="drawer-history"><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Back" tooltip="Back" @click=${() => window.history.back()}>${icon(ChevronLeft,{size:20})}</chiso-ui-button><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Forward" tooltip="Forward" @click=${() => window.history.forward()}>${icon(ChevronRight,{size:20})}</chiso-ui-button></div><chiso-ui-button icon-only size="large" variant="quiet" accessible-label="Close navigation" tooltip="Close navigation" @click=${this._closeDrawer}>${icon(X,{size:20})}</chiso-ui-button></div>
               <chiso-sidebar
                 .drawer=${true}
+                .notificationsActive=${this._drawerOpen}
                 .newChatActive="${this._sdkChatId === 'new'}"
                 .terminalActive="${this._sdkChatId === null}"
                 .jobsActive="${this._sdkChatId === 'jobs'}"
@@ -2753,16 +2831,12 @@ export class ChisoApp extends LitElement {
     if (this._bootSurfaceApplied) return;
     this._bootSurfaceApplied = true;
     // An authorization return or explicit chat link has already chosen a view.
-    if (this._sdkChatId !== null) {
-      if (!this._chatPopout) {
-        const id=this._sdkChatId, host=chatHost(id);
-        const selected=/^[0-9a-f]{32}$/i.test(id) ? `chat:${id}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${id}`;
-        try {localStorage.setItem(LAST_MAIN_SURFACE_KEY,selected);} catch { /* Storage unavailable. */ }
-      }
-      return;
-    }
+    if (this._sdkChatId !== null) return;
     let saved: string | null = null;
-    try { saved = localStorage.getItem(LAST_MAIN_SURFACE_KEY); } catch { /* storage unavailable */ }
+    const entry = window.history.state?.[HISTORY_MAIN_SURFACE_KEY];
+    if (entry === 'terminal') saved = 'terminal';
+    else if (typeof entry === 'string' && UTILITY_TITLES.has(entry)) saved = `utility:${entry}`;
+    else try { saved = localStorage.getItem(LAST_MAIN_SURFACE_KEY); } catch { /* storage unavailable */ }
     if (saved === 'terminal') {
       this._rememberHistorySurface(null);
       return;
@@ -2778,11 +2852,12 @@ export class ChisoApp extends LitElement {
       if (/^[0-9a-f]{32}$/i.test(id)) {
         let host = '';
         try { host = decodeURIComponent(encodedHost); } catch { /* invalid stored host */ }
-        if (host) rememberChatHost(id, host);
+        rememberChatHost(id, host);
         this._bootChatId = id;
         this._bootChatHost = host;
+        this._selectedChatHost = host;
         this._sdkChatId = id;
-        this._lastSelectedSDKChatId = id;
+        this._lastSelectedSDKChat = {sessionId:id, host};
         (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = id;
         setChatHash(id, true);
         this._rememberHistorySurface(id);
@@ -2823,8 +2898,9 @@ export class ChisoApp extends LitElement {
     return chatHost(id);
   }
 
-  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController): void {
+  private _selectMainSurface(view: string | null, history: 'push' | 'replace' | 'none' = 'push', deferChatSettings = false, intent?:AbortController, preserveStartup = false, targetHost?: string): void {
     if(intent && !this._workViewIntentCurrent(intent))return;
+    const previousView = this._sdkChatId, previousHost = this._selectedChatHost;
     if(this._workViewIntent!==intent)this._workViewIntent?.abort();
     if (history === 'push') this._rememberHistorySurface(this._sdkChatId);
     const chatId = view && !UTILITY_TITLES.has(view) ? view : null;
@@ -2839,16 +2915,19 @@ export class ChisoApp extends LitElement {
     this._deferChatSettings = deferChatSettings;
     this._sdkChatId = view;
     if (view !== null) { this._pendingTerminalOpen = null; this._terminalActionWaiting = false; }
-    if (chatId) this._lastSelectedSDKChatId = chatId;
     (window as Window & { muxSelectedSDKChat?: string }).muxSelectedSDKChat = chatId ?? '';
-    const host = chatId ? chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '' : '';
-    if (chatId && host) rememberChatHost(chatId, host);
+    const route = history === 'none' ? new URLSearchParams(window.location.hash.slice(1)) : null;
+    const host = chatId ? targetHost ?? (route?.get('chat') === chatId ? route.get('host') || '' : chatHost(chatId) || sdkChats.chats.find(chat => chat.id === chatId)?.remoteHost || '') : '';
+    if (chatId) this._lastSelectedSDKChat = {sessionId:chatId, host};
+    const unchanged = previousView === view && previousHost === host;
+    this._selectedChatHost = host;
+    if (chatId) rememberChatHost(chatId, host);
     if (history !== 'none') setChatHash(chatId, history === 'replace');
     this._rememberHistorySurface(view);
     this._syncTerminalConnection();
     this.requestUpdate(); // A same-ID host change is a different conversation.
     const saved = view === null ? 'terminal' : chatId ? `chat:${chatId}${host ? `|${encodeURIComponent(host)}` : ''}` : `utility:${view}`;
-    if (this._chatPopout) return;
+    if (this._chatPopout || preserveStartup || (history === 'none' && unchanged)) return;
     try { localStorage.setItem(LAST_MAIN_SURFACE_KEY, saved); } catch { /* storage unavailable */ }
   }
 
@@ -3052,6 +3131,7 @@ export class ChisoApp extends LitElement {
     const current=()=>this._workViewIntentCurrent(navigation);
     if(!current())return;
     if(this._paletteProjectPanel)this._closePaletteProjectPanel();
+    this._closeDrawer();
     this._closeNotificationPanel();
     const n = (event as CustomEvent<AppNotification>).detail;
     const host = n.host || '';
@@ -3142,8 +3222,7 @@ export class ChisoApp extends LitElement {
       const owner = await read<SDKChat>(`/api/sdk-chats/${encodeURIComponent(ownerId)}`).catch(() => undefined);
       if (!current()) return;
       if (owner?.id === ownerId && !owner.archived) {
-        rememberChatHost(ownerId, host);
-        this._selectMainSurface(ownerId,fromHash ? 'none' : 'push',true,intent);
+        this._selectMainSurface(ownerId,fromHash ? 'none' : 'push',true,intent,false,host);
         this._jobEditorChatId = '';
         this._newChatForJob = false;
         this._closeDrawer();
@@ -3167,8 +3246,7 @@ export class ChisoApp extends LitElement {
       await this._showChatReference({sessionId:detail.sessionId, host:detail.host || ''});
       return;
     }
-    if (detail.host !== undefined) rememberChatHost(detail.sessionId, detail.host);
-    this._selectMainSurface(detail.sessionId);
+    this._selectMainSurface(detail.sessionId,'push',false,undefined,false,detail.host);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
@@ -3178,8 +3256,7 @@ export class ChisoApp extends LitElement {
     if(intent && !this._workViewIntentCurrent(intent))return;
     this._workNavigation?.abort();
     const sameConversation = this._sdkChatId === sessionId && this._chatHostForSurface(sessionId) === host;
-    rememberChatHost(sessionId, host);
-    this._selectMainSurface(sessionId,replace ? 'replace' : 'push',false,intent);
+    this._selectMainSurface(sessionId,replace ? 'replace' : 'push',false,intent,false,host);
     this._jobEditorChatId = '';
     this._newChatForJob = false;
     this._closeDrawer();
@@ -3193,6 +3270,7 @@ export class ChisoApp extends LitElement {
     if (event.key.toLowerCase() !== 'p' || event.altKey || event.shiftKey || event.isComposing || !(event.ctrlKey || event.metaKey)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (hasModalBackground() || event.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu[content][data-sheet]'))) return;
     this._openPalette('all');
   };
   private _onPaletteOpen = (event: Event): void => {
@@ -3268,8 +3346,7 @@ export class ChisoApp extends LitElement {
       return;
     }
     this._paletteProjectPanel = null;
-    rememberChatHost(chat.id,chat.remoteHost||'');
-    this._onChatOpen(new CustomEvent('chat-open',{detail:{sessionId:chat.id}}));
+    this._onChatOpen(new CustomEvent('chat-open',{detail:{sessionId:chat.id,host:chat.remoteHost||''}}));
     if (target.kind === 'chat') return;
     await this.updateComplete;
     const view=this.renderRoot.querySelector<ChisoSDKChat>('chiso-sdk-chat');
@@ -3405,7 +3482,7 @@ export class ChisoApp extends LitElement {
     if (e.key !== 'Escape' || !this._overlayPanel || this._paletteOpen || this._paletteProjectPanel) return;
     // A nested plan or popup owns Escape before the enclosing Settings surface.
     if(this._globalWorkBubbles?.expanded && e.composedPath().includes(this._globalWorkBubbles))return;
-    if (e.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu'))) return;
+    if (hasModalBackground() || e.composedPath().some(node => node instanceof Element && node.matches('chiso-ui-menu'))) return;
     e.preventDefault();
     e.stopPropagation();
     // Async terminal removal can leave focus on the document. Use modal
