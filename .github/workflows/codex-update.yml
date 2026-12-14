@@ -42,7 +42,8 @@ jobs:
             target: x86_64-apple-darwin
             update_sha256: a90885a085ac952293f87ce98e521948bf9cdb2482e003a76bc64a862e67932c
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # Six real browser/native-store suites share this job, plus cold builds.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
