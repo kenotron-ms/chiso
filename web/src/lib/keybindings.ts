@@ -50,11 +50,11 @@ export function makeKeyHandler(
   ];
 
   return (e: KeyboardEvent) => {
-    if (e.defaultPrevented || modalOwnsKey(e)) return;
+    if (e.defaultPrevented) return;
     for (const [chord, action] of table) {
       if (action && matchChord(chord, e)) {
         e.preventDefault();
-        action();
+        if (!modalOwnsKey(e)) action();
         return;
       }
     }
@@ -83,10 +83,10 @@ export function makeKeyHandler(
  */
 export function installHomeToggle(chord: string, action: () => void): () => void {
   const handler = (e: KeyboardEvent): void => {
-    if (e.defaultPrevented || modalOwnsKey(e) || !matchChord(chord, e)) return;
+    if (e.defaultPrevented || !matchChord(chord, e)) return;
     e.preventDefault();
     e.stopPropagation();
-    action();
+    if (!modalOwnsKey(e)) action();
   };
   window.addEventListener('keydown', handler, { capture: true });
   return () => window.removeEventListener('keydown', handler, { capture: true });
