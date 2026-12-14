@@ -17,7 +17,7 @@ export default meta;
 type Story=StoryObj;
 export const Unchecked: Story={};
 export const Connected: Story={parameters:{apiFixture:fixture([{...connection,readiness:'connected',checkedAt:'2026-12-14T14:00:00Z'}])}};
-export const Disconnected: Story={parameters:{apiFixture:fixture([{...connection,disconnected:true}])}};
+export const Forgotten: Story={parameters:{apiFixture:fixture([{...connection,disconnected:true}])}};
 export const Unavailable: Story={parameters:{apiFixture:fixture([{...connection,readiness:'unavailable',checkedAt:'2026-12-14T14:00:00Z'}])}};
 export const Empty: Story={parameters:{apiFixture:fixture([])}};
 export const LoadError: Story={parameters:{apiFixture:fixture([],true)}};

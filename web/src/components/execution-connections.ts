@@ -55,19 +55,20 @@ export class ChisoExecutionConnections extends LitElement {
     void this.action(`/api/execution-connections/${row.id}`, 'PATCH', {expectedRevision:row.revision, ...values});
   }
   override render() {
+    const rows = this.rows.filter(row => !row.disconnected);
     return html`
       <header><h3>Sandboxes</h3><chiso-ui-button ?disabled=${this.busy} @click=${() => {this.adding = !this.adding;}}>Add connection</chiso-ui-button></header>
       ${this.message ? html`<p role="alert">${this.message}</p>` : ''}
       ${this.adding ? html`<article>${this.providers.map(provider => html`<h3>${provider.name}</h3><div class="actions">${provider.setup.includes('import') ? html`<chiso-ui-button ?disabled=${this.busy} @click=${() => void this.action(`/api/execution-connections/import?provider=${encodeURIComponent(provider.id)}`,'POST')}>Import existing connections</chiso-ui-button>` : ''}</div>`)}<div class="actions"><chiso-ui-button variant="quiet" @click=${() => {this.adding=false;}}>Cancel</chiso-ui-button></div></article>` : ''}
-      ${!this.rows.length ? html`<p>No sandboxes connected</p>` : ''}
-      ${this.rows.map(row => html`<article>
-        <div class="identity"><div><div class="name">${row.name}</div><span class="status">${this.providers.find(provider => provider.id === row.provider)?.name ?? row.provider}</span></div><span class="status">${row.disconnected ? 'Disconnected' : row.readiness === 'connected' ? 'Connected' : row.readiness === 'unavailable' ? 'Unavailable' : 'Not checked'}</span></div>
+      ${!rows.length ? html`<p>No sandboxes connected</p>` : ''}
+      ${rows.map(row => html`<article>
+        <div class="identity"><div><div class="name">${row.name}</div><span class="status">${this.providers.find(provider => provider.id === row.provider)?.name ?? row.provider}</span></div><span class="status">${row.readiness === 'connected' ? 'Connected' : row.readiness === 'unavailable' ? 'Unavailable' : 'Not checked'}</span></div>
         ${row.checkedAt ? html`<p class="status">Checked ${new Date(row.checkedAt).toLocaleString()}</p>` : ''}
         ${this.editing === row.id ? html`<chiso-ui-text-field label="Connection name" .value=${this.name} @input=${(event: Event) => {this.name=(event.target as HTMLInputElement).value;}}></chiso-ui-text-field><div class="actions"><chiso-ui-button ?disabled=${this.busy || !this.name.trim()} @click=${() => this.saveConnection(row,{name:this.name})}>Save</chiso-ui-button><chiso-ui-button variant="quiet" @click=${() => {this.editing=null;}}>Cancel</chiso-ui-button></div>` : html`
         <div class="actions">
           <chiso-ui-button ?disabled=${this.busy} @click=${() => {this.editing=row.id;this.name=row.name;}}>Edit</chiso-ui-button>
-          <chiso-ui-button ?disabled=${this.busy || row.disconnected} @click=${() => void this.action(`/api/execution-connections/${row.id}/check`,'POST',{expectedRevision:row.revision})}>Check</chiso-ui-button>
-          <chiso-ui-button variant="quiet" ?disabled=${this.busy} @click=${() => this.saveConnection(row,{disconnected:!row.disconnected})}>${row.disconnected ? 'Reconnect' : 'Disconnect'}</chiso-ui-button>
+          <chiso-ui-button ?disabled=${this.busy} @click=${() => void this.action(`/api/execution-connections/${row.id}/check`,'POST',{expectedRevision:row.revision})}>Check</chiso-ui-button>
+          <chiso-ui-button variant="quiet" ?disabled=${this.busy} @click=${() => this.saveConnection(row,{disconnected:true})}>Forget</chiso-ui-button>
         </div>`}
       </article>`)}
     `;

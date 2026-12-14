@@ -12,6 +12,7 @@ verification detail in Work records and PRs, outside the product interface.
 ## Sandboxes and hosted verification
 
 Call the execution-connections Settings section **Sandboxes**.
+Use **Forget** to remove a saved connection; leave Work already using it alone.
 Use `https://staging-resolve.amplifier.ms` as the live Resolve test bed for
 Sandboxes verification, instead of substituting synthetic fixtures for hosted
 behavior. Use the canonical Resolve integration and configured staging account;

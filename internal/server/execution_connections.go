@@ -62,7 +62,7 @@ type executionConnection struct {
 	Service         string     `json:"service"`
 	BindingIdentity string     `json:"bindingIdentity"`
 	Revision        int        `json:"revision"`
-	Disconnected    bool       `json:"disconnected"`
+	Disconnected    bool       `json:"disconnected"` // Legacy wire field: forgotten saved choice, not a remote disconnect.
 	Readiness       string     `json:"readiness"`
 	CheckedAt       *time.Time `json:"checkedAt,omitempty"`
 }
@@ -101,8 +101,8 @@ func executionConnectionID(scope, provider, identity string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(scope+"\x00"+provider+"\x00"+identity)))
 }
 
-// Imports are additive. Tombstones prevent a disconnected alias being silently
-// resurrected; project links and old Work records are never rewritten.
+// Explicit import adds saved choices, including choices previously forgotten.
+// Listing never restores them; project links and old Work are never rewritten.
 func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) error {
 	scope, err := h.accountScope()
 	if err != nil {
@@ -129,12 +129,19 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 		id := executionConnectionID(scope, "resolve", entry.Identity+"\x00"+entry.Service)
 		h.mu.Lock()
 		rows, readErr := h.readExecutionConnectionsLocked()
-		found := slices.ContainsFunc(rows, func(c executionConnection) bool { return c.ID == id })
+		index := slices.IndexFunc(rows, func(c executionConnection) bool { return c.ID == id && c.Scope == scope })
+		if readErr == nil && index >= 0 && rows[index].Disconnected {
+			rows[index].Disconnected = false
+			rows[index].Readiness = "unchecked"
+			rows[index].CheckedAt = nil
+			rows[index].Revision++
+			readErr = h.saveExecutionConnectionsLocked(rows)
+		}
 		h.mu.Unlock()
 		if readErr != nil {
 			return readErr
 		}
-		if found {
+		if index >= 0 {
 			continue
 		}
 		retained, retainErr := client.Invoke(ctx, resolvetool.Request{Capability: "retain-binding", Service: entry.Service, StateDirectory: h.connectionBindingDir(id), Arguments: map[string]any{"identity": entry.Identity}})
@@ -189,7 +196,7 @@ func (s *Server) handleExecutionConnections(w http.ResponseWriter, r *http.Reque
 	}
 	visible := []executionConnection{}
 	for _, row := range rows {
-		if row.Scope == scope {
+		if row.Scope == scope && !row.Disconnected {
 			visible = append(visible, row)
 		}
 	}
@@ -238,7 +245,7 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 	}
 	if r.PathValue("action") == "check" {
 		if row.Disconnected {
-			http.Error(w, "Reconnect first", 409)
+			http.Error(w, "Add the connection again", 409)
 			return
 		}
 		snapshot := *row
@@ -292,7 +299,7 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 }
 
 // New explicit selections are validated against this host/account. Existing
-// execution snapshots continue using their retained binding after disconnect.
+// execution snapshots continue using their retained binding after Forget.
 func (h *sdkChatHost) validateExecutionConnectionLocked(execution *sdkWorkExecution) error {
 	if execution == nil || execution.ConnectionID == "" {
 		return nil
@@ -310,10 +317,10 @@ func (h *sdkChatHost) validateExecutionConnectionLocked(execution *sdkWorkExecut
 			return nil
 		}
 	}
-	return fmt.Errorf("Choose a connected execution connection")
+	return fmt.Errorf("Choose a saved sandbox connection")
 }
 
-// Existing Work can use a disconnected binding, but never borrow another
+// Existing Work can use a forgotten saved binding, but never borrow another
 // host/account's connection after a state-directory copy or account change.
 // Caller holds h.mu. Empty IDs preserve the legacy canonical binding contract.
 func (h *sdkChatHost) executionBindingsDirectoryLocked(execution *sdkWorkExecution) (string, error) {
@@ -337,7 +344,7 @@ func (h *sdkChatHost) executionBindingsDirectoryLocked(execution *sdkWorkExecuti
 }
 
 // Enrich future filing snapshots only. Legacy records remain byte-for-byte
-// selections; a disconnected imported alias cannot silently become a new run.
+// selections; a forgotten imported alias cannot silently become a new run.
 func (h *sdkChatHost) snapshotExecutionConnectionLocked(execution *sdkWorkExecution) (*sdkWorkExecution, error) {
 	snapshot := cloneWorkExecution(execution)
 	if snapshot == nil || snapshot.Target != "resolve" {
@@ -370,7 +377,7 @@ func (h *sdkChatHost) snapshotExecutionConnectionLocked(execution *sdkWorkExecut
 	if len(matches) == 1 {
 		snapshot.ConnectionID = matches[0].ID
 	} else if known {
-		return nil, fmt.Errorf("Reconnect the execution connection")
+		return nil, fmt.Errorf("Add the sandbox connection again")
 	}
 	return snapshot, nil
 }
