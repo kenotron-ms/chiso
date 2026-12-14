@@ -181,6 +181,16 @@ export class ChisoSDKChat extends LitElement {
   private mainAppAction(slot = '') {
     return html`<chiso-ui-button slot=${slot || nothing} icon-only size=${this.compact ? 'large' : 'small'} variant="quiet" accessible-label="Open in main app" tooltip="Open in main app" @click=${this.openMainApp}>${icon(ExternalLink,{size:17})}</chiso-ui-button>`;
   }
+  private returnToChats() {
+    if (this.standalone && window.__muxtermChatPopout) { this.openMainApp(); return; }
+    this.flushDraft();
+    this.flushAgentDraft();
+    const url = new URL(window.location.href);
+    url.searchParams.delete('view');
+    url.hash = '';
+    try { localStorage.removeItem(browserStorageKey('last-main-surface')); } catch { /* No readable saved surface in storage-restricted contexts. */ }
+    window.location.assign(url.href);
+  }
   private openMainApp() {
     this.flushDraft();
     this.flushAgentDraft();
@@ -4042,7 +4052,7 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
-    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?with-actions=${this.standalone} ?below-window-chrome=${this.standalone} ?with-leading=${this.compact && !this.standalone && !this.sideMode} show-on-phone>${this.compact && !this.standalone && !this.sideMode ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}${this.standalone ? this.mainAppAction('actions') : nothing}</chiso-ui-screen-header><div class="body" role="status"><p>Work history retained.</p><chiso-ui-button @click=${()=>{if(this.standalone){this.openMainApp();return;}location.hash='';location.reload();}}>Return to chats</chiso-ui-button></div>`;
+    if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?with-actions=${this.standalone} ?below-window-chrome=${this.standalone} ?with-leading=${this.compact && !this.standalone && !this.sideMode} show-on-phone>${this.compact && !this.standalone && !this.sideMode ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}${this.standalone ? this.mainAppAction('actions') : nothing}</chiso-ui-screen-header><div class="body" role="status"><p>Work history retained.</p><chiso-ui-button @click=${this.returnToChats}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
