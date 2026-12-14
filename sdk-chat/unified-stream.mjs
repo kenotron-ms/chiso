@@ -300,7 +300,7 @@ export class UnifiedStream {
     try { record = JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (record && (record.base !== this.connection.base || record.nativeId !== this.nativeId))
-      throw new Error('This chat has a different Unified tools owner. Restore its original connection.');
+      throw new Error('Restore this chat’s original Unified connection');
     // Keep the original creation intent across a lost response or sidecar exit.
     if (record?.initialBundle) return record.initialBundle;
     let selected = this.session.bundle;
@@ -313,7 +313,7 @@ export class UnifiedStream {
       selected = defaults?.effective;
     }
     if (typeof selected !== 'string' || !selected)
-      throw new Error('Unified did not report the selected project bundle. No chat input was sent.');
+      throw new Error('Choose a Unified project bundle before sending');
     record ||= { nativeId: this.nativeId, base: this.connection.base };
     const overlay = this.scopedBundle(selected, record);
     record.initialBundle = overlay.bundle;
@@ -600,7 +600,7 @@ export class UnifiedStream {
   scopedBundle(baseBundle, record) {
     record ||= JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8'));
     if (record.nativeId !== this.nativeId || record.base !== this.connection.base)
-      throw new Error('This chat has a different Unified tools owner. Restore its original connection.');
+      throw new Error('Restore this chat’s original Unified connection');
     const server = this.scopedServer();
     // Native bundle references are relative to the project, while the overlay
     // lives in Chiso's private state. Preserve those original path semantics.
@@ -690,7 +690,7 @@ export class UnifiedStream {
       if (!this.connection.sessionMcp) return;
       // Root replacement resets saved module edits, modes and budgets. Never
       // discard an existing conversation's settings to install a connector.
-      throw new Error('This existing Unified chat needs MCP added to its bundle. Its history and settings were preserved. Start a new Chiso chat with session tools enabled.');
+      throw new Error('Start a new chat with session tools enabled');
     }
     const plan = structuredClone(inspected.plan);
     module = plan.tools.find(item => item.module === 'tool-mcp');

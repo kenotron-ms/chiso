@@ -518,7 +518,7 @@ export class ChisoAgentLibrary extends LitElement {
       if(!checked.ok)throw Error((await checked.text()).trim()||'The host could not be reached. Check its address and token.');
       this.connectionToken='';this.showConnection=false;
       await this.action(a,'refresh');
-    }catch(error){const detail=error instanceof Error?error.message:String(error);this.connectionSaveError=savedConnection?`Connection saved, but the host check failed: ${detail}`:detail;}
+    }catch(error){const detail=error instanceof Error?error.message:String(error);this.connectionSaveError=savedConnection?`Connection saved; host check failed: ${detail}`:detail;}
     finally{this.connectionBusy=false;}
   }
   private resetToolsForConnectionHost():void {

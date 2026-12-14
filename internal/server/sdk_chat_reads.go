@@ -259,16 +259,16 @@ func sdkReadError(w http.ResponseWriter, r *http.Request, receipt, harness, oper
 		switch {
 		case strings.Contains(text, "returned http 401"), strings.Contains(text, "returned http 403"):
 			kind = "authentication"
-			message = "Amplifier rejected the connection. Check its control token in Connection settings."
+			message = "Check the Amplifier control token in Connection settings"
 		case strings.Contains(text, "could not reach the configured host"), strings.Contains(text, "connection refused"):
 			kind = "unavailable"
-			message = "Could not reach Amplifier. Check that Unified is running and its address is correct in Connection settings."
+			message = "Check the Amplifier address in Connection settings"
 		case strings.Contains(text, "local ca certificate"):
 			kind = "configuration"
-			message = "Amplifier's local HTTPS certificate is missing or invalid. Check the Unified installation's TLS configuration."
+			message = "Check Unified’s local HTTPS certificate"
 		case strings.Contains(text, "control token is unavailable"), strings.Contains(text, "control token is empty"):
 			kind = "authentication"
-			message = "Amplifier's control token could not be read. Check the Unified installation or reconnect to the host."
+			message = "Reconnect Amplifier to restore its control token"
 		}
 	}
 	log.Printf("sdk_read_failure receipt=%s route=%s machine=local harness=%s operation=%s elapsed_ms=%d timeout_ms=40000 kind=%s native_type=%T native_fingerprint=%s", receipt, r.Pattern, harness, operation, time.Since(started).Milliseconds(), kind, err, fingerprint)
@@ -277,6 +277,10 @@ func sdkReadError(w http.ResponseWriter, r *http.Request, receipt, harness, oper
 	w.Header().Set("X-Chiso-Error-Origin", "application")
 	w.Header().Set("X-Chiso-Error-Code", kind)
 	w.Header().Set("X-Chiso-Read-ID", receipt)
+	if harness == "amplifier-unified" {
+		http.Error(w, message, http.StatusBadGateway)
+		return
+	}
 	http.Error(w, fmt.Sprintf("%s Reference: %s (%s).", message, receipt, kind), http.StatusBadGateway)
 }
 
