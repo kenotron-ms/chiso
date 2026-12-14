@@ -442,7 +442,17 @@ try {
     await unchanged(label + ' preserved active native ownership');
   };
   await refused('unknown settings', () => writeFile(configPath, 'model = "'), () => writeFile(configPath, config));
-  await refused('permission boundary', () => writeFile(configPath, 'sandbox_mode = "read-only"\n' + config), () => writeFile(configPath, config));
+  // Defaults apply through native thread settings, not a shared idle gate.
+  // Existing native thread permissions remain bound to that session.
+  try {
+    await writeFile(configPath, 'model_verbosity = "low"\n' + config);
+    const inputId = randomBytes(16).toString('hex');
+    const sent = await api(`/api/sdk-chats/${primary.id}`, { id: inputId, content: 'CHURN_STEER_CONFIRMED', expectedGenerationId: before.nativeActivityGeneration });
+    assert.equal(sent.status, 202, JSON.stringify(sent));
+    assert.ok((await history(primary.id)).some(event => event.type === 'input.accepted' && event.inputId === inputId));
+    evidence.cases.push({ case: 'ordinary settings change retains native session admission', inputId });
+  } finally { await writeFile(configPath, config); }
+  await unchanged('ordinary settings change preserved active native ownership');
   if(!apiKeyFixture) {
     const changeClaims=async mutate=>{const value=JSON.parse(originalAuth),parts=value.tokens.access_token.split('.');const claims=JSON.parse(Buffer.from(parts[1],'base64url').toString());mutate(claims);parts[1]=Buffer.from(JSON.stringify(claims)).toString('base64url');value.tokens.access_token=parts.join('.');await writeFile(authPath,JSON.stringify(value));};
     for(const [label,mutate] of [['issuer',claims=>{claims.iss='https://different-issuer.invalid';}],['audience',claims=>{claims.aud=['different-native-audience'];}],['roles',claims=>{claims.roles=['different-native-role'];}],['missing issuer',claims=>{delete claims.iss;}]]) {

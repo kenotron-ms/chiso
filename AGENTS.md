@@ -9,6 +9,19 @@ Do not hide essential actions behind undiscoverable gestures. During design and
 review, remove excess copy before adding more UI. Keep technical rationale and
 verification detail in Work records and PRs, outside the product interface.
 
+## Active chats must not block work
+
+Active chats are normal operation, never a global admission gate. Do not block
+human messages, steering, new work or necessary runtime refresh merely because
+other chats are active. Chiso and native harnesses must recover and reattach
+their durable sessions automatically; do not require users to finish all chats
+or manually refresh first. Preserve native session/input identity, history,
+drafts and human goal pauses through recovery without replaying uncertain input.
+Keep genuine request authentication and session ownership checks; do not disguise
+routine settings freshness or other-session activity as an access failure.
+This product requirement does not authorize agents to restart production during
+development: verify recovery only in the supported isolated environments below.
+
 ## Sandboxes and hosted verification
 
 Call the execution-connections Settings section **Sandboxes**.

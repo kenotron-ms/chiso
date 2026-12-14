@@ -28,7 +28,7 @@ import (
 
 type sdkRuntimeIdentity struct {
 	Executable, Configuration, Credentials string
-	Known                                  bool
+	Known, SessionBound                    bool
 }
 
 // Returned only before dispatch to a native runtime, so the browser can retain
@@ -71,11 +71,13 @@ func (before sdkRuntimeIdentity) changes(after sdkRuntimeIdentity) string {
 	return strings.Join(reasons, ",")
 }
 
-// Only executable changes may use the already-running generation while busy.
-// Settings can change routing, permissions or MCP access; account changes must
-// never admit input to the old identity. Unknown observations are not updates.
+// Codex installs settings on native threads; ordinary defaults/catalog changes
+// do not invalidate resident threads or require restarting their shared bridge.
+// Its credential identity also includes the canonical state-root object. Other
+// harnesses retain their existing configuration compatibility checks.
 func (before sdkRuntimeIdentity) canDefer(after sdkRuntimeIdentity) bool {
-	return before.Known && after.Known && before.Configuration == after.Configuration && before.Credentials == after.Credentials
+	return before.Known && after.Known && before.Credentials == after.Credentials &&
+		(before.Configuration == after.Configuration || before.SessionBound && after.SessionBound)
 }
 
 var errRuntimeConfigChanging = errors.New("configuration changing")
@@ -359,6 +361,13 @@ func sdkRuntimeConfigIdentity(ctx context.Context, harness string, freshNative b
 			}
 		}
 	}()
+	// Ownership follows the installed native state root, independently of
+	// ordinary settings/catalog freshness. Keep it in the account fence so
+	// continuing an established session can never cross a root replacement.
+	if harness == "codex" {
+		accounts["state-root"] = settings["state-root"]
+		accounts["state-root-object"] = settings["state-root-object"]
+	}
 	configuration = runtimeIdentityDigest(settings)
 	nativeAccount, err := sdkRuntimeNativeAuthIdentity(ctx, harness, settings, freshNative)
 	if err != nil {
