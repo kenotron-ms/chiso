@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/dockersandbox"
 	"github.com/kenotron-ms/chiso/internal/resolvetool"
 )
 
@@ -43,7 +44,7 @@ func (resolveConnectionAdapter) Check(ctx context.Context, h *sdkChatHost, row e
 	return err == nil && result.Outcome == "completed", err
 }
 
-var executionConnectionAdapters = map[string]executionConnectionAdapter{"resolve": resolveConnectionAdapter{}}
+var executionConnectionAdapters = map[string]executionConnectionAdapter{"resolve": resolveConnectionAdapter{}, "docker": dockerConnectionAdapter{}}
 
 func executionProviderDescriptors() []ExecutionProvider {
 	providers := []ExecutionProvider{}
@@ -55,16 +56,18 @@ func executionProviderDescriptors() []ExecutionProvider {
 }
 
 type executionConnection struct {
-	ID              string     `json:"id"`
-	Scope           string     `json:"scope"`
-	Provider        string     `json:"provider"`
-	Name            string     `json:"name"`
-	Service         string     `json:"service"`
-	BindingIdentity string     `json:"bindingIdentity"`
-	Revision        int        `json:"revision"`
-	Disconnected    bool       `json:"disconnected"` // Legacy wire field: forgotten saved choice, not a remote disconnect.
-	Readiness       string     `json:"readiness"`
-	CheckedAt       *time.Time `json:"checkedAt,omitempty"`
+	Docker          *dockersandbox.Config `json:"docker,omitempty"`
+	ReadinessReason string                `json:"readinessReason,omitempty"`
+	ID              string                `json:"id"`
+	Scope           string                `json:"scope"`
+	Provider        string                `json:"provider"`
+	Name            string                `json:"name"`
+	Service         string                `json:"service"`
+	BindingIdentity string                `json:"bindingIdentity"`
+	Revision        int                   `json:"revision"`
+	Disconnected    bool                  `json:"disconnected"` // Legacy wire field: forgotten saved choice, not a remote disconnect.
+	Readiness       string                `json:"readiness"`
+	CheckedAt       *time.Time            `json:"checkedAt,omitempty"`
 }
 
 func (h *sdkChatHost) executionConnectionsPath() string {
@@ -133,6 +136,7 @@ func (resolveConnectionAdapter) Import(ctx context.Context, h *sdkChatHost) erro
 		if readErr == nil && index >= 0 && rows[index].Disconnected {
 			rows[index].Disconnected = false
 			rows[index].Readiness = "unchecked"
+			rows[index].ReadinessReason = ""
 			rows[index].CheckedAt = nil
 			rows[index].Revision++
 			readErr = h.saveExecutionConnectionsLocked(rows)
@@ -253,8 +257,9 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		adapter := executionConnectionAdapters[snapshot.Provider]
 		connected := false
+		var checkErr error
 		if adapter != nil {
-			connected, _ = adapter.Check(ctx, h, snapshot)
+			connected, checkErr = adapter.Check(ctx, h, snapshot)
 		}
 		cancel()
 		h.mu.Lock()
@@ -272,6 +277,10 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 		now := time.Now().UTC()
 		row.CheckedAt = &now
 		row.Readiness = "unavailable"
+		row.ReadinessReason = ""
+		if snapshot.Provider == "docker" && checkErr != nil {
+			row.ReadinessReason = checkErr.Error()
+		}
 		if connected {
 			row.Readiness = "connected"
 		}
@@ -287,6 +296,7 @@ func (s *Server) handleExecutionConnection(w http.ResponseWriter, r *http.Reques
 		if req.Disconnected != nil {
 			row.Disconnected = *req.Disconnected
 			row.Readiness = "unchecked"
+			row.ReadinessReason = ""
 			row.CheckedAt = nil
 		}
 	}
@@ -347,7 +357,7 @@ func (h *sdkChatHost) executionBindingsDirectoryLocked(execution *sdkWorkExecuti
 // selections; a forgotten imported alias cannot silently become a new run.
 func (h *sdkChatHost) snapshotExecutionConnectionLocked(execution *sdkWorkExecution) (*sdkWorkExecution, error) {
 	snapshot := cloneWorkExecution(execution)
-	if snapshot == nil || snapshot.Target != "resolve" {
+	if snapshot == nil || snapshot.Target != "resolve" && snapshot.Target != "docker" {
 		return snapshot, nil
 	}
 	if snapshot.ConnectionID != "" {
