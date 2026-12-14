@@ -122,6 +122,7 @@ jobs:
               security('list-keychains', '-d', 'user', '-s', keychain)
               security('default-keychain', '-d', 'user', '-s', keychain)
               os.environ['CHISO_RUNTIME_VERIFY_KEYCHAIN'] = keychain
+              os.environ['CHISO_RUNTIME_VERIFY_NATIVE_HOME'] = os.environ['HOME']
               result = subprocess.run(['node', 'web/scripts/verify-codex-runtime-identity.mjs'])
               if result.returncode == 0:
                   os.environ['CHISO_RUNTIME_VERIFY_USER_STORE'] = 'file'

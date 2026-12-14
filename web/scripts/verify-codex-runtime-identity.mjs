@@ -23,6 +23,8 @@ assert.ok(['file','auto','keyring'].includes(declaredStore));
 assert.ok(declaredStore===store || store==='keyring' && declaredStore==='file');
 const apiKeyFixture = process.env.CHISO_RUNTIME_VERIFY_API_KEY === '1';
 const ownedKeychain = process.env.CHISO_RUNTIME_VERIFY_KEYCHAIN;
+const nativeHome=store==='keyring'?process.env.CHISO_RUNTIME_VERIFY_NATIVE_HOME:undefined;
+if(store==='keyring')assert.ok(nativeHome===process.env.HOME&&nativeHome?.startsWith('/'),'Native keychain context must use the disposable runner account HOME');
 assert.ok(['file', 'auto', 'keyring'].includes(store));
 if (store === 'keyring') assert.ok(process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true', 'OS keyring mutations are allowed only in a disposable hosted Mac fixture');
 assert.ok(binary?.startsWith('/') && native?.startsWith('/') && artifacts?.startsWith('/'), 'Provide absolute binary, native Codex and artifact paths');
@@ -43,10 +45,10 @@ const initialPackage = join(fixture, 'native');
 await cp(dirname(nativeFile), initialPackage, { recursive: true });
 async function nativeCommand(directory) {
   const command=join(directory,basename(nativeFile));
-  if(declaredStore===store)return command;
+  if(declaredStore===store&&!nativeHome)return command;
   const shim=join(directory,'scoped-native-command');
   // Exercise actual native precedence over an unchanged file-store setting.
-  await writeFile(shim,`#!/bin/sh\nexec ${quote(command)} -c 'cli_auth_credentials_store="keyring"' "$@"\n`,{mode:0o700});
+  await writeFile(shim,`#!/bin/sh\n${nativeHome?'export HOME='+quote(nativeHome)+'\n':''}exec ${quote(command)}${declaredStore===store?'':" -c 'cli_auth_credentials_store=\"keyring\"'"} "$@"\n`,{mode:0o700});
   return shim;
 }
 const executable = join(fixture, 'command', basename(nativeFile));
@@ -152,7 +154,7 @@ try {
     // Security preferences are resolved in the same private HOME as native
     // Codex; the owned login metadata hint remains a separate fixture file.
     for(const args of [['list-keychains','-d','user','-s',ownedKeychain],['default-keychain','-d','user','-s',ownedKeychain]]) {
-      try {await execFile('/usr/bin/security',args,{env,timeout:10000});}catch(error){throw Error('Owned native keychain preference failed ('+error.code+')');}
+      try {await execFile('/usr/bin/security',args,{env:{...env,HOME:nativeHome},timeout:10000});}catch(error){throw Error('Owned native keychain preference failed ('+error.code+')');}
     }
     await seedOwnedKeyringAccount('fixture-workspace');
     const selected=await execFile('/usr/bin/security',['find-generic-password','-a',keyringAccount,'-s','Codex Auth','-w',ownedKeychain],{env,timeout:10000});
