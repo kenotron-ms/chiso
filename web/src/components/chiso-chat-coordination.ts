@@ -115,6 +115,8 @@ export class ChisoChatCoordination extends LitElement {
   @state() private harnessSaving = false;
   @state() private executionEditor?: {workId:string;revision:number;value:WorkExecution;clientRef:string};
   @state() private executionSaving = false;
+  @state() private itemExecutionControls?: {workId:string;projects:string;controls:WorkControl[];loading:boolean};
+  private itemExecutionRequest=0;
   @state() private resolveResponse?: {workId:string;callId:string;operation?:ResolveOperation;error?:string};
   @state() private resolveResponseLoading = false;
   @state() private projectExecutionSaving = false;
@@ -370,6 +372,8 @@ export class ChisoChatCoordination extends LitElement {
       this.loading = false;
       this.work = [];
       this.executionEditor=undefined;
+      this.itemExecutionControls=undefined;
+      this.itemExecutionRequest++;
       this.executionSaving=false;
       this.resolveResponse=undefined;
       this.resolveResponseLoading=false;
@@ -571,6 +575,20 @@ export class ChisoChatCoordination extends LitElement {
   }
   private editExecution(item:WorkItem) {
     this.executionEditor = {workId:item.id,revision:item.revision,clientRef:crypto.randomUUID(),value:item.execution ? {...item.execution,allowed:[...(item.execution.allowed || [])]} : {target:'native'}};
+    void this.loadItemExecutionControls(item);
+  }
+  private async loadItemExecutionControls(item:WorkItem) {
+    const ids=[...new Set(item.projectIds || [])].sort(), projects=JSON.stringify(ids);
+    if(this.itemExecutionControls?.workId===item.id && this.itemExecutionControls.projects===projects && this.itemExecutionControls.loading)return;
+    const request=++this.itemExecutionRequest, scope=this.refreshKey;
+    this.itemExecutionControls={workId:item.id,projects,controls:[],loading:true};
+    try{
+      const controls=await Promise.all(ids.map(id=>this.request<WorkControl>(`/api/sdk-projects/${encodeURIComponent(id)}/work-control`)));
+      if(request!==this.itemExecutionRequest || scope!==this.refreshKey || this.detail?.id!==item.id)return;
+      this.itemExecutionControls={workId:item.id,projects,controls,loading:false};
+    }catch{
+      if(request===this.itemExecutionRequest && scope===this.refreshKey && this.detail?.id===item.id)this.itemExecutionControls=undefined;
+    }
   }
   private updateExecution(changes:Partial<WorkExecution>) {
     if (!this.executionEditor || this.executionSaving) return;
@@ -626,8 +644,14 @@ export class ChisoChatCoordination extends LitElement {
     </div>`;
   }
   private linkedResolveExecution(item?:WorkItem,control=this.control):WorkExecution|undefined {
-    const projectControl=!item || item.projectIds?.includes(control?.projectId || '') ? control : undefined;
-    const execution=item?.execution?.target==='resolve' ? item.execution : projectControl?.resolveExecution || (projectControl?.execution?.target==='resolve' ? projectControl.execution : undefined);
+    const linked=(value?:WorkControl)=>value?.resolveExecution || (value?.execution?.target==='resolve' ? value.execution : undefined);
+    let execution=item?.execution?.target==='resolve' ? item.execution : !item ? linked(control) : undefined;
+    const cached=item && this.itemExecutionControls?.workId===item.id && this.itemExecutionControls.projects===JSON.stringify([...new Set(item.projectIds || [])].sort()) ? this.itemExecutionControls : undefined;
+    if(item && !execution && cached && !cached.loading && cached.controls.length){
+      const connections=cached.controls.map(linked), first=connections[0];
+      const key=(value?:WorkExecution)=>value ? JSON.stringify([value.service,value.projectId,[...(value.allowed || [])].sort()]) : '';
+      if(first && connections.every(value=>key(value)===key(first)))execution=first;
+    }
     return execution?.service ? {...execution,allowed:[...(execution.allowed || [])]} : undefined;
   }
   private executionFields(draft:WorkExecution,change:(value:Partial<WorkExecution>)=>void,busy:boolean,item?:WorkItem) {
@@ -638,7 +662,7 @@ export class ChisoChatCoordination extends LitElement {
         const target=(event.target as ChisoUISelect).value;
         change(target==='resolve' && linked ? linked : {target:'native'});
       }}></chiso-ui-select>
-      ${!linked ? html`<p>Connect Resolve in this project’s chat.</p>` : nothing}`;
+      ${!linked ? html`<p>${this.itemExecutionControls?.workId===item?.id && this.itemExecutionControls?.loading ? 'Loading project connection…' : 'Connect Resolve in this project’s chat.'}</p>` : nothing}`;
   }
   private async changeProjectExecution(control:WorkControl,target:WorkExecution['target']) {
     if(this.projectExecutionSaving)return;
@@ -877,6 +901,8 @@ export class ChisoChatCoordination extends LitElement {
     this.navigationNotice = notice;
     this.error = '';
     if (this.detail?.id !== item.id) {
+      this.itemExecutionControls=undefined;
+      this.itemExecutionRequest++;
       this.closeWorkActions();
       this.githubPublishOpen = false;
       this.githubPublishError = '';
