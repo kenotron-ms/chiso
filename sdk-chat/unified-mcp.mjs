@@ -131,6 +131,7 @@ export async function attachChisoMcp(connection, session, nativeId) {
     url.searchParams.set('workspace', session.cwd);
     if (session.bundle) url.searchParams.set('bundle', session.bundle);
     socket = new WebSocket(url, { headers: { Authorization: 'Bearer ' + connection.token },
+      ca: connection.ca,
       handshakeTimeout: 10000, maxPayload: 1024 * 1024 });
     await new Promise((resolve, reject) => {
       socket.on('error', () => reject(new Error('Unified MCP attachment is unavailable on this host')));

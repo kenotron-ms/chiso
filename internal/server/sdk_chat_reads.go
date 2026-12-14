@@ -252,6 +252,25 @@ func sdkReadError(w http.ResponseWriter, r *http.Request, receipt, harness, oper
 	if kind == "permission" {
 		message = "This agent denied access. Check its permissions in AI Settings."
 	}
+	if harness == "amplifier-unified" {
+		// Expose fixed recovery guidance, never the native error or response
+		// body: those can contain credentials and other private configuration.
+		text := strings.ToLower(err.Error())
+		switch {
+		case strings.Contains(text, "returned http 401"), strings.Contains(text, "returned http 403"):
+			kind = "authentication"
+			message = "Amplifier rejected the connection. Check its control token in Connection settings."
+		case strings.Contains(text, "could not reach the configured host"), strings.Contains(text, "connection refused"):
+			kind = "unavailable"
+			message = "Could not reach Amplifier. Check that Unified is running and its address is correct in Connection settings."
+		case strings.Contains(text, "local ca certificate"):
+			kind = "configuration"
+			message = "Amplifier's local HTTPS certificate is missing or invalid. Check the Unified installation's TLS configuration."
+		case strings.Contains(text, "control token is unavailable"), strings.Contains(text, "control token is empty"):
+			kind = "authentication"
+			message = "Amplifier's control token could not be read. Check the Unified installation or reconnect to the host."
+		}
+	}
 	log.Printf("sdk_read_failure receipt=%s route=%s machine=local harness=%s operation=%s elapsed_ms=%d timeout_ms=40000 kind=%s native_type=%T native_fingerprint=%s", receipt, r.Pattern, harness, operation, time.Since(started).Milliseconds(), kind, err, fingerprint)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Retry-After", "5")

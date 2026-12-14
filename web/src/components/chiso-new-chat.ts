@@ -540,7 +540,7 @@ export class ChisoNewChat extends LitElement {
     this.catalogLoading = true;
     this.catalogError = '';
     this.catalog = previous;
-    const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
+    const params = new URLSearchParams({ harness:this.harness, projectPath:path, savedDefaults:String(!this.explicitChoice), model:this.explicitChoice && !this.customModel ? this.model : '', provider:this.explicitChoice && this.harness === 'amplifier-unified' && this.provider !== 'configured' ? this.provider : '' });
     const url=apiPath(remoteChatPath(this.remoteHost, `/api/sdk-chat-catalog?${params}`));
     try {
 
@@ -552,7 +552,12 @@ export class ChisoNewChat extends LitElement {
       this.waitingForAgent = false;
       this.catalogHarness = `${this.remoteHost}:${this.harness}`;
       this.catalogPath = path;
-      this.provider = this.harness === 'amplifier-unified' ? catalog.provider || 'configured' : this.provider;
+      if(this.harness === 'amplifier-unified') {
+        // A provider picked for browsing is not a pinned execution choice.
+        // Keep the default sendable until a person selects a provider/model.
+        const defaultSelection=this.explicitChoice?this.provider==='configured'&&!this.model:!catalog.model;
+        this.provider=defaultSelection?'configured':catalog.provider||'configured';
+      }
       if (!this.explicitChoice) {
         this.model = catalog.model || '';
         this.effort = catalog.effort || '';
@@ -587,7 +592,7 @@ export class ChisoNewChat extends LitElement {
   private renderModelPicker(models: ModelOption[], selectedModel: ModelOption | undefined, efforts: string[]) {
     const unified = this.harness === 'amplifier-unified';
     const effortIndex = Math.max(0, efforts.indexOf(this.effort || selectedModel?.defaultEffort || efforts[0]));
-    const modelLabel = selectedModel?.label || this.model || (this.catalog?.defaultModel ? `Default (${this.catalog.defaultModel})` : 'Model');
+    const modelLabel = selectedModel?.label || this.model || (this.catalog?.defaultModel ? `Default (${this.catalog.defaultModel})` : unified&&this.provider==='configured'?'Harness default':'Model');
     const providerDescription = this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent';
     return html`<chiso-ui-choice-picker class="chat-picker settings-picker" label="Provider, model and thinking" .summary=${`${modelLabel}${this.effort ? ` · ${this.effort}` : ''}`} placement="above" panel-align="right">
       <chiso-ui-choice-section heading="Provider" .description=${unified ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`}>
