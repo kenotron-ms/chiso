@@ -1,0 +1,1 @@
+Final live-card and history states for PR #871, captured from isolated dev-local with real sessiond at source `03fca8ac927cbcc670faa3986f991e0126014f18`. Full interaction evidence and platform limits are recorded in the PR.
