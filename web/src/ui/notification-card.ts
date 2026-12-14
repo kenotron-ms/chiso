@@ -1,4 +1,5 @@
 import { css, html, nothing } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from 'lucide';
 import { icon } from '../lib/icons.js';
 import { notificationActionLabel, notificationOriginLabel, type NotificationReceipt } from '../lib/app-notifications.js';
@@ -17,12 +18,12 @@ export function notificationCard(n:NotificationReceipt, actions:CardActions, his
   const symbol=n.type==='pending' ? LoaderCircle : ({error:CircleAlert,warning:TriangleAlert,success:CircleCheck,info:Info})[n.severity];
   const content=html`<span class="notification-symbol" aria-hidden="true">${icon(symbol,{size:16})}</span><span class="notification-copy"><span class="notification-title">${n.title}</span><span id=${description}>${n.origin ? html`<span class="notification-origin">${notificationOriginLabel(n)}</span>` : nothing}${n.detail ? html`<span class="notification-detail">${n.detail}</span>` : nothing}${history ? html`<time>${new Date(n.at).toLocaleString()}</time>` : nothing}</span></span>`;
   return html`<div class="notification-card ${history ? 'notification-history' : ''} ${history && !n.read ? 'notification-unread' : ''}" data-severity=${n.severity}>
-    ${label ? html`<button type="button" class="notification-body" aria-label=${`${label}: ${n.title}`} aria-describedby=${description} @click=${(event:MouseEvent)=>{
+    ${label ? html`<button type="button" class="notification-body" data-notification-action="activate" aria-label=${`${label}: ${n.title}`} aria-describedby=${description} @click=${(event:MouseEvent)=>{
       if(event.detail && window.getSelection()?.toString()) return;
       actions.activate(n);
     }}>${content}</button>` : html`<div class="notification-body">${content}</div>`}
-    <chiso-ui-button class="notification-close" icon-only size="large" variant="quiet" accessible-label="Dismiss notification" tooltip="Dismiss" @click=${()=>actions.dismiss(n)}>${icon(X,{size:16})}</chiso-ui-button>
-    ${history ? html`<div class="notification-secondary">${(n.sessionIds?.length || 0)>1 ? n.sessionIds!.map((sessionId,index)=>html`<chiso-ui-button size="small" variant="quiet" @click=${()=>actions.activate({...n,workId:undefined,sessionId})}>${n.sessionNames?.[sessionId] || `Chat ${index+1}`}</chiso-ui-button>`) : nothing}${!n.read ? html`<chiso-ui-button size="small" variant="quiet" @click=${()=>actions.markRead?.(n)}>Mark read</chiso-ui-button>` : nothing}</div>` : nothing}
+    <chiso-ui-button class="notification-close" data-notification-action="dismiss" icon-only size="large" variant="quiet" accessible-label="Dismiss notification" tooltip="Dismiss" @click=${()=>actions.dismiss(n)}>${icon(X,{size:16})}</chiso-ui-button>
+    ${history ? html`<div class="notification-secondary">${(n.sessionIds?.length || 0)>1 ? repeat(n.sessionIds!,sessionId=>sessionId,(sessionId,index)=>html`<chiso-ui-button data-notification-action="activate" data-notification-session-id=${sessionId} size="small" variant="quiet" @click=${()=>actions.activate({...n,workId:undefined,sessionId})}>${n.sessionNames?.[sessionId] || `Chat ${index+1}`}</chiso-ui-button>`) : nothing}${!n.read ? html`<chiso-ui-button data-notification-action="read" size="small" variant="quiet" @click=${()=>actions.markRead?.(n)}>Mark read</chiso-ui-button>` : nothing}</div>` : nothing}
   </div>`;
 }
 
