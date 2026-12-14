@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
+	"github.com/kenotron-ms/chiso/internal/dockersandbox"
 )
 
 // Work items coordinate sessions. A filed goal condition is installed as
@@ -30,6 +32,7 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	DockerRun           *dockersandbox.Run     `json:"dockerRun,omitempty"`
 	ExecutionSource     string                 `json:"executionSource,omitempty"`
 	Execution           *sdkWorkExecution      `json:"execution,omitempty"`
 	CreateExecution     *sdkWorkExecution      `json:"createExecution,omitempty"`
@@ -1409,15 +1412,15 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			}
 		}
 	}
-	if (req.GoalCondition != nil || req.DesignPreview != nil) && (item.Dispatch != nil || item.OwnerSessionID != "" || item.Status != "open") {
+	if (req.GoalCondition != nil || req.DesignPreview != nil) && (item.Dispatch != nil || item.DockerRun != nil || item.OwnerSessionID != "" || item.Status != "open") {
 		h.mu.Unlock()
 		http.Error(w, "goal condition cannot change after work is dispatched", 409)
 		return
 	}
 	if req.Execution != nil {
-		if item.Dispatch != nil || item.OwnerSessionID != "" || item.ResolveRun != nil || item.Status != "open" && item.Status != "blocked" {
+		if item.Dispatch != nil || item.OwnerSessionID != "" || item.ResolveRun != nil || item.DockerRun != nil || item.Status != "open" && item.Status != "blocked" {
 			h.mu.Unlock()
-			http.Error(w, "execution cannot change after Work dispatch; keep the original Resolve receipt", 409)
+			http.Error(w, "Execution is fixed for this Work", 409)
 			return
 		}
 		if actor.Kind != "human" && ((actor.Kind != "chat" && actor.Kind != "remote-chat") || actor != h.workCreatorLocked(item)) {
@@ -1433,7 +1436,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			return
 		}
 	}
-	if req.Harness != nil && (item.OwnerSessionID != "" || item.Status != "open" && item.Status != "blocked" || item.Dispatch != nil && item.Dispatch.State != "failed") {
+	if req.Harness != nil && (item.OwnerSessionID != "" || item.DockerRun != nil || item.Status != "open" && item.Status != "blocked" || item.Dispatch != nil && item.Dispatch.State != "failed") {
 		h.mu.Unlock()
 		http.Error(w, "worker harness cannot change after work starts", 409)
 		return
@@ -1665,6 +1668,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "independently verify the Resolve return before completing Work", 409)
 		return
 	}
+	if req.Status == "done" && completion == nil && dockerWork(&copy) && !dockerAcceptanceReady(&copy) {
+		h.mu.Unlock()
+		http.Error(w, "Independently verify the Docker return", 409)
+		return
+	}
 	if req.Status == "done" && completion == nil && !workPlanComplete(copy.Plan) {
 		h.mu.Unlock()
 		http.Error(w, "complete or skip every Work plan step before marking Work done", 409)
@@ -1759,6 +1767,34 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		response.CommentAttention = workCommentAttention(&copy, actor.SessionID)
 	}
 	h.mu.Unlock()
+	if copy.Status == "cancelled" && dockerWork(&copy) {
+		_ = dockersandbox.RequestCancel(filepath.Join(h.dir, "docker", copy.ID))
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		var run dockersandbox.Run
+		var cleanupErr error
+		if copy.DockerRun != nil && copy.DockerRun.Digest == "" {
+			run, cleanupErr = dockersandbox.CleanupPreparation(cleanupCtx, filepath.Join(h.dir, "docker", copy.ID), copy.DockerRun.Request, true)
+		} else {
+			run, cleanupErr = dockersandbox.Cleanup(cleanupCtx, filepath.Join(h.dir, "docker", copy.ID), true)
+		}
+		cleanupCancel()
+		if run.Digest != "" {
+			h.mu.Lock()
+			if current := h.workItems[copy.ID]; current != nil {
+				latest := *current
+				latest.DockerRun = &run
+				latest.Revision++
+				latest.UpdatedAt = time.Now().UTC()
+				if cleanupErr != nil {
+					latest.Progress = "Docker cleanup required"
+				}
+				if h.saveWorkLocked(&latest) == nil {
+					response = latest
+				}
+			}
+			h.mu.Unlock()
+		}
+	}
 	if copy.Readiness == "ready" && !wasReady {
 		s.wakeWork()
 	}

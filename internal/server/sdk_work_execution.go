@@ -126,6 +126,12 @@ func validateWorkExecution(execution *sdkWorkExecution) error {
 	if execution.Target == "native" && execution.ConnectionID == "" && execution.Service == "" && execution.ProjectID == "" && len(execution.Allowed) == 0 {
 		return nil
 	}
+	if execution.Target == "docker" {
+		if len(execution.ConnectionID) != 64 || strings.Trim(execution.ConnectionID, "0123456789abcdef") != "" || execution.Service == "" || execution.ProjectID != "" || len(execution.Allowed) != 0 {
+			return errors.New("Choose a saved Docker sandbox")
+		}
+		return nil
+	}
 	if (execution.ConnectionID != "" && (len(execution.ConnectionID) != 64 || strings.Trim(execution.ConnectionID, "0123456789abcdef") != "")) || execution.Target != "resolve" || strings.TrimSpace(execution.Service) == "" || strings.TrimSpace(execution.Service) != execution.Service || len(execution.Service) > 100 || strings.ContainsAny(execution.Service, "\r\n\t") || len(execution.ProjectID) > 200 {
 		return errors.New("execution requires target native, or target resolve with a configured service name")
 	}

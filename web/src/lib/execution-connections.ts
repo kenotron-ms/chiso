@@ -6,6 +6,8 @@ export interface ExecutionProvider {
   capabilities: string[];
 }
 export interface ExecutionConnection {
+  docker?: {context:string;daemonId:string;image:string;network:'none'|'egress';credential:string;memoryMB:number;cpus:number;pids:number;seconds:number};
+  readinessReason?: string;
   id: string;
   scope: string;
   provider: string;

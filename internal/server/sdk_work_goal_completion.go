@@ -88,6 +88,8 @@ func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDoc
 		return nil, goalDocument{}, nil, "Resolve the worker dispatch before closing Work."
 	case resolveWork(item) && !resolveAcceptanceReady(item):
 		return nil, goalDocument{}, nil, "Verify the Resolve return independently and record its reference, verification and evidence."
+	case dockerWork(item) && !dockerAcceptanceReady(item):
+		return nil, goalDocument{}, nil, "Verify the Docker return and cleanup independently."
 	case len(h.workWaitingOnLocked(item)) != 0:
 		return nil, goalDocument{}, nil, "Finish the prerequisite Work."
 	}

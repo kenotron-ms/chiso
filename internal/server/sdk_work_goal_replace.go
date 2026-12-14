@@ -68,6 +68,10 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Resolve submission scope is frozen; inspect the existing job and file new Work for a different outcome", http.StatusConflict)
 		return
 	}
+	if dockerWork(item) && item.DockerRun != nil {
+		http.Error(w, "Docker scope is frozen; file new Work", http.StatusConflict)
+		return
+	}
 	if item.Dispatch == nil || item.Dispatch.SessionID != item.OwnerSessionID ||
 		(item.Status != "active" && item.Status != "blocked") || item.GoalCondition == condition {
 		http.Error(w, "Work changed or has no replaceable dispatched goal", http.StatusConflict)

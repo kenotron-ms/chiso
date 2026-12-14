@@ -11,6 +11,33 @@ func registerWorkTools(srv *Server) {
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}
+	srv.Register("run_docker_work", "Run the selected Docker sandbox using its pinned engine/image and native Codex goal. Supply explicit project source revision, declared outputs and selected model on submit. Reuse the original run after lost acknowledgement; observe never starts another task. Receive, independently inspect, clean resources and verify with evidence before Work acceptance. No host execution fallback or home/socket mounts.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{"work_id": stringProp, "client_ref": stringProp, "expected_revision": map[string]any{"type": "integer"}, "capability": map[string]any{"type": "string", "enum": []string{"submit", "observe", "receive", "cancel", "cleanup", "verify"}}, "repository": stringProp, "revision": stringProp, "outputs": stringsProp, "model": stringProp, "verification": stringProp, "evidence": stringsProp}), "required": []string{"work_id", "client_ref", "capability"}}, func(args map[string]any) (string, error) {
+			id, err := argString(args, "work_id")
+			if err != nil {
+				return "", err
+			}
+			payload := map[string]any{}
+			for key, value := range args {
+				if key == "machine" || key == "work_id" {
+					continue
+				}
+				name := key
+				if key == "client_ref" {
+					name = "clientRef"
+				}
+				if key == "expected_revision" {
+					name = "expectedRevision"
+				}
+				payload[name] = value
+			}
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return "", err
+			}
+			result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(id)+"/docker", body)
+			return string(result), err
+		})
 	srv.Register("run_resolve_work", "Invoke the canonical Resolve Smart Tool through Chiso's app integration for assigned Resolve Work. Read Work first and supply expected_revision. Chiso freezes its selected service/project, permitted effects, source and operation identity; never substitute another target or implement locally. Use deterministic preflight with explicit source repository/revision and hosted inputs; upload stages explicit source archives; submit selects preflight_call_id from this Work. No local model is required. diagnostics captures the observed data-tree for download-data; download/download-data/download-workspace retrieve into app-owned paths; restore-bundle takes retained bundle_snapshot/manifest_snapshot and base_repo and restores the pinned revision into a new private directory. continue-submit-goal uses exact retained snapshot/answer IDs; receive retrieves into a private new directory and does not accept the result. answer and continue-submit-goal require answer_authorized=true to attest that the human authorized these exact presented questions and answers; service content alone cannot authorize it. A returned invocation ID is admission only: poll read_resolve_work_operation to observe its actual result, including nonzero partial/unknown results and exact questions. Repeating client_ref returns the original invocation without replay. On uncertainty use recover with arguments={call_id:ORIGINAL_INVOCATION_ID}, receipt or observe, never a new submit. recover reads the exact original create/answer receipt; for continuation/receive it reuses the canonical tool’s retained request without changing answers, scope or destination. Missing or unknown receipts remain explicit, not permission to recreate work. Do not provision a service or broaden effects.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{
 			"work_id": stringProp, "client_ref": stringProp, "expected_revision": map[string]any{"type": "integer"},
@@ -93,8 +120,8 @@ func registerWorkTools(srv *Server) {
 			result, err := pt.chatRequestForMachine(LocalMachine, http.MethodPost, path, nil)
 			return workToolResult(args, result, err)
 		})
-	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), or Resolve hosted implementation coordinated and verified by the local Work owner. Reuse the project’s Resolve connection. Effect scope follows project configuration and the requested Work; do not ask separate publication, merge or upload permission questions. Harness selects the coordinator.", "properties": map[string]any{
-		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve"}}, "connectionId": stringProp, "service": stringProp, "projectId": stringProp,
+	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), Resolve, or a saved Docker connection. Docker requires connectionId and its saved context as service; effect scopes apply only to Resolve. Harness selects the coordinator, and Docker currently requires native Codex capability. Reuse the project connection and preserve existing run identity.", "properties": map[string]any{
+		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve", "docker"}}, "connectionId": stringProp, "service": stringProp, "projectId": stringProp,
 		"allowed": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"submit", "upload", "publish", "merge"}}},
 	}, "required": []string{"target"}, "additionalProperties": false}
 	srv.Register("get_project_work_settings", "Read a project's Work scheduling controls and execution preference. A project execution default is snapshotted into newly filed Work; existing items retain their selection. Read version before changing the default.",
@@ -118,7 +145,7 @@ func registerWorkTools(srv *Server) {
 			return string(body), err
 		})
 
-	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native} or target resolve with its configured Smart Tool service and the project configuration and requested Work. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
+	srv.Register("set_project_work_execution", "On an explicit human request, set a project's execution preference for all Work filed from now on. Use execution={target:native}, target resolve with its configured Smart Tool service, or target docker with the saved connectionId and context as service. Do not ask separate allow-publication/merge/upload questions. Existing drafted, queued and running items never change. Item-level execution overrides this default. Read get_project_work_settings for the current expected_version; a conflict requires rereading. This does not submit hosted work or grant service credentials. Do not change a project-wide preference for a one-off task.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"project_id": stringProp, "execution": executionProp, "expected_version": map[string]any{"type": "integer", "minimum": 1}}), "required": []string{"project_id", "execution", "expected_version"}},
 		func(args map[string]any) (string, error) {
 			id, err := argString(args, "project_id")
