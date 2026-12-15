@@ -16,10 +16,16 @@ import (
 //go:embed bridge.py
 var bridge string
 
-// Client uses an explicitly configured Python environment. Installing the tool,
-// selecting a service and granting effects are separate human setup actions.
+// Client discovers the app-managed API environment. Python is a legacy operator override.
 type Client struct {
 	Python string
+	// Existing GitHub CLI configuration, selected by the app when its own XDG
+	// config is isolated. This references the credential store; no token is copied.
+	GitHubConfigDirectory string
+	// App-owned policy for a guided binding. This is not part of a canonical
+	// request/receipt: enforcement happens only when acquiring network credentials.
+	ExpectedAzureAccount    string
+	ExpectedBindingIdentity string
 }
 
 type Request struct {
@@ -61,19 +67,23 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 // This adapter never retries, changes targets or runs implementation locally.
 func (c Client) Invoke(ctx context.Context, request Request) (Result, error) {
 	var result Result
+	if request.Capability == "install-client" {
+		return c.bootstrap(ctx)
+	}
 	if request.Capability == "" || request.Capability != "readiness" && request.StateDirectory == "" {
 		return result, errors.New("Resolve capability and private state directory are required")
 	}
-	input, err := json.Marshal(request)
+	input, err := json.Marshal(struct {
+		Request
+		ExpectedAccount string `json:"expected_account,omitempty"`
+		ExpectedBinding string `json:"expected_binding,omitempty"`
+	}{request, c.ExpectedAzureAccount, c.ExpectedBindingIdentity})
 	if err != nil {
 		return result, err
 	}
-	python := c.Python
-	if python == "" {
-		python = "python3"
-	}
+	python := c.python()
 	if _, err := exec.LookPath(python); err != nil {
-		return Result{Capability: request.Capability, Outcome: "failed", Data: json.RawMessage(`{}`), Issues: json.RawMessage(`[{"code":"python_missing","message":"Set CHISO_RESOLVE_PYTHON to an installed Python environment containing amplifier-smart-tool-resolve. No process was started."}]`)}, nil
+		return Result{Capability: request.Capability, Outcome: "failed", Data: json.RawMessage(`{}`), Issues: json.RawMessage(`[{"code":"python_missing","message":"Install the Resolve client in Sandboxes."}]`)}, nil
 	}
 	cmd := exec.CommandContext(ctx, python, "-c", bridge)
 	cmd.Stdin = bytes.NewReader(input)

@@ -1,8 +1,8 @@
 # Sandbox connection provider handoff
 
 Settings → Sandboxes lists execution connections independently of AI harnesses.
-The foundation imports existing Resolve aliases. Guided Resolve setup and Docker
-execution belong to the provider nodes; neither is implied by this list.
+Resolve supports guided endpoint/account setup and import of existing aliases.
+Docker execution remains a separate provider.
 
 ## Public API
 
@@ -79,3 +79,58 @@ results. Provider nodes own guided setup/real execution qualification. Integrati
 owns final merge/release and resource cleanup. Product explanations remain short
 phrases. No automated/external PR review should be requested without an explicit
 human request for that review.
+
+## Guided Resolve setup
+
+`GET /api/resolve-setup` reports API-client importability, installer availability
+and Azure CLI account metadata. Tokens are never part of this response.
+`POST /api/resolve-setup/client` takes a caller-generated `callId` and retains an
+installation operation; `GET /api/resolve-setup/client/{callId}` observes it.
+The client is pinned to a canonical source revision and installed without the
+Agent extra. Its interpreter and environment live together in the app cache.
+Legacy Python overrides remain operator managed. When Chiso isolates its own
+config, installation uses file copies rather than filesystem cloning and
+references the existing GitHub CLI account store for the
+pinned client's source access; tokens are not copied and XDG isolation stays intact.
+Unavailable source access remains an installation failure, never permission to
+use another repository or a model-backed substitute.
+
+`POST /api/resolve-setup/signin` accepts `callId`, tenant and audience. Azure CLI
+owns the actual device-code flow and token store. The matching GET route exposes
+only the public challenge/state. For a selected connection it first checks the
+exact retained binding; valid access returns `reused`, independently of login
+completion. Guided bindings check the intended Azure account at canonical
+transport credential acquisition, including Settings, Work and project catalogs.
+Local receipt reads stay available without current authentication. Imported
+opaque credential contexts retain canonical semantics. Older saved rows hydrate
+display/auth metadata only from the exact retained binding; identity and readiness
+remain unchanged. DELETE on the same sign-in route cancels only its login process group,
+including CLI wrapper children. Graceful app shutdown also cancels that group.
+Rejected sign-in admission is reconciled against the same ID. Unknown outcomes
+retain the original request and ID for Check/Retry, even after form edits.
+Reloads observe the original ID. Restarted
+observers report interrupted sign-in rather than replaying it. Human sign-in
+and consent remain required; sign-in never submits hosted Work.
+
+`POST /api/execution-connections/resolve` creates an immutable canonical binding
+from an HTTPS origin, explicit Azure account selection and audience. First-party
+production/staging Resolve use `api://amplifier-resolve`; other services require
+an explicit operator-provided audience. `replaceId` and `expectedRevision` edit
+a saved choice by creating another binding and forgetting the old choice when
+identity changes. Existing Work and project snapshots retain their identities.
+Name-only edits use the original PATCH.
+
+`GET /api/execution-connections/{id}/projects` returns the actual member-only
+inventory and connection revision. `POST /api/execution-connections/{id}/project`
+requires connection/project revisions and explicit Chiso/Resolve project IDs. It
+rechecks membership and saves defaults for future Work, retaining any existing
+project effect policy. A first link permits submit/upload; publication and merge
+are never granted by setup. Item-level overrides are unchanged. Check records
+authenticated catalog access, separately from client availability or hosted
+execution/return verification.
+
+Before freezing a deterministic submit, Chiso validates each upload reference
+against this Work’s completed canonical upload operation, prepared file handle
+and binding. Map file fields to the upload result’s `operation_id`, never its
+`attempt_id`. Invalid arguments create no invocation or submission reservation.
+Existing frozen submissions and uncertain receipts remain unchanged.

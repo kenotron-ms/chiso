@@ -5,6 +5,7 @@ import contextlib
 import importlib.metadata
 import json
 import os
+import subprocess
 import sys
 
 
@@ -19,11 +20,51 @@ async def main():
     capability = envelope["capability"]
     try:
         from resolve_smart_tool import Resolve
-        from resolve_smart_tool.models import ToolError
+        from resolve_smart_tool.models import ToolError, Binding
         from resolve_smart_tool.surface import invoke
+        from resolve_smart_tool.transport import Transport, credentials
     except ImportError:
         return failure(capability, "client_missing",
-                       "Install amplifier-smart-tool-resolve in the configured Chiso Resolve Python environment.")
+                       "Install the Resolve client in Sandboxes.")
+
+    # Keep canonical transport and receipt behavior. A credential callback adds
+    # the app's guided-account constraint only at the actual network boundary;
+    # reading an accepted/unknown local receipt does not acquire credentials.
+    def guarded_credentials(binding):
+        expected = envelope.get("expected_account")
+        if not expected:
+            return credentials(binding)
+        if binding.identity != envelope.get("expected_binding") or binding.auth != "az":
+            raise ToolError("service_auth_context", "Check the Azure account")
+
+        def check_account():
+            try:
+                selected = subprocess.run(
+                    ["az", "account", "show", "--subscription", binding.subscription,
+                     "--output", "json"], capture_output=True, text=True, timeout=15,
+                    check=False)
+                if selected.returncode != 0:
+                    raise ToolError("service_auth", "Sign in to Azure")
+                if len(selected.stdout) > 1_048_576:
+                    raise ValueError()
+                account = json.loads(selected.stdout)
+                if (str(account.get("id", "")).casefold() != binding.subscription.casefold()
+                        or str(account.get("tenantId", "")).casefold() != binding.tenant.casefold()
+                        or str(account.get("user", {}).get("name", "")).casefold() != expected.casefold()):
+                    raise ToolError("service_auth_context", "Check the Azure account")
+            except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired):
+                raise ToolError("service_auth", "Sign in to Azure") from None
+
+        check_account()
+        value = credentials(binding)
+        check_account()
+        return value
+
+    def transport_factory(binding):
+        return Transport(binding, credential_provider=guarded_credentials)
+
+    def resolve(home=None):
+        return Resolve(home, transport_factory=transport_factory)
 
     try:
         if capability == "readiness":
@@ -34,28 +75,41 @@ async def main():
         if capability == "connections":
             # Canonical store owns aliases and binding validation. Export only
             # identity metadata; credentials never cross the browser boundary.
-            with Resolve(envelope.get("bindings_directory")) as client:
+            with resolve(envelope.get("bindings_directory")) as client:
                 with client.store.connect() as db:
                     names = [row["name"] for row in db.execute("SELECT name FROM config ORDER BY name")]
-                connections = [{"service": name, "identity": client.binding(name).identity}
-                               for name in names]
+                connections = []
+                for name in names:
+                    binding = client.binding(name)
+                    connections.append({"service": name, "identity": binding.identity,
+                        "endpoint": binding.endpoint, "auth": binding.auth, "audience": binding.audience,
+                        "tenant": binding.tenant, "subscription": binding.subscription,
+                        "account": binding.credential_context})
             return {"capability": capability, "outcome": "completed",
                     "data": {"connections": connections}, "issues": []}
+        if capability == "configure-connection":
+            binding = Binding.model_validate(envelope["request"]["binding"])
+            # Account/endpoint edits create another alias; old Work is immutable.
+            name = "sandbox-" + binding.identity[:24]
+            with resolve(envelope["state_directory"]) as client:
+                client.configure(name, binding)
+            return {"capability": capability, "outcome": "completed", "data": {
+                "service": name, "identity": binding.identity}, "issues": []}
         if capability == "retain-binding":
-            with Resolve(envelope.get("bindings_directory")) as source:
+            with resolve(envelope.get("bindings_directory")) as source:
                 binding = source.binding(envelope["service"])
                 if binding.identity != envelope["request"]["identity"]:
                     raise ToolError("binding_changed", "Refresh the connection")
-                with Resolve(envelope["state_directory"]) as destination:
+                with resolve(envelope["state_directory"]) as destination:
                     destination.configure(envelope["service"], binding)
             return {"capability": capability, "outcome": "completed", "data": {}, "issues": []}
         if capability == "projects":
             # Catalog reads use the selected current configured binding/account,
             # never a retained Work binding from a previous connection.
-            with Resolve(envelope.get("bindings_directory")) as client:
+            with resolve(envelope.get("bindings_directory")) as client:
                 binding = client.binding(envelope["request"]["service"])
                 return client.projects(binding, member_only=True).model_dump(mode="json")
-        with Resolve(envelope["state_directory"]) as client:
+        with resolve(envelope["state_directory"]) as client:
             service = envelope.get("service")
             if service:
                 try:
@@ -65,7 +119,7 @@ async def main():
                         raise
                     # Import only the selected public binding metadata, never credentials.
                     # A private binding, once retained, is never overwritten on recovery.
-                    with Resolve(envelope.get("bindings_directory")) as configured:
+                    with resolve(envelope.get("bindings_directory")) as configured:
                         client.configure(service, configured.binding(service))
             result = await invoke(client, capability, envelope["request"])
             return result.model_dump(mode="json")
