@@ -523,6 +523,7 @@ func (s *Server) libraryStateSnapshot(id string) libraryState {
 		if a.Operation != nil {
 			op := *a.Operation
 			op.OutputAvailable = len(op.output) > 0 && op.outputPane == op.Pane
+			op.CanRestartAuth = libraryAuthInterrupted(a.ID, &op)
 			a.Operation = &op
 		}
 		a.Recovery = libraryRecoveryFor(&a, l.favorite)
@@ -758,6 +759,14 @@ func (s *Server) handleAgentLibraryAction(w http.ResponseWriter, r *http.Request
 	}
 	if action == "retry-setup" {
 		if err := s.retryLibrarySetup(r.Context(), id, r.Header.Get("X-Chiso-Operation")); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.handleAgentLibrary(w, r)
+		return
+	}
+	if action == "restart-auth" {
+		if err := s.restartLibraryAuth(r.Context(), id, r.Header.Get("X-Chiso-Operation")); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}

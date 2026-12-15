@@ -2,7 +2,7 @@ import { apiPath } from './base-path.js';
 import { remoteChatPath } from './remote-chat-routes.js';
 import type { SDKHarnessName } from './sdk-chats.js';
 
-export interface AgentOperation { id:string; kind:string; state:string; authConfirmed?:boolean; workspace?:string; pane?:number; error?:string; commandRequested?:boolean; ptyKnown?:boolean; ptyAlive?:boolean; outputAvailable?:boolean }
+export interface AgentOperation { id:string; kind:string; state:string; authConfirmed?:boolean; workspace?:string; pane?:number; error?:string; commandRequested?:boolean; ptyKnown?:boolean; ptyAlive?:boolean; outputAvailable?:boolean; canRestartAuth?:boolean }
 export interface AgentRecovery { code:string; title:string; message:string; actions:{kind:string;label:string}[] }
 export interface LibraryAgent {
   id:string; name:string; installation:'unknown'|'absent'|'present'; enabled:boolean;

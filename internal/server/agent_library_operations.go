@@ -39,6 +39,7 @@ type libraryOperation struct {
 	Fingerprint      string    `json:"fingerprint,omitempty"`
 	DaemonRevision   string    `json:"daemonRevision,omitempty"`
 	OutputAvailable  bool      `json:"outputAvailable,omitempty"`
+	CanRestartAuth   bool      `json:"canRestartAuth,omitempty"`
 	output           []byte
 	outputPane       int
 	recovering       bool
@@ -127,6 +128,16 @@ func libraryDaemonRevision() string {
 }
 func libraryOperationPending(op *libraryOperation) bool {
 	return op != nil && (op.State == "running" || op.State == "uncertain")
+}
+
+// A missing observer is not proof that a command stopped. Only offer a new
+// sign-in once its owning daemon was replaced or its pane is known to be gone.
+func libraryAuthInterrupted(id string, op *libraryOperation) bool {
+	if id != "antigravity" || op == nil || op.Kind != "auth" || op.State != "uncertain" || op.admitting {
+		return false
+	}
+	revision := libraryDaemonRevision()
+	return revision != "" && op.DaemonRevision != "" && (revision != op.DaemonRevision || op.PTYKnown && !op.PTYAlive)
 }
 func libraryOperationPath(id string) string {
 	return filepath.Join(sdkDataDir(), "agent-operations", id+".json")
@@ -369,6 +380,10 @@ func (s *Server) observeLibraryOperation(ctx context.Context, id, opID string) {
 		}
 		data, receiptErr := os.ReadFile(libraryOperationResult(opID))
 		l.mu.Lock()
+		if a.Operation != op || !libraryOperationPending(op) {
+			l.mu.Unlock()
+			return
+		}
 		observedExit := op.ExitCode
 		l.mu.Unlock()
 		if receiptErr == nil || observedExit != nil {
@@ -384,6 +399,10 @@ func (s *Server) observeLibraryOperation(ctx context.Context, id, opID string) {
 			}
 			s.reconcileLibraryAgent(id, true)
 			l.mu.Lock()
+			if a.Operation != op || !libraryOperationPending(op) {
+				l.mu.Unlock()
+				return
+			}
 			op.ExitCode = &code
 			op.PTYKnown = true
 			op.PTYAlive = false
@@ -402,6 +421,10 @@ func (s *Server) observeLibraryOperation(ctx context.Context, id, opID string) {
 				return
 			}
 			l.mu.Lock()
+			if a.Operation != op || !libraryOperationPending(op) {
+				l.mu.Unlock()
+				return
+			}
 			if kind == "install" {
 				if _, known := l.intents[id]; !known {
 					l.intents[id] = false
