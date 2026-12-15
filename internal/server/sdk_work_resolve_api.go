@@ -16,6 +16,29 @@ func resolveAPICapability(capability string) bool {
 	return slices.Contains([]string{"preflight", "upload", "submit", "diagnostics", "workspace-tree", "download", "download-data", "download-workspace", "restore-bundle"}, capability)
 }
 
+// Work's condition remains the coordinator's complete acceptance contract.
+// The hosted worker cannot call Chiso or write into the caller's filesystem.
+// Keep the original verbatim, and make that execution boundary part of the
+// submitted condition rather than asking the worker to discover it by failing.
+func resolveHostedCondition(condition string, source sdkWorkResolveSource) string {
+	return fmt.Sprintf(`## Hosted outcome
+Complete the repository work and hosted verification required by the filed Work condition below, returning the required useful files and evidence, OR report the exact blocker and preserve useful partial results. Evaluate this hosted Goal against the hosted duties described here. Hosted success does not complete Chiso Work.
+
+## Execution boundary
+The local Chiso coordinator owns the complete filed condition, unchanged. You own its repository/source work, deliverable contents, and checks executable in the hosted environment. Preserve every requested deliverable, constraint and permitted effect. Do not replace the task with a marker, explanation or plan. If a required hosted duty cannot be completed, report it as incomplete with evidence; do not silently omit it.
+
+Chiso API calls, local Work bookkeeping, inspection/recovery of the caller's private invocation receipts, canonical transport/retrieval, writing returned files to caller-local destinations, and independent caller acceptance are coordinator duties. Return files for the coordinator to deliver to any caller-local paths named below; do not try to access that caller filesystem or its Chiso session. Report hosted checks separately from these outstanding caller duties. Other requested verification and delivery requirements remain in scope; this boundary grants no new permission and does not turn an unavailable hosted requirement into success.
+
+## Source
+Repository: %s
+Immutable revision: %s
+Base ref: %s
+Use this exact source/base, preserving its provenance in the returned evidence. Repository access and publication permissions come only from the selected submission scope.
+
+## Filed Work condition (verbatim; end-to-end coordinator contract)
+%s`, source.Repository, source.Revision, source.BaseRef, condition)
+}
+
 func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *sdkWorkResolveTool, capability, callID string, source sdkWorkResolveSource, args map[string]any) ([]string, string, error) {
 	root := run.StateDirectory
 	service := ""
@@ -46,7 +69,7 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 			return nil, "", fmt.Errorf("hosted goal must match the filed Work condition")
 		}
 		inputs["pipeline"] = "goal"
-		inputs["goal_condition"] = item.GoalCondition
+		inputs["goal_condition"] = resolveHostedCondition(item.GoalCondition, source)
 		if err := prepareResolveRepositoryAccess(inputs, args, source, run.OperationID, item.Execution.Allowed, true); err != nil {
 			return nil, "", err
 		}
@@ -88,10 +111,12 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 			return nil, "", fmt.Errorf("retained preflight preparation unavailable")
 		}
 		var prepared struct {
-			Inputs  map[string]any `json:"inputs"`
-			Binding map[string]any `json:"binding"`
+			Inputs         map[string]any `json:"inputs"`
+			Binding        map[string]any `json:"binding"`
+			OriginalIntent string         `json:"original_intent"`
 		}
-		if json.Unmarshal(data.Prepared, &prepared) != nil || prepared.Inputs["goal_condition"] != item.GoalCondition {
+		if json.Unmarshal(data.Prepared, &prepared) != nil || prepared.OriginalIntent != item.GoalCondition ||
+			(prepared.Inputs["goal_condition"] != resolveHostedCondition(item.GoalCondition, tool.Source) && prepared.Inputs["goal_condition"] != item.GoalCondition) {
 			return nil, "", fmt.Errorf("preflight belongs to a different Work goal revision")
 		}
 		var envelope map[string]any
