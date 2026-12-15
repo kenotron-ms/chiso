@@ -148,7 +148,7 @@ class ACPRuntime {
       .then(async result => {
         if (result.protocolVersion !== acp.PROTOCOL_VERSION)
           throw new Error(`Unsupported ACP version: ${result.protocolVersion}`);
-        if (harness === 'antigravity' && antigravityMode() === 'api-key') {
+        if (harness === 'antigravity' && launch.env.GEMINI_API_KEY) {
           if (!result.authMethods?.some(method => method.id === 'gemini-api-key'))
             throw new Error('Antigravity CLI does not advertise Gemini API key authentication');
           await this.connection.authenticate({ methodId: 'gemini-api-key' });
@@ -197,13 +197,15 @@ export async function stopACPRuntimes() {
   await Promise.all([...runtimes.values()].map(item => item.stop()));
 }
 
-export function connectorServers(mcpBin, originFile) {
+export function connectorServers(mcpBin, originFile, harness = '') {
   if (!mcpBin) return [];
   const stateDir = instanceStateDir();
   const connectionDir = join(stateDir, 'sdk-chat', 'connections');
   const envEntries = keys => keys.filter(name => process.env[name])
     .map(name => ({ name, value: process.env[name] }));
-  const localEnv = Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value }));
+  // Native MCP children otherwise inherit the provider key from agy.
+  const localEnv = [...Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value })),
+    ...(harness === 'antigravity' ? [{ name: 'GEMINI_API_KEY', value: '' }, { name: 'GOOGLE_API_KEY', value: '' }] : [])];
   const servers = [{ name: 'chiso', command: mcpBin, args: ['mcp'],
     env: [...localEnv, ...(originFile ? [{ name: 'CHISO_CHAT_ORIGIN_FILE', value: originFile }, { name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
   if (existsSync(join(connectionDir, 'github-enabled')))
@@ -236,13 +238,20 @@ export function antigravityCommand() {
 export function antigravityMode() {
   const stateDir = instanceStateDir();
   try { return readFileSync(join(stateDir, 'antigravity-auth-mode'), 'utf8').trim() === 'api-key' ? 'api-key' : 'google'; }
-  catch { return 'google'; }
+  catch (error) {
+    if (error.code !== 'ENOENT') return 'google';
+    try { return JSON.parse(readFileSync(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')).modelProvider === 'gemini' ? 'api-key' : 'google'; }
+    catch { return 'google'; }
+  }
 }
 
 export function antigravityEnvironment(mode = antigravityMode()) {
   const env = { ...process.env };
   if (mode === 'api-key') {
-    let key = env.GEMINI_API_KEY?.trim();
+    let key;
+    try { key = readFileSync(join(instanceStateDir(), 'secrets', 'antigravity-api-key'), 'utf8').trim(); }
+    catch (error) { if (error.code !== 'ENOENT') throw new Error('Saved Gemini API key is unavailable'); }
+    key ||= env.GEMINI_API_KEY?.trim();
     if (!key) for (const name of ['keys.env', 'key.env']) {
       try {
         const data = readFileSync(join(homedir(), '.amplifier', name), 'utf8').slice(0, 65536);
@@ -275,7 +284,8 @@ function cpuList(spec) {
 
 export function antigravityLaunch(mode = antigravityMode()) {
   const command = antigravityCommand();
-  const args = ['acp'];
+  // Session-only native settings preserve the user's Google credentials and files.
+  const args = ['--settings', JSON.stringify({ modelProvider: mode === 'api-key' ? 'gemini' : '' }), 'acp'];
   const env = antigravityEnvironment(mode);
   if (process.platform !== 'linux') return { command, args, env };
   try {
@@ -319,7 +329,7 @@ export class ACPStream {
     const profile = profiles[session.harness];
     if (!profile) throw new Error(`Unknown ACP harness: ${session.harness}`);
     this.profile = profile;
-    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile) : [];
+    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile, session.harness) : [];
     if (session.harness === 'opencode' && !session.catalog) {
       const chiso = this.mcpServers.find(server => server.name === 'chiso');
       if (!chiso) throw new Error('Chiso MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');

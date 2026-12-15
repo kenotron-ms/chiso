@@ -120,3 +120,23 @@ export const PhoneIncompatibleUpdate:Story={globals:{viewport:{value:'phone390',
 
 export const UpdateFailed:Story={parameters:{apiFixture:fixture('update-failed')},play:({canvasElement})=>details(canvasElement)};
 export const PhoneUpdateFailed:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:fixture('update-failed')},play:({canvasElement})=>details(canvasElement)};
+
+function antigravityKeyFixture(saved=false):ApiFixture {
+  const base=fixture('installed');
+  const agent:LibraryAgent={id:'antigravity',name:'Antigravity',installation:'present',enabled:true,auth:'unknown',runtime:'stopped',revision:1,version:'1.5.15',updateAvailable:false};
+  return request=>{
+    const path=request.url.pathname;
+    if(path.endsWith('/api/ai/antigravity/auth'))return fixtureJSON({mode:'api-key',apiKeyDetected:saved,apiKeySaved:saved,installed:true});
+    if(path.endsWith('/api/ai/library'))return fixtureJSON({agents:[agent],full:true,choices:[]});
+    if(path.includes('/api/ai/library/antigravity'))return fixtureJSON({agents:[agent]});
+    if(path.endsWith('/api/sdk-chat-catalog'))return fixtureJSON({models:[]});
+    return base(request);
+  };
+}
+async function antigravityDetails(canvasElement:HTMLElement):Promise<void>{
+  const library=canvasElement.querySelector<ChisoAgentLibrary>('chiso-agent-library');if(!library)return;
+  await library.updateComplete;library.shadowRoot?.querySelector<HTMLElement>('[data-agent="antigravity"]')?.click();
+}
+export const GeminiAPIKey:Story={parameters:{apiFixture:antigravityKeyFixture()},play:({canvasElement})=>antigravityDetails(canvasElement)};
+export const GeminiAPIKeySaved:Story={parameters:{apiFixture:antigravityKeyFixture(true)},play:({canvasElement})=>antigravityDetails(canvasElement)};
+export const GeminiAPIKeyPhone:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:antigravityKeyFixture(true)},play:({canvasElement})=>antigravityDetails(canvasElement)};

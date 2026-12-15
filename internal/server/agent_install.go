@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -138,6 +139,23 @@ func terminalAgentCommand(cmd *exec.Cmd) error {
 func RunAgentSetup(ctx context.Context, harness, action, executable string, selection ...string) error {
 	if _, ok := libraryDefinition(harness); !ok {
 		return errors.New("unsupported coding agent")
+	}
+	if action == "auth" && harness == "antigravity" {
+		key := antigravityAPIKey()
+		if key == "" {
+			return errors.New("Enter a Gemini API key")
+		}
+		cmd := exec.CommandContext(ctx, executable, "--settings", `{"modelProvider":"gemini"}`)
+		cmd.Env = append(os.Environ(), sdkSidecarXDGEnv()...)
+		filtered := cmd.Env[:0]
+		for _, entry := range cmd.Env {
+			if !strings.HasPrefix(entry, "GEMINI_API_KEY=") && !strings.HasPrefix(entry, "GOOGLE_API_KEY=") {
+				filtered = append(filtered, entry)
+			}
+		}
+		cmd.Env = append(filtered, "GEMINI_API_KEY="+key)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return cmd.Run()
 	}
 	if action == "enable" && harness == "amplifier-unified" {
 		return installUnifiedConnection(ctx, terminalAgentCommand)

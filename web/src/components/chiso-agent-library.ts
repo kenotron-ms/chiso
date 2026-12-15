@@ -111,6 +111,12 @@ export class ChisoAgentLibrary extends LitElement {
   private modelKey = '';
   private preferenceSignature = '';
   private pendingPreference?:{id:string;value:AIHarnessDefault};
+  @state() private antigravityAuth?:{mode:string;apiKeyDetected:boolean;apiKeySaved:boolean};
+  @state() private antigravityKey='';
+  @state() private antigravityBusy=false;
+  @state() private antigravityError='';
+  private antigravityRequest=0;
+  private get antigravityNeedsKey():boolean {return this.antigravityAuth?.mode==='api-key'&&!this.antigravityAuth.apiKeyDetected;}
   @state() private connectionError='';
   @state() private outputOperation='';
   @state() private activeSetupOperation='';
@@ -218,6 +224,7 @@ export class ChisoAgentLibrary extends LitElement {
   }
   override disconnectedCallback(): void {
     document.removeEventListener('pointerdown',this.runtimeOutside);
+    this.antigravityKey='';this.antigravityRequest++;
     this.modelRequest++;
     this.modelsController?.abort();
     this.unsubscribe?.();
@@ -266,6 +273,7 @@ export class ChisoAgentLibrary extends LitElement {
   private async ensureModels(force=false):Promise<void> {
     if(this.restarting||this.restartUncertain)return;
     const a=this.agents.find(a=>a.id===this.selected);
+    if(a?.id==='antigravity'&&(!this.antigravityAuth||this.antigravityNeedsKey))return;
     if(!a||a.installation!=='present'||!a.enabled||a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state)){
       if(this.modelsLoading){this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
       return;
@@ -321,6 +329,7 @@ export class ChisoAgentLibrary extends LitElement {
     }catch{return undefined;}
   }
   private renderPreferences(a:LibraryAgent) {
+    if(a.id==='antigravity'&&this.antigravityNeedsKey)return nothing;
     const model=this.models?.models.find(m=>m.id===(this.draft.model||this.models?.defaultModel||this.models?.model));
     const efforts=model?.efforts||[];
     const unavailable=!!this.models&&!!this.draft.model&&!model;
@@ -423,10 +432,12 @@ export class ChisoAgentLibrary extends LitElement {
     this.onboardingError='';
     this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.connectionSaveError='';this.pendingPreference=undefined;
     this.modelRequest++;this.modelsController?.abort();this.modelKey='';this.models=undefined;this.modelsLoading=false;this.modelsError='';this.preferenceError='';this.preferenceSaveUncertain=false;
+    this.antigravityKey='';this.antigravityAuth=undefined;this.antigravityError='';
     this.selected = a.id;
+    if(a.id==='antigravity')void this.readAntigravityAuth();
     this.draft={...(this.config.ai.harnessDefaults[a.id]||{provider:'',model:'',effort:''})};
     this.preferenceSignature=JSON.stringify(this.draft);
-    if (refresh&&(!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed))) void this.action(a, 'refresh');
+    if (refresh&&a.id!=='antigravity'&&(!a.operation || (!['running','uncertain'].includes(a.operation.state) || a.operation.authConfirmed))) void this.action(a, 'refresh');
     void this.ensureModels();
   }
   private async reconnectLibrary():Promise<void> {
@@ -476,6 +487,7 @@ export class ChisoAgentLibrary extends LitElement {
     </chiso-ui-feedback>`;
   }
   private renderRecovery(a:LibraryAgent) {
+    if(a.id==='antigravity'&&this.antigravityNeedsKey)return nothing;
     if(this.connectionError)return this.recoveryPanel(a,{code:'offline',title:'Reconnect to your agents',message:this.connectionError,actions:[{kind:'reconnect-app',label:'Reconnect'}]});
     const pending=a.operation&&!a.operation.authConfirmed&&['running','uncertain'].includes(a.operation.state);
     const failed=this.actionErrors.get(a.id);
@@ -492,7 +504,7 @@ export class ChisoAgentLibrary extends LitElement {
     if(this.models&&!this.models.models.length&&!this.modelsLoading)return this.recoveryPanel(a,{code:'no-models',title:'No models are available yet',message:'Finish configuring the provider, then load its available models.',actions:[{kind:this.models.providers?.length?'choose-provider':a.id==='amplifier-unified'?'connection':'setup',label:this.models.providers?.length?'Choose provider':a.id==='amplifier-unified'?'Connection settings':'Finish setup'},{kind:'retry-models',label:'Retry models'}]});
     return nothing;
   }
-  private closeAgent():void {if(this.onboardingSaving)return;this.runtimeMenu=false;this.selected='';this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
+  private closeAgent():void {if(this.onboardingSaving)return;this.antigravityKey='';this.antigravityRequest++;this.runtimeMenu=false;this.selected='';this.outputOperation='';this.activeSetupOperation='';this.showConnection=false;this.connectionToken='';this.modelRequest++;this.modelsController?.abort();this.modelsLoading=false;}
   private async openConnection(a:LibraryAgent):Promise<void> {
     this.connectionBusy=true;this.connectionSaveError='';this.showConnection=true;
     try{
@@ -541,6 +553,52 @@ export class ChisoAgentLibrary extends LitElement {
       <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.connectionBusy} @click=${()=>void this.saveConnection(a)}>Save and check</chiso-ui-button>${this.connectionMode==='existing'&&this.connectionURL===this.connectionSavedURL&&this.connectionSavedURL?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>window.open(this.connectionSavedURL,'_blank','noopener,noreferrer')}>Open host</chiso-ui-button>`:nothing}<chiso-ui-button size="small" variant="quiet" ?disabled=${this.connectionBusy} @click=${()=>{this.showConnection=false;this.connectionToken='';}}>Cancel</chiso-ui-button></div>
     </section>`;
   }
+  private async readAntigravityAuth():Promise<void> {
+    const request=++this.antigravityRequest;
+    try {
+      const response=await fetch(apiPath('/api/ai/antigravity/auth'),{cache:'no-store'});
+      if(!response.ok)throw Error('Sign-in settings unavailable');
+      const auth=await response.json();
+      if(request===this.antigravityRequest&&this.selected==='antigravity') {
+        this.antigravityAuth=auth;
+        const agent=this.agents.find(a=>a.id==='antigravity');
+        if(agent&&!this.antigravityNeedsKey)void this.action(agent,'refresh');
+        void this.ensureModels();
+      }
+    }catch {if(request===this.antigravityRequest)this.antigravityError='Sign-in settings unavailable';}
+  }
+  private async saveAntigravityAuth(a:LibraryAgent,mode:string,removeKey=false):Promise<void> {
+    if(this.antigravityBusy)return;
+    this.antigravityBusy=true;this.antigravityError='';
+    const request=++this.antigravityRequest;
+    const apiKey=mode==='api-key'?this.antigravityKey.trim():'';
+    this.antigravityKey='';
+    try {
+      const response=await fetch(apiPath('/api/ai/antigravity/auth'),{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({mode,...(removeKey?{removeKey:true}:apiKey?{apiKey}:{})})});
+      if(!response.ok)throw Error((await response.text()).trim()||'Couldn’t save sign-in method');
+      const auth=await response.json();
+      if(request!==this.antigravityRequest||this.selected!==a.id)return;
+      this.antigravityAuth=auth;
+      this.modelRequest++;this.modelsController?.abort();this.modelKey='';this.models=undefined;this.modelsError='';this.modelsLoading=false;
+      // Discovery refreshes configuration; it does not validate model access.
+      if(!this.antigravityNeedsKey){void this.action(a,'refresh');void this.ensureModels(true);}
+    }catch(error){if(request===this.antigravityRequest)this.antigravityError=error instanceof Error?error.message:'Couldn’t save sign-in method';}
+    finally {this.antigravityBusy=false;}
+  }
+  private renderAntigravityAuth(a:LibraryAgent) {
+    if(a.id!=='antigravity')return nothing;
+    const auth=this.antigravityAuth;
+    return html`<section class="connection-form" aria-label="Antigravity sign-in">
+      ${auth?html`<chiso-ui-select label="Sign-in method" .value=${auth.mode} .options=${[{value:'google',label:'Google sign-in'},{value:'api-key',label:'Gemini API key'}]} ?disabled=${this.antigravityBusy} @change=${(e:Event)=>void this.saveAntigravityAuth(a,(e.target as ChisoUISelect).value)}></chiso-ui-select>
+      ${auth.mode==='api-key'?html`<p class="preference-status">${auth.apiKeySaved?'API key saved':auth.apiKeyDetected?'Existing API key detected':'Enter a Gemini API key'}</p>
+      <chiso-ui-text-field label="Gemini API key" type="password" autocomplete="off" .value=${this.antigravityKey} .placeholder=${auth.apiKeyDetected?'Enter a replacement key':'Enter API key'} ?disabled=${this.antigravityBusy} @input=${(e:Event)=>{this.antigravityKey=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+      <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.antigravityBusy||!this.antigravityKey.trim()} @click=${()=>void this.saveAntigravityAuth(a,'api-key')}>Save</chiso-ui-button>
+      ${auth.apiKeySaved?html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.antigravityBusy} @click=${()=>void this.saveAntigravityAuth(a,'api-key',true)}>Remove key</chiso-ui-button>`:nothing}
+      <chiso-ui-button size="small" variant="quiet" ?disabled=${this.antigravityBusy||!auth.apiKeyDetected||this.busy.has(a.id)} @click=${()=>void this.action(a,'refresh')}>Check connection</chiso-ui-button></div>`:nothing}`:nothing}
+      ${this.antigravityError?html`<chiso-ui-feedback kind="error" local>${this.antigravityError}</chiso-ui-feedback>`:nothing}
+    </section>`;
+  }
   private details(a: LibraryAgent) {
     const operation = a.operation && (!a.operation.authConfirmed||this.activeSetupOperation===a.operation.id) && ['running', 'uncertain'].includes(a.operation.state) ? a.operation : undefined;
     const uncertain=operation?.state==='uncertain';
@@ -562,6 +620,7 @@ export class ChisoAgentLibrary extends LitElement {
         ${a.updateError?html`<chiso-ui-feedback kind="warning" local>Update check unavailable</chiso-ui-feedback>`:nothing}
         ${this.favorite?.harness===a.id&&this.favorite.state==='running'?html`<p class="preference-status" role="status">Setting up as default…</p>`:nothing}
         ${this.renderRuntime(a)}
+        ${this.renderAntigravityAuth(a)}
         ${this.renderRecovery(a)}
         ${a.id==='amplifier-unified'&&!this.showConnection?html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.onboardingSaving} @click=${()=>void this.openConnection(a)}>Connection settings</chiso-ui-button>`:nothing}
         ${this.renderConnection(a)}

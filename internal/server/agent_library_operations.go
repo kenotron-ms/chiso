@@ -67,9 +67,21 @@ func libraryOperationCommand(id, kind, path string) (string, error) {
 		case "deepseek":
 			return libraryAuthCommand(q), nil
 		case "antigravity":
+			if antigravityMode() == "api-key" {
+				command, err := librarySetupAdapterCommand(id, "auth", path)
+				if err != nil {
+					return "", err
+				}
+				modePath, err := antigravityModePath()
+				if err != nil {
+					return "", err
+				}
+				// Read the instance secret inside the adapter, never in shell text.
+				return "XDG_DATA_HOME=" + shellLibraryQuote(filepath.Dir(filepath.Dir(modePath))) + " " + command, nil
+			}
 			// Match the supported Google login route: API-key overrides must not
 			// divert it, and a code/callback return must never echo into history.
-			return libraryAuthCommand("unset GEMINI_API_KEY GOOGLE_API_KEY; stty -echo && " + q + " acp --login"), nil
+			return libraryAuthCommand("unset GEMINI_API_KEY GOOGLE_API_KEY; stty -echo && " + q + ` --settings '{"modelProvider":""}' acp --login`), nil
 		case "amplifier-unified":
 			return librarySetupAdapterCommand(id, "enable", path)
 		}
