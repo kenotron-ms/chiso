@@ -84,7 +84,7 @@ type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: st
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { optimistic?: { after?:string; generationId?:string }; key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputDelivery?: 'pending' | 'uncertain'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { optimistic?: { after?:string; afterInput?:string; generationId?:string }; key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputDelivery?: 'pending' | 'uncertain'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -1806,10 +1806,23 @@ export class ChisoSDKChat extends LitElement {
     // A history snapshot can predate a send whose HTTP receipt has already
     // arrived. Keep its existing display row until this replay contains the
     // matching native input, independently of the request's pending state.
-    const inputs = new Set(this.loadedEvents.filter(event => event.type === 'input.accepted' || event.type === 'input.submitted').map(event => event.inputId));
+    const inputs = new Map<string,number>(), anchors = new Map<string,number>();
+    for (const [index,event] of this.loadedEvents.entries()) {
+      if (event.id && !anchors.has(event.id)) anchors.set(event.id,index);
+      if ((event.type === 'input.accepted' || event.type === 'input.submitted') && event.inputId && !inputs.has(event.inputId)) inputs.set(event.inputId,index);
+    }
     const optimistic = this.blocks.filter(block => block.kind === 'user' && block.optimistic && block.id && !inputs.has(block.id));
     const pending = new Set(this.pendingInputs.keys());
-    const anchors = new Set(this.loadedEvents.map(event => event.id).filter(Boolean));
+    const positions = new Map<Block,number>();
+    for (const block of optimistic) {
+      const fallback = this.loadedEvents.findIndex(event => block.at && event.at && Date.parse(block.at) <= Date.parse(event.at));
+      const after = anchors.get(block.optimistic?.after || '') ?? (fallback < 0 ? this.loadedEvents.length-1 : fallback-1);
+      // An earlier local input can enter history while this one is still
+      // optimistic. Follow it too, including chains of unconfirmed inputs.
+      const position = Math.max(after,inputs.get(block.optimistic?.afterInput || '') ?? -1);
+      positions.set(block,position);
+      inputs.set(block.id!,position);
+    }
     this.resetTranscript();
     this.replaying = true;
     const insert = (block:Block) => {
@@ -1820,12 +1833,10 @@ export class ChisoSDKChat extends LitElement {
       if (pending.has(block.id!)) this.pendingInputs.set(block.id!,restored.key);
       optimistic.splice(optimistic.indexOf(block),1);
     };
-    for (const event of this.loadedEvents) {
-      // Exact event identity preserves the position within streamed work.
-      // Compact pages may omit that event; the authored time is a fallback.
-      for (const block of optimistic.filter(block => !anchors.has(block.optimistic?.after) && block.at && event.at && Date.parse(block.at) <= Date.parse(event.at))) insert(block);
+    for (const block of optimistic.filter(block => positions.get(block)! < 0)) insert(block);
+    for (const [index,event] of this.loadedEvents.entries()) {
       this.onEvent(event);
-      for (const block of optimistic.filter(block => event.id && block.optimistic?.after === event.id)) insert(block);
+      for (const block of optimistic.filter(block => positions.get(block) === index)) insert(block);
     }
     for (const block of optimistic.slice()) insert(block);
     this.replaying = false;
@@ -3710,9 +3721,10 @@ export class ChisoSDKChat extends LitElement {
     const current = () => target === this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`,sessionId);
     const submission = this.beginSubmission(sessionId), sent = [...this.attachments], wasBusy = this.busy;
     const key = ++this.nextBlockKey;
+    const previousInput = this.blocks.findLast(block => block.kind === 'user');
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = ''; this.unsentIssue = undefined;
     this.pendingInputs.set(id,key);
-    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,at:new Date().toISOString(),optimistic:{after:this.loadedEvents.at(-1)?.id,generationId:generation},
+    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,at:new Date().toISOString(),optimistic:{after:this.loadedEvents.at(-1)?.id,afterInput:previousInput?.id,generationId:generation},
       attachments:sent.filter(item=>item.id).map(item=>({id:item.id!,name:item.file.name,kind:item.kind || ''}))}];
     if (!wasBusy) { this.busy = true; this.turnStarted.set(this.currentTurn,Date.now()); }
     // The composer contains only unsent text. No submitted payload or receipt
