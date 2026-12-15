@@ -999,13 +999,15 @@ const server = net.createServer(client => {
       if (cmd.v !== 1 || !cmd.requestId) { client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, error: 'unsupported protocol' }) + '\n'); continue; }
       if (cmd.journalAck === true) {
         const pending = journalAcks.get(cmd.requestId);
-        if (pending) { journalAcks.delete(cmd.requestId); clearTimeout(pending.timer); cmd.error ? pending.reject(new Error(cmd.error)) : pending.resolve(); }
+        if (pending) { journalAcks.delete(cmd.requestId); cmd.error ? pending.reject(new Error(cmd.error)) : pending.resolve(); }
         continue;
       }
       const persistSubmission = event => new Promise((resolve, reject) => {
         if (client.destroyed) { reject(new Error('Input journal connection closed before native dispatch')); return; }
-        const timer = setTimeout(() => { journalAcks.delete(cmd.requestId); reject(new Error('Input journal acknowledgement unavailable; native dispatch was not started')); }, 10000);
-        journalAcks.set(cmd.requestId, { resolve, reject, timer });
+        // Go owns the request deadline and closes this connection on cancellation.
+        // A busy journal can take longer than ten seconds to commit; an unrelated
+        // chat's work must not turn that live submission into a rejected input.
+        journalAcks.set(cmd.requestId, { resolve, reject });
         client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, journal: event }) + '\n');
       });
       Promise.resolve().then(() => command(cmd, persistSubmission)).then(result => client.write(JSON.stringify({ v: 1, requestId: cmd.requestId, result }) + '\n'))
@@ -1014,7 +1016,7 @@ const server = net.createServer(client => {
   });
   client.on('close', () => {
     clients.delete(client);
-    for (const pending of journalAcks.values()) { clearTimeout(pending.timer); pending.reject(new Error('Input journal connection closed before native dispatch')); }
+    for (const pending of journalAcks.values()) pending.reject(new Error('Input journal connection closed before native dispatch'));
     journalAcks.clear();
   });
 });

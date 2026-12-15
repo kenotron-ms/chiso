@@ -42,6 +42,7 @@ export class ChisoSideChatStartSettings extends LitElement {
   private agentKey='';
   private optionsVersion=0;
   private catalogHarness='';
+  private selectionLoad: Promise<void> = Promise.resolve();
   private observeAgents():void {
     if(this.stopAgents&&this.agentHost===this.remoteHost)return;
     this.stopAgents?.();this.agentHost=this.remoteHost;this.agentKey='';
@@ -80,6 +81,15 @@ export class ChisoSideChatStartSettings extends LitElement {
   }
   override disconnectedCallback() { this.catalogController?.abort();this.requestVersion++;this.optionsVersion++;this.stopAgents?.();this.stopAgents=undefined;this.loadedKey="";super.disconnectedCallback(); }
   get issue() { return this.error; }
+  async readySelection(): Promise<SideChatSelection | undefined> {
+    await this.updateComplete;
+    let pending: Promise<void>;
+    do {
+      pending = this.selectionLoad;
+      await pending;
+    } while (pending !== this.selectionLoad);
+    return !this.loading && !this.error ? this.selection : undefined;
+  }
   requestReady() { if (!this.loading) { this.loadedKey = ''; void this.load(); } }
   private changeIntent() { this.dispatchEvent(new CustomEvent('side-settings-intent', {bubbles:true,composed:true})); }
   private announce(selection: SideChatSelection | null) {
@@ -94,7 +104,10 @@ export class ChisoSideChatStartSettings extends LitElement {
   private persist(selection: SideChatSelection) {
     try { localStorage.setItem(storageKey(this.parentId, this.tabId), JSON.stringify(selection)); } catch { /* Selection remains in memory. */ }
   }
-  private async load() {
+  private load() {
+    return this.selectionLoad = this.loadInitial();
+  }
+  private async loadInitial() {
     if (!this.isConnected || !this.parentId || !this.tabId) return;
     const key = `${this.remoteHost}:${this.parentId}:${this.tabId}`;
     if (this.loadedKey === key) return;
@@ -129,7 +142,10 @@ export class ChisoSideChatStartSettings extends LitElement {
       if (this.isConnected && version === this.requestVersion) { this.loadedKey = ''; this.error = error instanceof Error ? error.message : String(error); this.loading = false; this.announce(null); }
     }
   }
-  private async loadCatalog(requested: SideChatSelection, version = ++this.requestVersion) {
+  private loadCatalog(requested: SideChatSelection, version = ++this.requestVersion) {
+    return this.selectionLoad = this.readCatalog(requested, version);
+  }
+  private async readCatalog(requested: SideChatSelection, version: number) {
     this.catalogHarness=requested.harness;
     this.catalogController?.abort();
     const controller = this.catalogController = new AbortController();
