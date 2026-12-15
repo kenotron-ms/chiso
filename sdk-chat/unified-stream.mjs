@@ -159,6 +159,7 @@ export class UnifiedStream {
     this.inputDir = join(instanceStateDir(), 'sdk-chat', 'unified-inputs', session.id);
     this.emittedInputs = new Set();
     this.emittedText = new Map();
+    this.emittedAliases = new Set();
     this.emittedToolEvents = new Set();
     this.emittedQuestionEvents = new Set();
     this.lastTerminalId = '';
@@ -895,9 +896,12 @@ export class UnifiedStream {
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
+    const native = this.lastRow?.messages?.find(message => message.role === 'user' &&
+      (message.inputId || message.id) === inputId);
     if (metadata.continuationContext) this.session.continuationAttachment = '';
     this.emittedInputs.add(inputId);
-    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata, generationId: inputId });
+    this.emit(this.session.id, 'input.accepted', { id: `unified:input:${inputId}`, inputId, ...metadata, generationId: inputId,
+      ...(Number.isFinite(native?.createdAt) ? { at: new Date(native.createdAt * 1000).toISOString() } : {}) });
     return true;
   }
 
@@ -1041,7 +1045,7 @@ export class UnifiedStream {
       this.lastRevision = frame.revision;
     }
     this.lastRow = row;
-    const messages = row.messages || [];
+    const messages = this.projectMessages(row);
     const toolsAfterMessages = this.toolsAfterMessages(row, messages);
     let replyCommitted = !this.currentInputId;
     for (const message of messages) {
@@ -1050,13 +1054,21 @@ export class UnifiedStream {
         if (this.acceptInput(inputId, message.text ?? '')) this.currentInputId = inputId;
       } else if (message.role === 'assistant' && message.text) {
         if (message.inputId === this.currentInputId) replyCommitted = true;
-        this.emitAssistant(message.streamId || message.id, message.text);
+        this.emitAssistant(message.streamId || message.id, message.text, message);
       } else if (message.role === 'assistant' && message.inputId === this.currentInputId) {
         replyCommitted = true;
       }
       for (const tool of toolsAfterMessages.get(message.id) || []) this.emitTool(tool);
     }
-    if (row.streaming && row.streamingId) this.emitAssistant(row.streamingId, row.streaming);
+    if (row.streaming && row.streamingId) this.emitAssistant(row.streamingId, row.streaming, {
+      inputId: row.collaborationGeneration?.inputIds?.[0],
+    });
+    for (const [alias, reply] of this.messageAliases) {
+      if (this.emittedAliases.has(alias)) continue;
+      this.emittedAliases.add(alias);
+      this.emit(this.session.id, 'assistant.reconciled', { id: `unified:alias:${alias}`,
+        itemId: `unified:${reply.streamId || reply.id}`, raw: { aliases: [`unified:${alias}`] } });
+    }
     this.emitQuestionEvents(row.questions || []);
     this.emitApprovalEvents(row.approvals || []);
     const working = ['working', 'starting', 'running', 'stopping'].includes(row.status);
@@ -1161,35 +1173,62 @@ export class UnifiedStream {
       inputIds: [inputId], raw });
   }
 
-  toolsAfterMessages(row, messages) {
-    const users = new Map();
-    const replies = new Map();
-    let latestInput;
-    for (const message of messages) {
-      if (message.role === 'user') {
-        latestInput = message.inputId || message.id;
-        users.set(message.id, latestInput);
-      } else if (message.role === 'assistant' && message.text) {
-        const inputId = message.inputId || latestInput;
-        if (!replies.has(inputId)) replies.set(inputId, []);
-        replies.get(inputId).push(message);
-      }
+  // These are native identity receipts, not text matches. In particular, the
+  // native final can have a trailing newline absent from the streamed reply.
+  // Work on a display copy: Unified's authored history stays untouched.
+  projectMessages(row) {
+    const messages = (row.messages || []).map(message => ({ ...message }));
+    const aliases = new Map();
+    for (const event of row.generations || []) {
+      const terminal = event.nativeTerminal;
+      const refs = event.finalMessageRefs;
+      if (event.event !== 'generation.finished' || terminal?.rootSessionId !== this.nativeId ||
+          terminal.generationId !== event.generation_id || refs?.generationId !== event.generation_id ||
+          refs.sequences?.length !== 1 || !terminal.messageId) continue;
+      const matches = messages.filter(message => message.role === 'assistant' && message.source === 'amplifier' &&
+        message.generationId === event.generation_id && message.runtimeMessage?.sequence === refs.sequences[0]);
+      if (matches.length !== 1) continue;
+      const reply = matches[0];
+      aliases.set(terminal.messageId, reply);
+      reply.nativeIndex ??= terminal.nativeIndex;
     }
-    const turns = new Map((row.execution?.turns || []).map(turn => [turn.id, turn.anchorMessageId]));
+    this.messageAliases = aliases;
+    const generations = new Map((row.generations || []).filter(event => event.event === 'generation.started')
+      .map(event => [event.generation_id, event.initial_input_id]));
+    const anchors = new Map((row.collaborationMessageAnchors || []).map(anchor => [anchor.messageId, anchor.generationId]));
+    let inputId;
+    return messages.filter(message => message.source !== 'native' || !aliases.has(message.id)).map(message => {
+      if (message.role === 'user') inputId = message.inputId || message.id;
+      const generation = message.generationId || message.steering?.generationId ||
+        message.inputStatus?.generationId || anchors.get(message.id);
+      return { ...message, inputId: message.inputId || generations.get(generation) || inputId,
+        displayGeneration: generations.get(generation) || message.inputId || inputId };
+    });
+  }
+
+  toolsAfterMessages(row, messages) {
+    const users = new Map(messages.filter(message => message.role === 'user').map(message => [message.id, message]));
+    const turns = new Map((row.execution?.turns || []).map(turn => [turn.id, turn]));
     const rootSessions = new Set([row.id, row.runtimeSessionId || row.id]);
     const tools = new Map();
     for (const node of row.execution?.nodes || []) {
       // Descendant tools belong to their own native sessions.
       if (node.kind !== 'tool' || !node.toolCallId || !rootSessions.has(node.sessionId)) continue;
-      const anchor = turns.get(node.turnId);
-      const inputId = users.get(anchor);
-      if (!inputId) continue;
-      const preceding = replies.get(inputId)?.findLast(message => message.createdAt <= node.startedAt);
-      const messageId = preceding?.id || anchor;
+      const turn = turns.get(node.turnId);
+      const anchor = users.get(turn?.anchorMessageId);
+      if (!anchor) continue;
+      const inputId = anchor.displayGeneration;
+      // A native turn spans its human steers. Search all its reply segments,
+      // including segments attributed to a later input in that same turn.
+      const preceding = messages.filter(message => message.role === 'assistant' && message.text &&
+        message.displayGeneration === inputId && message.timestampKnown !== false &&
+        message.createdAt <= node.startedAt).sort((a, b) => a.createdAt - b.createdAt).at(-1);
+      const messageId = preceding?.id || anchor.id;
       const itemId = preceding ? `unified:${preceding.streamId || preceding.id}` : undefined;
       if (!tools.has(messageId)) tools.set(messageId, []);
       tools.get(messageId).push({ inputId, itemId, node });
     }
+    for (const nodes of tools.values()) nodes.sort((a, b) => a.node.startedAt - b.node.startedAt);
     return tools;
   }
 
@@ -1202,7 +1241,8 @@ export class UnifiedStream {
       const id = `${toolId}:${type}`;
       if (this.emittedToolEvents.has(id)) return;
       this.emittedToolEvents.add(id);
-      this.emit(this.session.id, `tool.${type}`, { id, toolId, inputId, itemId, name, ...details });
+      this.emit(this.session.id, `tool.${type}`, { id, toolId, inputId, itemId, name,
+        ...(Number.isFinite(node.startedAt) ? { at: new Date(node.startedAt * 1000).toISOString() } : {}), ...details });
     };
     // Use the host's bounded, redacted projection. Full inspection data is
     // governed separately by Unified and does not belong in the journal.
@@ -1212,14 +1252,16 @@ export class UnifiedStream {
     }
   }
 
-  emitAssistant(identity, text) {
+  emitAssistant(identity, text, message) {
     if (!identity || !text) return;
     if (this.emittedText.get(identity) === text) return;
     this.emittedText.set(identity, text);
     // Full snapshots may repeat after reconnect. Go appends only the suffix it
     // has not journaled, keyed by this stable item ID.
     this.emit(this.session.id, 'assistant.delta', { itemId: `unified:${identity}`,
-      text, cumulative: true });
+      text, cumulative: true, inputId: message?.inputId, generationId: message?.displayGeneration || message?.inputId,
+      ...(message?.timestampKnown !== false && Number.isFinite(message?.createdAt)
+        ? { at: new Date(message.createdAt * 1000).toISOString() } : {}) });
   }
 
   async openEventStream() {
