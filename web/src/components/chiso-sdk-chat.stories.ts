@@ -123,7 +123,7 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   const showReferences = scenario === 'inline-references' || scenario === 'source-citations';
   let historyRequests = 0;
   const openCode = scenario === 'user-stop' || scenario === 'question-dismissed' || scenario === 'agent-cancelled';
-  const unified = id.includes('unified-requests');
+  const unified = id.includes('unified-requests') || id.includes('unified-ordering');
   const chat: SDKChat = {
     id, title:'Component library review', workspaceId:'project-1',
     projectPath:'/home/demo/chiso',
@@ -210,6 +210,29 @@ function chatFixture(id:string, state:'ready'|'working'|'uncertain' = 'ready', g
   if(id.includes('recovery-checking') || id.includes('recovery-reconciled')) {
     events=[...running,{at:at(27),type:'session.uncertain',recovery:'checking'}];
     if(id.includes('recovery-reconciled')) events.push({at:at(28),type:'assistant.delta',text:'The phone composer follows the shared controls.'},{at:at(29),type:'turn.completed',inputIds:['message-3'],recovery:'reconciled'});
+  }
+  if (id.includes('unified-ordering')) {
+    events = [
+      {at:at(1),type:'input.accepted',kind:'user',inputId:'order-start',generationId:'order-start',text:'Inspect desktop and phone.'},
+      {at:at(2),type:'assistant.delta',inputId:'order-start',generationId:'order-start',itemId:'reply-a',text:'I will inspect the desktop first.'},
+      {at:at(3),type:'tool.started',inputId:'order-start',itemId:'reply-a',toolId:'order-tool-a',name:'Inspect desktop'},
+      {at:at(4),type:'input.accepted',kind:'steer',inputId:'order-steer-a',generationId:'order-steer-a',text:'Check the phone too.'},
+      {at:at(5),type:'tool.completed',inputId:'order-start',itemId:'reply-a',toolId:'order-tool-a',name:'Inspect desktop'},
+      {at:at(6),type:'assistant.delta',inputId:'order-steer-a',generationId:'order-start',itemId:'reply-b',text:'The desktop passed. Checking the phone now.'},
+      {at:at(7),type:'tool.started',inputId:'order-start',itemId:'reply-b',toolId:'order-tool-b',name:'Inspect phone'},
+      {at:at(8),type:'input.accepted',kind:'steer',inputId:'order-steer-b',generationId:'order-steer-b',text:'Check the phone too.'},
+      {at:at(9),type:'tool.completed',inputId:'order-start',itemId:'reply-b',toolId:'order-tool-b',name:'Inspect phone'},
+      {at:at(10),type:'assistant.delta',inputId:'order-steer-b',generationId:'order-start',itemId:'reply-final',text:'Both layouts passed.'},
+      {at:at(11),type:'turn.completed',generationId:'order-start',inputIds:['order-start','order-steer-a','order-steer-b']},
+      {at:at(12),type:'assistant.delta',inputId:'order-steer-b',generationId:'order-start',itemId:'reply-final',text:' Ready to ship.'},
+      {at:at(13),type:'input.accepted',kind:'user',inputId:'order-next',generationId:'order-next',text:'Repeat the result.'},
+      {at:at(14),type:'assistant.delta',inputId:'order-next',generationId:'order-next',itemId:'reply-distinct',text:'Both layouts passed. Ready to ship.'},
+      {at:at(15),type:'turn.completed',generationId:'order-next',inputIds:['order-next']},
+      // An already-journaled native alias is repaired by an identity receipt.
+      {at:at(16),type:'assistant.delta',itemId:'native-final-alias',text:'Both layouts passed. Ready to ship.\n'},
+      {at:at(17),type:'assistant.reconciled',itemId:'reply-final',raw:{aliases:['native-final-alias']}},
+      {at:'2026-10-22T10:00:06.500Z',type:'assistant.delta',inputId:'order-steer-a',generationId:'order-start',itemId:'late-distinct',text:'An earlier native segment recovered later.'},
+    ].map(event => ({...event,harness:'amplifier-unified'}));
   }
   if (id.includes('-human-steering-')) {
     const draftState = id.endsWith('-rejected') || id.endsWith('-pending') || id.endsWith('-uncertain');
@@ -915,6 +938,22 @@ export const WorkGoalReviewResolved: Story = {
 export const UnifiedRequests: Story = {
   args:{sessionId:'storybook-chat-unified-requests'},
   parameters:{apiFixture:chatFixture('storybook-chat-unified-requests','working')},
+};
+
+export const UnifiedTurnOrdering: Story = {
+  args:{sessionId:'storybook-unified-ordering'},
+  parameters:{apiFixture:chatFixture('storybook-unified-ordering')},
+  play:async ({canvasElement}) => {
+    await sdkChats.refresh();
+    const chat = canvasElement.querySelector<ChisoSDKChat>('chiso-sdk-chat');
+    const view = chat as unknown as {historyTo:number;loadDetails:()=>Promise<void>};
+    for(let attempt=0;attempt<100 && !view.historyTo;attempt++) await new Promise(resolve=>setTimeout(resolve,50));
+    await view.loadDetails();
+  },
+};
+export const PhoneUnifiedTurnOrdering: Story = {
+  ...UnifiedTurnOrdering,
+  globals:{viewport:{value:'phone390',isRotated:false}},
 };
 
 export const ChatPopOut: Story = {

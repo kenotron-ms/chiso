@@ -2291,8 +2291,21 @@ export class ChisoSDKChat extends LitElement {
     else if (event.type === 'input.uncertain') {
       for (const block of blocks) if (block.kind === 'user' && block.id === event.inputId) block.inputDelivery = 'uncertain';
     }
+    else if (unified && event.type === 'assistant.reconciled') {
+      const aliases = (event.raw as {aliases?:string[]})?.aliases || [];
+      if (blocks.some(block => block.kind === 'assistant' && block.id === event.itemId)) {
+        for (let index = blocks.length - 1; index >= 0; index--) {
+          if (blocks[index].kind === 'assistant' && aliases.includes(blocks[index].id || '')) {
+            blocks.splice(index, 1);
+            if (index < this.turnStart) this.turnStart--;
+          }
+        }
+      }
+    }
     else if (event.type === 'assistant.delta') {
-      const turn = harness === 'antigravity' ? ownedTurn ?? this.currentTurn : this.currentTurn;
+      const existing = unified && event.itemId ? blocks.find(block => block.kind === 'assistant' && block.id === event.itemId) : undefined;
+      const input = unified && event.inputId ? blocks.find(block => block.kind === 'user' && block.id === event.inputId) : undefined;
+      const turn = existing?.turn ?? input?.turn ?? (unified || harness === 'antigravity' ? ownedTurn : undefined) ?? this.currentTurn;
       markStart(turn);
       const messageId = orderedAssistantText ? event.itemId : undefined;
       const index = unified && messageId
@@ -2300,11 +2313,13 @@ export class ChisoSDKChat extends LitElement {
         : turn !== this.currentTurn ? blocks.findLastIndex(block => block.turn === turn)
         : blocks.length - 1;
       const last = blocks[index];
-      if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && !last.done && last.id === messageId)
-        blocks[index] = { ...last, text:last.text + (event.text || ''), at:event.at || last.at };
+      if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && (unified || !last.done) && last.id === messageId)
+        blocks[index] = { ...last, text:last.text + (event.text || ''), at:unified ? last.at || event.at : event.at || last.at };
       else {
-        const block: Block = { key:++this.nextBlockKey, turn, kind:'assistant', channel:'task', id:messageId, at:event.at, firstDeltaAt:event.at, text:event.text || '' };
-        const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
+        const block: Block = { key:++this.nextBlockKey, turn, kind:'assistant', channel:'task', id:messageId, done:unified && turn < this.currentTurn, at:event.at, firstDeltaAt:event.at, text:event.text || '' };
+        const at = unified ? blocks.findIndex(b => b.turn > turn || b.turn === turn &&
+          b.kind !== 'progress' && !(b.kind === 'user' && b.inputKind !== 'steer') && !!(b.firstDeltaAt || b.at) && Date.parse((b.firstDeltaAt || b.at)!) > eventTime)
+          : harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
         if (at < 0) blocks.push(block);
         else { blocks.splice(at, 0, block); if (at <= this.turnStart) this.turnStart++; }
       }
@@ -2332,7 +2347,7 @@ export class ChisoSDKChat extends LitElement {
       }
       const failed = event.failed || previous?.failed;
       const tool: Block = {
-        ...previous, key:previous?.key ?? ++this.nextBlockKey, kind:'tool', turn, id:event.toolId,
+        ...previous, key:previous?.key ?? ++this.nextBlockKey, kind:'tool', turn, id:event.toolId, at:previous?.at || event.at,
         name:event.name || previous?.name || 'Tool', text:completed ? (failed ? 'Failed' : 'Completed') : 'Running',
         done:completed, failed, lightweight:compact && (!previous || previous.lightweight),
         summary:event.summary || previous?.summary,
@@ -2347,11 +2362,11 @@ export class ChisoSDKChat extends LitElement {
           block.kind === 'assistant' && block.turn === turn && block.id === event.itemId) : undefined;
         const anchor = blocks.indexOf(preceding || input);
         const after = blocks.findIndex((block, position) => position > anchor &&
-          (block.turn > turn || block.turn === turn && block.kind === 'assistant'));
+          (block.turn > turn || block.turn === turn && (block.kind === 'assistant' || unified && !!block.at && Date.parse(block.at) > eventTime)));
         blocks.splice(after < 0 ? blocks.length : after, 0, tool);
         if (turn < this.currentTurn) this.turnStart++;
       } else {
-        const at = harness === 'antigravity' && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
+        const at = (unified || harness === 'antigravity') && turn < this.currentTurn ? blocks.findIndex(b => b.turn > turn) : -1;
         if (at < 0) blocks.push(tool);
         else { blocks.splice(at, 0, tool); if (at <= this.turnStart) this.turnStart++; }
       }
@@ -3069,7 +3084,9 @@ export class ChisoSDKChat extends LitElement {
       for (const [index, block] of this.blocks.entries()) {
         const order = unified ? index : block.key;
         activityOrder.set(block.key, order);
-        if (block.kind === 'tool') {
+        if (unified && block.kind === 'user' && block.inputKind === 'steer') {
+          activityBoundary.set(block.turn, order);
+        } else if (block.kind === 'tool') {
           activityBoundary.set(block.turn, order);
           if (!block.done) runningTools.add(block.turn);
         } else if (block.kind === 'assistant' && block.toolBoundary) {
