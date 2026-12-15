@@ -99,13 +99,6 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Connect your other tools.** `chiso mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md).
 
-<details>
-<summary>See Terminal and Files side by side</summary>
-
-<img src="docs/verification/single-terminal/file-preview.png" alt="Browser capture of a persistent terminal beside a file preview" width="900">
-
-</details>
-
 ## How it works
 
 ```text
