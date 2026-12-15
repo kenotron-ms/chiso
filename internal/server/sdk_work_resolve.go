@@ -23,6 +23,7 @@ import (
 type sdkWorkResolveSource struct {
 	Repository string `json:"repository"`
 	Revision   string `json:"revision"`
+	BaseRef    string `json:"base_ref,omitempty"`
 }
 
 type sdkWorkResolveCall struct {
@@ -273,6 +274,12 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tool.Source = req.Source
+		if inputs, ok := args["inputs"].(map[string]any); ok {
+			if err := prepareResolveRepositoryAccess(inputs, args, req.Source, run.OperationID, item.Execution.Allowed, true); err != nil {
+				writeError(err.Error(), 409)
+				return
+			}
+		}
 		if len(tool.Model) > 0 {
 			frozen, err := parseResolveLocalModel(tool.Model)
 			if err != nil || frozen != parsedModel {

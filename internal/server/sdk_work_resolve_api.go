@@ -47,6 +47,9 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 		}
 		inputs["pipeline"] = "goal"
 		inputs["goal_condition"] = item.GoalCondition
+		if err := prepareResolveRepositoryAccess(inputs, args, source, run.OperationID, item.Execution.Allowed, true); err != nil {
+			return nil, "", err
+		}
 		args["resolver"] = "dot-graph"
 		args["original_intent"] = item.GoalCondition
 		if item.Execution.ProjectID != "" {
@@ -90,6 +93,15 @@ func prepareResolveAPIRequest(item *sdkWorkItem, run *sdkWorkResolveRun, tool *s
 		}
 		if json.Unmarshal(data.Prepared, &prepared) != nil || prepared.Inputs["goal_condition"] != item.GoalCondition {
 			return nil, "", fmt.Errorf("preflight belongs to a different Work goal revision")
+		}
+		var envelope map[string]any
+		if json.Unmarshal(data.Prepared, &envelope) != nil {
+			return nil, "", fmt.Errorf("retained preflight preparation unavailable")
+		}
+		// Check the canonical return as well as caller inputs. Older preflights
+		// may predate this guard; never repair their private prepared object.
+		if err := prepareResolveRepositoryAccess(prepared.Inputs, envelope, tool.Source, run.OperationID, item.Execution.Allowed, false); err != nil {
+			return nil, "", err
 		}
 		// Validate app-owned upload references before freezing this submission.
 		// An attempt ID or a foreign call must not turn a correctable local
