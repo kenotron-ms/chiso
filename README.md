@@ -6,10 +6,6 @@ Start a chat with an agent you use, then give separate tasks to other agents as 
 
 [Website](https://chiso.ai/) · [User guide](https://chiso.ai/docs/) · [Set up Chiso](https://chiso.ai/docs/installation.html)
 
-<p align="center">
-  <img src="docs/marketing/work-digest.png" alt="Chiso's Work summary showing tasks in progress and items ready for review" width="800">
-</p>
-
 ## Why use Chiso?
 
 - **Bring your own agent setup.** Choose a supported harness with its own provider credentials; capabilities vary by runtime. Terminal work needs no AI provider.
