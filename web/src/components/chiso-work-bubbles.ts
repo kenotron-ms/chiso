@@ -37,7 +37,7 @@ export class ChisoWorkBubbles extends LitElement {
     .library > [role=button]:focus > div { scale:.933333!important; }
     :host([data-keyboard-focus]) .library > [role=button]:focus-visible > div { outline:2px solid var(--ui-work-bubble-focus)!important; outline-offset:4px; }
     .bubble-icon { position:relative; display:grid; place-items:center; width:100%; height:100%; color:var(--ui-work-bubble-accent); font-size:var(--ui-text-sm); font-weight:700; }
-    .bubble-icon svg { position:absolute; inset:var(--ui-space-2); width:var(--ui-work-bubble-ring-size); height:var(--ui-work-bubble-ring-size); fill:none; stroke:currentColor; stroke-width:1.6; transform:rotate(-90deg); }
+    .bubble-icon svg { position:absolute; inset:0; margin:auto; width:var(--ui-work-bubble-ring-size); height:var(--ui-work-bubble-ring-size); fill:none; stroke:currentColor; stroke-width:1.6; transform:rotate(-90deg); }
     .card { min-height:0; max-height:var(--ui-work-bubble-card-height); overflow:auto; overscroll-behavior:contain; padding:var(--ui-space-6); box-sizing:border-box; display:flex; flex-direction:column; color:var(--ui-text); }
     .details { min-height:0; overflow:auto; overscroll-behavior:contain; }
     header,footer { flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-3); }
