@@ -38,7 +38,7 @@ const fixture = [
   'verification_artifacts=/home/ken/artifacts/agent-library-ci',
   'case "$*" in',
   '  --version) printf "0.1.1\\n";;',
-  '  "acp --login")',
+  "  '--settings {\"modelProvider\":\"\"} acp --login')",
   '    test -t 0 || exit 97',
   '    if printenv GEMINI_API_KEY >/dev/null || printenv GOOGLE_API_KEY >/dev/null; then exit 91; fi',
   '    printf "started\\n" >> "$verification_artifacts/launches"',
