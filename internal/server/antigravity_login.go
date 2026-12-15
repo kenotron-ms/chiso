@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -89,76 +88,26 @@ func antigravityMode() string {
 			return "api-key"
 		}
 	}
+	// An explicit Chiso choice wins; otherwise adopt the user's native choice.
+	if err == nil {
+		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+			return "google"
+		}
+	}
+	home, _ := os.UserHomeDir()
+	if data, readErr := os.ReadFile(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")); readErr == nil {
+		var settings struct {
+			ModelProvider string `json:"modelProvider"`
+		}
+		if json.Unmarshal(data, &settings) == nil && settings.ModelProvider == "gemini" {
+			return "api-key"
+		}
+	}
 	return "google"
 }
 
 func antigravityAvailable() bool {
 	return antigravityCLIAvailable()
-}
-
-func (s *Server) handleAntigravityAuth(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		_, installSupported := antigravityCLIArchives[runtime.GOOS+"/"+runtime.GOARCH]
-		unsupportedReason := ""
-		if !installSupported {
-			unsupportedReason = antigravityUnsupportedReason
-		}
-		writeSDKJSON(w, http.StatusOK, map[string]any{
-			"mode": antigravityMode(), "apiKeyDetected": sdkAmplifierProviderKey("GEMINI_API_KEY") != "",
-			"installed":                antigravityAvailable(),
-			"installSupported":         installSupported,
-			"installUnsupportedReason": unsupportedReason,
-		})
-		return
-	}
-	if r.Method != http.MethodPut {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var input struct {
-		Mode string `json:"mode"`
-	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&input) != nil || (input.Mode != "google" && input.Mode != "api-key") {
-		http.Error(w, "Choose Google sign-in or a detected API key", http.StatusBadRequest)
-		return
-	}
-	if input.Mode == "api-key" && sdkAmplifierProviderKey("GEMINI_API_KEY") == "" {
-		http.Error(w, "GEMINI_API_KEY is not configured", http.StatusConflict)
-		return
-	}
-	s.antigravityLoginMu.Lock()
-	loginActive := input.Mode != antigravityMode() && s.antigravityLogin != nil &&
-		(s.antigravityLogin.state == "starting" || s.antigravityLogin.state == "awaiting_code" || s.antigravityLogin.state == "verifying")
-	s.antigravityLoginMu.Unlock()
-	if loginActive {
-		http.Error(w, "Finish or cancel the current Antigravity sign-in before changing authentication mode", http.StatusConflict)
-		return
-	}
-	path, err := antigravityModePath()
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(path), 0700)
-	}
-	if err == nil {
-		var file *os.File
-		file, err = os.CreateTemp(filepath.Dir(path), ".antigravity-auth-*")
-		if err == nil {
-			defer os.Remove(file.Name())
-			_, err = file.WriteString(input.Mode + "\n")
-			if closeErr := file.Close(); err == nil {
-				err = closeErr
-			}
-			if err == nil {
-				err = os.Rename(file.Name(), path)
-			}
-		}
-	}
-	if err != nil {
-		http.Error(w, "Could not save Antigravity authentication choice", http.StatusInternalServerError)
-		return
-	}
-	writeSDKJSON(w, http.StatusOK, map[string]any{
-		"mode": input.Mode, "apiKeyDetected": sdkAmplifierProviderKey("GEMINI_API_KEY") != "",
-	})
 }
 
 func (s *Server) handleAntigravityLogin(w http.ResponseWriter, r *http.Request) {
@@ -182,8 +131,8 @@ func (s *Server) handleAntigravityLogin(w http.ResponseWriter, r *http.Request) 
 			s.startAntigravityLogin(w)
 			return
 		}
-		if sdkAmplifierProviderKey("GEMINI_API_KEY") == "" {
-			http.Error(w, "GEMINI_API_KEY is not configured", http.StatusConflict)
+		if antigravityAPIKey() == "" {
+			http.Error(w, "Enter a Gemini API key", http.StatusConflict)
 			return
 		}
 		s.antigravityLoginSidecar(w, r, "antigravity-login-start")
@@ -240,7 +189,7 @@ func (s *Server) startAntigravityLogin(w http.ResponseWriter) {
 		http.Error(w, "Antigravity CLI is not installed", http.StatusConflict)
 		return
 	}
-	cmd := exec.Command("sh", "-c", `stty -echo && exec "$@"`, "agy-login", command, "acp", "--login")
+	cmd := exec.Command("sh", "-c", `stty -echo && exec "$@"`, "agy-login", command, "--settings", `{"modelProvider":""}`, "acp", "--login")
 	cmd.Env = make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "GEMINI_API_KEY=") && !strings.HasPrefix(entry, "GOOGLE_API_KEY=") {

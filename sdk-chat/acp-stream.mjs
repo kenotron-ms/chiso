@@ -119,6 +119,8 @@ class ACPRuntime {
     this.stderr = '';
     const profile = profiles[harness];
     const launch = harness === 'antigravity' ? antigravityLaunch() : null;
+    this.antigravityMode = launch?.env.GEMINI_API_KEY ? 'api-key' : 'google';
+    this.antigravityKey = launch?.env.GEMINI_API_KEY || '';
     const command = harness === 'opencode' ? openCodeCommand() : launch?.command || chisoEnv(profile.env) || profile.command;
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
@@ -148,7 +150,7 @@ class ACPRuntime {
       .then(async result => {
         if (result.protocolVersion !== acp.PROTOCOL_VERSION)
           throw new Error(`Unsupported ACP version: ${result.protocolVersion}`);
-        if (harness === 'antigravity' && antigravityMode() === 'api-key') {
+        if (harness === 'antigravity' && launch.env.GEMINI_API_KEY) {
           if (!result.authMethods?.some(method => method.id === 'gemini-api-key'))
             throw new Error('Antigravity CLI does not advertise Gemini API key authentication');
           await this.connection.authenticate({ methodId: 'gemini-api-key' });
@@ -197,13 +199,15 @@ export async function stopACPRuntimes() {
   await Promise.all([...runtimes.values()].map(item => item.stop()));
 }
 
-export function connectorServers(mcpBin, originFile) {
+export function connectorServers(mcpBin, originFile, harness = '') {
   if (!mcpBin) return [];
   const stateDir = instanceStateDir();
   const connectionDir = join(stateDir, 'sdk-chat', 'connections');
   const envEntries = keys => keys.filter(name => process.env[name])
     .map(name => ({ name, value: process.env[name] }));
-  const localEnv = Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value }));
+  // Native MCP children otherwise inherit the provider key from agy.
+  const localEnv = [...Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value })),
+    ...(harness === 'antigravity' ? [{ name: 'GEMINI_API_KEY', value: '' }, { name: 'GOOGLE_API_KEY', value: '' }] : [])];
   const servers = [{ name: 'chiso', command: mcpBin, args: ['mcp'],
     env: [...localEnv, ...(originFile ? [{ name: 'CHISO_CHAT_ORIGIN_FILE', value: originFile }, { name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
   if (existsSync(join(connectionDir, 'github-enabled')))
@@ -236,13 +240,20 @@ export function antigravityCommand() {
 export function antigravityMode() {
   const stateDir = instanceStateDir();
   try { return readFileSync(join(stateDir, 'antigravity-auth-mode'), 'utf8').trim() === 'api-key' ? 'api-key' : 'google'; }
-  catch { return 'google'; }
+  catch (error) {
+    if (error.code !== 'ENOENT') return 'google';
+    try { return JSON.parse(readFileSync(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')).modelProvider === 'gemini' ? 'api-key' : 'google'; }
+    catch { return 'google'; }
+  }
 }
 
 export function antigravityEnvironment(mode = antigravityMode()) {
   const env = { ...process.env };
   if (mode === 'api-key') {
-    let key = env.GEMINI_API_KEY?.trim();
+    let key;
+    try { key = readFileSync(join(instanceStateDir(), 'secrets', 'antigravity-api-key'), 'utf8').trim(); }
+    catch (error) { if (error.code !== 'ENOENT') throw new Error('Saved Gemini API key is unavailable'); }
+    key ||= env.GEMINI_API_KEY?.trim();
     if (!key) for (const name of ['keys.env', 'key.env']) {
       try {
         const data = readFileSync(join(homedir(), '.amplifier', name), 'utf8').slice(0, 65536);
@@ -275,7 +286,8 @@ function cpuList(spec) {
 
 export function antigravityLaunch(mode = antigravityMode()) {
   const command = antigravityCommand();
-  const args = ['acp'];
+  // Session-only native settings preserve the user's Google credentials and files.
+  const args = ['--settings', JSON.stringify({ modelProvider: mode === 'api-key' ? 'gemini' : '' }), 'acp'];
   const env = antigravityEnvironment(mode);
   if (process.platform !== 'linux') return { command, args, env };
   try {
@@ -319,7 +331,7 @@ export class ACPStream {
     const profile = profiles[session.harness];
     if (!profile) throw new Error(`Unknown ACP harness: ${session.harness}`);
     this.profile = profile;
-    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile) : [];
+    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile, session.harness) : [];
     if (session.harness === 'opencode' && !session.catalog) {
       const chiso = this.mcpServers.find(server => server.name === 'chiso');
       if (!chiso) throw new Error('Chiso MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');
@@ -377,7 +389,7 @@ export class ACPStream {
     this.startupBuffer = '';
     // A resumed ACP process starts with the agent's own defaults. Restore the
     // selections saved with this chiso conversation before accepting input.
-    await this.applySelection(this.session.model, this.session.effort);
+    await this.applySelection(this.session.model, this.session.effort, true);
     this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId, capabilities: this.capabilities() });
     } finally { releaseInit(); }
   }
@@ -665,7 +677,7 @@ export class ACPStream {
   }
 
   async goal(cmd, submitted, persistSubmission) {
-    await this.ready;
+    await this.prepareHumanInput();
     await this.requireGoalCommand();
     const objective = cmd.objective || '';
     if (Number.isSafeInteger(cmd.goalControlVersion) && Number.isSafeInteger(this.nativeGoal?.controlVersion) &&
@@ -796,8 +808,42 @@ export class ACPStream {
       attachments: (input.attachments || []).map(({ id, name, kind }) => ({ id, name, kind })) });
   }
 
+  async prepareHumanInput() {
+    try { await this.ready; }
+    catch (error) { if (!this.authRefreshFailed) throw error; }
+    if (this.session.harness !== 'antigravity' || this.busy || this.preparingPrompt) return;
+    this.preparingPrompt = true;
+    try { await this.refreshAntigravityAuthentication(); }
+    finally { this.preparingPrompt = false; }
+  }
+
+  async refreshAntigravityAuthentication() {
+    if (this.session.harness !== 'antigravity') return;
+    const mode = antigravityMode();
+    const key = mode === 'api-key' ? antigravityEnvironment(mode).GEMINI_API_KEY : '';
+    if (!this.authRefreshFailed && mode === this.runtime.antigravityMode && key === this.runtime.antigravityKey) return;
+    // This chat's prior turn has settled. Reuse native history before any new
+    // input is submitted; active steering keeps the current turn's transport.
+    this.runtime.detach(this);
+    await this.runtime.stop();
+    this.runtime = runtime(this.session.harness, this.session, this.mcpServers);
+    this.connection = this.runtime.connection;
+    this.exited = this.runtime.exited;
+    this.exitError = null;
+    this.ready = this.initialize();
+    const timer = setTimeout(() => void this.runtime.stop(new Error('Antigravity authentication refresh timed out')), 30_000);
+    try { await this.ready; this.authRefreshFailed = false; }
+    catch (error) {
+      this.authRefreshFailed = true;
+      this.runtime.detach(this);
+      await this.runtime.stop();
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+
   async send(input, submitted) {
-    await this.ready;
+    try { await this.ready; }
+    catch (error) { if (!this.authRefreshFailed) throw error; }
     if (input.kind !== 'user' && input.kind !== 'steer')
       throw new Error(`${this.session.harness} ACP does not support ${input.kind} input`);
     if (this.session.harness === 'antigravity') {
@@ -863,6 +909,7 @@ export class ACPStream {
       throw new Error('Finish the current ACP turn before sending another message');
     this.preparingPrompt = true;
     try {
+      await this.refreshAntigravityAuthentication();
       return await this.startPrompt(input, await this.promptBlocks(input), submitted);
     } finally {
       this.preparingPrompt = false;
@@ -1142,8 +1189,8 @@ export class ACPStream {
         efforts: effortEntries.map(value => value.value), defaultEffort: effort?.currentValue || '' })) };
   }
 
-  async applySelection(model, effort) {
-    if (this.busy || this.preparingPrompt) throw new Error('Finish the current turn before changing settings');
+  async applySelection(model, effort, initializing = false) {
+    if (this.busy || (this.preparingPrompt && !initializing)) throw new Error('Finish the current turn before changing settings');
     for (const [category, value] of [['model', model], ['thought_level', effort]]) {
       const option = this.configOptions.find(item => item.type === 'select' && item.category === category);
       if (value && option && value !== option.currentValue) {
@@ -1154,7 +1201,7 @@ export class ACPStream {
   }
 
   async select(cmd) {
-    await this.ready;
+    await this.prepareHumanInput();
     await this.applySelection(cmd.model, cmd.effort);
     return this.options();
   }

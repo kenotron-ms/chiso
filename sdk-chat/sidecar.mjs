@@ -846,7 +846,7 @@ async function command(cmd, persistSubmission) {
       delete input.expectedGenerationId;
     }
     if (cmd.directHuman && s.harness === 'antigravity') {
-      await s.acp.ready;
+      await s.acp.prepareHumanInput();
       const current = s.acp.options();
       if (input.model && input.model !== current.model || input.effort && input.effort !== current.effort)
         throw new Error('Chat settings changed. Review controls before sending again.');

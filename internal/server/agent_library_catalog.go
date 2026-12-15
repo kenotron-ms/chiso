@@ -29,7 +29,20 @@ func libraryProjectFingerprint(cwd string) string {
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
+
+var errAntigravityDiscoveryChanged = errors.New("Antigravity configuration changed during discovery")
+
 func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
+	data, err := s.sdkChatCatalogOnce(ctx, harness, cwd, bundle, provider, model)
+	// Native first-run setup creates its config directory during discovery.
+	// Reobserve once under its new revision; no input or model turn is replayed.
+	if harness == "antigravity" && errors.Is(err, errAntigravityDiscoveryChanged) && ctx.Err() == nil {
+		return s.sdkChatCatalogOnce(ctx, harness, cwd, bundle, provider, model)
+	}
+	return data, err
+}
+
+func (s *Server) sdkChatCatalogOnce(ctx context.Context, harness, cwd, bundle, provider, model string) (json.RawMessage, error) {
 	if _, traced := ctx.Value(sdkReadTraceKey{}).(string); !traced {
 		ctx = context.WithValue(ctx, sdkReadTraceKey{}, sdkID())
 	}
@@ -70,6 +83,9 @@ func (s *Server) sdkChatCatalog(ctx context.Context, harness, cwd, bundle, provi
 		defer l.mu.Unlock()
 		current := l.records[harness]
 		if current.Revision != revision || !sameProject {
+			if harness == "antigravity" && sameProject {
+				return nil, errAntigravityDiscoveryChanged
+			}
 			return nil, errors.New("Agent configuration changed during model discovery; refresh the selected agent")
 		}
 		// A consumer leaving a view cancels its read, not the agent.

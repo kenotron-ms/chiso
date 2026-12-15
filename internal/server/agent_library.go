@@ -242,6 +242,11 @@ func libraryConfigFacts(d libraryAgentDefinition) (fingerprint, uncertainty stri
 	home, _ := os.UserHomeDir()
 	h := sha256.New()
 	configPaths := libraryConfigPaths(d)
+	if d.ID == "antigravity" {
+		if path, err := antigravityModePath(); err == nil {
+			configPaths = append(configPaths, path, filepath.Join(filepath.Dir(path), "secrets", "antigravity-api-key"))
+		}
+	}
 	for _, relative := range configPaths {
 		p := relative
 		if !filepath.IsAbs(p) {
