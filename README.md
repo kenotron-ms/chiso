@@ -35,7 +35,7 @@ The local command opens Chiso in your browser. The Linux installer can also be [
 
 [Latest CLI downloads](https://github.com/kenotron-ms/chiso/releases/latest): Linux and macOS (amd64/arm64); no Windows binaries.
 
-[App downloads (v0.60.85)](https://github.com/kenotron-ms/chiso/releases/tag/v0.60.85): Apple-silicon Mac app (DMG/ZIP) and ARM64 Android APK.
+[App downloads (v0.60.86)](https://github.com/kenotron-ms/chiso/releases/tag/v0.60.86): Apple-silicon Mac app (DMG/ZIP) and ARM64 Android APK.
 
 **Android**
 
@@ -47,7 +47,7 @@ AVF on supported phones with one-time development grants; UML on other supported
 
 Terminal use needs no AI setup. For chats, open **Settings → AI**.
 
-SDK-backed chats need Node.js and npm on the Chiso server; Node.js 22 LTS recommended.
+SDK-backed chats require Node.js 22+ and npm on the Chiso server.
 
 | Harness | Setup |
 | --- | --- |
