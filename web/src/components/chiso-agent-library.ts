@@ -589,13 +589,14 @@ export class ChisoAgentLibrary extends LitElement {
   private renderAntigravityAuth(a:LibraryAgent) {
     if(a.id!=='antigravity')return nothing;
     const auth=this.antigravityAuth;
+    const pending=!!a.operation&&['running','uncertain'].includes(a.operation.state);
     return html`<section class="connection-form" aria-label="Antigravity sign-in">
       ${auth?html`<chiso-ui-select label="Sign-in method" .value=${auth.mode} .options=${[{value:'google',label:'Google sign-in'},{value:'api-key',label:'Gemini API key'}]} ?disabled=${this.antigravityBusy} @change=${(e:Event)=>void this.saveAntigravityAuth(a,(e.target as ChisoUISelect).value)}></chiso-ui-select>
       ${auth.mode==='api-key'?html`<p class="preference-status">${auth.apiKeySaved?'API key saved':auth.apiKeyDetected?'Existing API key detected':'Enter a Gemini API key'}</p>
       <chiso-ui-text-field label="Gemini API key" type="password" autocomplete="off" .value=${this.antigravityKey} .placeholder=${auth.apiKeyDetected?'Enter a replacement key':'Enter API key'} ?disabled=${this.antigravityBusy} @input=${(e:Event)=>{this.antigravityKey=(e.target as ChisoUITextField).value;}}></chiso-ui-text-field>
       <div class="recovery-actions"><chiso-ui-button size="small" variant="primary" ?disabled=${this.antigravityBusy||!this.antigravityKey.trim()} @click=${()=>void this.saveAntigravityAuth(a,'api-key')}>Save</chiso-ui-button>
       ${auth.apiKeySaved?html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.antigravityBusy} @click=${()=>void this.saveAntigravityAuth(a,'api-key',true)}>Remove key</chiso-ui-button>`:nothing}
-      <chiso-ui-button size="small" variant="quiet" ?disabled=${this.antigravityBusy||!auth.apiKeyDetected||this.busy.has(a.id)} @click=${()=>void this.action(a,'refresh')}>Check connection</chiso-ui-button></div>`:nothing}`:nothing}
+      <chiso-ui-button size="small" variant="quiet" ?disabled=${this.antigravityBusy||!auth.apiKeyDetected||this.busy.has(a.id)} @click=${()=>void this.action(a,'refresh')}>Check connection</chiso-ui-button></div>`:html`<chiso-ui-button size="small" variant="primary" ?disabled=${this.antigravityBusy||this.busy.has(a.id)||a.installation!=='present'||pending&&!a.operation?.canRestartAuth} @click=${()=>void this.action(a,a.operation?.canRestartAuth?'restart-auth':'setup')}>Sign in with Google</chiso-ui-button>`}`:nothing}
       ${this.antigravityError?html`<chiso-ui-feedback kind="error" local>${this.antigravityError}</chiso-ui-feedback>`:nothing}
     </section>`;
   }
@@ -604,7 +605,7 @@ export class ChisoAgentLibrary extends LitElement {
     const uncertain=operation?.state==='uncertain';
     const busy = this.onboardingSaving || this.busy.has(a.id) || a.checking || !!operation&&!operation.authConfirmed&&!uncertain;
     const installed = a.installation === 'present';
-    const terminal = operation && ['install','reinstall','update','auth'].includes(operation.kind);
+    const terminal = operation && !operation.canRestartAuth && ['install','reinstall','update','auth'].includes(operation.kind);
     return html`<chiso-ui-dialog open .dismissable=${!this.onboardingSaving} size="compact" label=${a.name} @dismiss=${(event: Event) => { event.stopPropagation(); this.closeAgent(); }}>
       <div class="details">
         <header><img class=${a.id === 'amplifier-unified' ? 'native-size' : ''} src=${marks[a.id]} alt=""><div><h3>${a.name}</h3>${contexts[a.id] ? html`<div class="context">${contexts[a.id]}</div>` : nothing}</div><chiso-ui-button class="icon-button" variant="quiet" icon-only accessible-label="Close" @click=${() => this.closeAgent()}>${icon(X, { size: 18 })}</chiso-ui-button></header>
@@ -698,9 +699,13 @@ export class ChisoAgentTerminal extends LitElement {
   private resizeTerminal?:()=>void;
   @state() private connected = false;
   @state() private attempted = false;
+  @state() private googleSignInURL = '';
+  private readonly decoder = new TextDecoder();
+  private signInOutput = '';
   static override styles = [xtermStyles, css`
     :host { position:relative; display:block; padding:var(--ui-space-5); margin-top:var(--ui-space-7); border-radius:var(--ui-radius-lg); background:var(--ui-agent-terminal-background); }
     .connection { position:absolute; top:var(--ui-space-7); right:var(--ui-space-7); padding:var(--ui-space-3) var(--ui-space-4); background:var(--ui-agent-terminal-background); color:var(--ui-agent-terminal-foreground); font:var(--ui-text-sm) var(--ui-font-mono,monospace); }
+    .google-sign-in { display:inline-block; margin-bottom:var(--ui-space-5); color:var(--ui-agent-terminal-foreground); }
     #terminal { height:var(--ui-agent-terminal-height); min-height:var(--ui-agent-terminal-min-height); }
     @media(max-width:500px) { :host { padding:var(--ui-space-4); } }
   `];
@@ -723,8 +728,19 @@ export class ChisoAgentTerminal extends LitElement {
   private connect(resize: () => void): void {
     const url = new URL(apiPath(`/api/ai/library/${this.agent}/terminal`), location.href); url.searchParams.set('operation',this.operation); if(this.readOnly)url.searchParams.set('readonly','true'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(url); this.socket = socket; socket.binaryType = 'arraybuffer';
-    socket.onopen = () => { this.connected = true;this.attempted=true; if (this.terminal) this.terminal.options.disableStdin = this.readOnly; this.terminal?.reset(); resize(); if(!this.readOnly)this.terminal?.focus(); };
-    socket.onmessage = event => { if (event.data instanceof ArrayBuffer) this.terminal?.write(new Uint8Array(event.data)); };
+    socket.onopen = () => { this.connected = true;this.attempted=true;this.googleSignInURL='';this.signInOutput='';this.decoder.decode(); if (this.terminal) this.terminal.options.disableStdin = this.readOnly; this.terminal?.reset(); resize(); if(!this.readOnly)this.terminal?.focus(); };
+    socket.onmessage = event => {
+      if (!(event.data instanceof ArrayBuffer)) return;
+      const bytes=new Uint8Array(event.data);
+      this.terminal?.write(bytes);
+      if(this.agent==='antigravity'&&!this.readOnly){
+        this.signInOutput=(this.signInOutput+this.decoder.decode(bytes,{stream:true})).slice(-16384);
+        // Only expose Google's official OAuth URL from the current setup PTY.
+        const clean=this.signInOutput.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g,'');
+        const match=clean.match(/https:\/\/accounts\.google\.com\/o\/oauth2\/(?:v2\/)?auth\?[^\s\x00-\x20\x1b<>]+(?=[\s\x1b<])/);
+        if(match)this.googleSignInURL=match[0];
+      }
+    };
     socket.onclose = () => { this.connected = false;this.attempted=true; if (this.terminal) this.terminal.options.disableStdin = true; if (this.isConnected&&!this.readOnly) this.reconnect = window.setTimeout(() => this.connect(resize), 2000); };
   }
   reconnectNow():void {
@@ -734,5 +750,5 @@ export class ChisoAgentTerminal extends LitElement {
     if(this.resizeTerminal)this.connect(this.resizeTerminal);
   }
   override disconnectedCallback(): void { window.clearTimeout(this.reconnect); this.observer?.disconnect(); if (this.socket) this.socket.onclose = null; this.socket?.close(); this.terminal?.dispose(); super.disconnectedCallback(); }
-  override render() { return html`<div id="terminal" role="region" aria-label=${this.readOnly?'Setup output':'Official agent setup terminal'} aria-busy=${this.connected ? 'false' : 'true'}></div>${!this.connected ? html`<span class="connection" role="status">${this.readOnly&&this.attempted?'Output couldn’t be reached.':'Connecting…'}${this.attempted?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>this.reconnectNow()}>Reconnect</chiso-ui-button>`:nothing}</span>` : nothing}`; }
+  override render() { return html`${this.connected&&this.googleSignInURL?html`<a class="google-sign-in" href=${this.googleSignInURL} target="_blank" rel="noopener noreferrer">Open Google sign-in ↗</a>`:nothing}<div id="terminal" role="region" aria-label=${this.readOnly?'Setup output':'Official agent setup terminal'} aria-busy=${this.connected ? 'false' : 'true'}></div>${!this.connected ? html`<span class="connection" role="status">${this.readOnly&&this.attempted?'Output couldn’t be reached.':'Connecting…'}${this.attempted?html`<chiso-ui-button size="small" variant="quiet" @click=${()=>this.reconnectNow()}>Reconnect</chiso-ui-button>`:nothing}</span>` : nothing}`; }
 }

@@ -36,6 +36,9 @@ func libraryRecoveryFor(a *libraryAgent, favorite *libraryFavorite) *libraryReco
 	op := a.Operation
 	if libraryOperationPending(op) && !op.AuthConfirmed {
 		if op.State == "uncertain" {
+			if libraryAuthInterrupted(a.ID, op) {
+				return panel("sign-in-interrupted", "Sign-in interrupted", "Start a new sign-in", action("restart-auth", "Start sign-in again"))
+			}
 			if !op.CommandRequested && !op.admitting {
 				return panel("setup-not-started", "Setup couldn’t start", "The command was not started. You can safely try this setup again.", action("retry-setup", "Try setup again"), action("refresh", "Check status"))
 			}
@@ -135,6 +138,34 @@ func libraryRecoveryFor(a *libraryAgent, favorite *libraryFavorite) *libraryReco
 	if !a.Ready && !a.Checking && !a.CheckedAt.IsZero() {
 		return panel("setup-required", "Finish setting up this agent", "Continue the provider’s setup to make this agent available.", action("enable", "Finish setup"), action("refresh", "Check again"))
 	}
+	return nil
+}
+
+// Keep the uncertain attempt and its receipt identity. This is an explicit new
+// authentication attempt, never a replay of input sent to the old terminal.
+func (s *Server) restartLibraryAuth(ctx context.Context, id, operation string) error {
+	l := s.agentLibrary
+	l.mu.Lock()
+	a := l.records[id]
+	op := a.Operation
+	if op == nil || op.ID != operation || !libraryAuthInterrupted(id, op) || !a.Enabled || a.Installation != "present" {
+		l.mu.Unlock()
+		return fmt.Errorf("Check the existing sign-in status")
+	}
+	// Archive before replacing the current handle; do not invent an exit code.
+	if err := saveLibraryOperation(op.ID, op); err != nil {
+		l.mu.Unlock()
+		return fmt.Errorf("Couldn’t preserve the previous sign-in")
+	}
+	previous := op.State
+	op.State = "interrupted"
+	if err := saveLibraryOperation(id, op); err != nil {
+		op.State = previous
+		l.mu.Unlock()
+		return fmt.Errorf("Couldn’t save sign-in status")
+	}
+	l.mu.Unlock()
+	s.startLibraryOperation(ctx, id, "auth")
 	return nil
 }
 
