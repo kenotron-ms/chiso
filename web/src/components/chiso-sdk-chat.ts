@@ -36,6 +36,7 @@ import { voiceInputController, type ComposerDictationCapture, type VoiceTranscri
 import './chiso-sdk-chat-settings.js';
 import './chiso-side-chat-start-settings.js';
 import type { SideChatSelection } from './chiso-side-chat-start-settings.js';
+import type { ChisoSideChatStartSettings } from './chiso-side-chat-start-settings.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { scrollEdgeFadeStyles, syncScrollEdgeFade } from '../lib/scroll-edge-fade.js';
 import { nativeTextareaSizing, syncTextareaSizing } from '../lib/textarea-sizing.js';
@@ -1545,6 +1546,7 @@ export class ChisoSDKChat extends LitElement {
     return value;
   }
   private dispatchSideDraft(draft: string) {
+    this.sideDraftRevision++;
     this.dispatchEvent(new CustomEvent('side-chat-draft', { detail:{tabId:this.sideTabId,draft}, bubbles:true, composed:true }));
   }
   focusComposer() {
@@ -3682,7 +3684,6 @@ export class ChisoSDKChat extends LitElement {
     const originalDraft = this.flushDraft(), trimmed = originalDraft.trim();
     if (this.sideParentId && !this.sessionId) {
       if (!trimmed || this.startingSideChat) return;
-      if (!this.sideSelection) { this.error = 'Choose the side chat settings, then send again.'; return; }
       await this.startSideChat(originalDraft);
       return;
     }
@@ -3766,21 +3767,26 @@ export class ChisoSDKChat extends LitElement {
       if (this.activeSession === sessionId && this.detailsDeferred) void this.loadDetails();
     }
   }
+  private sideDraftRevision = 0;
   private async startSideChat(prompt: string) {
-    if (!prompt || this.startingSideChat || !this.sideSelection) return;
+    if (!prompt || this.startingSideChat) return;
     const tabId = this.sideTabId;
     const parentId = this.sideParentId;
     const remoteHost = this.sideRemoteHost;
-    const selection = this.sideSelection;
+    const draftRevision = this.sideDraftRevision;
     const creationKey = this.sideCreationKey();
     const prior = this.sideAttempt?.key === creationKey ? this.sideAttempt : undefined;
     if (prior) { this.sideCreationId = prior.id; this.sideCreationHost = prior.host; this.sideCreationUncertain = true; this.sideCreationChecks = 0; void this.recoverSideCreation(); return; }
     this.startingSideChat = true;
     this.error = '';
     try {
+      const settings = this.shadowRoot?.querySelector<ChisoSideChatStartSettings>('chiso-side-chat-start-settings');
+      const selection = this.sideSelection || await settings?.readySelection();
+      if (this.sideTabId !== tabId || this.sideParentId !== parentId || this.sideRemoteHost !== remoteHost || this.sessionId) return;
+      if (!selection) { this.error = settings?.issue || 'Choose side chat settings'; return; }
       this.sideCreationId = crypto.randomUUID().replaceAll('-', ''); this.sideCreationHost = remoteHost;
       this.sideAttempt = {key:creationKey,id:this.sideCreationId,host:remoteHost,prompt};
-      this.setDraft('');
+      if (this.sideDraftRevision === draftRevision) this.setDraft('');
       const chat = await sdkChats.create({ creationId:this.sideCreationId, remoteHost, sideParentId:parentId, prompt, sideConfig:true, ...selection });
       this.completeSideCreation(tabId,chat,creationKey,remoteHost);
     } catch (error) {
