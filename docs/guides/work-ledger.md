@@ -291,6 +291,16 @@ including after a Chiso restart or coordinator recovery; an uncertain create mus
 be inspected rather than submitted under a new identity. Hosted goal scope cannot
 be replaced in place; file new Work for a different outcome.
 
+Deterministic preflight preserves the complete filed condition as
+`original_intent` and includes it verbatim in the hosted condition, with an explicit
+execution boundary and pinned source. The hosted worker owns the repository work,
+deliverable contents and hosted checks. The local coordinator owns Chiso APIs,
+private caller receipts, canonical retrieval, caller-local file delivery and
+independent acceptance. The boundary does not omit deliverables or grant effects.
+Hosted success alone leaves Work incomplete until the coordinator verifies every
+filed acceptance and delivery requirement. Existing frozen requests retain their
+original condition and receipt ancestry; this boundary does not rewrite them.
+
 For a lost acknowledgement, call `run_resolve_work` with capability `recover` and
 `arguments: {"call_id": "ORIGINAL_INVOCATION_ID"}`. Recovery reads the exact
 submission/answer receipt. For continuation or receiving, it uses the canonical
