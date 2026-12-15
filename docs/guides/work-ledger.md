@@ -299,6 +299,27 @@ Receiving verifies existing files and its receipt without overwriting them.
 A missing or unknown receipt never establishes remote absence or authorizes a
 replacement create. If the original call is still running, keep polling its ID.
 
+For repository-backed deterministic preflight, supply the immutable
+`source.repository`/`source.revision` and an explicit `source.base_ref`, plus
+hosted `inputs.repo_url`. Chiso supplies a `repository_access` request for that
+repository, base ref and SHA, a distinct operation-owned head ref, platform route
+and `contents:read`. This requests access; the service independently checks its
+actual repository grants. Read-only Work selects `delivery_mode: "handback"`.
+Alternatively supply `repository_access` explicitly with repository, base_ref,
+base_sha, head_ref, route and permissions. Chiso preserves it, checks it against
+the pinned source, and requires publication scope for any write request.
+`repo_url` uses singular access; pinned multi-repository workspaces keep their
+explicit plural access envelope. Archive handback keeps the completed-upload
+receipt path and needs no repository access request.
+
+Missing or inconsistent repository inputs fail client validation before invocation
+admission or submission freezing. Correct those inputs and preflight again;
+this is not a service authorization denial. Retained older preflights are also
+checked at submit. An already frozen historical failure still needs canonical
+receipt evidence bound to its original operation before recovery can advance.
+Neither the error message nor source inspection substitutes for that receipt;
+`operation_missing` stays unresolved and does not authorize a new create.
+
 The Execution tab separates coordinator-reported lifecycle/outcome, actually received
 files and caller verification. **Read Resolve response** shows the client outcome,
 exact questions/issues and full canonical response without starting another call.
