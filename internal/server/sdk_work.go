@@ -1654,6 +1654,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "work dependencies must be done before work can start or complete", 409)
 		return
 	}
+	if req.Status == "done" && completion == nil && h.workGoalAmendmentCompletionBlockedLocked(&copy) {
+		h.mu.Unlock()
+		http.Error(w, "Confirm the applied goal before completing Work", http.StatusConflict)
+		return
+	}
 	if req.Status == "done" && completion == nil && copy.GraphID != "" && item.Status != "done" &&
 		(strings.TrimSpace(req.Outcome) == "" || len(req.Evidence) == 0) {
 		h.mu.Unlock()

@@ -10,6 +10,40 @@ import (
 	"time"
 )
 
+// Generic result updates cannot turn an unapplied human revision into runner
+// acknowledgement. Explicit human Mark complete keeps its separate authority.
+// Caller holds h.mu and the Work update admission fence.
+func (h *sdkChatHost) workGoalAmendmentCompletionBlockedLocked(item *sdkWorkItem) bool {
+	if item.GoalReplacement != nil {
+		return true
+	}
+	amended := slices.ContainsFunc(item.Updates, func(update sdkWorkUpdate) bool {
+		return update.Actor.Kind == "human" && update.GoalRevision == item.GoalRevision &&
+			strings.HasPrefix(update.ClientRef, "work-replace:"+item.ID+":")
+	})
+	if !amended {
+		return false
+	}
+	chat := h.chats[item.OwnerSessionID]
+	if chat == nil || chat.Archived {
+		return true
+	}
+	goal, err := h.goals.currentState(*chat)
+	if err != nil || goal.HumanPaused || goal.AgentPauseRevision != 0 || goal.RequestedRevision == 0 ||
+		goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision ||
+		!workGoalMatches(item, chat.ID, goal) {
+		return true
+	}
+	if goal.Mode != "muxterm-work" && (goal.NativeGoal == nil || !workGoalAchievedState(goal.State) || !workGoalAchievedState(goal.NativeGoal.State)) {
+		return true
+	}
+	acknowledged := latestAcknowledgedWorkGoalControl(goal)
+	return slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool {
+		return receipt.Revision == goal.RequestedRevision && !receipt.At.Before(acknowledged) &&
+			(receipt.Status == "dispatching" || receipt.Status == "uncertain")
+	})
+}
+
 // Called with h.mu held. A report belongs to the Work and chat goal revisions
 // that were current when the assigned worker submitted it.
 func (h *sdkChatHost) bindWorkGoalResultLocked(item *sdkWorkItem, update *sdkWorkUpdate) {
