@@ -47,17 +47,20 @@ AVF on supported phones with one-time development grants; UML on other supported
 
 Terminal use needs no AI setup. For chats, open **Settings → AI**.
 
-SDK-backed chats require Node.js 22+ and npm on the Chiso server.
+SDK-backed chats require Node.js 22.19+ and npm on the Chiso server.
 
 | Harness | Setup |
 | --- | --- |
 | Codex | Codex installed; `codex login` |
 | Claude Code | Claude Code installed; `claude` to sign in |
-| GitHub Copilot, Antigravity, OpenCode | Native harness installation and account/provider setup |
+| GitHub Copilot, OpenCode | Native harness installation and account/provider setup |
+| Antigravity | Install `agy` through Settings; choose Google sign-in or Gemini API key |
 | Pi, DeepSeek Harness | SDK integrations with configured provider credentials; chat only, not Work |
-| Amplifier | [Unified local service or existing host](sdk-chat/README.md#amplifier-unified-connected-host); not the legacy `amplifier init` path |
+| Amplifier | [Unified local service or existing host](sdk-chat/README.md#amplifier-unified-connected-host) |
 
-[Chat capabilities](docs/guides/amplifier-unified-parity.md) and [usage reporting](docs/guides/harness-usage.md) depend on the harness and configured route.
+New Amplifier chats use Unified; existing legacy Amplifier sessions retain their CLI-backed runtime.
+
+[Codex/Unified capabilities](docs/guides/amplifier-unified-parity.md) and [usage reporting](docs/guides/harness-usage.md) depend on the harness and configured route.
 
 ### Access and execution
 
@@ -67,7 +70,7 @@ SDK-backed chats require Node.js 22+ and npm on the Chiso server.
 - **SSH Remotes:** project machines with a compatible running Chiso server and noninteractive SSH key access. [Remote setup](docs/guides/remote-projects-and-chats.md).
 - **Sandboxes:** saved Resolve execution connections, separate from harness choice and SSH Remotes. [Connection contract](docs/guides/execution-connections-provider-contract.md).
 
-Native Work execution is the default, not a universal isolation guarantee; hosted Resolve results still require coordinator acceptance.
+Work uses its selected harness and machine. Resolve runs hosted work, with final verification by the coordinator.
 
 **Forget** removes a saved Sandbox choice without changing existing Work.
 
@@ -76,7 +79,7 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 ## A good first workflow
 
 1. **Start a chat in a project folder.** Choose an agent and ask it to help you plan a small project.
-2. **Hand off a task.** Request a draft Work item for review before filing; filed Work can queue automatically.
+2. **Hand off a task.** Choose a harness with Work support. Request a draft if you want to review before filing; filed Work can dispatch automatically.
 3. **Check the result.** Use Work to see who’s working on what and which tasks need your review. Open the worker’s chat or browse the project files to see the details.
 
 | When you want to… | Use |
@@ -91,9 +94,31 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Keep terminals alive.** Named workspaces and resizable splits are backed by a standalone session daemon. Reconnection replays a cell-grid screen snapshot instead of relying on a raw byte stream, so tools such as vim and htop return at the current window size. The browser UI runs on Lit, dockview, and xterm.js.
 
-**Work across harnesses.** Durable chats and history without a required terminal attachment. [Work completion support](docs/guides/work-goal-completion.md) varies by harness.
+**Chat in native sessions.** Durable history and resumable harness sessions without a required terminal attachment.
 
-**Keep the project in view.** The Files pane can browse and preview files beside a terminal or chat.
+| Harness | Mid-turn steering | Goals |
+| --- | --- | --- |
+| Codex, Claude Code, GitHub Copilot | Native steering | Native goals; Codex uses its experimental goal API |
+| Antigravity | Concurrent native correction | Advertised native `/goal` |
+| OpenCode | Requires an advertised steering extension | Chiso-managed Work goals |
+| Amplifier Unified | Active-generation correction | Chiso-managed Work goals; compatible same-host session tools and bundle required |
+| Legacy Amplifier | Native loop-live steering | Native loop-live goals |
+| Pi | Native steering | No Work goal lifecycle |
+| DeepSeek Harness | Stop before sending another message | No Work goal lifecycle |
+
+[Goal and Work support](docs/guides/work-goal-completion.md) depends on runtime capabilities; OpenCode Work also requires resumable history.
+
+**Keep the project in view.** Projects group chats around a folder; Files offers browsing, search, and previews, with text editing and uploads in local chat contexts.
+
+**Save context beside chat.** Chat-scoped Notes support rich-text editing and autosave where available.
+
+**Build project memory.** Opt-in learning, knowledge sources, and selected Library context for chats; background processing currently requires Codex/OpenAI or Claude/Anthropic.
+
+**Run standing instructions.** [Scheduled jobs](docs/guides/scheduled-jobs-mcp.md) keep versioned instructions and run history, with schedules and Work-event triggers.
+
+**Speak or dictate.** [Voice](docs/guides/voice-providers.md) offers OpenAI-compatible and Gemini Live sessions for supported chats. Gemini Live reads task context; voice task actions use OpenAI GPT-Live. Dictation fills an unsent draft.
+
+**Follow outcomes across the app.** Work tracks criteria, workers, blockers, and evidence; **Watch Work** opts selected items into app-wide floating bubbles.
 
 **Move between machines.** A home Chiso URL can connect to projects and agent sessions on SSH machines while their files, processes, and sign-ins stay there. [Set up remote projects](docs/guides/remote-projects-and-chats.md).
 
