@@ -193,6 +193,11 @@ func RunAgentSetup(ctx context.Context, harness, action, executable string, sele
 			executable = "claude"
 		}
 		return runAgentInstaller(ctx, executable, []string{"update"}, nil)
+	case "antigravity":
+		if executable == "" {
+			executable = antigravityCLIPath()
+		}
+		return runAgentInstaller(ctx, executable, []string{"update"}, nil)
 	case "pi":
 		return runAgentInstaller(ctx, "npm", []string{"install", "-g", "@earendil-works/pi-coding-agent@latest", "pi-acp@latest"}, nil)
 	case "deepseek":
