@@ -106,12 +106,60 @@ func workGoalMatches(item *sdkWorkItem, chatID string, document goalDocument) bo
 	return false
 }
 
+// A legacy reservation can have an admitted worker before its first claim.
+// Editing retains that selection; it does not claim or replace the worker.
+func workGoalRequestedChatID(item *sdkWorkItem) string {
+	if item == nil || item.Dispatch == nil {
+		return ""
+	}
+	if item.OwnerSessionID != "" {
+		if item.OwnerSessionID == item.Dispatch.SessionID {
+			return item.OwnerSessionID
+		}
+		return ""
+	}
+	if item.Status == "open" && (item.Dispatch.State == "starting" || item.Dispatch.State == "sent") {
+		return item.Dispatch.SessionID
+	}
+	return ""
+}
+
+// Read requested state during an amendment without treating it as runner
+// application. Completion continues to require workGoalMatches and appliedRevision.
+func workGoalRequestMatches(item *sdkWorkItem, chatID string, document goalDocument) bool {
+	if workGoalMatches(item, chatID, document) {
+		return true
+	}
+	if workGoalRequestedChatID(item) != chatID {
+		return false
+	}
+	candidate := *item
+	candidate.OwnerSessionID = chatID
+	if workGoalMatches(&candidate, chatID, document) {
+		return true
+	}
+	for _, revision := range document.Revisions {
+		if revision.Revision == document.RequestedRevision && revision.Condition == item.GoalCondition &&
+			revision.Provenance == "human-work-replacement:"+item.ID {
+			return true
+		}
+	}
+	return document.RequestedRevision == 0 && workStarting(item)
+}
+
 func (h *sdkChatHost) workGoalControlMatchesLocked(workID, chatID string, document goalDocument) bool {
 	item := h.workItems[workID]
 	chat := h.chats[chatID]
-	return item != nil && chat != nil && !chat.Archived &&
-		(item.Status == "active" || item.Status == "blocked") &&
-		workGoalMatches(item, chatID, document)
+	if item == nil || chat == nil || chat.Archived {
+		return false
+	}
+	candidate := *item
+	reserved := item.OwnerSessionID == "" && workGoalRequestedChatID(item) == chatID
+	if reserved {
+		candidate.OwnerSessionID = chatID
+	}
+	return (item.Status == "active" || item.Status == "blocked" || reserved) &&
+		workGoalMatches(&candidate, chatID, document)
 }
 
 // Caller holds h.mu. Observation metadata never advances Work status or its
@@ -250,11 +298,16 @@ func (h *sdkChatHost) workContinuationEligibleLocked(workID, chatID, eventID str
 	if chat.State != "ready" || chat.LastTurnEventID != eventID {
 		return false
 	}
-	if item.Dispatch.GoalMode == "muxterm-work" {
-		return true
-	}
 	goal, err := h.goals.update(*chat, nil)
-	return err == nil && workGraphEvidencePending(item, chat, goal)
+	if err != nil {
+		return false
+	}
+	if item.Dispatch.GoalMode == "muxterm-work" {
+		return goal.Mode == "muxterm-work" && !goal.HumanPaused &&
+			goal.AppliedRevision == goal.RequestedRevision && goal.ExecutionAuthorizedRevision == goal.RequestedRevision &&
+			workGoalMatches(item, chat.ID, goal)
+	}
+	return workGraphEvidencePending(item, chat, goal)
 }
 
 // Native completion is evidence about the chat, not the Work outcome. Give

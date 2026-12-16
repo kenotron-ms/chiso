@@ -157,7 +157,7 @@ func (s *Server) installWorkGoal(chatID string, item *sdkWorkItem) (string, erro
 		h.mu.Lock()
 		current := h.workItems[item.ID]
 		if !h.workKickoffEligibleLocked(current) || current.Dispatch.ClientRef != item.Dispatch.ClientRef ||
-			current.Dispatch.SessionID != chatID || current.Dispatch.KickoffAttempts != item.Dispatch.KickoffAttempts {
+			current.Dispatch.SessionID != chatID || current.Dispatch.KickoffAttempts != item.Dispatch.KickoffAttempts || current.GoalRevision != item.GoalRevision || current.GoalCondition != item.GoalCondition {
 			h.mu.Unlock()
 			return "failed", errors.New("Work kickoff changed before native activation")
 		}

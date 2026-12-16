@@ -2,7 +2,8 @@ package server
 
 import (
 	"encoding/json"
-	"io"
+	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,8 +19,8 @@ type sdkWorkGoalReplacement struct {
 	ControlVersion int    `json:"controlVersion"`
 }
 
-// Approval files the replacement under the existing human pause. Starting it
-// requires a separate resume after the adapter confirms the new revision.
+// A human revision retains the assignment and any existing pause. Work stores
+// the request before native dispatch; only an observed runner revision is applied.
 func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request) {
 	if !humanBrowserRequest(r) {
 		http.Error(w, "replacing a Work goal requires human approval", http.StatusForbidden)
@@ -31,14 +32,14 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		WorkRevision   int    `json:"workRevision"`
 		ControlVersion int    `json:"controlVersion"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil ||
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil ||
 		strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 160 || req.WorkRevision < 1 {
 		http.Error(w, "clientRef and Work revision are required", http.StatusBadRequest)
 		return
 	}
 	condition := strings.TrimSpace(req.Condition)
-	if condition == "" || len([]rune(condition)) > 4000 {
-		http.Error(w, "a replacement condition must contain 1 to 4000 characters", http.StatusBadRequest)
+	if condition == "" {
+		http.Error(w, "Goal condition required", http.StatusBadRequest)
 		return
 	}
 
@@ -64,22 +65,15 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		writeSDKJSON(w, http.StatusAccepted, item)
 		return
 	}
-	if resolveWork(item) && item.ResolveRun != nil {
-		http.Error(w, "Resolve submission scope is frozen; inspect the existing job and file new Work for a different outcome", http.StatusConflict)
-		return
-	}
-	if item.Dispatch == nil || item.Dispatch.SessionID != item.OwnerSessionID ||
-		(item.Status != "active" && item.Status != "blocked") || item.GoalCondition == condition {
+	chatID := workGoalRequestedChatID(item)
+	if chatID == "" ||
+		(item.Status != "active" && item.Status != "blocked" && !(item.Status == "open" && item.OwnerSessionID == "")) || item.GoalCondition == condition {
 		http.Error(w, "Work changed or has no replaceable dispatched goal", http.StatusConflict)
 		return
 	}
-	chat := h.chats[item.OwnerSessionID]
-	if chat == nil || chat.Archived || chat.State != "ready" {
-		http.Error(w, "wait for the owning chat to confirm it has stopped", http.StatusConflict)
-		return
-	}
-	if chat.Harness == "antigravity" {
-		http.Error(w, "Antigravity cannot replace a held Work goal. Create new Work for a different objective.", http.StatusUnprocessableEntity)
+	chat := h.chats[chatID]
+	if chat == nil || chat.Archived {
+		http.Error(w, "Owning chat unavailable", http.StatusConflict)
 		return
 	}
 	check := checkWorkGoal(condition, item.GoalRevision+1)
@@ -95,7 +89,7 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 	replacement := sdkWorkGoalReplacement{ClientRef: req.ClientRef, Condition: condition, OwnerSessionID: chat.ID,
 		DispatchRef: item.Dispatch.ClientRef, WorkRevision: req.WorkRevision, ControlVersion: req.ControlVersion}
 	intent := item.GoalReplacement
-	retrying := intent != nil && *intent == replacement && item.Revision == intent.WorkRevision+1
+	retrying := intent != nil && *intent == replacement
 	if (!retrying && item.Revision != req.WorkRevision) || (intent != nil && !retrying) {
 		http.Error(w, "Work changed or a replacement is awaiting reconciliation", http.StatusConflict)
 		return
@@ -104,10 +98,12 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 		slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool {
 			return receipt.ID == receiptID && receipt.Revision == goal.RequestedRevision && receipt.Objective == condition
 		})
-	if !goal.HumanPaused || (!reserved && (goal.State != "paused" || goal.ControlVersion != req.ControlVersion ||
-		goal.AppliedRevision != goal.RequestedRevision || !workGoalMatches(item, chat.ID, goal) ||
-		slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.Status == "dispatching" }))) {
-		http.Error(w, "the current filed goal must have a confirmed human pause", http.StatusConflict)
+	if !reserved && !workGoalRequestMatches(item, chat.ID, goal) {
+		http.Error(w, "Goal needs reconciliation", http.StatusConflict)
+		return
+	}
+	if !reserved && goal.ControlVersion != req.ControlVersion {
+		http.Error(w, "Goal changed; reopen the editor", http.StatusConflict)
 		return
 	}
 	if item.GoalReplacement == nil {
@@ -123,26 +119,52 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 	}
 
 	provenance := "human-work-replacement:" + item.ID
+	// A hosted submission keeps its frozen scope. Managed adapters have no
+	// runner objective amendment API: recording local text is not application.
+	unsupported := ""
+	if resolveWork(item) && item.ResolveRun != nil {
+		unsupported = "Sandbox goal update unavailable"
+	} else if goal.Mode == "muxterm-work" {
+		unsupported = "Runner goal update unavailable"
+	} else if slices.Contains([]string{"claude", "copilot", "antigravity"}, chat.Harness) &&
+		(goal.HumanPaused || goal.State == "paused" || goal.AgentPauseRevision != 0) {
+		// These adapters suspend by clear/off/cancel; they cannot install a
+		// different paused objective without starting it.
+		unsupported = "Paused goal update unavailable for " + chat.Harness
+	}
+	status := "dispatching"
+	if unsupported != "" {
+		status = "unsupported"
+	}
 	document, err := h.goals.update(*chat, func(document *goalDocument) error {
-		if reserved && document.ControlVersion == goal.ControlVersion && document.HumanPaused {
+		if reserved && document.ControlVersion == goal.ControlVersion {
 			for index := range document.Receipts {
 				if document.Receipts[index].ID == receiptID {
-					document.Receipts[index].Status = "dispatching"
-					document.Receipts[index].Detail = ""
+					// Reconcile the reserved request without replaying a native call.
+					if document.Receipts[index].Status == "dispatching" {
+						document.Receipts[index].Status = "uncertain"
+						document.Receipts[index].Detail = "Work save recovered; inspect the native objective before any further control."
+					}
 					return nil
 				}
 			}
 		}
-		if document.ControlVersion != req.ControlVersion || !document.HumanPaused || document.State != "paused" {
+		if document.ControlVersion != req.ControlVersion {
 			return errGoalConflict
 		}
 		document.RequestedRevision++
 		document.ControlVersion++
-		document.ExecutionAuthorizedRevision = 0
-		document.AgentPauseRevision = 0
+		document.ExecutionAuthorizedRevision = document.RequestedRevision
+		if document.HumanPaused || document.State == "paused" || document.AgentPauseRevision != 0 {
+			document.ExecutionAuthorizedRevision = 0
+		}
+		if document.AgentPauseRevision != 0 {
+			document.AgentPauseRevision = document.RequestedRevision
+		}
+		document.LinkedWorkIDs = append(slices.Clone(document.LinkedWorkIDs), item.ID)
 		now := time.Now().UTC()
 		document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: condition, Provenance: provenance, At: now})
-		document.Receipts = append(document.Receipts, goalReceipt{ID: receiptID, Action: "set", Objective: condition, Revision: document.RequestedRevision, Actor: provenance, Status: "dispatching", At: now})
+		document.Receipts = append(document.Receipts, goalReceipt{ID: receiptID, Action: "set", Objective: condition, Revision: document.RequestedRevision, Actor: provenance, ControlVersion: document.ControlVersion, Status: status, Detail: unsupported, At: now, WorkID: item.ID, WorkAssignmentRevision: item.Dispatch.AssignmentRevision, WorkGoalRevision: item.GoalRevision + 1})
 		return nil
 	})
 	if err != nil {
@@ -152,26 +174,82 @@ func (s *Server) handleSDKWorkGoalReplace(w http.ResponseWriter, r *http.Request
 	copy := *item
 	now := time.Now().UTC()
 	copy.GoalCondition = condition
+	if copy.Brief == item.GoalCondition {
+		copy.Brief = condition
+	}
+	if copy.Acceptance == item.GoalCondition {
+		copy.Acceptance = condition
+	}
 	copy.GoalRevision++
 	copy.GoalFiledRevision = copy.GoalRevision
 	copy.GoalApproved = copy.GoalRevision
 	copy.GoalApprovedAt = &now
 	copy.GoalCheck = &check
 	copy.GoalObservation = nil
+	copy.CompletionError = ""
+	if copy.Dispatch != nil {
+		dispatch := *copy.Dispatch
+		dispatch.WorkGoalRevision = copy.GoalRevision
+		copy.Dispatch = &dispatch
+	}
 	copy.GoalReplacement = nil
 	copy.Revision++
 	copy.UpdatedAt = now
+	detail := "Requested revision saved; runner acknowledgement is recorded separately. Previous condition: " + item.GoalCondition
+	if unsupported != "" {
+		detail += "\n\n" + unsupported + ". The existing execution retains its original objective and identity. Inspect its supported goal controls and reconcile this requested revision before completion; no replacement execution was submitted."
+	}
 	copy.Updates = append(slices.Clone(copy.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: receiptID, At: now,
-		Actor: sdkWorkActor{Kind: "human"}, Summary: "Approved a replacement goal", Text: "The replacement remains paused until a human resumes it.",
+		Actor: sdkWorkActor{Kind: "human"}, Summary: "Updated the goal", Text: detail,
 		GoalCondition: &condition, GoalRevision: copy.GoalRevision, GoalApproved: true, ExpectedRevision: &req.WorkRevision})
 	if err := h.saveWorkLocked(&copy); err != nil {
 		http.Error(w, "replacement is awaiting reconciliation: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	action := "set"
-	if document.Mode == "muxterm-work" {
-		action = "pause"
+	if status == "dispatching" && !reserved {
+		paused := document.HumanPaused || document.State == "paused" || document.AgentPauseRevision != 0
+		go h.dispatchGoal(*chat, receiptID, "set", condition, paused, document.RequestedRevision, document.ControlVersion, "")
 	}
-	go h.dispatchGoal(*chat, receiptID, action, condition, true, document.RequestedRevision, document.ControlVersion, "")
 	writeSDKJSON(w, http.StatusAccepted, &copy)
+}
+
+// A command receipt is separate from the runner binding. Keep provider refusals
+// and unknown acknowledgements in Work without replacing a later human edit.
+func (h *sdkChatHost) recordWorkGoalReplacementReceipt(chat sdkChat, document goalDocument, receiptID string) {
+	if !strings.HasPrefix(receiptID, "work-replace:") {
+		return
+	}
+	for _, receipt := range document.Receipts {
+		if receipt.ID != receiptID || receipt.WorkID == "" {
+			continue
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		item := h.workItems[receipt.WorkID]
+		if item == nil || item.OwnerSessionID != chat.ID || item.Dispatch == nil || item.Dispatch.SessionID != chat.ID || item.GoalRevision != receipt.WorkGoalRevision {
+			return
+		}
+		ref := "work-goal-control-result:" + receipt.ID
+		if slices.ContainsFunc(item.Updates, func(update sdkWorkUpdate) bool { return update.ClientRef == ref }) {
+			return
+		}
+		detail := fmt.Sprintf("%s native set receipt %s: %s. Requested Work revision %d; native goal revision %d. Runner application is recorded separately by its observed binding.", chat.Harness, receipt.ID, receipt.Status, receipt.WorkGoalRevision, receipt.Revision)
+		if receipt.Status == "unsupported" {
+			if strings.HasPrefix(receipt.Detail, "goal objective must be at most ") && strings.HasSuffix(receipt.Detail, " characters") && len(receipt.Detail) < 100 {
+				detail += " Native rejection: " + receipt.Detail + "."
+			}
+			detail += " Keep the requested text intact; use a native runtime supporting this condition, or have a human revise it. Do not report it applied."
+		} else if receipt.Status == "uncertain" || receipt.Status == "failed" {
+			detail += " Inspect the retained receipt and current native objective without replaying this control. Reconcile the requested revision before completion."
+		}
+		copy := *item
+		copy.Revision++
+		copy.UpdatedAt = time.Now().UTC()
+		copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: ref, At: copy.UpdatedAt,
+			Actor: sdkWorkActor{Kind: "external-tool"}, Summary: "Recorded native goal update acknowledgement", Text: detail})
+		if err := h.saveWorkLocked(&copy); err != nil {
+			log.Printf("record native Work goal update %s: %v", item.ID, err)
+		}
+		return
+	}
 }

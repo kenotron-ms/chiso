@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -48,6 +49,17 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 	}
 	receiptID := "work-start-goal:" + id + ":" + dispatch.ClientRef
 	index := slices.IndexFunc(goal.Receipts, func(receipt goalReceipt) bool { return receipt.ID == receiptID })
+	// A human may amend the selected assignment before its first activation
+	// settles. Observe that exact replacement instead of replaying kickoff.
+	for i := len(goal.Receipts) - 1; i >= 0; i-- {
+		receipt := goal.Receipts[i]
+		if receipt.WorkID == item.ID && receipt.WorkGoalRevision == item.GoalRevision &&
+			receipt.WorkAssignmentRevision == dispatch.AssignmentRevision && receipt.Action == "set" &&
+			strings.HasPrefix(receipt.ID, "work-replace:"+item.ID+":") {
+			index, receiptID = i, receipt.ID
+			break
+		}
+	}
 	if index >= 0 && nativeWorkStartObserved(item, goal, goal.Receipts[index]) &&
 		goal.Receipts[index].Status != "acknowledged" && goal.Receipts[index].Status != "observed" {
 		// Reconcile receipt metadata, never goal authority or control. Keep
@@ -195,7 +207,8 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 func nativeWorkStartObserved(item *sdkWorkItem, goal goalDocument, receipt goalReceipt) bool {
 	if item.Dispatch == nil || goal.ChatID != item.Dispatch.SessionID ||
 		item.Dispatch.WorkGoalRevision != item.GoalRevision ||
-		receipt.ID != "work-start-goal:"+item.ID+":"+item.Dispatch.ClientRef || receipt.Action != "set" ||
+		(receipt.ID != "work-start-goal:"+item.ID+":"+item.Dispatch.ClientRef &&
+			!(strings.HasPrefix(receipt.ID, "work-replace:"+item.ID+":") && receipt.WorkID == item.ID && receipt.WorkGoalRevision == item.GoalRevision && receipt.WorkAssignmentRevision == item.Dispatch.AssignmentRevision)) || receipt.Action != "set" ||
 		receipt.At.Before(item.Dispatch.CreatedAt) ||
 		(receipt.WorkID != "" && (receipt.WorkID != item.ID || receipt.WorkAssignmentRevision != item.Dispatch.AssignmentRevision || receipt.WorkGoalRevision != item.GoalRevision)) ||
 		goal.HumanPaused || goal.AgentPauseRevision != 0 || !slices.Contains([]string{"active", "continuing", "complete"}, goal.State) ||

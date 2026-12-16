@@ -125,12 +125,20 @@ func adoptNativeGoal(chat *sdkChat, document *goalDocument, event sdkEvent) bool
 	document.Gap = goalCapabilityGap(chat.Harness)
 	// A pending set still names the requested target until its acknowledgement.
 	// The observed state stays visible, without fabricating an applied revision.
-	if pendingObjective && *event.Goal != currentGoalCondition(*document) {
+	// A Work edit is human authority even if the adapter rejects it or its
+	// acknowledgement is lost. An old runner snapshot cannot undo that request.
+	requestedWorkEdit := false
+	for _, revision := range document.Revisions {
+		if revision.Revision == document.RequestedRevision && strings.HasPrefix(revision.Provenance, "human-work-replacement:") {
+			requestedWorkEdit = true
+		}
+	}
+	if (pendingObjective || requestedWorkEdit) && *event.Goal != currentGoalCondition(*document) {
 		document.AppliedRevision = 0
 		return true
 	}
 	newGeneration := previous != nil && (previous.NativeID != chat.NativeID || previous.State == "cleared" || previous.Epoch != "" && event.GoalEpoch != "" && previous.Epoch != event.GoalEpoch || previous.CreatedAt != 0 && event.GoalCreatedAt != 0 && previous.CreatedAt != event.GoalCreatedAt)
-	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pendingObjective) {
+	if *event.Goal != "" && (*event.Goal != currentGoalCondition(*document) || newGeneration && !pendingObjective && !requestedWorkEdit) {
 		document.RequestedRevision++
 		document.Revisions = append(document.Revisions, goalRevision{Revision: document.RequestedRevision, Condition: *event.Goal,
 			Provenance: "native-harness:" + chat.Harness + ":" + chat.NativeID, At: event.At})
@@ -301,6 +309,9 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 			continue
 		}
 		condition := currentGoalCondition(document)
+		if item.GoalReplacement != nil && item.GoalReplacement.Condition != condition {
+			continue
+		}
 		if condition == "" {
 			continue
 		}
@@ -308,7 +319,7 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 		if condition == item.GoalCondition && !bindingChanged && item.GoalReplacement == nil {
 			continue
 		}
-		changedRevision := condition != item.GoalCondition || item.NativeGoal != nil && bindingChanged
+		changedRevision := condition != item.GoalCondition
 		copy := *item
 		copy.NativeConditionHash = workGoalHash(condition)
 		copy.NativeGoal = &nativeWorkGoalBinding{Mode: document.Mode, ChatID: chat.ID, NativeID: chat.NativeID, ChatRevision: document.RequestedRevision, ConditionHash: workGoalHash(condition)}
@@ -316,15 +327,20 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 		if changedRevision {
 			summary = "Updated Work from the current goal"
 			copy.GoalCondition = condition
-			copy.Brief, copy.Acceptance = condition, condition
+			// Only fields that mirrored the previous contract follow its edit.
+			if copy.Brief == item.GoalCondition {
+				copy.Brief = condition
+			}
+			if copy.Acceptance == item.GoalCondition {
+				copy.Acceptance = condition
+			}
 			if copy.Status == "done" {
 				copy.Status = "active"
 			}
 			copy.GoalRevision++
 			copy.GoalFiledRevision = copy.GoalRevision
 			copy.GoalObservation, copy.GoalCheck, copy.GoalReplacement = nil, nil, nil
-			copy.CompletionError, copy.Outcome = "", ""
-			copy.Progress = fmt.Sprintf("Goal %s: updated objective applied to this Work.", document.State)
+			copy.CompletionError = ""
 		}
 		copy.GoalReplacement = nil
 		copy.Revision++
@@ -339,6 +355,12 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 			Text: fmt.Sprintf("%s for thread %s applied goal revision %d via %s. Change provenance: %s. Previous condition preserved in Work history: %s", controller, chat.NativeID, document.RequestedRevision, event.ID, provenance, item.GoalCondition)}
 		if changedRevision {
 			update.Brief, update.Acceptance, update.Status = &copy.Brief, &copy.Acceptance, copy.Status
+		}
+		if intent := item.GoalReplacement; intent != nil && intent.Condition == condition {
+			update.ClientRef = "work-replace:" + item.ID + ":" + intent.ClientRef
+			update.ExpectedRevision = &intent.WorkRevision
+			update.GoalRevision, update.GoalApproved = copy.GoalRevision, true
+			update.Summary = "Updated the goal"
 		}
 		copy.Updates = append(slices.Clone(item.Updates), update)
 		if err := h.saveWorkLocked(&copy); err != nil {

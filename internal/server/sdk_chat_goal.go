@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -84,7 +83,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Lock()
 		document, err := h.goals.update(chat, nil)
-		matched := workID == "" || (err == nil && h.workGoalControlMatchesLocked(workID, id, document))
+		item := h.workItems[workID]
+		matched := workID == "" || (err == nil && item != nil && workGoalRequestMatches(item, id, document))
 		h.mu.Unlock()
 		if err == nil && !matched {
 			http.Error(w, "Work has no matching current goal in this chat", http.StatusConflict)
@@ -112,7 +112,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		SourceChatID    string   `json:"sourceChatId"`
 		InputID         string   `json:"inputId"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req) != nil || req.ClientRef == "" || len(req.ClientRef) > 200 || req.ExpectedVersion == nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil || req.ClientRef == "" || len(req.ClientRef) > 200 || req.ExpectedVersion == nil {
 		http.Error(w, "action, clientRef and expectedVersion are required", 400)
 		return
 	}
@@ -162,8 +162,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	objective := strings.TrimSpace(req.Objective)
-	if req.Action == "set" && (objective == "" || len([]rune(objective)) > 4000) {
-		http.Error(w, "goal must contain 1 to 4000 characters", 400)
+	if req.Action == "set" && objective == "" {
+		http.Error(w, "Goal condition required", 400)
 		return
 	}
 	if req.Action != "set" && req.Action != "pause" && req.Action != "resume" && req.Action != "clear" && req.Action != "evidence" && req.Action != "propose" && req.Action != "approve" && req.Action != "start" {
@@ -198,8 +198,8 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "startBy must be human", 400)
 		return
 	}
-	if req.Action == "propose" && (objective == "" || len([]rune(objective)) > 4000) {
-		http.Error(w, "a proposal requires a condition of 1 to 4000 characters", 400)
+	if req.Action == "propose" && objective == "" {
+		http.Error(w, "Proposed condition required", 400)
 		return
 	}
 	if workID != "" && (!human || (req.Action != "pause" && req.Action != "resume")) {
@@ -208,7 +208,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	var admitted, recorded bool
 	nativeAction := req.Action
-	if len(req.Evidence) > 32 || len(objective) > 16000 {
+	if len(req.Evidence) > 32 {
 		http.Error(w, "report is too large", 400)
 		return
 	}
@@ -236,7 +236,11 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if workID != "" {
-			if !h.workGoalControlMatchesLocked(workID, id, *document) {
+			matches := h.workGoalControlMatchesLocked(workID, id, *document)
+			if item := h.workItems[workID]; req.Action == "pause" && item != nil && workGoalRequestMatches(item, id, *document) {
+				matches = true
+			}
+			if !matches {
 				return &goalRequestError{http.StatusConflict, "Work has no matching current goal in this chat"}
 			}
 			if req.WorkRevision == nil || h.workItems[workID].Revision != *req.WorkRevision {
@@ -599,7 +603,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 	if err == nil && chat.Harness == "antigravity" && action == "clear" && !native.Unsupported && !clearAcknowledged {
 		err = errors.New("Native Clear did not confirm the current goal; the existing hold remains in effect")
 	}
-	_, saveErr := h.goals.update(chat, func(document *goalDocument) error {
+	updated, saveErr := h.goals.update(chat, func(document *goalDocument) error {
 		for index := range document.Receipts {
 			receipt := &document.Receipts[index]
 			if receipt.ID != receiptID {
@@ -637,6 +641,7 @@ func (h *sdkChatHost) dispatchGoal(chat sdkChat, receiptID, action, objective st
 		h.appendEvent(sdkEvent{SessionID: chat.ID, Type: "session.uncertain", Message: "Goal receipt persistence failed: " + saveErr.Error()})
 	}
 	if saveErr == nil {
+		h.recordWorkGoalReplacementReceipt(chat, updated, receiptID)
 		h.reconcileGoalResumeFailure(chat, receiptID)
 	}
 	if err == nil && saveErr == nil && !native.Unsupported {
