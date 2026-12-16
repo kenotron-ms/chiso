@@ -39,6 +39,7 @@ import type { ChisoUITextField } from '../ui/text-field.js';
 import { nativeTextareaSizing, syncTextareaSizing } from '../lib/textarea-sizing.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import './chiso-folder-picker.js';
+import { rememberAcceptedOpening, type OpeningMessage } from './chiso-sdk-chat.js';
 
 type ProviderName = 'openai' | 'anthropic' | 'github' | 'configured';
 type StartOption = { harness: SDKHarnessName; provider: ProviderName };
@@ -90,6 +91,7 @@ export class ChisoNewChat extends LitElement {
   private creationId = '';
   private creationHost = '';
   private startTarget() { return JSON.stringify([this.remoteHost,this.projectId,this.folder,this.workMode]); }
+  @state() private openingMessage?:OpeningMessage;
   private creationAttempt?: {key:string;id:string;host:string;attachmentIds:string[];prompt:string;files:Attachment[];refusedRestored?:boolean};
   @state() private waitingForAgent = false;
   @state() private catalogError = '';
@@ -165,6 +167,7 @@ export class ChisoNewChat extends LitElement {
     .stamp-paper { background:color-mix(in srgb, var(--ui-accent) 20%, transparent); }
     @media (forced-colors:active) { .stamp-ink { background:CanvasText; } .stamp-paper { background:GrayText; } }
     .content { width:min(100%,var(--ui-chat-content-width)); }
+    .opening-composer { width:min(100%,var(--ui-chat-transcript-width)); margin:auto; }
     h1 { font-size:var(--ui-text-4xl); font-weight:600; margin:0 0 var(--ui-space-7); }
     .controls { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-3); padding-bottom:var(--ui-space-4); border-bottom:1px solid var(--ui-border); }
     label { display:flex; flex-direction:column; gap:var(--ui-space-2); color:var(--ui-text-muted); font-size:var(--ui-text-xs); }
@@ -345,6 +348,7 @@ export class ChisoNewChat extends LitElement {
     if (textarea) { syncTextareaSizing(textarea); textarea.focus(); }
   }
   protected override updated(changed: Map<string, unknown>) {
+    if (changed.has('openingMessage') && this.isConnected) this.shadowRoot?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
     if (this.isConnected && changed.has('attachments')) saveComposeAttachments(this.promptKey(),this.attachments);
     if (!this.isConnected || !this.pickerOpen) {
       this.stopLocationFloating?.();
@@ -736,6 +740,8 @@ export class ChisoNewChat extends LitElement {
     const target = this.startTarget(), key = this.promptKey(), sent = [...this.attachments];
     const request = { memoryExcluded:this.initialMemoryExcluded, creationId:this.creationId, remoteHost:this.remoteHost, workspaceId:this.projectId === 'ungrouped' ? undefined : this.projectId, projectPath:this.folder, workMode:this.workMode, harness:this.harness, provider:this.provider, model:this.model.trim(), effort:this.effort, useHarnessDefault:this.useHarnessDefault, prompt, attachments:sent.map(a => a.id!) };
     this.creationAttempt = {key,id:this.creationId,host:this.creationHost,attachmentIds:sent.flatMap(item => item.id ? [item.id] : []),prompt:draft,files:sent};
+    this.openingMessage = {id:this.creationId+':opening',text:prompt,at:new Date().toISOString(),attachments:sent.map(file=>({id:file.id!,name:file.file.name,kind:file.kind || ''}))};
+    this.attachments = this.attachments.filter(file=>!sent.includes(file));
     this.prompt = ''; this.pendingPrompt = undefined; this.promptHasContent = false; saveAuthoredDraft(key,'');
     try {
       const chat = await sdkChats.create(request);
@@ -744,7 +750,7 @@ export class ChisoNewChat extends LitElement {
       if(error instanceof SDKOpeningRefusalError) {this.restoreRefusedOpening(error.chat,key,target);return;}
       this.creationUncertain = !!(error && typeof error === 'object' && 'creationUncertain' in error);
       if (!this.creationUncertain) {
-        this.creationAttempt = undefined;
+        this.creationAttempt = undefined; this.openingMessage = undefined;
         if(target===this.startTarget()) {const newer=this.flushPrompt();this.prompt=[draft,newer].filter(Boolean).join('\n\n');this.promptHasContent=!!this.prompt.trim();saveAuthoredDraft(key,this.prompt);const retained=new Set(this.attachments.map(file=>file.localId));this.attachments=[...sent.filter(file=>!retained.has(file.localId)),...this.attachments];}
         else saveAuthoredDraft(key,[draft,promptMemory.get(key) || ''].filter(Boolean).join('\n\n'));
       }
@@ -786,9 +792,10 @@ export class ChisoNewChat extends LitElement {
     const files=this.attachments.filter(file=>!file.id || !accepted.has(file.id));
     retainedComposeFiles.set(apiPathForHost(host,`/api/sdk-chats/${encodeURIComponent(chat.id)}`),files);
     saveComposeAttachments(draftKey,files);
-    for (const file of this.attachments) if (file.id && accepted.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);
+    for (const file of [...this.attachments,...receipt?.files || []]) if (file.id && accepted.has(file.id) && file.preview) URL.revokeObjectURL(file.preview);
     this.attachments=[]; this.prompt=''; this.promptHasContent=false; saveAuthoredDraft(key,'');
-    this.creationAttempt=undefined;this.creationUncertain=false;
+    if(!unadmitted && this.openingMessage) rememberAcceptedOpening(chat,this.openingMessage);
+    this.openingMessage=undefined;this.creationAttempt=undefined;this.creationUncertain=false;
     this.dispatchEvent(new CustomEvent('chat-created',{detail:{sessionId:chat.id},bubbles:true,composed:true}));
   }
   private async reconcileCreatedChat() {
@@ -820,28 +827,8 @@ export class ChisoNewChat extends LitElement {
     return html`<chiso-ui-screen-header context="screen" .section=${projectName} heading="New chat" label="New chat" with-section-icon><span slot="section-icon">${icon(this.remoteHost ? Network : this.projectId === 'ungrouped' ? MessageCircle : Folder,{size:14})}</span></chiso-ui-screen-header>`;
   }
 
-  override render() {
-    const selectedProject = sdkChats.projects.find(project => project.id === this.projectId && (project.remoteHost || '') === this.remoteHost);
-    const projectName = selectedProject?.name || (this.remoteHost ? sdkChats.remoteHosts.find(host => host.id === this.remoteHost)?.name || 'Remote chat' : 'Chat');
-    const models = this.catalog?.models || [];
-    const selectedModel = models.find(item => item.id === this.model);
-    const efforts = selectedModel ? selectedModel.efforts || [] : !this.savedDefaultError && this.harness === 'codex' && this.model ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : [];
-    if (this.startOptions?.length === 0) return html`
-      ${this.renderTopbar(projectName)}
-      <div class="main setup"><div class="content">
-        <h1>Choose your coding agent</h1>
-        <p class="setup-intro">Add an agent in Settings</p>
-        ${this.composeActivity()}
-        <chiso-ui-button variant="primary" @click=${this.openAgentSettings}>Open agent settings</chiso-ui-button>
-      </div></div>`;
-    return html`
-    ${this.renderTopbar(projectName)}
-    <div class="main"><div class="content">
-      <div class="identity" role="img" aria-label="Chiso">
-        <span class="stamp-layer stamp-ink" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-ink.png', this.appTheme)}")`}></span>
-        <span class="stamp-layer stamp-paper" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
-      </div>
-      ${this.composeActivity()}
+  private renderComposer(selectedProject:SDKProject | undefined,models:ModelOption[],selectedModel:ModelOption | undefined,efforts:string[]) {
+    return html`      ${this.composeActivity()}
       <div class="composer" @paste=${this.onPaste} @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>
         ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
         <div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="First message" placeholder="Describe what you want to work on…" .value=${this.prompt} @input=${this.onPromptInput} @keydown=${(e:KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.send(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div>
@@ -893,7 +880,35 @@ export class ChisoNewChat extends LitElement {
         <chiso-ui-text-field label="Project name (optional)" aria-label="Project name" placeholder="Use folder name" .value=${this.projectName} @input=${(event:Event) => { this.projectName = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
         ${this.projectError ? html`<chiso-ui-feedback kind="error" appearance="panel" density="compact">${this.projectError}</chiso-ui-feedback>` : nothing}
         <div class="actions"><chiso-ui-button variant="quiet" ?disabled=${this.projectCreating} @click=${this.closeProjectDialog}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${this.projectCreating || !this.projectParent || !this.validNewFolderName(this.projectFolderName.trim())} @click=${() => void this.createProject()}>${this.projectCreating ? 'Creating…' : 'Create project'}</chiso-ui-button></div>
-      </div></chiso-ui-dialog>` : nothing)}
+      </div></chiso-ui-dialog>` : nothing)}`;
+  }
+
+  override render() {
+    const selectedProject = sdkChats.projects.find(project => project.id === this.projectId && (project.remoteHost || '') === this.remoteHost);
+    const projectName = selectedProject?.name || (this.remoteHost ? sdkChats.remoteHosts.find(host => host.id === this.remoteHost)?.name || 'Remote chat' : 'Chat');
+    const models = this.catalog?.models || [];
+    const selectedModel = models.find(item => item.id === this.model);
+    const efforts = selectedModel ? selectedModel.efforts || [] : !this.savedDefaultError && this.harness === 'codex' && this.model ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] : [];
+    if (this.openingMessage) return html`<chiso-sdk-chat .openingMessage=${this.openingMessage} .remoteHost=${this.creationHost} .compact=${this.compact}>
+      <div slot="header">${this.renderTopbar(projectName)}</div>
+      <div slot="composer" class="opening-composer">${this.renderComposer(selectedProject,models,selectedModel,efforts)}</div>
+    </chiso-sdk-chat>`;
+    if (this.startOptions?.length === 0) return html`
+      ${this.renderTopbar(projectName)}
+      <div class="main setup"><div class="content">
+        <h1>Choose your coding agent</h1>
+        <p class="setup-intro">Add an agent in Settings</p>
+        ${this.composeActivity()}
+        <chiso-ui-button variant="primary" @click=${this.openAgentSettings}>Open agent settings</chiso-ui-button>
+      </div></div>`;
+    return html`
+    ${this.renderTopbar(projectName)}
+    <div class="main"><div class="content">
+      <div class="identity" role="img" aria-label="Chiso">
+        <span class="stamp-layer stamp-ink" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-ink.png', this.appTheme)}")`}></span>
+        <span class="stamp-layer stamp-paper" aria-hidden="true" style=${`mask-image:url("${appIconImage(this.backdrop, 'stamp-paper.png', this.appTheme)}")`}></span>
+      </div>
+      ${this.renderComposer(selectedProject,models,selectedModel,efforts)}
     </div></div>
   `; }
 }
