@@ -82,25 +82,26 @@ type sdkJobLog struct {
 }
 
 type sdkJobRun struct {
-	ID                string                         `json:"id"`
-	ClientRef         string                         `json:"clientRef,omitempty"`
-	JobID             string                         `json:"jobId"`
-	ChatID            string                         `json:"chatId"`
-	SessionMode       string                         `json:"sessionMode,omitempty"`
-	Trigger           string                         `json:"trigger"`
-	ScheduledAt       *time.Time                     `json:"scheduledAt,omitempty"`
-	KnowledgeChange   *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
-	WorkEvent         *sdkJobWorkEvent               `json:"workEvent,omitempty"`
-	SignalReaction    *sdkJobSignalReaction          `json:"signalReaction,omitempty"`
-	Revision          int                            `json:"revision"`
-	Brief             string                         `json:"brief"`
-	Status            string                         `json:"status"`
-	DispatchStartedAt *time.Time                     `json:"dispatchStartedAt,omitempty"`
-	AcceptedAt        *time.Time                     `json:"acceptedAt,omitempty"`
-	StartedAt         time.Time                      `json:"startedAt"`
-	FinishedAt        *time.Time                     `json:"finishedAt,omitempty"`
-	Summary           string                         `json:"summary,omitempty"`
-	Logs              []sdkJobLog                    `json:"logs"`
+	ID                  string                         `json:"id"`
+	ClientRef           string                         `json:"clientRef,omitempty"`
+	JobID               string                         `json:"jobId"`
+	ChatID              string                         `json:"chatId"`
+	SessionMode         string                         `json:"sessionMode,omitempty"`
+	Trigger             string                         `json:"trigger"`
+	ScheduledAt         *time.Time                     `json:"scheduledAt,omitempty"`
+	KnowledgeChange     *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
+	WorkEvent           *sdkJobWorkEvent               `json:"workEvent,omitempty"`
+	SignalReaction      *sdkJobSignalReaction          `json:"signalReaction,omitempty"`
+	Revision            int                            `json:"revision"`
+	Brief               string                         `json:"brief"`
+	Status              string                         `json:"status"`
+	DispatchStartedAt   *time.Time                     `json:"dispatchStartedAt,omitempty"`
+	AcceptedAt          *time.Time                     `json:"acceptedAt,omitempty"`
+	ExecutionReleasedAt *time.Time                     `json:"executionReleasedAt,omitempty"`
+	StartedAt           time.Time                      `json:"startedAt"`
+	FinishedAt          *time.Time                     `json:"finishedAt,omitempty"`
+	Summary             string                         `json:"summary,omitempty"`
+	Logs                []sdkJobLog                    `json:"logs"`
 }
 
 type sdkJobSummary struct {
@@ -367,7 +368,7 @@ func (m *sdkJobs) pruneRunsLocked() {
 	for jobID, runs := range byJob {
 		sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.After(runs[j].StartedAt) })
 		for i, run := range runs {
-			if i >= 300 && run.ClientRef == "" && !(run.SessionMode == "fresh" && run.Status == "outcome-unknown") && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
+			if i >= 300 && run.ClientRef == "" && !(run.Status == "outcome-unknown" && run.ExecutionReleasedAt == nil) && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
 				delete(m.runs, run.ID)
 			}
 		}
@@ -1451,7 +1452,7 @@ func (m *sdkJobs) executionStates(jobID string) map[string]string {
 	m.mu.Lock()
 	ids := make([]string, 0)
 	for _, run := range m.runs {
-		if run.JobID == jobID && run.SessionMode == "fresh" && run.ChatID != "" {
+		if run.JobID == jobID && run.ChatID != "" && (run.Status == "queued" || run.Status == "running" || (run.Status == "outcome-unknown" && run.ExecutionReleasedAt == nil)) {
 			ids = append(ids, run.ChatID)
 		}
 	}
@@ -1464,6 +1465,9 @@ func (m *sdkJobs) executionStates(jobID string) map[string]string {
 			states[id] = chat.State
 			if chat.Archived {
 				states[id] = "archived"
+				if chat.ArchiveCancellation == "unconfirmed" {
+					states[id] = "uncertain"
+				}
 			}
 		}
 	}
@@ -1475,11 +1479,19 @@ func (m *sdkJobs) executionStates(jobID string) map[string]string {
 // waits for a fresh observation. No input is retried to obtain that observation.
 func (m *sdkJobs) uncertainExecutionLocked(jobID string, states map[string]string) bool {
 	for _, run := range m.runs {
-		if run.JobID != jobID || run.SessionMode != "fresh" || run.Status != "outcome-unknown" || run.ChatID == "" {
+		if run.JobID != jobID || run.Status != "outcome-unknown" || run.ExecutionReleasedAt != nil || run.ChatID == "" {
 			continue
 		}
 		state, observed := states[run.ChatID]
 		if !observed || state == "working" || state == "starting" || state == "uncertain" {
+			return true
+		}
+		// Release the admission slot, not the unknown outcome. A later human
+		// turn in this historical chat must not block independent fresh runs.
+		now := time.Now().UTC()
+		run.ExecutionReleasedAt = &now
+		if err := m.saveRunLocked(run); err != nil {
+			run.ExecutionReleasedAt = nil
 			return true
 		}
 	}
