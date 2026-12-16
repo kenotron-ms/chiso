@@ -52,6 +52,9 @@ func sidecarFilesReady(dir string) bool {
 		"node_modules/yaml/package.json",
 		"node_modules/ws/package.json",
 		"node_modules/@earendil-works/pi-coding-agent/package.json",
+		"node_modules/pi-goal-x/package.json",
+		"node_modules/pi-goal-x/extensions/goal.ts",
+		"node_modules/pi-goal-x/dist/shell.js",
 		"node_modules/@deepseek-ai/dsh-sdk-client/package.json",
 	} {
 		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || !info.Mode().IsRegular() {

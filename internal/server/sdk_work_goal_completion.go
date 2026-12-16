@@ -227,7 +227,7 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	result, err := h.call(probeCtx, "goal-snapshot", map[string]any{"sessionId": chatCopy.ID, "goalControlVersion": nativeWorkGoalControlVersion(goal), "revision": goal.RequestedRevision, "harness": chatCopy.Harness, "nativeId": chatCopy.NativeID, "cwd": chatCopy.ProjectPath})
-	if err != nil && (chatCopy.Harness == "codex" || chatCopy.Harness == "copilot") {
+	if err != nil && (chatCopy.Harness == "codex" || chatCopy.Harness == "copilot" || chatCopy.Harness == "pi") {
 		if err := h.resume(context.WithValue(probeCtx, nativeGoalRecoveryContextKey{}, true), &chatCopy); err != nil {
 			h.recordWorkGoalCompletionError(id, workRevision, chatCopy, goal.ControlVersion, "Could not reattach to verify native goal completion: "+err.Error())
 			return
@@ -272,6 +272,13 @@ func (s *Server) completeWorkGoal(ctx context.Context, id string) {
 		// an evaluator timestamp at least as fresh as the adopted goal.
 		if goal.NativeGoal == nil || snapshot.GoalNativeID != chatCopy.NativeID || snapshot.At.Before(goal.NativeGoal.At) ||
 			goal.NativeGoal.Epoch != "" && snapshot.GoalEpoch != goal.NativeGoal.Epoch || snapshot.Raw.Source != "claude-goal-transcript" {
+			return
+		}
+	} else if chatCopy.Harness == "pi" {
+		// Pi queries the extension's live state. Bind that result to the
+		// current native goal generation, including same-text replacements.
+		if goal.NativeGoal == nil || snapshot.GoalNativeID != chatCopy.NativeID || snapshot.At.Before(goal.NativeGoal.At) ||
+			snapshot.GoalEpoch == "" || snapshot.GoalEpoch != goal.NativeGoal.Epoch {
 			return
 		}
 	} else if chatCopy.Harness != "codex" && chatCopy.Harness != "copilot" {
