@@ -1719,6 +1719,9 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		resumeModel, resumeEffort = "", ""
 	}
 	resumeParams := map[string]any{"sessionId": c.ID, "harness": resumeHarness, "cwd": c.ProjectPath, "sourceFolders": c.SourceFolders, "nativeId": resumeNativeID, "migrationTranscript": migrationTranscript, "bundle": c.Bundle, "provider": amplifierProviderModule(resumeHarness, c.Provider), "model": resumeModel, "effort": resumeEffort, "approval": "never", "permission": c.Permission, "mode": c.Mode, "originToken": h.chatOriginToken(c.ID), "goalControlVersion": controlVersion}
+	if resumeHarness == "pi" {
+		resumeParams["goalPaused"] = document.HumanPaused || document.AgentPauseRevision == document.RequestedRevision && document.RequestedRevision > 0
+	}
 	if resumeHarness == "amplifier-unified" && c.ContinuationAttachment != "" {
 		resumeParams["continuationAttachment"] = c.ContinuationAttachment
 	}
@@ -1729,7 +1732,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		}
 		resumeParams["claudeContinuationHistory"] = history
 	}
-	if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" {
+	if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" || resumeHarness == "pi" {
 		resumeParams["developerInstructions"] = goalResumeToolInstructions
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
@@ -3204,7 +3207,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
-	if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" {
+	if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" || c.Harness == "pi" {
 		startParams["developerInstructions"] = goalResumeToolInstructions
 		if r.Context().Value(workStartIdleChatKey{}) == true {
 			startParams["developerInstructions"] = nativeWorkInstructions + "\n\n" + goalResumeToolInstructions

@@ -98,7 +98,7 @@ func (s *Server) reconcileNativeWorkKickoff(ctx context.Context, id string) {
 		accessGate = accessGate || recoveryNeedsAccess(goal.Receipts[index].Detail)
 	}
 	if index >= 0 && goal.State == "uncertain" && !goal.HumanPaused && !accessGate &&
-		goal.Receipts[index].Status != "unsupported" && (chat.Harness == "codex" || chat.Harness == "copilot") {
+		goal.Receipts[index].Status != "unsupported" && (chat.Harness == "codex" || chat.Harness == "copilot" || chat.Harness == "pi") {
 		// A pending native mutation is observed, never activated again. Time
 		// offline only changes probe cadence; it cannot create a human gate.
 		if elapsed < time.Minute {

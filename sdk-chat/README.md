@@ -89,6 +89,26 @@ connectors through Pi's SDK extension loader with the chat's origin token, and
 uses Pi's native streaming, tool events, model and thinking controls, steering,
 and cancellation.
 
+The Pi goal bridge loads locked `pi-goal-x` 0.36.4 through the normal resource
+loader, alongside user extensions, using the single Pi 1.10.0 SDK runtime.
+The extension owns saved goal state, its scheduler, continuation and completion
+audit. Chiso reads the versioned host RPC snapshot and retains its native goal
+ID and attachment sequence; it does not generate continuation prompts.
+Stop invokes the extension's pause control before aborting the current turn.
+An existing human hold is reconciled before releasing the attachment boundary.
+
+Qualification is pending: Pi remains ineligible for scheduled Work until a
+real authenticated Pi/browser/sessiond run proves tool execution, autonomous
+continuation, scoped MCP and revision-bound Work completion. Headless Clear and
+setting a new goal while paused are not supported by this package's host API.
+Conditions exceeding its 12,000-character snapshot limit or using normalizing
+whitespace, carriage returns or `Verification contract:` syntax are refused
+before mutation to retain the exact filed condition. Truncated observations of
+goals created outside Chiso are refused too; Stop can still pause their native
+scheduler without publishing a shortened condition. These limits require
+upstream host-API support rather than an
+application-owned goal loop.
+
 OpenCode uses the documented `opencode acp` transport. Each chat owns an
 ACP process because OpenCode shares MCP servers across sessions in one process's
 directory. The process stops when the chat is archived; the saved session ID

@@ -615,7 +615,7 @@ async function command(cmd, persistSubmission) {
     const s = { id: sessionId, harness, cwd, sourceFolders: cmd.sourceFolders || [], nativeId,
       migrationTranscript: cmd.migrationTranscript || '', approval: cmd.approval,
       catalog: cmd.catalog === true, originFile: cmd.catalog === true ? '' : originFile(sessionId, cmd.originToken),
-      openingTitle: cmd.openingTitle, goalControlVersion: cmd.goalControlVersion,
+      openingTitle: cmd.openingTitle, goalControlVersion: cmd.goalControlVersion, goalPaused: cmd.goalPaused === true,
       developerInstructions: cmd.developerInstructions,
       claudeContinuationHistory: cmd.claudeContinuationHistory,
       continuationAttachment: cmd.continuationAttachment,
@@ -693,6 +693,7 @@ async function command(cmd, persistSubmission) {
   }
   if (!s) throw new Error('Session is not resident; resume it first');
   if (op === 'goal-snapshot') {
+    if (s.harness === 'pi' && s.native) return await s.native.readGoalSnapshot();
     if (s.harness === 'copilot' && s.copilot) {
       return await s.copilot.readGoalSnapshot();
     }
@@ -703,6 +704,7 @@ async function command(cmd, persistSubmission) {
     throw new Error('Native goal snapshot unavailable for this adapter');
   }
   if (op === 'goal') {
+    if (s.harness === 'pi' && s.native) return await s.native.goal(cmd);
     if (s.acp && s.harness === 'antigravity') {
       // Reuse send admission so a goal cannot overtake ordinary prompt
       // preparation. Release after native submission, before its receipt.

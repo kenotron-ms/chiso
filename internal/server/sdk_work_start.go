@@ -374,7 +374,7 @@ func workKickoffPrompt(item *sdkWorkItem) string {
 		prompt += "\n\nThe final integration item must account for all filed verification and delivery checks."
 	}
 	if goalMode == "muxterm-work" || (item.Dispatch.Configuration != nil &&
-		slices.Contains([]string{"codex", "copilot", "antigravity"}, item.Dispatch.Configuration.Harness)) {
+		slices.Contains([]string{"codex", "copilot", "antigravity", "pi"}, item.Dispatch.Configuration.Harness)) {
 		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references together in update_work_item with the current expected_revision. Leave the status active unless a separate review or external decision is required. Chiso marks documented Work Done after the matched goal finishes."
 	} else {
 		prompt += "\n\nWhen the filed checks pass, finish the plan and record a concrete outcome and verification references in the Work done update."

@@ -232,7 +232,7 @@ func (s *Server) reconcileWorkRecoveries(ctx context.Context) {
 	antigravityNative := false
 	h.mu.Lock()
 	chat := h.chats[chatID]
-	nativeGoal := chat != nil && (chat.Harness == "codex" || chat.Harness == "copilot") && selected.Dispatch != nil && selected.Dispatch.GoalMode == "native"
+	nativeGoal := chat != nil && (chat.Harness == "codex" || chat.Harness == "copilot" || chat.Harness == "pi") && selected.Dispatch != nil && selected.Dispatch.GoalMode == "native"
 	var snapshot sdkChat
 	if chat != nil {
 		snapshot = *chat

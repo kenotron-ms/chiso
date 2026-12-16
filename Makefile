@@ -74,6 +74,7 @@ sdk-chat-deps:
 	@test -d sdk-chat/node_modules/@anthropic-ai/claude-agent-sdk \
 		-a -d sdk-chat/node_modules/@agentclientprotocol/sdk \
 		-a -d sdk-chat/node_modules/@earendil-works/pi-coding-agent \
+		-a -f sdk-chat/node_modules/pi-goal-x/dist/shell.js \
 		-a -d sdk-chat/node_modules/@deepseek-ai/dsh-sdk-client \
 		-a -d sdk-chat/node_modules/@modelcontextprotocol/sdk \
 		-a -d sdk-chat/node_modules/undici \
