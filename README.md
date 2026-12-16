@@ -98,7 +98,8 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 | Harness | Mid-turn steering | Goals |
 | --- | --- | --- |
-| Codex, Claude Code, GitHub Copilot | Native steering | Native goals; Codex uses its experimental goal API |
+| Codex, GitHub Copilot | Native steering | Native goals; Codex uses its experimental goal API |
+| Claude Code | Live SDK input | Native `/goal` |
 | Antigravity | Concurrent native correction | Advertised native `/goal` |
 | OpenCode | Requires an advertised steering extension | Chiso-managed Work goals |
 | Amplifier Unified | Active-generation correction | Chiso-managed Work goals; compatible same-host session tools and bundle required |
