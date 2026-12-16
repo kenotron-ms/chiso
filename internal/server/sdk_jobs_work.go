@@ -129,6 +129,7 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		chatID := job.ChatID
 		fresh := pending.SessionMode == "fresh"
 		m.mu.Unlock()
+		executionStates := m.executionStates(jobID)
 		m.chats.mu.Lock()
 		chat := m.chats.chats[chatID]
 		state, workspace, projectPath, archived := "", "", "", false
@@ -173,6 +174,10 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 				status = "outcome-unknown"
 			}
 			m.finishLocked(job, pending, status, reason)
+			m.mu.Unlock()
+			continue
+		}
+		if m.uncertainExecutionLocked(jobID, executionStates) {
 			m.mu.Unlock()
 			continue
 		}

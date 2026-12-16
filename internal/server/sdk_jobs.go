@@ -367,7 +367,7 @@ func (m *sdkJobs) pruneRunsLocked() {
 	for jobID, runs := range byJob {
 		sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.After(runs[j].StartedAt) })
 		for i, run := range runs {
-			if i >= 300 && run.ClientRef == "" && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
+			if i >= 300 && run.ClientRef == "" && !(run.SessionMode == "fresh" && run.Status == "outcome-unknown") && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
 				delete(m.runs, run.ID)
 			}
 		}
@@ -559,6 +559,7 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	}
 	chatID := job.ChatID
 	m.mu.Unlock()
+	executionStates := m.executionStates(jobID)
 	m.chats.mu.Lock()
 	chat := m.chats.chats[chatID]
 	state := ""
@@ -606,6 +607,10 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	if chat == nil || job.ChatID != chatID {
 		m.mu.Unlock()
 		return nil, errors.New("job chat is missing")
+	}
+	if m.uncertainExecutionLocked(jobID, executionStates) {
+		m.mu.Unlock()
+		return nil, errors.New("previous run is uncertain")
 	}
 	if job.SessionMode != "fresh" && (state == "working" || state == "starting" || state == "uncertain") {
 		m.mu.Unlock()
@@ -723,11 +728,12 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 		}
 		m.mu.Unlock()
 		chat, err := m.executionChat(job, runID)
-		if err == nil {
-			err = m.chats.resume(ctx, chat)
-		}
 		if err != nil {
-			m.failDispatch(job.ID, runID, "Could not prepare execution chat: "+err.Error(), true)
+			m.failDispatch(job.ID, runID, "Could not prepare execution chat: "+err.Error(), false)
+			return
+		}
+		if err := m.chats.resume(ctx, chat); err != nil {
+			m.failDispatch(job.ID, runID, "Could not load execution chat: "+err.Error(), true)
 			return
 		}
 		notice, boundaryTokens := m.chats.pendingWorkBoundaryNotice(chat.ID)
@@ -1331,7 +1337,7 @@ func (s *Server) handleSDKJobRunDetail(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		writeSDKJSON(w, 200, receipt)
+		writeSDKJSON(w, 200, m.runDetail(receipt))
 		return
 	}
 	if run == nil || run.JobID != r.PathValue("id") {
@@ -1342,7 +1348,7 @@ func (s *Server) handleSDKJobRunDetail(w http.ResponseWriter, r *http.Request) {
 	copy := *run
 	copy.Logs = append([]sdkJobLog(nil), run.Logs...)
 	m.mu.Unlock()
-	writeSDKJSON(w, 200, copy)
+	writeSDKJSON(w, 200, m.runDetail(copy))
 }
 
 // admissionGate must be acquired before m.mu. It is never needed by chat events.
@@ -1437,4 +1443,58 @@ func (m *sdkJobs) ownsChat(jobID, chatID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.byChat[chatID] == jobID
+}
+
+// Snapshot only this Job's execution chats without nesting Jobs and chat locks.
+// Keep active IDs too: they may become uncertain before admission rechecks.
+func (m *sdkJobs) executionStates(jobID string) map[string]string {
+	m.mu.Lock()
+	ids := make([]string, 0)
+	for _, run := range m.runs {
+		if run.JobID == jobID && run.SessionMode == "fresh" && run.ChatID != "" {
+			ids = append(ids, run.ChatID)
+		}
+	}
+	m.mu.Unlock()
+	states := make(map[string]string, len(ids))
+	m.chats.mu.Lock()
+	defer m.chats.mu.Unlock()
+	for _, id := range ids {
+		if chat := m.chats.chats[id]; chat != nil {
+			states[id] = chat.State
+			if chat.Archived {
+				states[id] = "archived"
+			}
+		}
+	}
+	return states
+}
+
+// A different execution chat must not bypass the existing per-Job overlap
+// protection after an uncertain send. A newly uncertain, unsnapshotted ID also
+// waits for a fresh observation. No input is retried to obtain that observation.
+func (m *sdkJobs) uncertainExecutionLocked(jobID string, states map[string]string) bool {
+	for _, run := range m.runs {
+		if run.JobID != jobID || run.SessionMode != "fresh" || run.Status != "outcome-unknown" || run.ChatID == "" {
+			continue
+		}
+		state, observed := states[run.ChatID]
+		if !observed || state == "working" || state == "starting" || state == "uncertain" {
+			return true
+		}
+	}
+	return false
+}
+
+// The durable journal reserves a fresh ID before dispatch. Detail links become
+// available only once the corresponding chat record actually exists.
+func (m *sdkJobs) runDetail(run sdkJobRun) sdkJobRun {
+	if run.SessionMode == "fresh" {
+		m.chats.mu.Lock()
+		if m.chats.chats[run.ChatID] == nil {
+			run.ChatID = ""
+		}
+		m.chats.mu.Unlock()
+	}
+	return run
 }
