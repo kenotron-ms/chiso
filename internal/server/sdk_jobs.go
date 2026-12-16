@@ -22,7 +22,7 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-// A job is one persistent SDK conversation with versioned standing instructions.
+// A job has a stable configuration chat and versioned standing instructions.
 // Run metadata lives separately so a long-running job never rewrites an endless
 // chat or run-history document when its schedule changes.
 type sdkJob struct {
@@ -31,6 +31,7 @@ type sdkJob struct {
 	CreateClientRef  string                  `json:"createClientRef,omitempty"`
 	CreateHash       string                  `json:"createHash,omitempty"`
 	ChatID           string                  `json:"chatId"`
+	SessionMode      string                  `json:"sessionMode,omitempty"`
 	Name             string                  `json:"name"`
 	Brief            string                  `json:"brief"`
 	Revision         int                     `json:"revision"`
@@ -81,24 +82,26 @@ type sdkJobLog struct {
 }
 
 type sdkJobRun struct {
-	ID                string                         `json:"id"`
-	ClientRef         string                         `json:"clientRef,omitempty"`
-	JobID             string                         `json:"jobId"`
-	ChatID            string                         `json:"chatId"`
-	Trigger           string                         `json:"trigger"`
-	ScheduledAt       *time.Time                     `json:"scheduledAt,omitempty"`
-	KnowledgeChange   *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
-	WorkEvent         *sdkJobWorkEvent               `json:"workEvent,omitempty"`
-	SignalReaction    *sdkJobSignalReaction          `json:"signalReaction,omitempty"`
-	Revision          int                            `json:"revision"`
-	Brief             string                         `json:"brief"`
-	Status            string                         `json:"status"`
-	DispatchStartedAt *time.Time                     `json:"dispatchStartedAt,omitempty"`
-	AcceptedAt        *time.Time                     `json:"acceptedAt,omitempty"`
-	StartedAt         time.Time                      `json:"startedAt"`
-	FinishedAt        *time.Time                     `json:"finishedAt,omitempty"`
-	Summary           string                         `json:"summary,omitempty"`
-	Logs              []sdkJobLog                    `json:"logs"`
+	ID                  string                         `json:"id"`
+	ClientRef           string                         `json:"clientRef,omitempty"`
+	JobID               string                         `json:"jobId"`
+	ChatID              string                         `json:"chatId"`
+	SessionMode         string                         `json:"sessionMode,omitempty"`
+	Trigger             string                         `json:"trigger"`
+	ScheduledAt         *time.Time                     `json:"scheduledAt,omitempty"`
+	KnowledgeChange     *projectmemory.KnowledgeChange `json:"knowledgeChange,omitempty"`
+	WorkEvent           *sdkJobWorkEvent               `json:"workEvent,omitempty"`
+	SignalReaction      *sdkJobSignalReaction          `json:"signalReaction,omitempty"`
+	Revision            int                            `json:"revision"`
+	Brief               string                         `json:"brief"`
+	Status              string                         `json:"status"`
+	DispatchStartedAt   *time.Time                     `json:"dispatchStartedAt,omitempty"`
+	AcceptedAt          *time.Time                     `json:"acceptedAt,omitempty"`
+	ExecutionReleasedAt *time.Time                     `json:"executionReleasedAt,omitempty"`
+	StartedAt           time.Time                      `json:"startedAt"`
+	FinishedAt          *time.Time                     `json:"finishedAt,omitempty"`
+	Summary             string                         `json:"summary,omitempty"`
+	Logs                []sdkJobLog                    `json:"logs"`
 }
 
 type sdkJobSummary struct {
@@ -115,6 +118,7 @@ type sdkJobs struct {
 	jobs            map[string]*sdkJob
 	runs            map[string]*sdkJobRun
 	byChat          map[string]string
+	occurrences     map[string]bool
 	dispatchWG      sync.WaitGroup
 	knowledgeCursor map[string]uint64
 	watchInFlight   map[string]bool
@@ -127,8 +131,12 @@ var errJobOccurrenceRecorded = errors.New("scheduled occurrence already recorded
 func (m *sdkJobs) activeChat(chatID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	job := m.jobs[m.byChat[chatID]]
-	return job != nil && job.ActiveRunID != ""
+	for _, job := range m.jobs {
+		if run := m.runs[job.ActiveRunID]; run != nil && run.ChatID == chatID {
+			return true
+		}
+	}
+	return false
 }
 
 func jobSchedule(expression, zone string, after time.Time) (time.Time, error) {
@@ -224,7 +232,7 @@ func writeJobFile(path string, value any) error {
 }
 
 func newSDKJobs(chats *sdkChatHost) *sdkJobs {
-	manager := &sdkJobs{ctx: context.Background(), dir: filepath.Join(chats.dir, "jobs"), chats: chats, jobs: map[string]*sdkJob{}, runs: map[string]*sdkJobRun{}, byChat: map[string]string{}}
+	manager := &sdkJobs{ctx: context.Background(), dir: filepath.Join(chats.dir, "jobs"), chats: chats, jobs: map[string]*sdkJob{}, runs: map[string]*sdkJobRun{}, byChat: map[string]string{}, occurrences: map[string]bool{}}
 	entries, _ := os.ReadDir(manager.dir)
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
@@ -257,6 +265,13 @@ func newSDKJobs(chats *sdkChatHost) *sdkJobs {
 		var run sdkJobRun
 		if json.Unmarshal(data, &run) == nil && run.ID != "" && manager.jobs[run.JobID] != nil {
 			manager.runs[run.ID] = &run
+			if run.ScheduledAt != nil {
+				manager.occurrences[jobOccurrenceKey(run.JobID, *run.ScheduledAt)] = true
+			}
+			if run.SessionMode == "fresh" && run.ChatID != "" {
+				chats.memoryJobChats.Store(run.ChatID, true)
+				manager.byChat[run.ChatID] = run.JobID
+			}
 		}
 	}
 	// Reconcile the admission counter from durable receipts before pruning the
@@ -353,7 +368,7 @@ func (m *sdkJobs) pruneRunsLocked() {
 	for jobID, runs := range byJob {
 		sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.After(runs[j].StartedAt) })
 		for i, run := range runs {
-			if i >= 300 && run.ClientRef == "" && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
+			if i >= 300 && run.ClientRef == "" && !(run.Status == "outcome-unknown" && run.ExecutionReleasedAt == nil) && run.ID != m.jobs[jobID].ActiveRunID && run.ID != m.jobs[jobID].LastRunID && run.FinishedAt != nil {
 				delete(m.runs, run.ID)
 			}
 		}
@@ -370,13 +385,35 @@ func (m *sdkJobs) saveJobLocked(job *sdkJob) error {
 	return writeJobFile(filepath.Join(m.dir, job.ID+".json"), job)
 }
 func (m *sdkJobs) saveRunLocked(run *sdkJobRun) error {
+	var err error
 	if run.SignalReaction != nil {
-		return durableSignalJSON(filepath.Join(m.dir, "runs", run.ID+".json"), run)
+		err = durableSignalJSON(filepath.Join(m.dir, "runs", run.ID+".json"), run)
+	} else {
+		err = writeJobFile(filepath.Join(m.dir, "runs", run.ID+".json"), run)
 	}
-	return writeJobFile(filepath.Join(m.dir, "runs", run.ID+".json"), run)
+	if err == nil && run.ScheduledAt != nil {
+		if m.occurrences == nil {
+			m.occurrences = map[string]bool{}
+		}
+		m.occurrences[jobOccurrenceKey(run.JobID, *run.ScheduledAt)] = true
+	}
+	return err
 }
+
+func jobOccurrenceKey(jobID string, at time.Time) string {
+	return jobID + ":" + at.UTC().Format(time.RFC3339Nano)
+}
+
 func (m *sdkJobs) newRunLocked(job *sdkJob, trigger string, occurrence *time.Time, status string) *sdkJobRun {
 	run := &sdkJobRun{ID: sdkID(), JobID: job.ID, ChatID: job.ChatID, Trigger: trigger, ScheduledAt: occurrence, Revision: job.Revision, Brief: job.Brief, Status: status, StartedAt: time.Now().UTC(), Logs: []sdkJobLog{}}
+	run.SessionMode = job.SessionMode
+	if run.SessionMode == "fresh" {
+		run.ChatID = ""
+		if status != "skipped" {
+			run.ChatID = sdkID()
+			m.byChat[run.ChatID] = job.ID
+		}
+	}
 	m.runs[run.ID] = run
 	return run
 }
@@ -417,10 +454,16 @@ func (m *sdkJobs) finishLocked(job *sdkJob, run *sdkJobRun, status, summary stri
 func (m *sdkJobs) onChatEvent(event sdkEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	job := m.jobs[m.byChat[event.SessionID]]
+	var job *sdkJob
+	for _, candidate := range m.jobs {
+		if run := m.runs[candidate.ActiveRunID]; run != nil && run.ChatID == event.SessionID {
+			job = candidate
+			break
+		}
+	}
 	if job == nil || job.ActiveRunID == "" {
 		if event.Type == "input.accepted" {
-			if run := m.runs[event.InputID]; run != nil && run.ChatID == event.SessionID && run.SignalReaction != nil && run.AcceptedAt == nil {
+			if run := m.runs[event.InputID]; run != nil && run.ChatID == event.SessionID && run.AcceptedAt == nil {
 				at := event.At
 				run.AcceptedAt = &at
 				m.appendLogLocked(run, "reconciliation", "Late input.accepted receipt retained; uncertain outcomes are not replayed")
@@ -430,7 +473,7 @@ func (m *sdkJobs) onChatEvent(event sdkEvent) {
 		return
 	}
 	run := m.runs[job.ActiveRunID]
-	if run == nil {
+	if run == nil || run.ChatID != event.SessionID {
 		return
 	}
 	switch event.Type {
@@ -517,6 +560,7 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	}
 	chatID := job.ChatID
 	m.mu.Unlock()
+	executionStates := m.executionStates(jobID)
 	m.chats.mu.Lock()
 	chat := m.chats.chats[chatID]
 	state := ""
@@ -545,13 +589,9 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 			return &copy, nil
 		}
 	}
-	if occurrence != nil {
-		for _, previous := range m.runs {
-			if previous.JobID == jobID && previous.ScheduledAt != nil && previous.ScheduledAt.Equal(*occurrence) {
-				m.mu.Unlock()
-				return nil, errJobOccurrenceRecorded
-			}
-		}
+	if occurrence != nil && m.occurrences[jobOccurrenceKey(jobID, *occurrence)] {
+		m.mu.Unlock()
+		return nil, errJobOccurrenceRecorded
 	}
 	if job.ArchivedAt != nil {
 		m.mu.Unlock()
@@ -569,7 +609,11 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 		m.mu.Unlock()
 		return nil, errors.New("job chat is missing")
 	}
-	if state == "working" || state == "starting" || state == "uncertain" {
+	if m.uncertainExecutionLocked(jobID, executionStates) {
+		m.mu.Unlock()
+		return nil, errors.New("previous run is uncertain")
+	}
+	if job.SessionMode != "fresh" && (state == "working" || state == "starting" || state == "uncertain") {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("job chat is %s", state)
 	}
@@ -601,9 +645,10 @@ func (m *sdkJobs) startRun(jobID, trigger string, occurrence *time.Time, clientR
 	copyJob := *job
 	dispatchContext := m.ctx
 	m.dispatchWG.Add(1)
+	copyRun := *run
 	m.mu.Unlock()
-	go func() { defer m.dispatchWG.Done(); m.dispatch(dispatchContext, copyJob, run.ID) }()
-	return run, nil
+	go func() { defer m.dispatchWG.Done(); m.dispatch(dispatchContext, copyJob, copyRun.ID) }()
+	return &copyRun, nil
 }
 func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 	m.mu.Lock()
@@ -613,19 +658,9 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 	if !allowed {
 		return
 	}
+	job.Brief, job.Revision = queued.Brief, queued.Revision
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	m.chats.mu.Lock()
-	chat := m.chats.chats[job.ChatID]
-	m.chats.mu.Unlock()
-	if chat == nil {
-		m.failDispatch(job.ID, runID, "job chat disappeared", false)
-		return
-	}
-	if err := m.chats.resume(ctx, chat); err != nil {
-		m.failDispatch(job.ID, runID, "Could not resume job chat: "+err.Error(), false)
-		return
-	}
 	content := fmt.Sprintf("Job run %s (%s). Standing instructions, revision %d:\n\n%s\n\nPerform the work now. Use code or tools where useful. Report what happened and any uncertainty.", runID, job.Name, job.Revision, job.Brief)
 	m.mu.Lock()
 	run := m.runs[runID]
@@ -693,9 +728,18 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 			return
 		}
 		m.mu.Unlock()
-		notice, boundaryTokens := m.chats.pendingWorkBoundaryNotice(job.ChatID)
+		chat, err := m.executionChat(job, runID)
+		if err != nil {
+			m.failDispatch(job.ID, runID, "Could not prepare execution chat: "+err.Error(), false)
+			return
+		}
+		if err := m.chats.resume(ctx, chat); err != nil {
+			m.failDispatch(job.ID, runID, "Could not load execution chat: "+err.Error(), true)
+			return
+		}
+		notice, boundaryTokens := m.chats.pendingWorkBoundaryNotice(chat.ID)
 		content += notice
-		result, err := m.chats.call(ctx, "send", map[string]any{"sessionId": job.ChatID, "idleOnly": signalReaction != nil, "input": map[string]any{"kind": "user", "source": "scheduled-job", "id": runID, "content": content, "displayContent": "Run job: " + job.Name, "model": chat.Model, "effort": chat.Effort}})
+		result, err := m.chats.call(ctx, "send", map[string]any{"sessionId": chat.ID, "idleOnly": signalReaction != nil, "input": map[string]any{"kind": "user", "source": "scheduled-job", "id": runID, "content": content, "displayContent": "Run job: " + job.Name, "model": chat.Model, "effort": chat.Effort}})
 		if err != nil {
 			deliveryFailure = "Run delivery uncertain: " + err.Error()
 			return
@@ -860,14 +904,18 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		ClientRef, ChatID, Name, Brief, Schedule, ScheduleLabel, Timezone string
-		KnowledgeProjectID                                                string `json:"knowledgeProjectId,omitempty"`
-		WorkTrigger                                                       *sdkJobWorkTrigger
-		SignalTrigger                                                     *sdkJobSignalTrigger
-		Enabled                                                           *bool
+		ClientRef, ChatID, Name, Brief, Schedule, ScheduleLabel, Timezone, SessionMode string
+		KnowledgeProjectID                                                             string `json:"knowledgeProjectId,omitempty"`
+		WorkTrigger                                                                    *sdkJobWorkTrigger
+		SignalTrigger                                                                  *sdkJobSignalTrigger
+		Enabled                                                                        *bool
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&request) != nil {
 		http.Error(w, "invalid JSON", 400)
+		return
+	}
+	if !validJobSessionMode(request.SessionMode) {
+		http.Error(w, "invalid session mode", 400)
 		return
 	}
 	request.Name = strings.TrimSpace(request.Name)
@@ -956,7 +1004,7 @@ func (s *Server) handleSDKJobs(w http.ResponseWriter, r *http.Request) {
 	if request.Enabled != nil {
 		enabled = *request.Enabled
 	}
-	job := &sdkJob{ID: sdkID(), CreateClientRef: request.ClientRef, CreateHash: createHash, ChatID: request.ChatID, Name: request.Name, Brief: request.Brief, Revision: 1, Schedule: request.Schedule, ScheduleLabel: request.ScheduleLabel, Timezone: request.Timezone, WorkTrigger: request.WorkTrigger, Enabled: enabled, NextRun: next, CreatedAt: now, UpdatedAt: now}
+	job := &sdkJob{ID: sdkID(), CreateClientRef: request.ClientRef, CreateHash: createHash, ChatID: request.ChatID, SessionMode: request.SessionMode, Name: request.Name, Brief: request.Brief, Revision: 1, Schedule: request.Schedule, ScheduleLabel: request.ScheduleLabel, Timezone: request.Timezone, WorkTrigger: request.WorkTrigger, Enabled: enabled, NextRun: next, CreatedAt: now, UpdatedAt: now}
 	if request.KnowledgeProjectID != "" {
 		if !humanBrowserRequest(r) || !knowledgeAllowed {
 			http.Error(w, "knowledge triggers require a human browser and a Job chat in the selected project", http.StatusForbidden)
@@ -1046,19 +1094,27 @@ func (s *Server) handleSDKJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Name, Brief, Schedule, ScheduleLabel, Timezone *string
-		Enabled                                        *bool
-		WorkTrigger                                    json.RawMessage
-		SignalTrigger                                  json.RawMessage
+		Name, Brief, Schedule, ScheduleLabel, Timezone, SessionMode *string
+		Enabled                                                     *bool
+		WorkTrigger                                                 json.RawMessage
+		SignalTrigger                                               json.RawMessage
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&request) != nil {
 		http.Error(w, "invalid JSON", 400)
 		return
 	}
 	previous := *job
+	if request.SessionMode != nil {
+		if !validJobSessionMode(*request.SessionMode) {
+			http.Error(w, "invalid session mode", 400)
+			return
+		}
+		job.SessionMode = *request.SessionMode
+	}
 	if request.Name != nil {
 		name := strings.TrimSpace(*request.Name)
 		if name == "" || len([]rune(name)) > 100 {
+			*job = previous
 			http.Error(w, "invalid name", 400)
 			return
 		}
@@ -1282,7 +1338,7 @@ func (s *Server) handleSDKJobRunDetail(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		writeSDKJSON(w, 200, receipt)
+		writeSDKJSON(w, 200, m.runDetail(receipt))
 		return
 	}
 	if run == nil || run.JobID != r.PathValue("id") {
@@ -1293,7 +1349,7 @@ func (s *Server) handleSDKJobRunDetail(w http.ResponseWriter, r *http.Request) {
 	copy := *run
 	copy.Logs = append([]sdkJobLog(nil), run.Logs...)
 	m.mu.Unlock()
-	writeSDKJSON(w, 200, copy)
+	writeSDKJSON(w, 200, m.runDetail(copy))
 }
 
 // admissionGate must be acquired before m.mu. It is never needed by chat events.
@@ -1337,4 +1393,120 @@ func (s *Server) handleSDKJobArchive(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeSDKJSON(w, http.StatusOK, job)
+}
+
+// Empty is the legacy same-chat default; no existing records need migration.
+func validJobSessionMode(mode string) bool { return mode == "" || mode == "reuse" || mode == "fresh" }
+
+// The run journal reserves identity before any native operation. Only configuration
+// is inherited: native IDs, goals, transcripts and continuation state stay behind.
+// Called under the Job admission gate, after the dispatch receipt is persisted.
+func (m *sdkJobs) executionChat(job sdkJob, runID string) (*sdkChat, error) {
+	m.mu.Lock()
+	run := m.runs[runID]
+	if run == nil {
+		m.mu.Unlock()
+		return nil, errors.New("run is missing")
+	}
+	chatID, mode := run.ChatID, run.SessionMode
+	m.mu.Unlock()
+	h := m.chats
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if existing := h.chats[chatID]; existing != nil {
+		return existing, nil
+	}
+	if mode != "fresh" {
+		return nil, errors.New("job chat is missing")
+	}
+	parent := h.chats[job.ChatID]
+	if parent == nil || parent.Archived {
+		return nil, errors.New("job chat is unavailable")
+	}
+	chat := &sdkChat{ID: chatID, SideParentID: parent.ID, ControlParentID: parent.ID,
+		WorkParentChats: h.workParentChatsLocked(parent.ID),
+		WorkspaceID:     parent.WorkspaceID, ProjectPath: parent.ProjectPath, SourceFolders: slices.Clone(parent.SourceFolders),
+		Title: job.Name + " · run", TitleSource: "manual", Harness: parent.Harness, RuntimeFlavor: parent.RuntimeFlavor,
+		Provider: parent.Provider, Bundle: parent.Bundle, Model: parent.Model, Effort: parent.Effort,
+		Approval: parent.Approval, Permission: parent.Permission, Mode: parent.Mode, WorkMode: parent.WorkMode,
+		LibrarySources: parent.LibrarySources, MemoryExcluded: parent.MemoryExcluded, State: "ready", CreatedAt: time.Now().UTC()}
+	h.chats[chatID] = chat
+	if err := h.saveLocked(chat); err != nil {
+		delete(h.chats, chatID)
+		return nil, err
+	}
+	h.memoryJobChats.Store(chatID, true)
+	h.notifyCatalogLocked(chatID)
+	return chat, nil
+}
+
+func (m *sdkJobs) ownsChat(jobID, chatID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.byChat[chatID] == jobID
+}
+
+// Snapshot only this Job's execution chats without nesting Jobs and chat locks.
+// Keep active IDs too: they may become uncertain before admission rechecks.
+func (m *sdkJobs) executionStates(jobID string) map[string]string {
+	m.mu.Lock()
+	ids := make([]string, 0)
+	for _, run := range m.runs {
+		if run.JobID == jobID && run.ChatID != "" && (run.Status == "queued" || run.Status == "running" || (run.Status == "outcome-unknown" && run.ExecutionReleasedAt == nil)) {
+			ids = append(ids, run.ChatID)
+		}
+	}
+	m.mu.Unlock()
+	states := make(map[string]string, len(ids))
+	m.chats.mu.Lock()
+	defer m.chats.mu.Unlock()
+	for _, id := range ids {
+		if chat := m.chats.chats[id]; chat != nil {
+			states[id] = chat.State
+			if chat.Archived {
+				states[id] = "archived"
+				if chat.ArchiveCancellation == "unconfirmed" {
+					states[id] = "uncertain"
+				}
+			}
+		}
+	}
+	return states
+}
+
+// A different execution chat must not bypass the existing per-Job overlap
+// protection after an uncertain send. A newly uncertain, unsnapshotted ID also
+// waits for a fresh observation. No input is retried to obtain that observation.
+func (m *sdkJobs) uncertainExecutionLocked(jobID string, states map[string]string) bool {
+	for _, run := range m.runs {
+		if run.JobID != jobID || run.Status != "outcome-unknown" || run.ExecutionReleasedAt != nil || run.ChatID == "" {
+			continue
+		}
+		state, observed := states[run.ChatID]
+		if !observed || state == "working" || state == "starting" || state == "uncertain" {
+			return true
+		}
+		// Release the admission slot, not the unknown outcome. A later human
+		// turn in this historical chat must not block independent fresh runs.
+		now := time.Now().UTC()
+		run.ExecutionReleasedAt = &now
+		if err := m.saveRunLocked(run); err != nil {
+			run.ExecutionReleasedAt = nil
+			return true
+		}
+	}
+	return false
+}
+
+// The durable journal reserves a fresh ID before dispatch. Detail links become
+// available only once the corresponding chat record actually exists.
+func (m *sdkJobs) runDetail(run sdkJobRun) sdkJobRun {
+	if run.SessionMode == "fresh" {
+		m.chats.mu.Lock()
+		if m.chats.chats[run.ChatID] == nil {
+			run.ChatID = ""
+		}
+		m.chats.mu.Unlock()
+	}
+	return run
 }

@@ -44,7 +44,7 @@ func (m *sdkJobs) scanWorkEvents() {
 	m.chats.mu.Unlock()
 	for _, event := range events {
 		for _, job := range jobs {
-			if event.SourceSessionID == job.ChatID || !jobWorkTriggerMatches(job.WorkTrigger, &event) {
+			if m.ownsChat(job.ID, event.SourceSessionID) || !jobWorkTriggerMatches(job.WorkTrigger, &event) {
 				continue
 			}
 			m.admitWorkEvent(job.ID, event)
@@ -66,7 +66,7 @@ func (m *sdkJobs) admitWorkEvent(jobID string, event sdkJobWorkEvent) {
 	}
 	m.mu.Lock()
 	job := m.jobs[jobID]
-	if job == nil || job.ArchivedAt != nil || !job.Enabled || !jobWorkTriggerMatches(job.WorkTrigger, &event) || job.ChatID == event.SourceSessionID {
+	if job == nil || job.ArchivedAt != nil || !job.Enabled || !jobWorkTriggerMatches(job.WorkTrigger, &event) || m.byChat[event.SourceSessionID] == job.ID {
 		m.mu.Unlock()
 		return
 	}
@@ -127,7 +127,9 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 			continue
 		}
 		chatID := job.ChatID
+		fresh := pending.SessionMode == "fresh"
 		m.mu.Unlock()
+		executionStates := m.executionStates(jobID)
 		m.chats.mu.Lock()
 		chat := m.chats.chats[chatID]
 		state, workspace, projectPath, archived := "", "", "", false
@@ -136,7 +138,7 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 			projectPath = chat.ProjectPath
 		}
 		m.chats.mu.Unlock()
-		if state == "working" || state == "starting" {
+		if !fresh && (state == "working" || state == "starting") {
 			continue
 		}
 		m.mu.Lock()
@@ -152,7 +154,7 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		if reaction := pending.SignalReaction; reaction != nil {
 			matches = job.SignalTrigger != nil && job.SignalTrigger.ID == reaction.SubscriptionID && jobSignalTriggerMatches(job.SignalTrigger, &reaction.Event) && reaction.Event.ProjectID == workspace && reaction.Event.ProjectPath == projectPath
 		}
-		if job.ArchivedAt != nil || !job.Enabled || !matches || archived || chat == nil || state == "uncertain" {
+		if job.ArchivedAt != nil || !job.Enabled || !matches || archived || chat == nil || (!fresh && state == "uncertain") {
 			reason := "Job was disabled before dispatch"
 			if job.ArchivedAt != nil {
 				reason = "Job archived before dispatch"
@@ -172,6 +174,10 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 				status = "outcome-unknown"
 			}
 			m.finishLocked(job, pending, status, reason)
+			m.mu.Unlock()
+			continue
+		}
+		if m.uncertainExecutionLocked(jobID, executionStates) {
 			m.mu.Unlock()
 			continue
 		}

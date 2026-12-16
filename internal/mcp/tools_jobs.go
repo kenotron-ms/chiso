@@ -26,6 +26,7 @@ func registerJobTools(srv *Server) {
 		"required": []string{"events"},
 	}
 	definitionProps := map[string]any{
+		"session_mode":   map[string]any{"type": "string", "enum": []string{"reuse", "fresh"}, "description": "reuse (default) keeps context; fresh starts a new chat each run"},
 		"name":           stringProp,
 		"brief":          map[string]any{"type": "string", "description": "Standing instructions sent on each run"},
 		"schedule":       map[string]any{"type": "string", "description": "Five-field cron expression; empty for an event-only job"},
@@ -84,7 +85,7 @@ func registerJobTools(srv *Server) {
 			return jobToolRequest(pt, args, http.MethodGet, path, nil, "journal")
 		})
 
-	createProps := map[string]any{"client_ref": map[string]any{"type": "string", "description": "Unique retry key for this creation"}, "chat_id": map[string]any{"type": "string", "description": "Existing Chat that will receive each job run"}}
+	createProps := map[string]any{"client_ref": map[string]any{"type": "string", "description": "Unique retry key for this creation"}, "chat_id": map[string]any{"type": "string", "description": "Existing Chat supplying the Job configuration"}}
 	for key, value := range definitionProps {
 		createProps[key] = value
 	}
@@ -166,7 +167,7 @@ func registerJobTools(srv *Server) {
 			return jobToolRequest(pt, args, http.MethodPost, path+"/archive", map[string]any{}, "job")
 		})
 
-	srv.Register("run_job", "Queue one manual run of a Scheduled job in its existing Chat. An active run or busy Chat is refused. Reuse client_ref when retrying an uncertain call; a matching retained run is returned instead of starting another.",
+	srv.Register("run_job", "Queue one manual run using the saved session mode. An active run is refused; reuse also requires an idle Chat. Reuse client_ref when retrying an uncertain call; a matching retained run is returned instead of starting another.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{"job_id": jobProp, "client_ref": map[string]any{"type": "string", "description": "Unique retry key for this manual run"}}), "required": []string{"job_id", "client_ref"}},
 		func(args map[string]any) (string, error) {
 			path, err := jobPath(args)
@@ -234,7 +235,7 @@ func jobOptionalDefinition(args, body map[string]any) error {
 		body["signalTrigger"] = trigger
 	}
 	for _, field := range []struct{ tool, api string }{
-		{"name", "name"}, {"brief", "brief"}, {"schedule", "schedule"},
+		{"session_mode", "sessionMode"}, {"name", "name"}, {"brief", "brief"}, {"schedule", "schedule"},
 		{"schedule_label", "scheduleLabel"}, {"timezone", "timezone"},
 	} {
 		value, present, err := argStringOptional(args, field.tool)

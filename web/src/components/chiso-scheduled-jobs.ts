@@ -30,7 +30,7 @@ type SignalEvent = {id:string;type:string;source:string;subject:string;time:stri
 type SignalTrigger = {sourceJobIds:string[];types:string[];subjects?:string[];predicates?:unknown[];predicatesJson?:string;replay?:boolean;replayKey?:string;id?:string;since?:string};
 type CommandDefinition = {delivery?:string;version:number;observer:{executable:string;args:string[];timeoutSeconds:number;maxOutputBytes:number;outputContract?:string};artifact?:{name:string;version:number;source:string;sha256?:string};projection:{format:string;paths?:string[];sortArrays?:boolean;identityPath?:string};mode:string;predicate?:{op:string;path:string;value?:unknown;values?:unknown[]};continuous:boolean;ignoreInitialMatch?:boolean;intervalSeconds:number};
 type Watch = {lastSignalJson?:string;signalCount?:number;lastSignal?:SignalEvent;conditionValueJson?:string;command?:CommandDefinition;commandState?:{baseline?:{at:string;digest:string};sequence:number;lastError?:string};executionDirectory?:string;credentialContext?:string;sourceUrl:string;condition:string;state:string;checks:number;requests:number;agentInvocations:number;last?:{head:string;state:string;summary:string;at:string}};
-type Job = { signalTrigger?:SignalTrigger;signalState?:string;signalReceipts?:number;watch?:Watch; id:string; chatId:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
+type Job = { signalTrigger?:SignalTrigger;signalState?:string;signalReceipts?:number;watch?:Watch; id:string; chatId:string; sessionMode?:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
 type Run = { signalReaction?:{subscriptionId:string;event:SignalEvent;eventJson?:string};acceptedAt?:string;id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
 function runLabel(run:Run):string { return run.signalReaction ? `Signal · ${run.signalReaction.event.type}` : run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
@@ -70,6 +70,7 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private formChat = '';
   @state() private formName = '';
   @state() private formBrief = '';
+  @state() private formSessionMode = 'reuse';
   @state() private formSchedule = 'weekdays at 9am';
   @state() private formScheduleEnabled = true;
   @state() private formKnowledge = false;
@@ -297,6 +298,7 @@ export class ChisoScheduledJobs extends LitElement {
     }
     this.editorChat=chat;
     this.editorJob=existing?.id || ''; this.formChat=chatID;
+    this.formSessionMode=existing?.sessionMode || 'reuse';
     this.formName=existing?.name || chat?.title || '';
     this.formBrief=existing?.brief || '';
     this.formSchedule=existing?.scheduleLabel || existing?.schedule || 'weekdays at 9am';
@@ -368,7 +370,7 @@ export class ChisoScheduledJobs extends LitElement {
       const predicates:unknown=this.formSignals?JSON.parse(this.formSignalPredicates):[];
       if(!Array.isArray(predicates)) throw new Error('Data conditions must be a JSON array.');
       const signalTrigger=this.formSignals?{sourceJobIds:this.formSignalSources,types:lines(this.formSignalTypes),subjects:lines(this.formSignalSubjects),predicates,replay:this.formSignalReplay,replayKey:this.formSignalReplay?this.formSignalReplayKey:undefined}:null;
-      const payload={clientRef:this.formCreateRef,signalTrigger,knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
+      const payload={clientRef:this.formCreateRef,sessionMode:this.formSessionMode,signalTrigger,knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
       let body=JSON.stringify(payload);
       if(signalTrigger) {
         const token=crypto.randomUUID();
@@ -454,7 +456,7 @@ export class ChisoScheduledJobs extends LitElement {
           ${this.detail.knowledgeChange ? html`<p>Knowledge revision ${this.detail.knowledgeChange.revision} · ${this.detail.knowledgeChange.causeType} · ${this.detail.knowledgeChange.causeId}</p>` : nothing}
           ${this.detail.signalReaction ? html`<p>Subscription ${this.detail.signalReaction.subscriptionId}<br>Event ${this.detail.signalReaction.event.id}<br>${this.detail.signalReaction.event.type} · ${this.detail.signalReaction.event.subject}<br>${this.detail.acceptedAt ? `Agent accepted ${timeLabel(this.detail.acceptedAt)}` : 'Awaiting confirmed agent admission'}</p><details><summary>Signal event JSON</summary><pre>${this.detail.signalReaction.eventJson || JSON.stringify(this.detail.signalReaction.event,null,2)}</pre></details>` : nothing}
           ${this.detail.summary ? html`<p>${this.detail.summary}</p>` : nothing}
-          ${renderChatReference({sessionId:current.chatId, host:''}, current.name, {label:title => `Open job chat: ${title}`})}
+          ${this.detail.chatId ? renderChatReference({sessionId:this.detail.chatId, host:''}, current.name, {label:title => `Open run chat: ${title}`}) : nothing}
           <h3 style="margin-top:var(--ui-space-7)">Run log</h3>
           ${(this.detail.logs || []).map(log => html`<div class="log">
             <time>${new Date(log.at).toLocaleTimeString()}</time>
@@ -537,7 +539,7 @@ export class ChisoScheduledJobs extends LitElement {
       @dismiss=${() => { this.editorOpen = false; this.error = ''; }}>
       <div class="editor">
         <h2>${title}</h2>
-        <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.'}</p>
+        <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'Runs inherit this chat’s settings and permissions.'}</p>
         ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? this.formCommand ? 'command' : 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'},{value:'command',label:'Command watch'}]} @change=${(event:Event) => {const value=(event.target as ChisoUISelect).value;this.formWatch=value!=='agent';this.formCommand=value==='command';}}></chiso-ui-select>` : nothing}
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
@@ -554,7 +556,10 @@ export class ChisoScheduledJobs extends LitElement {
           @input=${(event:InputEvent) => { this.formBrief = (event.target as ChisoUITextArea).value; }}></chiso-ui-text-area>
         <chiso-ui-button class="field" size="small" variant="quiet" ?disabled=${!this.formChat || !!this.busy}
           @click=${() => void this.useLatestChatAnswer()}>Use the latest chat answer as a draft</chiso-ui-button>
-        <div class="hint">Review the draft before saving. Changes apply to future runs; active runs keep their previous revision.</div>
+        <div class="hint">Changes apply to future runs.</div>
+        <chiso-ui-select class="field" label="Run conversation" .value=${this.formSessionMode}
+          .options=${[{value:'reuse',label:'Same chat'},{value:'fresh',label:'New chat each run'}]}
+          @change=${(event:Event) => { this.formSessionMode = (event.target as ChisoUISelect).value; }}></chiso-ui-select>
         <section class="trigger-group" aria-label="Schedule trigger">
           <h3>Schedule</h3>
           <chiso-ui-switch layout="row" label="Run on a schedule" .checked=${this.formScheduleEnabled}
