@@ -84,6 +84,8 @@ export class PiStream {
     const snapshot = await this.goalRPC('snapshot');
     if (snapshot.sessionId !== this.native.sessionId) throw new Error('Pi goal session changed');
     const goal = snapshot.goal;
+    if (goal?.objective?.length === 12000 && goal.objective.endsWith('…'))
+      throw new Error('Pi goal is too long');
     const state = { running: 'active', idle: 'active', paused: 'paused', blocked: 'blocked',
       budget_limited: 'paused', complete: 'complete' }[goal?.status?.code];
     if (goal && !state) throw new Error('Pi goal state unavailable');
@@ -114,7 +116,8 @@ export class PiStream {
     if (this.goalPending) throw new Error('Pi goal control pending; inspect its receipt');
     if (cmd.action !== 'pause' && (this.session.busy || !this.native.isIdle))
       throw new Error('Pause the current Pi turn first');
-    if (cmd.action === 'set' && (!cmd.objective || cmd.objective.length > 12000 ||
+    if (cmd.action === 'set' && (!cmd.objective || cmd.objective !== cmd.objective.trim() || cmd.objective.length > 12000 ||
+      cmd.objective.length === 12000 && cmd.objective.endsWith('…') ||
       cmd.objective.includes('\r') || /^\s*Verification contract:\s*.+$/im.test(cmd.objective)))
       return { unsupported: true, message: 'Pi cannot preserve this condition exactly' };
     this.goalPending = true;
@@ -261,16 +264,27 @@ export class PiStream {
 
   async interrupt(canInterrupt = () => true) {
     if (!canInterrupt()) return { status: 'not-current' };
-    this.cancelled = true;
     // Abort alone cannot cancel an extension's already scheduled next run.
-    // Pause through its own control path, including at an idle boundary.
-    const snapshot = await this.readGoalSnapshot();
-    if (!canInterrupt()) return { status: 'not-current' };
-    if (snapshot.goal && snapshot.goalState === 'active') {
-      await this.goalRPC('action', { name: 'pause' });
-      await this.publishGoal();
+    // Use native identity/status here so Stop also works when the objective
+    // exceeds the host API's snapshot limit and cannot be mirrored exactly.
+    let snapshot;
+    try { snapshot = await this.goalRPC('snapshot'); }
+    catch (error) {
+      if (canInterrupt()) await this.native.abort();
+      throw error;
     }
-    await this.native.abort();
+    if (!canInterrupt()) return { status: 'not-current' };
+    this.cancelled = true;
+    try {
+      if (snapshot.sessionId !== this.native.sessionId) throw new Error('Pi goal session changed');
+      if (snapshot.goal && ['running', 'idle'].includes(snapshot.goal.status?.code)) {
+        const result = await this.goalRPC('action', { name: 'pause' });
+        if (result.snapshot?.goal?.id !== snapshot.goal.id || result.snapshot.goal.status?.code !== 'paused')
+          throw new Error('Pi goal pause unconfirmed');
+      }
+    } finally { await this.native.abort(); }
+    try { await this.publishGoal(); }
+    catch (error) { this.emit(this.session.id, 'goal.capability', { message: error.message || 'Pi goal unavailable' }); }
     return { status: 'accepted' };
   }
 

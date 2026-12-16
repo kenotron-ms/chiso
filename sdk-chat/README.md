@@ -101,9 +101,12 @@ Qualification is pending: Pi remains ineligible for scheduled Work until a
 real authenticated Pi/browser/sessiond run proves tool execution, autonomous
 continuation, scoped MCP and revision-bound Work completion. Headless Clear and
 setting a new goal while paused are not supported by this package's host API.
-Conditions exceeding its 12,000-character snapshot limit or using its normalizing
-`Verification contract:` syntax are refused before mutation to retain the exact
-filed condition. Those limits require upstream host-API support rather than an
+Conditions exceeding its 12,000-character snapshot limit or using normalizing
+whitespace, carriage returns or `Verification contract:` syntax are refused
+before mutation to retain the exact filed condition. Truncated observations of
+goals created outside Chiso are refused too; Stop can still pause their native
+scheduler without publishing a shortened condition. These limits require
+upstream host-API support rather than an
 application-owned goal loop.
 
 OpenCode uses the documented `opencode acp` transport. Each chat owns an
