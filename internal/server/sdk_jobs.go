@@ -734,7 +734,7 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 			return
 		}
 		if err := m.chats.resume(ctx, chat); err != nil {
-			m.failDispatch(job.ID, runID, "Could not load execution chat: "+err.Error(), true)
+			m.failDispatch(job.ID, runID, "Could not load execution chat: "+err.Error(), false)
 			return
 		}
 		notice, boundaryTokens := m.chats.pendingWorkBoundaryNotice(chat.ID)
@@ -777,6 +777,11 @@ func (m *sdkJobs) dispatch(parent context.Context, job sdkJob, runID string) {
 	}
 }
 func (m *sdkJobs) failDispatch(jobID, runID, message string, uncertain bool) {
+	// Keep chat uncertainty and Job admission atomic. A send can time out
+	// before any native start event reaches Go; its old ready state does not
+	// prove this execution ended. No native call runs under these locks.
+	m.chats.mu.Lock()
+	defer m.chats.mu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	job, run := m.jobs[jobID], m.runs[runID]
@@ -791,6 +796,19 @@ func (m *sdkJobs) failDispatch(jobID, runID, message string, uncertain bool) {
 			return
 		}
 		status = "outcome-unknown"
+		if chat := m.chats.chats[run.ChatID]; chat != nil && !chat.Archived {
+			previous := *chat
+			chat.State = "uncertain"
+			chat.LastActivity = "Delivery uncertain"
+			chat.UpdatedAt = time.Now().UTC()
+			if err := m.chats.saveLocked(chat); err != nil {
+				*chat = previous
+				m.appendLogLocked(run, "error", "Could not persist delivery uncertainty: "+err.Error())
+				_ = m.saveRunLocked(run)
+				return // Retain the active slot while uncertainty cannot be persisted.
+			}
+			m.chats.notifyChatSnapshotLocked(chat)
+		}
 	}
 	m.finishLocked(job, run, status, message)
 }
