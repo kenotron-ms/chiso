@@ -141,15 +141,6 @@ func libraryCommand(d libraryAgentDefinition) string {
 			return command
 		}
 	}
-	if d.ID == "antigravity" {
-		dir, err := antigravityCLIManagedDir()
-		if err == nil {
-			p := filepath.Join(dir, "agy")
-			if _, err := os.Lstat(p); err == nil {
-				return p
-			}
-		}
-	}
 	return d.Command
 }
 
@@ -171,6 +162,11 @@ func libraryLocalFacts(d libraryAgentDefinition) (path, installation, fingerprin
 		}
 		for _, dir := range []string{"/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin"} {
 			candidates = append(candidates, filepath.Join(dir, command))
+		}
+		if d.ID == "antigravity" {
+			if dir, err := antigravityCLILegacyManagedDir(); err == nil {
+				candidates = append(candidates, filepath.Join(dir, "agy"))
+			}
 		}
 	}
 	installation = "absent"

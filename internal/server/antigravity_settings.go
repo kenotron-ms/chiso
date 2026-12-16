@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"unicode"
@@ -90,7 +89,7 @@ func (s *Server) handleAntigravityAuth(w http.ResponseWriter, r *http.Request) {
 		// New native processes read the selected mode and the scoped key.
 		s.sdkChats.reads.invalidateOperation("antigravity:catalog")
 	}
-	_, supported := antigravityCLIArchives[runtime.GOOS+"/"+runtime.GOARCH]
+	supported := antigravityCLIInstallSupported()
 	reason := ""
 	if !supported {
 		reason = antigravityUnsupportedReason

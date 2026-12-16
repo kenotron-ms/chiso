@@ -79,6 +79,13 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 		executable = libraryCommand(d)
 	}
 	path, err := sdkExecutablePath(executable)
+	if harness == "antigravity" {
+		if resolved := antigravityCLIPath(); resolved != "" {
+			if found, findErr := sdkExecutablePath(resolved); findErr == nil {
+				path, err = found, nil
+			}
+		}
+	}
 	if harness == "opencode" {
 		if selectedPath, selectedVersion, selectedErr := sdkOpenCodeExecutable(ctx); selectedErr == nil {
 			path, status.Version, err = selectedPath, selectedVersion, nil
@@ -99,6 +106,11 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 			}
 		}
 	}
+	if harness == "antigravity" && status.Installed && !c.disabled {
+		status.LatestVersion = c.latestAntigravityVersion(ctx)
+		status.UpdateAvailable = olderAgentVersion(status.Version, status.LatestVersion)
+		return status
+	}
 	if harness == "codex" && status.Installed && !c.disabled {
 		target, err := resolveCodexUpdate(ctx, path, status.Version)
 		if err != nil {
@@ -115,6 +127,76 @@ func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harnes
 		status.UpdateAvailable = status.Installed && olderAgentVersion(status.Version, status.LatestVersion)
 	}
 	return status
+}
+
+func (c *codingAgentVersionCache) latestAntigravityVersion(ctx context.Context) string {
+	const key = "antigravity:github-release"
+	c.refreshMu.Lock()
+	if c.registry == nil {
+		c.registry = map[string]*agentRegistryCheck{}
+	}
+	check := c.registry[key]
+	if check == nil {
+		check = &agentRegistryCheck{}
+		c.registry[key] = check
+	}
+	c.refreshMu.Unlock()
+	check.mu.Lock()
+	defer check.mu.Unlock()
+	if time.Now().Before(check.nextAttempt) {
+		return ""
+	}
+	version, err := queryAntigravityReleaseVersion(ctx)
+	if ctx.Err() != nil {
+		return ""
+	}
+	if err == nil {
+		check.nextAttempt = time.Time{}
+		check.backoff = 0
+		return version
+	}
+	if check.backoff == 0 {
+		log.Printf("agent updates: antigravity release check failed; backing off (up to 24h)")
+		check.backoff = time.Hour
+	} else {
+		check.backoff = min(check.backoff*2, 24*time.Hour)
+	}
+	check.nextAttempt = time.Now().Add(check.backoff)
+	return ""
+}
+
+func queryAntigravityReleaseVersion(ctx context.Context) (string, error) {
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodHead, "https://github.com/google-antigravity/antigravity-cli/releases/latest", nil)
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return "", errors.New("unexpected release redirect status")
+	}
+	loc := resp.Header.Get("Location")
+	const marker = "/releases/tag/"
+	idx := strings.LastIndex(loc, marker)
+	if idx < 0 {
+		return "", errors.New("release tag missing from redirect")
+	}
+	version := strings.TrimPrefix(strings.TrimSpace(loc[idx+len(marker):]), "v")
+	if version == "" || agentSemver.FindString(version) != version {
+		return "", errors.New("invalid antigravity release version")
+	}
+	return version, nil
 }
 
 func (c *codingAgentVersionCache) latestNPMPackageVersion(ctx context.Context, packageName string) string {

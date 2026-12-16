@@ -223,18 +223,20 @@ export function connectorServers(mcpBin, originFile, harness = '') {
 
 export function antigravityCommand() {
   if (chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND')) return chisoEnv('MUXTERM_ACP_ANTIGRAVITY_COMMAND');
-  const stateDir = instanceStateDir();
-  const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch] || process.arch;
-  // Historical installation directory; self-updates keep using this location.
-  const managed = join(stateDir, 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
-  try { accessSync(managed, constants.X_OK); return managed; } catch { /* Try the user's CLI. */ }
   for (const directory of (process.env.PATH || '').split(delimiter)) {
     if (!isAbsolute(directory)) continue;
     const command = join(directory, 'agy');
     try { if (statSync(command).isFile()) { accessSync(command, constants.X_OK); return command; } }
     catch { /* Try the next directory. */ }
   }
-  return join(homedir(), '.local', 'bin', 'agy');
+  const local = join(homedir(), '.local', 'bin', 'agy');
+  try { if (statSync(local).isFile()) { accessSync(local, constants.X_OK); return local; } }
+  catch { /* Try the legacy Chiso-managed installation. */ }
+  const stateDir = instanceStateDir();
+  const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch] || process.arch;
+  const legacyManaged = join(stateDir, 'antigravity-cli', '1.5.15', `${process.platform}-${arch}`, 'agy');
+  try { accessSync(legacyManaged, constants.X_OK); return legacyManaged; } catch { /* Fall back to default path. */ }
+  return local;
 }
 
 export function antigravityMode() {
