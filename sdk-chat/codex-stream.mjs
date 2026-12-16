@@ -422,10 +422,18 @@ export class CodexStream {
       // Resume changes status on the current native objective. Sending the
       // ledger's saved text here would undo an agent edit racing this control.
       const current = action === 'resume' ? await this.readGoal() : null;
-      result = await this.request('thread/goal/set', { threadId: this.session.nativeId,
-        ...(action === 'set' || action === 'resume' && !current.goal ? { objective } : {}),
-        ...(action === 'pause' || (action === 'set' && paused) ? { status: 'paused' }
-          : action === 'resume' || action === 'set' ? { status: 'active' } : {}) });
+      try {
+        result = await this.request('thread/goal/set', { threadId: this.session.nativeId,
+          ...(action === 'set' || action === 'resume' && !current.goal ? { objective } : {}),
+          ...(action === 'pause' || (action === 'set' && paused) ? { status: 'paused' }
+            : action === 'resume' || action === 'set' ? { status: 'active' } : {}) });
+      } catch (error) {
+        // Preserve a definitive native refusal, without imposing that provider's
+        // limit on Chiso storage or on other native adapters.
+        if (/^goal objective must be at most [0-9]+ characters$/i.test(error.message || ''))
+          return { unsupported: true, message: error.message };
+        throw error;
+      }
       if (!result.goal?.objective || !result.goal?.status) throw new Error('Native goal acknowledgement has no goal snapshot; inspect before retrying');
     }
     return { ...await this.readGoal(), native: result };

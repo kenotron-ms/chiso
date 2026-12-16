@@ -84,7 +84,7 @@ func workGraphOrder(req workGraphFiling) ([]workGraphNode, error) {
 		title := strings.ToLower(strings.TrimSpace(node.Title))
 		if node.Key == "" || strings.TrimSpace(node.Key) != node.Key || len(node.Key) > 64 || title == "" || len(node.Title) > 200 ||
 			strings.TrimSpace(node.Brief) == "" || len(node.Brief) > 32<<10 || strings.TrimSpace(node.Acceptance) == "" ||
-			len(node.Acceptance) > 16<<10 || len(node.NextAction) > 4096 || len([]rune(node.Goal)) > 4000 {
+			len(node.Acceptance) > 16<<10 || len(node.NextAction) > 4096 {
 			return nil, fmt.Errorf("invalid Work graph node %q", node.Key)
 		}
 		if _, exists := nodes[node.Key]; exists || titles[title] {

@@ -735,7 +735,7 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		GitHubOriginal    *workGitHubIssue  `json:"githubOriginal"`
 		PlanProtocol      string            `json:"planProtocol"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req) != nil || strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || strings.TrimSpace(req.Title) == "" || len(req.Title) > 200 || len(req.Brief) > 32<<10 || !validWorkHarness(req.Harness) || len(req.Source) > 4096 || len(req.NextAction) > 4096 || len(req.Acceptance) > 16<<10 || len([]rune(req.GoalCondition)) > 4000 || len(req.SessionIDs) > 32 || len(req.DependsOn) > 32 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil || strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || strings.TrimSpace(req.Title) == "" || len(req.Title) > 200 || len(req.Brief) > 32<<10 || !validWorkHarness(req.Harness) || len(req.Source) > 4096 || len(req.NextAction) > 4096 || len(req.Acceptance) > 16<<10 || len(req.SessionIDs) > 32 || len(req.DependsOn) > 32 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) {
 		http.Error(w, "clientRef and title required", 400)
 		return
 	}
@@ -1162,7 +1162,7 @@ type sdkWorkUpdateRequest struct {
 
 func (s *Server) handleSDKWorkUpdate(w http.ResponseWriter, r *http.Request) {
 	var req sdkWorkUpdateRequest
-	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
 		http.Error(w, "invalid work update", http.StatusBadRequest)
 		return
 	}
@@ -1180,7 +1180,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || len([]rune(req.Summary)) > 160 || strings.ContainsAny(req.Summary, "\r\n") || len(req.Text) > 16<<10 || (req.Title != nil && (strings.TrimSpace(*req.Title) == "" || len(*req.Title) > 200)) || (req.Brief != nil && len(*req.Brief) > 32<<10) || (req.Harness != nil && !validWorkHarness(*req.Harness)) || (req.Acceptance != nil && len(*req.Acceptance) > 16<<10) || (req.GoalCondition != nil && (strings.TrimSpace(*req.GoalCondition) == "" || len([]rune(*req.GoalCondition)) > 4000)) || (req.DesignPreview != nil && !validWorkDesignPreview(req.DesignPreview)) || len(req.Progress) > 4096 || (req.Readiness != nil && !validWorkReadiness(*req.Readiness)) || (req.NextAction != nil && len(*req.NextAction) > 4096) || len(req.Outcome) > 16<<10 || len(req.Evidence) > 20 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) || (req.DependsOn != nil && len(*req.DependsOn) > 32) || (req.Status != "" && !validWorkStatus(req.Status)) || (req.OwnerSessionID != nil && len(*req.OwnerSessionID) > 256) || (req.ReviewerSessionID != nil && len(*req.ReviewerSessionID) > 256) || (req.BlockedReason != nil && len(*req.BlockedReason) > 4096) || len(req.StepUpdates) > 24 || len(req.PlanReason) > 2048 || (req.PlanProtocol != nil && len(*req.PlanProtocol) > 2048) || (req.Execution == nil && req.ResolveRun == nil && req.Summary == "" && req.Text == "" && req.Title == nil && req.Brief == nil && req.Harness == nil && req.Acceptance == nil && req.GoalCondition == nil && req.DesignPreview == nil && req.Readiness == nil && req.Status == "" && req.Progress == "" && req.NextAction == nil && req.Outcome == "" && req.LinkedSessionID == "" && req.ProjectIDs == nil && req.Labels == nil && req.OwnerSessionID == nil && req.ReviewerSessionID == nil && req.BlockedReason == nil && req.NeedsHuman == nil && req.DependsOn == nil && req.Plan == nil && req.PlanProtocol == nil && len(req.StepUpdates) == 0) {
+	if strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || len([]rune(req.Summary)) > 160 || strings.ContainsAny(req.Summary, "\r\n") || len(req.Text) > 16<<10 || (req.Title != nil && (strings.TrimSpace(*req.Title) == "" || len(*req.Title) > 200)) || (req.Brief != nil && len(*req.Brief) > 32<<10) || (req.Harness != nil && !validWorkHarness(*req.Harness)) || (req.Acceptance != nil && len(*req.Acceptance) > 16<<10) || (req.GoalCondition != nil && strings.TrimSpace(*req.GoalCondition) == "") || (req.DesignPreview != nil && !validWorkDesignPreview(req.DesignPreview)) || len(req.Progress) > 4096 || (req.Readiness != nil && !validWorkReadiness(*req.Readiness)) || (req.NextAction != nil && len(*req.NextAction) > 4096) || len(req.Outcome) > 16<<10 || len(req.Evidence) > 20 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) || (req.DependsOn != nil && len(*req.DependsOn) > 32) || (req.Status != "" && !validWorkStatus(req.Status)) || (req.OwnerSessionID != nil && len(*req.OwnerSessionID) > 256) || (req.ReviewerSessionID != nil && len(*req.ReviewerSessionID) > 256) || (req.BlockedReason != nil && len(*req.BlockedReason) > 4096) || len(req.StepUpdates) > 24 || len(req.PlanReason) > 2048 || (req.PlanProtocol != nil && len(*req.PlanProtocol) > 2048) || (req.Execution == nil && req.ResolveRun == nil && req.Summary == "" && req.Text == "" && req.Title == nil && req.Brief == nil && req.Harness == nil && req.Acceptance == nil && req.GoalCondition == nil && req.DesignPreview == nil && req.Readiness == nil && req.Status == "" && req.Progress == "" && req.NextAction == nil && req.Outcome == "" && req.LinkedSessionID == "" && req.ProjectIDs == nil && req.Labels == nil && req.OwnerSessionID == nil && req.ReviewerSessionID == nil && req.BlockedReason == nil && req.NeedsHuman == nil && req.DependsOn == nil && req.Plan == nil && req.PlanProtocol == nil && len(req.StepUpdates) == 0) {
 		http.Error(w, "clientRef and a valid work update required", 400)
 		return
 	}
@@ -1652,6 +1652,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if completion == nil && len(copy.WaitingOn) > 0 && (status == "active" || status == "review" || status == "done") {
 		h.mu.Unlock()
 		http.Error(w, "work dependencies must be done before work can start or complete", 409)
+		return
+	}
+	if req.Status == "done" && completion == nil && h.workGoalAmendmentCompletionBlockedLocked(&copy) {
+		h.mu.Unlock()
+		http.Error(w, "Confirm the applied goal before completing Work", http.StatusConflict)
 		return
 	}
 	if req.Status == "done" && completion == nil && copy.GraphID != "" && item.Status != "done" &&

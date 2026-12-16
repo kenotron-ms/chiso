@@ -728,7 +728,7 @@ export class ChisoSDKUtility extends LitElement {
         ${this.goalHistory.at(-1)?.provenance?.startsWith('native-harness:') ? html`<p class="goal-summary">Current condition observed from the native harness.</p>` : nothing}
         ${this.goalSummary ? html`<p class="goal-summary">${this.goalSummary}</p>` : nothing}
         ${this.goalEditing && this.goalEditSessionId === this.sessionId ? html`<section class="goal-editor" aria-label="Edit goal">
-          <chiso-ui-text-area class="goal-editor-field" label="Goal" .rows=${10} .maxLength=${16000} .value=${this.goalDraft}
+          <chiso-ui-text-area class="goal-editor-field" label="Goal" .rows=${10} .value=${this.goalDraft}
             description=${this.goalHumanPaused || this.goalState === 'paused' ? 'The goal will remain paused.' : 'The updated goal will keep running. Linked Work updates with it.'}
             ?disabled=${this.goalControlPending} @input=${(event:Event) => { this.goalDraft = (event.target as ChisoUITextArea).value; }}
             @keydown=${(event:KeyboardEvent) => { if (event.key === 'Escape' && !this.goalControlPending) { event.preventDefault(); event.stopPropagation(); this.cancelGoalEdit(); } }}></chiso-ui-text-area>

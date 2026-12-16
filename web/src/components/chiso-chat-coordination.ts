@@ -403,10 +403,15 @@ export class ChisoChatCoordination extends LitElement {
   }
 
   private workChatGoalPath(item?: WorkItem) {
-    if (!item?.ownerSessionId || !['active', 'blocked'].includes(item.status)) return '';
-    return `/api/sdk-chats/${encodeURIComponent(item.ownerSessionId)}/goal?workId=${encodeURIComponent(item.id)}`;
+    if (!item) return '';
+    const reserved = item.status === 'open' && !item.ownerSessionId && ['starting','sent'].includes(item.dispatch?.state || '');
+    const chatId = item.ownerSessionId || (reserved ? item.dispatch?.sessionId : '');
+    if (!chatId || (!reserved && !['active', 'blocked'].includes(item.status))) return '';
+    return `/api/sdk-chats/${encodeURIComponent(chatId)}/goal?workId=${encodeURIComponent(item.id)}`;
   }
+  private goalReadEpoch = 0;
   private async refreshWorkChatGoal() {
+    const epoch = this.goalReadEpoch;
     const path = this.workChatGoalPath(this.detail);
     if (!path) {
       this.chatGoal = undefined;
@@ -415,17 +420,18 @@ export class ChisoChatCoordination extends LitElement {
     try {
       const response = await fetch(this.path(path), { cache: 'no-store' });
       const document = response.ok ? await response.json() as WorkChatGoal : undefined;
-      if (!this.goalSending && path === this.workChatGoalPath(this.detail)) {
+      if (!this.goalSending && epoch === this.goalReadEpoch && path === this.workChatGoalPath(this.detail)) {
         this.chatGoal = document ? { path, document } : undefined;
         this.unmatchedGoalPath = response.status === 409 ? path : '';
       }
     } catch {
-      if (!this.goalSending && path === this.workChatGoalPath(this.detail)) this.chatGoal = undefined;
+      if (!this.goalSending && epoch === this.goalReadEpoch && path === this.workChatGoalPath(this.detail)) this.chatGoal = undefined;
     }
   }
   private async controlWorkChatGoal(action: 'pause' | 'resume') {
     const goal = this.chatGoal;
     if (!goal || this.goalSending || goal.path !== this.workChatGoalPath(this.detail)) return;
+    this.goalReadEpoch++;
     this.goalSending = true;
     this.navigationNotice = '';
     try {
@@ -444,6 +450,7 @@ export class ChisoChatCoordination extends LitElement {
   private async approveGoalReplacement() {
     const draft = this.replacementDraft;
     if (!draft || this.detail?.id !== draft.workId || this.goalSending) return;
+    this.goalReadEpoch++;
     this.goalSending = true;
     this.goalError = '';
     try {
@@ -451,7 +458,11 @@ export class ChisoChatCoordination extends LitElement {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clientRef: draft.clientRef, condition: draft.condition, workRevision: draft.revision, controlVersion: draft.controlVersion }),
       });
-      if (this.detail?.id === draft.workId) this.detail = item;
+      if (this.detail?.id === draft.workId) {
+        this.detail = item;
+        // A cached prior acknowledgement says nothing about this new request.
+        this.chatGoal = undefined;
+      }
       this.replacementDraft = undefined;
     } catch (error) {
       if (this.detail?.id === draft.workId) this.goalError = String(error);
@@ -464,47 +475,46 @@ export class ChisoChatCoordination extends LitElement {
     const goal = this.chatGoal;
     const path = this.workChatGoalPath(item);
     if (!path) return nothing;
-    const reservedResolve = item.execution?.target==='resolve' && Boolean(item.resolveRun);
-    if (item.goalReplacement && !reservedResolve) {
+    if (item.goalReplacement) {
       const intent = item.goalReplacement;
       return html`<section class="section">
-        <h3>Approved replacement</h3>
+        <h3>Goal update pending</h3>
         <p>${intent.condition}</p>
-        <p>The goal remains paused. Finish filing the approved condition before resuming.</p>
         <chiso-ui-button variant="secondary" ?disabled=${this.goalSending} @click=${() => {
           this.replacementDraft = { workId:item.id, revision:intent.workRevision, controlVersion:intent.controlVersion, condition:intent.condition, clientRef:intent.clientRef };
           void this.approveGoalReplacement();
-        }}>Finish replacement</chiso-ui-button>
+        }}>Finish saving</chiso-ui-button>
         ${this.goalError ? html`<p role="status">${this.goalError}</p>` : nothing}
       </section>`;
     }
     if (!goal || goal.path !== path) {
-      return this.unmatchedGoalPath === path ? html`<p role="status">The owning chat has no current goal matching this Work condition.</p>` : nothing;
+      return html`<p role="status">${this.unmatchedGoalPath === path ? 'Goal needs reconciliation' : 'Awaiting confirmation'}</p>`;
     }
     const latest = goal.document.receipts.findLast(receipt => ['pause', 'resume', 'set', 'approve', 'start', 'clear'].includes(receipt.action));
     const pending = goal.document.receipts.some(receipt => receipt.status === 'dispatching');
     const paused = goal.document.humanPaused;
     const uncertain = latest?.status === 'uncertain';
-    const detail = this.goalError || (uncertain ? latest?.detail : '');
-    const applied = goal.document.appliedRevision === goal.document.requestedRevision;
-    const draft = !reservedResolve && this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
+    const unsupported = latest?.status === 'unsupported';
+    const nativeLimit = unsupported ? latest?.detail?.match(/^goal objective must be at most ([0-9]+) characters$/i)?.[1] : undefined;
+    const applied = goal.document.requestedRevision > 0 && goal.document.appliedRevision === goal.document.requestedRevision;
+    const draft = this.replacementDraft?.workId === item.id ? this.replacementDraft : undefined;
     return html`<section class="section" aria-labelledby="work-chat-goal">
       <h3 id="work-chat-goal">Chat goal</h3>
-      ${pending || uncertain || paused || goal.document.state !== (item.status === 'done' ? 'complete' : item.status) ? html`<p role="status">${pending ? latest?.action === 'pause' ? 'Pausing…' : latest?.action === 'resume' ? 'Resuming…' : 'Awaiting confirmation' : uncertain ? 'Delivery uncertain' : paused ? 'Paused by you' : goal.document.state}</p>` : nothing}
-      ${paused && reservedResolve ? html`<p>Create new Work to use a different goal.</p>` : nothing}
-      ${!reservedResolve && paused && applied && !pending && !uncertain && item.dispatch && !draft ? html`
-        <chiso-ui-button variant="quiet" size="small" @click=${() => {
+      <p role="status">${pending ? 'Awaiting confirmation' : unsupported ? nativeLimit ? `Native limit: ${Number(nativeLimit).toLocaleString()} characters` : 'Runner update unavailable' : uncertain ? 'Delivery uncertain' : !applied ? 'Goal update unconfirmed' : paused ? 'Paused by you' : 'Goal applied'}</p>
+      ${paused && !applied ? html`<p>Paused by you</p>` : nothing}
+      ${item.dispatch && !draft ? html`
+        <chiso-ui-button variant="quiet" size="small" ?disabled=${this.goalSending} @click=${() => {
           this.goalError = '';
-          this.replacementDraft = { workId:item.id, revision:item.revision, controlVersion:goal.document.controlVersion, condition:'', clientRef:crypto.randomUUID() };
-        }}>Replace goal</chiso-ui-button>` : nothing}
+          this.replacementDraft = { workId:item.id, revision:item.revision, controlVersion:goal.document.controlVersion, condition:item.goalCondition || '', clientRef:crypto.randomUUID() };
+        }}>Edit goal</chiso-ui-button>` : nothing}
       ${draft ? html`<form class="section" @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.approveGoalReplacement(); }}>
-        <chiso-ui-text-area label="Replacement goal condition" .rows=${8} .maxLength=${4000} required .value=${draft.condition}
+        <chiso-ui-text-area label="Goal condition" .rows=${8} required .value=${draft.condition}
           @input=${(event: Event) => { this.replacementDraft = { ...draft, condition:(event.target as ChisoUITextArea).value }; }}></chiso-ui-text-area>
-        <p>The owning chat and Work history are retained. The new condition stays paused until you resume it.</p>
-        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !draft.condition.trim()} @click=${() => void this.approveGoalReplacement()}>Approve replacement</chiso-ui-button>
+        ${paused ? html`<p>Stays paused</p>` : nothing}
+        <chiso-ui-button variant="secondary" ?disabled=${this.goalSending || !draft.condition.trim() || draft.condition.trim() === item.goalCondition} @click=${() => void this.approveGoalReplacement()}>Save goal</chiso-ui-button>
         <chiso-ui-button variant="quiet" ?disabled=${this.goalSending} @click=${() => { this.replacementDraft = undefined; }}>Cancel</chiso-ui-button>
       </form>` : nothing}
-      ${detail ? html`<p role="status">${detail}</p>` : nothing}
+      ${this.goalError ? html`<p role="status">${this.goalError}</p>` : nothing}
     </section>`;
   }
 
@@ -1173,7 +1183,7 @@ export class ChisoChatCoordination extends LitElement {
       return html`<li><span class="timeline-icon">${icon('chat')}</span><div><time>${this.date(update.at)}</time><strong>Comment from ${this.actor(update.actor)} ${source}</strong><div class="comment-meta"><span class=${`comment-priority ${update.commentPriority === 'high' ? 'high' : ''}`}>${update.commentPriority === 'high' ? 'High priority' : 'Normal priority'}</span><span>${!item.ownerSessionId ? 'Awaiting owner' : unread ? 'Unread by owner' : 'Read by owner'}</span>${notice ? html`<span>Check-comments steer ${notice}</span>` : nothing}${boundary ? html`<span>${boundary === 'pending' ? 'Notice pending for next owner turn' : 'Next-turn notice sent'}</span>` : nothing}</div><p class="comment-body">${update.text}</p></div></li>`;
     }
     const mark = update.status === 'done' || update.status === 'review' || update.goalApproved ? 'check' : update.status === 'blocked' ? 'alert' : update.status === 'active' ? 'play' : update.readiness === 'ready' ? 'flag' : update.linkedSessionId || update.ownerSessionId ? 'chat' : 'clock';
-    const title = update.completion ? 'Marked complete by a human' : update.planAfter ? `Plan revised by ${this.actor(update.actor)}` : update.commentReadThrough ? 'Comments marked read' : update.commentNoticeState === 'next-turn-sent' || update.commentNoticeState === 'routine-sent' ? 'Next-turn comment notice delivered' : update.commentNoticeState ? `Check-comments steer ${update.commentNoticeState}` : update.goalApproved ? 'Goal approved' : update.goalCondition ? 'Goal drafted' : update.status === 'done' ? update.completion ? 'Marked complete by a human' : 'Work completed' : update.status === 'blocked' ? 'Blocked' : update.status === 'review' ? 'Ready for review' : update.status === 'active' ? 'Work started' : update.status ? 'Work updated' : update.readiness === 'ready' ? 'Marked ready' : update.readiness === 'held' ? 'Put on hold' : html`Update from ${this.actor(update.actor)}`;
+    const title = update.completion ? 'Marked complete by a human' : update.planAfter ? `Plan revised by ${this.actor(update.actor)}` : update.commentReadThrough ? 'Comments marked read' : update.commentNoticeState === 'next-turn-sent' || update.commentNoticeState === 'routine-sent' ? 'Next-turn comment notice delivered' : update.commentNoticeState ? `Check-comments steer ${update.commentNoticeState}` : update.summary === 'Updated the goal' ? 'Goal updated' : update.goalApproved ? 'Goal approved' : update.goalCondition ? 'Goal drafted' : update.status === 'done' ? update.completion ? 'Marked complete by a human' : 'Work completed' : update.status === 'blocked' ? 'Blocked' : update.status === 'review' ? 'Ready for review' : update.status === 'active' ? 'Work started' : update.status ? 'Work updated' : update.readiness === 'ready' ? 'Marked ready' : update.readiness === 'held' ? 'Put on hold' : html`Update from ${this.actor(update.actor)}`;
     const body = update.text || update.progress || update.outcome || update.blockedReason || '';
     const summary = update.summary?.trim() || activityPreview(body);
     const expanded = !!body && !update.completion && (!!update.summary && update.summary.trim() !== body.trim() || body.length > 160 || body.includes('\n'));
