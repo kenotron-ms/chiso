@@ -42,6 +42,12 @@ func operationPath(root, id string) string {
 // only ever returns its original invocation; a lost response cannot create a
 // second submission. The canonical tool separately fences remote effects.
 func (c Client) Begin(root, id string, request Request) (Operation, error) {
+	return c.BeginContext(context.Background(), root, id, request)
+}
+
+// BeginContext gives server-owned read-only observations the server lifetime.
+// Effectful calls continue to use Begin and retain their original receipt.
+func (c Client) BeginContext(parent context.Context, root, id string, request Request) (Operation, error) {
 	if id == "" || len(id) > 256 || root == "" {
 		return Operation{}, errors.New("private operation root and bounded identity required")
 	}
@@ -80,7 +86,7 @@ func (c Client) Begin(root, id string, request Request) (Operation, error) {
 	go func() {
 		defer liveOperations.Delete(path)
 		// This is a local observation bound. Expiry never means hosted cancellation.
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 		defer cancel()
 		result, invokeErr := c.Invoke(ctx, request)
 		finished := time.Now().UTC()

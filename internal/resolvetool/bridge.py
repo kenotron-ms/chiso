@@ -1,6 +1,7 @@
 """Chiso's process boundary to the canonical Resolve library; no service workflow here."""
 
 import asyncio
+import base64
 import contextlib
 import importlib.metadata
 import json
@@ -121,6 +122,65 @@ async def main():
                     # A private binding, once retained, is never overwritten on recovery.
                     with resolve(envelope.get("bindings_directory")) as configured:
                         client.configure(service, configured.binding(service))
+            if capability == "monitor":
+                # Internal deterministic composition of canonical reads. No
+                # service routes, models, answers or remote effects live here.
+                request = envelope["request"]
+                observed = await invoke(client, "wait", {
+                    "ref": request["ref"], "timeout_seconds": 45,
+                    "interval_seconds": 15})
+                result = observed.model_dump(mode="json")
+                result["capability"] = "monitor"
+                cursor = request.get("cursor", "")
+                try:
+                    events = await invoke(client, "evidence-read", {
+                        "ref": request["ref"], "source": "events", "cursor": cursor,
+                        "max_pages": 1, "limit": 8000,
+                        "transfer_max_bytes": 2097152, "timeout_seconds": 30})
+                except ToolError as exc:
+                    result["outcome"] = "partial"
+                    result["issues"].append({"code": exc.code, "message": str(exc)})
+                    return result
+                result["issues"] += events.model_dump(mode="json")["issues"]
+                capture = events.data.get("capture_snapshot")
+                if capture:
+                    # This exact capture was just authorized and returned by
+                    # evidence-read. Read all its retained bytes locally; the
+                    # diagnostic character window must not skip cursor events.
+                    retained = client.store.read_snapshot(capture)
+                    pages = json.loads(base64.b64decode(retained["body_base64"]))
+                    watermarks = dict(request.get("watermarks") or {})
+                    new_events = 0
+                    last_event = None
+                    for page in pages["pages"]:
+                        for event in page["response"]["events"]:
+                            attempt, producer, sequence = (event.get(k) for k in
+                                ("attempt_id", "producer_id", "sequence"))
+                            if (not isinstance(attempt, str) or not isinstance(producer, str)
+                                    or type(sequence) is not int or sequence < 0):
+                                result["outcome"] = "partial"
+                                result["issues"].append({"code": "event_identity_unavailable",
+                                    "message": "Retain the event cursor until stream identity is available."})
+                                return result
+                            stream = json.dumps([attempt, producer], separators=(",", ":"))
+                            if sequence > watermarks.get(stream, -1):
+                                watermarks[stream] = sequence
+                                new_events += 1
+                                last_event = {"attempt_id": attempt, "producer_id": producer,
+                                    "sequence": sequence, "record_kind": event.get("record_kind")}
+                    result["data"]["monitor_events"] = {
+                        "request_cursor": cursor,
+                        "next_cursor": pages["next_cursor"],
+                        "has_more": pages["has_more"],
+                        "capture_snapshot": capture,
+                        "capture_sha256": retained["retained_sha256"],
+                        "watermarks": watermarks, "new_events": new_events,
+                        "last_event": last_event,
+                        "event_count": sum(len(p["response"]["events"]) for p in pages["pages"]),
+                        "page_hashes": [p["raw_sha256"] for p in pages["pages"]]}
+                elif result["outcome"] == "completed":
+                    result["outcome"] = "partial"
+                return result
             result = await invoke(client, capability, envelope["request"])
             return result.model_dump(mode="json")
     except ToolError as exc:

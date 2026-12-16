@@ -45,7 +45,7 @@ func compactResolveReads(root string, calls []sdkWorkResolveCall) ([]sdkWorkReso
 		// Applied is set only after the app projects a retained result. These
 		// read-only calls have no unresolved effect to fence. Their potentially
 		// large response bodies need not be decoded again under the chat lock.
-		if call.Applied && slices.Contains([]string{"observe", "wait", "pending", "receipt"}, call.Capability) {
+		if call.Applied && slices.Contains([]string{"observe", "wait", "pending", "receipt", "monitor"}, call.Capability) {
 			settled[call.ID] = true
 		}
 	}

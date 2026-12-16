@@ -54,12 +54,22 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 				var old appNotification
 				if json.Unmarshal(scanner.Bytes(), &old) == nil {
 					h.notificationIDs[old.ID] = true
+					if old.Resolved {
+						h.notificationIDs[old.ID+":resolved"] = true
+					}
 				}
 			}
 			_ = f.Close()
 		}
 	}
-	if h.notificationIDs[n.ID] {
+	key := n.ID
+	if n.Resolved {
+		if !h.notificationIDs[n.ID] {
+			return // No attention was published for this incident.
+		}
+		key += ":resolved"
+	}
+	if h.notificationIDs[key] {
 		return
 	}
 	if n.At.IsZero() {
@@ -77,7 +87,7 @@ func (h *sdkChatHost) notifyApplicationLocked(n appNotification) {
 		}
 	}
 	if err == nil {
-		h.notificationIDs[n.ID] = true
+		h.notificationIDs[key] = true
 	}
 	if err != nil {
 		log.Printf("application notification %s: %v", n.ID, err)
