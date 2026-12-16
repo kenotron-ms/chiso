@@ -539,7 +539,7 @@ export class ChisoScheduledJobs extends LitElement {
       @dismiss=${() => { this.editorOpen = false; this.error = ''; }}>
       <div class="editor">
         <h2>${title}</h2>
-        <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'The chat remains this job’s conversation. Runs use its existing agent permissions and Work tools.'}</p>
+        <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'Runs inherit this chat’s settings and permissions.'}</p>
         ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? this.formCommand ? 'command' : 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'},{value:'command',label:'Command watch'}]} @change=${(event:Event) => {const value=(event.target as ChisoUISelect).value;this.formWatch=value!=='agent';this.formCommand=value==='command';}}></chiso-ui-select>` : nothing}
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
