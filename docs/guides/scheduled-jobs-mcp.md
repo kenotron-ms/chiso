@@ -1,6 +1,6 @@
 # Scheduled jobs through MCP
 
-Scheduled jobs are persistent Chat conversations with standing instructions, a cron schedule or Work event trigger, and a recorded run history. They are separate from sessiond triggers (`list_triggers` and related tools).
+Scheduled jobs have standing instructions, schedule or event triggers, and a stable run history. They are separate from sessiond triggers (`list_triggers` and related tools).
 
 The MCP server exposes these tools:
 
@@ -21,6 +21,10 @@ All nine tools accept `machine`. Omit it or use `local` for this server. For a r
 Create a Chat with `spawn_chat` or choose an existing Chat from `list_chat_sessions`. A Chat can own one agent job and receive multiple PR watches. For `create_job`, supply `chat_id`, `name`, `brief`, and a stable `client_ref`, plus a five-field cron `schedule`, a `work_trigger`, or both. `timezone` is an IANA zone and defaults to UTC. A Work trigger has `events` (`review`, `blocked`, or `done`) and optional `project_ids` and `labels`. The server validates these fields and reports invalid definitions or busy Chats as errors.
 
 For an uncertain create or manual run response, retry with the **same** `client_ref` and request. A matching create returns the original job; a matching manual run returns the recorded run, even after it finishes. Reusing a reference for a different creation or run is an error. The Jobs screen also retains a retry reference for each uncertain manual run.
+
+`create_job` and `update_job` accept `session_mode="reuse"` (the default, including old records) or `session_mode="fresh"`. The Jobs editor calls these **Same chat** and **New chat each run**. The saved mode applies to manual, scheduled and event runs. A run retains its admitted mode and standing instructions if the Job is edited while it runs.
+
+Fresh runs create a separate native conversation with the configuration chat's project, folders, harness, settings, library sources and authorization ancestry. They receive the standing instructions and triggering event, without a copied transcript, native goal or continuation. The existing sidecar serves these sessions. Run details link to the execution chat; new conversations appear beneath the configuration chat as side chats. Job history and chat history remain available after archiving the Job. A failed or uncertain dispatch remains linked to its reserved run and is never automatically replayed.
 
 `update_job` changes only supplied fields. Set `enabled=false` to pause future scheduled and Work event fires, and `enabled=true` to resume them. Pause does not cancel a run already in progress; `run_job` can still start a manual run while a job is paused. Set `schedule=""` to remove cron scheduling when a Work trigger remains. Set `clear_work_trigger=true` to remove Work events when a cron schedule remains. An identical Work trigger edit preserves its event cursor. Changing a trigger definition or resuming it starts its cursor at the current time.
 

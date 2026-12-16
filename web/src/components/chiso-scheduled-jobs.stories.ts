@@ -200,3 +200,11 @@ export const SignalReactionHistory:Story={...DetectorSignals,play:async ({canvas
   throw new Error('Signal reaction History action did not appear');
 }};
 export const PhoneSignalReactionHistory:Story={...SignalReactionHistory,globals:{viewport:{value:'phone390',isRotated:false}}};
+
+export const FreshChatEditor: Story = {
+  ...EditJobEditor,
+  parameters: { apiFixture:jobsFixture(jobs.map(job=>({...job,sessionMode:'fresh'}))) },
+};
+export const PhoneFreshChatEditor: Story = {
+  ...FreshChatEditor, globals:{viewport:{value:'phone390',isRotated:false}},
+};

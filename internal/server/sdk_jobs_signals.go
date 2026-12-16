@@ -190,7 +190,7 @@ func (m *sdkJobs) scanDetectorSignals() {
 				job.SignalState = "queue-full"
 				break // Durable facts remain available; retry when a slot opens.
 			}
-			if event.ChatID == job.ChatID || !jobSignalTriggerMatches(job.SignalTrigger, &event) {
+			if m.byChat[event.ChatID] == job.ID || !jobSignalTriggerMatches(job.SignalTrigger, &event) {
 				job.SignalTrigger.Cursors[event.JobID] = event.Sequence
 				cursorChanged = true
 				processed++
