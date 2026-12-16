@@ -99,8 +99,16 @@ type HistoryPage = { from: number; to: number; hasMore: boolean; events: SDKEven
 type TranscriptRow = { key: string; block: Block; work?: Block[] };
 type ChatScrollAnchor = { kind:'user'|'assistant'; id?:string; at?:string; offset:number };
 type ChatScrollSnapshot = { top:number; follow:boolean; anchor?:ChatScrollAnchor };
-type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot };
+type CachedTranscript = { blocks: Block[]; chat?: SDKChat; scroll?:ChatScrollSnapshot; focusComposer?:boolean };
 const transcriptCache = new Map<string, CachedTranscript>();
+// Presentation only: startup remains owned by New Chat, with no native session yet.
+export type OpeningMessage = { id:string; text:string; at:string; attachments:NonNullable<Block['attachments']> };
+function openingBlock(message:OpeningMessage):Block {
+  return {key:1,turn:0,kind:'user',inputKind:'user',source:'browser',...message};
+}
+export function rememberAcceptedOpening(chat:SDKChat,message:OpeningMessage) {
+  transcriptCache.set(transcriptIdentity(chat.id,chat.remoteHost || ''),{chat,blocks:[openingBlock(message)],focusComposer:true});
+}
 const retainedChatViews = new Map<string, { restore: (view: ChisoSDKChat) => void; scroll:ChatScrollSnapshot }>();
 const transcriptIdentity = (id:string,host='') => browserStorageKey(JSON.stringify([BASE_PATH,host,id]));
 onMissingChat(({id,host})=>{
@@ -209,6 +217,7 @@ export class ChisoSDKChat extends LitElement {
     window.location.assign(url.href);
   }
   @property({ type: Boolean, reflect: true, attribute: 'side-mode' }) sideMode = false;
+  @property({attribute:false}) openingMessage?:OpeningMessage;
   @property() sideParentId = '';
   @property() sideRemoteHost = '';
   @property() sideTabId = '';
@@ -966,6 +975,10 @@ export class ChisoSDKChat extends LitElement {
     // viewport resize must keep header controls aligned with the chat immediately.
     if (changed.has('drawerOpen')) this.drawerMotion = true;
     else if (changed.has('drawerWidth')) this.drawerMotion = false;
+    if (changed.has('openingMessage') && this.openingMessage && !this.sessionId) {
+      this.blocks = [openingBlock(this.openingMessage)];
+      this.visibleEnd = 1;
+    }
     if (changed.has('sessionId')) { this.drawerMounted = false; this.connect(); void this.loadScheduledJob(); }
     if (this.drawerOpen) this.drawerMounted = true;
     if (changed.has('chat') || changed.has('sessionId')) {
@@ -1362,6 +1375,10 @@ export class ChisoSDKChat extends LitElement {
       this.currentTurn = Math.max(...cached.blocks.map(block => block.turn));
       this.nextBlockKey = Math.max(...cached.blocks.map(block => block.key));
       this.visibleEnd = this.transcriptRows().length;
+      if (cached.focusComposer) {
+        cached.focusComposer = false;
+        void this.updateComplete.then(() => { if (this.activeSession === cached.chat?.id) this.shadowRoot?.querySelector<HTMLTextAreaElement>('.composer-row textarea')?.focus(); });
+      }
       void this.restoreScrollAfterLayout(epoch, this.resumeScroll);
     }
     if (document.hidden) this.idleSuspended = true;
@@ -4098,6 +4115,12 @@ export class ChisoSDKChat extends LitElement {
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
   override render() {
+    if (this.openingMessage && !this.sessionId) return html`
+      <slot name="header"></slot>
+      <div class="layout"><div class="chat">
+        <div class="body scroll-edge-fade">${this.transcript([])}</div>
+        <div class="composer-wrap"><slot name="composer"></slot></div>
+      </div></div>`;
     if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?with-actions=${this.standalone} ?below-window-chrome=${this.standalone} ?with-leading=${this.compact && !this.standalone && !this.sideMode} show-on-phone>${this.compact && !this.standalone && !this.sideMode ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}${this.standalone ? this.mainAppAction('actions') : nothing}</chiso-ui-screen-header><div class="body"><chiso-ui-button @click=${this.returnToChats}>Return to chats</chiso-ui-button></div>`;
     const agents = this.agents();
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
