@@ -4118,14 +4118,14 @@ export class ChisoSDKChat extends LitElement {
       this.openWorkItem(event.detail.id, event.detail.trigger, undefined, event.detail.host, event.detail.ownerOnly);
     }} .goalText=${this.currentGoalText()} .goalLabel=${goal?.label || (this.goalDocument?.state === 'cleared' ? 'Goal cleared' : 'No goal set')} .goalSummary=${goal?.summary || ''} .goalHistory=${this.goalDocument?.revisions ?? []} .goalTransitions=${transitions.slice(-12).reverse()} .goalResumeReceipt=${(() => { const receipt = this.latestGoalControl(); return receipt?.humanIntent && receipt.revision === this.goalDocument?.requestedRevision ? {source:receipt.humanIntent.source,status:receipt.status} : undefined; })()} .goalState=${this.goalDocument?.state || ''} .goalHumanPaused=${!!this.goalDocument?.humanPaused} .goalControlPending=${this.commandPending || !!this.goalDocument?.receipts.some(receipt => receipt.status === 'dispatching')} .goalClearSupported=${this.chat?.harness !== 'copilot'} .goalRefinePending=${this.goalifyPending} .goalRefineDisabled=${this.busy} .goalFeedback=${this.goalifyError || this.goalNotice || (this.commandFailed ? this.commandNotice : '')} .goalFeedbackError=${!!this.goalifyError || !!this.goalNotice || this.commandFailed} .focused=${this.previewFocused} .touched=${this.touchedFiles()} @goal-refine=${() => void this.refineGoal(this.currentGoalText())} @goal-edit=${(event:CustomEvent<{condition:string}>) => void this.executeChatCommand({name:'goal',action:'set',condition:event.detail.condition})} @goal-control=${(event:CustomEvent<{action:'pause'|'resume'|'clear'}>) => void this.executeChatCommand({name:'goal',action:event.detail.action})} @sdk-file-reference=${this.stageFileReference} @sdk-page-prompt=${this.stagePagePrompt} @sdk-file-focus=${() => this.setPaneMode(this.previewFocused ? 'split' : 'preview')} @close=${() => this.setPaneMode('chat')}></chiso-sdk-utility>`;
   }
-  private openingActivity(label:string) {
-    return html`<div class="block work opening-activity" role="status"><div class="work-stream"><span class="pulse" aria-hidden="true"></span><span class="activity-label">${label}</span></div></div>`;
+  private openingActivity() {
+    return html`<div class="block work opening-activity" role="status"><div class="work-stream"><span class="pulse" aria-hidden="true"></span><span class="activity-label">Working…</span></div></div>`;
   }
   override render() {
     if (this.openingMessage && !this.sessionId) return html`
       <slot name="header"></slot>
       <div class="layout"><div class="chat">
-        <div class="body scroll-edge-fade">${this.transcript([])}${this.openingActivity('Starting…')}</div>
+        <div class="body scroll-edge-fade">${this.transcript([])}${this.openingActivity()}</div>
         <div class="composer-wrap"><slot name="composer"></slot></div>
       </div></div>`;
     if(this.missingChat) return html`<chiso-ui-screen-header .context=${this.sideMode ? 'modal' : 'screen'} heading="Chat unavailable" ?with-actions=${this.standalone} ?below-window-chrome=${this.standalone} ?with-leading=${this.compact && !this.standalone && !this.sideMode} show-on-phone>${this.compact && !this.standalone && !this.sideMode ? html`<chiso-ui-button slot="leading" class="mobile-nav" icon-only size="large" variant="quiet" accessible-label="Open navigation" tooltip="Navigation" @click=${() => this.dispatchEvent(new CustomEvent('drawer-toggle',{bubbles:true,composed:true}))}>${icon(Menu,{size:20})}</chiso-ui-button>` : nothing}${this.standalone ? this.mainAppAction('actions') : nothing}</chiso-ui-screen-header><div class="body"><chiso-ui-button @click=${this.returnToChats}>Return to chats</chiso-ui-button></div>`;
@@ -4159,7 +4159,7 @@ export class ChisoSDKChat extends LitElement {
 
       <div tabindex="-1" class="body scroll-edge-fade ${sideStart ? 'side-empty' : ''}" @scroll=${this.onBodyScroll} @wheel=${() => { this.historyUserInteracted = true; }} @touchstart=${() => { this.historyUserInteracted = true; }} @pointerdown=${() => { this.historyUserInteracted = true; }}>
       ${sideStart ? nothing : this.selectedAgent ? this.agentWork(agents.find(agent => agent.id === this.selectedAgent)) : this.blocks.length ? this.transcript(agents) : nothing}
-      ${this.loadingOpening && !this.selectedAgent ? this.openingActivity('Loading…') : nothing}
+      ${this.loadingOpening && !this.selectedAgent ? this.openingActivity() : nothing}
     </div>${this.showScrollBottom ? html`<div class="scroll-bottom-row"><chiso-ui-button class="scroll-bottom" variant="secondary" size="small" accessible-label="Scroll to bottom" @click=${() => void this.scrollToBottom()}>↓ Scroll to bottom</chiso-ui-button></div>` : nothing}<div class="composer-wrap">
       ${this.chat?.archived ? html`<chiso-ui-feedback kind="info" density="compact">Chat archived</chiso-ui-feedback>` : html`
 
