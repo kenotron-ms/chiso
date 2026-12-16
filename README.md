@@ -6,15 +6,11 @@ Start a chat with an agent you use, then give separate tasks to other agents as 
 
 [Website](https://chiso.ai/) · [User guide](https://chiso.ai/docs/) · [Set up Chiso](https://chiso.ai/docs/installation.html)
 
-<p align="center">
-  <img src="docs/marketing/work-digest.png" alt="Chiso's Work summary showing tasks in progress and items ready for review" width="800">
-</p>
-
 ## Why use Chiso?
 
-- **Bring your own agent setup.** Keep using the harnesses, accounts, models, and subscriptions you already chose. Terminal work needs no AI provider at all.
+- **Bring your own agent setup.** Choose a supported harness with its own provider credentials; capabilities vary by runtime. Terminal work needs no AI provider.
 - **Return to useful context.** A Go session daemon owns the real PTYs, so browser disconnects and web-server restarts do not end your shells. It restores screen state when you reconnect, including full-screen terminal apps.
-- **See the work, not just the chat.** Agent sessions have durable history and status. Work records keep outcomes, owners, blockers, and evidence visible; a scheduler can give filed work to a suitable session.
+- **See the work, not just the chat.** Durable chats, Work criteria, worker dispatch, blockers, and evidence.
 - **Take the same workspace with you.** Use the browser or install the PWA on desktop and phone. Connect project machines over SSH through one home Chiso URL when your work spans hosts.
 
 ## Get started
@@ -32,29 +28,58 @@ The Homebrew formula keeps its existing name for upgrades; `muxterm` remains a c
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kenotron-ms/chiso/main/install.sh | bash
-chiso
+"$HOME/.local/bin/chiso"
 ```
 
-The local command opens Chiso in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`. Prebuilt binaries, the macOS desktop app, and the Android app are on [GitHub Releases](https://github.com/kenotron-ms/chiso/releases/latest). You can use terminals and workspaces immediately; agent chats need the corresponding harness installed and signed in.
+The local command opens Chiso in your browser. The Linux installer can also be [downloaded and reviewed before running](docs/guides/installation-and-updates.md#linux); it installs under your home directory without `sudo`.
+
+[Latest CLI downloads](https://github.com/kenotron-ms/chiso/releases/latest): Linux and macOS (amd64/arm64); no Windows binaries.
+
+[App downloads (v0.60.86)](https://github.com/kenotron-ms/chiso/releases/tag/v0.60.86): Apple-silicon Mac app (DMG/ZIP) and ARM64 Android APK.
 
 **Android**
 
-The [Android app](android/README.md) installs a local Debian workspace with
-Node.js, Python, Go and Git. It uses AVF on supported phones with the one-time
-development grants, and UML otherwise. Projects and agents stay on the phone.
+The [Android app](android/README.md) provides an on-device Debian workspace with Node.js, Python, Go, and Git.
 
-| To use | Set up your existing account |
+AVF on supported phones with one-time development grants; UML on other supported ARM64 devices.
+
+### Choose an agent
+
+Terminal use needs no AI setup. For chats, open **Settings → AI**.
+
+SDK-backed chats require Node.js 22.19+ and npm on the Chiso server.
+
+| Harness | Setup |
 | --- | --- |
-| Codex | Install Codex and run `codex login`. |
-| Claude Code | Install Claude Code and run `claude` to sign in. |
-| Amplifier | [Install Amplifier](https://github.com/microsoft/amplifier-app-cli#installation) and run `amplifier init` to select a provider and model. |
+| Codex | Codex installed; `codex login` |
+| Claude Code | Claude Code installed; `claude` to sign in |
+| GitHub Copilot, OpenCode | Native harness installation and account/provider setup |
+| Antigravity | Install `agy` through Settings; choose Google sign-in or Gemini API key |
+| Pi, DeepSeek Harness | SDK integrations with configured provider credentials; chat only, not Work |
+| Amplifier | [Unified local service or existing host](sdk-chat/README.md#amplifier-unified-connected-host) |
 
-See [installation, service mode, and updates](docs/guides/installation-and-updates.md) for more options. An AI provider is optional for terminal use.
+New Amplifier chats use Unified; existing legacy Amplifier sessions retain their CLI-backed runtime.
+
+[Codex/Unified capabilities](docs/guides/amplifier-unified-parity.md) and [usage reporting](docs/guides/harness-usage.md) depend on the harness and configured route.
+
+### Access and execution
+
+- **Chiso login:** direct loopback access needs no login, except in reverse-proxy mode; remote password login uses the Linux server owner's PAM account.
+- **macOS:** local use supported; no macOS password-login backend.
+- **Android:** app-private mutual TLS, separate from desktop browser login.
+- **SSH Remotes:** project machines with a compatible running Chiso server and noninteractive SSH key access. [Remote setup](docs/guides/remote-projects-and-chats.md).
+- **Sandboxes:** saved Resolve execution connections, separate from harness choice and SSH Remotes. [Connection contract](docs/guides/execution-connections-provider-contract.md).
+
+Work uses its selected harness and machine. Resolve runs hosted work, with final verification by the coordinator.
+
+**Forget** removes a saved Sandbox choice without changing existing Work.
+
+See [installation, service mode, and updates](docs/guides/installation-and-updates.md) for deployment options.
 
 ## A good first workflow
 
 1. **Start a chat in a project folder.** Choose an agent and ask it to help you plan a small project.
-2. **Hand off a task.** Ask the chat to draft a Work item. Review what the worker will deliver and start it when you’re ready.
+2. **Hand off a task.** Choose a harness with Work support. Request a draft if you want to review before filing; filed Work can dispatch automatically.
 3. **Check the result.** Use Work to see who’s working on what and which tasks need your review. Open the worker’s chat or browse the project files to see the details.
 
 | When you want to… | Use |
@@ -69,20 +94,36 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Keep terminals alive.** Named workspaces and resizable splits are backed by a standalone session daemon. Reconnection replays a cell-grid screen snapshot instead of relying on a raw byte stream, so tools such as vim and htop return at the current window size. The browser UI runs on Lit, dockview, and xterm.js.
 
-**Work across harnesses.** Chiso starts and tracks supported coding agents with native session lifecycle reporting. Chats and their history are first-class, whether or not a terminal is attached. Durable chat history and the Work view help you understand the whole fleet. [Read the session model](VISION.md).
+**Chat in native sessions.** Durable history and resumable harness sessions without a required terminal attachment.
 
-**Keep the project in view.** The Files pane can browse and preview files beside a terminal or chat.
+| Harness | Mid-turn steering | Goals |
+| --- | --- | --- |
+| Codex, GitHub Copilot | Native steering | Native goals; Codex uses its experimental goal API |
+| Claude Code | Live SDK input | Native `/goal` |
+| Antigravity | Concurrent native correction | Advertised native `/goal` |
+| OpenCode | Requires an advertised steering extension | Chiso-managed Work goals |
+| Amplifier Unified | Active-generation correction | Chiso-managed Work goals; compatible same-host session tools and bundle required |
+| Legacy Amplifier | Native loop-live steering | Native loop-live goals |
+| Pi | Native steering | No Work goal lifecycle |
+| DeepSeek Harness | Stop before sending another message | No Work goal lifecycle |
+
+[Goal and Work support](docs/guides/work-goal-completion.md) depends on runtime capabilities; OpenCode Work also requires resumable history.
+
+**Keep the project in view.** Projects group chats around a folder; Files offers browsing, search, and previews, with text editing and uploads in local chat contexts.
+
+**Save context beside chat.** Chat-scoped Notes support rich-text editing and autosave where available.
+
+**Build project memory.** Opt-in learning, knowledge sources, and selected Library context for chats; background processing currently requires Codex/OpenAI or Claude/Anthropic.
+
+**Run standing instructions.** [Scheduled jobs](docs/guides/scheduled-jobs-mcp.md) keep versioned instructions and run history, with schedules and Work-event triggers.
+
+**Speak or dictate.** [Voice](docs/guides/voice-providers.md) offers OpenAI-compatible and Gemini Live sessions for supported chats. Gemini Live reads task context; voice task actions use OpenAI GPT-Live. Dictation fills an unsent draft.
+
+**Follow outcomes across the app.** Work tracks criteria, workers, blockers, and evidence; **Watch Work** opts selected items into app-wide floating bubbles.
 
 **Move between machines.** A home Chiso URL can connect to projects and agent sessions on SSH machines while their files, processes, and sign-ins stay there. [Set up remote projects](docs/guides/remote-projects-and-chats.md).
 
 **Connect your other tools.** `chiso mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md).
-
-<details>
-<summary>See Terminal and Files side by side</summary>
-
-<img src="docs/verification/single-terminal/file-preview.png" alt="Browser capture of a persistent terminal beside a file preview" width="900">
-
-</details>
 
 ## How it works
 
