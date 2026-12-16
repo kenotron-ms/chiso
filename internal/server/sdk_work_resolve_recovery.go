@@ -21,7 +21,7 @@ func effectiveResolveCall(root string, call sdkWorkResolveCall) (string, error) 
 			capability = request.Capability
 		}
 	}
-	if !resolveAPICapability(capability) && !slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive", "receipt", "observe", "wait", "pending"}, capability) {
+	if !resolveAPICapability(capability) && !slices.Contains([]string{"submit-goal", "continue-submit-goal", "answer", "receive", "receipt", "observe", "wait", "pending", "monitor"}, capability) {
 		return "", fmt.Errorf("retained recovery capability is unavailable")
 	}
 	return capability, nil

@@ -40,19 +40,21 @@ type sdkWorkResolveCall struct {
 // Scope is app-owned. Full invocations, exact questions and private receipts
 // remain in the private tool directory rather than public progress summaries.
 type sdkWorkResolveTool struct {
-	NextSequence             uint64               `json:"nextSequence,omitempty"`
-	ReportSequence           uint64               `json:"reportSequence,omitempty"`
-	ReceiveGeneration        int                  `json:"receiveGeneration,omitempty"`
-	ReceiveGenerationVersion int                  `json:"receiveGenerationVersion,omitempty"`
-	SubmissionDigest         string               `json:"submissionDigest,omitempty"`
-	Source                   sdkWorkResolveSource `json:"source"`
-	Model                    json.RawMessage      `json:"model"`
-	Calls                    []sdkWorkResolveCall `json:"calls"`
-	Reference                json.RawMessage      `json:"reference,omitempty"`
-	Continuation             string               `json:"continuation,omitempty"`
-	ContinuationParent       string               `json:"continuationParent,omitempty"`
-	Received                 bool                 `json:"received"`
-	ReceivedPath             string               `json:"receivedPath,omitempty"`
+	Monitor                  *sdkWorkResolveMonitor `json:"monitor,omitempty"`
+	ReportObservedAt         time.Time              `json:"reportObservedAt,omitempty"`
+	NextSequence             uint64                 `json:"nextSequence,omitempty"`
+	ReportSequence           uint64                 `json:"reportSequence,omitempty"`
+	ReceiveGeneration        int                    `json:"receiveGeneration,omitempty"`
+	ReceiveGenerationVersion int                    `json:"receiveGenerationVersion,omitempty"`
+	SubmissionDigest         string                 `json:"submissionDigest,omitempty"`
+	Source                   sdkWorkResolveSource   `json:"source"`
+	Model                    json.RawMessage        `json:"model"`
+	Calls                    []sdkWorkResolveCall   `json:"calls"`
+	Reference                json.RawMessage        `json:"reference,omitempty"`
+	Continuation             string                 `json:"continuation,omitempty"`
+	ContinuationParent       string                 `json:"continuationParent,omitempty"`
+	Received                 bool                   `json:"received"`
+	ReceivedPath             string                 `json:"receivedPath,omitempty"`
 }
 
 var resolveSourceRevision = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -511,6 +513,9 @@ func (s *Server) handleSDKWorkResolve(w http.ResponseWriter, r *http.Request) {
 	tool.NextSequence++
 	call := sdkWorkResolveCall{Sequence: tool.NextSequence, ID: callID, ClientRef: req.ClientRef, Capability: req.Capability, EffectiveCapability: capability, RecoveryOf: recoveryOf}
 	tool.Calls = append(tool.Calls, call)
+	if (req.Capability == "submit" || req.Capability == "submit-goal") && tool.Monitor == nil {
+		tool.Monitor = &sdkWorkResolveMonitor{}
+	}
 	run.Tool = &tool
 	copy := *item
 	copy.ResolveRun = &run
@@ -673,10 +678,23 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 	if reportedOutcome == "" && data.GoalOutcome != "unverified" && !resolveAPICapability(operation.Result.Capability) && operation.Result.Capability != "receive" {
 		reportedOutcome = data.GoalOutcome // Older retained observation format.
 	}
-	if reportSequence >= tool.ReportSequence && (data.Lifecycle != "" || reportedOutcome != "") {
-		tool.ReportSequence = reportSequence
+	observedAt := resolveResultObservedAt(operation.Result)
+	fresh := observedAt.IsZero() && tool.ReportObservedAt.IsZero() || !observedAt.IsZero() && !observedAt.Before(tool.ReportObservedAt)
+	ordered := reportSequence >= tool.ReportSequence
+	if !observedAt.IsZero() && !tool.ReportObservedAt.IsZero() {
+		// A long native wait may finish after a later-admitted manual read.
+		// Actual collection time owns freshness; admission order is a fallback.
+		ordered = fresh
+	}
+	if ordered && fresh && (data.Lifecycle != "" || reportedOutcome != "") {
+		tool.ReportSequence = max(reportSequence, tool.ReportSequence)
+		if !observedAt.IsZero() {
+			tool.ReportObservedAt = observedAt
+		}
 		if data.Lifecycle != "" {
-			run.Lifecycle = data.Lifecycle
+			if !resolveTerminalLifecycle(run.Lifecycle) || resolveTerminalLifecycle(data.Lifecycle) {
+				run.Lifecycle = data.Lifecycle
+			}
 			if slices.Contains([]string{"completed", "failed", "cancelled"}, data.Lifecycle) && !slices.Contains([]string{"received", "verified"}, run.Phase) {
 				run.Phase = "finished"
 			}
@@ -724,6 +742,11 @@ func (h *sdkChatHost) projectResolveResultLocked(item *sdkWorkItem, operation re
 			if !sameReturn {
 				run.Verification = ""
 			}
+		}
+	}
+	if operation.Result.Capability == "monitor" {
+		if err := projectResolveMonitor(&run, &tool, operation); err != nil {
+			return err
 		}
 	}
 	run.Tool = &tool

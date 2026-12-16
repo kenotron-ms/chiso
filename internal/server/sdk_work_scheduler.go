@@ -70,6 +70,12 @@ func (h *sdkChatHost) workEligibleLocked(item *sdkWorkItem, allowFailedDispatch 
 }
 
 func (s *Server) workLoop(ctx context.Context) {
+	monitorDone := make(chan struct{})
+	go func() {
+		defer close(monitorDone)
+		s.sdkChats.resolveMonitorLoop(ctx)
+	}()
+	defer func() { <-monitorDone }()
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	s.reconcileWork(ctx)

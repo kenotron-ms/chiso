@@ -133,7 +133,7 @@ func initializeResolveSequences(run *sdkWorkResolveRun, tool *sdkWorkResolveTool
 func resolveReportSequence(root string, call sdkWorkResolveCall, calls []sdkWorkResolveCall, result *resolvetool.Result) (uint64, error) {
 	// A recovered observation actually fetches current status again. Receiving
 	// and preparation recovery instead replay their original immutable receipt.
-	if result.Capability == "observe" || result.Capability == "wait" || result.Capability == "pending" {
+	if result.Capability == "observe" || result.Capability == "wait" || result.Capability == "pending" || result.Capability == "monitor" {
 		return call.Sequence, nil
 	}
 	source, _, err := resolveProjectionSource(root, call, calls)

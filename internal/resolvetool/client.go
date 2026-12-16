@@ -10,7 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"syscall"
+	"time"
 )
 
 //go:embed bridge.py
@@ -19,6 +22,8 @@ var bridge string
 // Client discovers the app-managed API environment. Python is a legacy operator override.
 type Client struct {
 	Python string
+	// Monitor-only process lease; inherited so a surviving read fences restart.
+	ObservationLease *os.File
 	// Existing GitHub CLI configuration, selected by the app when its own XDG
 	// config is isolated. This references the credential store; no token is copied.
 	GitHubConfigDirectory string
@@ -86,6 +91,19 @@ func (c Client) Invoke(ctx context.Context, request Request) (Result, error) {
 		return Result{Capability: request.Capability, Outcome: "failed", Data: json.RawMessage(`{}`), Issues: json.RawMessage(`[{"code":"python_missing","message":"Install the Resolve client in Sandboxes."}]`)}, nil
 	}
 	cmd := exec.CommandContext(ctx, python, "-c", bridge)
+	if request.Capability == "monitor" {
+		if c.ObservationLease != nil {
+			cmd.ExtraFiles = []*os.File{c.ObservationLease}
+		}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			if cmd.Process == nil {
+				return nil
+			}
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		}
+		cmd.WaitDelay = 2 * time.Second
+	}
 	cmd.Stdin = bytes.NewReader(input)
 	var output cappedBuffer
 	cmd.Stdout = &output
