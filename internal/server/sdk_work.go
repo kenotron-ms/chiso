@@ -30,6 +30,9 @@ type sdkWorkGoalObservation struct {
 }
 
 type sdkWorkItem struct {
+	Mode                string                 `json:"mode,omitempty"`
+	CreateMode          string                 `json:"createMode,omitempty"`
+	LinkedGoal          *nativeWorkGoalBinding `json:"linkedGoal,omitempty"`
 	ExecutionSource     string                 `json:"executionSource,omitempty"`
 	Execution           *sdkWorkExecution      `json:"execution,omitempty"`
 	CreateExecution     *sdkWorkExecution      `json:"createExecution,omitempty"`
@@ -116,6 +119,7 @@ type sdkWorkItem struct {
 }
 
 type sdkWorkUpdate struct {
+	LinkGoal           *bool                 `json:"linkGoal,omitempty"`
 	Execution          *sdkWorkExecution     `json:"execution,omitempty"`
 	ResolveRun         *sdkWorkResolveRun    `json:"resolveRun,omitempty"`
 	MemoryCapture      *sdkMemoryCapture     `json:"memoryCapture,omitempty"`
@@ -365,7 +369,7 @@ func (h *sdkChatHost) protectedWorkOwnerLocked(sessionID string) bool {
 		return false
 	}
 	for _, item := range h.workItems {
-		if item.OwnerSessionID == sessionID && item.Status == "active" {
+		if !trackingWork(item) && item.OwnerSessionID == sessionID && item.Status == "active" {
 			return true
 		}
 	}
@@ -713,6 +717,7 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Mode              string            `json:"mode"`
 		ClientRef         string            `json:"clientRef"`
 		Title             string            `json:"title"`
 		Brief             string            `json:"brief"`
@@ -761,6 +766,19 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 	}
 
 	goal := strings.TrimSpace(req.GoalCondition)
+	// Older clients explicitly filed a checked goal to request scheduling.
+	// New records without a goal default to tracking in the current chat.
+	mode := req.Mode
+	if mode == "" {
+		mode = "tracking"
+		if goal != "" || req.GitHubSource != nil {
+			mode = "scheduled"
+		}
+	}
+	if mode != "tracking" && mode != "scheduled" {
+		http.Error(w, "Invalid Work mode", 400)
+		return
+	}
 	if req.Plan != nil {
 		if err := validWorkSteps(req.Plan, true); err != nil {
 			http.Error(w, err.Error(), 400)
@@ -771,12 +789,12 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "plan and a concise plan protocol must be filed together", 400)
 		return
 	}
-	if !req.Draft && goal == "" {
+	if mode == "scheduled" && !req.Draft && goal == "" {
 		http.Error(w, "filed Work requires a goal condition; use draft=true only when the human requested a draft", 422)
 		return
 	}
 	var goalCheck *sdkWorkGoalCheck
-	if goal != "" {
+	if mode == "scheduled" && goal != "" {
 		check := checkWorkGoal(goal, 1)
 		goalCheck = &check
 		if !req.Draft && !check.Passed {
@@ -799,7 +817,16 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	creator := h.requestWorkActorLocked(r)
-	if req.OwnerSessionID != "" && h.chats[req.OwnerSessionID] == nil {
+	requestedOwner := req.OwnerSessionID
+	if mode == "tracking" && req.OwnerSessionID == "" && creator.Kind == "chat" {
+		req.OwnerSessionID = creator.SessionID
+	}
+	if mode == "tracking" && creator.Kind == "chat" && req.OwnerSessionID != creator.SessionID {
+		h.mu.Unlock()
+		http.Error(w, "Record Work in the calling chat", 403)
+		return
+	}
+	if req.OwnerSessionID != "" && (h.chats[req.OwnerSessionID] == nil || h.chats[req.OwnerSessionID].Archived) {
 		h.mu.Unlock()
 		http.Error(w, "unknown owner session", 422)
 		return
@@ -884,10 +911,10 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 				createGoal = *item.CreateGoal
 			}
 			createdPlan := item.CreatePlan
-			if createdPlan == nil {
+			if createdPlan == nil && !trackingWork(item) {
 				createdPlan = item.Plan
 			}
-			if !reflect.DeepEqual(cloneWorkExecution(item.CreateExecution), req.Execution) || createTitle != req.Title || createBrief != req.Brief || item.CreateHarness != req.Harness || item.Source != strings.TrimSpace(req.Source) || createNextAction != strings.TrimSpace(req.NextAction) || createAcceptance != req.Acceptance || createGoal != goal || item.CreateDraft != req.Draft || createReviewer != req.ReviewerSessionID || createOwner != req.OwnerSessionID || item.UIWork != req.UIWork || !slices.Equal(createdWith, req.SessionIDs) || !slices.Equal(createdProjects, projectIDs) || !slices.Equal(createdDependencies, req.DependsOn) || !slices.Equal(item.CreateLabels, labels) || !slices.Equal(createdPlan, req.Plan) || item.CreatePlanProtocol != strings.TrimSpace(req.PlanProtocol) {
+			if item.CreateMode != req.Mode || !reflect.DeepEqual(cloneWorkExecution(item.CreateExecution), req.Execution) || createTitle != req.Title || createBrief != req.Brief || item.CreateHarness != req.Harness || item.Source != strings.TrimSpace(req.Source) || createNextAction != strings.TrimSpace(req.NextAction) || createAcceptance != req.Acceptance || createGoal != goal || item.CreateDraft != req.Draft || createReviewer != req.ReviewerSessionID || createOwner != requestedOwner || item.UIWork != req.UIWork || !slices.Equal(createdWith, req.SessionIDs) || !slices.Equal(createdProjects, projectIDs) || !slices.Equal(createdDependencies, req.DependsOn) || !slices.Equal(item.CreateLabels, labels) || !slices.Equal(createdPlan, req.Plan) || item.CreatePlanProtocol != strings.TrimSpace(req.PlanProtocol) {
 				h.mu.Unlock()
 				http.Error(w, "clientRef already used for different work", 409)
 				return
@@ -933,7 +960,19 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Work reference space exhausted", http.StatusInsufficientStorage)
 		return
 	}
-	execution, executionSource, executionErr := h.newWorkExecutionLocked(req.Execution, projectIDs)
+	var execution *sdkWorkExecution
+	var executionSource string
+	var executionErr error
+	if mode == "tracking" {
+		if req.Execution != nil && req.Execution.Target != "native" || req.Harness != "" {
+			h.mu.Unlock()
+			http.Error(w, "Schedule Work to select remote execution or a harness", 422)
+			return
+		}
+		execution, executionSource = &sdkWorkExecution{Target: "native"}, "current chat"
+	} else {
+		execution, executionSource, executionErr = h.newWorkExecutionLocked(req.Execution, projectIDs)
+	}
 	if executionErr != nil {
 		h.mu.Unlock()
 		http.Error(w, executionErr.Error(), http.StatusUnprocessableEntity)
@@ -944,8 +983,8 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Resolve Work must select its coordinator through start_work_item", 400)
 		return
 	}
-	item := &sdkWorkItem{Execution: execution, ExecutionSource: executionSource, CreateExecution: req.Execution, ID: sdkID(), Reference: reference, ClientRef: req.ClientRef, Title: req.Title, Brief: req.Brief, Harness: req.Harness, CreateHarness: req.Harness, CreateTitle: &req.Title, CreateBrief: &req.Brief, CreateGoal: createGoal, CreateDraft: req.Draft, Source: strings.TrimSpace(req.Source), Readiness: readiness, GoalCondition: goal, GoalRevision: goalRevision, GoalFiledRevision: filedRevision, GoalCheck: goalCheck, NextAction: strings.TrimSpace(req.NextAction), CreateNextAction: strings.TrimSpace(req.NextAction),
-		Status: "open", CreatedBy: creator, OwnerSessionID: req.OwnerSessionID, CreateOwnerID: req.OwnerSessionID, Acceptance: req.Acceptance, CreateAcceptance: &req.Acceptance, ReviewerSessionID: req.ReviewerSessionID, CreateReviewerID: req.ReviewerSessionID, ProjectIDs: projectIDs, CreateProjectIDs: slices.Clone(projectIDs), Labels: labels, CreateLabels: append([]string{}, labels...), SessionIDs: req.SessionIDs,
+	item := &sdkWorkItem{Mode: mode, CreateMode: req.Mode, Execution: execution, ExecutionSource: executionSource, CreateExecution: req.Execution, ID: sdkID(), Reference: reference, ClientRef: req.ClientRef, Title: req.Title, Brief: req.Brief, Harness: req.Harness, CreateHarness: req.Harness, CreateTitle: &req.Title, CreateBrief: &req.Brief, CreateGoal: createGoal, CreateDraft: req.Draft, Source: strings.TrimSpace(req.Source), Readiness: readiness, GoalCondition: goal, GoalRevision: goalRevision, GoalFiledRevision: filedRevision, GoalCheck: goalCheck, NextAction: strings.TrimSpace(req.NextAction), CreateNextAction: strings.TrimSpace(req.NextAction),
+		Status: "open", CreatedBy: creator, OwnerSessionID: req.OwnerSessionID, CreateOwnerID: requestedOwner, Acceptance: req.Acceptance, CreateAcceptance: &req.Acceptance, ReviewerSessionID: req.ReviewerSessionID, CreateReviewerID: req.ReviewerSessionID, ProjectIDs: projectIDs, CreateProjectIDs: slices.Clone(projectIDs), Labels: labels, CreateLabels: append([]string{}, labels...), SessionIDs: req.SessionIDs,
 		CreateSessionIDs: append([]string{}, req.SessionIDs...), DependsOn: req.DependsOn, CreateDependsOn: append([]string{}, req.DependsOn...), WaitingOn: h.workWaitingOnLocked(&sdkWorkItem{DependsOn: req.DependsOn}),
 		ReviewVersion: 1, GitHubOriginal: req.GitHubOriginal, GitHubSource: req.GitHubSource, UIWork: req.UIWork, Plan: slices.Clone(req.Plan), CreatePlan: slices.Clone(req.Plan), PlanProtocol: strings.TrimSpace(req.PlanProtocol), CreatePlanProtocol: strings.TrimSpace(req.PlanProtocol), Revision: 1, CreatedAt: now, UpdatedAt: now, Updates: []sdkWorkUpdate{}}
 	if len(req.Plan) > 0 {
@@ -960,7 +999,7 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 	if item.OwnerSessionID != "" {
 		h.appendEvent(sdkEvent{SessionID: item.OwnerSessionID, Type: "work.created", WorkID: item.ID, Text: item.Title})
 	}
-	if item.Readiness == "ready" {
+	if !trackingWork(item) && item.Readiness == "ready" {
 		s.wakeWork()
 	}
 	writeSDKJSON(w, 201, item)
@@ -1127,6 +1166,7 @@ func (s *Server) handleSDKWorkComment(w http.ResponseWriter, r *http.Request) {
 }
 
 type sdkWorkUpdateRequest struct {
+	LinkGoal          *bool                 `json:"linkGoal"`
 	Execution         *sdkWorkExecution     `json:"execution"`
 	ResolveRun        *sdkWorkResolveRun    `json:"resolveRun"`
 	ClientRef         string                `json:"clientRef"`
@@ -1180,11 +1220,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || len([]rune(req.Summary)) > 160 || strings.ContainsAny(req.Summary, "\r\n") || len(req.Text) > 16<<10 || (req.Title != nil && (strings.TrimSpace(*req.Title) == "" || len(*req.Title) > 200)) || (req.Brief != nil && len(*req.Brief) > 32<<10) || (req.Harness != nil && !validWorkHarness(*req.Harness)) || (req.Acceptance != nil && len(*req.Acceptance) > 16<<10) || (req.GoalCondition != nil && strings.TrimSpace(*req.GoalCondition) == "") || (req.DesignPreview != nil && !validWorkDesignPreview(req.DesignPreview)) || len(req.Progress) > 4096 || (req.Readiness != nil && !validWorkReadiness(*req.Readiness)) || (req.NextAction != nil && len(*req.NextAction) > 4096) || len(req.Outcome) > 16<<10 || len(req.Evidence) > 20 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) || (req.DependsOn != nil && len(*req.DependsOn) > 32) || (req.Status != "" && !validWorkStatus(req.Status)) || (req.OwnerSessionID != nil && len(*req.OwnerSessionID) > 256) || (req.ReviewerSessionID != nil && len(*req.ReviewerSessionID) > 256) || (req.BlockedReason != nil && len(*req.BlockedReason) > 4096) || len(req.StepUpdates) > 24 || len(req.PlanReason) > 2048 || (req.PlanProtocol != nil && len(*req.PlanProtocol) > 2048) || (req.Execution == nil && req.ResolveRun == nil && req.Summary == "" && req.Text == "" && req.Title == nil && req.Brief == nil && req.Harness == nil && req.Acceptance == nil && req.GoalCondition == nil && req.DesignPreview == nil && req.Readiness == nil && req.Status == "" && req.Progress == "" && req.NextAction == nil && req.Outcome == "" && req.LinkedSessionID == "" && req.ProjectIDs == nil && req.Labels == nil && req.OwnerSessionID == nil && req.ReviewerSessionID == nil && req.BlockedReason == nil && req.NeedsHuman == nil && req.DependsOn == nil && req.Plan == nil && req.PlanProtocol == nil && len(req.StepUpdates) == 0) {
+	if strings.TrimSpace(req.ClientRef) == "" || len(req.ClientRef) > 256 || len([]rune(req.Summary)) > 160 || strings.ContainsAny(req.Summary, "\r\n") || len(req.Text) > 16<<10 || (req.Title != nil && (strings.TrimSpace(*req.Title) == "" || len(*req.Title) > 200)) || (req.Brief != nil && len(*req.Brief) > 32<<10) || (req.Harness != nil && !validWorkHarness(*req.Harness)) || (req.Acceptance != nil && len(*req.Acceptance) > 16<<10) || (req.GoalCondition != nil && strings.TrimSpace(*req.GoalCondition) == "") || (req.DesignPreview != nil && !validWorkDesignPreview(req.DesignPreview)) || len(req.Progress) > 4096 || (req.Readiness != nil && !validWorkReadiness(*req.Readiness)) || (req.NextAction != nil && len(*req.NextAction) > 4096) || len(req.Outcome) > 16<<10 || len(req.Evidence) > 20 || (req.ProjectIDs != nil && len(*req.ProjectIDs) > 32) || (req.DependsOn != nil && len(*req.DependsOn) > 32) || (req.Status != "" && !validWorkStatus(req.Status)) || (req.OwnerSessionID != nil && len(*req.OwnerSessionID) > 256) || (req.ReviewerSessionID != nil && len(*req.ReviewerSessionID) > 256) || (req.BlockedReason != nil && len(*req.BlockedReason) > 4096) || len(req.StepUpdates) > 24 || len(req.PlanReason) > 2048 || (req.PlanProtocol != nil && len(*req.PlanProtocol) > 2048) || (req.LinkGoal == nil && req.Execution == nil && req.ResolveRun == nil && req.Summary == "" && req.Text == "" && req.Title == nil && req.Brief == nil && req.Harness == nil && req.Acceptance == nil && req.GoalCondition == nil && req.DesignPreview == nil && req.Readiness == nil && req.Status == "" && req.Progress == "" && req.NextAction == nil && req.Outcome == "" && req.LinkedSessionID == "" && req.ProjectIDs == nil && req.Labels == nil && req.OwnerSessionID == nil && req.ReviewerSessionID == nil && req.BlockedReason == nil && req.NeedsHuman == nil && req.DependsOn == nil && req.Plan == nil && req.PlanProtocol == nil && len(req.StepUpdates) == 0) {
 		http.Error(w, "clientRef and a valid work update required", 400)
 		return
 	}
-	if (req.Execution != nil || req.ResolveRun != nil || req.Title != nil || req.Brief != nil || req.Harness != nil || req.Acceptance != nil || req.GoalCondition != nil || req.DesignPreview != nil || req.Readiness != nil || req.OwnerSessionID != nil || req.ReviewerSessionID != nil || req.DependsOn != nil || req.Labels != nil || req.Plan != nil || req.PlanProtocol != nil || len(req.StepUpdates) > 0) && req.ExpectedRevision == nil {
+	if (req.LinkGoal != nil || req.Execution != nil || req.ResolveRun != nil || req.Title != nil || req.Brief != nil || req.Harness != nil || req.Acceptance != nil || req.GoalCondition != nil || req.DesignPreview != nil || req.Readiness != nil || req.OwnerSessionID != nil || req.ReviewerSessionID != nil || req.DependsOn != nil || req.Labels != nil || req.Plan != nil || req.PlanProtocol != nil || len(req.StepUpdates) > 0) && req.ExpectedRevision == nil {
 		http.Error(w, "expectedRevision required to change assignment or dependencies", 400)
 		return
 	}
@@ -1268,7 +1308,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	}
 	for _, prior := range item.Updates {
 		if prior.ClientRef == req.ClientRef {
-			if !reflect.DeepEqual(cloneWorkExecution(prior.Execution), req.Execution) || !reflect.DeepEqual(resolveRunObservation(prior.ResolveRun), req.ResolveRun) || !reflect.DeepEqual(prior.Completion, completion) || (prior.Actor.Kind != "" && prior.Actor != actor) || prior.SessionID != req.SessionID || prior.Summary != req.Summary || prior.Text != req.Text || (prior.Title == nil) != (req.Title == nil) || (prior.Title != nil && *prior.Title != *req.Title) || (prior.Brief == nil) != (req.Brief == nil) || (prior.Brief != nil && *prior.Brief != *req.Brief) || (prior.Harness == nil) != (req.Harness == nil) || (prior.Harness != nil && *prior.Harness != *req.Harness) || (prior.Acceptance == nil) != (req.Acceptance == nil) || (prior.Acceptance != nil && *prior.Acceptance != *req.Acceptance) || (prior.GoalCondition == nil) != (req.GoalCondition == nil) || (prior.GoalCondition != nil && *prior.GoalCondition != *req.GoalCondition) || !reflect.DeepEqual(prior.DesignPreview, req.DesignPreview) || (prior.Readiness == nil) != (req.Readiness == nil) || (prior.Readiness != nil && *prior.Readiness != *req.Readiness) || prior.Status != req.Status || prior.Progress != req.Progress || (prior.NextAction == nil) != (req.NextAction == nil) || (prior.NextAction != nil && *prior.NextAction != *req.NextAction) || prior.Outcome != req.Outcome || prior.LinkedSessionID != req.LinkedSessionID || !slices.Equal(prior.Evidence, req.Evidence) || (prior.ProjectIDs == nil) != (req.ProjectIDs == nil) || (prior.ProjectIDs != nil && !slices.Equal(*prior.ProjectIDs, *req.ProjectIDs)) || (prior.Labels == nil) != (req.Labels == nil) || (prior.Labels != nil && !slices.Equal(*prior.Labels, *req.Labels)) || (prior.DependsOn == nil) != (req.DependsOn == nil) || (prior.DependsOn != nil && !slices.Equal(*prior.DependsOn, *req.DependsOn)) || (prior.OwnerSessionID == nil) != (req.OwnerSessionID == nil) || (prior.OwnerSessionID != nil && *prior.OwnerSessionID != *req.OwnerSessionID) || (prior.ReviewerSessionID == nil) != (req.ReviewerSessionID == nil) || (prior.ReviewerSessionID != nil && *prior.ReviewerSessionID != *req.ReviewerSessionID) || (prior.BlockedReason == nil) != (req.BlockedReason == nil) || (prior.BlockedReason != nil && *prior.BlockedReason != *req.BlockedReason) || (prior.NeedsHuman == nil) != (req.NeedsHuman == nil) || (prior.NeedsHuman != nil && *prior.NeedsHuman != *req.NeedsHuman) || (prior.ExpectedRevision == nil) != (req.ExpectedRevision == nil) || (prior.ExpectedRevision != nil && *prior.ExpectedRevision != *req.ExpectedRevision) || !slices.Equal(prior.StepUpdates, req.StepUpdates) || prior.PlanReason != req.PlanReason || !reflect.DeepEqual(prior.PlanRequest, req.Plan) || (prior.PlanProtocol == nil) != (req.PlanProtocol == nil) || (prior.PlanProtocol != nil && *prior.PlanProtocol != *req.PlanProtocol) {
+			if !reflect.DeepEqual(prior.LinkGoal, req.LinkGoal) || !reflect.DeepEqual(cloneWorkExecution(prior.Execution), req.Execution) || !reflect.DeepEqual(resolveRunObservation(prior.ResolveRun), req.ResolveRun) || !reflect.DeepEqual(prior.Completion, completion) || (prior.Actor.Kind != "" && prior.Actor != actor) || prior.SessionID != req.SessionID || prior.Summary != req.Summary || prior.Text != req.Text || (prior.Title == nil) != (req.Title == nil) || (prior.Title != nil && *prior.Title != *req.Title) || (prior.Brief == nil) != (req.Brief == nil) || (prior.Brief != nil && *prior.Brief != *req.Brief) || (prior.Harness == nil) != (req.Harness == nil) || (prior.Harness != nil && *prior.Harness != *req.Harness) || (prior.Acceptance == nil) != (req.Acceptance == nil) || (prior.Acceptance != nil && *prior.Acceptance != *req.Acceptance) || (prior.GoalCondition == nil) != (req.GoalCondition == nil) || (prior.GoalCondition != nil && *prior.GoalCondition != *req.GoalCondition) || !reflect.DeepEqual(prior.DesignPreview, req.DesignPreview) || (prior.Readiness == nil) != (req.Readiness == nil) || (prior.Readiness != nil && *prior.Readiness != *req.Readiness) || prior.Status != req.Status || prior.Progress != req.Progress || (prior.NextAction == nil) != (req.NextAction == nil) || (prior.NextAction != nil && *prior.NextAction != *req.NextAction) || prior.Outcome != req.Outcome || prior.LinkedSessionID != req.LinkedSessionID || !slices.Equal(prior.Evidence, req.Evidence) || (prior.ProjectIDs == nil) != (req.ProjectIDs == nil) || (prior.ProjectIDs != nil && !slices.Equal(*prior.ProjectIDs, *req.ProjectIDs)) || (prior.Labels == nil) != (req.Labels == nil) || (prior.Labels != nil && !slices.Equal(*prior.Labels, *req.Labels)) || (prior.DependsOn == nil) != (req.DependsOn == nil) || (prior.DependsOn != nil && !slices.Equal(*prior.DependsOn, *req.DependsOn)) || (prior.OwnerSessionID == nil) != (req.OwnerSessionID == nil) || (prior.OwnerSessionID != nil && *prior.OwnerSessionID != *req.OwnerSessionID) || (prior.ReviewerSessionID == nil) != (req.ReviewerSessionID == nil) || (prior.ReviewerSessionID != nil && *prior.ReviewerSessionID != *req.ReviewerSessionID) || (prior.BlockedReason == nil) != (req.BlockedReason == nil) || (prior.BlockedReason != nil && *prior.BlockedReason != *req.BlockedReason) || (prior.NeedsHuman == nil) != (req.NeedsHuman == nil) || (prior.NeedsHuman != nil && *prior.NeedsHuman != *req.NeedsHuman) || (prior.ExpectedRevision == nil) != (req.ExpectedRevision == nil) || (prior.ExpectedRevision != nil && *prior.ExpectedRevision != *req.ExpectedRevision) || !slices.Equal(prior.StepUpdates, req.StepUpdates) || prior.PlanReason != req.PlanReason || !reflect.DeepEqual(prior.PlanRequest, req.Plan) || (prior.PlanProtocol == nil) != (req.PlanProtocol == nil) || (prior.PlanProtocol != nil && *prior.PlanProtocol != *req.PlanProtocol) {
 				h.mu.Unlock()
 				http.Error(w, "clientRef already used for different update", 409)
 				return
@@ -1295,6 +1335,16 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		}
 		h.mu.Unlock()
 		http.Error(w, "work item changed; refresh and review the current Work details before retrying", 409)
+		return
+	}
+	if trackingWork(item) && actor.Kind == "chat" && actor.SessionID != item.OwnerSessionID && actor != h.workCreatorLocked(item) && !(item.OwnerSessionID == "" && req.OwnerSessionID != nil && *req.OwnerSessionID == actor.SessionID) {
+		h.mu.Unlock()
+		http.Error(w, "Only the Work owner can update this record", 403)
+		return
+	}
+	if trackingWork(item) && actor.Kind != "human" && item.HeldByHuman && (req.Status == "active" || req.Status == "done") {
+		h.mu.Unlock()
+		http.Error(w, "Resolve the human decision first", 409)
 		return
 	}
 	if humanCompletedWork(item) && actor.Kind != "human" {
@@ -1365,7 +1415,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		}
 	}
 	if req.Readiness != nil {
-		if *req.Readiness == "ready" && (!workGoalCheckCurrent(item) || item.GoalCondition == "" || item.GoalRevision < 1 || req.GoalCondition != nil || req.DesignPreview != nil || req.Title != nil || req.Brief != nil || req.Acceptance != nil || req.NextAction != nil || req.DependsOn != nil || req.ProjectIDs != nil) {
+		if !trackingWork(item) && *req.Readiness == "ready" && (!workGoalCheckCurrent(item) || item.GoalCondition == "" || item.GoalRevision < 1 || req.GoalCondition != nil || req.DesignPreview != nil || req.Title != nil || req.Brief != nil || req.Acceptance != nil || req.NextAction != nil || req.DependsOn != nil || req.ProjectIDs != nil) {
 			h.mu.Unlock()
 			http.Error(w, "check the current Work goal condition before filing", 409)
 			return
@@ -1391,7 +1441,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "work is reserved for another session", 409)
 		return
 	}
-	if req.OwnerSessionID != nil && item.OwnerSessionID == "" && *req.OwnerSessionID != "" {
+	if !trackingWork(item) && req.OwnerSessionID != nil && item.OwnerSessionID == "" && *req.OwnerSessionID != "" {
 		reserved := item.Dispatch != nil && item.Dispatch.SessionID == *req.OwnerSessionID && item.Dispatch.State != "failed"
 		projects := h.workProjectIDsLocked(item)
 		owner := h.chats[*req.OwnerSessionID]
@@ -1409,12 +1459,17 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			}
 		}
 	}
-	if (req.GoalCondition != nil || req.DesignPreview != nil) && (item.Dispatch != nil || item.OwnerSessionID != "" || item.Status != "open") {
+	if !trackingWork(item) && (req.GoalCondition != nil || req.DesignPreview != nil) && (item.Dispatch != nil || item.OwnerSessionID != "" || item.Status != "open") {
 		h.mu.Unlock()
 		http.Error(w, "goal condition cannot change after work is dispatched", 409)
 		return
 	}
 	if req.Execution != nil {
+		if trackingWork(item) {
+			h.mu.Unlock()
+			http.Error(w, "Tracking uses the current chat", 409)
+			return
+		}
 		if item.Dispatch != nil || item.OwnerSessionID != "" || item.ResolveRun != nil || item.Status != "open" && item.Status != "blocked" {
 			h.mu.Unlock()
 			http.Error(w, "execution cannot change after Work dispatch; keep the original Resolve receipt", 409)
@@ -1451,7 +1506,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if req.Status != "" {
 		targetStatus = req.Status
 	}
-	if targetStatus == "active" && owner != "" && (item.Status != "active" || item.OwnerSessionID != owner) {
+	if !trackingWork(item) && targetStatus == "active" && owner != "" && (item.Status != "active" || item.OwnerSessionID != owner) {
 		// Work updates take workSendMu; only comments can change this item
 		// while h.mu is released. Re-read it afterward to retain them.
 		h.mu.Unlock()
@@ -1521,7 +1576,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		copy.PlanProtocol = strings.TrimSpace(*req.PlanProtocol)
 	}
 	copy.Updates = append(slices.Clone(item.Updates), sdkWorkUpdate{ID: sdkID(), ClientRef: req.ClientRef, At: time.Now().UTC(), Actor: actor, SessionID: req.SessionID,
-		Execution: req.Execution, ResolveRun: req.ResolveRun, Completion: completion, Summary: req.Summary, Text: req.Text, Title: req.Title, Brief: req.Brief, Harness: req.Harness, Acceptance: req.Acceptance, GoalCondition: req.GoalCondition, GoalRevision: goalRevision, DesignPreview: req.DesignPreview, Readiness: req.Readiness, Status: req.Status, Progress: req.Progress, NextAction: req.NextAction, Outcome: req.Outcome, Evidence: req.Evidence, LinkedSessionID: req.LinkedSessionID, ProjectIDs: req.ProjectIDs, Labels: req.Labels, DependsOn: req.DependsOn, OwnerSessionID: req.OwnerSessionID, ReviewerSessionID: req.ReviewerSessionID, BlockedReason: req.BlockedReason, NeedsHuman: req.NeedsHuman, ExpectedRevision: req.ExpectedRevision, PlanBefore: planBeforeForUpdate(req.Plan, planBefore), PlanAfter: planAfterForUpdate(req.Plan, copy.Plan), PlanRequest: req.Plan, PlanReason: req.PlanReason, PlanProtocol: req.PlanProtocol, StepUpdates: slices.Clone(req.StepUpdates)})
+		LinkGoal: req.LinkGoal, Execution: req.Execution, ResolveRun: req.ResolveRun, Completion: completion, Summary: req.Summary, Text: req.Text, Title: req.Title, Brief: req.Brief, Harness: req.Harness, Acceptance: req.Acceptance, GoalCondition: req.GoalCondition, GoalRevision: goalRevision, DesignPreview: req.DesignPreview, Readiness: req.Readiness, Status: req.Status, Progress: req.Progress, NextAction: req.NextAction, Outcome: req.Outcome, Evidence: req.Evidence, LinkedSessionID: req.LinkedSessionID, ProjectIDs: req.ProjectIDs, Labels: req.Labels, DependsOn: req.DependsOn, OwnerSessionID: req.OwnerSessionID, ReviewerSessionID: req.ReviewerSessionID, BlockedReason: req.BlockedReason, NeedsHuman: req.NeedsHuman, ExpectedRevision: req.ExpectedRevision, PlanBefore: planBeforeForUpdate(req.Plan, planBefore), PlanAfter: planAfterForUpdate(req.Plan, copy.Plan), PlanRequest: req.Plan, PlanReason: req.PlanReason, PlanProtocol: req.PlanProtocol, StepUpdates: slices.Clone(req.StepUpdates)})
 	if completion != nil && !reflect.DeepEqual(planBefore, copy.Plan) {
 		last := &copy.Updates[len(copy.Updates)-1]
 		last.PlanBefore = planBefore
@@ -1570,8 +1625,11 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 	if goalChanged {
 		copy.GoalCondition = strings.TrimSpace(*req.GoalCondition)
 		copy.GoalRevision++
-		check := checkWorkGoal(copy.GoalCondition, copy.GoalRevision)
-		copy.GoalCheck = &check
+		check := sdkWorkGoalCheck{Passed: true}
+		if !trackingWork(item) {
+			check = checkWorkGoal(copy.GoalCondition, copy.GoalRevision)
+			copy.GoalCheck = &check
+		}
 		if !check.Passed && item.Readiness == "ready" && (req.Readiness == nil || *req.Readiness != "draft") {
 			h.mu.Unlock()
 			writeSDKJSON(w, 422, map[string]any{"error": "revise the goal condition before filing", "goalCheck": check})
@@ -1590,7 +1648,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			req.DependsOn != nil && !slices.Equal(normalizeWorkDependencies(item.DependsOn), *req.DependsOn) ||
 			req.ProjectIDs != nil && !slices.Equal(h.workProjectIDsLocked(item), *req.ProjectIDs)
 	}
-	if filingChanged && copy.Dispatch == nil && copy.OwnerSessionID == "" {
+	if !trackingWork(item) && filingChanged && copy.Dispatch == nil && copy.OwnerSessionID == "" {
 		copy.GoalApproved = 0
 		copy.GoalApprovedAt = nil
 		if copy.Readiness == "ready" {
@@ -1609,7 +1667,7 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			if copy.NativeGoal != nil && copy.NativeGoal.ConditionHash == workGoalHash(copy.GoalCondition) {
 				copy.NativeConditionHash = copy.NativeGoal.ConditionHash
 			}
-			copy.NativeGoal, copy.GoalObservation = nil, nil
+			copy.NativeGoal, copy.GoalObservation, copy.LinkedGoal = nil, nil, nil
 			copy.Outcome, copy.CompletionError = "", ""
 		}
 		if copy.Dispatch != nil && copy.OwnerSessionID == copy.Dispatch.SessionID {
@@ -1644,6 +1702,29 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 			copy.GoalFiledRevision = 0
 		}
 	}
+	if req.LinkGoal != nil {
+		if !trackingWork(&copy) || (actor.Kind != "human" && (actor.Kind != "chat" || actor.SessionID != copy.OwnerSessionID)) {
+			h.mu.Unlock()
+			http.Error(w, "Only the owner can link tracking Work", 403)
+			return
+		}
+		copy.LinkedGoal = nil
+		if *req.LinkGoal {
+			chat := h.chats[copy.OwnerSessionID]
+			if chat == nil || chat.Archived {
+				h.mu.Unlock()
+				http.Error(w, "Restore the owner chat", 409)
+				return
+			}
+			doc, err := h.goals.currentState(*chat)
+			if err != nil || doc.RequestedRevision == 0 || doc.AppliedRevision != doc.RequestedRevision || doc.NativeGoal == nil {
+				h.mu.Unlock()
+				http.Error(w, "Confirm the native goal first", 409)
+				return
+			}
+			copy.LinkedGoal = &nativeWorkGoalBinding{Mode: doc.Mode, ChatID: chat.ID, NativeID: chat.NativeID, ChatRevision: doc.RequestedRevision, ConditionHash: workGoalHash(currentGoalCondition(doc))}
+		}
+	}
 	copy.WaitingOn = h.workWaitingOnLocked(&copy)
 	status := copy.Status
 	if req.Status != "" {
@@ -1659,15 +1740,25 @@ func (s *Server) applySDKWorkUpdate(w http.ResponseWriter, r *http.Request, req 
 		http.Error(w, "Confirm the applied goal before completing Work", http.StatusConflict)
 		return
 	}
-	if req.Status == "done" && completion == nil && copy.GraphID != "" && item.Status != "done" &&
+	if req.Status == "done" && completion == nil && trackingWork(&copy) && req.ExpectedRevision == nil {
+		h.mu.Unlock()
+		http.Error(w, "Current Work revision required", 409)
+		return
+	}
+	if req.Status == "done" && completion == nil && (copy.GraphID != "" || trackingWork(&copy)) && item.Status != "done" &&
 		(strings.TrimSpace(req.Outcome) == "" || len(req.Evidence) == 0) {
 		h.mu.Unlock()
-		http.Error(w, "completing filed graph work requires an outcome and verification evidence in the completion update", http.StatusConflict)
+		http.Error(w, "Completion requires an outcome and verification evidence", http.StatusConflict)
 		return
 	}
 	if req.Status == "done" && completion == nil && resolveWork(&copy) && !resolveAcceptanceReady(&copy) {
 		h.mu.Unlock()
 		http.Error(w, "independently verify the Resolve return before completing Work", 409)
+		return
+	}
+	if req.Status == "done" && completion == nil && trackingWork(&copy) && (copy.HeldByHuman || copy.Readiness == "held" || copy.NeedsHuman && (req.NeedsHuman == nil || *req.NeedsHuman) || copy.ReviewerSessionID != "" || item.Status == "review") {
+		h.mu.Unlock()
+		http.Error(w, "Resolve the Work decision first", 409)
 		return
 	}
 	if req.Status == "done" && completion == nil && !workPlanComplete(copy.Plan) {

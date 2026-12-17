@@ -13,7 +13,7 @@ type DesignPreview = { version:string; artifactUrl:string; desktopImageUrl?:stri
 type GoalFinding = { rule:string; quote?:string; message:string; suggestion:string };
 type GoalCheck = { goalRevision:number; passed:boolean; findings:GoalFinding[]; checkedAt:string };
 type GoalDraft = { goalCondition?:string; goalRevision?:number; at:string };
-export type WorkGoalReviewItem = { id:string; title:string; brief?:string; acceptanceCriteria?:string; labels?:string[]; uiWork?:boolean; createdBy?:{kind:string;sessionId?:string}; revision:number; status:string; readiness?:string; ownerSessionId?:string; dispatch?:unknown; reviewVersion?:number; designPreview?:DesignPreview; goalCondition?:string; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number; goalCheck?:GoalCheck; updates?:GoalDraft[] };
+export type WorkGoalReviewItem = { mode?:'tracking'|'scheduled'; linkedGoal?:{chatRevision:number}; id:string; title:string; brief?:string; acceptanceCriteria?:string; labels?:string[]; uiWork?:boolean; createdBy?:{kind:string;sessionId?:string}; revision:number; status:string; readiness?:string; ownerSessionId?:string; dispatch?:unknown; reviewVersion?:number; designPreview?:DesignPreview; goalCondition?:string; goalRevision?:number; goalFiledRevision?:number; goalApprovedRevision?:number; goalCheck?:GoalCheck; updates?:GoalDraft[] };
 
 @customElement('chiso-work-goal-review')
 export class ChisoWorkGoalReview extends LitElement {
@@ -148,22 +148,23 @@ export class ChisoWorkGoalReview extends LitElement {
   override render() {
     const item=this.current || this.item;
     if (!item) return this.error ? html`<p class="error" role="alert">${this.error} <chiso-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</chiso-ui-button></p>` : nothing;
+    const tracking=item.mode === 'tracking';
     const authorized=!!item.goalCondition && !!item.goalRevision && (item.goalRevision === item.goalFiledRevision || item.goalRevision === item.goalApprovedRevision);
     const filed=authorized && item.readiness === 'ready';
     const held=item.readiness === 'held';
-    const canAct=item.status === 'open' && item.readiness === 'draft' && !item.dispatch && !item.ownerSessionId;
+    const canAct=!tracking && item.status === 'open' && item.readiness === 'draft' && !item.dispatch && !item.ownerSessionId;
     const checked=!!item.goalCheck && item.goalCheck.goalRevision === item.goalRevision;
     const passed=!item.reviewVersion || checked && !!item.goalCheck?.passed;
     const previewReady=this.previewReady(item);
     const drafts=(item.updates || []).filter(update => !!update.goalCondition && update.goalRevision !== item.goalRevision).reverse();
     const preview=item.designPreview;
     const creatorId = item.createdBy?.kind === 'chat' ? item.createdBy.sessionId : undefined;
-    const criteria = item.acceptanceCriteria ? html`<div class="criteria"><h4>How we will know it worked</h4><div class="copy">${this.markdown(item.acceptanceCriteria)}</div></div>` : nothing;
+    const criteria = item.acceptanceCriteria || tracking && item.goalCondition ? html`<div class="criteria">${item.acceptanceCriteria ? html`<h4>How we will know it worked</h4><div class="copy">${this.markdown(item.acceptanceCriteria)}</div>` : nothing}${tracking && item.goalCondition ? html`<h4>Completion condition</h4><div class="copy">${this.markdown(item.goalCondition)}</div>` : nothing}</div>` : nothing;
     const goalSections = html`
       ${preview ? html`<section class="panel" aria-labelledby="preview-heading"><div class="head"><h3 id="preview-heading">Proposed experience</h3><span class="meta">Design ${preview.version}</span></div>
         ${previewReady ? html`<div class="preview-grid">${preview.desktopImageUrl ? html`<a class="preview" href=${preview.desktopImageUrl} target="_blank" rel="noopener noreferrer"><span>Desktop preview</span><img src=${preview.desktopImageUrl} alt="Proposed desktop experience" loading="lazy"></a>` : nothing}${preview.phoneImageUrl ? html`<a class="preview phone" href=${preview.phoneImageUrl} target="_blank" rel="noopener noreferrer"><span>Phone preview</span><img src=${preview.phoneImageUrl} alt="Proposed phone experience" loading="lazy"></a>` : nothing}</div><a class="preview-link" href=${preview.artifactUrl} target="_blank" rel="noopener noreferrer">Open full design</a>` : html`<p class="missing" role="status">The attached design preview needs a valid artifact link and screenshots for each affected screen.</p>`}
       </section>` : nothing}
-      ${item.goalCondition || item.status === 'open' ? html`<section class="panel" aria-labelledby="goal-heading"><div class="head"><div><h3 id="goal-heading">Goal for the worker</h3></div><span class="meta">Revision ${item.goalRevision || 0}</span></div>
+      ${!tracking && (item.goalCondition || item.status === 'open') ? html`<section class="panel" aria-labelledby="goal-heading"><div class="head"><div><h3 id="goal-heading">Goal for the worker</h3></div><span class="meta">Revision ${item.goalRevision || 0}</span></div>
         ${item.goalCondition ? html`${this.raw ? html`<pre class="raw">${item.goalCondition}</pre>` : html`<div class="copy">${this.markdown(item.goalCondition)}</div>`}<div class="goal-source"><span class="meta">${filed ? 'The worker receives this exact condition.' : 'Changes create a new revision.'}</span><chiso-ui-button variant="quiet" size="small" @click=${() => {this.raw=!this.raw;}}>${this.raw ? 'Show formatted goal' : 'Show raw text'}</chiso-ui-button></div>` : html`<p class="muted">Ask the creating chat to draft a clear stopping condition.</p>`}
         ${drafts.length ? html`<details class="history"><summary>Previous goal drafts (${drafts.length})</summary>${drafts.map(draft => html`<div class="history-item"><strong>Revision ${draft.goalRevision}</strong><pre>${draft.goalCondition}</pre></div>`)}</details>` : nothing}
         <section class="goal-check" aria-labelledby="check-heading"><div class="head"><h3 id="check-heading">Goal check</h3></div>
@@ -172,7 +173,7 @@ export class ChisoWorkGoalReview extends LitElement {
         ${item.reviewVersion && canAct && item.goalCondition && !checked ? html`<div class="check-action"><chiso-ui-button variant="secondary" ?disabled=${this.readOnly || this.pending} @click=${() => void this.check()}>Check this revision</chiso-ui-button></div>` : nothing}
         </section>
       </section>` : nothing}
-      ${!filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Chiso schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<chiso-ui-button variant="primary" ?disabled=${this.readOnly || this.pending || !passed} @click=${() => void this.file()}>File and schedule</chiso-ui-button></div>` : nothing}</section>` : nothing}
+      ${!tracking && !filed && (held || canAct || (item.status === 'open' && item.readiness === 'draft')) ? html`<section class="panel decision" aria-label="Work filing status"><div><h3>${held ? 'On hold' : item.goalCondition ? 'Goal ready for review' : 'Draft'}</h3><p>${held ? 'A human hold is keeping this item out of the scheduler.' : !passed ? 'Resolve the goal check findings before filing.' : 'File this checked goal to let Chiso schedule the work.'}</p></div>${canAct ? html`<div class="actions">${creatorId ? html`<span>Ask for changes in ${renderChatReference({sessionId:creatorId, host:this.remoteHost}, '', {label:title => `Ask for changes in ${title}`})}</span>` : nothing}<chiso-ui-button variant="primary" ?disabled=${this.readOnly || this.pending || !passed} @click=${() => void this.file()}>File and schedule</chiso-ui-button></div>` : nothing}</section>` : nothing}
     `;
     return html`<div class="sheet" aria-label=${`Work review for ${item.title}`}>
       <section class="panel brief-panel" aria-labelledby="brief-heading">
@@ -180,9 +181,10 @@ export class ChisoWorkGoalReview extends LitElement {
         <div class="copy brief">${this.markdown(item.brief || 'No brief yet.')}</div>
         ${this.compact ? nothing : criteria}
       </section>
+      ${tracking ? html`<span class="meta">${item.linkedGoal ? 'Linked native goal' : 'Current-chat Work'}</span>` : nothing}
       ${this.compact
         ? item.goalCondition || item.acceptanceCriteria || preview || item.status === 'open' || held
-          ? html`<details class="goal-details" ?open=${canAct}><summary>Goal and acceptance criteria</summary><div class="sheet">${criteria}${goalSections}</div></details>`
+          ? html`<details class="goal-details" ?open=${canAct}><summary>${tracking ? 'Acceptance criteria' : 'Goal and acceptance criteria'}</summary><div class="sheet">${criteria}${goalSections}</div></details>`
           : nothing
         : goalSections}
       ${this.error ? html`<p class="error" role="alert">${this.error} <chiso-ui-button variant="secondary" @click=${() => void this.refresh()}>Refresh</chiso-ui-button></p>` : nothing}

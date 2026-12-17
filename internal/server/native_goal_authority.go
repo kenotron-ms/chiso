@@ -268,7 +268,7 @@ func (h *sdkChatHost) linkGoalWorkLocked(chatID string, document *goalDocument, 
 	}
 	document.LinkedWorkIDs = nil
 	for _, item := range h.workItems {
-		if item.OwnerSessionID != chatID || item.Status == "cancelled" {
+		if trackingWork(item) || item.OwnerSessionID != chatID || item.Status == "cancelled" {
 			continue
 		}
 		linked := slices.Contains(ids, item.ID) && item.Status != "done"
@@ -304,7 +304,7 @@ func (h *sdkChatHost) syncGoalWorkScopeLocked(chat *sdkChat, document goalDocume
 	}
 	for _, id := range document.LinkedWorkIDs {
 		item := h.workItems[id]
-		if item == nil || item.OwnerSessionID != chat.ID || item.Dispatch != nil && item.Dispatch.SessionID != chat.ID ||
+		if item == nil || trackingWork(item) || item.OwnerSessionID != chat.ID || item.Dispatch != nil && item.Dispatch.SessionID != chat.ID ||
 			item.Status != "active" && item.Status != "blocked" && item.Status != "review" && item.Status != "done" {
 			continue
 		}

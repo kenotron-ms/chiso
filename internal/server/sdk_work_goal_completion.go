@@ -106,7 +106,7 @@ func antigravityWorkEndTurnVerified(item *sdkWorkItem, chat *sdkChat, goal goalD
 
 func (h *sdkChatHost) workGoalResultLocked(item *sdkWorkItem) (*sdkChat, goalDocument, *sdkWorkUpdate, string) {
 	switch {
-	case item == nil || (item.Status != "active" && item.Status != "review"):
+	case item == nil || trackingWork(item) || (item.Status != "active" && item.Status != "review"):
 		return nil, goalDocument{}, nil, ""
 	case item.HeldByHuman || item.Readiness == "held":
 		return nil, goalDocument{}, nil, "Release the Work hold to allow automatic completion."
