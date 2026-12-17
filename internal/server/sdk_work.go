@@ -1014,7 +1014,7 @@ func (s *Server) handleSDKWorkItem(w http.ResponseWriter, r *http.Request) {
 	if ref == "assigned" {
 		actor := h.requestWorkActorLocked(r)
 		for _, candidate := range h.workItems {
-			if actor.Kind != "chat" || (candidate.Status != "open" && candidate.Status != "active") {
+			if actor.Kind != "chat" || trackingWork(candidate) || (candidate.Status != "open" && candidate.Status != "active") {
 				continue
 			}
 			owner := candidate.OwnerSessionID

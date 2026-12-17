@@ -8,6 +8,8 @@ Goals can run without Work. `update_work_item` with `link_goal=true` records an 
 
 Use explicit `mode=scheduled` for an authorized separate execution or dependent handoff. This retains the checked-condition scheduler/native-goal path described below. Existing persisted mode-less records and graphs retain scheduling. Older HTTP requests supplying a goal without mode retain the same compatible behavior; new MCP calls schedule only with explicit `mode=scheduled`. Use that mode with `draft=true` for scheduled drafts. Tracking stays in its current conversation.
 
+The [checked separation contract](../../proofs/work-separation/README.md) defines success around natural-language judgment, proves the native/Work boundaries in Lean and maps them to implementation and real verification. It does not introduce a runtime approval gate.
+
 ## Scheduled Work and legacy review
 
 A scheduled Work item contains its checked goal condition and a short execution plan. Filing queues it when project controls and dependencies allow; the scheduler installs the condition as the selected worker's native Chat Goal. A human can explicitly ask for a draft before filing. The scheduling and legacy review paths below apply to scheduled Work, not current-chat tracking.

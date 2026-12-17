@@ -30,6 +30,9 @@ type sdkWorkRecovery struct {
 }
 
 func workRecoveryChat(item *sdkWorkItem) string {
+	if trackingWork(item) {
+		return ""
+	}
 	if item.OwnerSessionID != "" {
 		return item.OwnerSessionID
 	}
