@@ -22,6 +22,16 @@ routine settings freshness or other-session activity as an access failure.
 This product requirement does not authorize agents to restart production during
 development: verify recovery only in the supported isolated environments below.
 
+## Pre-merge checks and release builds
+
+Do not require platform qualification matrices before merge, for any change.
+Use fast static checks, relevant checked contracts and focused browser/sessiond
+smoke verification. Native Mac, Android, multi-architecture and installer/update
+qualification workflows are opt-in smoke runs; do not dispatch them as routine
+merge gates. Platform compilation, signing, notarization and package assets are
+checked by the release workflow when publishing. Preserve required release jobs
+and actual branch protection; do not label an unrun platform check as passed.
+
 ## Sandboxes and hosted verification
 
 Call the execution-connections Settings section **Sandboxes**.

@@ -1,10 +1,5 @@
 name: Original Codex update reproduction
 on:
-  pull_request:
-    paths:
-      - 'scripts/verify-original-codex-update.mjs'
-      - '.github/workflows/codex-baseline.yml'
-      - 'web/scripts/codex-update-registry.mjs'
   workflow_dispatch:
 permissions:
   contents: read

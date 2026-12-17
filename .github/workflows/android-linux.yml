@@ -1,29 +1,6 @@
 name: Android Linux
 
 on:
-  pull_request:
-    paths:
-      - 'android/**'
-      - 'cmd/chiso/**'
-      - 'internal/**'
-      - 'sdk-chat/**'
-      - 'web/**'
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/workflows/android-linux.yml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/chiso-android-migration.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'android/**'
-      - 'cmd/chiso/**'
-      - 'internal/**'
-      - 'sdk-chat/**'
-      - 'web/**'
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/workflows/android-linux.yml'
   workflow_dispatch:
   workflow_call:
     inputs:

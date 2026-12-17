@@ -1,12 +1,6 @@
 name: Release packaging
 
 on:
-  pull_request:
-    paths:
-      - '.goreleaser.yaml'
-      - '.github/workflows/release*.yml'
-      - '.github/workflows/linux-arm64.yml'
-      - 'scripts/render-homebrew-formula.py'
   workflow_dispatch:
 
 permissions:
