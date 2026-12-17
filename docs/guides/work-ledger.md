@@ -1,11 +1,16 @@
 # Shared Work and native goals
 
-A Work item is a durable promise in a project's queue. A Chat Goal is the
-stop condition that lets one worker session pursue that promise. A filed Work
-item contains its checked goal condition and a short execution plan. Filing
-queues it when project controls and dependencies allow; the scheduler installs
-the condition as the selected worker's native Chat Goal. A human can explicitly
-ask for a draft before filing.
+Ordinary requests run in the current conversation. Work optionally records durable ownership, progress, coordination and dependencies. A native goal optionally authorizes persistent continuation. Agents choose either, both or neither from accepted intent and maintain the bookkeeping; people supply outcomes and decisions rather than administer records.
+
+`create_work_item` defaults to `mode=tracking` in MCP, even with optional `goal_condition` record text. Ownership defaults to the calling chat. Tracking requires no native goal or validator and never schedules, creates a chat, inherits a remote execution preference, consumes scheduler capacity or protects the chat as a dispatched worker. A compact plan helps substantial work but is not required for ordinary records. Keep acceptance, corrections and delivery scope on the record. Complete it with the current revision, finished plan, concrete `outcome`, `evidence` and `status=done`. Resolve agent-recorded waits from authoritative evidence within standing scope; retain human holds, Stop, required decisions and uncertain-input identity.
+
+Goals can run without Work. `update_work_item` with `link_goal=true` records an already applied native goal identity/revision on tracking Work; false unlinks it. Linking does not activate or control the goal. Goal revisions and completion do not rewrite, reopen or close tracking records; closing tracking does not pause a standalone goal. Relink deliberately after a goal revision. The Work view shows its own status separately from optional native state.
+
+Use explicit `mode=scheduled` for an authorized separate execution or dependent handoff. This retains the checked-condition scheduler/native-goal path described below. Existing persisted mode-less records and graphs retain scheduling. Older HTTP requests supplying a goal without mode retain the same compatible behavior; new MCP calls schedule only with explicit `mode=scheduled`. Use that mode with `draft=true` for scheduled drafts. Tracking stays in its current conversation.
+
+## Scheduled Work and legacy review
+
+A scheduled Work item contains its checked goal condition and a short execution plan. Filing queues it when project controls and dependencies allow; the scheduler installs the condition as the selected worker's native Chat Goal. A human can explicitly ask for a draft before filing. The scheduling and legacy review paths below apply to scheduled Work, not current-chat tracking.
 
 ## Start in a chat
 
@@ -14,7 +19,7 @@ Tell a chat what outcome you want. For example:
 > Add project search. Capture this as a Work item, draft a clear stopping
 > condition for its worker, and let me review it before anything starts.
 
-For a filed request, the chat calls `create_work_item` with the brief,
+For a scheduled request, the chat calls `create_work_item` with `mode=scheduled`, the brief,
 acceptance criteria, goal condition, next action, and a compact `plan` with
 `plan_protocol`. Each step starts `pending` and has a stable lowercase ID.
 The plan describes the major steps and when to report progress; the goal
@@ -183,8 +188,7 @@ preview; their original text remains available. When a report omits an explicit
 `progress` value, its summary becomes the current one-line progress shown at
 the top of the Work detail page.
 
-`create_work_item` files checked Work by default; use `draft=true` only for an
-explicit draft. `update_work_item` records later changes with `client_ref` and
+`create_work_item` defaults to tracking in MCP. Use explicit `mode=scheduled` to file checked execution, and add `draft=true` for a requested scheduled draft. `update_work_item` records later changes with `client_ref` and
 `expected_revision`. For draft review, the browser's
 `POST /api/sdk-work/{id}/goal/approve` accepts the exact condition, both Work
 and goal revisions, a stable `clientRef`, and optional `ready:true`. Only a
@@ -238,7 +242,7 @@ preparation, submission, observation, questions and receiving. The coordinator
 reviews and verifies the returned work against the filed condition before normal
 Work completion. Projects without a saved preference and existing items without an execution selection retain native execution.
 
-When filing Work with `create_work_item` (or a `create_work_graph` node), include:
+When filing scheduled Work with `create_work_item` (or a `create_work_graph` node), include `mode=scheduled` on the item and the execution selection:
 
 ```json
 "execution": {
