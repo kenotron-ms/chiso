@@ -39,6 +39,9 @@ func (h *sdkChatHost) workParentChatsLocked(sender string) []sdkWorkParentChat {
 		}
 	}
 	for _, item := range h.workItems {
+		if trackingWork(item) {
+			continue
+		}
 		assigned := item.OwnerSessionID
 		if assigned == "" && item.Dispatch != nil {
 			assigned = item.Dispatch.SessionID
