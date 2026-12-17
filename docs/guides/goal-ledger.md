@@ -1,5 +1,11 @@
 # Goals and the shared ledger
 
+Ordinary execution stays in the current conversation. Work optionally tracks durable progress and coordination; goals optionally authorize native persistent continuation. Use either, both, or neither. Agents select and maintain these from accepted intent, without filing each message or asking the human to administer records.
+
+`create_work_item` with `mode=tracking` creates current-chat Work, defaulting ownership to the calling chat. It requires no goal condition/check and never dispatches, installs a goal, consumes scheduler capacity, or blocks chat input. Update acceptance and progress for accepted corrections; close with the current revision, completed plan, concrete outcome and evidence. `link_goal=true` records an already applied native goal identity/revision without controlling it. Goal edits/completion do not rewrite, reopen or close tracking Work; closing tracking does not pause a standalone goal. Relink deliberately after revisions.
+
+Explicit `mode=scheduled` and `create_work_graph` retain checked-goal scheduling, dependency sequencing and native receipt-based completion. Existing persisted records without mode and older requests that supply a goal condition without mode retain this compatible path. New MCP calls default to tracking even with optional condition text; only explicit `mode=scheduled` requests a handoff. HTTP requests with neither mode nor goal also default to tracking. Use `mode=scheduled,draft=true` for scheduled drafts. Resolve/harness selection belongs to scheduled execution; tracking uses the current conversation. A saved tracking record is never scheduling or goal authority.
+
 The composer has a single-line goal status and latest outcome summary. Selecting it opens the Goal utility
 tab, which renders the current stop condition as markdown with controls to
 edit, refine, pause, resume or reset, and clear it. Edit preloads the current objective. Save and continue applies the change to the same running goal and linked Work; a paused goal stays paused. The original request and earlier revisions remain in history. The `/goal` command sets, inspects,
@@ -80,7 +86,7 @@ cannot update the goal projection or linked Work. Pending native controls retain
 their receipts until acknowledgement or failure; observing an agent edit does
 not acknowledge a browser request.
 
-An adopted condition creates a new linked Work goal revision for the current
+For scheduled Work, an adopted condition creates a new linked Work goal revision for the current
 owner and dispatch. The original filed condition remains in creation history,
 and an attributed Work update records the previous condition and native thread.
 Old outcome/evidence bindings cannot complete the adopted revision. Native clear

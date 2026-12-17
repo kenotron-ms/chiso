@@ -1,5 +1,7 @@
 # Automatic goal-to-Work completion
 
+This audit describes scheduled Work and its native receipt-based completion. Current-chat `mode=tracking` Work supports every ordinary chat harness without a goal and completes independently with verified outcome/evidence; an optional goal link does not couple lifecycle. See [the current Work model](work-ledger.md).
+
 Audit date: 2026-12-03. The filed Work condition remains the completion contract.
 A successful current native goal receipt can finish Work even when its worker
 omits a separate report or leaves pending plan steps. Outcome, receipt evidence,

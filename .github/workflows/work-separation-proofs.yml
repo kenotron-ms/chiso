@@ -1,0 +1,50 @@
+name: Work separation proofs
+
+on:
+  pull_request:
+    paths:
+      - 'proofs/work-separation/**'
+      - 'internal/server/sdk_work*.go'
+      - 'internal/server/native_goal_authority.go'
+      - 'internal/server/sdk_chat.go'
+      - 'internal/mcp/tools_work.go'
+      - 'internal/mcp/tools_chat_control.go'
+      - 'web/src/components/chiso-chat-coordination.ts'
+      - 'web/src/components/work-goal-review.ts'
+      - '.amplifier/skills/chiso-coordination/SKILL.md'
+      - '.github/workflows/work-separation-proofs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'proofs/work-separation/**'
+      - 'internal/server/sdk_work*.go'
+      - 'internal/server/native_goal_authority.go'
+      - 'internal/mcp/tools_work.go'
+      - '.github/workflows/work-separation-proofs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: work-separation-proofs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and recheck the pinned contract
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1
+        with:
+          lake-package-directory: proofs/work-separation
+          auto-config: 'false'
+          build: 'true'
+          test: 'false'
+          lint: 'false'
+          use-mathlib-cache: 'false'
+          leanchecker: 'true'
+      - name: Audit all theorem assumptions
+        run: python3 proofs/work-separation/check.py

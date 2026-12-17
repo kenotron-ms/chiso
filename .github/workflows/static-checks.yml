@@ -1,0 +1,49 @@
+name: Static checks
+
+on:
+  pull_request:
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'web/**'
+      - 'sdk-chat/**'
+      - '.github/workflows/static-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare compilation dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpam0g-dev
+          npm --prefix web ci --prefer-offline
+      - name: Check frontend types and lint
+        run: |
+          npm --prefix web run check:fast
+          npm --prefix web run check:ui
+      - name: Prepare embedded web assets
+        run: npm --prefix web run build
+      - name: Compile and vet Go
+        run: |
+          go build ./...
+          go vet ./...

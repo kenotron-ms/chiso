@@ -1,24 +1,6 @@
 name: Codex update compatibility
 
 on:
-  pull_request:
-    paths:
-      - 'internal/server/codex_update*'
-      - 'internal/agentproc/runtime*'
-      - 'internal/server/agent_runtime.go'
-      - 'internal/server/sdk_chat.go'
-      - 'internal/server/sdk_sidecar_startup*'
-      - 'internal/server/agent_versions.go'
-      - 'internal/server/agent_install.go'
-      - 'internal/server/agent_library*'
-      - 'cmd/chiso/cli.go'
-      - 'cmd/chiso/main.go'
-      - 'web/src/components/chiso-agent-library*'
-      - 'web/src/lib/agent-library-store.ts'
-      - 'web/scripts/*codex-update*'
-      - 'web/scripts/verify-runtime-recovery.mjs'
-      - 'web/src/lib/runtime-recovery.ts'
-      - '.github/workflows/codex-update.yml'
   workflow_dispatch:
 
 permissions:

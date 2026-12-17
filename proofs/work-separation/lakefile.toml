@@ -1,0 +1,6 @@
+name = "workSeparation"
+version = "0.1.0"
+defaultTargets = ["WorkSeparation"]
+
+[[lean_lib]]
+name = "WorkSeparation"

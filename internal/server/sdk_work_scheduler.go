@@ -25,7 +25,7 @@ func (s *Server) wakeWork() {
 func (h *sdkChatHost) workActiveCountLocked(projectID, exceptID string) int {
 	count := 0
 	for _, item := range h.workItems {
-		if item.ID == exceptID || item.Status == "done" || item.Status == "cancelled" || item.Status == "review" || (item.Status != "active" && item.Readiness != "ready") {
+		if trackingWork(item) || item.ID == exceptID || item.Status == "done" || item.Status == "cancelled" || item.Status == "review" || (item.Status != "active" && item.Readiness != "ready") {
 			continue
 		}
 		// A lost acknowledgement can still belong to a running assigned
@@ -48,7 +48,7 @@ func (h *sdkChatHost) workActiveCountLocked(projectID, exceptID string) int {
 // discovery, and direct claims. A failed dispatch needs explicit inspection
 // before the scheduler considers it again.
 func (h *sdkChatHost) workEligibleLocked(item *sdkWorkItem, allowFailedDispatch bool) bool {
-	if item == nil || item.Status != "open" || item.Readiness != "ready" || !workGoalDispatchAuthorized(item) || item.HeldByHuman || item.OwnerSessionID != "" || len(h.workWaitingOnLocked(item)) != 0 {
+	if item == nil || trackingWork(item) || item.Status != "open" || item.Readiness != "ready" || !workGoalDispatchAuthorized(item) || item.HeldByHuman || item.OwnerSessionID != "" || len(h.workWaitingOnLocked(item)) != 0 {
 		return false
 	}
 	if item.Dispatch != nil && (!allowFailedDispatch || item.Dispatch.State != "failed") {
@@ -151,7 +151,7 @@ func (s *Server) reconcileWorkFailures() {
 	notices := []notice{}
 	h.mu.Lock()
 	for _, item := range h.workItems {
-		if workStarting(item) || item.Readiness != "ready" || item.Status == "done" || item.Status == "cancelled" || item.Status == "blocked" || item.Status == "review" {
+		if trackingWork(item) || workStarting(item) || item.Readiness != "ready" || item.Status == "done" || item.Status == "cancelled" || item.Status == "blocked" || item.Status == "review" {
 			continue
 		}
 		workerID := item.OwnerSessionID

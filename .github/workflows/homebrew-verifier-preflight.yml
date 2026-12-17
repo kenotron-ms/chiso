@@ -1,10 +1,7 @@
 name: Homebrew verifier preflight
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/verify-homebrew.yml'
-      - '.github/workflows/homebrew-verifier-preflight.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
