@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	guidance "github.com/kenotron-ms/chiso"
 )
 
 // Protocol and server version constants.
@@ -222,6 +224,14 @@ func (s *Server) handleInitialize(id json.RawMessage) {
 			"name":    "chiso",
 			"version": serverVersion,
 		},
+	}
+	if _, available := s.tools["read_chiso_guide"]; available {
+		switch os.Getenv("CHISO_MCP_GUIDANCE") {
+		case "conversation":
+			result["instructions"] = guidance.Conversation
+		case "coordination":
+			result["instructions"] = guidance.CoordinationInstructions
+		}
 	}
 	s.writeResult(id, result)
 }

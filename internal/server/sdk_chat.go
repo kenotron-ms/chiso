@@ -1729,7 +1729,11 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		}
 		resumeParams["claudeContinuationHistory"] = history
 	}
-	if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" {
+	if resumeHarness == "amplifier-unified" {
+		resumeParams["developerInstructions"] = coordinationInstructions
+	} else if resumeHarness == "pi" {
+		resumeParams["developerInstructions"] = conversationWorkInstructions
+	} else if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" {
 		resumeParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + goalResumeToolInstructions
 		h.mu.Lock()
 		isWorkOwner := h.protectedWorkOwnerLocked(c.ID)
@@ -3204,7 +3208,11 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
-	if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" {
+	if c.Harness == "amplifier-unified" {
+		startParams["developerInstructions"] = coordinationInstructions
+	} else if c.Harness == "pi" {
+		startParams["developerInstructions"] = conversationWorkInstructions
+	} else if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" {
 		startParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + goalResumeToolInstructions
 		if r.Context().Value(workStartIdleChatKey{}) == true {
 			startParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
