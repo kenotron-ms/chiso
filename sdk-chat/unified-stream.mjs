@@ -595,7 +595,7 @@ export class UnifiedStream {
     return { command, args: ['mcp'], env: { ...instanceMcpEnv(),
       CHISO_CHAT_ORIGIN_FILE: originFile, MUXTERM_CHAT_ORIGIN_FILE: originFile,
       CHISO_CHAT_MCP_LOCAL_ONLY: '1', MUXTERM_CHAT_MCP_LOCAL_ONLY: '1',
-      CHISO_SESSION_MCP_GENERATION: new URL('.', import.meta.url).pathname } };
+      CHISO_MCP_GUIDANCE: 'coordination', CHISO_SESSION_MCP_GENERATION: new URL('.', import.meta.url).pathname } };
   }
 
   scopedBundle(baseBundle, record) {

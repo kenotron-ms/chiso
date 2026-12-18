@@ -3,7 +3,7 @@ import { connectorServers } from './acp-stream.mjs';
 import { readFile } from 'node:fs/promises';
 
 export function nativeConnectors(session) {
-  return session.catalog ? [] : connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile);
+  return session.catalog ? [] : connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile, session.harness);
 }
 
 export function inputText(input) {

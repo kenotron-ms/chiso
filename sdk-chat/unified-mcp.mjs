@@ -86,7 +86,7 @@ export async function attachChisoMcp(connection, session, nativeId) {
       return;
     }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
-    const server = new Server({ name: 'chiso', version: '1' }, { capabilities: { tools: {}, prompts: {}, resources: {} } });
+    const server = new Server({ name: 'chiso', version: '1' }, { instructions: session.developerInstructions, capabilities: { tools: {}, prompts: {}, resources: {} } });
     server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [] }));
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
     server.setRequestHandler(ListToolsRequestSchema, async ({ params }, { signal }) => {

@@ -209,7 +209,9 @@ export function connectorServers(mcpBin, originFile, harness = '') {
   const localEnv = [...Object.entries(instanceMcpEnv()).map(([name, value]) => ({ name, value })),
     ...(harness === 'antigravity' ? [{ name: 'GEMINI_API_KEY', value: '' }, { name: 'GOOGLE_API_KEY', value: '' }] : [])];
   const servers = [{ name: 'chiso', command: mcpBin, args: ['mcp'],
-    env: [...localEnv, ...(originFile ? [{ name: 'CHISO_CHAT_ORIGIN_FILE', value: originFile }, { name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
+    env: [...localEnv,
+      ...(['antigravity', 'opencode', 'deepseek'].includes(harness) ? [{ name: 'CHISO_MCP_GUIDANCE', value: 'conversation' }] : []),
+      ...(originFile ? [{ name: 'CHISO_CHAT_ORIGIN_FILE', value: originFile }, { name: 'MUXTERM_CHAT_ORIGIN_FILE', value: originFile }] : [])] }];
   if (existsSync(join(connectionDir, 'github-enabled')))
     servers.push({ name: 'github', command: mcpBin, args: ['connection-mcp', 'github'],
       env: [...localEnv, ...envEntries(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR'])] });

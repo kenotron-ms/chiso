@@ -5,9 +5,26 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+
+	guidance "github.com/kenotron-ms/chiso"
 )
 
 func registerWorkTools(srv *Server) {
+	srv.Register("read_chiso_guide", "Read Chiso guidance when native guidance is missing. Choose coordination for tracking, goals, scheduling and peer handoffs, or quality for code checks and document, PDF, slide or workbook verification. Ordinary requests need no bookkeeping. This read starts no execution.",
+		map[string]any{"type": "object", "properties": map[string]any{
+			"topic": map[string]any{"type": "string", "enum": []string{"coordination", "quality"}},
+		}, "required": []string{"topic"}, "additionalProperties": false},
+		func(args map[string]any) (string, error) {
+			switch args["topic"] {
+			case "coordination":
+				return guidance.Coordination, nil
+			case "quality":
+				return guidance.Quality, nil
+			default:
+				return "", fmt.Errorf("choose coordination or quality")
+			}
+		})
+
 	pt := newPublishTools()
 	stringProp := map[string]any{"type": "string"}
 	stringsProp := map[string]any{"type": "array", "items": stringProp}

@@ -22,6 +22,9 @@ export class PiStream {
     const servers = nativeConnectors(s).map(item => ({ name: item.name, scope: 'extension', source: 'chiso',
       config: { command: item.command, args: item.args, env: Object.fromEntries(item.env.map(v => [v.name, v.value])), exposure: 'deferred' } }));
     const loader = new DefaultResourceLoader({ cwd: s.cwd, agentDir, settingsManager,
+      ...(!s.memoryOnly && s.developerInstructions ? {
+        appendSystemPromptOverride: base => [...base, s.developerInstructions],
+      } : {}),
       extensionFactories: s.memoryOnly ? [] : [createCodemodeExtension(), createToolSearchExtension(),
         createMcpExtension({ loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }) })] });
     await loader.reload();
