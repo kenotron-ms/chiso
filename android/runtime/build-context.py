@@ -5,7 +5,9 @@ import sys
 import tarfile
 
 root = pathlib.Path(__file__).resolve().parents[2]
-inputs = ["go.mod", "go.sum", "cmd", "internal", "sdk-chat", "web/embed.go",
+inputs = ["go.mod", "go.sum", "guidance.go", "context/output-quality.md",
+          ".amplifier/skills/chiso-coordination/SKILL.md",
+          "cmd", "internal", "sdk-chat", "web/embed.go",
           "web/dist", "web/dist-public", "android/runtime"]
 
 def include(info):

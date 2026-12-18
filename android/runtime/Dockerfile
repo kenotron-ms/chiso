@@ -3,6 +3,9 @@ FROM golang:1.26-bookworm AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY guidance.go ./
+COPY context/output-quality.md ./context/output-quality.md
+COPY .amplifier/skills/chiso-coordination/SKILL.md ./.amplifier/skills/chiso-coordination/SKILL.md
 COPY cmd ./cmd
 COPY internal ./internal
 COPY sdk-chat ./sdk-chat
