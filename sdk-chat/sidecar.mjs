@@ -16,6 +16,7 @@ import { PiStream } from './pi-stream.mjs';
 import { DeepSeekStream } from './deepseek-stream.mjs';
 import { UnifiedStream } from './unified-stream.mjs';
 import { processCodexMemory } from './codex-memory.mjs';
+import { processHarnessMemory } from './harness-memory.mjs';
 import { antigravityLoginStatus, startAntigravityLogin, cancelAntigravityLogin, finishAntigravityLogin } from './antigravity-login.mjs';
 import { query, getSessionInfo, renameSession, deleteSession } from '@anthropic-ai/claude-agent-sdk';
 
@@ -477,7 +478,8 @@ async function prepareContinuation(cmd) {
 async function command(cmd, persistSubmission) {
   const { op, sessionId, harness, cwd, nativeId, input } = cmd;
   if (op === 'process-memory') {
-    if (!['claude', 'codex'].includes(harness) || !['learn','dream'].includes(cmd.purpose) || typeof cmd.content !== 'string' || Buffer.byteLength(cmd.content) > 192 * 1024)
+    const supportedMemoryHarnesses = ['claude', 'codex', 'copilot', 'antigravity', 'opencode', 'pi', 'deepseek', 'amplifier-unified'];
+    if (!supportedMemoryHarnesses.includes(harness) || !['learn','dream'].includes(cmd.purpose) || typeof cmd.content !== 'string' || Buffer.byteLength(cmd.content) > 192 * 1024)
       throw new Error('Invalid bounded learning request');
     const abortController = new AbortController();
     const timer = setTimeout(() => abortController.abort(), 85000);
@@ -491,6 +493,11 @@ async function command(cmd, persistSubmission) {
       const deadline = Date.now() + 85000;
       const native = await codexMemoryDefaults(cmd.cwd);
       return processCodexMemory({ ...cmd, model: cmd.model || native.model, effort: cmd.effort || native.effort }, instruction, deadline);
+    }
+    if (harness !== 'claude') {
+      clearTimeout(timer);
+      const deadline = Date.now() + 85000;
+      return processHarnessMemory(cmd, instruction, deadline);
     }
     // Keep the established credential route without loading user/project
     // instructions, plugins or hooks into the extraction process.
