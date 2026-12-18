@@ -16,13 +16,13 @@ export class PiStream {
   async initialize() {
     const s = this.session;
     const agentDir = getAgentDir();
-    const sessionDir = join(instanceStateDir(), 'sdk-chat', 'pi', s.id);
+    const sessionDir = s.memoryOnly ? join(s.cwd, '.pi-session') : join(instanceStateDir(), 'sdk-chat', 'pi', s.id);
     mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
     const settingsManager = SettingsManager.create(s.cwd, agentDir);
     const servers = nativeConnectors(s).map(item => ({ name: item.name, scope: 'extension', source: 'chiso',
       config: { command: item.command, args: item.args, env: Object.fromEntries(item.env.map(v => [v.name, v.value])), exposure: 'deferred' } }));
     const loader = new DefaultResourceLoader({ cwd: s.cwd, agentDir, settingsManager,
-      extensionFactories: [createCodemodeExtension(), createToolSearchExtension(),
+      extensionFactories: s.memoryOnly ? [] : [createCodemodeExtension(), createToolSearchExtension(),
         createMcpExtension({ loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }) })] });
     await loader.reload();
     const manager = s.nativeId ? SessionManager.open(s.nativeId, sessionDir, s.cwd)

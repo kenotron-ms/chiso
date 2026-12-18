@@ -101,7 +101,7 @@ export class CopilotStream {
         env: Object.fromEntries(server.env.map(({ name, value }) => [name, value])) }]));
     const config = { model: this.session.model || 'auto', workingDirectory: this.session.cwd,
       streaming: true, mcpServers,
-      onPermissionRequest: (_request, invocation) => invocation?.managedSettingsEnabled
+      onPermissionRequest: (_request, invocation) => this.session.memoryOnly || invocation?.managedSettingsEnabled
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
     if (this.session.developerInstructions) config.systemMessage = { mode: 'append', content: this.session.developerInstructions };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
@@ -243,8 +243,12 @@ export class CopilotStream {
     this.admitting = true;
     this.pendingIdle = null;
     try {
-      try { this.reminder = await readInboxReminder(this.session.id, this.session.originFile); }
-      catch (error) { console.error(`Copilot inbox reminder: ${error}`); this.reminder = null; }
+      if (!this.session.memoryOnly) {
+        try { this.reminder = await readInboxReminder(this.session.id, this.session.originFile); }
+        catch (error) { console.error(`Copilot inbox reminder: ${error}`); this.reminder = null; }
+      } else {
+        this.reminder = null;
+      }
       const prompt = [this.reminder?.text, input.content || 'Please inspect the attached files.'].filter(Boolean).join('\n\n');
       await this.native.send({ prompt, attachments: (input.attachments || []).map(item => ({ type: 'file', path: item.path })) });
       this.accept(input);

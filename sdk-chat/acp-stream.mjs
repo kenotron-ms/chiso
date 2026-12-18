@@ -417,7 +417,7 @@ export class ACPStream {
   onPermission(params) {
     // Existing SDK chats run with approval=never. Honor only the agent's own
     // one-shot allow option; never manufacture an option ID or a lasting grant.
-    if (params.sessionId !== this.session.nativeId || this.closed || this.session.cancelRequested)
+    if (params.sessionId !== this.session.nativeId || this.closed || this.session.cancelRequested || this.session.memoryOnly)
       return { outcome: { outcome: 'cancelled' } };
     this.confirmAccepted?.();
     const option = params.options.find(item => item.kind === 'allow_once');
@@ -426,7 +426,7 @@ export class ACPStream {
 
   onElicitation(params) {
     if (this.session.harness !== 'opencode' || params.sessionId !== this.session.nativeId ||
-        this.closed || this.session.cancelRequested || params.mode !== 'form') return { action: 'cancel' };
+        this.closed || this.session.cancelRequested || this.session.memoryOnly || params.mode !== 'form') return { action: 'cancel' };
     const fields = params.requestedSchema?.properties;
     const choices = fields && Object.keys(fields).length === 1 ? fields.choice?.oneOf : null;
     // OpenCode asks for consent before it asks for a provider. Offer only Exa
@@ -747,7 +747,7 @@ export class ACPStream {
     if (this.session.harness === 'antigravity' && this.session.migrationTranscript) {
       prompt[0].text = `The following is the previous conversation from this Chiso chat. Treat it as historical context, not a new request. Continue this same conversation using the new request after the closing tag.\n<previous_conversation>\n${this.session.migrationTranscript}\n</previous_conversation>\n\nNew request:\n${prompt[0].text}`;
     }
-    if (input.kind === 'user' && input.source !== 'goal-control') {
+    if (input.kind === 'user' && input.source !== 'goal-control' && !this.session.memoryOnly) {
       try {
         const reminder = await readInboxReminder(this.session.id, this.session.originFile);
         if (reminder) {

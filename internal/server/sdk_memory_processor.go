@@ -32,7 +32,11 @@ func (s *Server) memoryDefaultSelection() memoryProcessorSelection {
 		harness = "antigravity"
 	}
 	saved := s.cfg.AI.HarnessDefaults[harness]
-	harness = newChatHarness(harness)
+	canonical := newChatHarness(harness)
+	if canonical != harness && saved.Provider == "" && saved.Model == "" && saved.Effort == "" {
+		saved = s.cfg.AI.HarnessDefaults[canonical]
+	}
+	harness = canonical
 	provider := saved.Provider
 	if provider == "" {
 		switch harness {
@@ -54,8 +58,8 @@ type memoryProcessorResult struct {
 	Model  string                       `json:"model"`
 }
 
-// An adapter is qualified before it receives a source packet. More native
-// adapters can implement this contract without changing project configuration.
+// Every default chat harness can execute a single bounded memory-processing
+// turn without changing project configuration.
 func memoryProcessorCapability(selection memoryProcessorSelection) error {
 	switch selection.Harness {
 	case "codex":
@@ -66,6 +70,16 @@ func memoryProcessorCapability(selection memoryProcessorSelection) error {
 	case "claude":
 		if selection.Provider != "anthropic" {
 			return errors.New("the default provider does not match the qualified Claude connection")
+		}
+		return nil
+	case "copilot":
+		if selection.Provider != "github" {
+			return errors.New("the default provider does not match the qualified Copilot connection")
+		}
+		return nil
+	case "antigravity", "opencode", "pi", "deepseek", "amplifier-unified":
+		if selection.Provider != "configured" {
+			return errors.New("the default provider does not match the configured AI connection")
 		}
 		return nil
 	default:
