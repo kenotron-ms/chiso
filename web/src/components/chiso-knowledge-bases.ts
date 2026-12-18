@@ -27,6 +27,7 @@ import "../ui/text-field.js";
 import "../ui/select.js";
 import "../ui/dialog.js";
 import "../ui/menu.js";
+import "./chiso-folder-picker.js";
 
 type Lens = { id: string; name: string; purpose: string };
 type KB = {
@@ -40,6 +41,8 @@ type KB = {
   version: number;
   contentRevision: number;
   requestId?: string;
+  sourceChat?: string;
+  paused?: boolean;
   indexing?: boolean;
 };
 type Draft = {
@@ -56,7 +59,7 @@ type Draft = {
 };
 type Processor = {
   reason: string;
-  runs: { status: string; targetBundle?: string }[];
+  runs: { status: string; targetBundle?: string; harness?: string }[];
 };
 type DreamRun = {
   id: string;
@@ -251,6 +254,9 @@ export class ChisoKnowledgeBases extends LitElement {
       overflow: auto;
       min-height: 0;
     }
+    chiso-folder-picker {
+      --folder-list-height: 210px;
+    }
     .footer {
       display: flex;
       flex-wrap: wrap;
@@ -444,7 +450,7 @@ export class ChisoKnowledgeBases extends LitElement {
       requestId: "",
     };
     await this.updateComplete;
-    this.renderRoot
+    if (kind !== "local") this.renderRoot
       .querySelector<HTMLElement>("chiso-ui-text-field[name=location]")
       ?.focus();
   }
@@ -456,10 +462,13 @@ export class ChisoKnowledgeBases extends LitElement {
     this.updateComplete.then(() => this.dialogTrigger?.focus());
   }
   private field(key: keyof Draft, event: Event) {
+    this.setField(key, (event.currentTarget as HTMLInputElement).value);
+  }
+  private setField(key: keyof Draft, value: string) {
     if (this.draft)
       this.draft = {
         ...this.draft,
-        [key]: (event.currentTarget as HTMLInputElement).value,
+        [key]: value,
         refreshLens: key === "lensId" ? true : this.draft.refreshLens,
         requestId: "",
       };
@@ -594,15 +603,10 @@ export class ChisoKnowledgeBases extends LitElement {
     if (meditation)
       return `Meditate could not finish: ${meditation.error} Check AI settings or reload to see the latest attempt.`;
     const last = this.processor?.runs[0];
-    if (
-      last &&
-      [
-        "model-failed",
-        "publication-rejected",
-        "blocked-default-capability",
-      ].includes(last.status)
-    )
-      return "Learning could not finish with your default AI. Check AI settings or reload to see the latest attempt.";
+    if (last?.status === "publication-rejected") return "KB update rejected · Retrying automatically";
+    if (last?.status === "blocked-default-capability") return "Learning paused · Check AI settings";
+    if (last?.status === "model-failed")
+      return `Learning failed with ${last.harness || "default AI"} · Retrying automatically`;
     return "";
   }
   private pollDream() {
@@ -742,7 +746,16 @@ export class ChisoKnowledgeBases extends LitElement {
                   >
                 </div>`
             : html` <div class="fields">
-                  ${external ? html`<chiso-ui-text-field name="location" .label=${d.kind === "local" ? "Directory path" : d.kind === "url" ? "Page URL" : "Repository"} .placeholder=${d.kind === "local" ? "~/projects/handbook" : d.kind === "url" ? "https://example.org/guide" : "owner/repository"} .value=${live(d.location)} ?disabled=${this.saving} @input=${(e: Event) => this.field("location", e)}></chiso-ui-text-field>` : html`<p>${d.kind === "project" ? "Knowledge learned from this project’s chats and Work." : "Imported snapshot. Its original location was not recorded."}</p>`}
+                  ${d.kind === "local" ? html`
+                    <chiso-folder-picker
+                      inline
+                      .remoteHost=${this.remoteHost}
+                      .value=${d.location}
+                      ?inert=${this.saving}
+                      @folder-selected=${(event: CustomEvent<{path: string}>) =>
+                        this.setField("location", event.detail.path)}
+                    ></chiso-folder-picker>` : nothing}
+                  ${external ? html`<chiso-ui-text-field name="location" .label=${d.kind === "local" ? "Directory path" : d.kind === "url" ? "Page URL" : "Repository"} .placeholder=${d.kind === "local" ? "~/projects/handbook" : d.kind === "url" ? "https://example.org/guide" : "owner/repository"} .value=${live(d.location)} ?disabled=${this.saving} @input=${(e: Event) => this.field("location", e)}></chiso-ui-text-field>` : html`<p>${this.editTarget?.sourceChat ? (this.editTarget.paused ? "Chat learning paused" : "Learns from one chat") : d.kind === "project" ? "Knowledge learned from this project’s chats and Work." : "Imported snapshot. Its original location was not recorded."}</p>`}
                   ${
                     d.kind === "github"
                       ? html`<details ?open=${!!d.ref || !!d.folder}>
@@ -793,7 +806,7 @@ export class ChisoKnowledgeBases extends LitElement {
                     >Cancel</chiso-ui-button
                   ><chiso-ui-button
                     variant="primary"
-                    ?disabled=${this.saving}
+                    ?disabled=${this.saving || (d.kind === "local" && !d.location.trim())}
                     @click=${this.save}
                     >${this.saving ? "Saving…" : d.id ? "Save changes" : "Add"}</chiso-ui-button
                   >

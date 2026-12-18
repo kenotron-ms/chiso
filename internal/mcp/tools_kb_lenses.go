@@ -7,6 +7,18 @@ import (
 
 func registerKBLensTools(srv *Server, pt *publishTools) {
 	text := map[string]any{"type": "string"}
+	srv.Register("get_chat_kb", "Inspect this chat's automatic learning destination, lens, version, project settings and exclusion. Project KBs are shared with the project.", map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}, func(args map[string]any) (string, error) {
+		result, err := pt.doRequest(http.MethodGet, "/api/sdk-memory/chat-kb", nil)
+		return string(result), err
+	})
+	srv.Register("configure_chat_kb", "Only when the user requests it, direct future learning from this chat exclusively to a dedicated project-visible KB, or pause its learning. Other chats and Work cannot contribute. Read get_chat_kb first. Create with name, lensId (e.g. worldbuilding), paused=false and expectedVersion=0. Update with current version. Reuse clientRef on retries. No backfill, project permission changes or immediate publication.", map[string]any{"type": "object", "properties": map[string]any{"name": text, "lensId": text, "paused": map[string]any{"type": "boolean"}, "expectedVersion": map[string]any{"type": "integer", "minimum": 0}, "clientRef": text}, "required": []string{"paused", "expectedVersion", "clientRef"}, "additionalProperties": false}, func(args map[string]any) (string, error) {
+		body, err := json.Marshal(args)
+		if err != nil {
+			return "", err
+		}
+		result, err := pt.doRequest(http.MethodPost, "/api/sdk-memory/chat-kb", body)
+		return string(result), err
+	})
 	list := map[string]any{"type": "array", "items": text, "maxItems": 16}
 	spec := map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"id": text, "name": text, "purpose": text, "audience": text, "keep": list, "skip": list, "pageTypes": list, "updateRules": list, "parentPreset": text}, "required": []string{"id", "name", "purpose", "audience", "keep", "skip", "pageTypes", "updateRules"}}
 	srv.Register("list_kb_lenses", "List researched built-in lenses, saved custom definitions and the active lens for this chat's project KB. Configuration is separate from remembered facts. No project ID override is accepted.", map[string]any{"type": "object", "properties": map[string]any{}}, func(args map[string]any) (string, error) {

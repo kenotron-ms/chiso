@@ -61,6 +61,9 @@ func agentChatPathAllowed(method, path string) bool {
 	if path == "/api/resolve/readiness" {
 		return method == http.MethodGet
 	}
+	if path == "/api/sdk-memory/chat-kb" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
 	if path == "/api/sdk-memory/lenses" {
 		return method == http.MethodGet
 	}

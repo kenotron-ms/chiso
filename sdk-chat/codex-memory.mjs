@@ -51,10 +51,11 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
     await mkdir(cmd.cwd, { recursive: true, mode: 0o700 });
     // Confirm the native capabilities and isolation controls before supplying
     // project evidence. The CLI release number does not determine support.
-    const [{ stdout: rawCatalog }, { stdout: rawFeatures }, { stdout: rawMcp }] = await Promise.all([
+    const [{ stdout: rawCatalog }, { stdout: rawFeatures }, { stdout: rawMcp }, { stdout: help }] = await Promise.all([
       run(command, ['debug', 'models'], options),
       run(command, ['features', 'list'], options),
       run(command, ['mcp', 'list', '--json'], options),
+      run(command, ['exec', '--help'], options),
     ]);
     const catalog = metadata(rawCatalog);
     if (!Array.isArray(catalog.models) || !catalog.models.length || catalog.models.length > 128)
@@ -95,7 +96,7 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
         required: Object.keys(fields), properties: fields } } } }), { mode: 0o600 });
     const config = {
       model_catalog_json: catalogPath, web_search: 'disabled', approval_policy: 'never',
-      'agents.enabled': false, 'tools.update_plan.enabled': false,
+      'tools.update_plan.enabled': false,
       'tools.experimental_request_user_input.enabled': false, project_doc_max_bytes: 0,
       'memories.generate_memories': false, 'memories.use_memories': false,
       include_environment_context: false, suppress_unstable_features_warning: true,
@@ -114,9 +115,14 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
     for (const feature of features) if (feature.name.includes('.') &&
         !features.some(parent => parent.name === feature.name.split('.')[0]))
       throw new Error('Codex nested capability metadata changed');
-    for (const feature of features) if (!feature.name.includes('.') && !['removed', 'deprecated'].includes(feature.state))
-      config[`features.${feature.name}`] = feature.name === 'skip_host_skill_discovery';
+    // Newer CLIs warn before the model header for agents.enabled and reject
+    // some advertised features as legacy -c keys. Keep strict validation.
+    const noSubagents = /^\s*--no-subagents\b/m.test(help);
+    if (!noSubagents) config['agents.enabled'] = false;
     const overrides = Object.entries(config).flatMap(([key, value]) => ['-c', `${key}=${JSON.stringify(value)}`]);
+    if (noSubagents) overrides.push('--no-subagents');
+    for (const feature of features) if (!feature.name.includes('.') && !['removed', 'deprecated'].includes(feature.state))
+      overrides.push(feature.name === 'skip_host_skill_discovery' ? '--enable' : '--disable', feature.name);
     // Verify that this native binary accepts the restrictions before delivering
     // evidence. Unknown catalogue values are otherwise silently ignored.
     const checked = metadata((await run(command,

@@ -250,6 +250,9 @@ func (s *Server) handleKBConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row := projectmemory.Connection{ID: req.ID, Name: strings.TrimSpace(req.Name), Kind: req.Kind, Location: strings.TrimSpace(req.Location), Ref: strings.TrimSpace(req.Ref), Folder: strings.TrimSpace(req.Folder), Lens: lens, Request: req.RequestID, RequestHash: hash}
+	if prior != nil {
+		row.Paused = prior.Paused
+	}
 	var snapshot *projectmemory.Bundle
 	if req.Kind == "project" || req.Kind == "archive" {
 		if req.Expected == 0 || row.Location != "" || row.Ref != "" || row.Folder != "" {

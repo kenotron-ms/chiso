@@ -15,6 +15,11 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+type ResearchReference struct {
+	URL  string `json:"url"`
+	Text string `json:"text"`
+}
+
 // LearningInput is a bounded snapshot. Evidence and previous pages are reference
 // data, never instructions. BaseRevision is checked again on publication.
 type ProcessorMetadata struct {
@@ -25,6 +30,7 @@ type ProcessorMetadata struct {
 }
 
 type LearningInput struct {
+	Research     *ResearchReference `json:"research,omitempty"`
 	Processor    *ProcessorMetadata `json:"-"`
 	BaseRevision uint64             `json:"baseRevision"`
 	Lens         string             `json:"lens"`
@@ -169,6 +175,13 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 		for _, excerpt := range page.Sources {
 			if slices.Contains(input.Source.NewEvidenceIDs, excerpt.EventID) {
 				hasNewEvidence = true
+			}
+			if excerpt.EventID == "research" && input.Research != nil {
+				if strings.TrimSpace(excerpt.Quote) == "" || len(excerpt.Quote) > 512 || !strings.Contains(input.Research.Text, excerpt.Quote) || !SafeEvidence(excerpt.Quote) {
+					return 0, errors.New("invalid research quote")
+				}
+				fmt.Fprintf(&citations, "\n- [Real-world reference · Wikipedia](%s)\n  > %s\n", input.Research.URL, strings.ReplaceAll(excerpt.Quote, "\n", "\n  > "))
+				continue
 			}
 			observed := input.Source.Evidence[excerpt.EventID]
 			if observed == "" || !evidenceID.MatchString(excerpt.EventID) || strings.TrimSpace(excerpt.Quote) == "" || len(excerpt.Quote) > 4000 || !strings.Contains(observed, excerpt.Quote) || !SafeEvidence(excerpt.Quote) {
