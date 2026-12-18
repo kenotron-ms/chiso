@@ -193,6 +193,50 @@ func codexManifest(ctx context.Context, selector string) (codexNPMManifest, erro
 	}
 	return manifest, nil
 }
+
+// A mirror can synthesize latest from platform payload versions instead of
+// preserving the publisher's channel tag. Recover through that same registry's
+// version inventory, selecting a portable release in the requested channel.
+// Never change registries, cross channels, or derive a version by string order.
+func codexNPMChannelManifest(ctx context.Context, channel, current string) (codexNPMManifest, error) {
+	manifest, err := codexManifest(ctx, "@openai/codex@"+channel)
+	if err != nil {
+		return manifest, err
+	}
+	if codexReleaseVersion(manifest.Version) == manifest.Version && codexChannel(manifest.Version) == channel {
+		return manifest, nil
+	}
+	output, err := codexNPMOutput(ctx, "view", "@openai/codex", "versions", "--json", "--prefer-online", "--fetch-retries=0", "--fetch-timeout=10000", "--update-notifier=false")
+	if err != nil {
+		return codexNPMManifest{}, err
+	}
+	var versions []string
+	if len(output) > 4<<20 || json.Unmarshal(output, &versions) != nil {
+		return codexNPMManifest{}, codexUpdateFailure("the registry returned an invalid Codex version inventory")
+	}
+	selected := ""
+	current = codexReleaseVersion(current)
+	for _, version := range versions {
+		if version == "" || agentSemver.FindString(version) != version || codexReleaseVersion(version) != version || codexChannel(version) != channel {
+			continue
+		}
+		if current != "" && olderAgentVersion(version, current) {
+			continue
+		}
+		if selected == "" || olderAgentVersion(selected, version) {
+			selected = version
+		}
+	}
+	if selected == "" {
+		return codexNPMManifest{}, codexUpdateFailure("the registry has no portable Codex release in the " + channel + " channel at or above the installed version")
+	}
+	manifest, err = codexManifest(ctx, "@openai/codex@"+selected)
+	if err == nil && manifest.Version != selected {
+		return codexNPMManifest{}, codexUpdateFailure("the registry returned a different version for the selected Codex release")
+	}
+	return manifest, err
+}
+
 func resolveCodexNPMUpdate(ctx context.Context, current string) (codexUpdateTarget, error) {
 	target := codexUpdateTarget{Method: "npm"}
 	var err error
@@ -205,7 +249,7 @@ func resolveCodexNPMUpdate(ctx context.Context, current string) (codexUpdateTarg
 	if channel == "" {
 		return target, codexUpdateFailure("the installed prerelease channel is not supported for automatic updates")
 	}
-	manifest, err := codexManifest(ctx, "@openai/codex@"+channel)
+	manifest, err := codexNPMChannelManifest(ctx, channel, current)
 	if err != nil {
 		return target, err
 	}

@@ -108,6 +108,8 @@ make build
 
 ## Requirements
 
+For restricted networks, see [internal package mirrors and proxies](package-mirrors.md).
+
 - **Go** 1.24.2+ (the module selects toolchain 1.24.4)
 - **Node.js** 22+ (required by current chat sidecar dependencies)
 

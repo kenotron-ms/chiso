@@ -19,21 +19,22 @@ for(const os of ['linux','darwin','win32'])for(const cpu of ['x64','arm64'])add(
 add('0.176.0',{optionalDependencies:Object.fromEntries(['linux','darwin','win32'].flatMap(os=>['x64','arm64'].map(cpu=>[`@openai/codex-${os}-${cpu}`,`npm:@openai/codex@0.176.0-${os}-${cpu}`])))});
 add('0.176.1',{optionalDependencies:Object.fromEntries(['linux','darwin'].flatMap(os=>['x64','arm64'].map(cpu=>[`@openai/codex-${os}-${cpu}`,'npm:@openai/codex@0.175.0-alpha.9-win32-x64'])))});
 add('0.177.0',{scripts:{postinstall:"node -e \"require('fs').writeFileSync('bin/codex.js', 'broken');process.exit(41)\""}});
-add('0.178.0-alpha.1');add('0.178.0-alpha.2');
+add('0.178.0-alpha.1');add('0.178.0-alpha.2');add('0.178.0-alpha.10');
 add('0.176.2',{optionalDependencies:{'@openai/codex-win32-x64':'npm:@openai/codex@0.176.0-win32-x64'}});
 add('0.176.3',{os:['!darwin','!linux']});
 
-let latest='0.174.0',cacheAge=0;
+let latest='0.174.0',alpha='0.178.0-alpha.2',cacheAge=0,visibleVersions;
 const server=http.createServer(async(req,res)=>{
  requests.push({method:req.method,path:req.url});
  if(req.url==='/control'&&req.method==='POST'){let body='';for await(const chunk of req)body+=chunk;latest=JSON.parse(body).latest;res.end(JSON.stringify({latest}));return}
  if(req.url==='/requests'){res.end(JSON.stringify(requests));return}
  if(req.url.startsWith('/tar/')){const version=req.url.slice(5,-4);if(files[version]){res.end(files[version]);return}}
  if(decodeURIComponent(req.url.split('?')[0])==='/@openai/codex'){
-  res.setHeader('content-type','application/json');res.setHeader('cache-control','max-age='+cacheAge);res.end(JSON.stringify({name:'@openai/codex','dist-tags':{latest,alpha:'0.178.0-alpha.2','alpha-win32-x64':'0.175.0-alpha.9-win32-x64'},versions}));return
+  const inventory=visibleVersions?Object.fromEntries(Object.entries(versions).filter(([version])=>visibleVersions.includes(version))):versions;
+  res.setHeader('content-type','application/json');res.setHeader('cache-control','max-age='+cacheAge);res.end(JSON.stringify({name:'@openai/codex','dist-tags':{latest,alpha,'alpha-win32-x64':'0.175.0-alpha.9-win32-x64'},versions:inventory}));return
  }
  if(req.url.startsWith('/-/npm/v1/security')){res.end('{}');return}
  res.statusCode=404;res.end('{}');
 });
-return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({server,requests,versions,setLatest:value=>{latest=value},setCacheAge:value=>{cacheAge=value},url:`http://127.0.0.1:${port}/` })));
+return new Promise(resolve=>server.listen(port,'127.0.0.1',()=>resolve({server,requests,versions,setLatest:value=>{latest=value},setAlpha:value=>{alpha=value},setVisibleVersions:value=>{visibleVersions=value},setCacheAge:value=>{cacheAge=value},url:`http://127.0.0.1:${port}/` })));
 }

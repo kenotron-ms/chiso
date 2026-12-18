@@ -1,13 +1,58 @@
 name: Codex update compatibility
 
 on:
+  pull_request:
+    paths:
+      - 'internal/server/codex_update*.go'
+      - 'internal/server/agent_versions.go'
+      - 'web/scripts/codex-update-registry.mjs'
+      - 'web/scripts/verify-codex-update.mjs'
+      - '.github/workflows/codex-update.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  mirror-update:
+    name: Mirror update recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Prepare application and browser
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpam0g-dev
+          npm --prefix web ci --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --prefer-offline
+          npm --prefix web run build
+          go build -o "$RUNNER_TEMP/chiso-codex-update" ./cmd/chiso
+          cd web
+          npx playwright install --with-deps chromium
+      - name: Verify mirror fallback through browser and sessiond
+        env:
+          CHISO_CODEX_VERIFY_FOCUS: mirror
+          CHISO_CODEX_VERIFY_BINARY: ${{ runner.temp }}/chiso-codex-update
+          CHISO_CODEX_VERIFY_DIR: ${{ runner.temp }}/codex-mirror-evidence
+        run: node web/scripts/verify-codex-update.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: codex-mirror-evidence
+          path: ${{ runner.temp }}/codex-mirror-evidence
+          if-no-files-found: warn
+
   mac-update:
+    if: github.event_name == 'workflow_dispatch'
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
