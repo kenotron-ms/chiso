@@ -1,0 +1,61 @@
+name: Runtime registry configuration
+
+on:
+  pull_request:
+    paths:
+      - 'sdk-chat/.npmrc'
+      - 'sdk-chat/embed.go'
+      - 'sdk-chat/package*.json'
+      - 'web/scripts/verify-runtime-registry.mjs'
+      - 'web/scripts/codex-runtime-provider.mjs'
+      - '.github/workflows/runtime-registry.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            sdk-chat/package-lock.json
+      - name: Prepare actual application, native Codex, and browser
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpam0g-dev
+          npm --prefix web ci --prefer-offline
+          npm --prefix sdk-chat ci --include=optional --ignore-scripts --no-audit --no-fund --prefer-offline
+          npm install --prefix "$RUNNER_TEMP/native-codex" --include=optional --ignore-scripts --no-audit --no-fund @openai/codex@0.177.0
+          npm --prefix web run build
+          go build -o "$RUNNER_TEMP/chiso-registry" ./cmd/chiso
+          cd web
+          npx playwright install --with-deps chromium
+      - name: Start shared verification browser
+        run: node web/scripts/browser/control.mjs start
+      - name: Verify cold runtime preparation and native chat through a registry prefix
+        env:
+          CHISO_REGISTRY_VERIFY_BINARY: ${{ runner.temp }}/chiso-registry
+          CHISO_REGISTRY_VERIFY_CODEX: ${{ runner.temp }}/native-codex/node_modules/.bin/codex
+          CHISO_REGISTRY_VERIFY_DIR: ${{ runner.temp }}/registry-evidence
+          CHISO_BROWSER_ARTIFACTS: ${{ runner.temp }}/registry-browser
+        run: node web/scripts/verify-runtime-registry.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-registry-evidence
+          path: |
+            ${{ runner.temp }}/registry-evidence/verification.json
+            ${{ runner.temp }}/registry-evidence/native-chat-started.png
+            ${{ runner.temp }}/registry-evidence/server.log
+          if-no-files-found: warn

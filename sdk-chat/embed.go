@@ -147,6 +147,9 @@ func Prepare() (string, error) {
 	installCtx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	// npm can mistake a symlinked --prefix for a package link during validation.
+	// The embedded lock pins versions and integrity, but omits public-registry
+	// tarball URLs so npm obtains download locations from the user's registry.
+	// Rewriting locked npmjs URLs can otherwise drop a mirror's path prefix.
 	cmd := exec.CommandContext(installCtx, npm, "ci", "--include=optional", "--ignore-scripts", "--no-audit", "--no-fund")
 	agentproc.Isolate(cmd)
 	cmd.Dir = tmp
