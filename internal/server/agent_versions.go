@@ -235,10 +235,11 @@ func queryNPMPackageVersion(ctx context.Context, packageName string) (string, er
 	if err != nil {
 		return "", err
 	}
-	// Inherit cwd and environment, just like npm installs. npm owns registry
-	// selection (including scopes), authentication, TLS and proxy configuration.
+	// Match install -g: project npmrc files must not redirect update discovery
+	// away from the user/global mirror used by the installer. npm owns scoped
+	// registry selection, authentication, TLS and proxy configuration.
 	// Bound each attempt; our cache owns retries rather than npm's retry loop.
-	cmd := exec.CommandContext(requestCtx, npm, "view", packageName, "version", "--json", "--fetch-retries=0", "--fetch-timeout=10000", "--update-notifier=false")
+	cmd := exec.CommandContext(requestCtx, npm, "--global", "view", packageName, "version", "--json", "--fetch-retries=0", "--fetch-timeout=10000", "--update-notifier=false")
 	output, err := cmd.Output()
 	if err != nil {
 		return "", err

@@ -88,6 +88,7 @@ async function update(expectedCode,expectedVersion){
  return a;
 }
 try{
+ registry.setVisibleVersions(Object.keys(registry.versions).filter(version=>version.startsWith('0.174.')||version==='0.175.0'||version==='0.175.0-alpha.9-win32-x64'||version.startsWith('0.176.0')));
  const occupied=await fetch(base+'/api/ai/library',{signal:AbortSignal.timeout(1000)}).then(()=>true).catch(()=>false);
  assert.equal(occupied,false,'Verification port already has a server; inspect its owner before rerunning');
  await install('0.174.0');registry.setLatest('0.175.0-alpha.9-win32-x64');
@@ -107,13 +108,52 @@ try{
  browser=await chromium.launch({headless:true});page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(60000);
  await page.goto(base);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByRole('region',{name:'AI setup',exact:true}).waitFor({state:'detached'});await page.getByRole('button',{name:'Terminal',exact:true}).click();
  await page.getByRole('textbox',{name:'Terminal input'}).waitFor();
- await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'AI',exact:true}).click();await page.getByRole('button',{name:/^Codex\./}).click();
- let a=await until('incompatible metadata rejection',async()=>{const a=await agent();return a.updateError?a:false;});
- assert.equal(a.updateAvailable,false);assert.equal(a.latestVersion,undefined);assert.match(a.updateError,/incompatible with/);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'AI',exact:true}).click();await page.locator('chiso-agent-library [data-agent="codex"]').click();
+ let a=await until('portable release fallback',async()=>{const a=await agent();return a.latestVersion==='0.176.0'&&a.updateAvailable&&!a.checking?a:false;});
+ assert.equal(a.updateError,undefined);
  const toggle=page.locator('chiso-agent-library .details').getByRole('switch');
- if(await toggle.getAttribute('aria-checked')==='true'){await toggle.click();await until('disabled intent',async()=>!(await agent()).enabled);}assert.equal(await page.getByRole('button',{name:'Update',exact:true}).count(),0);
- await capture('rejected-update-desktop');await page.setViewportSize({width:390,height:844});await capture('rejected-update-phone');await page.setViewportSize({width:1440,height:1000});
- observations.push({case:'browser rejects Windows-only latest',agent:a});
+ if(await toggle.getAttribute('aria-checked')==='true'){await toggle.click();await until('disabled intent',async()=>!(await agent()).enabled);}
+ await capture('mirror-fallback-desktop');await page.setViewportSize({width:390,height:844});await capture('mirror-fallback-phone');await page.setViewportSize({width:1440,height:1000});
+ a=await update(0,'0.176.0');
+ observations.push({case:'Windows-only latest resolves and installs a pinned portable stable release through browser/sessiond',agent:a});
+ registry.setLatest('0.175.0');
+ const stale=await run(binary,['agent-setup','codex','update',command,a.operation.updateTarget]);
+ assert.notEqual(stale.code,0);assert.match(stale.stderr,/different version/);assert.equal(await version(),'0.176.0');
+ observations.push({case:'changed channel target is rejected before modifying the installation'});
+ registry.setVisibleVersions(undefined);registry.setLatest('0.176.1');
+ const invalidPayload=await run(binary,['agent-setup','codex','update',command]);
+ assert.notEqual(invalidPayload.code,0);assert.match(invalidPayload.stderr,/incompatible platform payload/);assert.equal(await version(),'0.176.0');
+ observations.push({case:'mirror recovery preserves platform payload validation'});
+ registry.setLatest('0.175.0-alpha.9-win32-x64');
+ registry.setVisibleVersions(['0.174.0','0.175.0-alpha.9-win32-x64']);
+ const downgrade=await run(binary,['agent-setup','codex','update',command]);
+ assert.notEqual(downgrade.code,0);assert.match(downgrade.stderr,/at or above/);assert.equal(await version(),'0.176.0');
+ observations.push({case:'mirror fallback cannot downgrade the working installation'});
+ registry.setVisibleVersions(undefined);
+ await install('0.178.0-alpha.1');registry.setAlpha('0.175.0-alpha.9-win32-x64');
+ const alphaFallback=await run(binary,['agent-setup','codex','update',command]);
+ assert.equal(alphaFallback.code,0,alphaFallback.stderr);assert.equal(await version(),'0.178.0-alpha.10');
+ observations.push({case:'alpha fallback stays in channel and orders alpha.10 after alpha.2 numerically'});
+ registry.setAlpha('0.178.0-alpha.2');
+ if(process.env.CHISO_CODEX_VERIFY_PROXY){
+  const proxy=new URL(process.env.CHISO_CODEX_VERIFY_PROXY);
+  assert.equal(proxy.protocol,'https:');assert.equal(proxy.username,'');assert.equal(proxy.password,'');
+  // Never reuse synthetic packages as an official native baseline: npm can
+  // retain their same-version optional payloads in an existing prefix.
+  const nativePrefix=await mkdtemp(join(tmpdir(),'codex-proxy-native-')),nativeConfig=join(nativePrefix,'npmrc');
+  await writeFile(nativeConfig,`registry=${proxy.href}\nprefix=${nativePrefix}\nfetch-retries=0\nfetch-timeout=60000\naudit=false\nfund=false\nupdate-notifier=false\n`);
+  const nativeEnv={...process.env,npm_config_userconfig:nativeConfig,PATH:join(nativePrefix,'bin')+':'+process.env.PATH,CODEX_HOME:join(nativePrefix,'codex-home')};
+  const nativeCommand=join(nativePrefix,'bin','codex');
+  const inventory=await run('npm',['view','@openai/codex','versions','--json','--prefer-online'],{env:nativeEnv});assert.equal(inventory.code,0,inventory.stderr);
+  const stable=JSON.parse(inventory.stdout).filter(version=>/^\d+\.\d+\.\d+$/.test(version)).sort((a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});
+  const expected=stable.at(-1);assert.ok(expected);
+  const bootstrap=await run('npm',['install','-g','@openai/codex@0.176.0','--include=optional'],{env:nativeEnv});assert.equal(bootstrap.code,0,bootstrap.stderr);
+  const baseline=await run(nativeCommand,['--version'],{env:nativeEnv});assert.equal(baseline.code,0,baseline.stderr);assert.equal(baseline.stdout.trim(),'codex-cli 0.176.0');
+  const updated=await run(binary,['agent-setup','codex','update',nativeCommand],{env:nativeEnv});assert.equal(updated.code,0,updated.stderr);
+  const native=await run(nativeCommand,['--version'],{env:nativeEnv});assert.equal(native.code,0,native.stderr);assert.equal(native.stdout.trim(),'codex-cli '+expected);
+  observations.push({case:'actual Microsoft proxy installs and runs the official native Codex release through the real setup command',version:expected});
+ }
+ if(process.env.CHISO_CODEX_VERIFY_FOCUS!=='mirror'){
  observations.push(await verifyRuntimeRecovery(page,recoveryFixture,artifacts));
  const slowStarted=Date.now();
  a=await reset('0.174.1','0.176.0');assert.equal(a.updateAvailable,true);
@@ -156,8 +196,8 @@ try{
  observations.push({case:'changed tag between display and setup rejected before mutation',agent:a});
  const failedRefresh=await Promise.all([page.waitForResponse(response=>response.url().endsWith('/api/ai/library/codex/refresh')&&response.request().method()==='POST'),page.getByRole('button',{name:'Refresh Codex status',exact:true}).first().click()]);
  assert.equal(failedRefresh[0].status(),200);
- a=await agent();assert.equal(a.updateAvailable,false);assert.match(a.updateError,/incompatible with/);
- observations.push({case:'immediate refresh cannot re-offer invalidated cached target',agent:a});
+ a=await until('changed tag resolves a freshly validated portable target',async()=>{const value=await agent();return value.latestVersion==='0.177.0'&&value.updateAvailable&&!value.checking?value:false;});
+ observations.push({case:'refresh after changed tag offers the new validated portable target',agent:a});
 
  registry.setLatest('0.175.0-alpha.9-win32-x64');registry.setCacheAge(86400);
  const cached=await run('npm',['view','@openai/codex@latest','version','--json','--prefer-online']);assert.equal(cached.code,0,cached.stderr);
@@ -287,6 +327,7 @@ try{
    }
   }
 
+ }
  }
  await writeFile(join(artifacts,'verification.json'),JSON.stringify({actualPlatform,capabilities,observations},null,2));
  console.log(JSON.stringify({actualPlatform,capabilities,cases:observations.length,result:'passed'}));
