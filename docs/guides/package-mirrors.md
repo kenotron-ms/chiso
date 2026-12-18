@@ -29,6 +29,13 @@ feed has no suitable release, the working installation stays in place.
 
 This npm recovery does not change the update method for Homebrew installations.
 
+Chiso's shared chat runtime also installs locked npm dependencies independently
+of the agent executable. Its lock retains exact versions and integrity hashes,
+while npm obtains registry tarball locations from your configured registry.
+This preserves mirror path prefixes such as `/npm/`. An existing Homebrew Codex
+can therefore be usable in Terminal while a failed runtime dependency download
+still prevents Chiso from loading New Chat choices.
+
 ## Azure Artifacts / CFS
 
 In Azure DevOps, open **Artifacts → your feed → Connect to feed** and copy the
