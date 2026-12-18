@@ -24,6 +24,19 @@ type LensSpec struct {
 // LensPresets returns fresh values so callers cannot mutate built-in policy.
 func LensPresets() []LensSpec {
 	return []LensSpec{
+		{
+			ID: "worldbuilding", Name: "Worldbuilding", Purpose: "Build a linked world bible from the author’s decisions.", Audience: "Authors and collaborators",
+			Keep:      []string{"Confirmed canon, names, aliases, motivations, conflicts, alliances and kinship", "Where places sit within regions, routes, travel constraints and landmarks", "Events, causes, consequences and how people, factions and locations change over time", "Rules of magic, science and society, including costs, limits and exceptions"},
+			Skip:      []string{"Unaccepted suggestions, rejected alternatives and guesses presented as canon", "Empty template fields, invented dates, redundant pages and incidental chat"},
+			PageTypes: []string{"Characters and relationships", "Regions and places", "Factions and cultures", "Timeline and story arcs", "World rules and artifacts", "Open questions and ideas", "Real-world references"},
+			UpdateRules: []string{
+				"Use only the fields that help. Start small with a useful summary, then expand recurring topics. Keep a stable page per subject and record aliases.",
+				"Link related existing pages in both directions when supported by new evidence. Label the relationship. For missing entries keep a plain name until a page exists.",
+				"Distinguish author-confirmed facts, in-world beliefs, secrets and who knows them. Keep tentative ideas separate and turn meaningful gaps into optional questions without inventing answers.",
+				"Order events by in-world time when known. Distinguish an author correction from an in-world change. Update affected pages and summaries together and surface unresolved conflicts.",
+				"Keep researched real-world analogues and citations separate from fictional canon. The author decides how the world differs.",
+			},
+		},
 		{ID: "reference", Name: "Reference", Purpose: "Explain exact definitions, interfaces, limits and versioned examples.", Audience: "People and agents looking up precise behavior", Keep: []string{"Definitions, API contracts and exceptions", "Version-specific behavior and supported examples"}, Skip: []string{"Unverified assumptions"}, PageTypes: []string{"Reference entries", "Glossary", "Examples"}},
 		{ID: "code-map", Name: "Code map", Purpose: "Locate components, entry points and their relationships in a codebase.", Audience: "Contributors and coding agents", Keep: []string{"Revision-linked implementation paths", "Component boundaries and execution flow"}, Skip: []string{"Invented code paths"}, PageTypes: []string{"Components", "Entry points", "Relationships"}},
 		{ID: "project-handbook", Name: "Project handbook", Purpose: "Build a practical handbook of current project knowledge and working agreements.", Audience: "People and agents working on this project", Keep: []string{"Explicit human working preferences and corrections", "Verified project facts, important decisions and unresolved questions", "Evidence from successful and failed Work"}, Skip: []string{"Mechanical acknowledgements and illustrative examples"}, PageTypes: []string{"Overview", "Working agreements", "Decisions", "Lessons", "Glossary"}},

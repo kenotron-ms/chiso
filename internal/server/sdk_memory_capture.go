@@ -108,18 +108,6 @@ func (h *sdkChatHost) captureMemoryPass(checkpoints map[string]memoryJournalChec
 }
 
 func (h *sdkChatHost) captureMemoryChat(id string, checkpoint memoryJournalCheckpoint) memoryJournalCheckpoint {
-	h.mu.Lock()
-	chat := h.chats[id]
-	if chat == nil {
-		h.mu.Unlock()
-		return checkpoint
-	}
-	after := h.memoryPolicies[chat.WorkspaceID].EnabledAt
-	if chat.MemoryChangedAt != nil && chat.MemoryChangedAt.After(after) {
-		after = *chat.MemoryChangedAt
-	}
-	h.mu.Unlock()
-
 	file, err := os.Open(filepath.Join(h.dir, id+".ndjson"))
 	if err != nil {
 		return checkpoint
@@ -144,6 +132,19 @@ func (h *sdkChatHost) captureMemoryChat(id string, checkpoint memoryJournalCheck
 	if info.Size() == checkpoint.offset {
 		return checkpoint
 	}
+	h.mu.Lock()
+	chat := h.chats[id]
+	if chat == nil {
+		h.mu.Unlock()
+		return checkpoint
+	}
+	after, err := h.chatLearningBoundaryLocked(chat)
+	if err != nil {
+		h.mu.Unlock()
+		return checkpoint
+	}
+	h.mu.Unlock()
+
 	if _, err := file.Seek(checkpoint.offset, 0); err != nil {
 		return checkpoint
 	}
@@ -224,6 +225,19 @@ func (h *sdkChatHost) publishCapturedMemory(stamp *sdkMemoryCapture, source proj
 		heads[projectmemory.LearnedBundle] = 0
 	}
 	complete := true
+	if source.Kind == "chat" {
+		dedicated, err := store.Connection(stamp.ProjectID, chatKnowledgeID(source.ID))
+		if err != nil {
+			return false
+		}
+		if dedicated != nil && dedicated.SourceChat == source.ID && !dedicated.Disconnected {
+			if dedicated.Paused || source.InputAt.Before(dedicated.ObservedAt) {
+				return true
+			}
+			source.TargetBundle = dedicated.ID
+			return h.publishCapturedToBundle(stamp, source)
+		}
+	}
 	for id := range heads {
 		if projectmemory.ReservedBundle(id) || projectmemory.InternalBundle(id) {
 			continue
@@ -262,7 +276,7 @@ func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source pr
 	}
 	var connectionVersion uint64
 	if connection != nil {
-		if connection.Disconnected {
+		if connection.Disconnected || connection.Paused || connection.SourceChat != "" && (source.Kind != "chat" || source.ID != connection.SourceChat) {
 			return true
 		}
 		if source.Kind == "kb-source" && source.SourceVersion != connection.Version {
@@ -303,7 +317,12 @@ func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source pr
 	defer func() { h.finishMemoryLearning(stamp.ProjectID, source, run, runStatus, committed) }()
 	ctx, cancel := context.WithTimeout(h.goalDispatch.ctx, 90*time.Second)
 	defer cancel()
+	enrichLearning(ctx, &input)
 	payload, err := json.Marshal(input)
+	if input.Research != nil && len(payload) > 192<<10 {
+		input.Research = nil
+		payload, err = json.Marshal(input)
+	}
 	if err != nil || len(payload) > 192<<10 {
 		runStatus = "input-too-large"
 		return false
@@ -378,11 +397,29 @@ func (h *sdkChatHost) memoryContextCurrentLocked(stamp *sdkMemoryCapture, source
 	if chat == nil {
 		return false
 	}
-	after := h.memoryPolicies[stamp.ProjectID].EnabledAt
+	after, err := h.chatLearningBoundaryLocked(chat)
+	return err == nil && source.ContextAfter.Equal(after)
+}
+
+func (h *sdkChatHost) chatLearningBoundaryLocked(chat *sdkChat) (time.Time, error) {
+	after := h.memoryPolicies[chat.WorkspaceID].EnabledAt
+	row, err := h.memoryStore().Connection(chat.WorkspaceID, chatKnowledgeID(chat.ID))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if row != nil && row.SourceChat == chat.ID {
+		boundary := row.ObservedAt
+		if row.Disconnected {
+			boundary = row.UpdatedAt
+		}
+		if boundary.After(after) {
+			after = boundary
+		}
+	}
 	if chat.MemoryChangedAt != nil && chat.MemoryChangedAt.After(after) {
 		after = *chat.MemoryChangedAt
 	}
-	return source.ContextAfter.Equal(after)
+	return after, nil
 }
 
 // Caller holds h.mu. Recheck before model disclosure and again before commit.

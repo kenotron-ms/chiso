@@ -18,6 +18,9 @@ const contentPrefix = "kb-content-"
 // Connection separates project membership from the immutable source snapshot.
 // Content is prepared first; publishing this record makes its revision visible.
 type Connection struct {
+	EmptySource  bool      `json:"emptySource,omitempty"`
+	SourceChat   string    `json:"sourceChat,omitempty"`
+	Paused       bool      `json:"paused,omitempty"`
 	ID           string    `json:"id"`
 	Name         string    `json:"name"`
 	Kind         string    `json:"kind"`
@@ -46,7 +49,7 @@ func (row Connection) ImportSource() CaptureSource {
 
 // SourceIndexed checks the immutable archive directory without inflating pages.
 func (store Store) SourceIndexed(scope string, row Connection) (bool, error) {
-	if row.Storage == "" || row.ObservedAt.IsZero() {
+	if row.EmptySource || row.SourceChat != "" || row.Storage == "" || row.ObservedAt.IsZero() {
 		return true, nil
 	}
 	directory, err := store.directory(scope, row.Storage)
@@ -171,6 +174,10 @@ func (store Store) saveConnection(scope string, next Connection, expected uint64
 		}
 		prior.Content = revision
 	}
+	if index >= 0 {
+		next.SourceChat = prior.SourceChat
+		next.EmptySource = prior.EmptySource
+	}
 	next.Storage, next.Content, next.Start = prior.Storage, prior.Content, prior.Start
 	if snapshot != nil {
 		next.Storage = contentPrefix + next.ID
@@ -185,11 +192,12 @@ func (store Store) saveConnection(scope string, next Connection, expected uint64
 		}
 		if index < 0 || prior.Location != next.Location || prior.Kind != next.Kind || prior.Ref != next.Ref || prior.Folder != next.Folder {
 			next.Start = next.Content
+			next.EmptySource = len(snapshot.pages) == 0
 		}
 	}
 	next.Version, next.UpdatedAt = expected+1, time.Now().UTC()
 	next.ObservedAt = prior.ObservedAt
-	if change == nil && store.bundle == "" && (snapshot != nil || !reflect.DeepEqual(prior.Lens, next.Lens)) {
+	if change == nil && store.bundle == "" && (snapshot != nil || prior.Paused != next.Paused || !reflect.DeepEqual(prior.Lens, next.Lens)) {
 		next.ObservedAt = next.UpdatedAt
 	}
 	if change != nil || store.bundle != "" {

@@ -39,19 +39,37 @@ func (s *Server) handleSDKMemoryFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
-	if _, err := root.Stat("index.md"); os.IsNotExist(err) {
-		http.Error(w, "No OKF pages recognized. Select a folder with an OKF index.md.", http.StatusUnprocessableEntity)
+	_, statErr := root.Stat("index.md")
+	if statErr != nil && !os.IsNotExist(statErr) {
+		http.Error(w, "Cannot inspect index.md", 422)
 		return
 	}
-	bundle, err := projectmemory.ReadSourceFolder(root.FS())
+	bundle, err := projectmemory.LocalFolder(root, filepath.Base(path))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	archive, _, err := bundle.Archive()
+	archive, digest, err := bundle.Archive()
 	if err != nil {
 		http.Error(w, "The selected folder could not be archived.", http.StatusUnprocessableEntity)
 		return
+	}
+	if expected := r.URL.Query().Get("initialize"); expected != "" {
+		if expected != digest {
+			http.Error(w, "Folder changed. Preview again.", 409)
+			return
+		}
+		if os.IsNotExist(statErr) {
+			if err = bundle.CreateIndex(root); err != nil {
+				http.Error(w, err.Error(), 422)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if os.IsNotExist(statErr) {
+		w.Header().Set("X-Chiso-Create-Index", "true")
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	_, _ = w.Write(archive)

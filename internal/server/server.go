@@ -477,6 +477,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("PUT /api/sdk-chats/{id}/library", protect(http.HandlerFunc(s.handleSDKChatLibrary)))
 	s.mux.Handle("GET /api/sdk-memory/read", protect(http.HandlerFunc(s.handleSDKLibraryRead)))
 	s.mux.Handle("GET /api/sdk-memory/search", protect(http.HandlerFunc(s.handleSDKLibrarySearch)))
+	s.mux.Handle("GET /api/sdk-memory/chat-kb", protect(http.HandlerFunc(s.handleChatKnowledge)))
+	s.mux.Handle("POST /api/sdk-memory/chat-kb", protect(http.HandlerFunc(s.handleChatKnowledge)))
 	s.mux.Handle("GET /api/sdk-memory/lenses", protect(http.HandlerFunc(s.handleSDKKBLenses)))
 	s.mux.Handle("POST /api/sdk-memory/lenses/{action}", protect(http.HandlerFunc(s.handleSDKKBLenses)))
 	s.mux.Handle("POST /api/sdk-memory/catalog", protect(http.HandlerFunc(s.handleSDKMemoryCatalog)))
