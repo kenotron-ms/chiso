@@ -20,6 +20,7 @@ import './chiso-folder-picker.js';
 export type MemorySource = { id:string; title:string; formatVersion:string; revision:number; pages?: {path:string; title:string}[] };
 
 type SourceReview = {
+  createIndex?: boolean;
   file: File;
   source: MemorySource & { digest: string; markdown?: {path:string; text:string}[] };
   location?: string;
@@ -193,7 +194,7 @@ export class ChisoMemory extends LitElement {
       const id = `source-${kind}-` + Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
       const expected = this.sources.find(source => source.id === id)?.revision ?? 0;
       await this.previewArchive(new File([await response.blob()], location), {
-        location, id, expected, revision:response.headers.get('X-Memory-Revision') ?? undefined,
+        location, id, expected, createIndex: kind === 'folder' && response.headers.get('X-Chiso-Create-Index') === 'true', revision:response.headers.get('X-Memory-Revision') ?? undefined,
       });
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
@@ -265,7 +266,7 @@ export class ChisoMemory extends LitElement {
       if (!response.ok) throw new Error((await response.text()).trim() || 'The archive could not be previewed.');
       const source = await response.json() as SourceReview['source'];
       let unchanged = false;
-      if (details?.id && details.expected) {
+      if (details?.id && details.expected && !details.createIndex) {
         const installed = await fetch(apiPath(`${this.path}/${details.id}?revision=${details.expected}&digest=true`), {method:'HEAD'});
         unchanged = installed.ok && installed.headers.get('X-Chiso-Memory-Digest') === source.digest;
       }
@@ -285,6 +286,11 @@ export class ChisoMemory extends LitElement {
     this.pending = true;
     this.error = '';
     try {
+      if (preview.createIndex && preview.location) {
+        const query = new URLSearchParams({path:preview.location, initialize:preview.source.digest});
+        const init = await fetch(apiPath(`/api/sdk-memory/folder?${query}`), {method:'POST'});
+        if (!init.ok) throw new Error((await init.text()).trim() || 'Could not create index.md');
+      }
       const response = await fetch(apiPath(`${this.path}/${id}?expected=${expected}&digest=${encodeURIComponent(preview.source.digest)}`), {method:'PUT', body:preview.file});
       if (!response.ok) throw new Error((await response.text()).trim() || 'The source could not be added.');
       this.selected = id;
@@ -450,6 +456,7 @@ export class ChisoMemory extends LitElement {
       <section><chiso-ui-button size="small" variant="quiet" @click=${() => { this.settingsOpen = false; void this.load(); }}>Back to project memory</chiso-ui-button></section>
       ${keyed(`${this.projectId}:${this.sessionId}`, html`<chiso-project-memory-settings .projectId=${this.projectId} .sessionId=${this.sessionId}></chiso-project-memory-settings>`)}
     `;
+    const fileCount = this.preview?.source.markdown?.length ?? this.preview?.source.pages?.length ?? 0;
     const sourceStage = !this.project && this.addingSource && !!this.sourceKind;
     const title = this.preview ? 'Review source'
       : this.sourceKind === 'local' ? 'Add local folder'
@@ -598,7 +605,7 @@ export class ChisoMemory extends LitElement {
               <ul aria-label="Included pages">${this.preview.source.markdown?.map(page => html`
                 <li class="review-file"><details><summary>${icon(FileText,{size:16})} ${page.path}</summary><pre>${page.text}</pre></details></li>
               `) ?? this.preview.source.pages?.map(page => html`<li>${icon(FileText,{size:16})} ${page.path}</li>`)}</ul>
-              <p>${this.preview.source.markdown?.length ?? this.preview.source.pages?.length ?? 0} Markdown files · Read only</p>
+              <p>${fileCount} Markdown ${fileCount === 1 ? 'file' : 'files'} · ${this.preview.createIndex ? "Creates index.md" : "Read only"}</p>
               <div class="source-actions">
                 <chiso-ui-button size="small" variant="quiet" ?disabled=${this.pending} @click=${() => this.cancelSource()}>Cancel</chiso-ui-button>
                 <chiso-ui-button size="small" variant="primary" ?disabled=${this.pending || this.preview.unchanged} @click=${this.addSource}>${this.updatingSource || this.preview.expected ? 'Install new revision' : 'Add to Memory'}</chiso-ui-button>

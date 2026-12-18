@@ -754,7 +754,8 @@ export class ChisoKnowledgeBases extends LitElement {
                       ?inert=${this.saving}
                       @folder-selected=${(event: CustomEvent<{path: string}>) =>
                         this.setField("location", event.detail.path)}
-                    ></chiso-folder-picker>` : nothing}
+                    ></chiso-folder-picker>
+                    <small>Creates index.md if missing</small>` : nothing}
                   ${external ? html`<chiso-ui-text-field name="location" .label=${d.kind === "local" ? "Directory path" : d.kind === "url" ? "Page URL" : "Repository"} .placeholder=${d.kind === "local" ? "~/projects/handbook" : d.kind === "url" ? "https://example.org/guide" : "owner/repository"} .value=${live(d.location)} ?disabled=${this.saving} @input=${(e: Event) => this.field("location", e)}></chiso-ui-text-field>` : html`<p>${this.editTarget?.sourceChat ? (this.editTarget.paused ? "Chat learning paused" : "Learns from one chat") : d.kind === "project" ? "Knowledge learned from this project’s chats and Work." : "Imported snapshot. Its original location was not recorded."}</p>`}
                   ${
                     d.kind === "github"

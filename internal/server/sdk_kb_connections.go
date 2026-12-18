@@ -9,6 +9,8 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -284,6 +286,17 @@ func (s *Server) handleKBConnections(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			row.ResolvedRef = prior.ResolvedRef
+			// Repair a missing local index without replacing learned revisions.
+			if row.Kind == "local" {
+				if _, statErr := os.Lstat(filepath.Join(row.Location, "index.md")); os.IsNotExist(statErr) {
+					ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+					defer cancel()
+					if _, err := loadKBSource(ctx, &row); err != nil {
+						http.Error(w, err.Error(), 422)
+						return
+					}
+				}
+			}
 		}
 	}
 	if row.Name == "" {

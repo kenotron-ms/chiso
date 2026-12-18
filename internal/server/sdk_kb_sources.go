@@ -41,58 +41,26 @@ func loadKBSource(ctx context.Context, row *projectmemory.Connection) (*projectm
 			return nil, errors.New("The directory could not be opened.")
 		}
 		defer root.Close()
-		remaining := 32 << 20
-		err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if name == "." {
-				return nil
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if strings.HasPrefix(entry.Name(), ".") {
-				if entry.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if !projectmemory.SourceFile(name) {
-				return nil
-			}
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			if !info.Mode().IsRegular() || info.Mode().Perm()&0111 != 0 {
-				return errors.New("Knowledge sources must contain regular, non-executable files.")
-			}
-			if len(files) >= 4094 {
-				return errors.New("The directory has too many source files.")
-			}
-			f, err := root.Open(name)
-			if err != nil {
-				return err
-			}
-			data, readErr := io.ReadAll(io.LimitReader(f, int64(remaining)+1))
-			closeErr := f.Close()
-			if err := errors.Join(readErr, closeErr); err != nil {
-				return err
-			}
-			remaining -= len(data)
-			if remaining < 0 {
-				return errors.New("The directory exceeds the 32 MiB snapshot limit.")
-			}
-			files[name] = data
-			return nil
-		})
+		if row.Name == "" {
+			row.Name = filepath.Base(row.Location)
+		}
+		_, statErr := root.Stat("index.md")
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return nil, statErr
+		}
+		snapshot, err := projectmemory.LocalFolder(root, row.Name)
 		if err != nil {
 			return nil, err
 		}
+		if os.IsNotExist(statErr) {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err = snapshot.CreateIndex(root); err != nil {
+				return nil, err
+			}
+		}
+		return snapshot, nil
 	case "url":
 		u, err := validatedPublicURL(row.Location)
 		if err != nil {

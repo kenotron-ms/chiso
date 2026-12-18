@@ -32,16 +32,16 @@ func newBundle() *Bundle {
 // ReadFolder reads a bundle from a caller-owned filesystem rooted at the bundle.
 // Symbolic links and executable files are rejected.
 func ReadFolder(root fs.FS) (*Bundle, error) {
-	return readFolder(root, false)
+	return readFolder(root, false, "")
 }
 
 // ReadSourceFolder snapshots the Markdown and passive assets in a selected
 // OKF folder. Ordinary project files can coexist with the documents.
 func ReadSourceFolder(root fs.FS) (*Bundle, error) {
-	return readFolder(root, true)
+	return readFolder(root, true, "")
 }
 
-func readFolder(root fs.FS, sourceOnly bool) (*Bundle, error) {
+func readFolder(root fs.FS, sourceOnly bool, localTitle string) (*Bundle, error) {
 	bundle := newBundle()
 	err := fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
@@ -72,6 +72,11 @@ func readFolder(root fs.FS, sourceOnly bool) (*Bundle, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if localTitle != "" {
+		if err := bundle.completeLocalFolder(localTitle); err != nil {
+			return nil, err
+		}
 	}
 	return bundle.finish()
 }
