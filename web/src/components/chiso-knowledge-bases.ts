@@ -59,7 +59,17 @@ type Draft = {
 };
 type Processor = {
   reason: string;
-  runs: { status: string; targetBundle?: string; harness?: string }[];
+  defaultAI?: { harness: string; model?: string; provider?: string };
+  runs: {
+    status: string;
+    targetBundle?: string;
+    harness?: string;
+    configuredModel?: string;
+    provider?: string;
+    failureKind?: string;
+    attempts?: number;
+    retryAt?: string;
+  }[];
 };
 type DreamRun = {
   id: string;
@@ -602,20 +612,53 @@ export class ChisoKnowledgeBases extends LitElement {
     );
     if (meditation)
       return `Meditate could not finish: ${meditation.error} Check AI settings or reload to see the latest attempt.`;
-    const last = this.processor?.runs[0];
-    if (last?.status === "publication-rejected") return "KB update rejected · Retrying automatically";
-    if (last?.status === "blocked-default-capability") return "Learning paused · Check AI settings";
-    if (last?.status === "model-failed")
-      return `Learning failed with ${last.harness || "default AI"} · Retrying automatically`;
     return "";
   }
+
+  private get learningAttempt() {
+    const last = this.processor?.runs[0];
+    const current = this.processor?.defaultAI;
+    if (!last || this.processor?.reason || !current ||
+        last.harness !== current.harness ||
+        (last.configuredModel || "") !== (current.model || "") ||
+        last.provider !== current.provider) return;
+    return last;
+  }
+
+  private learningDetails() {
+    const run = this.learningAttempt;
+    if (!run || (run.attempts || 0) < 2 ||
+        !["model-failed", "publication-rejected", "preparation-failed"].includes(run.status)) return nothing;
+    const causes: Record<string, string> = {
+      authentication: "Check sign-in in AI settings",
+      permission: "Check access in AI settings",
+      timeout: "Request timed out",
+      quota: "Provider limit reached",
+      unavailable: "Agent unavailable",
+      "invalid-output": "Invalid learning response",
+      "output-limit": "Response too large",
+      "model-missing": "Missing model information",
+      interactive: "Agent requested input",
+      "missing-page": "Refreshing page context",
+    };
+    const reason = causes[run.failureKind || ""] ||
+      (run.status === "publication-rejected" ? "Update could not be saved" :
+        run.status === "preparation-failed" ? "Could not prepare learning" : "Request unsuccessful");
+    return html`<details><summary>Learning activity</summary>
+      <small>${run.harness} · ${reason} · ${run.attempts} attempts</small>
+    </details>`;
+  }
+
   private pollDream() {
     clearTimeout(this.poll);
+    const attempt = this.learningAttempt;
+    const busy = this.dream?.running || this.dream?.runs.some(r => r.status === "running") ||
+      this.bases.some(b => b.indexing) || attempt?.status === "running";
+    const retryAt = Date.parse(attempt?.retryAt || "");
+    const retry = retryAt > 0 && attempt?.status !== "committed";
     if (
       !this.isConnected ||
-      (!this.dream?.running &&
-        !this.dream?.runs.some((r) => r.status === "running") &&
-        !this.bases.some((b) => b.indexing))
+      (!busy && !retry)
     )
       return;
     const generation = this.generation;
@@ -639,11 +682,10 @@ export class ChisoKnowledgeBases extends LitElement {
           this.pollDream();
         })
         .catch(() => {
-          if (generation === this.generation)
-            this.error =
-              "Knowledge processing status could not be refreshed. Reload to check the saved state.";
+          if (generation === this.generation && this.isConnected)
+            this.pollDream();
         });
-    }, 5000);
+    }, busy ? 5000 : Math.max(30000, Math.min(60000, retryAt - Date.now())));
   }
   private async dreamAction(action: string, runId?: string) {
     const generation = this.generation;
@@ -930,6 +972,7 @@ export class ChisoKnowledgeBases extends LitElement {
                 </table>
                 ${!this.bases.length ? html`<p>No knowledge bases connected.</p>` : nothing}`
         }
+        ${this.learningDetails()}
         <div class="toolbar">
           <chiso-ui-button
             id="add-kb"
