@@ -1,6 +1,4 @@
-// Ephemeral single-turn memory processing for default chat harnesses.
-// Each run uses an isolated empty directory, no MCP connectors, and denies
-// interactive permissions/elicitations while collecting one bounded JSON reply.
+// Each isolated turn returns only a captured proposal. Assistant text is never a write.
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,8 +8,7 @@ import { DeepSeekStream } from './deepseek-stream.mjs';
 import { PiStream } from './pi-stream.mjs';
 import { UnifiedStream } from './unified-stream.mjs';
 
-import { MAX_OUTPUT_BYTES, parseMemoryOutput } from './memory-output.mjs';
-export { parseMemoryOutput };
+import { memoryProposal, openMemoryTool } from './memory-output.mjs';
 
 function createAdapter(harness, session, emit, deps) {
   if (isACPHarness(harness)) return new deps.ACPStream(session, emit);
@@ -37,7 +34,7 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
   let adapter = null;
   let timer = null;
   let settled = false;
-  let answer = '';
+  let proposal;
   let observedModel = '';
   let resolveTurn, rejectTurn;
   const turnDone = new Promise((resolve, reject) => {
@@ -51,13 +48,6 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
 
   const emit = (_sessionId, type, data = {}) => {
     if (settled) return;
-    if (type === 'assistant.delta') {
-      answer += data.text || '';
-      if (Buffer.byteLength(answer) > MAX_OUTPUT_BYTES) {
-        failTurn(new Error('Learning output exceeded bound'));
-      }
-      return;
-    }
     if (type === 'usage.observed') {
       if (typeof data.model === 'string' && data.model.trim()) {
         observedModel = data.model.trim();
@@ -97,7 +87,7 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
     catalog: cmd.harness !== 'amplifier-unified',
     memoryOnly: true,
     originFile: '',
-    developerInstructions: 'You synthesize project memory from supplied evidence. Return the requested JSON only. Do not use any tools.',
+    developerInstructions: 'You synthesize project memory from supplied evidence. Use only propose_memory_changes.',
     provider: cmd.provider || '',
     bundle: '',
     inputs: [],
@@ -118,6 +108,12 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
     await mkdir(cmd.cwd, { recursive: true, mode: 0o700 });
     directory = await mkdtemp(join(cmd.cwd, `${cmd.harness}-`));
     session.cwd = directory;
+    proposal = ['pi', 'copilot'].includes(cmd.harness)
+      ? memoryProposal(cmd.purpose, cmd.content) : await openMemoryTool(cmd.purpose, cmd.content);
+    session.proposal = proposal;
+    if (cmd.harness === 'antigravity') {
+      proposal.server.env = ['GEMINI_API_KEY', 'GOOGLE_API_KEY'].map(name => ({ name, value: '' }));
+    }
 
     timer = setTimeout(() => failTurn(new Error('Memory processing timed out')), Math.max(1, deadline - Date.now()));
     adapter = createAdapter(cmd.harness, session, emit, deps);
@@ -126,7 +122,7 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
     const input = {
       id: randomUUID(),
       kind: 'user',
-      content: `${instruction}${cmd.content}`,
+      content: `${instruction}${proposal.server ? 'Use the chiso_memory connector. ' : ''}${proposal.help}\n${cmd.content}`,
       persistSubmission: async () => {},
     };
     const sendPromise = adapter.send(input);
@@ -145,10 +141,11 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
     if (!actualModel && typeof cmd.model === 'string' && cmd.model.trim()) actualModel = cmd.model.trim();
     if (!actualModel) throw new Error('Memory processor did not report its model');
 
-    const output = parseMemoryOutput(answer, cmd.purpose);
+    const output = proposal.result();
     return { output, model: actualModel };
   } finally {
     clearTimeout(timer);
+    await proposal?.close();
     await adapter?.close?.().catch(() => {});
     if (cmd.harness === 'copilot' && session.nativeId) {
       await deps.purgeCopilotSession(session.nativeId).catch(() => {});

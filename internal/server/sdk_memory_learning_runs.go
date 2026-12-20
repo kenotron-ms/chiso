@@ -82,6 +82,8 @@ func learningFailureKind(err error) string {
 		return "authentication"
 	case strings.Contains(message, "rate limit") || strings.Contains(message, "quota") || strings.Contains(message, "resource_exhausted"):
 		return "quota"
+	case strings.Contains(message, "proposal tool was not called"):
+		return "missing-proposal"
 	case strings.Contains(message, "invalid learning result") || strings.Contains(message, "invalid json"):
 		return "invalid-output"
 	case strings.Contains(message, "output exceeded"):

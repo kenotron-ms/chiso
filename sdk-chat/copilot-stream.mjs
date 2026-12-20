@@ -103,6 +103,12 @@ export class CopilotStream {
       streaming: true, mcpServers,
       onPermissionRequest: (_request, invocation) => this.session.memoryOnly || invocation?.managedSettingsEnabled
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
+    if (this.session.proposal) {
+      const { tool, submit } = this.session.proposal;
+      config.tools = [{ name: tool.name, description: tool.description, parameters: tool.inputSchema,
+        handler: submit, skipPermission: true }];
+      config.availableTools = [tool.name];
+    }
     if (this.session.developerInstructions) config.systemMessage = { mode: 'append', content: this.session.developerInstructions };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
     this.native = this.session.nativeId

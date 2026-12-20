@@ -624,6 +624,7 @@ export class ChisoKnowledgeBases extends LitElement {
   }
 
   private meditateReason(message: string) {
+    if (/proposal tool was not called/i.test(message)) return "No proposal received";
     if (/invalid learning result|invalid dream page|invalid json/i.test(message)) {
       if (message.endsWith("empty response")) return "Empty response";
       if (message.endsWith("too many pages")) return "Too many edits";
@@ -655,6 +656,7 @@ export class ChisoKnowledgeBases extends LitElement {
       timeout: "Request timed out",
       quota: "Provider limit reached",
       unavailable: "Agent unavailable",
+      "missing-proposal": "No proposal received",
       "invalid-output": "Invalid learning response",
       "output-limit": "Response too large",
       "model-missing": "Missing model information",

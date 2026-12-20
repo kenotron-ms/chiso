@@ -1,8 +1,8 @@
-// Separate native utility process: no foreground thread, MCP connection or
+// Separate native utility process: no foreground thread, foreground MCP connection or
 // native-memory synchronization. The catalogue override is startup-only.
-import { parseMemoryOutput } from './memory-output.mjs';
+import { openMemoryTool } from './memory-output.mjs';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { agentCommand } from './agent-command.mjs';
 
@@ -47,7 +47,7 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()));
   const options = { signal: controller.signal, cwd: cmd.cwd };
-  let directory;
+  let directory, proposal;
   try {
     await mkdir(cmd.cwd, { recursive: true, mode: 0o700 });
     // Confirm the native capabilities and isolation controls before supplying
@@ -79,22 +79,8 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
     }
     directory = await mkdtemp(join(cmd.cwd, 'codex-'));
     const catalogPath = join(directory, 'models.json');
-    const answerPath = join(directory, 'answer.json');
-    const schemaPath = join(directory, 'answer-schema.json');
     await writeFile(catalogPath, JSON.stringify(catalog), { mode: 0o600 });
-    const fields = {
-      path: { type: 'string', ...(cmd.purpose === 'learn' ? { pattern: '^learning/[a-z0-9][a-z0-9/-]{0,160}\\.md$' } : {}) },
-      summary: { type: 'string', maxLength: 500 },
-      body: { type: 'string', maxLength: 12000 },
-      sources: { type: 'array', items: { type: 'object', additionalProperties: false,
-        required: ['EventID', 'Quote'], properties: { EventID: { type: 'string' }, Quote: { type: 'string' } } } },
-      ...(cmd.purpose === 'learn' ? { title: { type: 'string' }, remove: { type: 'boolean' } } : {}),
-    };
-    // Constrain the one native turn rather than paying to retry malformed paths.
-    // The server still validates quotes, provenance and checked writes.
-    await writeFile(schemaPath, JSON.stringify({ type: 'object', additionalProperties: false, required: ['pages'],
-      properties: { pages: { type: 'array', maxItems: 12, items: { type: 'object', additionalProperties: false,
-        required: Object.keys(fields), properties: fields } } } }), { mode: 0o600 });
+    proposal = await openMemoryTool(cmd.purpose, cmd.content);
     const config = {
       model_catalog_json: catalogPath, web_search: 'disabled', approval_policy: 'never',
       'tools.update_plan.enabled': false,
@@ -111,6 +97,11 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
         throw new Error('Codex MCP configuration cannot be isolated');
       config[`mcp_servers.${server.name}.enabled`] = false;
     }
+    const prefix = 'mcp_servers.' + proposal.server.name;
+    if (servers.some(server => server.name === proposal.server.name)) throw new Error('Reserved memory connector name in use');
+    config[prefix + '.command'] = proposal.server.command;
+    config[prefix + '.args'] = proposal.server.args;
+    config[prefix + '.required'] = true;
     // Dotted rows describe options under a parent gate already disabled here;
     // applying them afterward would replace that false value with a table.
     for (const feature of features) if (feature.name.includes('.') &&
@@ -134,19 +125,18 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
       throw new Error('Codex did not accept the tools-disabled memory catalogue');
     const result = await run(command, ['exec', '--strict-config', '--ignore-user-config', '--ignore-rules', '--ephemeral',
       '--skip-git-repo-check', '--sandbox', 'read-only', '--cd', directory,
-      ...(cmd.model ? ['--model', cmd.model] : []), ...overrides, '--output-schema', schemaPath, '--output-last-message', answerPath, '-'],
+      ...(cmd.model ? ['--model', cmd.model] : []), ...overrides, '-'],
     { ...options, cwd: directory, input: cmd.content, limit: 512 * 1024 });
     // This header precedes all untrusted prompt/model text and is emitted by
     // the native CLI. Do not attribute a configured alias as an observed model.
     const header = /^OpenAI Codex v[^\r\n]+\r?\n--------\r?\nworkdir: [^\r\n]+\r?\nmodel: ([^\r\n]+)\r?\nprovider: openai\r?\n/.exec(result.stderr);
     if (!header || !catalog.models.some(model => model.slug === header[1]) || cmd.model && cmd.model !== header[1])
       throw new Error('Codex did not report the selected memory model');
-    const answer = await readFile(answerPath, 'utf8');
-    const output = parseMemoryOutput(answer, cmd.purpose);
-    return { output, model: header[1] };
+    return { output: proposal.result(), model: header[1] };
   } finally {
     clearTimeout(timer);
     controller.abort();
+    await proposal?.close();
     if (directory) await rm(directory, { recursive: true, force: true });
   }
 }

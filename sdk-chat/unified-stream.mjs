@@ -296,7 +296,10 @@ export class UnifiedStream {
   }
 
   async creationBundle() {
-    if (!this.mountMcp || !this.connection.sessionMcp) return this.session.bundle;
+    const proposal = this.session.proposal;
+    if (proposal && (!this.connection.sameHost || !this.connection.sessionMcp))
+      throw new Error('Memory proposals require a same-host Unified session connector');
+    if (!proposal && (!this.mountMcp || !this.connection.sessionMcp)) return this.session.bundle;
     let record;
     try { record = JSON.parse(readFileSync(this.scopeRecordPath(), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -315,6 +318,15 @@ export class UnifiedStream {
     }
     if (typeof selected !== 'string' || !selected)
       throw new Error('Choose a Unified project bundle before sending');
+    if (proposal) {
+      const { name, command, args } = proposal.server;
+      const bundle = join(this.session.cwd, 'memory-bundle.yaml');
+      const manifest = { bundle: { name: 'chiso-memory', version: '1.0.0' },
+        includes: [{ bundle: selected }], tools: [{ module: 'tool-mcp', source: policy.mcpModuleSource,
+          config: { servers: { [name]: { command, args } } } }] };
+      writeFileSync(bundle, JSON.stringify(manifest), { flag: 'wx', mode: 0o600 });
+      return bundle;
+    }
     record ||= { nativeId: this.nativeId, base: this.connection.base };
     const overlay = this.scopedBundle(selected, record);
     record.initialBundle = overlay.bundle;

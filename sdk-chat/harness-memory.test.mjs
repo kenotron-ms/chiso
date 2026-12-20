@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseMemoryOutput, processHarnessMemory } from './harness-memory.mjs';
+import { memoryProposal } from './memory-output.mjs';
+import { processHarnessMemory } from './harness-memory.mjs';
 
-test('parseMemoryOutput accepts raw, fenced, and preamble-wrapped JSON', () => {
-  assert.deepEqual(parseMemoryOutput('{"pages":[]}'), { pages: [] });
-  assert.deepEqual(parseMemoryOutput('```json\n{"pages":[{"path":"learning/a.md"}]}\n```'), {
-    pages: [{ path: 'learning/a.md' }],
-  });
-  assert.deepEqual(parseMemoryOutput('Here is the JSON:\n{"pages":[]}'), { pages: [] });
-  assert.throws(() => parseMemoryOutput('not json'), /Invalid learning result/);
-  assert.throws(() => parseMemoryOutput(JSON.stringify({ pages: Array(13).fill({}) })), /Invalid learning result/);
-  assert.throws(() => parseMemoryOutput('x'.repeat(65 * 1024)), /exceeded bound/);
+test('memory proposals accept one bounded tool submission and never infer a result from text', () => {
+  const proposal = memoryProposal('dream', '{}');
+  assert.throws(() => proposal.submit('{"pages":[]}'), /Invalid proposal/);
+  assert.throws(() => proposal.submit({ pages: Array(13).fill({}) }), /Invalid proposal/);
+  assert.throws(() => proposal.submit({ pages: ['x'.repeat(65 * 1024)] }), /exceeded bound/);
+  proposal.submit({ pages: [] });
+  assert.throws(() => proposal.submit({ pages: [] }), /closed/);
+  assert.deepEqual(proposal.result(), { pages: [] });
+  assert.throws(() => memoryProposal('dream', '{}').result(), /not called/);
 });
 
 test('processHarnessMemory runs one isolated turn for each default harness and cleans up', async () => {
@@ -53,7 +54,8 @@ test('processHarnessMemory runs one isolated turn for each default harness and c
             if (tc.usageAttribution) {
               this.emit(this.session.id, 'usage.observed', { kind: 'turn-total', raw: { attribution: tc.usageAttribution } });
             }
-            this.emit(this.session.id, 'assistant.delta', { text: '{"pages":[]}' });
+            this.emit(this.session.id, 'assistant.delta', { text: 'Ordinary prose is ignored.' });
+            this.session.proposal.submit({ pages: [] });
             this.emit(this.session.id, 'turn.completed', { inputIds: [input.id] });
           });
           return { status: 'accepted', inputId: input.id };
@@ -65,7 +67,7 @@ test('processHarnessMemory runs one isolated turn for each default harness and c
 
       const result = await processHarnessMemory(
         { harness: tc.harness, provider: 'configured', model: '', effort: '', purpose: 'learn', cwd: root, content: '{"lens":"test"}' },
-        'Return JSON.\n',
+        'Submit the proposal.\n',
         Date.now() + 5000,
         {
           [tc.key]: FakeAdapter,
@@ -108,7 +110,7 @@ test('processHarnessMemory fails fast on interactive questions and timeouts', as
     await assert.rejects(
       processHarnessMemory(
         { harness: 'antigravity', provider: 'configured', model: '', effort: '', purpose: 'learn', cwd: root, content: '{}' },
-        'Return JSON.\n',
+        'Submit the proposal.\n',
         Date.now() + 5000,
         { ACPStream: QuestionAdapter },
       ),
