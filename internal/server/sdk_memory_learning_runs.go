@@ -2,10 +2,9 @@ package server
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/projectmemory"
@@ -14,6 +13,8 @@ import (
 // Operational receipts contain identifiers and error codes, not copied source
 // text. Source admission is always reconciled with the atomic OKF receipt first.
 type memoryLearningRun struct {
+	FailureKind     string    `json:"failureKind,omitempty"`
+	RetryPage       string    `json:"retryPage,omitempty"`
 	TargetBundle    string    `json:"targetBundle,omitempty"`
 	Harness         string    `json:"harness,omitempty"`
 	Provider        string    `json:"provider,omitempty"`
@@ -48,11 +49,8 @@ func (h *sdkChatHost) memoryLearningRunPath(project string, source projectmemory
 	return filepath.Join(h.dir, "project-memory", project, "learning-runs", fmt.Sprintf("%x.json", key))
 }
 
-func (h *sdkChatHost) beginMemoryLearning(project string, source projectmemory.CaptureSource, settings projectmemory.CaptureSettings, selection memoryProcessorSelection) (memoryLearningRun, bool) {
+func (h *sdkChatHost) beginMemoryLearning(project string, source projectmemory.CaptureSource, settings projectmemory.CaptureSettings, selection memoryProcessorSelection, previous memoryLearningRun) (memoryLearningRun, bool) {
 	path := h.memoryLearningRunPath(project, source)
-	var previous memoryLearningRun
-	data, _ := os.ReadFile(path)
-	_ = json.Unmarshal(data, &previous)
 	if previous.LensRevision == settings.Revision && previous.Harness == selection.Harness && previous.Provider == selection.Provider && previous.ConfiguredModel == selection.Model && previous.Effort == selection.Effort && previous.RetryAt.After(time.Now()) {
 		return previous, false
 	}
@@ -74,4 +72,24 @@ func (h *sdkChatHost) finishMemoryLearning(project string, source projectmemory.
 		run.RetryAt = run.FinishedAt.Add(time.Duration(1<<min(run.Attempts, 6)) * 15 * time.Second)
 	}
 	_ = writeJobFile(h.memoryLearningRunPath(project, source), run)
+}
+
+// Keep native error text out of persisted receipts and browser responses.
+func learningFailureKind(err error) string {
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "api key") || strings.Contains(message, "api_key is not configured"):
+		return "authentication"
+	case strings.Contains(message, "rate limit") || strings.Contains(message, "quota") || strings.Contains(message, "resource_exhausted"):
+		return "quota"
+	case strings.Contains(message, "invalid learning result") || strings.Contains(message, "invalid json"):
+		return "invalid-output"
+	case strings.Contains(message, "output exceeded"):
+		return "output-limit"
+	case strings.Contains(message, "did not report its model"):
+		return "model-missing"
+	case strings.Contains(message, "interactive input"):
+		return "interactive"
+	}
+	return sdkReadFailureKind(err)
 }

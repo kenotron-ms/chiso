@@ -57,7 +57,7 @@ func learningReceipt(source CaptureSource) string {
 
 // LearningSnapshot checks durable admission receipts before any model call.
 // Receipts live in the same immutable archive as pages/index, including no-ops.
-func (store Store) LearningSnapshot(project string, source CaptureSource, lens CaptureSettings) (LearningInput, bool, error) {
+func (store Store) LearningSnapshot(project string, source CaptureSource, lens CaptureSettings, retryPage string) (LearningInput, bool, error) {
 	input := LearningInput{Lens: lens.Lens, Source: source, Pages: make(map[string]string)}
 	snapshot, revision, err := store.Read(project, store.knowledgeBundle(), 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -71,7 +71,13 @@ func (store Store) LearningSnapshot(project string, source CaptureSource, lens C
 		return input, true, nil
 	}
 	remaining := 96 << 10
-	for _, name := range slices.Sorted(maps.Keys(snapshot.pages)) {
+	names := slices.Sorted(maps.Keys(snapshot.pages))
+	// A retry needs the page that was absent from the bounded snapshot.
+	if i := slices.Index(names, retryPage); i > 0 {
+		copy(names[1:i+1], names[:i])
+		names[0] = retryPage
+	}
+	for _, name := range names {
 		page := snapshot.pages[name]
 		content := string(snapshot.files[name])
 		if page.Pinned || len(content) > remaining || !SafeEvidence(content) {
@@ -118,6 +124,12 @@ func learningMeta(content []byte) (learningMetadata, string) {
 	return meta, body
 }
 
+type MissingLearningPage struct{ Path string }
+
+func (e *MissingLearningPage) Error() string {
+	return "learning needs the existing page in its snapshot"
+}
+
 // SaveLearning validates source quotes and only permits checked, model-owned
 // page edits. Manual/pinned pages and manual index text are preserved. One ZIP
 // publication commits knowledge, index, provenance and replay receipt together.
@@ -161,8 +173,11 @@ func (store Store) SaveLearning(project, runID, model string, input LearningInpu
 			if !meta.ObservedAt.IsZero() && input.Source.ObservedAt.Before(meta.ObservedAt) {
 				continue
 			}
-			if doc.Pinned || doc.SourceKind != "learning" || input.Pages[page.Path] != string(existing) || fingerprints[page.Path] != fmt.Sprintf("%x", sha256.Sum256(existing)) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
+			if doc.Pinned || doc.SourceKind != "learning" || fingerprints[page.Path] != fmt.Sprintf("%x", sha256.Sum256(existing)) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
 				return 0, errors.New("learning cannot overwrite a protected or manually edited page")
+			}
+			if input.Pages[page.Path] != string(existing) {
+				return 0, &MissingLearningPage{Path: page.Path}
 			}
 		} else if page.Remove {
 			return 0, errors.New("cannot remove missing learning page")

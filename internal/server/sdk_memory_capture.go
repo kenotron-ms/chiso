@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -298,18 +299,22 @@ func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source pr
 		return false
 	}
 	selection := h.memoryDefault()
-	input, processed, err := store.LearningSnapshot(stamp.ProjectID, source, settings)
+	var previous memoryLearningRun
+	if data, readErr := os.ReadFile(h.memoryLearningRunPath(stamp.ProjectID, source)); readErr == nil {
+		_ = json.Unmarshal(data, &previous)
+	}
+	input, processed, err := store.LearningSnapshot(stamp.ProjectID, source, settings, previous.RetryPage)
 	if err != nil {
 		return false
 	}
 	if processed {
 		return true
 	}
-	run, admitted := h.beginMemoryLearning(stamp.ProjectID, source, settings, selection)
+	run, admitted := h.beginMemoryLearning(stamp.ProjectID, source, settings, selection, previous)
 	if !admitted {
 		return false
 	}
-	runStatus := "model-failed"
+	runStatus := "preparation-failed"
 	if memoryProcessorCapability(selection) != nil {
 		runStatus = "blocked-default-capability"
 	}
@@ -351,9 +356,12 @@ func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source pr
 	}
 	processedResult, err := h.processMemory(ctx, selection, "learn", filepath.Join(h.dir, "memory-processor"), payload)
 	if err != nil {
-		log.Printf("memory processing %s failed: %v", source.CompletionID, err)
+		runStatus = "model-failed"
+		run.FailureKind = learningFailureKind(err)
+		log.Printf("memory processing %s failed: %s (%s)", source.CompletionID, run.FailureKind, selection.Harness)
 		return false
 	}
+	runStatus = "snapshot-changed"
 	result := processedResult.Output
 	run.Model = processedResult.Model
 	input.Processor = &projectmemory.ProcessorMetadata{Harness: selection.Harness, Provider: selection.Provider, Model: run.Model, Effort: selection.Effort}
@@ -380,6 +388,11 @@ func (h *sdkChatHost) publishCapturedToBundle(stamp *sdkMemoryCapture, source pr
 	runStatus = "publication-rejected"
 	committed, err = store.SaveLearning(stamp.ProjectID, runID, run.Model, input, result)
 	if err != nil {
+		var missing *projectmemory.MissingLearningPage
+		if errors.As(err, &missing) {
+			run.RetryPage = missing.Path
+			run.FailureKind = "missing-page"
+		}
 		log.Printf("publish %s memory %s: %v", source.Kind, source.ID, err)
 		return false
 	}
