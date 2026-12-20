@@ -105,9 +105,15 @@ export class CopilotStream {
         ? { kind: 'user-not-available' } : { kind: 'approve-once' } };
     if (this.session.developerInstructions) config.systemMessage = { mode: 'append', content: this.session.developerInstructions };
     if (this.session.effort) config.reasoningEffort = this.session.effort;
-    this.native = this.session.nativeId
-      ? await this.client.resumeSession(this.session.nativeId, config)
-      : await this.client.createSession({ sessionId: this.session.id, ...config });
+    if (this.session.nativeId) {
+      try {
+        this.native = await this.client.resumeSession(this.session.nativeId, config);
+      } catch {
+        this.native = await this.client.createSession({ sessionId: this.session.nativeId, ...config });
+      }
+    } else {
+      this.native = await this.client.createSession({ sessionId: this.session.id, ...config });
+    }
     this.session.nativeId = this.native.sessionId;
     this.unsubscribe = this.native.on(event => void this.onEvent(event));
     this.emit(this.session.id, 'session.started', { nativeId: this.session.nativeId,

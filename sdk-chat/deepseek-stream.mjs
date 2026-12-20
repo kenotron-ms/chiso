@@ -94,12 +94,14 @@ export class DeepSeekStream {
       if (!this.acknowledge) return;
       this.acknowledge = null;
       this.inputIds.push(input.id);
+      s.migrationTranscript = '';
       acceptInput(s, this.emit, input);
       acknowledge();
     };
     const timeout = setTimeout(() => rejectAdmission(new Error('DeepSeek did not confirm input admission')), 20000);
-    const prompt = images.length ? [{ type: 'text', text: inputText(input) },
-      ...images.map(({ type, data, mimeType }) => ({ type, data, mimeType }))] : inputText(input);
+    const bodyText = s.migrationTranscript ? `${s.migrationTranscript}\n\n${inputText(input)}` : inputText(input);
+    const prompt = images.length ? [{ type: 'text', text: bodyText },
+      ...images.map(({ type, data, mimeType }) => ({ type, data, mimeType }))] : bodyText;
     const run = this.native.run(prompt, { onNotification: note => {
       if (serial === this.turnSerial) this.onNotification(note);
     } });

@@ -196,12 +196,24 @@ func (h *sdkChatHost) executeMemoryDreamBundle(project string, run memoryDreamRu
 	if err == nil {
 		revision, pages, err = store.DreamSnapshot(project)
 	}
-	if errors.Is(err, fs.ErrNotExist) || err == nil && len(pages) == 0 {
+	var workReceipts []map[string]any
+	h.mu.Lock()
+	workReceipts = h.recentWorkReceiptsLocked(project, 16)
+	h.mu.Unlock()
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(pages) == 0 && len(workReceipts) == 0 {
 		run.Status = "no-change"
 		err = nil
 	} else if err == nil {
 		var payload []byte
-		payload, err = json.Marshal(map[string]any{"lens": lens.Lens, "pages": pages, "baseRevision": revision})
+		dreamInput := map[string]any{"lens": lens.Lens, "pages": pages, "baseRevision": revision}
+		if len(workReceipts) > 0 {
+			dreamInput["workReceipts"] = workReceipts
+		}
+		payload, err = json.Marshal(dreamInput)
+		if err == nil && len(payload) > 192<<10 {
+			delete(dreamInput, "workReceipts")
+			payload, err = json.Marshal(dreamInput)
+		}
 		if err == nil && len(payload) > 192<<10 {
 			err = errors.New("dream snapshot exceeds processing bound")
 		}
@@ -230,9 +242,13 @@ func (h *sdkChatHost) executeMemoryDreamBundle(project string, run memoryDreamRu
 			}
 		}
 		if err == nil {
-			run.Status = "ready"
 			if len(run.Diff.Edits) == 0 {
 				run.Status = "no-change"
+			} else if rev, applyErr := store.ApplyDream(project, run.ID, run.Diff, false); applyErr == nil {
+				run.Status = "promoted"
+				run.Revision = rev
+			} else {
+				run.Status = "ready"
 			}
 		}
 	}

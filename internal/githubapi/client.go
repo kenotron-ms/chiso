@@ -37,11 +37,7 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, account str
 		return nil, fmt.Errorf("GitHub discovery requires its trusted API origin")
 	}
 	if !authenticated {
-		if req.Method != http.MethodGet {
-			return nil, fmt.Errorf("GitHub authentication required for changes")
-		}
-		req.Header.Del("Authorization")
-		account = "anonymous"
+		return nil, fmt.Errorf("GitHub authentication required; sign in with gh")
 	}
 	if account == "" {
 		account = "credential:" + CredentialKey(token)

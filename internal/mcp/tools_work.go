@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	guidance "github.com/kenotron-ms/chiso"
 )
@@ -95,20 +96,80 @@ func registerWorkTools(srv *Server) {
 			return string(result), err
 		})
 
-	srv.Register("sync_github_work", "Read open GitHub issues labeled chiso:work or legacy muxterm:work (deduplicated by GitHub issue ID) that are unassigned or assigned to a GitHub Connections account. Legacy one-off lookup; saved project Inbox sources retrieve centrally on the server.",
-		map[string]any{"type": "object", "properties": map[string]any{"owner": stringProp, "repo": stringProp}, "required": []string{"owner", "repo"}},
+	srv.Register("sync_github_work", "Sync GitHub issues using the user's authenticated gh CLI (ETag-cached, never anonymous). Pass project_id, owner+repo, or omit both to discover and sync all GitHub-linked projects on demand.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{
+			"project_id": stringProp,
+			"owner":      stringProp,
+			"repo":       stringProp,
+		})},
 		func(args map[string]any) (string, error) {
-			owner, err := argString(args, "owner")
+			projectID, _ := args["project_id"].(string)
+			owner, _ := args["owner"].(string)
+			repo, _ := args["repo"].(string)
+			projectID = strings.TrimSpace(projectID)
+			owner = strings.TrimSpace(owner)
+			repo = strings.TrimSpace(repo)
+			payload := map[string]any{}
+			if projectID != "" {
+				payload["projectId"] = projectID
+			}
+			if owner != "" && repo != "" {
+				payload["repository"] = owner + "/" + repo
+			}
+			body, _ := json.Marshal(payload)
+			result, err := pt.chatRequest(args, http.MethodPost, "/api/work-inbox/sync", body)
 			if err != nil {
 				return "", err
 			}
-			repo, err := argString(args, "repo")
+			// If an explicit owner/repo was requested and had no saved inbox source yet,
+			// also return a direct gh-authenticated scan for that repo.
+			if owner != "" && repo != "" && strings.Contains(string(result), `"sources":[]`) {
+				path := "/api/work-github-sync/" + url.PathEscape(owner) + "/" + url.PathEscape(repo)
+				direct, directErr := pt.chatRequest(args, http.MethodPost, path, nil)
+				return workToolResult(args, direct, directErr)
+			}
+			return workToolResult(args, result, nil)
+		})
+	srv.Register("publish_github_work", "Publish a Work item as a GitHub issue (mode=issue) or post its completed outcome and evidence back to its linked GitHub issue (mode=result) using the user's authenticated gh CLI.",
+		map[string]any{"type": "object", "properties": withMachine(map[string]any{
+			"work_id":  stringProp,
+			"mode":     map[string]any{"type": "string", "enum": []string{"issue", "result"}},
+			"owner":    stringProp,
+			"repo":     stringProp,
+			"assignee": stringProp,
+		}), "required": []string{"work_id", "mode"}},
+		func(args map[string]any) (string, error) {
+			workID, err := argString(args, "work_id")
 			if err != nil {
 				return "", err
 			}
-			path := "/api/work-github-sync/" + url.PathEscape(owner) + "/" + url.PathEscape(repo)
-			result, err := pt.chatRequestForMachine(LocalMachine, http.MethodPost, path, nil)
-			return workToolResult(args, result, err)
+			mode, err := argString(args, "mode")
+			if err != nil {
+				return "", err
+			}
+			switch mode {
+			case "issue":
+				owner, err := argString(args, "owner")
+				if err != nil {
+					return "", err
+				}
+				repo, err := argString(args, "repo")
+				if err != nil {
+					return "", err
+				}
+				payload := map[string]any{"owner": owner, "repo": repo}
+				if assignee, _ := args["assignee"].(string); strings.TrimSpace(assignee) != "" {
+					payload["assignee"] = strings.TrimSpace(assignee)
+				}
+				body, _ := json.Marshal(payload)
+				result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(workID)+"/github-publish", body)
+				return workToolResult(args, result, err)
+			case "result":
+				result, err := pt.chatRequest(args, http.MethodPost, "/api/sdk-work/"+url.PathEscape(workID)+"/github-result", nil)
+				return workToolResult(args, result, err)
+			default:
+				return "", fmt.Errorf("mode must be issue or result")
+			}
 		})
 	executionProp := map[string]any{"type": "object", "description": "Work execution: native (default), or Resolve hosted implementation coordinated and verified by the local Work owner. Reuse the project’s Resolve connection. Effect scope follows project configuration and the requested Work; do not ask separate publication, merge or upload permission questions. Harness selects the coordinator.", "properties": map[string]any{
 		"target": map[string]any{"type": "string", "enum": []string{"native", "resolve"}}, "connectionId": stringProp, "service": stringProp, "projectId": stringProp,
