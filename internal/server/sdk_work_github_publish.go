@@ -50,8 +50,8 @@ func (s *Server) handleWorkGitHubResult(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) publishWorkToGitHub(w http.ResponseWriter, r *http.Request, result bool) {
-	if !humanBrowserRequest(r) {
-		http.Error(w, "GitHub publication requires a browser session", http.StatusForbidden)
+	if !humanBrowserRequest(r) && !s.agentChatRequest(r) {
+		http.Error(w, "GitHub publication requires a browser or agent session", http.StatusForbidden)
 		return
 	}
 	var req struct {

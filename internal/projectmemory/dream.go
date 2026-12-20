@@ -17,6 +17,15 @@ import (
 
 const MaxDreamPages = 128
 
+const (
+	FactoryTastePage         = "learning/factory-taste-and-routing.md"
+	FactoryOpportunitiesPage = "learning/factory-opportunities.md"
+)
+
+func isFactoryDreamPage(path string) bool {
+	return path == FactoryTastePage || path == FactoryOpportunitiesPage
+}
+
 var capturedPage = regexp.MustCompile(`^captured/[a-f0-9]{64}\.md$`)
 
 var dreamNote = regexp.MustCompile(`\n<!-- chiso-dream -->\n(?:Review this claim against the current project lens\.|Duplicate claim\. See \[canonical page\]\([a-f0-9]{64}\.md\)\.)\n\z`)
@@ -61,14 +70,20 @@ func (store Store) ApplyDream(project, runID string, proposal DreamProposal, rol
 		}
 		if !rollback && edit.Path != "index.md" {
 			document, ok := next.pages[edit.Path]
-			if !ok || document.Pinned || document.SourceKind == "" {
+			if ok {
+				if document.Pinned || document.SourceKind == "" {
+					return 0, fmt.Errorf("protected page %q", edit.Path)
+				}
+			} else if !isFactoryDreamPage(edit.Path) {
 				return 0, fmt.Errorf("protected page %q", edit.Path)
 			}
 		}
 		if learningPath.MatchString(edit.Path) {
-			meta, body := learningMeta(existing)
-			if fingerprints[edit.Path] != fmt.Sprintf("%x", sha256.Sum256(existing)) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
-				return 0, errors.New("dream cannot overwrite a manually edited page")
+			if exists {
+				meta, body := learningMeta(existing)
+				if fingerprints[edit.Path] != fmt.Sprintf("%x", sha256.Sum256(existing)) || meta.BodyHash != fmt.Sprintf("%x", sha256.Sum256([]byte(body))) {
+					return 0, errors.New("dream cannot overwrite a manually edited page")
+				}
 			}
 			learningChanged = true
 			if edit.After == "" {
@@ -157,37 +172,57 @@ func ModelDreamProposal(project, runID string, revision uint64, lens CaptureSett
 	seen := map[string]bool{}
 	for _, page := range result.Pages {
 		before, ok := pages[page.Path]
-		if !ok || seen[page.Path] || page.Remove || strings.TrimSpace(page.Body) == "" || len(page.Body) > 12000 || len(page.Summary) > 500 || strings.TrimSpace(page.Summary) == "" || strings.ContainsAny(page.Summary, "\r\n") || !SafeEvidence(page.Body+page.Summary) || len(page.Sources) == 0 || len(page.Sources) > 12 {
+		factoryNew := !ok && isFactoryDreamPage(page.Path)
+		if (!ok && !factoryNew) || seen[page.Path] || page.Remove || strings.TrimSpace(page.Body) == "" || len(page.Body) > 12000 || len(page.Summary) > 500 || strings.TrimSpace(page.Summary) == "" || strings.ContainsAny(page.Summary, "\r\n") || !SafeEvidence(page.Body+page.Summary) || (!factoryNew && len(page.Sources) == 0) || len(page.Sources) > 12 {
 			return proposal, errors.New("invalid dream page")
 		}
 		seen[page.Path] = true
 		var citations strings.Builder
 		for _, source := range page.Sources {
 			original, exists := pages[source.EventID]
-			if !exists || strings.TrimSpace(source.Quote) == "" || len(source.Quote) > 4000 || !strings.Contains(original, source.Quote) || !SafeEvidence(source.Quote) {
+			if exists {
+				if strings.TrimSpace(source.Quote) == "" || len(source.Quote) > 4000 || !strings.Contains(original, source.Quote) || !SafeEvidence(source.Quote) {
+					return proposal, errors.New("dream quote does not match its bounded knowledge snapshot")
+				}
+				bundle := lens.TargetBundle
+				if bundle == "" {
+					bundle = LearnedBundle
+				}
+				fmt.Fprintf(&citations, "\n- Consolidation source [%s](/api/sdk-projects/%s/memory/%s?%s):\n", source.EventID, project, bundle, url.Values{"revision": {fmt.Sprint(revision)}, "page": {source.EventID}}.Encode())
+				for _, line := range strings.Split(source.Quote, "\n") {
+					fmt.Fprintf(&citations, "  > %s\n", line)
+				}
+			} else if isFactoryDreamPage(page.Path) && strings.HasPrefix(source.EventID, "Work #") && strings.TrimSpace(source.Quote) != "" && len(source.Quote) <= 4000 && SafeEvidence(source.Quote) {
+				fmt.Fprintf(&citations, "\n- Factory receipt %s:\n", source.EventID)
+				for _, line := range strings.Split(source.Quote, "\n") {
+					fmt.Fprintf(&citations, "  > %s\n", line)
+				}
+			} else {
 				return proposal, errors.New("dream quote does not match its bounded knowledge snapshot")
 			}
-			bundle := lens.TargetBundle
-			if bundle == "" {
-				bundle = LearnedBundle
-			}
-			fmt.Fprintf(&citations, "\n- Consolidation source [%s](/api/sdk-projects/%s/memory/%s?%s):\n", source.EventID, project, bundle, url.Values{"revision": {fmt.Sprint(revision)}, "page": {source.EventID}}.Encode())
-			for _, line := range strings.Split(source.Quote, "\n") {
-				fmt.Fprintf(&citations, "  > %s\n", line)
-			}
-		}
-		_, rest, _ := strings.Cut(before, "\n")
-		header, oldBody, ok := strings.Cut(rest, "\n---\n")
-		if !ok {
-			return proposal, errors.New("invalid source metadata")
 		}
 		metadata := map[string]any{}
-		if yaml.Unmarshal([]byte(header), &metadata) != nil {
-			return proposal, errors.New("invalid source metadata")
-		}
-		evidence := oldBody
-		if _, oldEvidence, found := strings.Cut(oldBody, "## Evidence\n"); found {
-			evidence = oldEvidence
+		evidence := ""
+		if ok {
+			_, rest, _ := strings.Cut(before, "\n")
+			header, oldBody, hasHeader := strings.Cut(rest, "\n---\n")
+			if !hasHeader {
+				return proposal, errors.New("invalid source metadata")
+			}
+			if yaml.Unmarshal([]byte(header), &metadata) != nil {
+				return proposal, errors.New("invalid source metadata")
+			}
+			evidence = oldBody
+			if _, oldEvidence, found := strings.Cut(oldBody, "## Evidence\n"); found {
+				evidence = oldEvidence
+			}
+		} else {
+			title := "Factory Taste and Routing Profile"
+			if page.Path == FactoryOpportunitiesPage {
+				title = "Suggested Factory Opportunities"
+			}
+			metadata["title"] = title
+			metadata["source_kind"] = "dream-factory"
 		}
 		body := "\n" + page.Body + "\n\n## Evidence\n" + evidence + citations.String()
 		if len(body) > 64<<10 {
