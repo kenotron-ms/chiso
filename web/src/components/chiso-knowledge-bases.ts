@@ -598,7 +598,10 @@ export class ChisoKnowledgeBases extends LitElement {
         provider: "default",
         intervalHours: this.dream?.intervalHours || 24,
       });
-      if (generation === this.generation) this.dream = dream;
+      if (generation === this.generation) {
+        this.dream = dream;
+        this.pollDream();
+      }
     } catch (e) {
       if (generation === this.generation) this.error = this.message(e);
     } finally {
@@ -607,12 +610,29 @@ export class ChisoKnowledgeBases extends LitElement {
   }
   private get processingIssue() {
     if (this.processor?.reason) return this.processor.reason;
-    const meditation = this.dream?.runs.find(
-      (run) => run.error && run.at === this.dream?.runs[0]?.at,
-    );
-    if (meditation)
-      return `Meditate could not finish: ${meditation.error} Check AI settings or reload to see the latest attempt.`;
     return "";
+  }
+
+  private get meditateBusy() {
+    return this.dream?.running || this.dream?.runs.some(r => r.status === "running");
+  }
+
+  private get meditateFailed() {
+    const latest = this.dream?.runs[0];
+    return this.dream?.enabled && !this.meditateBusy && latest &&
+      this.dream.runs.some(r => r.at === latest.at && r.status === "failed");
+  }
+
+  private meditateReason(message: string) {
+    if (/invalid learning result|invalid dream page|invalid json/i.test(message)) {
+      if (message.endsWith("empty response")) return "Empty response";
+      if (message.endsWith("too many pages")) return "Too many edits";
+      return "Unreadable response";
+    }
+    if (/authentication|sign in|not authenticated/i.test(message)) return "Check sign-in in AI settings";
+    if (/timed out|deadline exceeded/i.test(message)) return "Request timed out";
+    if (/quote does not match/i.test(message)) return "Source quote mismatch";
+    return "No changes applied";
   }
 
   private get learningAttempt() {
@@ -652,7 +672,7 @@ export class ChisoKnowledgeBases extends LitElement {
   private pollDream() {
     clearTimeout(this.poll);
     const attempt = this.learningAttempt;
-    const busy = this.dream?.running || this.dream?.runs.some(r => r.status === "running") ||
+    const busy = this.meditateBusy ||
       this.bases.some(b => b.indexing) || attempt?.status === "running";
     const retryAt = Date.parse(attempt?.retryAt || "");
     const retry = retryAt > 0 && attempt?.status !== "committed";
@@ -864,15 +884,15 @@ export class ChisoKnowledgeBases extends LitElement {
       text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "").trim();
     return html`<chiso-ui-dialog
       .open=${live(true)}
-      size="wide"
+      size=${this.dream?.runs.some(r => r.diff.edits?.length) ? "wide" : "compact"}
       presentation="adaptive"
-      label="Meditate suggestions"
+      label="Meditate activity"
       .dismissable=${!this.saving}
       @dismiss=${() => {
         this.reviewing = false;
       }}
       ><div class="modal">
-        <div class="modal-head"><h3>Meditate suggestions</h3></div>
+        <div class="modal-head"><h3>Meditate activity</h3></div>
         <div class="fields review">
           ${this.dream?.runs.map(
             (r) =>
@@ -881,7 +901,7 @@ export class ChisoKnowledgeBases extends LitElement {
                   ${this.bases.find((b) => b.id === r.bundle)?.name || "Project knowledge"}
                   · ${r.status.replaceAll("-", " ")}
                 </summary>
-                ${r.error ? html`<p>${r.error}</p>` : nothing}${r.diff.edits?.map(
+                ${r.error ? html`<p>${this.meditateReason(r.error)}</p>` : nothing}${r.diff.edits?.map(
                   (e) =>
                     html`<details>
                       <summary>${e.path}</summary>
@@ -897,9 +917,9 @@ export class ChisoKnowledgeBases extends LitElement {
         <div class="footer">
           <chiso-ui-button
             variant="quiet"
-            ?disabled=${this.saving || !this.dream?.enabled}
+            ?disabled=${this.saving || !this.dream?.enabled || this.meditateBusy}
             @click=${() => this.dreamAction("run")}
-            >Meditate now</chiso-ui-button
+            >${this.meditateBusy ? "Meditating…" : this.meditateFailed ? "Retry Meditate" : "Meditate now"}</chiso-ui-button
           ><chiso-ui-button
             @click=${() => {
               this.reviewing = false;
@@ -987,17 +1007,14 @@ export class ChisoKnowledgeBases extends LitElement {
             ${icon(ChevronDown, { size: 12 })}</chiso-ui-button
           >${
             this.projectId &&
-            this.dream?.runs.some(
-              (r) => r.status === "ready" || r.status === "promoted",
-            )
+            this.dream?.runs.some(r => r.status === "ready" || r.status === "promoted" || r.status === "failed")
               ? html`<chiso-ui-button
                   size="small"
                   variant="quiet"
                   @click=${() => {
                     this.reviewing = true;
                   }}
-                  >Meditate
-                  suggestions${this.dream?.runs.some((r) => r.status === "ready") ? " · Review" : ""}</chiso-ui-button
+                  >${this.dream?.runs.some(r => r.status === "ready") ? "Review suggestions" : "Meditate activity"}</chiso-ui-button
                 >`
               : nothing
           }

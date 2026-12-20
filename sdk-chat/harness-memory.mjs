@@ -10,31 +10,8 @@ import { DeepSeekStream } from './deepseek-stream.mjs';
 import { PiStream } from './pi-stream.mjs';
 import { UnifiedStream } from './unified-stream.mjs';
 
-const MAX_OUTPUT_BYTES = 64 * 1024;
-
-export function parseMemoryOutput(answer) {
-  if (typeof answer !== 'string') throw new Error('Memory processor returned an invalid learning result');
-  if (Buffer.byteLength(answer) > MAX_OUTPUT_BYTES) throw new Error('Learning output exceeded bound');
-  const trimmed = answer.trim();
-  const candidates = [trimmed.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()];
-  const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(trimmed);
-  if (fenced?.[1]) candidates.push(fenced[1].trim());
-  const firstBrace = trimmed.indexOf('{');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace) candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
-
-  let output;
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      output = JSON.parse(candidate);
-      break;
-    } catch { /* try next candidate */ }
-  }
-  if (!output || typeof output !== 'object' || !Array.isArray(output.pages) || output.pages.length > 12)
-    throw new Error('Invalid learning result');
-  return output;
-}
+import { MAX_OUTPUT_BYTES, parseMemoryOutput } from './memory-output.mjs';
+export { parseMemoryOutput };
 
 function createAdapter(harness, session, emit, deps) {
   if (isACPHarness(harness)) return new deps.ACPStream(session, emit);
@@ -168,7 +145,7 @@ export async function processHarnessMemory(cmd, instruction, deadline = Date.now
     if (!actualModel && typeof cmd.model === 'string' && cmd.model.trim()) actualModel = cmd.model.trim();
     if (!actualModel) throw new Error('Memory processor did not report its model');
 
-    const output = parseMemoryOutput(answer);
+    const output = parseMemoryOutput(answer, cmd.purpose);
     return { output, model: actualModel };
   } finally {
     clearTimeout(timer);

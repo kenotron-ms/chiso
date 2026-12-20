@@ -233,7 +233,6 @@ export class ChisoProjectMemorySettings extends LitElement {
           @click=${()=>{this.dream={...dream,...JSON.parse(this.savedDream)};}}>Discard dreaming changes</chiso-ui-button>` : nothing}
       </div>
       ${this.dreamDirty ? html`<p class="helper" role="status">Unsaved dreaming settings</p>` : nothing}
-      ${dream.runs[0]?.error ? html`<p role="alert">Latest dreaming attempt: ${dream.runs[0].error}</p>` : nothing}
       ${featured ? this.renderRun(featured) : nothing}
       ${history.length ? html`<details><summary>Run history (${history.length})</summary>${history.map(run=>this.renderRun(run))}</details>` : nothing}
     </div>`;

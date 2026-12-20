@@ -1,5 +1,6 @@
 // Separate native utility process: no foreground thread, MCP connection or
 // native-memory synchronization. The catalogue override is startup-only.
+import { parseMemoryOutput } from './memory-output.mjs';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -141,11 +142,7 @@ export async function processCodexMemory(cmd, instruction, deadline = Date.now()
     if (!header || !catalog.models.some(model => model.slug === header[1]) || cmd.model && cmd.model !== header[1])
       throw new Error('Codex did not report the selected memory model');
     const answer = await readFile(answerPath, 'utf8');
-    if (Buffer.byteLength(answer) > 64 * 1024) throw new Error('Learning output exceeded bound');
-    let output;
-    try { output = JSON.parse(answer.replace(/^```(?:json)?\s*|\s*```$/g, '')); }
-    catch { throw new Error('Codex returned an invalid learning result'); }
-    if (!Array.isArray(output.pages) || output.pages.length > 12) throw new Error('Invalid learning result');
+    const output = parseMemoryOutput(answer, cmd.purpose);
     return { output, model: header[1] };
   } finally {
     clearTimeout(timer);
