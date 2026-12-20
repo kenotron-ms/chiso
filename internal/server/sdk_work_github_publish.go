@@ -182,3 +182,37 @@ func publishWorkGitHubResult(ctx context.Context, gh string, item sdkWorkItem) (
 	}
 	return comment.URL, err
 }
+
+// autoPublishGitHubWorkResult posts completed Work outcome and evidence back to
+// its linked GitHub issue using authenticated gh CLI. Idempotent and best-effort.
+func (s *Server) autoPublishGitHubWorkResult(workID string) {
+	s.workGitHubMu.Lock()
+	defer s.workGitHubMu.Unlock()
+	h := s.sdkChats
+	h.mu.Lock()
+	current := h.workItems[workID]
+	if current == nil || current.Status != "done" || current.GitHubSource == nil || current.GitHubResultURL != "" {
+		h.mu.Unlock()
+		return
+	}
+	item := *current
+	h.mu.Unlock()
+
+	gh, err := githubBinary("gh")
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	url, err := publishWorkGitHubResult(ctx, gh, item)
+	if err != nil || url == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if latest := h.workItems[workID]; latest != nil && latest.GitHubResultURL == "" {
+		copy := *latest
+		copy.GitHubResultURL = url
+		_ = h.saveWorkLocked(&copy)
+	}
+}

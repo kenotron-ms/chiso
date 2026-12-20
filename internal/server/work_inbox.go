@@ -901,6 +901,143 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	}
 }
 
+func isTrustedGitHubIssueAuthor(issue workGitHubIssue, accountLogin string) bool {
+	if accountLogin != "" && strings.EqualFold(strings.TrimSpace(issue.User.Login), strings.TrimSpace(accountLogin)) {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(issue.AuthorAssociation)) {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
+}
+
+// autoAdmitGitHubInboxSource automatically creates and schedules Work items for
+// open chiso:work GitHub issues authored by the signed-in gh user or a trusted
+// repo collaborator/owner, so filing an issue starts execution with zero clicks.
+func (s *Server) autoAdmitGitHubInboxSource(ctx context.Context, id string) {
+	b := s.workInbox
+	if b == nil || s.sdkChats == nil {
+		return
+	}
+	b.mu.Lock()
+	src := b.Sources[id]
+	if src == nil || src.Error != "" || src.Anonymous || src.Provider != "github" {
+		b.mu.Unlock()
+		return
+	}
+	copySource := *src
+	issues := slices.Clone(src.Issues)
+	b.mu.Unlock()
+
+	parts := strings.Split(copySource.Repository, "/")
+	if len(parts) != 2 || copySource.ProjectID == "" {
+		return
+	}
+
+	// Respect project pause; never auto-start while the user paused Work.
+	h := s.sdkChats
+	h.mu.Lock()
+	project := h.projects[copySource.ProjectID]
+	paused := project == nil || project.WorkPaused
+	h.mu.Unlock()
+	if paused {
+		return
+	}
+
+	// Resolve authenticated gh login for author trust verification.
+	accountLogin := copySource.Account
+	if accountLogin == "" {
+		if _, login, err := inboxCredentials(ctx, ""); err == nil {
+			accountLogin = login
+		}
+	}
+
+	for _, issue := range issues {
+		if issue.State != "open" || len(issue.PullRequest) > 0 {
+			continue
+		}
+		if !isTrustedGitHubIssueAuthor(issue, accountLogin) {
+			continue
+		}
+		key := inboxKey(copySource.ProjectID, issue.ID)
+		b.mu.Lock()
+		returned := b.Dispositions[key].Returned
+		b.mu.Unlock()
+		if returned {
+			continue
+		}
+		h.mu.Lock()
+		existing := h.canonicalGitHubWorkLocked(issue.ID)
+		h.mu.Unlock()
+		if existing != nil {
+			continue
+		}
+
+		issueCopy := issue
+		github := workGitHubSource{ID: issue.ID, Owner: parts[0], Repo: parts[1], Number: issue.Number}
+		title := inboxPrefix(issue.Title, 200)
+		brief := inboxPrefix(issue.Body, 32000)
+		if strings.TrimSpace(brief) == "" {
+			brief = title
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"clientRef":      "github:" + key,
+			"mode":           "scheduled",
+			"title":          title,
+			"brief":          brief,
+			"source":         github.url(),
+			"projectIds":     []string{copySource.ProjectID},
+			"labels":         workGitHubIssueLabels(issueCopy),
+			"githubSource":   github,
+			"githubOriginal": &issueCopy,
+			"goalCondition":  "## Outcome\nComplete the requested task in " + github.url() + ", verify it, and deliver per the project's AGENTS.md contract.\n\n## Scope\nFollow the issue's stated intent and acceptance criteria. Record concrete verification evidence in Work. If blocked on a genuine decision or missing access, record the blocker and stop.",
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/sdk-work", bytes.NewReader(payload))
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		admission := &inboxAdmission{header: http.Header{}}
+		s.handleSDKWork(admission, req)
+		if admission.status >= 400 {
+			log.Printf("auto-admit GitHub issue %s#%d: HTTP %d: %s", copySource.Repository, issue.Number, admission.status, strings.TrimSpace(admission.String()))
+			continue
+		}
+		var item sdkWorkItem
+		if json.Unmarshal(admission.Bytes(), &item) != nil || item.ID == "" {
+			continue
+		}
+		h.mu.Lock()
+		if current := h.workItems[item.ID]; current != nil && current.GitHubOriginal == nil {
+			copyItem := *current
+			copyItem.GitHubOriginal = &issueCopy
+			_ = h.saveWorkLocked(&copyItem)
+		}
+		h.mu.Unlock()
+
+		b.mu.Lock()
+		d := b.Dispositions[key]
+		d.Returned = false
+		if d.Acknowledgments == nil {
+			d.Acknowledgments = map[string]workInboxAcknowledgment{}
+		}
+		d.Acknowledgments[inboxMarker(copySource)] = inboxAcknowledgment(copySource, d)
+		b.Dispositions[key] = d
+		b.eventLocked(workInboxEvent{
+			Kind:      "inbox.auto_started",
+			SourceID:  id,
+			ProjectID: copySource.ProjectID,
+			Message:   fmt.Sprintf("Auto-started %s for %s#%d", item.Reference, copySource.Repository, issue.Number),
+			Severity:  "success",
+		})
+		_ = b.saveLocked()
+		b.mu.Unlock()
+	}
+}
+
 // Captures the canonical Work admission response; a lost response is reconciled
 // by the same durable GitHub issue/project identity on the next request.
 type inboxAdmission struct {
