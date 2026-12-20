@@ -17,6 +17,7 @@ type gitHubInboxProvider struct{}
 
 func (gitHubInboxProvider) sync(ctx context.Context, s *Server, id string) {
 	s.syncGitHubInboxSource(ctx, id)
+	s.autoAdmitGitHubInboxSource(ctx, id)
 }
 func (gitHubInboxProvider) admit(w http.ResponseWriter, r *http.Request, s *Server) {
 	s.handleGitHubInboxItem(w, r)

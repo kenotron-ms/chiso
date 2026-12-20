@@ -722,6 +722,10 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		return err
 	}
 	h.workItems[item.ID] = item
+	if previous.Status != "done" && item.Status == "done" && item.GitHubSource != nil && item.GitHubResultURL == "" && h.onWorkDone != nil {
+		workID := item.ID
+		go h.onWorkDone(workID)
+	}
 	if previous.Status != item.Status && !(item.Status == "blocked" && item.Recovery != nil && item.Recovery.State == "exhausted") {
 		severity := "info"
 		if item.Status == "done" {

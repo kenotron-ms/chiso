@@ -251,6 +251,7 @@ type sdkChatHost struct {
 	workItems         map[string]*sdkWorkItem
 	workInterrupted   map[string]struct{}
 	onWorkChange      func()
+	onWorkDone        func(string)
 	onWorkResume      func(string, int)
 	onHumanGoalResume func(context.Context, goalResumeIntent) (json.RawMessage, error)
 	nameStreams       map[chan string]struct{}
