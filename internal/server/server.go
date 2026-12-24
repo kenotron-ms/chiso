@@ -203,6 +203,7 @@ func New(cfg Config) *Server {
 	// saveWorkLocked invokes this callback while holding the chat host mutex.
 	// Keep it non-blocking and never acquire that mutex here.
 	s.sdkChats.onWorkChange = s.wakeWork
+	s.sdkChats.onWorkDone = s.autoPublishGitHubWorkResult
 	s.sdkChats.onWorkResume = s.resumeUnclaimedWorkKickoff
 	s.sdkChats.onHumanGoalResume = s.resumeVoiceGoalIntent
 	s.sdkChats.goals.onChange = s.hub.BroadcastGoalChanged
@@ -536,6 +537,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/work-inbox/events", protect(http.HandlerFunc(s.handleWorkInboxEvents)))
 	s.mux.Handle("GET /api/work-inbox", protect(http.HandlerFunc(s.handleWorkInbox)))
 	s.mux.Handle("POST /api/work-inbox", protect(http.HandlerFunc(s.handleWorkInbox)))
+	s.mux.Handle("POST /api/work-inbox/sync", protect(http.HandlerFunc(s.handleWorkInboxSync)))
 	s.mux.Handle("POST /api/work-inbox/{id}/refresh", protect(http.HandlerFunc(s.handleWorkInboxSource)))
 	s.mux.Handle("DELETE /api/work-inbox/{id}", protect(http.HandlerFunc(s.handleWorkInboxSource)))
 	s.mux.Handle("POST /api/work-inbox/{id}/items/{issue}/{action}", protect(http.HandlerFunc(s.handleWorkInboxItem)))

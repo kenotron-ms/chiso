@@ -33,8 +33,12 @@ func (source workGitHubSource) url() string {
 }
 
 type workGitHubIssue struct {
-	State     string          `json:"state"`
-	UpdatedAt string          `json:"updated_at"`
+	State             string          `json:"state"`
+	UpdatedAt         string          `json:"updated_at"`
+	AuthorAssociation string          `json:"author_association,omitempty"`
+	User              struct {
+		Login string `json:"login"`
+	} `json:"user,omitempty"`
 	Labels    json.RawMessage `json:"labels"`
 	ID        int64           `json:"id"`
 	Number    int             `json:"number"`

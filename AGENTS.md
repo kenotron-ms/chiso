@@ -22,6 +22,11 @@ routine settings freshness or other-session activity as an access failure.
 This product requirement does not authorize agents to restart production during
 development: verify recovery only in the supported isolated environments below.
 
+## Delivery contract (outcome-driven)
+
+Chiso is pre-alpha and outcome-driven: **software is not done until it is in the hands of users**.
+When changes are verified and good, proceed through **PR -> CI -> merge to `main` -> release** (and verify published release assets) unless the user explicitly narrows scope to a draft or PR-only checkpoint. Other repositories define their own delivery bar (e.g., PR-ready, prerelease channel, or human-gated merge) in their own `AGENTS.md`.
+
 ## Pre-merge checks and release builds
 
 Do not require platform qualification matrices before merge, for any change.

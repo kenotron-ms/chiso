@@ -21,7 +21,7 @@ function definition(purpose) {
     path: { ...string(256), ...(purpose === 'learn' ? { pattern: '^learning/[a-z0-9][a-z0-9/-]{0,160}\\.md$' } : {}) },
     summary: string(500), body: string(12000),
     sources: { type: 'array', minItems: 1, maxItems: 12, items: object({
-      EventID: { ...string(256), description: purpose === 'dream' ? 'Exact snapshot page path' : 'Exact new evidence ID, or research for a supplemental citation' },
+      EventID: { ...string(256), description: purpose === 'dream' ? 'Snapshot page path or supplied Work #N for factory pages' : 'Exact new evidence ID, or research for a supplemental citation' },
       Quote: { ...string(4000), minLength: 1, description: 'Short exact substring from this source' },
     }) },
     ...(purpose === 'learn' ? { title: string(500), remove: { type: 'boolean', description: 'False for an addition or update' } } : {}),
@@ -42,6 +42,13 @@ const definitions = new Map(['learn', 'dream'].map(purpose => {
   return [purpose, { tool, validate: validator.getValidator(tool.inputSchema) }];
 }));
 
+const factoryPages = new Set(['learning/factory-taste-and-routing.md', 'learning/factory-opportunities.md']);
+
+function containsQuote(value, quote) {
+  if (typeof value === 'string') return value.includes(quote);
+  return value != null && typeof value === 'object' && Object.values(value).some(field => containsQuote(field, quote));
+}
+
 export function memoryProposal(purpose, content) {
   const packet = JSON.parse(content);
   const { tool, validate } = definitions.get(purpose);
@@ -54,13 +61,20 @@ export function memoryProposal(purpose, content) {
     if (!validate(value).valid) throw new Error('Invalid proposal arguments. ' + argumentHelp(tool));
     const seen = new Set();
     for (const page of value.pages) {
-      if (seen.has(page.path) || (purpose === 'dream' && !Object.hasOwn(packet.pages ?? {}, page.path)))
+      const factory = purpose === 'dream' && factoryPages.has(page.path);
+      if (seen.has(page.path) || (!factory && purpose === 'dream' && !Object.hasOwn(packet.pages ?? {}, page.path)))
         throw new Error('Use each eligible page path once.');
       seen.add(page.path);
       const fresh = packet.source?.newEvidenceIds;
       if (purpose === 'learn' && fresh?.length && !page.sources.some(s => fresh.includes(s.EventID)))
         throw new Error('Cite new evidence for each change.');
       for (const { EventID, Quote } of page.sources) {
+        if (factory && /^Work #[0-9]+$/.test(EventID)) {
+          const record = packet.workReceipts?.find(row => row.reference === EventID);
+          if (!record || !Quote.trim() || !containsQuote(record, Quote))
+            throw new Error('Cite an exact quote from a supplied Work record.');
+          continue;
+        }
         const source = purpose === 'dream' ? packet.pages?.[EventID] :
           EventID === 'research' ? packet.research?.text : packet.source?.Evidence?.[EventID];
         if (!Quote.trim() || typeof source !== 'string' || !source.includes(Quote))

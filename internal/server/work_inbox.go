@@ -40,10 +40,11 @@ type workInboxWork struct {
 	Status    string `json:"status"`
 }
 type workInboxSource struct {
-	ID          string            `json:"id"`
-	Provider    string            `json:"provider"`
-	Anonymous   bool              `json:"anonymous,omitempty"`
-	ProjectID   string            `json:"projectId"`
+	ID             string            `json:"id"`
+	Provider       string            `json:"provider"`
+	Anonymous      bool              `json:"anonymous,omitempty"`
+	AutoDiscovered bool              `json:"autoDiscovered,omitempty"`
+	ProjectID      string            `json:"projectId"`
 	Repository  string            `json:"repository"`
 	Account     string            `json:"account"`
 	Labels      string            `json:"labels"`
@@ -178,7 +179,12 @@ func inboxPrefix(value string, limit int) string {
 func (s *Server) inboxLoop(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	var lastDiscover time.Time
 	for {
+		if time.Since(lastDiscover) >= 2*time.Minute {
+			s.reconcileProjectGitHubSources(ctx)
+			lastDiscover = time.Now()
+		}
 		// At most one due source per tick; restart catches up without a burst.
 		b := s.workInbox
 		b.mu.Lock()
@@ -203,6 +209,153 @@ func (s *Server) inboxLoop(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func parseGitHubRepoFromRemote(remote string) string {
+	remote = strings.TrimSpace(remote)
+	remote = strings.TrimSuffix(remote, ".git")
+	var rest string
+	switch {
+	case strings.HasPrefix(remote, "https://github.com/"):
+		rest = strings.TrimPrefix(remote, "https://github.com/")
+	case strings.HasPrefix(remote, "http://github.com/"):
+		rest = strings.TrimPrefix(remote, "http://github.com/")
+	case strings.HasPrefix(remote, "ssh://git@github.com/"):
+		rest = strings.TrimPrefix(remote, "ssh://git@github.com/")
+	case strings.HasPrefix(remote, "git@github.com:"):
+		rest = strings.TrimPrefix(remote, "git@github.com:")
+	default:
+		return ""
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) != 2 || !validWorkGitHubRepoPart(parts[0]) || !validWorkGitHubRepoPart(parts[1]) {
+		return ""
+	}
+	return parts[0] + "/" + parts[1]
+}
+
+func detectProjectGitHubRepo(ctx context.Context, path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cmdCtx, "git", "-C", path, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return ""
+	}
+	return parseGitHubRepoFromRemote(string(out))
+}
+
+func (s *Server) reconcileProjectGitHubSources(ctx context.Context) {
+	if s.workInbox == nil || s.sdkChats == nil {
+		return
+	}
+	s.sdkChats.mu.Lock()
+	type projectInfo struct{ id, path string }
+	projects := make([]projectInfo, 0, len(s.sdkChats.projects))
+	for _, p := range s.sdkChats.projects {
+		if p != nil && !p.ManagedFolder && strings.TrimSpace(p.Path) != "" {
+			projects = append(projects, projectInfo{id: p.ID, path: p.Path})
+		}
+	}
+	s.sdkChats.mu.Unlock()
+
+	discovered := make(map[string]string, len(projects))
+	for _, p := range projects {
+		if repo := detectProjectGitHubRepo(ctx, p.path); repo != "" {
+			discovered[p.id] = repo
+		}
+	}
+	if len(discovered) == 0 {
+		return
+	}
+
+	b := s.workInbox
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.loadError != "" {
+		return
+	}
+	changed := false
+	for projectID, repo := range discovered {
+		if len(b.Sources) >= 32 {
+			break
+		}
+		exists := false
+		for _, src := range b.Sources {
+			if src.ProjectID == projectID && strings.EqualFold(src.Repository, repo) {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			continue
+		}
+		id := fmt.Sprintf("auto-%x", sha256.Sum256([]byte(projectID+":"+strings.ToLower(repo))))[:20]
+		b.Sources[id] = &workInboxSource{
+			ID:             id,
+			Provider:       "github",
+			AutoDiscovered: true,
+			ProjectID:      projectID,
+			Repository:     repo,
+			Labels:         "chiso:work",
+			Revision:       1,
+		}
+		changed = true
+	}
+	if changed {
+		_ = b.saveLocked()
+	}
+}
+
+func (s *Server) handleWorkInboxSync(w http.ResponseWriter, r *http.Request) {
+	if !humanBrowserRequest(r) && !s.agentChatRequest(r) {
+		http.Error(w, "GitHub sync requires a browser or agent session", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		ProjectID  string `json:"projectId"`
+		Repository string `json:"repository"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	req.Repository = strings.TrimSpace(req.Repository)
+
+	s.reconcileProjectGitHubSources(r.Context())
+
+	b := s.workInbox
+	b.mu.Lock()
+	var ids []string
+	for id, src := range b.Sources {
+		if src == nil || src.Provider != "github" {
+			continue
+		}
+		if req.ProjectID != "" && src.ProjectID != req.ProjectID {
+			continue
+		}
+		if req.Repository != "" && !strings.EqualFold(src.Repository, req.Repository) {
+			continue
+		}
+		// Reset NextSync so this explicit sync runs immediately (still ETag-cached & rate-gated).
+		src.NextSync = time.Time{}
+		ids = append(ids, id)
+	}
+	b.mu.Unlock()
+
+	for _, id := range ids {
+		s.syncInboxSource(r.Context(), id)
+	}
+
+	b.mu.Lock()
+	sources := make([]workInboxSource, 0, len(ids))
+	for _, id := range ids {
+		if src := b.Sources[id]; src != nil {
+			sources = append(sources, *src)
+		}
+	}
+	b.mu.Unlock()
+	writeSDKJSON(w, http.StatusOK, map[string]any{"sources": sources})
 }
 func inboxBrowser(w http.ResponseWriter, r *http.Request) bool {
 	if !humanBrowserRequest(r) {
@@ -391,7 +544,12 @@ func (s *Server) handleWorkInbox(w http.ResponseWriter, r *http.Request) {
 	writeSDKJSON(w, 200, req)
 }
 func (s *Server) handleWorkInboxSource(w http.ResponseWriter, r *http.Request) {
-	if !inboxBrowser(w, r) {
+	if r.Method == http.MethodDelete {
+		if !inboxBrowser(w, r) {
+			return
+		}
+	} else if !humanBrowserRequest(r) && !s.agentChatRequest(r) {
+		http.Error(w, "Inbox refresh requires a browser or agent session", 403)
 		return
 	}
 	id := r.PathValue("id")
@@ -528,18 +686,13 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	if binary, e := githubDiscoveryBinary(); e == nil {
 		ctx = githubapi.WithCLI(ctx, binary, githubEnvironment())
 	}
-	anonymous := err != nil
-	if anonymous {
-		token = ""
-		accountKey = "anonymous"
-		err = nil
+	anonymous := false
+	if err != nil {
+		err = fmt.Errorf("Sign in with gh to sync GitHub issues")
 	}
 	credentialKey := fmt.Sprintf("%x", sha256.Sum256([]byte(token)))
 	incoming := []workGitHubIssue{}
 	interval := 2 * time.Minute
-	if anonymous {
-		interval = time.Hour
-	}
 	next := time.Now().Add(interval)
 	var cachedAt time.Time
 	if err == nil {
@@ -603,25 +756,10 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 				secondaryLimited = strings.Contains(strings.ToLower(string(body)), "rate limit")
 				response.Body = io.NopCloser(bytes.NewReader(body))
 			}
-			if !anonymous && !secondaryLimited && (response.StatusCode == 401 || response.StatusCode == 403 && response.Header.Get("Retry-After") == "" && response.Header.Get("X-RateLimit-Remaining") != "0") {
+			if !secondaryLimited && (response.StatusCode == 401 || response.StatusCode == 403 && response.Header.Get("Retry-After") == "" && response.Header.Get("X-RateLimit-Remaining") != "0") {
 				response.Body.Close()
-				anonymous = true
-				token = ""
-				accountKey = "anonymous"
-				credentialKey = githubapi.CredentialKey("")
-				key = credentialKey + ":" + endpoint
-				source.CacheKey = credentialKey + ":" + inboxGitHubEndpoint(source, 1)
-				b.mu.Lock()
-				cached, exists = b.Pages[key]
-				b.mu.Unlock()
-				req.Header.Del("Authorization")
-				req.Header.Del("If-None-Match")
-				response, e = githubapi.Do(ctx, inboxHTTPClient, req, accountKey)
-				source.Requests++
-				if e != nil {
-					err = fmt.Errorf("Anonymous GitHub check paused; cached items retained; sign in with gh for more frequent checks")
-					break
-				}
+				err = fmt.Errorf("GitHub authentication failed; sign in with gh to resume sync")
+				break
 			}
 			data, e := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 			response.Body.Close()
@@ -760,6 +898,143 @@ func (s *Server) syncGitHubInboxSource(parent context.Context, id string) {
 	if e := b.saveLocked(); e != nil {
 		source.Error = "Could not persist Inbox: " + e.Error()
 		log.Print(source.Error)
+	}
+}
+
+func isTrustedGitHubIssueAuthor(issue workGitHubIssue, accountLogin string) bool {
+	if accountLogin != "" && strings.EqualFold(strings.TrimSpace(issue.User.Login), strings.TrimSpace(accountLogin)) {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(issue.AuthorAssociation)) {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
+}
+
+// autoAdmitGitHubInboxSource automatically creates and schedules Work items for
+// open chiso:work GitHub issues authored by the signed-in gh user or a trusted
+// repo collaborator/owner, so filing an issue starts execution with zero clicks.
+func (s *Server) autoAdmitGitHubInboxSource(ctx context.Context, id string) {
+	b := s.workInbox
+	if b == nil || s.sdkChats == nil {
+		return
+	}
+	b.mu.Lock()
+	src := b.Sources[id]
+	if src == nil || src.Error != "" || src.Anonymous || src.Provider != "github" {
+		b.mu.Unlock()
+		return
+	}
+	copySource := *src
+	issues := slices.Clone(src.Issues)
+	b.mu.Unlock()
+
+	parts := strings.Split(copySource.Repository, "/")
+	if len(parts) != 2 || copySource.ProjectID == "" {
+		return
+	}
+
+	// Respect project pause; never auto-start while the user paused Work.
+	h := s.sdkChats
+	h.mu.Lock()
+	project := h.projects[copySource.ProjectID]
+	paused := project == nil || project.WorkPaused
+	h.mu.Unlock()
+	if paused {
+		return
+	}
+
+	// Resolve authenticated gh login for author trust verification.
+	accountLogin := copySource.Account
+	if accountLogin == "" {
+		if _, login, err := inboxCredentials(ctx, ""); err == nil {
+			accountLogin = login
+		}
+	}
+
+	for _, issue := range issues {
+		if issue.State != "open" || len(issue.PullRequest) > 0 {
+			continue
+		}
+		if !isTrustedGitHubIssueAuthor(issue, accountLogin) {
+			continue
+		}
+		key := inboxKey(copySource.ProjectID, issue.ID)
+		b.mu.Lock()
+		returned := b.Dispositions[key].Returned
+		b.mu.Unlock()
+		if returned {
+			continue
+		}
+		h.mu.Lock()
+		existing := h.canonicalGitHubWorkLocked(issue.ID)
+		h.mu.Unlock()
+		if existing != nil {
+			continue
+		}
+
+		issueCopy := issue
+		github := workGitHubSource{ID: issue.ID, Owner: parts[0], Repo: parts[1], Number: issue.Number}
+		title := inboxPrefix(issue.Title, 200)
+		brief := inboxPrefix(issue.Body, 32000)
+		if strings.TrimSpace(brief) == "" {
+			brief = title
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"clientRef":      "github:" + key,
+			"mode":           "scheduled",
+			"title":          title,
+			"brief":          brief,
+			"source":         github.url(),
+			"projectIds":     []string{copySource.ProjectID},
+			"labels":         workGitHubIssueLabels(issueCopy),
+			"githubSource":   github,
+			"githubOriginal": &issueCopy,
+			"goalCondition":  "## Outcome\nComplete the requested task in " + github.url() + ", verify it, and deliver per the project's AGENTS.md contract.\n\n## Scope\nFollow the issue's stated intent and acceptance criteria. Record concrete verification evidence in Work. If blocked on a genuine decision or missing access, record the blocker and stop.",
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/sdk-work", bytes.NewReader(payload))
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		admission := &inboxAdmission{header: http.Header{}}
+		s.handleSDKWork(admission, req)
+		if admission.status >= 400 {
+			log.Printf("auto-admit GitHub issue %s#%d: HTTP %d: %s", copySource.Repository, issue.Number, admission.status, strings.TrimSpace(admission.String()))
+			continue
+		}
+		var item sdkWorkItem
+		if json.Unmarshal(admission.Bytes(), &item) != nil || item.ID == "" {
+			continue
+		}
+		h.mu.Lock()
+		if current := h.workItems[item.ID]; current != nil && current.GitHubOriginal == nil {
+			copyItem := *current
+			copyItem.GitHubOriginal = &issueCopy
+			_ = h.saveWorkLocked(&copyItem)
+		}
+		h.mu.Unlock()
+
+		b.mu.Lock()
+		d := b.Dispositions[key]
+		d.Returned = false
+		if d.Acknowledgments == nil {
+			d.Acknowledgments = map[string]workInboxAcknowledgment{}
+		}
+		d.Acknowledgments[inboxMarker(copySource)] = inboxAcknowledgment(copySource, d)
+		b.Dispositions[key] = d
+		b.eventLocked(workInboxEvent{
+			Kind:      "inbox.auto_started",
+			SourceID:  id,
+			ProjectID: copySource.ProjectID,
+			Message:   fmt.Sprintf("Auto-started %s for %s#%d", item.Reference, copySource.Repository, issue.Number),
+			Severity:  "success",
+		})
+		_ = b.saveLocked()
+		b.mu.Unlock()
 	}
 }
 

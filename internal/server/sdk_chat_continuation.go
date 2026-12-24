@@ -14,7 +14,91 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kenotron-ms/chiso/internal/atomicfile"
 )
+
+type sdkHandoffWorkContext struct {
+	ID            string        `json:"id"`
+	Reference     string        `json:"reference"`
+	Title         string        `json:"title"`
+	Brief         string        `json:"brief,omitempty"`
+	Acceptance    string        `json:"acceptanceCriteria,omitempty"`
+	GoalCondition string        `json:"goalCondition,omitempty"`
+	Status        string        `json:"status"`
+	Progress      string        `json:"progress,omitempty"`
+	NextAction    string        `json:"nextAction,omitempty"`
+	Plan          []sdkWorkStep `json:"plan,omitempty"`
+}
+
+// sdkHandoffEnvelope is Chiso's AHP-aligned canonical session handoff format.
+// Chiso owns the authoritative agent-agnostic session state; each destination
+// harness hydrates from this envelope via native replay or structured prompt.
+type sdkHandoffEnvelope struct {
+	Schema        string                       `json:"schema"`
+	SessionID     string                       `json:"sessionId"`
+	Workspace     string                       `json:"workspace,omitempty"`
+	SourceHarness string                       `json:"sourceHarness"`
+	TargetHarness string                       `json:"targetHarness"`
+	ThroughEvent  string                       `json:"throughEventId,omitempty"`
+	Reason        string                       `json:"reason,omitempty"`
+	Work          []sdkHandoffWorkContext      `json:"work,omitempty"`
+	Turns         []sdkChatContinuationMessage `json:"turns"`
+}
+
+func (h *sdkChatHost) handoffEnvelopePath(id string) string {
+	return filepath.Join(h.dir, id+".handoff.json")
+}
+
+func (h *sdkChatHost) saveHandoffEnvelope(env sdkHandoffEnvelope) error {
+	data, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(h.handoffEnvelopePath(env.SessionID), data, 0600)
+}
+
+func (h *sdkChatHost) readHandoffPrompt(id string) (string, error) {
+	data, err := os.ReadFile(h.handoffEnvelopePath(id))
+	if err != nil {
+		return "", err
+	}
+	var env sdkHandoffEnvelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("<ahp_session_handoff schema=\"" + env.Schema + "\" from=\"" + env.SourceHarness + "\" to=\"" + env.TargetHarness + "\">\n")
+	if env.Reason != "" {
+		b.WriteString("Handoff reason: " + env.Reason + "\n")
+	}
+	for _, w := range env.Work {
+		b.WriteString(fmt.Sprintf("\nActive Work %s (%s): %s\n", w.Reference, w.Status, w.Title))
+		if w.Brief != "" {
+			b.WriteString("Brief: " + w.Brief + "\n")
+		}
+		if w.Acceptance != "" {
+			b.WriteString("Acceptance: " + w.Acceptance + "\n")
+		}
+		if w.GoalCondition != "" {
+			b.WriteString("Goal: " + w.GoalCondition + "\n")
+		}
+		if w.Progress != "" {
+			b.WriteString("Progress: " + w.Progress + "\n")
+		}
+		if w.NextAction != "" {
+			b.WriteString("Next action: " + w.NextAction + "\n")
+		}
+	}
+	if len(env.Turns) > 0 {
+		b.WriteString("\nPrevious conversation:\n")
+		for _, turn := range env.Turns {
+			b.WriteString(fmt.Sprintf("[%s] %s\n", turn.Role, turn.Text))
+		}
+	}
+	b.WriteString("</ahp_session_handoff>")
+	return b.String(), nil
+}
 
 type sdkChatNativeSegment struct {
 	Harness  string    `json:"harness"`
@@ -142,8 +226,8 @@ func (s *Server) localContinuationMCPRequest(r *http.Request) bool {
 
 func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Request) {
 	localMCP := s.localContinuationMCPRequest(r)
-	if !humanBrowserRequest(r) && !localMCP {
-		http.Error(w, "Switch harnesses from a signed-in browser or the authenticated local Chiso MCP client.", http.StatusForbidden)
+	if !humanBrowserRequest(r) && !localMCP && !s.agentChatRequest(r) && !s.remoteChatBridgeRequest(r) {
+		http.Error(w, "Switch harnesses from a signed-in browser, remote bridge, or Chiso MCP client.", http.StatusForbidden)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -161,12 +245,16 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Harness, ExpectedHarness, ExpectedNativeID, Provider, Model, Effort string
+		Harness, ExpectedHarness, ExpectedNativeID, Provider, Model, Effort, Reason string
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req) != nil ||
 		!sdkContinuationPair(req.ExpectedHarness, req.Harness) {
 		http.Error(w, "Choose a different supported destination harness.", http.StatusBadRequest)
 		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if len(req.Reason) > 1024 {
+		req.Reason = req.Reason[:1024]
 	}
 
 	h := s.sdkChats
@@ -191,7 +279,25 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	source := *chat
-	protected := h.protectedWorkOwnerLocked(id)
+	var activeWork []sdkHandoffWorkContext
+	var activeWorkIDs []string
+	for _, item := range h.workItems {
+		if item != nil && item.OwnerSessionID == id && item.Status == "active" {
+			activeWorkIDs = append(activeWorkIDs, item.ID)
+			activeWork = append(activeWork, sdkHandoffWorkContext{
+				ID:            item.ID,
+				Reference:     item.Reference,
+				Title:         item.Title,
+				Brief:         item.Brief,
+				Acceptance:    item.Acceptance,
+				GoalCondition: item.GoalCondition,
+				Status:        item.Status,
+				Progress:      item.Progress,
+				NextAction:    item.NextAction,
+				Plan:          slices.Clone(item.Plan),
+			})
+		}
+	}
 	h.mu.Unlock()
 
 	switch {
@@ -200,9 +306,6 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		return
 	case source.State != "ready" || source.Archived || source.NativeID == "" || source.BranchPending || source.UpdateRecoveryUnix != 0:
 		http.Error(w, "Finish the current turn and resolve any interrupted input before switching.", http.StatusConflict)
-		return
-	case protected || source.Goal != "":
-		http.Error(w, "This chat has a goal or owns active Work. Finish or clear the goal before switching.", http.StatusConflict)
 		return
 	case !sdkContains(sdkPermissions(req.Harness), sdkPermission(&source)) || !sdkContains(sdkModes(req.Harness), sdkMode(&source)):
 		http.Error(w, "The destination cannot preserve this chat's permission or mode.", http.StatusConflict)
@@ -213,13 +316,14 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Couldn't verify the chat's goal state.", http.StatusServiceUnavailable)
 		return
 	}
-	if goal.Mode != "" || (goal.RequestedRevision != 0 && goal.State != "cleared") ||
-		slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool {
-			return receipt.Status == "dispatching" || receipt.Status == "requested"
-		}) {
-		http.Error(w, "Resolve the chat's goal before switching harnesses.", http.StatusConflict)
+	if slices.ContainsFunc(goal.Receipts, func(receipt goalReceipt) bool {
+		return receipt.Status == "dispatching" || receipt.Status == "requested"
+	}) {
+		http.Error(w, "Wait for in-flight goal updates to finish before switching harnesses.", http.StatusConflict)
 		return
 	}
+	hasActiveWorkOrGoal := len(activeWorkIDs) > 0 || source.Goal != "" || goal.Mode != "" || (goal.RequestedRevision != 0 && goal.State != "cleared")
+
 	pending, err := h.unresolvedPeerControlLocked(id)
 	if err != nil {
 		http.Error(w, "Couldn't verify that all chat inputs are settled.", http.StatusInternalServerError)
@@ -230,9 +334,44 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	history, through, err := h.continuationHistory(id, "")
-	if err != nil || len(history) == 0 {
+	if err != nil || (len(history) == 0 && !hasActiveWorkOrGoal) {
 		http.Error(w, "No completed conversation history is available for continuation.", http.StatusConflict)
 		return
+	}
+
+	envelope := sdkHandoffEnvelope{
+		Schema:        "ahp-handoff/1",
+		SessionID:     id,
+		Workspace:     source.ProjectPath,
+		SourceHarness: source.Harness,
+		TargetHarness: req.Harness,
+		ThroughEvent:  through,
+		Reason:        req.Reason,
+		Work:          activeWork,
+		Turns:         history,
+	}
+	// For harnesses that hydrate from the history array directly, prepend a
+	// concise AHP handoff summary when transferring active Work or a handoff note.
+	preparedHistory := slices.Clone(history)
+	if len(activeWork) > 0 || req.Reason != "" {
+		var hdr strings.Builder
+		hdr.WriteString("[AHP Session Handoff from " + source.Harness + " to " + req.Harness + "]")
+		if req.Reason != "" {
+			hdr.WriteString("\nReason: " + req.Reason)
+		}
+		for _, w := range activeWork {
+			hdr.WriteString(fmt.Sprintf("\nActive %s (%s): %s", w.Reference, w.Status, w.Title))
+			if w.Acceptance != "" {
+				hdr.WriteString("\nAcceptance: " + w.Acceptance)
+			}
+			if w.GoalCondition != "" {
+				hdr.WriteString("\nGoal: " + w.GoalCondition)
+			}
+			if w.NextAction != "" {
+				hdr.WriteString("\nNext action: " + w.NextAction)
+			}
+		}
+		preparedHistory = append([]sdkChatContinuationMessage{{Role: "user", Text: hdr.String(), At: time.Now().UTC()}}, preparedHistory...)
 	}
 
 	// If the browser closes mid-request, let the bounded handoff reach an
@@ -246,7 +385,7 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 	prepared, err := h.call(ctx, "prepare-continuation", map[string]any{
 		"sessionId": id, "harness": req.Harness, "cwd": source.ProjectPath,
 		"sourceFolders": source.SourceFolders, "originToken": h.chatOriginToken(id),
-		"history": history, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "title": source.Title,
+		"history": preparedHistory, "provider": req.Provider, "model": req.Model, "effort": req.Effort, "title": source.Title,
 		"permission": sdkPermission(&source), "mode": sdkMode(&source),
 	})
 	if err != nil {
@@ -262,37 +401,105 @@ func (s *Server) handleSDKChatContinuation(w http.ResponseWriter, r *http.Reques
 	if _, err := h.call(ctx, "close", map[string]any{
 		"sessionId": id, "expectedHarness": source.Harness, "expectedNativeId": source.NativeID,
 		"cwd": source.ProjectPath, "sourceFolders": source.SourceFolders, "permission": sdkPermission(&source),
+		"allowActiveGoal": hasActiveWorkOrGoal,
 	}); err != nil {
 		http.Error(w, "Couldn't detach the source harness. "+err.Error(), http.StatusConflict)
 		return
 	}
 
+	needsEnvelopeFile := req.Harness == "antigravity" || req.Harness == "copilot" || req.Harness == "pi" || req.Harness == "deepseek"
+	if needsEnvelopeFile {
+		if err := h.saveHandoffEnvelope(envelope); err != nil {
+			http.Error(w, "Couldn't persist handoff envelope: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	now := time.Now().UTC()
 	h.mu.Lock()
 	updated := *chat
 	updated.PriorNativeSegments = append(slices.Clone(chat.PriorNativeSegments), sdkChatNativeSegment{
 		Harness: source.Harness, NativeID: source.NativeID, Provider: source.Provider,
-		Model: source.Model, Effort: source.Effort, EndedAt: time.Now().UTC(),
+		Model: source.Model, Effort: source.Effort, EndedAt: now,
 	})
 	updated.Harness, updated.NativeID = req.Harness, target.NativeID
 	updated.NativeOwned = true
-	updated.Provider = map[string]string{"codex": "openai", "opencode": "configured", "claude": "anthropic"}[req.Harness]
-	if req.Harness == "amplifier-unified" {
+	if req.Harness == "antigravity" {
+		updated.RuntimeFlavor = "agy-cli-acp"
+	} else {
+		updated.RuntimeFlavor = ""
+	}
+	updated.Provider = map[string]string{
+		"codex": "openai", "opencode": "configured", "claude": "anthropic",
+		"copilot": "github", "antigravity": "configured", "pi": "configured", "deepseek": "configured",
+	}[req.Harness]
+	if req.Harness == "amplifier-unified" && target.Provider != "" {
 		updated.Provider = target.Provider
 	}
 	updated.Model, updated.Effort = target.Model, target.Effort
 	updated.NativeContextThrough = through
 	updated.ContinuationAttachment = target.ContinuationAttachment
+	updated.HandoffPending = needsEnvelopeFile
 	if err := h.saveLocked(&updated); err != nil {
 		h.mu.Unlock()
 		http.Error(w, "Couldn't save the switch. The source can be reopened.", http.StatusInternalServerError)
 		return
 	}
 	*chat = updated
+
+	// Transfer active Work ownership metadata and record the handoff receipt.
+	for _, workID := range activeWorkIDs {
+		if item := h.workItems[workID]; item != nil && item.OwnerSessionID == id {
+			copy := *item
+			copy.Handoffs = append(slices.Clone(copy.Handoffs), sdkWorkHandoff{
+				At:          now,
+				FromHarness: source.Harness,
+				FromModel:   source.Model,
+				ToHarness:   updated.Harness,
+				ToModel:     updated.Model,
+				Reason:      req.Reason,
+			})
+			if copy.Dispatch != nil {
+				d := *copy.Dispatch
+				d.Configuration = &sdkWorkConfiguration{
+					Harness:  updated.Harness,
+					Provider: updated.Provider,
+					Bundle:   updated.Bundle,
+					Model:    updated.Model,
+					Effort:   updated.Effort,
+				}
+				if !supportsNativeGoalControl(updated.Harness) {
+					d.GoalMode = "muxterm-work"
+				}
+				d.UpdatedAt = now
+				copy.Dispatch = &d
+			}
+			copy.UpdatedAt = now
+			if err := h.saveWorkLocked(&copy); err == nil {
+				h.workItems[workID] = &copy
+			}
+		}
+	}
+
 	h.notifyCatalogLocked(id)
 	h.mu.Unlock()
+
+	if hasActiveWorkOrGoal {
+		_, _ = h.goals.update(updated, func(doc *goalDocument) error {
+			doc.Harness = updated.Harness
+			if doc.Mode != "muxterm-work" && !supportsNativeGoalControl(updated.Harness) && (doc.RequestedRevision != 0 || len(activeWorkIDs) > 0) {
+				doc.Mode = "muxterm-work"
+			}
+			return nil
+		})
+	}
+
 	h.appendEvent(sdkEvent{SessionID: id, Type: "session.harness.changed",
-		Raw: json.RawMessage(jsonString(map[string]string{"harness": updated.Harness, "nativeId": updated.NativeID,
-			"provider": updated.Provider, "model": updated.Model, "effort": updated.Effort}))})
+		Raw: json.RawMessage(jsonString(map[string]string{
+			"harness": updated.Harness, "nativeId": updated.NativeID,
+			"provider": updated.Provider, "model": updated.Model, "effort": updated.Effort,
+			"reason": req.Reason, "schema": "ahp-handoff/1",
+		}))})
 	writeSDKJSON(w, http.StatusOK, updated)
 }
 
@@ -301,5 +508,10 @@ func sdkContinuationPair(source, target string) bool {
 }
 
 func sdkContinuationHarness(harness string) bool {
-	return harness == "codex" || harness == "opencode" || harness == "claude" || harness == "amplifier-unified"
+	switch harness {
+	case "codex", "opencode", "claude", "amplifier-unified", "antigravity", "copilot", "pi", "deepseek":
+		return true
+	default:
+		return false
+	}
 }

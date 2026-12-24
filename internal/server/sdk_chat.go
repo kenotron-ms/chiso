@@ -101,6 +101,7 @@ type sdkChat struct {
 	PriorNativeSegments    []sdkChatNativeSegment `json:"priorNativeSegments,omitempty"`
 	NativeContextThrough   string                 `json:"nativeContextThrough,omitempty"`
 	ContinuationAttachment string                 `json:"continuationAttachment,omitempty"`
+	HandoffPending         bool                   `json:"handoffPending,omitempty"`
 }
 type sdkProject struct {
 	WorkExecution        *sdkWorkExecution `json:"workExecution,omitempty"`
@@ -250,6 +251,7 @@ type sdkChatHost struct {
 	workItems         map[string]*sdkWorkItem
 	workInterrupted   map[string]struct{}
 	onWorkChange      func()
+	onWorkDone        func(string)
 	onWorkResume      func(string, int)
 	onHumanGoalResume func(context.Context, goalResumeIntent) (json.RawMessage, error)
 	nameStreams       map[chan string]struct{}
@@ -609,6 +611,10 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			delete(h.workInterrupted, c.ID)
 			if c.MigrationPending && c.Harness == "antigravity" {
 				c.MigrationPending = false
+			}
+			if c.HandoffPending {
+				c.HandoffPending = false
+				_ = os.Remove(filepath.Join(h.dir, c.ID+".handoff.json"))
 			}
 			if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
 				c.BranchPending = false
@@ -1714,6 +1720,22 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	if legacyAntigravity {
 		resumeHarness, resumeNativeID = "antigravity", ""
 	}
+	if strings.HasPrefix(resumeNativeID, "pending-acp-") || strings.HasPrefix(resumeNativeID, "pending-pi-") || strings.HasPrefix(resumeNativeID, "pending-deepseek-") {
+		resumeNativeID = ""
+	}
+	var handoffPrompt string
+	if c.HandoffPending {
+		if formatted, err := h.readHandoffPrompt(c.ID); err == nil && formatted != "" {
+			handoffPrompt = formatted
+			if resumeHarness == "antigravity" || resumeHarness == "deepseek" {
+				if migrationTranscript == "" {
+					migrationTranscript = formatted
+				} else {
+					migrationTranscript = formatted + "\n\n" + migrationTranscript
+				}
+			}
+		}
+	}
 	resumeModel, resumeEffort := c.Model, c.Effort
 	if legacyAntigravity {
 		resumeModel, resumeEffort = "", ""
@@ -1740,6 +1762,13 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 		h.mu.Unlock()
 		if isWorkOwner {
 			resumeParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + nativeWorkInstructions + "\n\n" + goalResumeToolInstructions
+		}
+	}
+	if handoffPrompt != "" && (resumeHarness == "copilot" || resumeHarness == "pi") {
+		if existing, _ := resumeParams["developerInstructions"].(string); existing != "" {
+			resumeParams["developerInstructions"] = existing + "\n\n" + handoffPrompt
+		} else {
+			resumeParams["developerInstructions"] = handoffPrompt
 		}
 	}
 	if _, err = h.call(ctx, "resume", resumeParams); err != nil {

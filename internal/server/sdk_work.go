@@ -116,6 +116,142 @@ type sdkWorkItem struct {
 	CommentAttention   *sdkWorkCommentAttention `json:"commentAttention,omitempty"`
 	CompletionError    string                   `json:"completionError,omitempty"`
 	CompletionGate     string                   `json:"completionGate,omitempty"`
+	StartedAt          *time.Time               `json:"startedAt,omitempty"`
+	Handoffs           []sdkWorkHandoff         `json:"handoffs,omitempty"`
+	OutcomeReceipt     *sdkWorkOutcomeReceipt   `json:"outcomeReceipt,omitempty"`
+}
+
+type sdkWorkHandoff struct {
+	At          time.Time `json:"at"`
+	FromHarness string    `json:"fromHarness"`
+	FromModel   string    `json:"fromModel,omitempty"`
+	ToHarness   string    `json:"toHarness"`
+	ToModel     string    `json:"toModel,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+}
+
+type sdkWorkOutcomeReceipt struct {
+	StartedAt          *time.Time `json:"startedAt,omitempty"`
+	CompletedAt        time.Time  `json:"completedAt"`
+	DurationSeconds    int        `json:"durationSeconds,omitempty"`
+	FinalStatus        string     `json:"finalStatus"`
+	FinalHarness       string     `json:"finalHarness,omitempty"`
+	FinalModel         string     `json:"finalModel,omitempty"`
+	FinalTarget        string     `json:"finalTarget,omitempty"`
+	HarnessesUsed      []string   `json:"harnessesUsed,omitempty"`
+	HandoffCount       int        `json:"handoffCount,omitempty"`
+	ReviewBounces      int        `json:"reviewBounces,omitempty"`
+	BlockerCount       int        `json:"blockerCount,omitempty"`
+	HumanInterventions []string   `json:"humanInterventions,omitempty"`
+	DeliveryOutcome    string     `json:"deliveryOutcome,omitempty"`
+}
+
+func buildWorkOutcomeReceipt(item *sdkWorkItem, now time.Time) *sdkWorkOutcomeReceipt {
+	receipt := &sdkWorkOutcomeReceipt{
+		StartedAt:    item.StartedAt,
+		CompletedAt:  now,
+		FinalStatus:  item.Status,
+		HandoffCount: len(item.Handoffs),
+	}
+	if item.StartedAt != nil && !now.Before(*item.StartedAt) {
+		receipt.DurationSeconds = int(now.Sub(*item.StartedAt).Seconds())
+	} else if !item.CreatedAt.IsZero() && !now.Before(item.CreatedAt) {
+		receipt.DurationSeconds = int(now.Sub(item.CreatedAt).Seconds())
+	}
+	if item.Execution != nil && item.Execution.Target != "" {
+		receipt.FinalTarget = item.Execution.Target
+	} else {
+		receipt.FinalTarget = "native"
+	}
+	seenHarness := map[string]bool{}
+	addHarness := func(name string) {
+		name = strings.TrimSpace(name)
+		if name != "" && !seenHarness[name] {
+			seenHarness[name] = true
+			receipt.HarnessesUsed = append(receipt.HarnessesUsed, name)
+		}
+	}
+	for _, hf := range item.Handoffs {
+		addHarness(hf.FromHarness)
+		addHarness(hf.ToHarness)
+	}
+	if item.Dispatch != nil && item.Dispatch.Configuration != nil {
+		receipt.FinalHarness = item.Dispatch.Configuration.Harness
+		receipt.FinalModel = item.Dispatch.Configuration.Model
+		addHarness(receipt.FinalHarness)
+	} else if item.Harness != "" {
+		receipt.FinalHarness = item.Harness
+		addHarness(item.Harness)
+	}
+	var evidenceParts []string
+	for _, u := range item.Updates {
+		if u.Status == "review" {
+			receipt.ReviewBounces++
+		}
+		if u.Status == "blocked" || (u.BlockedReason != nil && strings.TrimSpace(*u.BlockedReason) != "") {
+			receipt.BlockerCount++
+		}
+		if u.Actor.Kind == "human" && u.Comment && len(receipt.HumanInterventions) < 6 {
+			note := strings.TrimSpace(u.Text)
+			if note == "" {
+				note = strings.TrimSpace(u.Summary)
+			}
+			if note != "" {
+				if len(note) > 240 {
+					note = note[:240]
+				}
+				receipt.HumanInterventions = append(receipt.HumanInterventions, note)
+			}
+		}
+		evidenceParts = append(evidenceParts, u.Evidence...)
+	}
+	lower := strings.ToLower(item.Outcome + " " + strings.Join(evidenceParts, " "))
+	switch {
+	case item.Status == "blocked" || item.Status == "cancelled" || item.Status == "review":
+		receipt.DeliveryOutcome = item.Status
+	case strings.Contains(lower, "release") || strings.Contains(lower, "v0."):
+		receipt.DeliveryOutcome = "released"
+	case strings.Contains(lower, "merged") || strings.Contains(lower, "merge"):
+		receipt.DeliveryOutcome = "merged"
+	case strings.Contains(lower, "pull/") || strings.Contains(lower, "pr #") || item.GitHubResultURL != "":
+		receipt.DeliveryOutcome = "pr_ready"
+	default:
+		receipt.DeliveryOutcome = "completed"
+	}
+	return receipt
+}
+
+func (h *sdkChatHost) recentWorkReceiptsLocked(project string, limit int) []map[string]any {
+	type entry struct {
+		updated time.Time
+		item    *sdkWorkItem
+	}
+	var entries []entry
+	for _, item := range h.workItems {
+		if item == nil || item.OutcomeReceipt == nil {
+			continue
+		}
+		if project != "" && !slices.Contains(item.ProjectIDs, project) {
+			continue
+		}
+		entries = append(entries, entry{updated: item.UpdatedAt, item: item})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].updated.After(entries[j].updated)
+	})
+	if limit > 0 && len(entries) > limit {
+		entries = entries[:limit]
+	}
+	out := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, map[string]any{
+			"reference": e.item.Reference,
+			"title":     e.item.Title,
+			"labels":    e.item.Labels,
+			"receipt":   e.item.OutcomeReceipt,
+		})
+	}
+	return out
 }
 
 type sdkWorkUpdate struct {
@@ -552,6 +688,14 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 	if h.updateUntil.Load() > time.Now().UnixNano() {
 		return errors.New("Chiso is preparing an automatic update; retry the Work change shortly")
 	}
+	now := time.Now().UTC()
+	if item.Status == "active" && item.StartedAt == nil {
+		t := now
+		item.StartedAt = &t
+	}
+	if item.Status == "done" || item.Status == "cancelled" || item.Status == "blocked" || item.Status == "review" {
+		item.OutcomeReceipt = buildWorkOutcomeReceipt(item, now)
+	}
 	if item.Recovery != nil && (item.Status == "done" || item.Status == "review" || item.Status == "cancelled") {
 		recovery := *item.Recovery
 		recovery.State = "recovered"
@@ -578,6 +722,10 @@ func (h *sdkChatHost) saveWorkLocked(item *sdkWorkItem) error {
 		return err
 	}
 	h.workItems[item.ID] = item
+	if previous.Status != "done" && item.Status == "done" && item.GitHubSource != nil && item.GitHubResultURL == "" && h.onWorkDone != nil {
+		workID := item.ID
+		go h.onWorkDone(workID)
+	}
 	if previous.Status != item.Status && !(item.Status == "blocked" && item.Recovery != nil && item.Recovery.State == "exhausted") {
 		severity := "info"
 		if item.Status == "done" {
@@ -758,7 +906,7 @@ func (s *Server) handleSDKWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.GitHubSource != nil {
-		if !humanBrowserRequest(r) || !req.GitHubSource.valid() || req.Draft || req.ProjectIDs == nil || len(*req.ProjectIDs) != 1 {
+		if (!humanBrowserRequest(r) && !s.agentChatRequest(r)) || !req.GitHubSource.valid() || req.Draft || req.ProjectIDs == nil || len(*req.ProjectIDs) != 1 {
 			http.Error(w, "GitHub intake requires a valid issue and one project", http.StatusBadRequest)
 			return
 		}
