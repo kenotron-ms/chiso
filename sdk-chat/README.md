@@ -252,3 +252,18 @@ replaying sends. Human steering uses the normal user bubble and original input I
 Only unsent composer drafts use draft storage. Opening requests retain their native
 creation ID in the current component for status inspection, without persisting a
 prompt or scheduling another native submission.
+
+## Background learning and Meditate
+
+Each background turn has a private `propose_memory_changes` tool. The model
+submits one proposal, including an explicit empty pages list when no change is
+needed. Chiso ignores assistant prose. A missing call, a cancelled turn or an
+unconfirmed outcome cannot publish edits.
+
+Pi and Copilot use SDK callbacks. Codex, Claude, Antigravity, OpenCode, DeepSeek
+and same-host Unified use a temporary stdio MCP server connected to the owning
+turn by a private Unix socket. Unified requires session MCP on the same host.
+The proposal tool has no KB write access. Chiso checks the argument schema,
+snapshot paths and evidence before accepting the proposal. The Go server
+rechecks authority, revision, source attribution and protected pages before
+publishing learning or saving a Meditate proposal.

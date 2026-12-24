@@ -335,7 +335,7 @@ export class ACPStream {
     const profile = profiles[session.harness];
     if (!profile) throw new Error(`Unknown ACP harness: ${session.harness}`);
     this.profile = profile;
-    this.mcpServers = profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile, session.harness) : [];
+    this.mcpServers = session.proposal ? [session.proposal.server] : profile.mcp && !session.catalog ? connectorServers(chisoEnv('MUXTERM_CHAT_MCP_BIN'), session.originFile, session.harness) : [];
     if (session.harness === 'opencode' && !session.catalog) {
       const chiso = this.mcpServers.find(server => server.name === 'chiso');
       if (!chiso) throw new Error('Chiso MCP executable is unavailable for this OpenCode chat; check the dev stack and retry.');
@@ -419,7 +419,13 @@ export class ACPStream {
   onPermission(params) {
     // Existing SDK chats run with approval=never. Honor only the agent's own
     // one-shot allow option; never manufacture an option ID or a lasting grant.
-    if (params.sessionId !== this.session.nativeId || this.closed || this.session.cancelRequested || this.session.memoryOnly)
+    const { proposal } = this.session;
+    const call = params.toolCall;
+    const memoryCall = proposal && this.session.harness === 'antigravity' &&
+      call?.name === 'call_mcp_tool' && call.rawInput?.ServerName === proposal.server.name &&
+      call.rawInput?.ToolName === proposal.tool.name;
+    if (params.sessionId !== this.session.nativeId || this.closed || this.session.cancelRequested ||
+        (this.session.memoryOnly && !memoryCall))
       return { outcome: { outcome: 'cancelled' } };
     this.confirmAccepted?.();
     const option = params.options.find(item => item.kind === 'allow_once');

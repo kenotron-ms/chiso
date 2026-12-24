@@ -25,12 +25,18 @@ export class PiStream {
       ...(!s.memoryOnly && s.developerInstructions ? {
         appendSystemPromptOverride: base => [...base, s.developerInstructions],
       } : {}),
+      ...(s.memoryOnly ? { noExtensions: true, noSkills: true, noContextFiles: true } : {}),
       extensionFactories: s.memoryOnly ? [] : [createCodemodeExtension(), createToolSearchExtension(),
         createMcpExtension({ loadConfig: () => ({ servers, errors: [], autoEnableCodemode: false }) })] });
     await loader.reload();
     const manager = s.nativeId ? SessionManager.open(s.nativeId, sessionDir, s.cwd)
       : SessionManager.create(s.cwd, sessionDir);
     const result = await createAgentSession({ cwd: s.cwd, resourceLoader: loader,
+      ...(s.proposal ? { tools: [s.proposal.tool.name], customTools: [{
+        name: s.proposal.tool.name, label: 'Propose memory changes',
+        description: s.proposal.tool.description, parameters: s.proposal.tool.inputSchema,
+        execute: async (_id, args) => ({ content: [{ type: 'text', text: s.proposal.submit(args) }], details: {} }),
+      }] } : {}),
       sessionManager: manager, settingsManager });
     this.native = result.session;
     if (s.model) {

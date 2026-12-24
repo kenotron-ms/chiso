@@ -24,7 +24,7 @@ export class DeepSeekStream {
 
   async initialize() {
     const s = this.session;
-    const servers = nativeConnectors(s);
+    const servers = s.proposal ? [s.proposal.server] : nativeConnectors(s);
     mkdirSync(patchDir, { recursive: true, mode: 0o700 });
     this.patch = join(patchDir, `${s.id}.json`);
     const insert = servers.map(item => ({ id: `chiso-mcp-${item.name}`,
