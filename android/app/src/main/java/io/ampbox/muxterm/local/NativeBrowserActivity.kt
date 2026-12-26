@@ -16,6 +16,8 @@ class NativeBrowserActivity : Activity() {
     private lateinit var progress: TextView
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(android.os.Build.VERSION.SDK_INT<28){setContentView(TextView(this).apply{text="Android 9 or newer"});return}
+        NativeBrowserProcess.initialize()
         browser=NativeBrowser.obtain(this)
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;fitsSystemWindows=true }
         fun dp(value:Int)=(value*resources.displayMetrics.density).toInt()
@@ -39,6 +41,6 @@ class NativeBrowserActivity : Activity() {
     private fun openAddress(){val value=address.text.toString().trim();val url=if(value.contains("://"))value else "https://$value";runCatching{browser.active()?.let{browser.navigate(it,url)};address.clearFocus()}.onFailure{Toast.makeText(this,"Use a web address",Toast.LENGTH_SHORT).show()}}
     private fun showTabs(){val all=browser.all();AlertDialog.Builder(this).setTitle("Tabs").setItems(all.map{it.view.title?.takeIf{title->title.isNotEmpty()}?:"New tab"}.toTypedArray()){_,index->browser.select(all[index].id)}.setNeutralButton("Close tab"){_,_->browser.active()?.let{browser.closeTab(it.id)}}.setNegativeButton("Cancel",null).show()}
     private fun showNewTab(){val input=EditText(this).apply{hint="Address";setSingleLine()};AlertDialog.Builder(this).setTitle("New tab").setView(input).setPositiveButton("Open"){_,_->val url=input.text.toString().trim().let{if(it.isEmpty())"about:blank" else if(it.contains("://"))it else "https://$it"};runCatching{browser.openTab(url)}.onFailure{Toast.makeText(this,"Use a web address",Toast.LENGTH_SHORT).show()}}.setNegativeButton("Cancel",null).show()}
-    @Deprecated("Deprecated in Android") override fun onBackPressed(){val view=browser.active()?.view;if(view?.canGoBack()==true)view.goBack() else finish()}
-    override fun onDestroy(){browser.detach(this);super.onDestroy()}
+    @Deprecated("Deprecated in Android") override fun onBackPressed(){if(!::browser.isInitialized){finish();return};val view=browser.active()?.view;if(view?.canGoBack()==true)view.goBack() else finish()}
+    override fun onDestroy(){if(::browser.isInitialized)browser.detach(this);super.onDestroy()}
 }

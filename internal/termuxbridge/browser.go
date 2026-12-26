@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/kenotron-ms/chiso/internal/localipc"
 	"io"
 	"net"
 	"net/http"
@@ -241,7 +242,7 @@ func (m *Manager) browserPump(ctx context.Context, c net.Conn, socket string) {
 				}
 			}()
 			transport := &http.Transport{DisableKeepAlives: true, Proxy: nil, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socket)
+				return localipc.DialContext(ctx, socket)
 			}}
 			client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			req, e := http.NewRequestWithContext(call, http.MethodPost, "http://unix/action", bytes.NewReader(job.Command))

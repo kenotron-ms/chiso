@@ -156,7 +156,8 @@ API keys** to mirror saved keys over the paired, certificate-pinned connection;
 Termux subscription sign-in remains separate. **Forget** stops new connections
 without deleting Termux files or terminating its existing work.
 
-**Browser** opens separate app-owned web tabs. The native `browser_action` tool
+**Browser** opens app-owned web tabs on Android 9 or newer, in a separate
+WebView process and data directory. The native `browser_action` tool
 controls tabs, DOM inspection and element actions, JavaScript evaluation and
 explicit screenshots. Paired Termux agents reach the same browser through the
 app's authenticated transport. Browser pages have no Chiso native bridge, local

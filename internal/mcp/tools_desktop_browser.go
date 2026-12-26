@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/localipc"
 )
 
 func desktopBrowserSocketPath() (string, error) {
@@ -36,7 +37,7 @@ func desktopBrowserRequest(args map[string]any) (string, error) {
 		return "", err
 	}
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		return localipc.DialContext(ctx, path)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}

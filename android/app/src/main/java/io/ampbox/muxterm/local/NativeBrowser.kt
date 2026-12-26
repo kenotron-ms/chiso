@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class NativeBrowser private constructor(private val app: Context) : Closeable {
     companion object {
         @Volatile private var current: NativeBrowser? = null
-        @Synchronized fun obtain(context: Context): NativeBrowser = current ?: NativeBrowser(context.applicationContext).also { current = it }
+        @Synchronized fun obtain(context: Context): NativeBrowser = current ?: run { NativeBrowserProcess.initialize(); NativeBrowser(context.applicationContext) }.also { current = it }
     }
     data class Tab(val id: String, val context: MutableContextWrapper, val view: WebView)
     private val main = Handler(Looper.getMainLooper())
@@ -43,7 +43,7 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
     private val serial = Semaphore(1)
     private val workers = Executors.newFixedThreadPool(4)
     private val connections = java.util.Collections.synchronizedSet(mutableSetOf<LocalSocket>())
-    private val name = "chiso-browser-" + UUID.randomUUID()
+    private val name = NativeBrowserProcess.socketName(app)
     private val server = LocalServerSocket(name)
     val socketPath: String get() = "@$name"
     private val automation by lazy { app.assets.open("native/browser-automation.js").bufferedReader().use { it.readText() } }

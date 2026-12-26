@@ -257,7 +257,7 @@ class MainActivity : android.app.Activity() {
             WebViewCompat.addWebMessageListener(webView, "chisoPhone", setOf(origin)) { _, message, source, mainFrame, _ ->
                 if (mainFrame && UrlResolver.originOf(source.toString()) == origin) runOnUiThread {
                     if (!isFinishing && !isDestroyed) when (message.data) {
-                        "browser" -> io.ampbox.muxterm.local.NativeBrowser.obtain(this).show(this)
+                        "browser" -> io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
                         "termux" -> startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java))
                     }
                 }
@@ -505,7 +505,7 @@ class MainActivity : android.app.Activity() {
                     1 -> showUrlDialog()
                     2 -> toggleLaneAlerts(alertsOn)
                     3 -> finish()
-                    5 -> if (BuildConfig.NATIVE_RUNTIME) io.ampbox.muxterm.local.NativeBrowser.obtain(this).show(this)
+                    5 -> if (BuildConfig.NATIVE_RUNTIME) io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
                     4 -> if (BuildConfig.NATIVE_RUNTIME) startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java)) else startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
                 }
             }

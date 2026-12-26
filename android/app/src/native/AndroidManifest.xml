@@ -19,6 +19,7 @@
         <service android:name=".local.NativeRuntimeService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started native agent tasks" />
         </service>
-    <activity android:name=".local.NativeBrowserActivity" android:exported="false" />
+    <activity android:name=".local.NativeBrowserActivity" android:exported="false" android:process=":browser" />
+        <service android:name=".local.NativeBrowserService" android:exported="false" android:process=":browser" />
     </application>
 </manifest>
