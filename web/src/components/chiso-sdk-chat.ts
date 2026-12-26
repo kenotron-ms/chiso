@@ -27,6 +27,7 @@ import { chatComposerAttachment } from './chat-composer-attachment.js';
 import { pastedImageFiles, readClipboardImageFiles } from '../lib/clipboard-images.js';
 import '../lib/mermaid-diagram.js';
 import { sdkChats, sdkHarnessLabel, SDKOpeningRefusalError, type SDKChat, type SDKHarnessName } from '../lib/sdk-chats.js';
+import { chatReconnectAction, findChatInputRow, placeOptimisticInputs, settleChatInput, startChatInput, type InputObservation } from '../lib/sdk-chat-input.js';
 import { CONTINUATION_HARNESSES } from './chiso-chat-continuation.js';
 import { apiPath, apiPathForHost, BASE_PATH } from '../lib/base-path.js';
 import { chatHost, rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
@@ -948,18 +949,22 @@ export class ChisoSDKChat extends LitElement {
     const away = Date.now() - this.lastActivationAt;
     this.lastActivationAt = Date.now();
     if (!this.isConnected || !this.activeSession || document.hidden) return;
-    if (away < 250 && !this.idleSuspended && !this.reconnectFailed) return;
+    const action = chatReconnectAction(away, {
+      suspended:this.idleSuspended, failed:this.reconnectFailed, failures:this.reconnectFailures,
+      hasTimer:!!this.reconnectTimer, streamOpen:this.stream?.readyState === EventSource.OPEN,
+    });
+    if (action === 'skip') return;
     void fetchVoiceStatus().then(status => {
       this.voiceAvailable = status.enabled && !status.restartRequired;
     });
     // A sleeping browser may resume without a visibility change or an SSE error.
-    if (this.idleSuspended || this.reconnectFailed || away > 60_000 || (this.reconnectFailures > 0 && !this.reconnectTimer)) {
+    if (action === 'reload-recent') {
       this.idleSuspended = false;
       this.retryConnection();
-    } else if (this.stream?.readyState === EventSource.OPEN) {
+    } else if (action === 'reopen-cursor') {
       // Focus can return without a visibility change after a short sleep.
       // Reopen from the accepted event cursor without resetting pending input.
-      this.stream.close(); this.stream = undefined;
+      this.stream?.close(); this.stream = undefined;
       this.openStream(this.activeSession, this.historyEpoch);
     }
   };
@@ -1827,23 +1832,8 @@ export class ChisoSDKChat extends LitElement {
     // A history snapshot can predate a send whose HTTP receipt has already
     // arrived. Keep its existing display row until this replay contains the
     // matching native input, independently of the request's pending state.
-    const inputs = new Map<string,number>(), anchors = new Map<string,number>();
-    for (const [index,event] of this.loadedEvents.entries()) {
-      if (event.id && !anchors.has(event.id)) anchors.set(event.id,index);
-      if ((event.type === 'input.accepted' || event.type === 'input.submitted') && event.inputId && !inputs.has(event.inputId)) inputs.set(event.inputId,index);
-    }
-    const optimistic = this.blocks.filter(block => block.kind === 'user' && block.optimistic && block.id && !inputs.has(block.id));
+    const positions = placeOptimisticInputs(this.blocks, this.loadedEvents);
     const pending = new Set(this.pendingInputs.keys());
-    const positions = new Map<Block,number>();
-    for (const block of optimistic) {
-      const fallback = this.loadedEvents.findIndex(event => block.at && event.at && Date.parse(block.at) <= Date.parse(event.at));
-      const after = anchors.get(block.optimistic?.after || '') ?? (fallback < 0 ? this.loadedEvents.length-1 : fallback-1);
-      // An earlier local input can enter history while this one is still
-      // optimistic. Follow it too, including chains of unconfirmed inputs.
-      const position = Math.max(after,inputs.get(block.optimistic?.afterInput || '') ?? -1);
-      positions.set(block,position);
-      inputs.set(block.id!,position);
-    }
     this.resetTranscript();
     this.replaying = true;
     const insert = (block:Block) => {
@@ -1852,14 +1842,12 @@ export class ChisoSDKChat extends LitElement {
       restored.optimistic = block.optimistic;
       restored.inputDelivery = block.inputDelivery;
       if (pending.has(block.id!)) this.pendingInputs.set(block.id!,restored.key);
-      optimistic.splice(optimistic.indexOf(block),1);
     };
-    for (const block of optimistic.filter(block => positions.get(block)! < 0)) insert(block);
+    for (const block of positions.get(-1) ?? []) insert(block);
     for (const [index,event] of this.loadedEvents.entries()) {
       this.onEvent(event);
-      for (const block of optimistic.filter(block => positions.get(block) === index)) insert(block);
+      for (const block of positions.get(index) ?? []) insert(block);
     }
-    for (const block of optimistic.slice()) insert(block);
     this.replaying = false;
     this.busy = busy;
     this.rebuildWorkReferences();
@@ -2295,7 +2283,7 @@ export class ChisoSDKChat extends LitElement {
         }
         const pendingKey = event.inputId ? this.pendingInputs.get(event.inputId) : undefined;
         if (event.inputId) this.pendingInputs.delete(event.inputId);
-        const pendingIndex = pendingKey === undefined ? blocks.findIndex(block => block.kind === 'user' && block.id === event.inputId) : blocks.findIndex(block => block.key === pendingKey);
+        const { index:pendingIndex, wasPending } = findChatInputRow(blocks, event.inputId, pendingKey);
         const anchor = event.inputId ? this.completedInputAnchors.get(event.inputId) : undefined;
         const start = pendingIndex < 0 ? blocks.length : pendingIndex;
         const newGeneration = harness === 'antigravity' && !!event.generationId && !!this.turnGeneration && this.turnGeneration !== event.generationId && !this.generationTurns.has(event.generationId);
@@ -2309,7 +2297,7 @@ export class ChisoSDKChat extends LitElement {
           const pending = blocks[pendingIndex];
           const anchoredTurn = anchor === undefined ? undefined : blocks.find(b => b.key === anchor)?.turn;
           const generationTurn = event.generationId ? this.generationTurns.get(event.generationId) : undefined;
-          inputTurn = anchoredTurn ?? generationTurn ?? (event.kind === 'user' && (pendingKey !== undefined || pending.inputKind === 'steer' || newGeneration) ? this.currentTurn : pending.turn);
+          inputTurn = anchoredTurn ?? generationTurn ?? (event.kind === 'user' && (wasPending || pending.inputKind === 'steer' || newGeneration) ? this.currentTurn : pending.turn);
           const accepted: Block = { ...pending, optimistic:undefined, turn:inputTurn, kind:'user', inputKind:event.kind, inputDelivery:event.type === 'input.submitted' ? 'pending' : undefined, failed:false, text:event.text ?? pending.text, source:event.source, id:event.inputId, at:event.at, attachments:event.attachments || pending.attachments };
           if (inputTurn !== pending.turn) {
             // A late Stop can settle the old turn before native admission
@@ -3734,70 +3722,62 @@ export class ChisoSDKChat extends LitElement {
         (this.busy && this.attachments.length > 0)) return;
     const control = this.settingsControl();
     if (!this.busy && control?.sendIssue) { this.error = control.sendIssue; return; }
-    const admission = control?.admission;
-    const kind = this.busy ? 'steer' : 'user', generation = this.busy ? this.turnGeneration : undefined;
-    const sessionId = this.activeSession;
-    const id = crypto.randomUUID(), target = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`);
-    const receiptTarget = this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}/input-receipts?${new URLSearchParams({ids:id})}`,sessionId);
-    const current = () => target === this.chatPath(`/api/sdk-chats/${encodeURIComponent(sessionId)}`,sessionId);
-    const submission = this.beginSubmission(sessionId), sent = [...this.attachments], wasBusy = this.busy;
+    const sessionId = this.activeSession, wasBusy = this.busy;
+    const post = startChatInput({id:crypto.randomUUID(), sessionId, host:this.currentChatHost(sessionId)}, wasBusy, this.turnGeneration);
+    const { attempt, kind, generationId } = post;
+    const { id, host } = attempt;
+    const path = `/api/sdk-chats/${encodeURIComponent(sessionId)}`;
+    const current = () => ({sessionId:this.activeSession, host:this.currentChatHost(this.activeSession), events:this.loadedEvents});
+    const submission = this.beginSubmission(sessionId), sent = [...this.attachments];
     const key = ++this.nextBlockKey;
     const previousInput = this.blocks.findLast(block => block.kind === 'user');
     this.error = ''; this.clipboardError = ''; this.dictationError = ''; this.goalifyError = ''; this.unsentIssue = undefined;
     this.pendingInputs.set(id,key);
-    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,at:new Date().toISOString(),optimistic:{after:this.loadedEvents.at(-1)?.id,afterInput:previousInput?.id,generationId:generation},
+    this.blocks = [...this.blocks,{key,turn:this.currentTurn,kind:'user',inputKind:kind,id,source:'browser',text:originalDraft,at:new Date().toISOString(),optimistic:{after:this.loadedEvents.at(-1)?.id,afterInput:previousInput?.id,generationId},
       attachments:sent.filter(item=>item.id).map(item=>({id:item.id!,name:item.file.name,kind:item.kind || ''}))}];
     if (!wasBusy) { this.busy = true; this.turnStarted.set(this.currentTurn,Date.now()); }
     // The composer contains only unsent text. No submitted payload or receipt
     // is saved in browser storage, and an acknowledgement never clears a draft.
     this.setDraft('');
     this.attachments = this.attachments.filter(item=>!sent.includes(item));
-    let notSent = false;
-    const releaseFiles = () => {for (const item of sent) if (item.preview) URL.revokeObjectURL(item.preview);};
     try {
       void this.scrollToBottom();
-      const response = await fetch(target,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({kind,source:'browser',id,content:originalDraft,expectedGenerationId:generation,attachments:sent.map(a=>a.id),...admission})},{reportErrors:false});
-      if (!response.ok) {
-        notSent = response.headers.get('X-Chiso-Input-Outcome') === 'not-sent';
-        throw new Error(await response.text());
-      }
-      if (!current()) return;
-      this.pendingInputs.delete(id);
-      releaseFiles();
-    } catch (error) {
-      if (!current()) return;
-      let accepted = this.activeSession === sessionId && this.loadedEvents.some(event=>event.type==='input.accepted' && event.inputId===id);
-      // Inspect this live request once after a lost response. Never resend it,
-      // persist it for later, or hold subsequent input behind its outcome.
-      if (!accepted && !notSent) {
+      let outcome: Extract<InputObservation, { type: 'response' }>['outcome'] = 'unknown';
+      try {
+        const response = await fetch(apiPathForHost(host,path),{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({kind,source:'browser',id,content:originalDraft,expectedGenerationId:generationId,attachments:sent.map(a=>a.id),...control?.admission})},{reportErrors:false});
+        if (response.ok) outcome = 'ok';
+        else if (response.headers.get('X-Chiso-Input-Outcome') === 'not-sent') outcome = 'not-sent';
+      } catch { /* The write may have reached the native harness. */ }
+      let effect = settleChatInput(attempt, current(), {type:'response',outcome});
+      if (effect === 'check-receipt') {
+        let accepted: string[] = [];
         try {
-          const response = await fetch(receiptTarget,{cache:'no-store'},{reportErrors:false});
+          const query = new URLSearchParams({ids:id});
+          // The shared read transport retries transient failures. This lookup
+          // is best-effort and runs once for the original input ID.
+          const response = await globalThis.fetch(apiPathForHost(host,`${path}/input-receipts?${query}`),{cache:'no-store'});
           if (response.ok) {
-            const receipt = await response.json() as {accepted:string[]};
-            if (!current()) return;
-            accepted = receipt.accepted.includes(id);
+            const receipt = await response.json() as {accepted?:string[]};
+            if (Array.isArray(receipt.accepted)) accepted = receipt.accepted;
           }
-        } catch { /* The server journal and reconnect remain authoritative. */ }
+        } catch { /* The journal and reconnect can still reconcile the row. */ }
+        effect = settleChatInput(attempt, current(), {type:'receipt',accepted});
       }
-      if (accepted) { this.pendingInputs.delete(id); releaseFiles(); return; }
-      // An unknown receipt leaves the human message optimistic in place.
-      // It is not a rejection and must not become another composer draft.
-      // Native events/history can still reconcile this same input ID later.
-      if (!notSent) { this.pendingInputs.delete(id); releaseFiles(); return; }
-      if (this.activeSession !== sessionId) return;
-      this.pendingInputs.delete(id);
-      // A definite refusal is ordinary unsent composition. Return all authored
-      // content to the existing composer, preserving newer text and files too.
-      // Never retain a second submitted-payload store or replay the request.
-      const newerDraft = this.flushDraft();
-      this.setDraft(originalDraft && newerDraft ? `${originalDraft}\n\n${newerDraft}` : originalDraft || newerDraft);
-      this.attachments = [...sent, ...this.attachments.filter(item => !sent.includes(item))];
-      this.blocks = this.blocks.filter(block => block.kind !== 'user' || block.id !== id);
-      if (!wasBusy && this.chat?.state !== 'working') this.busy = false;
+      if (effect !== 'release-files') this.pendingInputs.delete(id);
+      if (effect === 'restore-draft') {
+        const newerDraft = this.flushDraft();
+        this.setDraft([originalDraft,newerDraft].filter(Boolean).join('\n\n'));
+        this.attachments = [...sent, ...this.attachments.filter(item => !sent.includes(item))];
+        const latestInput = this.blocks.findLast(block => block.kind === 'user');
+        this.blocks = this.blocks.filter(block => block.kind !== 'user' || block.id !== id);
+        if (!wasBusy && latestInput?.id === id && this.chat?.state !== 'working') this.busy = false;
+      } else {
+        for (const item of sent) if (item.preview) URL.revokeObjectURL(item.preview);
+      }
     } finally {
       this.finishSubmission(submission);
-      if (this.activeSession === sessionId && this.detailsDeferred) void this.loadDetails();
+      if (this.activeSession === sessionId && this.currentChatHost(sessionId) === host && this.detailsDeferred) void this.loadDetails();
     }
   }
   private sideDraftRevision = 0;
