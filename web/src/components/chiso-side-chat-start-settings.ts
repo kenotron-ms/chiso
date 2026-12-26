@@ -1,3 +1,4 @@
+import { providerOnlyUI } from '../lib/native-phone.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
 import { readChatChoices } from '../lib/chat-choice-reads.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
@@ -197,11 +198,11 @@ export class ChisoSideChatStartSettings extends LitElement {
     const efforts = selectedModel?.efforts || [];
     const effortIndex = Math.max(0, efforts.indexOf(selection.effort));
     return html`
-      <chiso-ui-choice-picker class="picker agent-picker" label="Side chat agent" .summary=${sdkHarnessLabel(selection.harness)} placement="above" appearance="plain" panel-align="left">
+      ${providerOnlyUI()?nothing:html`<chiso-ui-choice-picker class="picker agent-picker" label="Side chat agent" .summary=${sdkHarnessLabel(selection.harness)} placement="above" appearance="plain" panel-align="left">
         <chiso-ui-choice-section heading="Available agents"><chiso-ui-choice-list>
           ${this.options.map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} .description=${option.provider} ?selected=${selection.harness === option.harness && selection.provider === option.provider} ?disabled=${this.loading} @click=${() => { this.changeIntent(); void this.loadCatalog({ harness:option.harness, provider:option.provider, bundle:'', model:'', effort:'' }); }}></chiso-ui-choice-item>`)}
         </chiso-ui-choice-list></chiso-ui-choice-section>
-      </chiso-ui-choice-picker>
+      </chiso-ui-choice-picker>`}
       <chiso-ui-choice-picker class="picker model-picker" label="Side chat model and thinking" .summary=${`${selectedModel?.label || selection.model || catalog.defaultModel || 'Default'}${selection.effort ? ` · ${selection.effort}` : ''}`} placement="above" appearance="plain" panel-align="right">
         <chiso-ui-choice-section heading="Provider" .description=${selection.harness === 'amplifier-unified' ? '' : providerLabel(selection.provider)}>
           ${selection.harness === 'amplifier-unified' ? (catalog.providers || []).map(provider => html`<chiso-ui-choice-item .label=${providerLabel(provider)} ?selected=${selection.provider === provider} ?disabled=${this.loading} @click=${() => { this.changeIntent(); void this.loadCatalog({ ...selection, provider, model:'', effort:'' }); }}></chiso-ui-choice-item>`) : nothing}

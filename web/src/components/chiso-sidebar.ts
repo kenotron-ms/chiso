@@ -1,8 +1,9 @@
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import { BookOpen, CalendarClock, ChevronLeft, ChevronRight, Plus, Puzzle, Search, Settings, SquareTerminal } from 'lucide';
+import { BookOpen, CalendarClock, Globe, ChevronLeft, ChevronRight, Plus, Puzzle, Search, Settings, SquareTerminal } from 'lucide';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { scrollEdgeFadeStyles, syncScrollEdgeFade } from '../lib/scroll-edge-fade.js';
+import { phoneSurfacesAvailable, openPhoneSurface } from '../lib/native-phone.js';
 import { icon } from '../lib/icons.js';
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/sidebar-width.js';
 import { fetchUpdateStatus, type UpdateStatus } from '../lib/update.js';
@@ -281,7 +282,7 @@ export class ChisoSidebar extends LitElement {
   override render() {
     const navActions = [
       { label: 'Terminal', icon: SquareTerminal, active: this.terminalActive, event: 'terminal-open' },
-      { label: 'Jobs', icon: CalendarClock, active: this.jobsActive, event: 'jobs-open' },
+      { label: 'Jobs', icon: CalendarClock, Globe, active: this.jobsActive, event: 'jobs-open' },
       { label: 'Memory', icon: BookOpen, active: this.memoryActive, event: 'memory-open' },
       { label: 'Skills', icon: Puzzle, active: this.skillsActive, event: 'skills-open' },
     ];
@@ -292,6 +293,7 @@ export class ChisoSidebar extends LitElement {
           <span slot="icon">${icon(action.icon, { size: this.drawer ? 20 : 16 })}</span>
         </chiso-ui-nav-item>
       `)}
+      ${phoneSurfacesAvailable()?html`<chiso-ui-nav-item label="Browser" @click=${()=>openPhoneSurface('browser')}><span slot="icon">${icon(Globe,{size:this.drawer?20:16})}</span></chiso-ui-nav-item><chiso-ui-nav-item label="Termux" @click=${()=>openPhoneSurface('termux')}><span slot="icon">${icon(SquareTerminal,{size:this.drawer?20:16})}</span></chiso-ui-nav-item>`:nothing}
     </nav>`;
 
     return html`

@@ -1,3 +1,4 @@
+import { providerOnlyUI } from '../lib/native-phone.js';
 import { inertWhen } from '../lib/inert-background.js';
 import { composeDraftMemory as draftCache, composeDraftFailures as draftStorageFailures, retainedComposeFiles as retainedComposeAttachments, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { subscribeWorkSnapshot, refreshWorkSnapshot, type WorkSnapshot } from '../lib/work-snapshot.js';
@@ -1089,6 +1090,7 @@ export class ChisoSDKChat extends LitElement {
     catch (error) { this.chatActionError = error instanceof Error ? error.message : String(error); }
   }
   private get canContinueWithHarness() {
+    if (providerOnlyUI()) return false;
     const chat = this.chat;
     return chat && !chat.remoteHost && !chat.archived && CONTINUATION_HARNESSES.some(harness => harness === chat.harness);
   }
@@ -4113,7 +4115,7 @@ export class ChisoSDKChat extends LitElement {
     const slashSuggestions = this.selectedAgent ? [] : this.slashSuggestions();
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
     const composerHarness = this.chat?.harness || this.sideSelection?.harness;
-    const composerAgent = composerHarness === 'amplifier' || composerHarness === 'amplifier-unified'
+    const composerAgent = providerOnlyUI() ? 'Chiso' : composerHarness === 'amplifier' || composerHarness === 'amplifier-unified'
       ? sdkHarnessLabel(composerHarness) : composerHarness || 'agent';
     const workspaceName = sdkChats.projects.find(project => project.id === this.chat?.workspaceId)?.name || 'Ungrouped';
     return html`

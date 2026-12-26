@@ -14,3 +14,5 @@ func init() {
 	}
 	managedChatHarnesses = []string{"crush"}
 }
+
+func nativeProviderOnly() bool { return runtime.GOOS == "android" }

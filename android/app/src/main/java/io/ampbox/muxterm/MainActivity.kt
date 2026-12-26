@@ -23,6 +23,8 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -251,6 +253,16 @@ class MainActivity : android.app.Activity() {
         webView.webChromeClient = chromeClient
 
         webView.addJavascriptInterface(NativeBridge(), "muxtermNative")
+        if (BuildConfig.NATIVE_RUNTIME && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "chisoPhone", setOf(origin)) { _, message, source, mainFrame, _ ->
+                if (mainFrame && UrlResolver.originOf(source.toString()) == origin) runOnUiThread {
+                    if (!isFinishing && !isDestroyed) when (message.data) {
+                        "browser" -> io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
+                        "termux" -> startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java))
+                    }
+                }
+            }
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
@@ -439,7 +451,7 @@ class MainActivity : android.app.Activity() {
 
         @JavascriptInterface
         fun capabilities(): String =
-            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true,"terminalLinks":true,"terminalSelection":true}"""
+            """{"foregroundService":true,"visibilityPin":true,"micSilencedEvents":true,"terminalLinks":true,"terminalSelection":true,"providerOnly":${BuildConfig.NATIVE_RUNTIME}}"""
     }
 
     private fun isWebLink(value: String): Boolean = runCatching {
@@ -483,7 +495,8 @@ class MainActivity : android.app.Activity() {
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
         val items = mutableListOf("Reload", "Change URL", alertsItem, "Exit")
-        if (BuildConfig.LOCAL_RUNTIME && !BuildConfig.NATIVE_RUNTIME) items += getString(R.string.local_runtime_title)
+        if (BuildConfig.NATIVE_RUNTIME) items += listOf("Termux", "Browser")
+        else if (BuildConfig.LOCAL_RUNTIME) items += getString(R.string.local_runtime_title)
         AlertDialog.Builder(this)
             .setTitle("Chiso")
             .setItems(items.toTypedArray()) { _, which ->
@@ -492,7 +505,8 @@ class MainActivity : android.app.Activity() {
                     1 -> showUrlDialog()
                     2 -> toggleLaneAlerts(alertsOn)
                     3 -> finish()
-                    4 -> startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
+                    5 -> if (BuildConfig.NATIVE_RUNTIME) io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
+                    4 -> if (BuildConfig.NATIVE_RUNTIME) startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java)) else startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
                 }
             }
             .show()

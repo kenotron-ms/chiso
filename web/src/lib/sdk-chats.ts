@@ -5,10 +5,12 @@ import { apiPath, apiPathForHost } from './base-path.js';
 import { agentLibrary } from './agent-library-store.js';
 import { remotesStore } from './remotes-store.js';
 import { chatHost, projectHost, rememberChatHost, rememberProjectHost, remoteChatPath } from './remote-chat-routes.js';
+import { providerOnlyUI } from './native-phone.js';
 export const SDK_HARNESSES = ['crush', 'codex', 'claude', 'copilot', 'amplifier-unified', 'pi', 'opencode', 'deepseek', 'antigravity'] as const;
 // Old chat records keep their original harness ID until they are migrated or archived.
 export type SDKHarnessName = typeof SDK_HARNESSES[number] | 'amplifier' | 'gemini' | 'antigravity-sdk';
 export function sdkHarnessLabel(harness: SDKHarnessName): string {
+  if (harness === 'crush' && providerOnlyUI()) return 'Assistant';
   return { crush:'Crush', codex:'Codex', claude:'Claude Code', copilot:'GitHub Copilot', amplifier:'Amplifier (legacy)', 'amplifier-unified':'Amplifier', pi:'Pi', opencode:'OpenCode', deepseek:'DeepSeek Harness', gemini:'Gemini CLI', antigravity:'Antigravity', 'antigravity-sdk':'Antigravity SDK (legacy)' }[harness];
 }
 export interface SDKChat { id: string; openingRefused?: boolean; sideParentId?: string; purgedSideParentId?: string; remoteHost?: string; workspaceId?: string; terminalWorkspaceId?: string; projectPath: string; sourceFolders?: string[]; title: string; harness: SDKHarnessName; runtimeFlavor?: string; legacyNativeId?: string; migrationPending?: boolean; provider?: string; bundle?: string; model?: string; effort?: string; nativeId?: string; nativeActivityGeneration?: string; priorNativeSegments?: { harness: SDKHarnessName }[]; state: string; recoveryChecking?: boolean; createdAt: string; updatedAt?: string; lastActivity?: string; lastOutput?: string; lastTurnOutcome?: 'completed' | 'cancelled'; archived?: boolean; archiveCancellation?: 'confirmed' | 'unconfirmed' | 'no-active-turn'; pinned?: boolean; workMode?: 'local' | 'worktree'; approval?: string; goal?: string; goalState?: string; goalReason?: string; goalSummary?: string; branchPending?: boolean }

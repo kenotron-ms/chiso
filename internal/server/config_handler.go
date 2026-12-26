@@ -76,6 +76,9 @@ func (s *Server) persistConfigPatchLocked(patch chisocfg.Patch, expectedDefault 
 	if err != nil || malformed {
 		return chisocfg.Config{}, fmt.Errorf("%s: cannot update unreadable config file", patch)
 	}
+	if nativeProviderOnly() {
+		base.AI.DefaultHarness = "crush"
+	}
 	if expectedDefault != nil && (s.cfg.AI.DefaultHarness != *expectedDefault || base.AI.DefaultHarness != *expectedDefault) {
 		return chisocfg.Config{}, fmt.Errorf("Default agent changed while setup was running")
 	}

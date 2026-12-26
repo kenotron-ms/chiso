@@ -123,9 +123,10 @@ Microphone and background battery behavior still depend on Android policy.
 ## Native agent APK
 
 The separate native APK bundles Chiso and Crush in one Go executable, serves the
-existing web UI, and requires no Linux filesystem or Node/Python adapter. Only
-Crush is offered locally; provider API keys are configured in AI settings and
-models remain harness choices. Subscription sign-ins are not shared API keys.
+existing web UI, and requires no Linux filesystem or Node/Python adapter. Mobile
+AI settings expose providers, supported subscription sign-ins, API keys and
+models; the single bundled engine stays internal. Subscription credentials
+belong to the execution environment that signed in; API keys can be reused.
 The native package uses its own application ID and data, preserving existing
 Linux installations. Its app-only gateway uses port 8315 and the same Android
 Keystore mutual-TLS mechanism, backed by an app-private Unix socket.
@@ -143,5 +144,24 @@ The development ID is `io.ampbox.muxterm.native.dev`; signed release builds use
 `io.ampbox.muxterm.native`. Model downloads and on-device inference are outside
 this integration. Crush follows its upstream FSL-1.1-MIT license; the exact
 license is included in the APK. Desktop/server builds also include the native
-harness. Native phone tools beyond the existing file and connection tools are
-separate integrations; this build does not promise a desktop Linux toolchain.
+harness.
+
+**Termux** in the app sidebar connects an optional local shell workspace. Install
+Termux from its official distribution, finish its bootstrap, allow the requested
+RUN_COMMAND permission, and enable external commands using the setup command
+shown by Chiso. Chiso runs its packaged executable under Termux's UID; no SSH,
+proot or Linux image is involved. Shells and agent files share that workspace.
+Install tools such as Git through Termux's package manager. Opt in to **Use phone
+API keys** to mirror saved keys over the paired, certificate-pinned connection;
+Termux subscription sign-in remains separate. **Forget** stops new connections
+without deleting Termux files or terminating its existing work.
+
+**Browser** opens app-owned web tabs on Android 9 or newer, in a separate
+WebView process and data directory. The native `browser_action` tool
+controls tabs, DOM inspection and element actions, JavaScript evaluation and
+explicit screenshots; screenshots require an open tab. Paired Termux agents reach the same browser through the
+app's authenticated transport. Browser pages have no Chiso native bridge, local
+file access, or app client certificate. Provider sign-in opens the system browser.
+An action with an unconfirmed result is never automatically resent; inspect the
+existing tab before another action. Android background and battery limits still
+apply.

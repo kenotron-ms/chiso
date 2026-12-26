@@ -314,8 +314,15 @@ func (h *Host) prepare(id string) error {
 		return err
 	}
 	providers := map[string]any{}
+	accounts, err := crush.ProviderAccounts()
+	if err != nil {
+		return err
+	}
 	if h.keys != nil {
 		for id, key := range h.keys() {
+			if accounts[id].SignedIn {
+				continue
+			}
 			// The upstream resolver parses a here-document word. Escape its
 			// expansion characters; quote marks would become key bytes.
 			literal := strings.NewReplacer("\\", "\\\\", "$", "\\$", "`", "\\`").Replace(key)

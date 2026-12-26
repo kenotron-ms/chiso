@@ -25,6 +25,7 @@ class NativeRuntimeService : Service() {
 
     private var process: Process? = null
     private var gateway: LocalRuntimeGateway? = null
+    private var browserBinding: NativeBrowserBinding? = null
     private var starting = false
     @Volatile private var stopped = false
     private lateinit var socket: File
@@ -56,7 +57,9 @@ class NativeRuntimeService : Service() {
     }
 
     private fun startNative() {
+        var ownBrowserBinding: NativeBrowserBinding? = null
         try {
+            val browserSocket = NativeBrowserBinding(this).also { ownBrowserBinding = it; browserBinding = it }.connect()
             val work = File(filesDir, "native").apply { mkdirs() }
             val home = File(work, "home").apply { mkdirs() }
             val runtime = File(work, "run").apply { mkdirs() }
@@ -75,6 +78,7 @@ class NativeRuntimeService : Service() {
                 "CRUSH_DISABLE_PROVIDER_AUTO_UPDATE" to "1",
                 "CHISO_NATIVE_HTTP_SOCKET" to socket.path,
                 "LD_LIBRARY_PATH" to lib,
+                "CHISO_BROWSER_CONTROL_SOCKET" to browserSocket,
             ))
             val child = synchronized(this) {
                 check(!stopped) { "Stopped" }
@@ -101,11 +105,19 @@ class NativeRuntimeService : Service() {
                 ready = true
                 starting = false
             }
+            Thread({
+                while (!stopped && child.isAlive) {
+                    val delay=runCatching { TermuxConnection.cycle(this) }.onFailure { android.util.Log.w("chiso-termux", "Connection unavailable", it) }.getOrDefault(5000L)
+                    try { Thread.sleep(delay) } catch (_: InterruptedException) { return@Thread }
+                }
+            }, "termux-connection").start()
             child.waitFor()
             if (!stopped) error = "Agent stopped"
         } catch (_: Exception) {
             if (!stopped) error = "Agent could not start"
         } finally {
+            ownBrowserBinding?.close()
+            if (browserBinding === ownBrowserBinding) browserBinding = null
             ready = false
             starting = false
             runCatching { gateway?.close() }
@@ -117,6 +129,8 @@ class NativeRuntimeService : Service() {
     @Synchronized override fun onDestroy() {
         stopped = true
         ready = false
+        browserBinding?.close()
+        browserBinding = null
         runCatching { gateway?.close() }
         val child = process
         process = null

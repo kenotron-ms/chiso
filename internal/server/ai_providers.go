@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	crush "github.com/charmbracelet/crush/chisoembedded"
 	"github.com/kenotron-ms/chiso/internal/ai"
@@ -43,8 +45,8 @@ func sharedProviderKey(p crush.Provider) (string, string) {
 	return "", "none"
 }
 
-// Keys stay on this execution host. They are never returned through a settings
-// response, model catalog, event, or remote-agent connection.
+// Public settings expose credential metadata only. Optional Termux key
+// mirroring uses its separate, explicitly paired private transport.
 func sharedProviderKeys() map[string]string {
 	sharedProviderMu.Lock()
 	defer sharedProviderMu.Unlock()
@@ -73,21 +75,43 @@ func (s *Server) handleAIProviders(w http.ResponseWriter, r *http.Request) {
 	sharedProviderMu.Lock()
 	defer sharedProviderMu.Unlock()
 	type connection struct {
-		ID         string `json:"id"`
-		Name       string `json:"name"`
-		Configured bool   `json:"configured"`
-		Source     string `json:"source"`
-		Saved      bool   `json:"saved"`
+		ID               string `json:"id"`
+		Name             string `json:"name"`
+		Configured       bool   `json:"configured"`
+		Source           string `json:"source"`
+		Saved            bool   `json:"saved"`
+		APIKey           bool   `json:"apiKey"`
+		Subscription     bool   `json:"subscription"`
+		SignedIn         bool   `json:"signedIn"`
+		SubscriptionName string `json:"subscriptionName,omitempty"`
 	}
 	providers := []connection{}
+	accounts := map[string]crush.ProviderAccount{}
+	subscriptions := map[string]string{}
+	if nativeProviderOnly() {
+		var err error
+		accounts, err = crush.ProviderAccounts()
+		if err != nil {
+			writeAIError(w, 503, "Provider status unavailable")
+			return
+		}
+		subscriptions = crush.SubscriptionProviders()
+	}
+	seen := map[string]bool{}
 	for _, p := range crush.ProviderCatalog() {
-		// Multi-field cloud account setup and subscription logins stay with the
-		// harness. This surface configures reusable API keys only.
+		// Fixed-endpoint API keys are reusable; native mobile also exposes the
+		// bundled provider login flows.
 		if !p.FixedEndpoint || !providerEnvName.MatchString(p.Env) {
 			continue
 		}
 		key, source := sharedProviderKey(p)
-		providers = append(providers, connection{p.ID, p.Name, key != "", source, sharedProviderStore(p.ID).Present()})
+		providers = append(providers, connection{ID: p.ID, Name: p.Name, Configured: key != "" || accounts[p.ID].SignedIn, Source: source, Saved: sharedProviderStore(p.ID).Present(), APIKey: true, Subscription: subscriptions[p.ID] != "", SignedIn: accounts[p.ID].SignedIn, SubscriptionName: subscriptions[p.ID]})
+		seen[p.ID] = true
+	}
+	for _, id := range []string{"copilot", "grok", "hyper"} {
+		if name := subscriptions[id]; name != "" && !seen[id] {
+			providers = append(providers, connection{ID: id, Name: name, Configured: accounts[id].SignedIn, SignedIn: accounts[id].SignedIn, Subscription: true, SubscriptionName: name})
+		}
 	}
 	writeAIJSON(w, http.StatusOK, providers)
 }
@@ -108,8 +132,37 @@ func (s *Server) handleAIProviderKey(w http.ResponseWriter, r *http.Request) {
 		writeAIError(w, http.StatusNotFound, "Unknown provider")
 		return
 	}
+	var key string
+	if r.Method != http.MethodDelete {
+		var req struct {
+			APIKey string `json:"apiKey"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req) != nil || strings.TrimSpace(req.APIKey) == "" || strings.ContainsAny(req.APIKey, "\x00\r\n") {
+			writeAIError(w, 400, "Enter an API key")
+			return
+		}
+		key = req.APIKey
+		if s.providerAuth != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			err := s.prepareNativeAPIKey(ctx, id)
+			cancel()
+			if err != nil {
+				writeAIError(w, 409, "Finish the current sign-in")
+				return
+			}
+		}
+	}
 	sharedProviderMu.Lock()
 	var err error
+	// Fence phone imports before an explicit edit, even if the later key write fails.
+	if nativeProviderOnly() {
+		err = markNativeProviderOwned(id)
+	}
+	if err != nil {
+		sharedProviderMu.Unlock()
+		writeAIError(w, 500, "Could not save provider")
+		return
+	}
 	if r.Method == http.MethodDelete {
 		if id == "anthropic" {
 			_, err = s.ai.ClearKey()
@@ -117,18 +170,10 @@ func (s *Server) handleAIProviderKey(w http.ResponseWriter, r *http.Request) {
 			err = sharedProviderStore(id).Clear()
 		}
 	} else {
-		var req struct {
-			APIKey string `json:"apiKey"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&req) != nil || strings.TrimSpace(req.APIKey) == "" || strings.ContainsAny(req.APIKey, "\x00\r\n") {
-			sharedProviderMu.Unlock()
-			writeAIError(w, http.StatusBadRequest, "Enter an API key")
-			return
-		}
 		if id == "anthropic" {
-			_, err = s.ai.SaveKey(req.APIKey)
+			_, err = s.ai.SaveKey(key)
 		} else {
-			err = sharedProviderStore(id).Save(req.APIKey)
+			err = sharedProviderStore(id).Save(key)
 		}
 	}
 	sharedProviderMu.Unlock()
@@ -137,6 +182,11 @@ func (s *Server) handleAIProviderKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sdkChats.reads.invalidate()
+	if s.termux != nil && s.termux.manager.Status().State == "connected" {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		_ = s.syncTermuxProviders(ctx)
+		cancel()
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeAIJSON(w, http.StatusOK, map[string]bool{"saved": r.Method != http.MethodDelete})
 }
