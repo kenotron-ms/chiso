@@ -28,6 +28,7 @@ CGO_ENABLED=1 GOOS=android GOARCH="$arch" CC="$cc" GOMAXPROCS=${GOMAXPROCS:-2} \
     go -C "$repo" build -p 2 -modfile="$modfile" -mod=mod -tags android_local -trimpath \
     -ldflags="-s -w -X main.version=$version" \
     -o "$payload/jniLibs/$abi/libchiso-native.so" ./cmd/chiso
+cp "$repo/desktop/assets/automation.js" "$payload/assets/native/browser-automation.js"
 cp "$repo/native/crush/upstream-LICENSE.md" "$payload/assets/native/crush-LICENSE.md"
 CGO_ENABLED=1 GOOS=android GOARCH="$arch" CC="$cc" \
     python3 "$repo/native/crush/notices.py" "$modfile" "$payload/assets/native/third-party-notices.txt"

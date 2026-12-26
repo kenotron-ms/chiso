@@ -75,6 +75,7 @@ class NativeRuntimeService : Service() {
                 "CRUSH_DISABLE_PROVIDER_AUTO_UPDATE" to "1",
                 "CHISO_NATIVE_HTTP_SOCKET" to socket.path,
                 "LD_LIBRARY_PATH" to lib,
+                "CHISO_BROWSER_CONTROL_SOCKET" to NativeBrowser.obtain(this).socketPath,
             ))
             val child = synchronized(this) {
                 check(!stopped) { "Stopped" }
@@ -101,6 +102,12 @@ class NativeRuntimeService : Service() {
                 ready = true
                 starting = false
             }
+            Thread({
+                while (!stopped && child.isAlive) {
+                    val delay=runCatching { TermuxConnection.cycle(this) }.onFailure { android.util.Log.w("chiso-termux", "Connection unavailable", it) }.getOrDefault(5000L)
+                    try { Thread.sleep(delay) } catch (_: InterruptedException) { return@Thread }
+                }
+            }, "termux-connection").start()
             child.waitFor()
             if (!stopped) error = "Agent stopped"
         } catch (_: Exception) {

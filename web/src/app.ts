@@ -1,3 +1,4 @@
+import { providerOnlyUI } from './lib/native-phone.js';
 import { inertWhen, hasModalBackground } from './lib/inert-background.js';
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
@@ -2958,6 +2959,15 @@ export class ChisoApp extends LitElement {
     this._closeDrawer();
   };
   private _onTerminalOpen = (): void => {
+    if (providerOnlyUI()) {
+      const termux=store.workspaces.filter(workspace=>workspace.workspaceId.startsWith('termux:phone/'));
+      const workspace=termux.find(workspace=>workspace.paneCount>0)||termux[0];
+      if (workspace) {
+        this._onWorkspaceSelected(new CustomEvent('workspace-switch',{detail:{workspaceId:workspace.workspaceId}}));
+        this._syncTerminalConnection();
+        return;
+      }
+    }
     this._selectMainSurface(null);
     this._closeDrawer();
     // Bootstrap owns attachment; never queue a create during recovery.

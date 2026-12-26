@@ -24,6 +24,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/chatattachments"
 	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/identity"
+	"github.com/kenotron-ms/chiso/internal/termuxbridge"
 )
 
 func init() {
@@ -93,16 +94,20 @@ type Config struct {
 	// The concrete transport is adapted to this interface in cmd/chiso, so
 	// internal/server never imports internal/transport/ssh or internal/deploy.
 	Remotes RemoteTransport
+	// Termux is set only by the Android app-owned native entrypoint.
+	Termux *termuxbridge.Manager
 }
 
 // Server is the HTTP server for chiso.
 type Server struct {
-	listener net.Listener
-	addr     string
-	noAuth   bool
-	mux      *http.ServeMux
-	hub      *Hub
-	tunnels  *TunnelRegistry
+	providerAuth *providerAuthController
+	termux       *nativeTermux
+	listener     net.Listener
+	addr         string
+	noAuth       bool
+	mux          *http.ServeMux
+	hub          *Hub
+	tunnels      *TunnelRegistry
 
 	// publications holds live public file publications. A SIBLING of
 	// tunnels, never a widening of it: a tunnel forwards to a port and stays
@@ -235,6 +240,9 @@ func New(cfg Config) *Server {
 	s.agentLibrary = newAgentLibrary()
 	s.agentVersions = &codingAgentVersionCache{disabled: s.cfg.AgentUpdates.Disabled, slots: s.agentLibrary.slots}
 	s.sdkChats.libraryEnabled = func(id string) bool {
+		if nativeProviderOnly() && id == "crush" {
+			return true
+		}
 		l := s.agentLibrary
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -333,7 +341,13 @@ func New(cfg Config) *Server {
 	// Protected routes: loopback bypass, else a valid session (cookie or
 	// bearer token) is required — see internal/server/authmiddleware.go.
 	s.mux.Handle("GET /api/config", protect(http.HandlerFunc(s.handleGetConfig)))
+	if cfg.Termux != nil {
+		s.installNativeTermux(cfg.Termux, protect)
+	}
 	s.registerConnectionSetupRoutes(protect)
+	if nativeProviderOnly() {
+		s.installNativeProviderAuth(protect)
+	}
 	s.mux.Handle("PATCH /api/config", protect(http.HandlerFunc(s.handlePatchConfig)))
 
 	// Opt-in AI capability. Deliberately a separate route family from
@@ -699,6 +713,7 @@ func (s *Server) Handler() http.Handler {
 // It performs a graceful shutdown with a 5-second timeout and returns nil
 // when the server closes normally.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	defer s.providerAuth.close()
 	defer s.cancelResolveSignin()
 	srv := &http.Server{
 		Addr:              s.addr,

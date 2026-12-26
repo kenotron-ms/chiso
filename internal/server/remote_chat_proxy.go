@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/termuxbridge"
 	"github.com/kenotron-ms/chiso/internal/transport"
 )
 
@@ -30,8 +32,9 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	hostID := r.PathValue("id")
 	rest := strings.TrimPrefix(r.URL.Path, "/api/remote-chat/"+hostID)
 	libraryRead := r.Method == http.MethodGet && (rest == "/api/ai/library" || rest == "/api/ai/library/events") && humanBrowserRequest(r)
+	providerSetup := humanBrowserRequest(r) && (rest == "/api/ai/providers" || strings.HasPrefix(rest, "/api/ai/providers/") || rest == "/api/config" || rest == "/api/ai/library/crush/refresh")
 	resolveReadiness := r.Method == http.MethodGet && rest == "/api/resolve/readiness"
-	if !strings.HasPrefix(rest, "/api/sdk-") && rest != "/api/chat-ui/navigate" && rest != "/api/notifications" && !libraryRead && !resolveReadiness {
+	if !strings.HasPrefix(rest, "/api/sdk-") && rest != "/api/chat-ui/navigate" && rest != "/api/notifications" && !libraryRead && !resolveReadiness && !providerSetup {
 		http.NotFound(w, r)
 		return
 	}
@@ -126,6 +129,9 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	response, err := transport.RoundTrip(out)
 	if err != nil {
+		if errors.Is(err, termuxbridge.ErrNotReady) {
+			w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
+		}
 		if discovery {
 			receipt := sdkID()
 			operation := "settings"

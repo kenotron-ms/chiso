@@ -229,6 +229,11 @@ func libraryConfigPaths(d libraryAgentDefinition) []string {
 			paths = []string{filepath.Join(root, "crush.json"), filepath.Join(root, "crushrc")}
 		}
 	}
+	if d.ID == "crush" {
+		if root := os.Getenv("CRUSH_GLOBAL_DATA"); root != "" {
+			paths = append(paths, filepath.Join(root, "crush.json"))
+		}
+	}
 	if d.ID == "codex" {
 		if root := os.Getenv("CODEX_HOME"); root != "" {
 			paths = []string{filepath.Join(root, "auth.json"), filepath.Join(root, "config.toml")}
@@ -302,6 +307,9 @@ func (s *Server) reconcileLibraryAgent(id string, force ...bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a = l.records[id]
+	if runtime.GOOS == "android" && id == "crush" {
+		a.Enabled = true
+	}
 	if uncertainty != "" {
 		if a.localBackoff == 0 {
 			a.localBackoff = time.Minute

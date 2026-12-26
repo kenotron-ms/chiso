@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { DEFAULT_RESOLVED_CONFIG, type ResolvedConfig } from '../lib/config.js';
 import { completeAgentOnboarding } from '../lib/agent-onboarding.js';
 import { store } from '../state.js';
+import { providerOnlyUI } from '../lib/native-phone.js';
 import './chiso-agent-library.js';
 import './chiso-provider-settings.js';
 import '../ui/button.js';
@@ -44,12 +45,12 @@ export class ChisoAgentOnboarding extends LitElement {
     return html`<header>Welcome to Chiso</header>
       <main class=${this.loading ? 'loading' : ''}>
         ${this.loading ? html`<chiso-ui-feedback kind=${this.loadError ? 'error' : 'loading'}>${this.loadError || 'Getting ready…'}${this.loadError ? html`<chiso-ui-button slot="action" @click=${()=>this.dispatchEvent(new CustomEvent('onboarding-retry',{bubbles:true,composed:true}))}>Try again</chiso-ui-button>` : ''}</chiso-ui-feedback>`
-          : html`<div class="library"><chiso-provider-settings></chiso-provider-settings><chiso-agent-library onboarding .config=${this.config}></chiso-agent-library></div>`}
+          : html`<div class="library"><chiso-provider-settings .config=${this.config} ?onboarding=${providerOnlyUI()}></chiso-provider-settings>${providerOnlyUI() ? '' : html`<chiso-agent-library onboarding .config=${this.config}></chiso-agent-library>`}</div>`}
       </main>
       ${this.loading ? html`<footer><chiso-ui-button variant="quiet" @click=${()=>this.dispatchEvent(new CustomEvent('onboarding-terminal',{bubbles:true,composed:true}))}>Use terminal</chiso-ui-button></footer>` : html`<footer>
         ${this.error ? html`<chiso-ui-feedback kind="error" local>${this.error}<chiso-ui-button slot="action" variant="quiet" @click=${()=>this.dispatchEvent(new CustomEvent('onboarding-terminal',{bubbles:true,composed:true}))}>Use terminal</chiso-ui-button></chiso-ui-feedback>` : ''}
         <chiso-ui-button variant="quiet" ?disabled=${this.saving} @click=${()=>void this.skip()}>${this.saving ? 'Saving…' : 'Skip for now'}</chiso-ui-button>
-        <p>More agents in AI settings</p>
+        ${providerOnlyUI() ? '' : html`<p>More agents in AI settings</p>`}
       </footer>`}`;
   }
 }

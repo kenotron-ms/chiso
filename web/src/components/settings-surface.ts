@@ -1,10 +1,11 @@
 import './execution-connections.js';
 import './chiso-agent-library.js';
 import './chiso-provider-settings.js';
+import { providerOnlyUI } from '../lib/native-phone.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
-import { LitElement, html, css, type PropertyValues } from 'lit';
+import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { PALETTES } from '../lib/theme.js';
 import { APP_THEMES, BACKDROPS, appThemeScheme, backdropImage, type AppThemeId, type AppThemeMode, type BackdropId } from '../lib/app-appearance.js';
@@ -1188,7 +1189,7 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _renderAI() {
-    return html`<chiso-provider-settings></chiso-provider-settings><chiso-agent-library .config=${this.config} @config-saved=${(event:CustomEvent<ResolvedConfig>)=>{this.config=event.detail;}}></chiso-agent-library>`;
+    return html`<chiso-provider-settings .config=${this.config} @config-saved=${(event:CustomEvent<ResolvedConfig>)=>{this.config=event.detail;}}></chiso-provider-settings>${providerOnlyUI() ? nothing : html`<chiso-agent-library .config=${this.config} @config-saved=${(event:CustomEvent<ResolvedConfig>)=>{this.config=event.detail;}}></chiso-agent-library>`}`;
   }
 
   // ── Voice ───────────────────────────────────────────────────────────────────

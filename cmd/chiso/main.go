@@ -71,6 +71,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
+	case "android-termux":
+		if err := runAndroidTermux(cfg.Args[0]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "android-serve":
 		if err := runAndroidNative(cfg.Args[0]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

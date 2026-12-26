@@ -1,3 +1,4 @@
+import { providerOnlyUI } from '../lib/native-phone.js';
 import { composeDraftMemory as promptMemory, composeDraftFailures as promptStorageFailures, retainedComposeFiles, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
@@ -596,15 +597,15 @@ export class ChisoNewChat extends LitElement {
   private renderModelPicker(models: ModelOption[], selectedModel: ModelOption | undefined, efforts: string[]) {
     const unified = this.harness === 'amplifier-unified';
     const effortIndex = Math.max(0, efforts.indexOf(this.effort || selectedModel?.defaultEffort || efforts[0]));
-    const modelLabel = selectedModel?.label || this.model || (this.catalog?.defaultModel ? `Default (${this.catalog.defaultModel})` : unified&&this.provider==='configured'?'Harness default':'Model');
+    const modelLabel = selectedModel?.label || this.model || (this.catalog?.defaultModel ? `Default (${this.catalog.defaultModel})` : unified&&this.provider==='configured'?(providerOnlyUI()?'Recommended':'Harness default'):'Model');
     const providerDescription = this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent';
     return html`<chiso-ui-choice-picker class="chat-picker settings-picker" label="Provider, model and thinking" .summary=${`${modelLabel}${this.effort ? ` · ${this.effort}` : ''}`} placement="above" panel-align="right">
-      <chiso-ui-choice-section heading="Provider" .description=${unified ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`}>
+      <chiso-ui-choice-section heading="Provider" .description=${providerOnlyUI() ? '' : unified ? '' : `${providerDescription} · managed by ${sdkHarnessLabel(this.harness)}`} >
         ${unified ? (this.catalog?.providers || []).map(value => this.pickerChoice(providerLabel(value), '', this.provider === value, () => { this.onModelChange(''); this.provider = value; void this.loadCatalog(); })) : nothing}
       </chiso-ui-choice-section>
       <chiso-ui-choice-section heading="Model" separated>
         <chiso-ui-choice-list>
-          ${this.pickerChoice(this.catalog?.defaultModel ? `Harness default (${this.catalog.defaultModel})` : 'Harness default', '', !this.customModel && !this.model, () => { this.onModelChange(''); if (unified) this.provider = 'configured'; })}
+          ${this.pickerChoice(this.catalog?.defaultModel ? `${providerOnlyUI()?'Recommended':'Harness default'} (${this.catalog.defaultModel})` : (providerOnlyUI()?'Recommended':'Harness default'), '', !this.customModel && !this.model, () => { this.onModelChange(''); if (unified) this.provider = 'configured'; })}
           ${this.model && !selectedModel && !this.customModel && !this.savedDefaultError ? this.pickerChoice(this.model, '', true, () => this.onModelChange(this.model)) : nothing}
           ${models.map(item => this.pickerChoice(item.label, item.id, !this.customModel && this.model === item.id, () => this.onModelChange(item.id)))}
           ${unified ? nothing : this.pickerChoice('Other model ID…', '', this.customModel, () => this.onModelChange('__custom__'))}
@@ -835,11 +836,11 @@ export class ChisoNewChat extends LitElement {
         <div class="composer-actions">
           <input class="file-input" type="file" multiple aria-label="Choose files to attach" @change=${this.onPick}>
           ${chatComposerAttachment(() => this.shadowRoot?.querySelector<HTMLInputElement>('.file-input')?.click(), this.acceptsImages ? () => void this.pasteImageFromClipboard() : undefined)}
-          <div class="compose-choices"><chiso-ui-choice-picker class="agent-picker" label="Agent" .summary=${sdkHarnessLabel(this.harness)} placement="above" appearance="plain" panel-align="left">
+          <div class="compose-choices">${providerOnlyUI() ? nothing : html`<chiso-ui-choice-picker class="agent-picker" label="Agent" .summary=${sdkHarnessLabel(this.harness)} placement="above" appearance="plain" panel-align="left">
             <chiso-ui-choice-section heading="Available agents"><chiso-ui-choice-list>${(this.startOptions || []).map(option => html`<chiso-ui-choice-item .label=${sdkHarnessLabel(option.harness)} ?selected=${this.harness === option.harness} @click=${(event:Event) => { this.userSelectedHarness = true; this.onHarnessChange(option.harness); (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); }}></chiso-ui-choice-item>`)}</chiso-ui-choice-list></chiso-ui-choice-section>
             ${this.discoveryFailed ? html`<chiso-ui-choice-section separated><chiso-ui-choice-item label="Retry settings" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); void this.loadStartOptions(); }}></chiso-ui-choice-item></chiso-ui-choice-section>` : nothing}
             <chiso-ui-choice-section separated><chiso-ui-choice-item label="Add or manage agents…" @click=${(event:Event) => { (event.currentTarget as HTMLElement).closest('chiso-ui-choice-picker')?.close(); this.openAgentSettings(); }}></chiso-ui-choice-item></chiso-ui-choice-section>
-          </chiso-ui-choice-picker>
+          </chiso-ui-choice-picker>`}
           ${this.catalog ? this.renderModelPicker(models, selectedModel, efforts) : nothing}</div>
           <chiso-ui-button class="send" size="small" icon-only variant="primary" accessible-label="Send message" ?disabled=${(!this.promptHasContent && !this.attachments.length) || this.busy || this.folderSelecting || (!this.catalogLoading && !!this.catalog && (this.savedDefaultError || this.unifiedChoiceIncomplete || (this.customModel && !this.model.trim()))) || this.attachments.some(a => a.uploading || !!a.error)} @click=${() => void this.send()}>${icon(ArrowUp,{size:16})}</chiso-ui-button>
         </div>

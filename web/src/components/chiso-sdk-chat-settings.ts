@@ -6,6 +6,7 @@ import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPathForHost } from '../lib/base-path.js';
+import { providerOnlyUI } from '../lib/native-phone.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import '../ui/choice-item.js';
 import '../ui/choice-list.js';
@@ -207,7 +208,7 @@ export class ChisoSDKChatSettings extends LitElement {
       </chiso-ui-choice-picker>`;
   }
   private choice(name: string, hint: string, selected: boolean, available: boolean, action: () => void) {
-    return html`<chiso-ui-choice-item .label=${name} .description=${available ? hint : 'Unavailable for this harness'} ?selected=${selected} ?disabled=${!available || this.loading || this.turnBusy} @click=${action}></chiso-ui-choice-item>`;
+    return html`<chiso-ui-choice-item .label=${name} .description=${available ? hint : providerOnlyUI()?'Unavailable':'Unavailable for this harness'} ?selected=${selected} ?disabled=${!available || this.loading || this.turnBusy} @click=${action}></chiso-ui-choice-item>`;
   }
   private unifiedExecution(settings: Settings) {
     const config = settings.unifiedConfiguration;
@@ -286,13 +287,13 @@ export class ChisoSDKChatSettings extends LitElement {
           ${this.choice('Plan', 'Explore and prepare a plan', mode === 'plan', s.modes.includes('plan') && (this.harness !== 'claude' || permission === 'read-only'), () => void this.select({ mode:'plan' }))}
         </chiso-ui-choice-section>
       </chiso-ui-choice-picker>`}
-      <chiso-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${model?.label || s.model || this.harness} placement="above" appearance="plain" panel-align="right">
+      <chiso-ui-choice-picker class="picker model-picker" label="Provider, model and thinking" .summary=${model?.label || s.model || (providerOnlyUI()?'Model':this.harness)} placement="above" appearance="plain" panel-align="right">
         ${this.harness === 'amplifier' ? html`
           <chiso-ui-choice-section heading="Bundle">${(s.bundles || []).map(value => this.choice(value, '', s.bundle === value, true, () => void this.select({ bundle:value })))}</chiso-ui-choice-section>
           <chiso-ui-choice-section heading="Provider" separated>${(s.providers || []).map(value => this.choice(providerLabel(value), '', s.provider === value, true, () => void this.select({ provider:value })))}</chiso-ui-choice-section>
-        ` : html`<chiso-ui-choice-section heading="Provider" .description=${`${this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent'} · managed by ${this.harness}`}></chiso-ui-choice-section>`}
+        ` : providerOnlyUI() ? nothing : html`<chiso-ui-choice-section heading="Provider" .description=${`${this.harness === 'codex' ? 'OpenAI' : this.harness === 'claude' ? 'Anthropic' : 'Configured in agent'} · managed by ${this.harness}`}></chiso-ui-choice-section>`}
         <chiso-ui-choice-section heading="Model" separated>
-          <chiso-ui-choice-list>${models.length ? models.map(item => this.choice(item.label, item.id, s.model === item.id, true, () => void this.select({ model:item.id, effort:item.defaultEffort || '' }))) : html`<chiso-ui-feedback local kind="empty" density="compact">No models advertised by this harness.</chiso-ui-feedback>`}</chiso-ui-choice-list>
+          <chiso-ui-choice-list>${models.length ? models.map(item => this.choice(item.label, item.id, s.model === item.id, true, () => void this.select({ model:item.id, effort:item.defaultEffort || '' }))) : html`<chiso-ui-feedback local kind="empty" density="compact">${providerOnlyUI()?'No models available':'No models advertised by this harness.'}</chiso-ui-feedback>`}</chiso-ui-choice-list>
         </chiso-ui-choice-section>
         ${efforts.length > 1 ? html`<chiso-ui-choice-section separated><chiso-ui-range-field label="Thinking" accessible-label="Thinking effort" .min=${0} .max=${efforts.length - 1} .value=${effortIndex} .valueLabels=${efforts} .minLabel=${efforts[0]} .maxLabel=${efforts[efforts.length - 1]} ?disabled=${this.loading || this.turnBusy} @change=${(event:Event) => void this.select({ effort:efforts[(event.target as ChisoUIRangeField).value] })}></chiso-ui-range-field></chiso-ui-choice-section>` : nothing}
       </chiso-ui-choice-picker>`;

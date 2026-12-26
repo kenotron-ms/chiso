@@ -1,0 +1,13 @@
+import type { Meta, StoryObj } from '@storybook/web-components-vite';
+import { html } from 'lit';
+import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
+import './chiso-provider-signin.js';
+const fixture:ApiFixture=()=>fixtureJSON({provider:'openai',state:'disconnected',signedIn:false});
+const meta:Meta={title:'Settings/Provider sign-in',component:'chiso-provider-signin',parameters:{layout:'padded',apiFixture:fixture},render:()=>html`<chiso-provider-signin provider="openai" name="ChatGPT"></chiso-provider-signin>`};
+export default meta;
+type Story=StoryObj;
+export const SignIn:Story={};
+export const Waiting:Story={parameters:{apiFixture:()=>fixtureJSON({provider:'copilot',state:'waiting',clientRef:'story-device',signedIn:false,url:'https://github.com/login/device',code:'ABCD-1234'})}};
+export const SignedIn:Story={parameters:{apiFixture:()=>fixtureJSON({provider:'openai',state:'signed-in',signedIn:true})}};
+export const Expired:Story={parameters:{apiFixture:()=>fixtureJSON({provider:'openai',state:'expired',signedIn:false})}};
+export const Phone:Story={...Waiting,globals:{viewport:{value:'phone390',isRotated:false}}};

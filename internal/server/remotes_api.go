@@ -514,6 +514,15 @@ func (s *Server) handleRemotesRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if id == termuxHostID && s.termux != nil {
+		if err := s.termux.manager.Forget(); err != nil {
+			writeRemotesError(w, 500, err)
+			return
+		}
+		writeRemotesJSON(w, 200, remoteRemoveResponse{ID: id, Action: "removed"})
+		return
+	}
+
 	if id == "" {
 		writeRemotesError(w, http.StatusBadRequest, errors.New("host id is required"))
 		return
@@ -643,6 +652,13 @@ func (s *Server) handleRemotesDisconnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	id := r.PathValue("id")
+	if id == termuxHostID && s.termux != nil {
+		if err := s.termux.manager.Forget(); err != nil {
+			writeRemotesError(w, 500, err)
+			return
+		}
+	}
+
 	if id == "" {
 		writeRemotesError(w, http.StatusBadRequest, errors.New("host id is required"))
 		return

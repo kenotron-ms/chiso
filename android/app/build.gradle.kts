@@ -163,6 +163,7 @@ tasks.configureEach {
 }
 
 dependencies {
+    implementation("androidx.webkit:webkit:1.11.0")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     implementation("androidx.core:core-ktx:1.12.0")
 
