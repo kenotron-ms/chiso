@@ -18,7 +18,7 @@ tmp_dir = "tmp"
   stop_on_error = false
 
   # Dirs to watch (Go source + the Vite output dir).
-  include_dir = ["cmd", "internal", "web/dist"]
+  include_dir = ["cmd", "internal", "native", "web/dist"]
   # "stamp" matches web/dist/build.stamp written by the rebuildSignal Vite
   # plugin after ALL outputs (main bundle, sw.js, workbox-*.js) are flushed.
   # One file → one rebuild, no cascading triggers from per-file Vite writes.

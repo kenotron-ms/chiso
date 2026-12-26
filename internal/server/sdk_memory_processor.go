@@ -77,7 +77,7 @@ func memoryProcessorCapability(selection memoryProcessorSelection) error {
 			return errors.New("the default provider does not match the qualified Copilot connection")
 		}
 		return nil
-	case "antigravity", "opencode", "pi", "deepseek", "amplifier-unified":
+	case "crush", "antigravity", "opencode", "pi", "deepseek", "amplifier-unified":
 		if selection.Provider != "configured" {
 			return errors.New("the default provider does not match the configured AI connection")
 		}

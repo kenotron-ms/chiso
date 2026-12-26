@@ -34,6 +34,7 @@ var version = "dev"
 var releaseBuild = "false"
 
 func main() {
+	configureNativeHTTPTransport()
 	cfg, err := ParseArgs(os.Args[1:])
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -68,6 +69,11 @@ func main() {
 	case "app-serve":
 		if err := runLocal(cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+	case "android-serve":
+		if err := runAndroidNative(cfg.Args[0]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	case "serve":

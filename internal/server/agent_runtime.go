@@ -20,7 +20,7 @@ import (
 
 var managedChatHarnesses = []string{
 	"codex", "claude", "copilot", "amplifier", "pi", "opencode", "deepseek",
-	"antigravity", "amplifier-unified",
+	"antigravity", "amplifier-unified", "crush",
 }
 
 func managedChatHarness(harness string) bool {
@@ -80,7 +80,7 @@ func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative
 	}
 	configuration, credentials, err := sdkRuntimeConfigIdentity(ctx, harness, freshNative)
 	observationErr = err
-	identity.Configuration, identity.Credentials = configuration, credentials
+	identity.Configuration, identity.Credentials = configuration, runtimeIdentityDigest([]any{credentials, sharedProviderKeys()})
 	identity.Known = err == nil && identity.Executable != "" && configuration != "" && credentials != ""
 	return identity
 }
@@ -88,6 +88,9 @@ func sdkRuntimeObservedIdentity(ctx context.Context, harness string, freshNative
 func sdkRuntimeExecutablePath(harness string) string {
 	command := ""
 	switch harness {
+	case "crush":
+		path, _ := os.Executable()
+		return path
 	case "codex", "claude":
 		command, _ = sdkAgentExecutable(harness)
 	case "copilot", "pi", "deepseek":
@@ -205,7 +208,7 @@ func (h *sdkChatHost) activeRuntimeChats(amplifier bool) []string {
 	defer h.mu.Unlock()
 	var active []string
 	for _, chat := range h.chats {
-		if (chat.Harness == "amplifier") == amplifier && (chat.State == "working" || chat.State == "starting") {
+		if chat.Harness != "crush" && (chat.Harness == "amplifier") == amplifier && (chat.State == "working" || chat.State == "starting") {
 			active = append(active, chat.ID)
 		}
 	}
@@ -300,6 +303,21 @@ func (h *sdkChatHost) runtimeStatus(harness string) agentRuntimeStatus {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	status := agentRuntimeStatus{Harness: harness, Scope: "shared", State: "not-started", ActiveChatsExact: true, Health: "unknown"}
+	if harness == "crush" {
+		status.Scope = "embedded"
+		status.InstanceID = fmt.Sprintf("embedded:%d", os.Getpid())
+		if h.crush.Running() {
+			status.State = "running"
+			status.Health = "healthy"
+		}
+		for _, c := range h.chats {
+			if c.Harness == "crush" && (c.State == "working" || c.State == "starting") {
+				status.ActiveChatIDs = append(status.ActiveChatIDs, c.ID)
+			}
+		}
+		status.ActiveChats = len(status.ActiveChatIDs)
+		return status
+	}
 	if harness == "amplifier" {
 		status.Scope = "amplifier"
 		if h.ampStopped {
@@ -318,7 +336,7 @@ func (h *sdkChatHost) runtimeStatus(harness string) agentRuntimeStatus {
 		status.InstanceID = fmt.Sprintf("shared:%d:%s", h.process.Process.Pid, h.sidecarInstanceID)
 	}
 	for _, chat := range h.chats {
-		if (chat.Harness == "amplifier") == (harness == "amplifier") && (chat.State == "working" || chat.State == "starting") {
+		if chat.Harness != "crush" && (chat.Harness == "amplifier") == (harness == "amplifier") && (chat.State == "working" || chat.State == "starting") {
 			status.ActiveChats++
 			status.ActiveChatIDs = append(status.ActiveChatIDs, chat.ID)
 		}
@@ -393,7 +411,7 @@ func (s *Server) handleAgentRuntimeAction(w http.ResponseWriter, r *http.Request
 	harness, action := r.PathValue("harness"), r.PathValue("action")
 	force := action == "force-restart"
 	var expectedInstanceID *string
-	if !managedChatHarness(harness) || (action != "stop" && action != "restart" && !force) {
+	if harness == "crush" || !managedChatHarness(harness) || (action != "stop" && action != "restart" && !force) {
 		http.Error(w, "unsupported agent runtime action", http.StatusBadRequest)
 		return
 	}

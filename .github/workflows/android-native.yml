@@ -1,0 +1,77 @@
+name: Android native agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        default: '0.0.1'
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      signed:
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_RELEASE_KEYSTORE_BASE64:
+        required: false
+      ANDROID_RELEASE_KEYSTORE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;29.0.14206865'
+      - run: npm --prefix web ci --prefer-offline
+      - name: Prepare version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version="${VERSION#v}"
+          echo "CHISO_ANDROID_VERSION=$version" >> "$GITHUB_ENV"
+          code=$(python3 android/runtime/metadata.py --version "$version" | python3 -c 'import json,sys;print(json.load(sys.stdin)["version_code"])')
+          echo "CHISO_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
+      - name: Restore release signing identity
+        if: inputs.signed
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE"
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/native-release.p12"
+          chmod 600 "$RUNNER_TEMP/native-release.p12"
+          echo "ANDROID_RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/native-release.p12" >> "$GITHUB_ENV"
+      - name: Build native APK
+        env:
+          SIGNED: ${{ inputs.signed }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          variant=phone
+          if [[ "$SIGNED" == true ]]; then variant=release; fi
+          bash android/build-native-apk.sh "$variant" "$RUNNER_TEMP/native-package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chiso-android-native-apk
+          path: ${{ runner.temp }}/native-package/*
+          if-no-files-found: error
+          retention-days: 7

@@ -186,6 +186,11 @@ func parseCommand(args []string) (Config, error) {
 	switch args[0] {
 	case "--help", "-h", "help":
 		return Config{Mode: "help"}, nil
+	case "android-serve":
+		if len(args) != 2 {
+			return Config{}, fmt.Errorf("android-serve requires a private socket path")
+		}
+		return Config{Mode: "android-serve", Args: args[1:]}, nil
 	case "serve":
 		return parseServe(args[1:])
 	case "app-serve":

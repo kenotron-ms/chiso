@@ -5,6 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val nativeBuild = project.findProperty("chisoNative") == "true"
+val nativeAbi = (project.findProperty("chisoNativeAbi") as String?) ?: "arm64-v8a"
+
 // The local Linux gateway is the default origin. Override at build time with:
 //   ./gradlew assemblePhone -PchisoUrl=https://your.host
 val chisoUrl: String = (project.findProperty("chisoUrl") as String?)
@@ -27,15 +30,16 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "io.ampbox.muxterm"
+        applicationId = if (nativeBuild) "io.ampbox.muxterm.native" else "io.ampbox.muxterm"
         minSdk = 26
         targetSdk = 34
         versionCode = releaseVersionCode ?: umlVersion.getProperty("version_code", "3").toInt()
         versionName = releaseVersion ?: umlVersion.getProperty("version", "unprepared")
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += if (nativeBuild) nativeAbi else "arm64-v8a" }
 
         buildConfigField("String", "CHISO_URL", "\"$chisoUrl\"")
         buildConfigField("boolean", "LOCAL_RUNTIME", "true")
+        buildConfigField("boolean", "NATIVE_RUNTIME", nativeBuild.toString())
     }
 
     buildFeatures {
@@ -77,6 +81,11 @@ android {
             applicationIdSuffix = ".dev"
         }
 
+        create("nativePhone") {
+            initWith(getByName("phone"))
+            matchingFallbacks += listOf("phone", "debug")
+        }
+
         // Retain the original prototype package only for developer upgrades.
         create("uml") {
             initWith(getByName("phone"))
@@ -103,8 +112,13 @@ android {
     }
 
     sourceSets.getByName("main") {
-        assets.srcDir(layout.buildDirectory.dir("uml/assets"))
-        jniLibs.srcDir(layout.buildDirectory.dir("uml/jniLibs"))
+        val payload = if (nativeBuild) "native" else "uml"
+        assets.srcDir(layout.buildDirectory.dir("$payload/assets"))
+        jniLibs.srcDir(layout.buildDirectory.dir("$payload/jniLibs"))
+    }
+    if (nativeBuild) {
+        sourceSets.getByName("nativePhone").manifest.srcFile("src/native/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/native/AndroidManifest.xml")
     }
 
     // UML and the network helpers are executable ELF files. Android permits
@@ -123,6 +137,12 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("uml")) 
 
 tasks.register("checkLocalRuntime") {
     doLast {
+        if (nativeBuild) {
+            check(layout.buildDirectory.file("native/jniLibs/$nativeAbi/libchiso-native.so").get().asFile.isFile) {
+                "Build the native payload with android/build-native-apk.sh"
+            }
+            return@doLast
+        }
         val generated = layout.buildDirectory.dir("uml").get().asFile
         val required = listOf("assets/uml/rootfs.imgz", "assets/uml/manifest.json", "assets/uml/boot.imgz",
             "assets/uml/application.imgz", "assets/uml/avf-kernel", "version.properties",

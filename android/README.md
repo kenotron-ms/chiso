@@ -119,3 +119,29 @@ upgrades also need temporary space for the new application image and APK.
 App-only transport restricts other Android app UIDs. Code running inside the guest
 can access the local Chiso backend; root on the host device is outside this boundary.
 Microphone and background battery behavior still depend on Android policy.
+
+## Native agent APK
+
+The separate native APK bundles Chiso and Crush in one Go executable, serves the
+existing web UI, and requires no Linux filesystem or Node/Python adapter. Only
+Crush is offered locally; provider API keys are configured in AI settings and
+models remain harness choices. Subscription sign-ins are not shared API keys.
+The native package uses its own application ID and data, preserving existing
+Linux installations. Its app-only gateway uses port 8315 and the same Android
+Keystore mutual-TLS mechanism, backed by an app-private Unix socket.
+
+Build with JDK 17, SDK/build-tools 34 and NDK 29.0.14206865:
+
+```sh
+ANDROID_HOME=/path/to/sdk bash android/build-native-apk.sh phone /absolute/artifacts
+# Emulator build:
+CHISO_ANDROID_NATIVE_ABI=x86_64 ANDROID_HOME=/path/to/sdk \
+  bash android/build-native-apk.sh phone /absolute/artifacts
+```
+
+The development ID is `io.ampbox.muxterm.native.dev`; signed release builds use
+`io.ampbox.muxterm.native`. Model downloads and on-device inference are outside
+this integration. Crush follows its upstream FSL-1.1-MIT license; the exact
+license is included in the APK. Desktop/server builds also include the native
+harness. Native phone tools beyond the existing file and connection tools are
+separate integrations; this build does not promise a desktop Linux toolchain.

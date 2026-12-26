@@ -33,6 +33,9 @@ func libraryRecoveryFor(a *libraryAgent, favorite *libraryFavorite) *libraryReco
 	panel := func(code, title, message string, actions ...libraryRecoveryAction) *libraryRecovery {
 		return &libraryRecovery{code, title, message, actions}
 	}
+	if a.ID == "crush" && a.Enabled && !a.Ready && !a.Checking {
+		return panel("provider-required", "Provider setup", "Add an API key in Providers", action("refresh", "Check connection"))
+	}
 	op := a.Operation
 	if libraryOperationPending(op) && !op.AuthConfirmed {
 		if op.State == "uncertain" {

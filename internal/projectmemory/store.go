@@ -202,7 +202,7 @@ func (store Store) saveRaw(project, bundle string, expected uint64, snapshot *Bu
 		return 0, err
 	}
 	revision := head + 1
-	if err := os.Link(file.Name(), revisionPath(directory, revision)); err != nil {
+	if err := publishRevision(file.Name(), revisionPath(directory, revision)); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return 0, ErrConflict
 		}

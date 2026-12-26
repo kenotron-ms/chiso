@@ -35,6 +35,8 @@ func init() {
 
 // Config holds the configuration for creating a new Server.
 type Config struct {
+	// Listener is used by the Android app-owned Unix transport.
+	Listener net.Listener
 	Addr     string
 	StaticFS fs.FS
 
@@ -95,11 +97,12 @@ type Config struct {
 
 // Server is the HTTP server for chiso.
 type Server struct {
-	addr    string
-	noAuth  bool
-	mux     *http.ServeMux
-	hub     *Hub
-	tunnels *TunnelRegistry
+	listener net.Listener
+	addr     string
+	noAuth   bool
+	mux      *http.ServeMux
+	hub      *Hub
+	tunnels  *TunnelRegistry
 
 	// publications holds live public file publications. A SIBLING of
 	// tunnels, never a widening of it: a tunnel forwards to a port and stays
@@ -185,6 +188,7 @@ func New(cfg Config) *Server {
 
 	s := &Server{
 		addr:           cfg.Addr,
+		listener:       cfg.Listener,
 		noAuth:         cfg.NoAuth,
 		mux:            http.NewServeMux(),
 		hub:            hub,
@@ -334,6 +338,9 @@ func New(cfg Config) *Server {
 
 	// Opt-in AI capability. Deliberately a separate route family from
 	// /api/config: the key goes in via PUT and only a derived Status comes out.
+	s.mux.Handle("GET /api/ai/providers", protect(http.HandlerFunc(s.handleAIProviders)))
+	s.mux.Handle("PUT /api/ai/providers/{provider}/key", protect(http.HandlerFunc(s.handleAIProviderKey)))
+	s.mux.Handle("DELETE /api/ai/providers/{provider}/key", protect(http.HandlerFunc(s.handleAIProviderKey)))
 	s.mux.Handle("GET /api/ai/status", protect(http.HandlerFunc(s.handleAIStatus)))
 	s.mux.Handle("PUT /api/ai/key", protect(http.HandlerFunc(s.handleAIPutKey)))
 	s.mux.Handle("DELETE /api/ai/key", protect(http.HandlerFunc(s.handleAIDeleteKey)))
@@ -757,7 +764,11 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- srv.ListenAndServe()
+		if s.listener != nil {
+			errCh <- srv.Serve(s.listener)
+		} else {
+			errCh <- srv.ListenAndServe()
+		}
 	}()
 
 	select {

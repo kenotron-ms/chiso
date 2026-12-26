@@ -1,13 +1,15 @@
 # Build a Linux filesystem, never install or start Chiso on the build host.
-FROM golang:1.26-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY native/crush/go.mod ./native/crush/go.mod
 RUN go mod download
 COPY guidance.go ./
 COPY context/output-quality.md ./context/output-quality.md
 COPY .amplifier/skills/chiso-coordination/SKILL.md ./.amplifier/skills/chiso-coordination/SKILL.md
 COPY cmd ./cmd
 COPY internal ./internal
+COPY native ./native
 COPY sdk-chat ./sdk-chat
 COPY web/embed.go ./web/embed.go
 COPY web/dist ./web/dist
@@ -38,6 +40,7 @@ RUN cd /application/sdk-chat \
     && npm ci --ignore-scripts --no-audit --no-fund --registry="$NPM_REGISTRY" --cache=/tmp/npm-cache \
     && rm -rf /tmp/npm-cache
 COPY --from=builder /chiso /application/bin/chiso
+COPY native/crush/upstream-LICENSE.md /application/licenses/Crush-LICENSE.md
 COPY android/runtime/guest-init.sh /application/guest-init
 COPY android/runtime/vsock-service.py /application/vsock-service.py
 COPY android/runtime/unified-supervisor.py /application/unified-supervisor.py

@@ -31,6 +31,7 @@ type libraryAgentDefinition struct {
 }
 
 var libraryAgents = []libraryAgentDefinition{
+	{"crush", "Crush", "", []string{".config/crush/crush.json", ".config/crush/crushrc"}},
 	{"codex", "Codex", "codex", []string{".codex/auth.json", ".codex/config.toml"}},
 	{"claude", "Claude Code", "claude", []string{".claude/.credentials.json", ".claude/settings.json"}},
 	{"antigravity", "Antigravity", "agy", []string{".config/antigravity", ".gemini"}},
@@ -147,6 +148,13 @@ func libraryCommand(d libraryAgentDefinition) string {
 // Discovery retains access errors instead of conflating them with absence.
 // Only declared PATH entries and known user installation directories are read.
 func libraryLocalFacts(d libraryAgentDefinition) (path, installation, fingerprint, uncertainty string) {
+	if d.ID == "crush" {
+		binary, err := os.Executable()
+		if err != nil {
+			return "", "unknown", "", "Embedded runtime unavailable"
+		}
+		return binary, "present", "embedded-crush-04b3db339972", ""
+	}
 	command := libraryCommand(d)
 	home, _ := os.UserHomeDir()
 	candidates := []string{command}
@@ -216,6 +224,11 @@ func libraryLocalFacts(d libraryAgentDefinition) (path, installation, fingerprin
 }
 func libraryConfigPaths(d libraryAgentDefinition) []string {
 	paths := append([]string{}, d.Config...)
+	if d.ID == "crush" {
+		if root := os.Getenv("CRUSH_GLOBAL_CONFIG"); root != "" {
+			paths = []string{filepath.Join(root, "crush.json"), filepath.Join(root, "crushrc")}
+		}
+	}
 	if d.ID == "codex" {
 		if root := os.Getenv("CODEX_HOME"); root != "" {
 			paths = []string{filepath.Join(root, "auth.json"), filepath.Join(root, "config.toml")}
@@ -281,6 +294,7 @@ func (s *Server) reconcileLibraryAgent(id string, force ...bool) {
 	if installationUncertainty != "" {
 		uncertainty = installationUncertainty
 	}
+	authFingerprint += sharedProviderStamp()
 	fingerprint += authFingerprint
 	defaults, _ := json.Marshal(s.aiHarnessDefault(id))
 	sum := sha256.Sum256(defaults)
@@ -902,6 +916,13 @@ func (s *Server) refreshLibraryAgent(ctx context.Context, id string) {
 	}
 }
 func (s *Server) refreshLibraryVersion(ctx context.Context, id string) {
+	if id == "crush" {
+		s.agentLibrary.mu.Lock()
+		s.agentLibrary.records[id].Version = "04b3db339972"
+		s.agentLibrary.mu.Unlock()
+		return
+	}
+
 	// Version work has its own coordinator/cache and never gates readiness.
 	l := s.agentLibrary
 	l.mu.Lock()

@@ -39,7 +39,7 @@ func (p Patch) Apply(base Config) (Config, error) {
 	}
 	if _, ok := p.fields["ai"]; ok {
 		switch base.AI.DefaultHarness {
-		case "codex", "claude", "copilot", "amplifier", "amplifier-unified", "pi", "opencode", "deepseek", "antigravity":
+		case "crush", "codex", "claude", "copilot", "amplifier", "amplifier-unified", "pi", "opencode", "deepseek", "antigravity":
 		default:
 			return Config{}, fmt.Errorf("ai.default_harness: unsupported harness %q", base.AI.DefaultHarness)
 		}
@@ -132,7 +132,7 @@ func patchHarnessDefaults(field reflect.Value, data json.RawMessage, verify bool
 	}
 	for _, harness := range patchKeys(entries) {
 		switch harness {
-		case "codex", "claude", "copilot", "amplifier", "amplifier-unified", "pi", "opencode", "deepseek", "antigravity":
+		case "crush", "codex", "claude", "copilot", "amplifier", "amplifier-unified", "pi", "opencode", "deepseek", "antigravity":
 		default:
 			return fmt.Errorf("%s: unsupported harness %q", path, harness)
 		}

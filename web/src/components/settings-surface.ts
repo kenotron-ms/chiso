@@ -1,5 +1,6 @@
 import './execution-connections.js';
 import './chiso-agent-library.js';
+import './chiso-provider-settings.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
@@ -1187,7 +1188,7 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _renderAI() {
-    return html`<chiso-agent-library .config=${this.config} @config-saved=${(event:CustomEvent<ResolvedConfig>)=>{this.config=event.detail;}}></chiso-agent-library>`;
+    return html`<chiso-provider-settings></chiso-provider-settings><chiso-agent-library .config=${this.config} @config-saved=${(event:CustomEvent<ResolvedConfig>)=>{this.config=event.detail;}}></chiso-agent-library>`;
   }
 
   // ── Voice ───────────────────────────────────────────────────────────────────

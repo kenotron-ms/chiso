@@ -89,6 +89,7 @@ archives:
     files:
       - README.md
       - LICENSE
+      - native/crush/upstream-LICENSE.md
       # The Amplifier chat sidecar is embedded in the binary and extracted at
       # runtime. Include its source and requirements in the archive as well so
       # the artifact describes the sidecar shipped with this release.
@@ -106,6 +107,7 @@ archives:
     files:
       - README.md
       - LICENSE
+      - native/crush/upstream-LICENSE.md
       # The Amplifier chat sidecar is embedded in the binary and extracted at
       # runtime. Include its source and requirements in the archive as well so
       # the artifact describes the sidecar shipped with this release.

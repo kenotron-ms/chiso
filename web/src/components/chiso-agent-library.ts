@@ -28,6 +28,7 @@ import '../ui/switch.js';
 import '../ui/feedback.js';
 import '../ui/text-field.js';
 import type { ChisoUITextField } from '../ui/text-field.js';
+import crush from '../assets/agent-library/icons/crush.png?url';
 import codex from '../assets/agent-library/icons/codex.png?url';
 import claude from '../assets/agent-library/icons/claude.png?url';
 import antigravity from '../assets/agent-library/icons/antigravity.png?url';
@@ -42,8 +43,8 @@ const unifiedPolicy=JSON.parse(policySource) as {loopbackHosts:string[]};
 export type { LibraryAgent } from '../lib/agent-library-store.js';
 interface AgentModel { id:string; label:string; efforts?:string[]; defaultEffort?:string; unlisted?:boolean }
 interface AgentCatalog { models:AgentModel[]; provider?:string; providers?:string[]; model?:string; defaultModel?:string }
-export const AGENT_LIBRARY_NAMES: Record<string,string> = {codex:'Codex',claude:'Claude Code',antigravity:'Antigravity',copilot:'GitHub Copilot',opencode:'OpenCode',pi:'Pi',deepseek:'DeepSeek Harness','amplifier-unified':'Amplifier'};
-const marks: Record<string, string> = { codex, claude, antigravity, copilot, opencode, pi, deepseek, 'amplifier-unified': amplifier };
+export const AGENT_LIBRARY_NAMES: Record<string,string> = {crush:'Crush',codex:'Codex',claude:'Claude Code',antigravity:'Antigravity',copilot:'GitHub Copilot',opencode:'OpenCode',pi:'Pi',deepseek:'DeepSeek Harness','amplifier-unified':'Amplifier'};
+const marks: Record<string, string> = { crush, codex, claude, antigravity, copilot, opencode, pi, deepseek, 'amplifier-unified': amplifier };
 const tileColors: Record<string,string> = Object.fromEntries(Object.keys(AGENT_LIBRARY_NAMES).map(id=>[id,`var(--ui-agent-tile-${id})`]));
 const contexts: Record<string, string> = { codex: 'ChatGPT', claude: 'Claude', antigravity: 'Google' };
 function description(a: LibraryAgent): string {
@@ -104,6 +105,11 @@ export class ChisoAgentLibrary extends LitElement {
       if(a)void this.action(a,'refresh');
       void this.ensureModels(true);
     }
+  };
+  private readonly providersChanged=():void=>{
+    const selected=this.agents.find(a=>a.id===this.selected);
+    if(selected)void this.action(selected,'refresh');
+    void this.ensureModels(true);
   };
   private unsubscribe?:()=>void;
   private modelRequest = 0;
@@ -215,6 +221,7 @@ export class ChisoAgentLibrary extends LitElement {
   `;
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener('chiso-providers-changed',this.providersChanged);
     document.addEventListener('pointerdown',this.runtimeOutside);
     this.unsubscribeRecovery=runtimeRecovery.subscribe(this.recoveryChanged);
     this.recovery=runtimeRecovery.state;
@@ -230,6 +237,7 @@ export class ChisoAgentLibrary extends LitElement {
     this.unsubscribe?.();
     this.unsubscribeRecovery?.();
     super.disconnectedCallback();
+    window.removeEventListener('chiso-providers-changed',this.providersChanged);
   }
   private async load(): Promise<void> {
     await agentLibrary.refresh();
@@ -374,7 +382,7 @@ export class ChisoAgentLibrary extends LitElement {
   private renderRefresh(a:LibraryAgent,busy:boolean) {
     return html`<div class="refresh-actions" role="group" aria-label="Runtime actions">
       <chiso-ui-button class="icon-button refresh" variant="quiet" icon-only accessible-label=${`Refresh ${a.name} status`} tooltip="Refresh status" ?disabled=${busy} @click=${() => void this.action(a, 'refresh')}>${icon(RefreshCw, { size: 18 })}</chiso-ui-button>
-      ${a.id!=='amplifier-unified'?html`<chiso-ui-button class="runtime-menu-trigger" variant="quiet" ?disabled=${this.onboardingSaving} icon-only accessible-label="Runtime actions" tooltip="Runtime actions" haspopup="menu" .expanded=${this.runtimeMenu} @click=${()=>{this.runtimeMenu=!this.runtimeMenu;}} @keydown=${(event:KeyboardEvent)=>{if(event.key==='ArrowDown'){event.preventDefault();this.runtimeMenu=true;}}}>${icon(ChevronDown,{size:16})}</chiso-ui-button>
+      ${!['amplifier-unified','crush'].includes(a.id)?html`<chiso-ui-button class="runtime-menu-trigger" variant="quiet" ?disabled=${this.onboardingSaving} icon-only accessible-label="Runtime actions" tooltip="Runtime actions" haspopup="menu" .expanded=${this.runtimeMenu} @click=${()=>{this.runtimeMenu=!this.runtimeMenu;}} @keydown=${(event:KeyboardEvent)=>{if(event.key==='ArrowDown'){event.preventDefault();this.runtimeMenu=true;}}}>${icon(ChevronDown,{size:16})}</chiso-ui-button>
       ${popupPresence(this.runtimeMenu?html`<chiso-ui-menu label="Runtime actions" .reference=${this.renderRoot.querySelector('.runtime-menu-trigger')} @menu-dismiss=${(event:CustomEvent<{restoreFocus:boolean}>)=>{event.stopPropagation();this.closeRuntimeMenu(event.detail.restoreFocus);}}>
         <chiso-ui-menu-item ?disabled=${busy} @click=${()=>{this.closeRuntimeMenu(true);void this.action(a,'refresh');}}>Refresh status</chiso-ui-menu-item>
         <chiso-ui-menu-item class="force-restart" tone="danger" ?disabled=${this.onboardingSaving||this.restarting||this.restartUncertain} @click=${()=>{this.closeRuntimeMenu();void this.openRestart(a);}}>Force restart…</chiso-ui-menu-item>

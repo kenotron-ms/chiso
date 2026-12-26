@@ -28,7 +28,7 @@ class LocalRuntimeService : Service() {
     enum class Stage { SYSTEM, APPLICATION, STARTING, READY, STOPPING, STOPPED, ERROR }
     data class InstallProgress(val stage: Stage, val bytes: Long = 0, val total: Long = 0)
     companion object {
-        const val URL = LocalRuntimeGateway.URL
+        val URL = LocalRuntimeGateway.URL
         private const val TAG = "chiso-uml"
         private const val CHANNEL = "chiso-local-runtime"
         private const val NOTIFICATION = 8314
