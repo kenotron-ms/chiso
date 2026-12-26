@@ -63,7 +63,7 @@ func RunPeer(ctx context.Context, opts PeerOptions) error {
 	if err != nil {
 		return err
 	}
-	if build != b.Build {
+	if build != b.Build || binary != b.Executable {
 		return errors.New("Workspace executable changed")
 	}
 	for _, dir := range []string{opts.Directory, opts.RuntimeDirectory} {
@@ -249,7 +249,7 @@ func (p *peer) handle(ctx context.Context, c net.Conn, control bool) {
 		if !bytes.Equal(owner.Raw, expected.Raw) {
 			return
 		}
-		if b.Build != p.info.Build {
+		if b.Build != p.info.Build || b.Executable != p.info.Binary {
 			_ = writeMessage(c, message{Kind: "replacing"})
 			p.cancel()
 			return

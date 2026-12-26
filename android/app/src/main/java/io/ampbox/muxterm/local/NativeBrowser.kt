@@ -83,9 +83,14 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { val id = tabs.values.find { it.view === v }?.id; if (id != null) closeTab(id); return true }
         }
         view.webChromeClient = object : WebChromeClient() { override fun onReceivedTitle(v: WebView, title: String?) { changed?.invoke() } }
+        val metrics=app.resources.displayMetrics
+        val width=active()?.view?.width?.takeIf { it>0 } ?: metrics.widthPixels
+        val height=active()?.view?.height?.takeIf { it>0 } ?: metrics.heightPixels
+        view.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(height,android.view.View.MeasureSpec.EXACTLY))
+        view.layout(0,0,width,height)
         val tab = Tab(UUID.randomUUID().toString(), context, view); tabs[tab.id] = tab
         if (!background || selected.isEmpty()) selected = tab.id
-        view.loadUrl(url); changed?.invoke(); return tab
+        view.loadUrl(url); changed?.invoke(); if(!background&&owner==null) NativeBrowserProcess.open(app); return tab
     }
     private fun checkMain() { check(Looper.myLooper() == Looper.getMainLooper()) }
     private fun tabJSON(tab: Tab) = JSONObject().put("id", tab.id).put("title", tab.view.title ?: "").put("url", tab.view.url ?: "about:blank").put("selected", selected == tab.id)
@@ -107,7 +112,7 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
         if (action == "new_tab") return ui(deadline, cancelled) { tabJSON(newTab(command.optString("url", "about:blank"), command.optBoolean("background"))) }
         val tab = ui(deadline, cancelled) { val id = command.optString("id"); require(id.isNotEmpty()) { "Choose a tab id" }; tabs[id] ?: error("Tab unavailable") }
         when (action) {
-            "select_tab" -> return ui(deadline, cancelled) { select(tab.id); tabJSON(tab) }
+            "select_tab" -> return ui(deadline, cancelled) { select(tab.id); NativeBrowserProcess.open(app); tabJSON(tab) }
             "navigate" -> return ui(deadline, cancelled) { navigate(tab, command.getString("url")); tabJSON(tab) }
             "back" -> return ui(deadline, cancelled) { tab.view.goBack(); tabJSON(tab) }
             "forward" -> return ui(deadline, cancelled) { tab.view.goForward(); tabJSON(tab) }

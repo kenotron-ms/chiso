@@ -17,6 +17,7 @@ const maxFrame = 1024 * 1024
 const handshakeTimeout = 8 * time.Second
 
 type Bootstrap struct {
+	Executable  string `json:"executable"`
 	ID          string `json:"id"`
 	Operation   string `json:"operation"`
 	Nonce       string `json:"nonce"`

@@ -36,7 +36,7 @@ object NativeBrowserProcess {
         return "chiso-browser-${Process.myUid()}-$id"
     }
     fun open(context: Context) {
-        context.startActivity(Intent(context, NativeBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(context, NativeBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 }
 

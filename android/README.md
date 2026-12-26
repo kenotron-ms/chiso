@@ -159,7 +159,7 @@ without deleting Termux files or terminating its existing work.
 **Browser** opens app-owned web tabs on Android 9 or newer, in a separate
 WebView process and data directory. The native `browser_action` tool
 controls tabs, DOM inspection and element actions, JavaScript evaluation and
-explicit screenshots. Paired Termux agents reach the same browser through the
+explicit screenshots; screenshots require an open tab. Paired Termux agents reach the same browser through the
 app's authenticated transport. Browser pages have no Chiso native bridge, local
 file access, or app client certificate. Provider sign-in opens the system browser.
 An action with an unconfirmed result is never automatically resent; inspect the

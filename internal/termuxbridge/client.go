@@ -142,7 +142,7 @@ func (m *Manager) Probe(ctx context.Context) (*PeerInfo, error) {
 	c, r, err := m.open(ctx, info, "probe")
 	if err == nil {
 		defer c.Close()
-		if r.Info == nil || r.Info.Generation != info.Generation || r.Info.Build != m.build {
+		if r.Info == nil || r.Info.Generation != info.Generation || r.Info.Build != m.build || r.Info.Binary != m.binary {
 			err = errors.New("Termux runtime changed")
 		}
 	}
@@ -281,7 +281,7 @@ func (m *Manager) Prepare(ctx context.Context) (*Launch, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := Bootstrap{ID: identityID(m.id.leaf), Operation: op, Nonce: nonce, Callback: ln.Addr().String(), Certificate: certificatePEM(m.id.leaf), Build: m.build}
+	b := Bootstrap{Executable: m.binary, ID: identityID(m.id.leaf), Operation: op, Nonce: nonce, Callback: ln.Addr().String(), Certificate: certificatePEM(m.id.leaf), Build: m.build}
 	p := &pendingBootstrap{bootstrap: b, listener: tls.NewListener(ln, m.id.server(nil)), expires: time.Now().Add(60 * time.Second)}
 	m.pending = p
 	m.saved.Enabled = true
@@ -404,7 +404,7 @@ func (m *Manager) acceptHello(p *pendingBootstrap, c net.Conn) {
 	}
 	info := *hello.Info
 	info.Certificate = certificatePEM(state.PeerCertificates[0])
-	if info.ID != p.bootstrap.ID || info.Build != m.build || !loopback(info.Address) || info.Generation == "" || !filepath.IsAbs(info.Home) || info.PID <= 0 {
+	if info.ID != p.bootstrap.ID || info.Build != m.build || info.Binary != m.binary || !loopback(info.Address) || info.Generation == "" || !filepath.IsAbs(info.Home) || info.PID <= 0 {
 		return
 	}
 	probe, reply, err := m.open(context.Background(), &info, "probe")
@@ -412,7 +412,7 @@ func (m *Manager) acceptHello(p *pendingBootstrap, c net.Conn) {
 		return
 	}
 	probe.Close()
-	if reply.Info.Build != m.build {
+	if reply.Info.Build != m.build || reply.Info.Binary != m.binary {
 		return
 	}
 	m.mu.Lock()
