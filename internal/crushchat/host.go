@@ -85,6 +85,14 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		return json.Marshal(map[string]string{"name": title, "source": "manual"})
 	case "options", "settings":
 		s.mu.Lock()
+		if err := h.prepare(s.id); err != nil {
+			s.mu.Unlock()
+			return nil, errors.New("Check provider settings")
+		}
+		if err := s.runtime.Reload(ctx); err != nil {
+			s.mu.Unlock()
+			return nil, errors.New("Check provider settings")
+		}
 		catalog := s.runtime.Catalog()
 		if s.model != "" {
 			catalog.Model = s.model
