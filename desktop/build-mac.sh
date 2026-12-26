@@ -17,6 +17,7 @@ app="desktop/bin/Muxterm.app"
 # Remove files from an earlier build, including formerly bundled Node and SDKs.
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp native/crush/upstream-LICENSE.md "$app/Contents/Resources/Crush-LICENSE.md"
 cp desktop/build/Info.plist "$app/Contents/Info.plist"
 cp desktop/build/Muxterm.icns "$app/Contents/Resources/Muxterm.icns"
 go build -o "$app/Contents/MacOS/muxterm-server" ./cmd/chiso

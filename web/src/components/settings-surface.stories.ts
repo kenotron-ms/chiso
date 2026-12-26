@@ -59,6 +59,7 @@ function fixtureForVoice(initialVoice: VoiceStatus): ApiFixture {
   let voice = initialVoice;
   const agents = Object.entries(AGENT_LIBRARY_NAMES).map(([id,name])=>({id,name,installation:id==='codex'?'present':'absent',enabled:id==='codex',auth:id==='codex'?'verified':'unknown',runtime:'stopped',revision:1,version:id==='codex'?'1.2.3':undefined,latestVersion:'1.2.4',updateAvailable:id==='codex'}));
   return ({ url, method, init }) => {
+    if(url.pathname.endsWith('/api/ai/providers'))return fixtureJSON([{id:'openai',name:'OpenAI',configured:true,source:'settings',saved:true}]);
     if (url.pathname.endsWith('/api/ai/library') && method === 'GET') return fixtureJSON({agents});
     if (url.pathname.endsWith('/api/ai/library/reconcile')) return fixtureJSON({},202);
     const selected=url.pathname.match(/\/api\/ai\/library\/([^/]+)(?:\/(refresh|enable|disable|install|update))?$/);

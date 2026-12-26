@@ -3723,7 +3723,7 @@ export class ChisoSDKChat extends LitElement {
     const control = this.settingsControl();
     if (!this.busy && control?.sendIssue) { this.error = control.sendIssue; return; }
     const sessionId = this.activeSession, wasBusy = this.busy;
-    const post = startChatInput({id:crypto.randomUUID(), sessionId, host:this.currentChatHost(sessionId)}, wasBusy, this.turnGeneration);
+    const post = startChatInput({id:crypto.randomUUID(), sessionId, host:this.currentChatHost(sessionId)}, wasBusy && this.chat?.harness!=='crush', this.turnGeneration);
     const { attempt, kind, generationId } = post;
     const { id, host } = attempt;
     const path = `/api/sdk-chats/${encodeURIComponent(sessionId)}`;
@@ -3957,8 +3957,8 @@ export class ChisoSDKChat extends LitElement {
   private sendVoiceButton() {
     const sideStart = this.sideMode && !!this.sideParentId && !this.sessionId;
     const hasMessage = this.draftHasContent || this.attachments.length > 0;
-    const mode = hasMessage ? this.busy ? 'steer' : 'send' : this.stopPending() || this.busy ? 'task-stop' : this.sideMode ? 'send' : 'voice-open';
-    const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : 'Send message';
+    const mode = hasMessage ? this.busy && this.chat?.harness!=='crush' ? 'steer' : 'send' : this.stopPending() || this.busy ? 'task-stop' : this.sideMode ? 'send' : 'voice-open';
+    const label = mode === 'voice-open' ? this.voiceOpenLabel() : mode === 'task-stop' ? this.stopPending() ? this.stopLabel(this.activityTurn()) : 'Stop current task' : mode === 'steer' ? 'Steer current task' : this.busy && this.chat?.harness==='crush' ? 'Queue message' : 'Send message';
     const disabled = sideStart ? !this.draftHasContent || this.startingSideChat
       : mode === 'voice-open' ? !this.voiceAvailable
       : mode === 'task-stop' ? this.stopPending() || !this.stopGeneration()
@@ -4149,7 +4149,7 @@ export class ChisoSDKChat extends LitElement {
       ${this.selectedAgent ? html`
       <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Steer delegated agent through root" placeholder="Ask the root to steer this agent…" .value=${live(this.pendingAgentDraft ?? this.agentDraft)} @input=${this.onAgentDraftInput} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void this.steerAgent(); } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div><div class="composer-controls">${this.dictationButton()}${this.sendAgentButton()}</div>` : html`
       ${this.attachments.length ? html`<div class="attachments" role="list" aria-label="Attached files">${this.attachments.map(a => html`<chiso-ui-attachment role="listitem" file-name=${a.file.name} preview-url=${a.preview ?? ''} state=${a.error ? 'error' : a.uploading ? 'uploading' : 'ready'} ?hide-status=${!!a.error} @attachment-remove=${() => this.removeAttachment(a.localId)}></chiso-ui-attachment>`)}</div>` : nothing}
-      <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
+      <div class="composer-row"><div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label=${this.busy && this.chat?.harness!=='crush' ? 'Steer running turn' : 'Message'} aria-autocomplete="list" aria-haspopup="listbox" aria-expanded=${slashSuggestions.length > 0} aria-controls=${slashSuggestions.length ? 'chat-slash-menu' : nothing} aria-activedescendant=${slashSuggestions.length ? `chat-slash-option-${this.slashSelection}` : nothing} placeholder=${this.busy ? this.chat?.harness==='crush' ? 'Queue a message…' : 'Steer this turn…' : `Message ${composerAgent}…`} .value=${live(this.pendingDraft ?? this.draft)} @input=${this.onDraftInput} @keydown=${this.onMessageKeyDown}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div></div>
       <div class="composer-controls">${sideStart ? html`<chiso-side-chat-start-settings .parentId=${this.sideParentId} .remoteHost=${this.sideRemoteHost} .tabId=${this.sideTabId} @side-start-selection=${(event:CustomEvent<SideChatSelection | null>) => { this.sideSelection = event.detail || undefined; this.requestUpdate(); }}></chiso-side-chat-start-settings>` : html`${this.attachmentPicker()}${this.sideMode ? html`<span class="side-agent-name">${sdkHarnessLabel(this.chat?.harness || 'codex')}</span>` : nothing}${keyed(this.chat?.harness, html`<chiso-sdk-chat-settings .deferLoad=${this.deferSettings} .sessionId=${this.sessionId} .remoteHost=${this.currentChatHost()} .harness=${this.chat?.harness || ''} .turnBusy=${this.busy} @settings-changed=${(event: CustomEvent<{model:string; models:{id:string; vision?:boolean}[]}>) => {
         this.amplifierVision = this.chat?.harness === 'amplifier-unified'
           ? event.detail.models?.find(model => model.id === event.detail.model)?.vision : undefined;

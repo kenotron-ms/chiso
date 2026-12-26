@@ -37,8 +37,8 @@ import javax.security.auth.x500.X500Principal
 class LocalRuntimeGateway(private val connectGuest: () -> GuestConnection) : Closeable {
     companion object {
         const val HOST = "localhost"
-        const val PORT = 8314
-        const val URL = "https://localhost:8314"
+        val PORT = if (BuildConfig.NATIVE_RUNTIME) 8315 else 8314
+        val URL = "https://localhost:$PORT"
         private const val SERVER_KEY = "chiso.uml.gateway.server.ec"
         private const val CLIENT_KEY = "chiso.uml.gateway.client.ec"
         @Volatile private var credentials: Credentials? = null

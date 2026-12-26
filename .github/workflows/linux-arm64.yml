@@ -78,8 +78,10 @@ jobs:
           readelf -h arm64-package/muxterm | grep -E 'Machine:.*AArch64'
           ldd arm64-package/muxterm | grep -F 'libpam.so.0 =>'
           cp README.md LICENSE arm64-package/
+          mkdir -p arm64-package/native/crush
+          cp native/crush/upstream-LICENSE.md arm64-package/native/crush/
           cp internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt arm64-package/internal/amplifierchat/sidecar/
-          tar -C arm64-package -czf chiso_linux_arm64.tar.gz chiso muxterm README.md LICENSE internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt
+          tar -C arm64-package -czf chiso_linux_arm64.tar.gz chiso muxterm README.md LICENSE native/crush/upstream-LICENSE.md internal/amplifierchat/sidecar/main.py internal/amplifierchat/sidecar/loop-live-requirements.txt
           cp chiso_linux_arm64.tar.gz muxterm_linux_arm64.tar.gz
           tar -tzf chiso_linux_arm64.tar.gz
           sha256sum muxterm_linux_arm64.tar.gz

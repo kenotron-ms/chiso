@@ -24,7 +24,7 @@ function fixture(state: ViewState): ApiFixture {
     error: id === 'codex' && state === 'failure' ? 'The agent reported a chat runtime failure' : undefined,
     operation: id === 'codex' && operationKind ? { id: '', kind: operationKind, state: 'running', workspace: 'preview' } : undefined,
   }));
-  const selected=agents[0];
+  const selected=agents.find(agent=>agent.id==='codex')!;
   const recovery:Record<string,LibraryAgent['recovery']>={
     unknown:{code:'unconfirmed',title:'Installation needs checking',message:'Chiso couldn’t confirm access to this agent’s files. Check access to the installation, then check again.',actions:[{kind:'refresh',label:'Check again'}]},
     failure:{code:'runtime-failed',title:'The agent needs attention',message:'The agent reported a problem while working. Check its connection or finish its setup before trying again.',actions:[{kind:'refresh',label:'Check again'},{kind:'enable',label:'Finish setup'}]},

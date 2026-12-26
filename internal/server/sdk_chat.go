@@ -27,6 +27,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/amplifierchat"
 	"github.com/kenotron-ms/chiso/internal/atomicfile"
 	"github.com/kenotron-ms/chiso/internal/config"
+	"github.com/kenotron-ms/chiso/internal/crushchat"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/projectmemory"
 	sdkchat "github.com/kenotron-ms/chiso/sdk-chat"
@@ -212,6 +213,7 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 }
 
 type sdkChatHost struct {
+	crush             *crushchat.Host
 	reads             sdkReadCache
 	memoryJobChats    sync.Map // job chat ID to registered Job provenance
 	purgeAdmission    sync.RWMutex
@@ -290,6 +292,16 @@ func sdkDataDir() string {
 }
 func newSDKChatHost() *sdkChatHost {
 	h := &sdkChatHost{dir: sdkDataDir(), chats: map[string]*sdkChat{}, projects: map[string]*sdkProject{}, streams: map[string]map[chan sdkEvent]struct{}{}, subscriptions: map[string]*sdkChatSubscription{}, inboxStreams: map[string]map[chan struct{}]struct{}{}, workItems: map[string]*sdkWorkItem{}, nameStreams: map[chan string]struct{}{}, nameLocks: map[string]*sync.Mutex{}, adapterLocks: map[string]*sync.Mutex{}, migrationLocks: map[string]*sync.Mutex{}, naming: map[string]bool{}, originTokens: map[string]string{}, originTokenChats: map[string]string{}, unifiedEvents: map[string]*unifiedEventProjection{}}
+	h.crush = crushchat.New(filepath.Join(h.dir, "crush"), sharedProviderKeys, func(fields map[string]any) {
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return
+		}
+		var event sdkEvent
+		if json.Unmarshal(data, &event) == nil {
+			h.appendEvent(event)
+		}
+	})
 	h.goalDispatch.ctx, h.goalDispatch.cancel = context.WithCancel(context.Background())
 	h.goals = openGoalLedger(h.dir)
 	h.socket = filepath.Join(h.dir, "sidecar.sock")
@@ -943,13 +955,16 @@ func sdkSidecarXDGEnv() []string {
 			entries = append(entries, "XDG_"+name+"="+userValue)
 		}
 	}
-	return entries
+	return append(entries, sharedProviderEnv()...)
 }
 func (h *sdkChatHost) ensure(harness string) error {
 	return h.ensureContext(context.Background(), harness)
 }
 
 func (h *sdkChatHost) ensureContext(ctx context.Context, harness string) error {
+	if harness == "crush" {
+		return nil
+	}
 	if harness == "codex" {
 		ctx = withNativeAuthWitness(ctx, true)
 	}
@@ -1294,7 +1309,7 @@ func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 			h.manualStopped = true
 		}
 		for _, c := range h.chats {
-			if c.Harness != "amplifier" && (c.State == "working" || c.State == "starting") {
+			if c.Harness != "amplifier" && c.Harness != "crush" && (c.State == "working" || c.State == "starting") {
 				c.State = "uncertain"
 				_ = h.saveLocked(c)
 				uncertain = append(uncertain, c.ID)
@@ -1308,6 +1323,9 @@ func (h *sdkChatHost) watch(cmd *exec.Cmd, done chan struct{}, harness string) {
 	log.Printf("sdk chat sidecar exited: %v", err)
 }
 func (h *sdkChatHost) close() {
+	if h.crush != nil {
+		h.crush.Close()
+	}
 	h.mu.Lock()
 	h.recoveryClosing = true
 	h.mu.Unlock()
@@ -1435,6 +1453,19 @@ func (h *sdkChatHost) callSDK(ctx context.Context, op string, args map[string]an
 	}
 	if newWork && !existingControl && h.libraryEnabled != nil && harness != "" && !h.libraryEnabled(harness) {
 		return nil, errors.New("Agent is unavailable for new input; check AI Settings")
+	}
+	if harness == "crush" {
+		if (op == "start" || op == "resume") && args["catalog"] != true {
+			if err := h.prepareCrushMCP(args); err != nil {
+				return nil, err
+			}
+		}
+		result, err := h.crush.Call(ctx, op, args)
+		var refused *crushchat.Refused
+		if errors.As(err, &refused) {
+			return nil, runtimeAdmissionRefused(refused.Reason)
+		}
+		return result, err
 	}
 	h.mu.Lock()
 	retainRuntime := existingControl && ((harness == "amplifier" && h.ampSup != nil && !h.ampStopped) || (harness != "amplifier" && h.running && !h.manualStopped))
@@ -1753,7 +1784,7 @@ func (h *sdkChatHost) resume(ctx context.Context, c *sdkChat) error {
 	}
 	if resumeHarness == "amplifier-unified" {
 		resumeParams["developerInstructions"] = coordinationInstructions
-	} else if resumeHarness == "pi" {
+	} else if resumeHarness == "pi" || resumeHarness == "crush" {
 		resumeParams["developerInstructions"] = conversationWorkInstructions
 	} else if resumeHarness == "codex" || resumeHarness == "claude" || resumeHarness == "copilot" {
 		resumeParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + goalResumeToolInstructions
@@ -2164,7 +2195,7 @@ func isSDKACPHarness(harness string) bool {
 }
 
 func isSDKConfiguredHarness(harness string) bool {
-	return harness == "pi" || harness == "opencode" || harness == "deepseek" || harness == "amplifier-unified" || isSDKACPHarness(harness)
+	return harness == "crush" || harness == "pi" || harness == "opencode" || harness == "deepseek" || harness == "amplifier-unified" || isSDKACPHarness(harness)
 }
 
 func sdkACPExecutable(harness string) string {
@@ -2570,6 +2601,11 @@ func (s *Server) inspectNewChatHarness(parent context.Context, harness string) b
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	switch harness {
+	case "crush":
+		home, _ := os.UserHomeDir()
+		data, err := s.sdkChatCatalog(ctx, harness, home, "", "configured", "")
+		var catalog workCatalog
+		return err == nil && json.Unmarshal(data, &catalog) == nil && len(catalog.Models) > 0
 	case "codex", "claude":
 		path, err := sdkAgentExecutable(harness)
 		if err != nil {
@@ -3239,7 +3275,7 @@ func (s *Server) handleSDKChats(w http.ResponseWriter, r *http.Request) {
 	startParams := map[string]any{"sessionId": c.ID, "harness": c.Harness, "cwd": c.ProjectPath, "openingTitle": c.Title, "sourceFolders": c.SourceFolders, "bundle": c.Bundle, "provider": amplifierProviderModule(c.Harness, c.Provider), "model": c.Model, "effort": c.Effort, "approval": c.Approval, "originToken": h.chatOriginToken(c.ID)}
 	if c.Harness == "amplifier-unified" {
 		startParams["developerInstructions"] = coordinationInstructions
-	} else if c.Harness == "pi" {
+	} else if c.Harness == "pi" || c.Harness == "crush" {
 		startParams["developerInstructions"] = conversationWorkInstructions
 	} else if c.Harness == "codex" || c.Harness == "claude" || c.Harness == "copilot" {
 		startParams["developerInstructions"] = conversationWorkInstructions + "\n\n" + goalResumeToolInstructions

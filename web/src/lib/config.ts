@@ -87,7 +87,7 @@ export interface ResolvedConfig {
     /** Live workspace preview density. 'off' also stops all preview traffic. */
     preview: 'full' | 'compact' | 'off';
   };
-  ai: { defaultHarness: 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity'; harnessDefaults: Record<string, AIHarnessDefault>; onboardingCompleted?: boolean };
+  ai: { defaultHarness: 'crush' | 'codex' | 'claude' | 'copilot' | 'amplifier' | 'amplifier-unified' | 'pi' | 'opencode' | 'deepseek' | 'antigravity'; harnessDefaults: Record<string, AIHarnessDefault>; onboardingCompleted?: boolean };
   keys: {
     nextSession: string;
     split: string;
@@ -207,7 +207,7 @@ export function newChatDefaultHarness(saved: ResolvedConfig['ai']['defaultHarnes
 }
 
 function defaultHarness(v: unknown): ResolvedConfig['ai']['defaultHarness'] {
-  return v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier' || v === 'amplifier-unified'
+  return v === 'crush' || v === 'codex' || v === 'claude' || v === 'copilot' || v === 'amplifier' || v === 'amplifier-unified'
     || v === 'pi' || v === 'opencode' || v === 'deepseek' || v === 'antigravity'
     ? v : DEFAULT_RESOLVED_CONFIG.ai.defaultHarness;
 }

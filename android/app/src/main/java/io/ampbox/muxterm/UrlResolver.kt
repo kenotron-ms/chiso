@@ -19,7 +19,7 @@ object UrlResolver {
     fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun resolveUrl(context: Context): String =
-        prefs(context).getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.CHISO_URL
+        if (BuildConfig.NATIVE_RUNTIME) io.ampbox.muxterm.local.LocalRuntimeGateway.URL else prefs(context).getString(KEY_URL, null)?.takeIf { it.isNotBlank() } ?: BuildConfig.CHISO_URL
 
     fun saveUrl(context: Context, url: String) {
         prefs(context).edit().putString(KEY_URL, url.trim()).apply()

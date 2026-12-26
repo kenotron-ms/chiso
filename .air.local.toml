@@ -22,7 +22,7 @@ tmp_dir = "tmp"
   send_interrupt = true
   kill_delay = "20s"
 
-  include_dir = ["cmd", "internal", "web/dist"]
+  include_dir = ["cmd", "internal", "native", "web/dist"]
   include_ext = ["go", "stamp"]
   exclude_dir = ["tmp", "vendor", "testdata", "web/src", "web/node_modules"]
   exclude_regex = ["_test\\.go$"]

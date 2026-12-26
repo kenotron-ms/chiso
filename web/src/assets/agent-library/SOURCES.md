@@ -25,3 +25,5 @@ e51e06079e62216c018ca7feb48bc1ff49c8359e86b88692609c6c694d3c13fc  icons/deepseek
 e29bbe33380ad1c1ada9134b52f229d30e9776d60481512c9d81f2bb6f37def9  icons/opencode.svg
 d266b2c1d2c7bf169ca30d438963b176fba16fea6263b9ac30c8302f34ad7ce7  icons/pi.svg
 ```
+
+Crush: [Charm publisher image](https://stuff.charm.sh/crush/charm-crush.png), original publisher bytes.

@@ -1,0 +1,129 @@
+package io.ampbox.muxterm.local
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.os.IBinder
+import io.ampbox.muxterm.MainActivity
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** One native Chiso process containing the bundled Go harness. */
+class NativeRuntimeService : Service() {
+    companion object {
+        @Volatile var ready = false
+            private set
+        @Volatile var error = ""
+            private set
+        private const val CHANNEL = "chiso-native-agent"
+    }
+
+    private var process: Process? = null
+    private var gateway: LocalRuntimeGateway? = null
+    private var starting = false
+    @Volatile private var stopped = false
+    private lateinit var socket: File
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    @Synchronized override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (starting || process?.isAlive == true) return START_NOT_STICKY
+        starting = true
+        stopped = false
+        error = ""
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Agent", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        startForeground(8315, Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Chiso")
+            .setContentText("Agent running").setContentIntent(open).setOngoing(true).build())
+        Thread({ startNative() }, "chiso-native-start").start()
+        return START_NOT_STICKY
+    }
+
+    private fun connect(): GuestConnection {
+        val client = LocalSocket()
+        try { client.connect(LocalSocketAddress(socket.path, LocalSocketAddress.Namespace.FILESYSTEM)) }
+        catch (e: Exception) { client.close(); throw e }
+        return GuestConnection(client.inputStream, client.outputStream,
+            { runCatching { client.shutdownOutput() }; Unit }, { client.close() })
+    }
+
+    private fun startNative() {
+        try {
+            val work = File(filesDir, "native").apply { mkdirs() }
+            val home = File(work, "home").apply { mkdirs() }
+            val runtime = File(work, "run").apply { mkdirs() }
+            socket = File(runtime, "http.sock")
+            val lib = applicationInfo.nativeLibraryDir
+            val builder = ProcessBuilder(File(lib, "libchiso-native.so").path, "android-serve", socket.path)
+                .directory(home).redirectErrorStream(true)
+            builder.environment().putAll(mapOf(
+                "HOME" to home.path, "TMPDIR" to cacheDir.path, "SHELL" to "/system/bin/sh",
+                "XDG_CONFIG_HOME" to File(work, "config").path,
+                "XDG_DATA_HOME" to File(work, "data").path,
+                "XDG_CACHE_HOME" to File(work, "cache").path,
+                "XDG_RUNTIME_DIR" to runtime.path,
+                "CRUSH_GLOBAL_CONFIG" to File(work, "crush-config").path,
+                "CRUSH_GLOBAL_DATA" to File(work, "crush-data").path,
+                "CRUSH_DISABLE_PROVIDER_AUTO_UPDATE" to "1",
+                "CHISO_NATIVE_HTTP_SOCKET" to socket.path,
+                "LD_LIBRARY_PATH" to lib,
+            ))
+            val child = synchronized(this) {
+                check(!stopped) { "Stopped" }
+                builder.start().also { process = it }
+            }
+            Thread({ drainGuest(child.inputStream, File(work, "runtime.log")) }, "chiso-native-output").start()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
+            var healthy = false
+            while (!stopped && child.isAlive && System.nanoTime() < deadline) {
+                healthy = runCatching {
+                    connect().use { connection ->
+                        connection.output.write("GET /api/health HTTP/1.1\r\nHost: localhost:8315\r\nConnection: close\r\n\r\n".toByteArray())
+                        connection.output.flush()
+                        connection.input.bufferedReader().readLine()?.contains(" 200 ") == true
+                    }
+                }.getOrDefault(false)
+                if (healthy) break
+                Thread.sleep(100)
+            }
+            check(healthy && !stopped) { "Agent could not start" }
+            synchronized(this) {
+                check(!stopped) { "Stopped" }
+                gateway = LocalRuntimeGateway { connect() }
+                ready = true
+                starting = false
+            }
+            child.waitFor()
+            if (!stopped) error = "Agent stopped"
+        } catch (_: Exception) {
+            if (!stopped) error = "Agent could not start"
+        } finally {
+            ready = false
+            starting = false
+            runCatching { gateway?.close() }
+            gateway = null
+            if (!stopped) stopSelf()
+        }
+    }
+
+    @Synchronized override fun onDestroy() {
+        stopped = true
+        ready = false
+        runCatching { gateway?.close() }
+        val child = process
+        process = null
+        child?.destroy()
+        if (child != null) Thread({
+            if (!child.waitFor(8, TimeUnit.SECONDS)) child.destroyForcibly()
+        }, "chiso-native-stop").start()
+        super.onDestroy()
+    }
+}

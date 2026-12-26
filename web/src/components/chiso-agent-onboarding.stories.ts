@@ -6,6 +6,7 @@ import { AGENT_LIBRARY_NAMES } from './chiso-agent-library.js';
 import './chiso-agent-onboarding.js';
 
 const fixture: ApiFixture = ({ url, method }) => {
+  if(url.pathname.endsWith('/api/ai/providers'))return fixtureJSON([{id:'openai',name:'OpenAI',configured:false,source:'none',saved:false}]);
   if (url.pathname.endsWith('/api/ai/library')) return fixtureJSON({
     full: true,
     agents: Object.entries(AGENT_LIBRARY_NAMES).map(([id, name]) => ({

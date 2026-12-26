@@ -141,6 +141,13 @@ class MainActivity : android.app.Activity() {
 
     /** Recents and old notification intents can restore this activity directly. */
     private fun openRuntimeWhenNeeded(): Boolean {
+        if (BuildConfig.NATIVE_RUNTIME) {
+            if (io.ampbox.muxterm.local.NativeRuntimeService.ready) return false
+            startActivity(Intent(this, io.ampbox.muxterm.local.NativeRuntimeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            finish()
+            return true
+        }
         if (!BuildConfig.LOCAL_RUNTIME || LocalRuntimeService.ready) return false
         startActivity(Intent(this, LocalRuntimeActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -476,7 +483,7 @@ class MainActivity : android.app.Activity() {
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
         val items = mutableListOf("Reload", "Change URL", alertsItem, "Exit")
-        if (BuildConfig.LOCAL_RUNTIME) items += getString(R.string.local_runtime_title)
+        if (BuildConfig.LOCAL_RUNTIME && !BuildConfig.NATIVE_RUNTIME) items += getString(R.string.local_runtime_title)
         AlertDialog.Builder(this)
             .setTitle("Chiso")
             .setItems(items.toTypedArray()) { _, which ->

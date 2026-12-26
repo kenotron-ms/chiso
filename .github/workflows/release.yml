@@ -130,15 +130,26 @@ jobs:
       version: ${{ github.ref_name }}
     secrets: inherit
 
+  android-native:
+    uses: ./.github/workflows/android-native.yml
+    with:
+      version: ${{ github.ref_name }}
+      signed: true
+    secrets: inherit
+
   android-app:
-    needs: [release, android-build]
+    needs: [release, android-build, android-native]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: chiso-android-linux-apk
           path: android-package
-      - name: Attach the signed local Linux app to GitHub Release
+      - uses: actions/download-artifact@v4
+        with:
+          name: chiso-android-native-apk
+          path: android-package
+      - name: Attach the signed Android apps to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
