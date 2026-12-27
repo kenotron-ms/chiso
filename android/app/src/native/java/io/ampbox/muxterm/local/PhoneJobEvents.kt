@@ -1,7 +1,9 @@
 package io.ampbox.muxterm.local
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.*
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
@@ -146,6 +148,8 @@ object PhoneJobEvents {
         locationServiceError=registrationRetry.isNotEmpty()
         if(!allowed){placesReady=places.isEmpty();return}
         places.forEach{entry->
+            // Recheck at the protected call in case the grant was revoked.
+            if(ContextCompat.checkSelfPermission(app,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return@forEach
             val trigger=entry.getJSONObject("trigger");val id=trigger.getString("id")
             if(id in registered||id in registering||SystemClock.elapsedRealtime()<(registrationRetry[id]?:0L))return@forEach
             val place=trigger.getJSONObject("location")

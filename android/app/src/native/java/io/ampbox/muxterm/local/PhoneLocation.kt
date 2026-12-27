@@ -21,7 +21,11 @@ object PhoneLocation {
     fun recent(context: Context): Location? {
         if(!fine(context))return null
         val manager=context.getSystemService(LocationManager::class.java)
-        return manager.getProviders(true).mapNotNull{runCatching{manager.getLastKnownLocation(it)}.getOrNull()}
+        return manager.getProviders(true).mapNotNull{provider->
+            // Recheck at the protected call in case the grant was revoked.
+            if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return@mapNotNull null
+            runCatching{manager.getLastKnownLocation(provider)}.getOrNull()
+        }
             .filter{it.hasAccuracy()&&SystemClock.elapsedRealtimeNanos()-it.elapsedRealtimeNanos in 0..30_000_000_000L}
             .minByOrNull{it.accuracy}
     }
@@ -46,6 +50,7 @@ object PhoneLocation {
             val provider=listOf(LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER,"fused").firstOrNull{it in available}
             if(provider==null){finish(null);return@post}
             runCatching {
+                if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){finish(null);return@runCatching}
                 if(Build.VERSION.SDK_INT>=30)manager.getCurrentLocation(provider,cancellation,context.mainExecutor){finish(it)}
                 else {
                     val listener=object: LocationListener {
