@@ -54,7 +54,6 @@ export type SettingsSection = 'appearance' | 'terminal' | 'notifications' | 'ai'
 const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'terminal', label: 'Terminal' },
-  { id: 'remotes', label: 'Terminal connections' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'ai', label: providerOnlyUI() ? 'Providers' : 'AI' },
   { id: 'execution', label: 'Sandboxes' },
@@ -701,7 +700,7 @@ export class ChisoSettingsSurface extends LitElement {
   @state() private _turnBusy = false;
   @state() private _turnMessage = '';
   @state() private _turnError = false;
-  private readonly _phoneConnectionChanged=()=>{if(this._section==='remotes'){this.requestUpdate();void this._loadRemotes();}};
+  private readonly _phoneConnectionChanged=()=>{if(this._section==='terminal'){this.requestUpdate();void this._loadRemotes();}};
   @state() private _remotes: RemotesList = EMPTY_REMOTES;
   @state() private _remotesError = '';
   @state() private _addTarget = '';
@@ -734,7 +733,7 @@ export class ChisoSettingsSurface extends LitElement {
     // this pane asking for it, so it is the only thing that refetches.
     window.addEventListener('chiso-phone-workspace',this._phoneConnectionChanged);
     this._unsubRemotes = remotesStore.subscribe(() => {
-      if (this._section === 'remotes') void this._loadRemotes();
+      if (this._section === 'terminal') void this._loadRemotes();
     });
   }
 
@@ -769,13 +768,14 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _setSection(section: SettingsSection): void {
+    if (section === 'remotes') section = 'terminal';
     this._section = section;
     if (this._visited.has(section)) return;
     this._visited.add(section);
     if (section === 'about') { void this._checkVersion(); void this._loadAutomaticUpdate(); }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
-    if (section === 'remotes') void this._loadRemotes();
+    if (section === 'terminal') void this._loadRemotes();
   }
 
   private async _selectSection(section: SettingsSection): Promise<void> {
@@ -1160,6 +1160,8 @@ export class ChisoSettingsSurface extends LitElement {
     const cfg = this.config;
     if (!cfg) return html``;
     return html`
+      ${this._renderRemotes()}
+      <div class="divider"></div>
       <p class="section-title">Terminal colors</p>
       ${this._renderThemeCards()}
       <div class="section-gap"><p class="section-title">Font</p>
@@ -1636,6 +1638,7 @@ export class ChisoSettingsSurface extends LitElement {
 
   /** GET /api/remotes — on open, on every host-state, after every mutation. */
   private async _loadRemotes(): Promise<void> {
+    if (providerOnlyUI()) return;
     // Deliberately the bare GET: ?probe=1 spends an ssh round trip per host
     // and belongs to the connect dialog (plan C.1). This pane serves whatever
     // the probe cache learned, and "unknown" simply offers Connect.
@@ -1849,6 +1852,7 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _renderRemotes() {
+    if(providerOnlyUI())return phoneSurfacesAvailable()?html`<div class="section-title">This phone</div><div class="r-row"><span class="r-dot ${phoneWorkspaceConnected()?'on':'off'}"></span><div class="r-main"><div class="r-name">Termux</div><div class="r-sub">${phoneWorkspaceConnected()?'Connected':'Not connected'}</div></div><div class="r-actions"><chiso-ui-button size="small" variant="secondary" @click=${()=>openPhoneSurface('termux')}>${phoneWorkspaceConnected()?'Manage':'Set up'}</chiso-ui-button></div></div>`:nothing;
     const connected = this._remotes.connected.filter(row=>row.id!=='termux:phone');
     // The error rows sit among the ssh-config rows rather than in a section of
     // their own, because that is where the host lives.
@@ -1860,7 +1864,6 @@ export class ChisoSettingsSurface extends LitElement {
     let first = connected.length === 0;
 
     return html`
-      ${phoneSurfacesAvailable()?html`<div class="section-title">This phone</div><div class="r-row"><span class="r-dot ${phoneWorkspaceConnected()?'on':'off'}"></span><div class="r-main"><div class="r-name">Termux</div><div class="r-sub">${phoneWorkspaceConnected()?'Connected':'Not connected'}</div></div><div class="r-actions"><chiso-ui-button size="small" variant="secondary" @click=${()=>openPhoneSurface('termux')}>${phoneWorkspaceConnected()?'Manage':'Set up'}</chiso-ui-button></div></div>`:nothing}
       ${this._remotesError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._remotesError}<chiso-ui-button slot="action" size="small" variant="secondary" @click=${() => void this._loadRemotes()}>Retry</chiso-ui-button></chiso-ui-feedback>` : ''}
       ${connected.length > 0
         ? html`
@@ -1878,7 +1881,7 @@ export class ChisoSettingsSurface extends LitElement {
             .map(row => this._renderDiscoveredRow(row))}
         `;
       })}
-      ${providerOnlyUI()?nothing:html`<div class="divider"></div>
+      <div class="divider"></div>
       <div class="section-title">Add a host</div>
       <chiso-ui-text-field
         type="text"
@@ -1890,8 +1893,7 @@ export class ChisoSettingsSurface extends LitElement {
         @keydown="${(e: KeyboardEvent) => { if (e.key === 'Enter') void this._addHost(); }}"
       ></chiso-ui-text-field>
       <div class="ai-actions"><chiso-ui-button variant="primary" ?disabled=${!this._addTarget.trim() || this._pending.has(ADD_HOST_KEY)} @click=${() => void this._addHost()}>Add host</chiso-ui-button></div>
-      ${this._addError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._addError}</chiso-ui-feedback>` : ''}`}
-
+      ${this._addError ? html`<chiso-ui-feedback class="settings-feedback" kind="error" appearance="panel" density="compact">${this._addError}</chiso-ui-feedback>` : ''}
     `;
   }
 
@@ -1914,7 +1916,6 @@ export class ChisoSettingsSurface extends LitElement {
             : section.id === 'about' ? this._renderAbout()
             : section.id === 'shortcuts' ? this._renderShortcuts()
             : section.id === 'notifications' ? this._renderNotifications()
-            : section.id === 'remotes' ? this._renderRemotes()
             : section.id === 'execution' ? html`<chiso-execution-connections></chiso-execution-connections>`
             : section.id === 'voice' ? this._renderVoice()
             : section.id === 'meetings' ? this._renderMeetings() : this._renderAI()}

@@ -146,7 +146,7 @@ this integration. Crush follows its upstream FSL-1.1-MIT license; the exact
 license is included in the APK. Desktop/server builds also include the native
 harness.
 
-**Termux** in Settings → **Terminal connections** connects an optional local shell workspace. Install
+**Termux** in Settings → **Terminal** connects an optional local shell workspace. Install
 Termux from its official distribution, finish its bootstrap, allow the requested
 RUN_COMMAND permission, and enable external commands using the setup command
 shown by Chiso. Chiso runs its packaged executable under Termux's UID; no SSH,

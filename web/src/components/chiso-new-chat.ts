@@ -525,7 +525,7 @@ export class ChisoNewChat extends LitElement {
   private openRemoteSettings() {
     this.pickerOpen = false;
     this.nodePickerOpen = false;
-    this.dispatchEvent(new CustomEvent('launcher-action', { detail:{action:'settings',section:'remotes'}, bubbles:true, composed:true }));
+    this.dispatchEvent(new CustomEvent('launcher-action', { detail:{action:'settings',section:'terminal'}, bubbles:true, composed:true }));
   }
   private onHarnessChange(value: SDKHarnessName) {
     const option = this.startOptions?.find(item => item.harness === value);

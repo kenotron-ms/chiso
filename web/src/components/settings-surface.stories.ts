@@ -261,7 +261,7 @@ const meta = {
   parameters: { layout:'fullscreen', apiFixture:fixtureForVoice(DEFAULT_VOICE_STATUS) },
   args: { section:'appearance' as SettingsSection },
   argTypes: {
-    section: { control:'select', options:[null,'appearance','terminal','notifications','ai','voice','meetings','remotes','shortcuts','about'] },
+    section: { control:'select', options:[null,'appearance','terminal','notifications','ai','voice','meetings','shortcuts','about'] },
   },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`
     <chiso-ui-dialog open size="wide" label="Settings">
@@ -382,17 +382,17 @@ export const VoiceAzureKeyMissing: Story = {
   args: { section:'voice' },
   parameters: { apiFixture:fixtureForVoice(azureKeyMissing) },
 };
-export const Remotes: Story = { args: { section:'remotes' } };
+export const Remotes: Story = { args: { section:'terminal' } };
 const reconnectingBaseFixture = fixtureForVoice(DEFAULT_VOICE_STATUS);
 const remotesReconnectingFixture: ApiFixture = request => request.url.pathname.endsWith('/api/remotes') && request.method === 'GET'
   ? fixtureJSON({...remotes,connected:[{...remotes.connected[0],state:'reconnecting'}]})
   : reconnectingBaseFixture(request);
-export const RemotesReconnecting: Story = {args:{section:'remotes'},parameters:{apiFixture:remotesReconnectingFixture}};
-export const PhoneRemotesReconnecting: Story = {args:{section:'remotes'},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:remotesReconnectingFixture},render:renderPhonePage};
-export const RemotesLoadError: Story = { name:'Remotes recover after transient 500', args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture()} };
-export const RemotesRecoveredTransient: Story = { args:{section:'remotes'}, parameters:{apiFixture:remotesLoadFailureFixture(503)} };
-export const PhoneRemotesLoadError: Story = { name:'Phone remotes recover after transient 500', args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesLoadFailureFixture()}, render:renderPhonePage };
-export const PhoneRemotesAddError: Story = { args:{section:'remotes'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesAddFailureFixture()}, render:renderPhonePage, play:async ({canvasElement}) => submitRejectedHost(canvasElement) };
+export const RemotesReconnecting: Story = {args:{section:'terminal'},parameters:{apiFixture:remotesReconnectingFixture}};
+export const PhoneRemotesReconnecting: Story = {args:{section:'terminal'},globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:remotesReconnectingFixture},render:renderPhonePage};
+export const RemotesLoadError: Story = { name:'Remotes recover after transient 500', args:{section:'terminal'}, parameters:{apiFixture:remotesLoadFailureFixture()} };
+export const RemotesRecoveredTransient: Story = { args:{section:'terminal'}, parameters:{apiFixture:remotesLoadFailureFixture(503)} };
+export const PhoneRemotesLoadError: Story = { name:'Phone remotes recover after transient 500', args:{section:'terminal'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesLoadFailureFixture()}, render:renderPhonePage };
+export const PhoneRemotesAddError: Story = { args:{section:'terminal'}, globals:{viewport:{value:'phone390',isRotated:false}}, parameters:{apiFixture:remotesAddFailureFixture()}, render:renderPhonePage, play:async ({canvasElement}) => submitRejectedHost(canvasElement) };
 export const KeyboardShortcuts: Story = { args: { section:'shortcuts' } };
 export const AboutDevelopmentBuild: Story = { args: { section:'about' } };
 export const AboutCheckError: Story = { args:{section:'about'}, parameters:{apiFixture:updateCheckFailureFixture()} };
@@ -407,7 +407,7 @@ export const PhoneAboutAutomaticDeferred: Story = {
   parameters:{apiFixture:automaticUpdateFixture('deferred')}, render:renderPhonePage,
 };
 export const RemotesPageMode: Story = {
-  args: { section:'remotes' },
+  args: { section:'terminal' },
   render: (args: SettingsArgs, context: { globals: Record<string, unknown> }) => html`<div style="height:100vh;min-height:500px">
     <chiso-settings-surface
       page-mode
