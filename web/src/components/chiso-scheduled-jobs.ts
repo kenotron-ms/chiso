@@ -591,9 +591,9 @@ export class ChisoScheduledJobs extends LitElement {
             @input=${(event:InputEvent)=>{this.formPlaceName=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
           <chiso-ui-button class="field" variant="secondary" ?busy=${!!this.positionRequest} @click=${()=>this.phoneAction('position')}>Use current location</chiso-ui-button>
           <div class="inline">
-            <chiso-ui-text-field class="field" label="Latitude" type="number" .value=${this.formLatitude}
+            <chiso-ui-text-field class="field" label="Latitude" type="number" step="any" .value=${this.formLatitude}
               @input=${(event:InputEvent)=>{this.positionRequest='';this.formLatitude=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
-            <chiso-ui-text-field class="field" label="Longitude" type="number" .value=${this.formLongitude}
+            <chiso-ui-text-field class="field" label="Longitude" type="number" step="any" .value=${this.formLongitude}
               @input=${(event:InputEvent)=>{this.positionRequest='';this.formLongitude=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
           </div>
           <chiso-ui-text-field class="field" label="Radius in metres" type="number" .value=${this.formRadius}

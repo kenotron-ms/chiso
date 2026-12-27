@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
-export type TextFieldType = 'text' | 'search' | 'email' | 'url' | 'password';
+export type TextFieldType = 'text' | 'search' | 'email' | 'url' | 'password' | 'number';
 export type TextFieldSize = 'small' | 'medium';
 
 /** A labeled single-line field with native input semantics and form value. */
@@ -16,6 +16,7 @@ export class ChisoUITextField extends LitElement {
   @property() value = '';
   @property() name = '';
   @property() type: TextFieldType = 'text';
+  @property() step = '';
   @property({ reflect:true }) size: TextFieldSize = 'medium';
   @property() autocomplete = '';
   @property({ attribute: 'aria-label' }) accessibleLabel = '';
@@ -106,6 +107,7 @@ export class ChisoUITextField extends LitElement {
     return html`
       ${this.label ? html`<label for="input">${this.label}${this.required ? ' *' : ''}</label>` : nothing}
       <input id="input" part="input" .value=${this.value} type=${this.type} placeholder=${this.placeholder}
+        step=${this.step || nothing}
         autocomplete=${this.autocomplete || nothing} ?disabled=${this.disabled} ?readonly=${this.readonly}
         ?required=${this.required} aria-label=${this.accessibleLabel || nothing}
         aria-invalid=${String(Boolean(this.error))} aria-describedby=${describedBy || nothing}
