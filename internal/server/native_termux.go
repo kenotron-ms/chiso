@@ -76,32 +76,8 @@ func (t *termuxTransport) Forget(_ context.Context, h transport.HostRef) error {
 func (s *Server) installNativeTermux(m *termuxbridge.Manager, protect func(http.Handler) http.Handler) {
 	s.termux = &nativeTermux{manager: m}
 	m.BeforeChat = s.syncTermuxProviders
-	m.Changed = func() {
-		status := m.Status()
-		if !status.Enabled {
-			s.hub.Remotes().Remove(termuxHostID)
-			return
-		}
-		if status.State != "connected" {
-			return
-		}
-		peer := m.Peer()
-		if peer == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if s.syncTermuxProviders(ctx) != nil {
-				return
-			}
-			current := m.Peer()
-			if current == nil || current.Generation != peer.Generation || !m.Status().Enabled {
-				return
-			}
-			_ = s.hub.Remotes().Add(transport.HostRef{ID: termuxHostID, DisplayName: "Termux", Addr: "On this phone"})
-		}()
-	}
+	s.nativeWorkspace = protect(http.HandlerFunc(s.serveNativeWorkspace))
+
 	for _, route := range []string{"GET /api/android/termux", "POST /api/android/termux/{action}"} {
 		s.mux.Handle(route, protect(http.HandlerFunc(s.handleNativeTermux)))
 	}

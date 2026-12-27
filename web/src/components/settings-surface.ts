@@ -55,7 +55,7 @@ const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> =
   { id: 'appearance', label: 'Appearance' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'notifications', label: 'Notifications' },
-  { id: 'ai', label: 'AI' },
+  { id: 'ai', label: providerOnlyUI() ? 'Providers' : 'AI' },
   { id: 'execution', label: 'Sandboxes' },
   { id: 'voice', label: 'Voice' },
   { id: 'meetings', label: 'Meetings' },

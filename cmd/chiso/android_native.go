@@ -19,6 +19,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/server"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 	"github.com/kenotron-ms/chiso/internal/termuxbridge"
+	"github.com/kenotron-ms/chiso/internal/transport"
 	webstatic "github.com/kenotron-ms/chiso/web"
 )
 
@@ -105,6 +106,12 @@ func newAndroidServer(socket string, remote server.RemoteTransport, manager *ter
 	if err != nil {
 		return nil, err
 	}
+	if manager != nil {
+		remote = nil
+	} // Termux is the default workspace, not a second machine.
+	if manager != nil {
+		remote = nil
+	} // Termux is the default workspace, not a second machine.
 	srv := server.New(server.Config{Addr: "localhost:8315", Listener: listener, NoAuth: true, BehindReverseProxy: true,
 		StaticFS: mustSubFS(webstatic.Dist, "dist"), PublicDocFS: mustSubFS(webstatic.PublicDist, "dist-public"),
 		ConfigPath: config.DefaultPath(), InitialConfig: cfg, LocalToken: token, Version: version, ReleaseBuild: releaseBuild == "true", Remotes: remote, Termux: manager})
@@ -112,7 +119,20 @@ func newAndroidServer(socket string, remote server.RemoteTransport, manager *ter
 		return nil, err
 	}
 	success = true
-	srv.Hub().SetDialer(newSessiondDialer(remote))
+	dial := newSessiondDialer(remote)
+	if manager != nil {
+		dial = func(ctx context.Context, host transport.HostRef) (server.DaemonConn, error) {
+			if host.ID != "" {
+				return nil, fmt.Errorf("Use the Termux workspace")
+			}
+			conn, err := manager.Dial(ctx, "sessiond")
+			if err != nil {
+				return nil, err
+			}
+			return sessiond.DialConn(conn), nil
+		}
+	}
+	srv.Hub().SetDialer(dial)
 	return srv, nil
 }
 

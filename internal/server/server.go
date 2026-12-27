@@ -100,14 +100,15 @@ type Config struct {
 
 // Server is the HTTP server for chiso.
 type Server struct {
-	providerAuth *providerAuthController
-	termux       *nativeTermux
-	listener     net.Listener
-	addr         string
-	noAuth       bool
-	mux          *http.ServeMux
-	hub          *Hub
-	tunnels      *TunnelRegistry
+	providerAuth    *providerAuthController
+	termux          *nativeTermux
+	nativeWorkspace http.Handler
+	listener        net.Listener
+	addr            string
+	noAuth          bool
+	mux             *http.ServeMux
+	hub             *Hub
+	tunnels         *TunnelRegistry
 
 	// publications holds live public file publications. A SIBLING of
 	// tunnels, never a widening of it: a tunnel forwards to a port and stays
@@ -703,6 +704,10 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := identity.NormalizeHeaders(r.Header); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if s.nativeWorkspacePath(r) {
+			s.nativeWorkspace.ServeHTTP(w, r)
 			return
 		}
 		s.mux.ServeHTTP(w, r)

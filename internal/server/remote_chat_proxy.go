@@ -31,6 +31,15 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	hostID := r.PathValue("id")
 	rest := strings.TrimPrefix(r.URL.Path, "/api/remote-chat/"+hostID)
+	if s.termux != nil && hostID == termuxHostID && (strings.HasPrefix(rest, "/api/sdk-") || rest == "/api/config" || strings.HasPrefix(rest, "/api/ai/")) {
+		// Retain existing Termux chat links after making it the default workspace.
+		request := r.Clone(r.Context())
+		url := *r.URL
+		request.URL = &url
+		request.URL.Path, request.URL.RawPath = rest, ""
+		s.serveNativeWorkspace(w, request)
+		return
+	}
 	libraryRead := r.Method == http.MethodGet && (rest == "/api/ai/library" || rest == "/api/ai/library/events") && humanBrowserRequest(r)
 	providerSetup := humanBrowserRequest(r) && (rest == "/api/ai/providers" || strings.HasPrefix(rest, "/api/ai/providers/") || rest == "/api/config" || rest == "/api/ai/library/crush/refresh")
 	resolveReadiness := r.Method == http.MethodGet && rest == "/api/resolve/readiness"
