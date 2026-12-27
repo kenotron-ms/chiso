@@ -20,7 +20,7 @@ func (s *Server) nativeWorkspacePath(r *http.Request) bool {
 	if r.URL.Path == "/api/sdk-chat-catalog" && r.URL.Query().Get("projectPath") == "" {
 		return false // Provider/model setup works before a workspace is installed.
 	}
-	return strings.HasPrefix(r.URL.Path, "/api/sdk-") || strings.HasPrefix(r.URL.Path, "/api/terminal/")
+	return strings.HasPrefix(r.URL.Path, "/api/sdk-") || strings.HasPrefix(r.URL.Path, "/api/terminal/") || r.URL.Path=="/api/android/job-triggers"
 }
 
 func (s *Server) serveNativeWorkspace(w http.ResponseWriter, r *http.Request) {

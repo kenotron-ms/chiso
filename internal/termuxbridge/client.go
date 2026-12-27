@@ -245,6 +245,33 @@ func (m *Manager) SyncProviders(ctx context.Context, keys map[string]string) err
 	return err
 }
 
+// PhoneJobs uses the owner-pinned TLS control channel, not the workspace's
+// ordinary MCP HTTP socket. Native event assertion is not exposed to shell tools.
+func (m *Manager) PhoneJobs(ctx context.Context, action string, body json.RawMessage) (json.RawMessage, error) {
+	if action == "events" && m.BeforeChat != nil {
+		if err := m.BeforeChat(ctx); err != nil {
+			return nil, ErrNotReady
+		}
+	}
+	c, _, err := m.open(ctx, m.Peer(), "phone-jobs")
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	withDeadline(ctx, c)
+	if err = writeMessage(c, message{Kind: "phone-jobs", PhoneAction: action, PhoneBody: body}); err != nil {
+		return nil, err
+	}
+	response, err := readMessage(reader(c))
+	if err == nil && response.Error != "" {
+		err = errors.New(response.Error)
+	}
+	if err == nil && response.Kind != "phone-jobs" {
+		err = errors.New("Phone control unavailable")
+	}
+	return response.PhoneBody, err
+}
+
 // Prepare returns the same operation until it is claimed or canonically fails.
 // Reconciliation after a lost callback reuses Termux's locked runtime identity.
 func (m *Manager) Prepare(ctx context.Context) (*Launch, error) {

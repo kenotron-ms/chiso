@@ -31,6 +31,7 @@ const reviewRun = {
 
 function jobsFixture(rows: unknown[]): ApiFixture {
   return ({ url, method }) => {
+    if(url.pathname.endsWith('/api/android/job-triggers'))return fixtureJSON({available:false});
     if (method !== 'GET') return fixtureJSON({ error:'This Storybook example shows job state; use dev-local to edit or run jobs.' }, 501);
     if (url.pathname.endsWith('/api/sdk-jobs')) return fixtureJSON(rows);
     if (url.pathname.endsWith('/api/sdk-chats')) return fixtureJSON(chats);
@@ -208,3 +209,18 @@ export const FreshChatEditor: Story = {
 export const PhoneFreshChatEditor: Story = {
   ...FreshChatEditor, globals:{viewport:{value:'phone390',isRotated:false}},
 };
+
+const phoneJob={...jobs[0],schedule:'',scheduleLabel:'',phoneTrigger:{
+  notification:{packageName:'com.example.mail',titleContains:'Delivery'},
+  location:{name:'Home',latitude:37.4,longitude:-122.08,radiusMeters:200,transitions:['enter','exit']},
+}};
+function phoneJobFixture(allowed:boolean):ApiFixture {
+  const base=jobsFixture([phoneJob]);
+  return request=>request.url.pathname.endsWith('/api/android/job-triggers')?fixtureJSON({
+    available:true,notificationAccess:allowed,notificationConnected:allowed,fineLocation:allowed,backgroundLocation:allowed,locationEnabled:true,locationReady:allowed,
+    apps:[{packageName:'com.example.mail',label:'Mail'}],
+  }):base(request);
+}
+export const PhoneEventTriggers:Story={...EditJobEditor,globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:phoneJobFixture(true)}};
+export const PhoneEventAccessRequired:Story={...EditJobEditor,globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:phoneJobFixture(false)}};
+export const PhoneEventJobs:Story={globals:{viewport:{value:'phone390',isRotated:false}},parameters:{apiFixture:phoneJobFixture(true)}};

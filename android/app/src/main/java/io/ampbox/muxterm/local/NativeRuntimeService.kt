@@ -27,13 +27,17 @@ class NativeRuntimeService : Service() {
     private var gateway: LocalRuntimeGateway? = null
     private var browserBinding: NativeBrowserBinding? = null
     private var starting = false
+    private val recovery=android.os.Handler(android.os.Looper.getMainLooper())
+    private var recoveryDelay=1000L
     @Volatile private var stopped = false
     private lateinit var socket: File
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     @Synchronized override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (starting || process?.isAlive == true) return START_NOT_STICKY
+        val restartMode=if(PhoneJobEvents.hasSubscriptions(this))START_STICKY else START_NOT_STICKY
+        if (starting || process?.isAlive == true) return restartMode
+        PhoneJobEvents.start(this)
         starting = true
         stopped = false
         error = ""
@@ -45,7 +49,7 @@ class NativeRuntimeService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Chiso")
             .setContentText("Agent running").setContentIntent(open).setOngoing(true).build())
         Thread({ startNative() }, "chiso-native-start").start()
-        return START_NOT_STICKY
+        return restartMode
     }
 
     private fun connect(): GuestConnection {
@@ -79,6 +83,7 @@ class NativeRuntimeService : Service() {
                 "CHISO_NATIVE_HTTP_SOCKET" to socket.path,
                 "LD_LIBRARY_PATH" to lib,
                 "CHISO_BROWSER_CONTROL_SOCKET" to browserSocket,
+                "CHISO_PHONE_EVENTS_TOKEN" to PhoneJobEvents.token(this),
             ))
             val child = synchronized(this) {
                 check(!stopped) { "Stopped" }
@@ -104,6 +109,7 @@ class NativeRuntimeService : Service() {
                 gateway = LocalRuntimeGateway { connect() }
                 ready = true
                 starting = false
+                recoveryDelay=1000L
             }
             Thread({
                 while (!stopped && child.isAlive) {
@@ -122,12 +128,18 @@ class NativeRuntimeService : Service() {
             starting = false
             runCatching { gateway?.close() }
             gateway = null
-            if (!stopped) stopSelf()
+            if (!stopped) {
+                if(PhoneJobEvents.hasSubscriptions(this)) {
+                    val delay=recoveryDelay;recoveryDelay=(recoveryDelay*2).coerceAtMost(30000)
+                    recovery.postDelayed({if(!stopped)startService(Intent(this,NativeRuntimeService::class.java))},delay)
+                }else stopSelf()
+            }
         }
     }
 
     @Synchronized override fun onDestroy() {
         stopped = true
+        recovery.removeCallbacksAndMessages(null)
         ready = false
         browserBinding?.close()
         browserBinding = null

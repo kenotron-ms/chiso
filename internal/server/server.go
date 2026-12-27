@@ -96,12 +96,15 @@ type Config struct {
 	Remotes RemoteTransport
 	// Termux is set only by the Android app-owned native entrypoint.
 	Termux *termuxbridge.Manager
+	// NativePhoneToken is supplied only to the APK-owned process, never a browser.
+	NativePhoneToken string
 }
 
 // Server is the HTTP server for chiso.
 type Server struct {
 	providerAuth    *providerAuthController
 	termux          *nativeTermux
+	phoneJobs       *nativePhoneJobs
 	nativeWorkspace http.Handler
 	listener        net.Listener
 	addr            string
@@ -345,6 +348,7 @@ func New(cfg Config) *Server {
 	if cfg.Termux != nil {
 		s.installNativeTermux(cfg.Termux, protect)
 	}
+	s.installPhoneJobs(cfg.NativePhoneToken, protect)
 	s.registerConnectionSetupRoutes(protect)
 	if nativeProviderOnly() {
 		s.installNativeProviderAuth(protect)

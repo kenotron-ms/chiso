@@ -6,6 +6,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { apiPath } from '../lib/base-path.js';
 import { sdkChats, type SDKChat } from '../lib/sdk-chats.js';
+import { requestPhoneJobAccess, type PhoneJobAccess, type PhoneTrigger, type PhoneEvent } from '../lib/native-phone-jobs.js';
 import '../ui/button.js';
 import '../ui/menu.js';
 import { buttonGroupStyles } from '../ui/button-group.js';
@@ -30,10 +31,10 @@ type SignalEvent = {id:string;type:string;source:string;subject:string;time:stri
 type SignalTrigger = {sourceJobIds:string[];types:string[];subjects?:string[];predicates?:unknown[];predicatesJson?:string;replay?:boolean;replayKey?:string;id?:string;since?:string};
 type CommandDefinition = {delivery?:string;version:number;observer:{executable:string;args:string[];timeoutSeconds:number;maxOutputBytes:number;outputContract?:string};artifact?:{name:string;version:number;source:string;sha256?:string};projection:{format:string;paths?:string[];sortArrays?:boolean;identityPath?:string};mode:string;predicate?:{op:string;path:string;value?:unknown;values?:unknown[]};continuous:boolean;ignoreInitialMatch?:boolean;intervalSeconds:number};
 type Watch = {lastSignalJson?:string;signalCount?:number;lastSignal?:SignalEvent;conditionValueJson?:string;command?:CommandDefinition;commandState?:{baseline?:{at:string;digest:string};sequence:number;lastError?:string};executionDirectory?:string;credentialContext?:string;sourceUrl:string;condition:string;state:string;checks:number;requests:number;agentInvocations:number;last?:{head:string;state:string;summary:string;at:string}};
-type Job = { signalTrigger?:SignalTrigger;signalState?:string;signalReceipts?:number;watch?:Watch; id:string; chatId:string; sessionMode?:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
+type Job = { phoneTrigger?:PhoneTrigger;signalTrigger?:SignalTrigger;signalState?:string;signalReceipts?:number;watch?:Watch; id:string; chatId:string; sessionMode?:string; name:string; brief:string; revision:number; schedule:string; scheduleLabel?:string; timezone:string; workTrigger?:WorkTrigger; knowledgeTrigger?:{projectId:string}; enabled:boolean; archivedAt?:string; nextRun?:string; activeRunId?:string; lastRunId?:string; latestRun?:Run; createdAt:string };
 type Log = { at:string; kind:string; message:string };
-type Run = { signalReaction?:{subscriptionId:string;event:SignalEvent;eventJson?:string};acceptedAt?:string;id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
-function runLabel(run:Run):string { return run.signalReaction ? `Signal · ${run.signalReaction.event.type}` : run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
+type Run = { phoneEvent?:PhoneEvent;signalReaction?:{subscriptionId:string;event:SignalEvent;eventJson?:string};acceptedAt?:string;id:string; jobId:string; chatId:string; trigger:string; scheduledAt?:string; workEvent?:WorkEvent; knowledgeChange?:{revision:number; causeType:string; causeId:string}; revision:number; status:string; startedAt:string; finishedAt?:string; summary?:string; logs?:Log[] };
+function runLabel(run:Run):string { return run.phoneEvent ? run.phoneEvent.type==='notification.received' ? `Notification · ${run.phoneEvent.notification?.appName || run.phoneEvent.notification?.packageName || ''}` : `${run.phoneEvent.type==='location.enter'?'Arrived at':'Left'} ${run.phoneEvent.location?.name || 'place'}` : run.signalReaction ? `Signal · ${run.signalReaction.event.type}` : run.workEvent ? `Work ${run.workEvent.type} · ${run.workEvent.title}` : run.trigger === 'knowledge' ? 'Project knowledge change' : run.trigger === 'manual' ? 'Manual' : 'Scheduled'; }
 function timeLabel(value?: string): string { return value && !value.startsWith('0001-') ? new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—'; }
 function naturalSchedule(input: string): string {
   const phrase = input.trim().toLowerCase();
@@ -58,6 +59,7 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private query = '';
   @state() private statusFilter = 'all';
   @state() private error = '';
+  @state() private refreshError = '';
   @state() private busy = '';
   @state() private archiving = '';
   @state() private menuJob = '';
@@ -74,6 +76,29 @@ export class ChisoScheduledJobs extends LitElement {
   @state() private formSchedule = 'weekdays at 9am';
   @state() private formScheduleEnabled = true;
   @state() private formKnowledge = false;
+  @state() private phoneAccess:PhoneJobAccess={available:false};
+  @state() private formNotification=false;
+  @state() private formNotificationApp='';
+  @state() private formNotificationTitle='';
+  @state() private formNotificationText='';
+  @state() private formPlace=false;
+  @state() private formPlaceName='';
+  @state() private formLatitude='';
+  @state() private formLongitude='';
+  @state() private formRadius='200';
+  @state() private formEnter=true;
+  @state() private formExit=false;
+  @state() private positionRequest='';
+  private readonly phoneAccessChanged=(event:Event)=>{
+    const detail=(event as CustomEvent<PhoneJobAccess>).detail;
+    if(!detail||typeof detail.available!=='boolean')return;
+    this.phoneAccess=detail;
+    if(detail.requestId&&detail.requestId===this.positionRequest&&this.editorOpen){
+      this.positionRequest='';
+      if(detail.position){this.formLatitude=String(detail.position.latitude);this.formLongitude=String(detail.position.longitude);}
+      else if(detail.error)this.error=detail.error;
+    }
+  };
   @state() private formSignals = false;
   @state() private formSignalSources: string[] = [];
   @state() private formSignalTypes = 'job.execution.succeeded';
@@ -120,6 +145,7 @@ export class ChisoScheduledJobs extends LitElement {
   }
 
   static override styles = css`
+    .phone-event-text { white-space:pre-wrap; overflow-wrap:anywhere; }
     ${buttonGroupStyles}
     :host {
       position:absolute; inset:0; z-index:var(--ui-z-screen); display:flex; flex-direction:column; overflow:hidden;
@@ -204,8 +230,8 @@ export class ChisoScheduledJobs extends LitElement {
     }
   `;
 
-  override connectedCallback() { super.connectedCallback(); document.addEventListener('pointerdown',this.menuOutside,true); void this.refresh(); this.timer = window.setInterval(() => void this.refresh(), 5000); }
-  override disconnectedCallback() { document.removeEventListener('pointerdown',this.menuOutside,true); if (this.timer) clearInterval(this.timer); super.disconnectedCallback(); }
+  override connectedCallback() { super.connectedCallback(); window.addEventListener('chiso-phone-job-access',this.phoneAccessChanged); requestPhoneJobAccess('status'); document.addEventListener('pointerdown',this.menuOutside,true); void this.refresh(); this.timer = window.setInterval(() => void this.refresh(), 5000); }
+  override disconnectedCallback() { window.removeEventListener('chiso-phone-job-access',this.phoneAccessChanged); document.removeEventListener('pointerdown',this.menuOutside,true); if (this.timer) clearInterval(this.timer); super.disconnectedCallback(); }
   override updated() {
     if (this.createFromChat && this.createFromChat !== this.lastCreateFromChat) {
       this.lastCreateFromChat = this.createFromChat;
@@ -219,18 +245,20 @@ export class ChisoScheduledJobs extends LitElement {
   }
   private async refresh() {
     try {
-      const jobs = await this.request<Job[]>('/api/sdk-jobs');
+      const [jobs,phone]=await Promise.all([this.request<Job[]>('/api/sdk-jobs'),this.request<PhoneJobAccess>('/api/android/job-triggers').catch(()=>undefined)]);
+      if(phone)this.phoneAccess=phone;
       await sdkChats.refresh();
+      this.refreshError='';
       this.jobs = jobs.filter(job => !job.archivedAt && !this.archivedJobs.has(job.id));
       if (this.selectedJob && jobs.some(job => job.id === this.selectedJob)) {
         this.runs = {...this.runs, [this.selectedJob]: await this.request<Run[]>(`/api/sdk-jobs/${this.selectedJob}/runs`)};
       }
       if (this.selectedJob && !jobs.some(job => job.id === this.selectedJob)) this.selectedJob = '';
-    } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
+    } catch (error) { this.refreshError = error instanceof Error ? error.message : String(error); }
   }
   private chatFor(job:Job):SDKChat|undefined { return sdkChats.chats.find(chat => chat.id === job.chatId); }
   private latest(job:Job):Run|undefined { return job.latestRun; }
-  private status(job:Job):string { if(job.watch) return ['delivered','emitted'].includes(job.watch.state) ? 'Delivered' : ['refused','undeliverable','budget-exhausted','closed','merged'].includes(job.watch.state) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Watching'; const latest=this.latest(job); return job.signalState==='receipt-capacity' ? 'Needs attention' : job.activeRunId ? 'Running' : latest && ['failed','outcome-unknown'].includes(latest.status) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Active'; }
+  private status(job:Job):string { if(job.watch) return ['delivered','emitted'].includes(job.watch.state) ? 'Delivered' : ['refused','undeliverable','budget-exhausted','closed','merged'].includes(job.watch.state) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Watching'; const latest=this.latest(job); if(job.enabled&&!job.activeRunId&&job.phoneTrigger&&this.phoneNeedsAccess(job.phoneTrigger))return 'Needs access'; return job.signalState==='receipt-capacity' ? 'Needs attention' : job.activeRunId ? 'Running' : latest && ['failed','outcome-unknown'].includes(latest.status) ? 'Needs attention' : !job.enabled ? 'Paused' : 'Active'; }
   private async openHistory(job:Job) {
     this.selectedJob=job.id; this.detail=undefined;
     await this.refresh(); await this.loadRun(this.runs[job.id]?.[0]);
@@ -304,6 +332,13 @@ export class ChisoScheduledJobs extends LitElement {
     this.formSchedule=existing?.scheduleLabel || existing?.schedule || 'weekdays at 9am';
     this.formScheduleEnabled=existing ? !!existing.schedule : true;
     this.formKnowledge = !!existing?.knowledgeTrigger;
+    const phone=existing?.phoneTrigger;
+    this.formNotification=!!phone?.notification;this.formNotificationApp=phone?.notification?.packageName || '';
+    this.formNotificationTitle=phone?.notification?.titleContains || '';this.formNotificationText=phone?.notification?.textContains || '';
+    this.formPlace=!!phone?.location;this.formPlaceName=phone?.location?.name || '';
+    this.formLatitude=phone?.location ? String(phone.location.latitude) : '';this.formLongitude=phone?.location ? String(phone.location.longitude) : '';
+    this.formRadius=String(phone?.location?.radiusMeters || 200);this.formEnter=phone?.location?.transitions.includes('enter') ?? true;this.formExit=phone?.location?.transitions.includes('exit') ?? false;
+    this.positionRequest='';requestPhoneJobAccess('status');
     const signal=existing?.signalTrigger;
     this.formSignals=!!signal;this.formSignalSources=[...(signal?.sourceJobIds || [])];
     this.formSignalTypes=signal?.types.join('\n') || 'job.execution.succeeded';this.formSignalSubjects=signal?.subjects?.join('\n') || '';
@@ -364,13 +399,22 @@ export class ChisoScheduledJobs extends LitElement {
         await this.request<Job>(this.editorJob ? `/api/sdk-jobs/${this.editorJob}` : this.formCommand ? '/api/sdk-command-watches' : '/api/sdk-job-watches',{method:this.editorJob?'PATCH':'POST',body});
         this.editorOpen=false; await this.refresh(); return;
       }
-      if (!this.formScheduleEnabled && !this.formEvents.length && !this.formKnowledge && !this.formSignals) throw new Error('Choose a trigger for this job.');
+      if (!this.formScheduleEnabled && !this.formEvents.length && !this.formKnowledge && !this.formSignals && !this.formNotification && !this.formPlace) throw new Error('Choose a trigger for this job.');
       const labels=this.formLabels.split(',').map(label=>label.trim()).filter(Boolean);
       const lines=(value:string)=>value.split('\n').map(item=>item.trim()).filter(Boolean);
       const predicates:unknown=this.formSignals?JSON.parse(this.formSignalPredicates):[];
       if(!Array.isArray(predicates)) throw new Error('Data conditions must be a JSON array.');
       const signalTrigger=this.formSignals?{sourceJobIds:this.formSignalSources,types:lines(this.formSignalTypes),subjects:lines(this.formSignalSubjects),predicates,replay:this.formSignalReplay,replayKey:this.formSignalReplay?this.formSignalReplayKey:undefined}:null;
-      const payload={clientRef:this.formCreateRef,sessionMode:this.formSessionMode,signalTrigger,knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
+      let phoneTrigger:PhoneTrigger|null=null;
+      if(this.formNotification||this.formPlace) {
+        phoneTrigger={};
+        if(this.formNotification){if(!this.formNotificationApp)throw new Error('Choose an app');phoneTrigger.notification={packageName:this.formNotificationApp,titleContains:this.formNotificationTitle,textContains:this.formNotificationText};}
+        if(this.formPlace){
+          if(!this.formLatitude.trim()||!this.formLongitude.trim()||![Number(this.formLatitude),Number(this.formLongitude),Number(this.formRadius)].every(Number.isFinite))throw new Error('Choose a place');
+          phoneTrigger.location={name:this.formPlaceName.trim(),latitude:Number(this.formLatitude),longitude:Number(this.formLongitude),radiusMeters:Number(this.formRadius),transitions:[...(this.formEnter?['enter']:[]),...(this.formExit?['exit']:[])]};
+        }
+      }
+      const payload={clientRef:this.formCreateRef,sessionMode:this.formSessionMode,signalTrigger,phoneTrigger,knowledgeProjectId:this.formKnowledge ? this.editorChat?.workspaceId : undefined,chatId:this.formChat,name:this.formName.trim(),brief:this.formBrief.trim(),schedule:this.formScheduleEnabled?naturalSchedule(this.formSchedule):'',scheduleLabel:this.formScheduleEnabled?this.formSchedule.trim():'',timezone:this.formZone.trim(),workTrigger:this.formEvents.length?{events:this.formEvents,projectIds:this.formProject?[this.formProject]:[],labels}:null,enabled:this.formEnabled};
       let body=JSON.stringify(payload);
       if(signalTrigger) {
         const token=crypto.randomUUID();
@@ -398,11 +442,13 @@ export class ChisoScheduledJobs extends LitElement {
           <small title=${job.brief}>${job.watch ? job.watch.commandState?.lastError || job.watch.last?.summary || (job.watch.commandState?.baseline ? `Observation ${job.watch.commandState.baseline.digest.slice(0,10)}` : 'Waiting for the first check') : job.brief}</small>
         </td>
         <td data-label="Status"><chiso-ui-status-badge dot
-          tone=${status === 'Needs attention' ? 'warning' : status === 'Running' ? 'info' : status === 'Active' ? 'success' : 'neutral'}
+          tone=${status === 'Needs attention'||status === 'Needs access' ? 'warning' : status === 'Running' ? 'info' : status === 'Active' ? 'success' : 'neutral'}
           >${status}</chiso-ui-status-badge></td>
         <td class="schedule" data-label="Triggers" title=${job.schedule}>
           ${job.watch ? job.watch.command ? html`<span title=${`${job.watch.command.observer.executable} · ${job.watch.executionDirectory} · ${job.watch.credentialContext || 'Existing CLI login'}`}>${job.watch.command.observer.executable.split(/[\\/]/).pop()}</span><small title=${this.commandCondition(job.watch.command,job.watch.conditionValueJson)}>${this.commandCondition(job.watch.command,job.watch.conditionValueJson)}</small><small>${job.watch.command.continuous ? 'Continuous' : 'Once'} · ${job.watch.state} · ${job.watch.checks} checks · ${job.watch.command.delivery==='signals'?`${job.watch.signalCount || 0} signals`:`${job.watch.commandState?.sequence || 0} alerts${job.watch.command.delivery==='signals-and-alert'?` · ${job.watch.signalCount || 0} signals`:''}`} </small>` : html`<a href=${job.watch.sourceUrl} target="_blank" rel="noopener noreferrer">GitHub PR</a><small>Required checks succeed · once</small><small>${job.watch.state} · ${job.watch.requests} requests</small>` : nothing}
           ${job.signalTrigger ? html`Signals: ${job.signalTrigger.types.join(', ')}<small>${job.signalTrigger.sourceJobIds.map(id=>this.jobs.find(source=>source.id===id)?.name || id).join(', ')} → this job</small><small>${job.signalState || 'Subscribed'} · ${job.signalReceipts || 0} receipts</small>` : nothing}
+          ${job.phoneTrigger?.notification ? html`<small>Notification · ${this.phoneAppLabel(job.phoneTrigger.notification.packageName)}</small>` : nothing}
+          ${job.phoneTrigger?.location ? html`<small>${job.phoneTrigger.location.transitions.map(t=>t==='enter'?'Enter':'Leave').join(' / ')} · ${job.phoneTrigger.location.name}</small>` : nothing}
           ${job.knowledgeTrigger ? html`<small>Project knowledge changes</small>` : nothing}
           ${job.workTrigger ? html`Work: ${job.workTrigger.events.join(', ')}<small>${job.workTrigger.projectIds?.length ? `Project: ${job.workTrigger.projectIds.map(id=>sdkChats.projects.find(project=>project.id===id)?.name || id).join(', ')} · ` : ''}${job.workTrigger.labels?.length ? `Labels: ${job.workTrigger.labels.join(', ')}` : 'All labels'}</small>` : nothing}
           ${job.schedule ? html`${job.scheduleLabel || job.schedule}<small>${job.timezone} · ${job.schedule}</small>` : nothing}
@@ -452,6 +498,8 @@ export class ChisoScheduledJobs extends LitElement {
         ${this.detail ? html`
           <h3>${runLabel(this.detail)} · ${this.detail.status}</h3>
           <p>${timeLabel(this.detail.startedAt)}${this.detail.finishedAt ? ` → ${timeLabel(this.detail.finishedAt)}` : ''} · brief revision ${this.detail.revision}</p>
+          ${this.detail.phoneEvent?.notification ? html`<h4>${this.detail.phoneEvent.notification.title}</h4><p class="phone-event-text">${this.detail.phoneEvent.notification.text}</p>` : nothing}
+          ${this.detail.phoneEvent?.location ? html`<p>${this.detail.phoneEvent.location.radiusMeters} m radius</p>` : nothing}
           ${this.detail.workEvent ? html`<p>Work ${this.detail.workEvent.workId} · item revision ${this.detail.workEvent.revision}. ${this.detail.workEvent.summary || this.detail.workEvent.blockedReason || this.detail.workEvent.outcome || ''}</p>` : nothing}
           ${this.detail.knowledgeChange ? html`<p>Knowledge revision ${this.detail.knowledgeChange.revision} · ${this.detail.knowledgeChange.causeType} · ${this.detail.knowledgeChange.causeId}</p>` : nothing}
           ${this.detail.signalReaction ? html`<p>Subscription ${this.detail.signalReaction.subscriptionId}<br>Event ${this.detail.signalReaction.event.id}<br>${this.detail.signalReaction.event.type} · ${this.detail.signalReaction.event.subject}<br>${this.detail.acceptedAt ? `Agent accepted ${timeLabel(this.detail.acceptedAt)}` : 'Awaiting confirmed agent admission'}</p><details><summary>Signal event JSON</summary><pre>${this.detail.signalReaction.eventJson || JSON.stringify(this.detail.signalReaction.event,null,2)}</pre></details>` : nothing}
@@ -502,6 +550,64 @@ export class ChisoScheduledJobs extends LitElement {
     </section>`;
   }
 
+  private phoneAppLabel(packageName:string):string {
+    return this.phoneAccess.apps?.find(app=>app.packageName===packageName)?.label || packageName;
+  }
+  private phoneNeedsAccess(trigger:PhoneTrigger):boolean {
+    return !!trigger.notification&&this.phoneAccess.notificationAccess===false || !!trigger.location&&(this.phoneAccess.locationSupported===false||this.phoneAccess.fineLocation===false||this.phoneAccess.backgroundLocation===false||this.phoneAccess.locationEnabled===false);
+  }
+  private phoneAction(action:'notifications'|'location'|'position') {
+    this.error='';
+    const request=action==='position'?crypto.randomUUID():undefined;
+    if(request)this.positionRequest=request;
+    if(!requestPhoneJobAccess(action,request)){this.positionRequest='';this.error='Open this Job on the phone';return;}
+  }
+  private renderPhoneFields() {
+    if(!this.phoneAccess.available&&!this.formNotification&&!this.formPlace)return nothing;
+    const apps=this.phoneAccess.apps || [];
+    const options=[{value:'',label:'Choose an app'},...apps.map(app=>({value:app.packageName,label:app.label}))];
+    if(this.formNotificationApp&&!apps.some(app=>app.packageName===this.formNotificationApp))options.push({value:this.formNotificationApp,label:this.formNotificationApp});
+    return html`
+      <section class="trigger-group" aria-label="Notification trigger">
+        <h3>Notifications</h3>
+        <chiso-ui-switch layout="row" label="Notification received" .checked=${this.formNotification}
+          @change=${(event:Event)=>{this.formNotification=(event.target as ChisoUISwitch).checked;}}></chiso-ui-switch>
+        ${this.formNotification?html`
+          <chiso-ui-select class="field" label="App" .value=${this.formNotificationApp} .options=${options}
+            @change=${(event:Event)=>{this.formNotificationApp=(event.target as ChisoUISelect).value;}}></chiso-ui-select>
+          <chiso-ui-text-field class="field" label="Title contains" description="Optional" .value=${this.formNotificationTitle}
+            @input=${(event:InputEvent)=>{this.formNotificationTitle=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+          <chiso-ui-text-field class="field" label="Text contains" description="Optional" .value=${this.formNotificationText}
+            @input=${(event:InputEvent)=>{this.formNotificationText=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+          ${!this.phoneAccess.notificationAccess?html`<chiso-ui-button class="field" variant="secondary" @click=${()=>this.phoneAction('notifications')}>Allow notification access</chiso-ui-button>`:nothing}
+        `:nothing}
+      </section>
+      <section class="trigger-group" aria-label="Location trigger">
+        <h3>Location</h3>
+        <chiso-ui-switch layout="row" label="Enter or leave a place" .checked=${this.formPlace}
+          @change=${(event:Event)=>{this.formPlace=(event.target as ChisoUISwitch).checked;}}></chiso-ui-switch>
+        ${this.formPlace?html`
+          <chiso-ui-text-field class="field" label="Place name" .value=${this.formPlaceName}
+            @input=${(event:InputEvent)=>{this.formPlaceName=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+          <chiso-ui-button class="field" variant="secondary" ?busy=${!!this.positionRequest} @click=${()=>this.phoneAction('position')}>Use current location</chiso-ui-button>
+          <div class="inline">
+            <chiso-ui-text-field class="field" label="Latitude" type="number" step="any" .value=${this.formLatitude}
+              @input=${(event:InputEvent)=>{this.positionRequest='';this.formLatitude=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+            <chiso-ui-text-field class="field" label="Longitude" type="number" step="any" .value=${this.formLongitude}
+              @input=${(event:InputEvent)=>{this.positionRequest='';this.formLongitude=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+          </div>
+          <chiso-ui-text-field class="field" label="Radius in metres" type="number" .value=${this.formRadius}
+            @input=${(event:InputEvent)=>{this.formRadius=(event.target as ChisoUITextField).value;}}></chiso-ui-text-field>
+          <chiso-ui-switch layout="row" label="Entered" .checked=${this.formEnter}
+            @change=${(event:Event)=>{this.formEnter=(event.target as ChisoUISwitch).checked;}}></chiso-ui-switch>
+          <chiso-ui-switch layout="row" label="Left" .checked=${this.formExit}
+            @change=${(event:Event)=>{this.formExit=(event.target as ChisoUISwitch).checked;}}></chiso-ui-switch>
+          ${this.phoneAccess.locationSupported===false?html`<small>Google Play services required</small><chiso-ui-button class="field" variant="secondary" @click=${()=>this.phoneAction('location')}>Set up location services</chiso-ui-button>`:!this.phoneAccess.fineLocation||!this.phoneAccess.backgroundLocation||!this.phoneAccess.locationEnabled?html`
+            <chiso-ui-button class="field" variant="secondary" @click=${()=>this.phoneAction('location')}>${!this.phoneAccess.fineLocation?'Allow location access':!this.phoneAccess.locationEnabled?'Turn on location':'Allow background location'}</chiso-ui-button>
+          `:this.phoneAccess.locationServiceError?html`<chiso-ui-button class="field" variant="secondary" @click=${()=>this.phoneAction('location')}>Set up location services</chiso-ui-button>`:this.phoneAccess.locationReady===false?html`<small>Waiting for location…</small>`:nothing}
+        `:nothing}
+      </section>`;
+  }
   private renderSignalFields() {
     const sources=this.jobs.filter(job=>job.watch?.command?.delivery?.includes('signals') && job.chatId!==this.formChat && job.watch.executionDirectory===this.editorChat?.projectPath);
     return html`<section class="trigger-group" aria-label="Detector signal trigger">
@@ -540,7 +646,7 @@ export class ChisoScheduledJobs extends LitElement {
       <div class="editor">
         <h2>${title}</h2>
         <p>${this.formWatch ? this.formCommand ? 'Observe selected command output and send alerts in this conversation.' : 'Get one alert in this conversation when the current PR head’s required checks succeed.' : 'Runs inherit this chat’s settings and permissions.'}</p>
-        ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? this.formCommand ? 'command' : 'watch' : 'agent'} .options=${[{value:'agent',label:'Scheduled agent job'},{value:'watch',label:'GitHub PR watch'},{value:'command',label:'Command watch'}]} @change=${(event:Event) => {const value=(event.target as ChisoUISelect).value;this.formWatch=value!=='agent';this.formCommand=value==='command';}}></chiso-ui-select>` : nothing}
+        ${!editing ? html`<chiso-ui-select class="field" label="Job type" .value=${this.formWatch ? this.formCommand ? 'command' : 'watch' : 'agent'} .options=${[{value:'agent',label:'Agent job'},{value:'watch',label:'GitHub PR watch'},{value:'command',label:'Command watch'}]} @change=${(event:Event) => {const value=(event.target as ChisoUISelect).value;this.formWatch=value!=='agent';this.formCommand=value==='command';}}></chiso-ui-select>` : nothing}
         ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
         <div class="field">
           ${editing
@@ -574,6 +680,7 @@ export class ChisoScheduledJobs extends LitElement {
             @input=${(event:InputEvent) => { this.formZone = (event.target as ChisoUITextField).value; }}></chiso-ui-text-field>
         </div>` : nothing}
         </section>
+        ${this.renderPhoneFields()}
         ${this.renderSignalFields()}
         ${this.editorChat?.workspaceId || this.formKnowledge ? html`
           <section class="trigger-group" aria-label="Project knowledge trigger">
@@ -612,19 +719,19 @@ export class ChisoScheduledJobs extends LitElement {
   override render() {
     const rows = this.jobs.filter(job => `${job.name} ${job.brief}`.toLowerCase().includes(this.query.toLowerCase())
       && (this.statusFilter === 'all' || this.status(job).toLowerCase().replace(' ', '-') === this.statusFilter));
-    const priority = (job:Job) => ({'Needs attention':0,'Running':1,'Active':2,'Paused':3})[this.status(job)] ?? 4;
+    const priority = (job:Job) => ({'Needs attention':0,'Needs access':0,'Running':1,'Active':2,'Paused':3})[this.status(job)] ?? 4;
     rows.sort((a,b) => priority(a)-priority(b) || Date.parse(a.nextRun || '')-Date.parse(b.nextRun || '') || a.name.localeCompare(b.name));
     const active = this.jobs.filter(job => job.enabled).length;
-    const attention = this.jobs.filter(job => this.status(job) === 'Needs attention').length;
+    const attention = this.jobs.filter(job => ['Needs attention','Needs access'].includes(this.status(job))).length;
     const current = this.jobs.find(job => job.id === this.selectedJob);
     const statusOptions = [
       { value:'all', label:'All statuses' }, { value:'active', label:'Active' },
       { value:'watching', label:'Watching' }, { value:'delivered', label:'Delivered' }, { value:'paused', label:'Paused' }, { value:'running', label:'Running' },
-      { value:'needs-attention', label:'Needs attention' },
+      { value:'needs-attention', label:'Needs attention' }, { value:'needs-access', label:'Needs access' },
     ];
     return html`
       <chiso-ui-screen-header context="screen" heading="Jobs" with-title-icon><span slot="title-icon">${icon(CalendarClock, {size:18})}</span></chiso-ui-screen-header>
-      <chiso-ui-page-intro description="Run on a schedule, Work changes or subscribed detector signals">
+      <chiso-ui-page-intro description="Run on schedules or matching events">
         <chiso-ui-button slot="action" variant="primary" @click=${() => void this.openEditorForChat()}>＋ New job</chiso-ui-button>
       </chiso-ui-page-intro>
       ${this.menuJob ? html`<chiso-ui-menu label="Job actions" .reference=${this.menuTrigger || null}
@@ -632,7 +739,7 @@ export class ChisoScheduledJobs extends LitElement {
         <chiso-ui-menu-item ?disabled=${!!this.busy} @click=${() => { const job=this.jobs.find(item=>item.id===this.menuJob); if(job) void this.archive(job); }}>${icon(Archive,{size:16})} Archive job</chiso-ui-menu-item>
       </chiso-ui-menu>` : nothing}
       <main class="content">
-        ${this.error ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error}</chiso-ui-feedback>` : nothing}
+        ${this.error || !this.editorOpen&&this.refreshError ? html`<chiso-ui-feedback kind="error" appearance="panel" data-notification-managed>${this.error || this.refreshError}</chiso-ui-feedback>` : nothing}
         <div class="summary"><span><strong>${this.jobs.length}</strong><small>Total jobs</small></span>
           <span><strong>${active}</strong><small>Enabled jobs</small></span>
           <span><strong>${attention}</strong><small>Need attention</small></span></div>

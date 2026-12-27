@@ -71,6 +71,9 @@ func runAndroidNative(socket string) error {
 }
 
 func newAndroidServer(socket string, remote server.RemoteTransport, manager *termuxbridge.Manager) (*server.Server, error) {
+	phoneToken := os.Getenv("CHISO_PHONE_EVENTS_TOKEN")
+	// Child tools must not inherit the native OS-event assertion credential.
+	_ = os.Unsetenv("CHISO_PHONE_EVENTS_TOKEN")
 	if err := identity.Prepare(); err != nil {
 		return nil, err
 	}
@@ -114,7 +117,7 @@ func newAndroidServer(socket string, remote server.RemoteTransport, manager *ter
 	} // Termux is the default workspace, not a second machine.
 	srv := server.New(server.Config{Addr: "localhost:8315", Listener: listener, NoAuth: true, BehindReverseProxy: true,
 		StaticFS: mustSubFS(webstatic.Dist, "dist"), PublicDocFS: mustSubFS(webstatic.PublicDist, "dist-public"),
-		ConfigPath: config.DefaultPath(), InitialConfig: cfg, LocalToken: token, Version: version, ReleaseBuild: releaseBuild == "true", Remotes: remote, Termux: manager})
+		ConfigPath: config.DefaultPath(), InitialConfig: cfg, LocalToken: token, Version: version, ReleaseBuild: releaseBuild == "true", Remotes: remote, Termux: manager, NativePhoneToken: phoneToken})
 	if err = sessiond.WriteServerURL("localhost:8315", token); err != nil {
 		return nil, err
 	}
@@ -188,6 +191,7 @@ func runAndroidTermux(raw string) error {
 		if err != nil {
 			return termuxbridge.Targets{}, err
 		}
+		srv.EnableNativePhoneJobs()
 		done := make(chan error, 1)
 		go func() { done <- srv.ListenAndServe(lifetime) }()
 		transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -231,7 +235,7 @@ func runAndroidTermux(raw string) error {
 		}
 		conn.Close()
 		started = true
-		return termuxbridge.Targets{Browser: browser, SessiondSocket: daemon, DialSessiond: dial, ChatSocket: socket, Providers: srv.ApplyNativeProviderSnapshot, Close: func() {
+		return termuxbridge.Targets{Browser: browser, SessiondSocket: daemon, DialSessiond: dial, ChatSocket: socket, Providers: srv.ApplyNativeProviderSnapshot, PhoneJobs: srv.NativePhoneJobControl, Close: func() {
 			browser.Close()
 			select {
 			case <-done:

@@ -163,6 +163,8 @@ tasks.configureEach {
 }
 
 dependencies {
+    // 21.4 uses Kotlin 2.3 metadata; this project still builds with Kotlin 1.9.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     implementation("androidx.core:core-ktx:1.12.0")
