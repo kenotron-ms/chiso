@@ -101,7 +101,7 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'goal' | 'meta' | 'memory';
 type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
-type BrowserBridge = { chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
+type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __muxtermChatPopout?: () => void; __muxtermDesktopBrowser?: BrowserBridge; __muxtermPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __muxtermBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'muxterm.sdk.utility.tabs.';
 const BROWSER_RECENT_KEY = 'muxterm.desktop.browser.recent';
@@ -375,6 +375,7 @@ export class ChisoSDKUtility extends LitElement {
     if (this.activeTab === 'changes') void this.loadChanges();
     if (this.activeTab === 'pages') void this.loadPages();
     window.addEventListener('muxterm-browser-ready', this.enableBrowser);
+    window.addEventListener('chiso-browser-reset',this.resetBrowser);
     this.enableBrowser();
     this.pagesPollTimer = window.setInterval(() => { if (this.activeTab === 'pages' && this.pages && !this.pageSaving && !this.pagesConflict) void this.refreshPages(); }, 2500);
   }
@@ -397,6 +398,7 @@ export class ChisoSDKUtility extends LitElement {
     this.browserReady = false;
     if (!this.terminalMode) window.__muxtermBrowserUtilityReady = false;
     window.removeEventListener('muxterm-browser-ready', this.enableBrowser);
+    window.removeEventListener('chiso-browser-reset',this.resetBrowser);
     window.removeEventListener('muxterm-browser-state', this.receiveBrowserState);
     window.removeEventListener('muxterm-browser-open', this.receiveBrowserOpen as EventListener);
     this.browserObserver?.disconnect();
@@ -683,7 +685,7 @@ export class ChisoSDKUtility extends LitElement {
       <chiso-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Meetings" description="Record or invite someone to a call" @click=${() => this.chooseTool('meetings')}><span slot="icon">${icon(AudioLines,{size:18})}</span></chiso-ui-action-tile>
-      ${window.__muxtermDesktopBrowser ? html`<chiso-ui-action-tile label="Browser" description="Open a page in the Mac app" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
+      ${window.__muxtermDesktopBrowser ? html`<chiso-ui-action-tile label="Browser" description="Open a web page" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
     </div></div></section>`;
   }
   private editGoal() {
@@ -764,6 +766,7 @@ export class ChisoSDKUtility extends LitElement {
     else this.browserSend({type:'status'});
     this.paintAll();
   };
+  private readonly resetBrowser=()=>{this.browserRestoring=new Set(this.tabs.filter(tab=>tab.kind==='browser').map(tab=>tab.id));this.browserOpened.clear();this.browserSend({type:'status'});};
   private hideBrowser() { this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}}); }
   private readonly nativeLayersChanged=()=>this.layoutBrowser();
   private activateBrowser(tab: UtilityTab) {
@@ -817,13 +820,15 @@ export class ChisoSDKUtility extends LitElement {
   private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string;background?:boolean}>) => {
     if (this.terminalMode) return;
     window.__muxtermPendingBrowserOpens = window.__muxtermPendingBrowserOpens?.filter(item => item.id !== event.detail.id);
-    if (this.tabs.some(tab => tab.id === event.detail.id)) return;
+    const existing=this.tabs.find(tab=>tab.id===event.detail.id);
+    if(existing){if(!event.detail.background)this.selectTab(existing.id);if(window.__muxtermDesktopBrowser?.platform==='android')this.browserSend({type:'ack-open',id:existing.id});return;}
     if (!event.detail.background && this.activeTab === 'browser') this.hideBrowser();
     const tab: UtilityTab = {id:event.detail.id, kind:'browser', url:event.detail.url};
     this.tabs = [...this.tabs, tab];
     if (!event.detail.background) this.activeTabId = tab.id;
     this.browserOpened.add(tab.id);
     this.saveTabs(); this.paintAll();
+    if(window.__muxtermDesktopBrowser?.platform==='android')this.browserSend({type:'ack-open',id:tab.id});
     if (!event.detail.background) {
       this.browserSend({type:'select',id:tab.id});
       void this.updateComplete.then(() => this.layoutBrowser());

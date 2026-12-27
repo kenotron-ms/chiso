@@ -1,7 +1,7 @@
 import './execution-connections.js';
 import './chiso-agent-library.js';
 import './chiso-provider-settings.js';
-import { providerOnlyUI } from '../lib/native-phone.js';
+import { providerOnlyUI, phoneSurfacesAvailable, openPhoneSurface, phoneWorkspaceConnected } from '../lib/native-phone.js';
 import { notificationFetch as fetch } from '../lib/app-notifications.js';
 import { APP_FONTS, DEFAULT_TYPOGRAPHY, TEXT_SIZES, readAppTypography, saveAppTypography } from '../lib/app-typography.js';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
@@ -59,7 +59,6 @@ const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> =
   { id: 'execution', label: 'Sandboxes' },
   { id: 'voice', label: 'Voice' },
   { id: 'meetings', label: 'Meetings' },
-  { id: 'remotes', label: 'Remotes' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts' },
   { id: 'about', label: 'About' },
 ];
@@ -701,6 +700,7 @@ export class ChisoSettingsSurface extends LitElement {
   @state() private _turnBusy = false;
   @state() private _turnMessage = '';
   @state() private _turnError = false;
+  private readonly _phoneConnectionChanged=()=>{if(this._section==='terminal'){this.requestUpdate();void this._loadRemotes();}};
   @state() private _remotes: RemotesList = EMPTY_REMOTES;
   @state() private _remotesError = '';
   @state() private _addTarget = '';
@@ -731,12 +731,14 @@ export class ChisoSettingsSurface extends LitElement {
     this._refreshNotifPermission();
     // host-state is the only thing that moves a row between sections without
     // this pane asking for it, so it is the only thing that refetches.
+    window.addEventListener('chiso-phone-workspace',this._phoneConnectionChanged);
     this._unsubRemotes = remotesStore.subscribe(() => {
-      if (this._section === 'remotes') void this._loadRemotes();
+      if (this._section === 'terminal') void this._loadRemotes();
     });
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener('chiso-phone-workspace',this._phoneConnectionChanged);
     super.disconnectedCallback();
     this._phoneQuery.removeEventListener('change', this._onPhoneChange);
     window.removeEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
@@ -766,13 +768,14 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _setSection(section: SettingsSection): void {
+    if (section === 'remotes') section = 'terminal';
     this._section = section;
     if (this._visited.has(section)) return;
     this._visited.add(section);
     if (section === 'about') { void this._checkVersion(); void this._loadAutomaticUpdate(); }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
-    if (section === 'remotes') void this._loadRemotes();
+    if (section === 'terminal') void this._loadRemotes();
   }
 
   private async _selectSection(section: SettingsSection): Promise<void> {
@@ -1157,6 +1160,8 @@ export class ChisoSettingsSurface extends LitElement {
     const cfg = this.config;
     if (!cfg) return html``;
     return html`
+      ${this._renderRemotes()}
+      <div class="divider"></div>
       <p class="section-title">Terminal colors</p>
       ${this._renderThemeCards()}
       <div class="section-gap"><p class="section-title">Font</p>
@@ -1633,6 +1638,7 @@ export class ChisoSettingsSurface extends LitElement {
 
   /** GET /api/remotes — on open, on every host-state, after every mutation. */
   private async _loadRemotes(): Promise<void> {
+    if (providerOnlyUI()) return;
     // Deliberately the bare GET: ?probe=1 spends an ssh round trip per host
     // and belongs to the connect dialog (plan C.1). This pane serves whatever
     // the probe cache learned, and "unknown" simply offers Connect.
@@ -1846,10 +1852,11 @@ export class ChisoSettingsSurface extends LitElement {
   }
 
   private _renderRemotes() {
-    const connected = this._remotes.connected;
+    if(providerOnlyUI())return phoneSurfacesAvailable()?html`<div class="section-title">This phone</div><div class="r-row"><span class="r-dot ${phoneWorkspaceConnected()?'on':'off'}"></span><div class="r-main"><div class="r-name">Termux</div><div class="r-sub">${phoneWorkspaceConnected()?'Connected':'Not connected'}</div></div><div class="r-actions"><chiso-ui-button size="small" variant="secondary" @click=${()=>openPhoneSurface('termux')}>${phoneWorkspaceConnected()?'Manage':'Set up'}</chiso-ui-button></div></div>`:nothing;
+    const connected = this._remotes.connected.filter(row=>row.id!=='termux:phone');
     // The error rows sit among the ssh-config rows rather than in a section of
     // their own, because that is where the host lives.
-    const rest = [...this._remotes.discovered, ...this._remotes.errors].sort(byNameThenID);
+    const rest = [...this._remotes.discovered, ...this._remotes.errors].filter(row=>row.id!=='termux:phone').sort(byNameThenID);
     const transports = [...new Set(rest.map(r => r.transport))].sort();
 
     // A heading with nothing under it explains nothing. The first heading that
@@ -1909,7 +1916,6 @@ export class ChisoSettingsSurface extends LitElement {
             : section.id === 'about' ? this._renderAbout()
             : section.id === 'shortcuts' ? this._renderShortcuts()
             : section.id === 'notifications' ? this._renderNotifications()
-            : section.id === 'remotes' ? this._renderRemotes()
             : section.id === 'execution' ? html`<chiso-execution-connections></chiso-execution-connections>`
             : section.id === 'voice' ? this._renderVoice()
             : section.id === 'meetings' ? this._renderMeetings() : this._renderAI()}

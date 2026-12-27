@@ -58,6 +58,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: ChisoWebView
     private lateinit var chromeClient: ChisoChromeClient
+    private var browserPane: io.ampbox.muxterm.local.NativeBrowserPane? = null
     private lateinit var terminalSelection: TerminalSelection
     private var currentUrl: String = ""
 
@@ -167,12 +168,14 @@ class MainActivity : android.app.Activity() {
     override fun onResume() {
         super.onResume()
         if (!::webView.isInitialized) return
+        browserPane?.resumed(true)
         FleetWatchService.appInForeground = true
         if (FleetWatchService.isEnabled(this)) FleetWatchService.start(this)
     }
 
     override fun onPause() {
         super.onPause()
+        browserPane?.resumed(false)
         if (::terminalSelection.isInitialized) terminalSelection.dismiss()
         FleetWatchService.appInForeground = false
         // Deliberately NOT calling webView.onPause() or pauseTimers(): design
@@ -253,13 +256,20 @@ class MainActivity : android.app.Activity() {
         }
         webView.webChromeClient = chromeClient
 
+        if(BuildConfig.NATIVE_RUNTIME && Build.VERSION.SDK_INT>=30) {
+            browserPane=io.ampbox.muxterm.local.NativeBrowserPane(this,root,webView){url->openWebLink(url)}
+            if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                val script=assets.open("native/browser-bridge.js").bufferedReader().use{it.readText()}
+                WebViewCompat.addDocumentStartJavaScript(webView,script,setOf(origin))
+            }
+        }
         webView.addJavascriptInterface(NativeBridge(), "muxtermNative")
         if (BuildConfig.NATIVE_RUNTIME && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "chisoPhone", setOf(origin)) { _, message, source, mainFrame, _ ->
                 if (mainFrame && UrlResolver.originOf(source.toString()) == origin) runOnUiThread {
-                    if (!isFinishing && !isDestroyed) when (message.data) {
-                        "browser" -> io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
-                        "termux" -> startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java))
+                    if (!isFinishing && !isDestroyed) {
+                        if(message.data=="termux")startActivity(Intent(this,io.ampbox.muxterm.local.TermuxSetupActivity::class.java))
+                        else runCatching{org.json.JSONObject(message.data?:"{}").let{if(it.optString("type")=="browser")browserPane?.command(it.getJSONObject("message"))}}
                     }
                 }
             }
@@ -308,7 +318,12 @@ class MainActivity : android.app.Activity() {
                 liveOrigin = UrlResolver.originOf(url)
             }
 
+            override fun onPageStarted(view:WebView,url:String,favicon:android.graphics.Bitmap?){browserPane?.pageStarted()}
             override fun onPageFinished(view: WebView, url: String) {
+                if(UrlResolver.originOf(url)==origin){
+                    if(browserPane!=null){val script=assets.open("native/browser-bridge.js").bufferedReader().use{it.readText()};view.evaluateJavascript(script,null)}
+                    browserPane?.pageFinished()
+                }
                 liveOrigin = UrlResolver.originOf(url)
                 // Persist whatever the login flow just set, immediately.
                 flushCookies()
@@ -332,6 +347,7 @@ class MainActivity : android.app.Activity() {
             // memory pressure (design doc W1.4). Rebuild instead.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 Log.e(TAG, "renderer gone (crashed=${detail.didCrash()}), rebuilding")
+                browserPane?.close();browserPane=null
                 root.removeView(view)
                 terminalSelection.dismiss()
                 chromeClient.dispose()
@@ -350,6 +366,7 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        browserPane?.close();browserPane=null
         if (::terminalSelection.isInitialized) terminalSelection.dismiss()
         if (::chromeClient.isInitialized) chromeClient.dispose()
         VoiceSessionService.onRunningChanged = null
@@ -496,8 +513,7 @@ class MainActivity : android.app.Activity() {
         val alertsOn = FleetWatchService.isEnabled(this)
         val alertsItem = if (alertsOn) "Lane alerts: on" else "Lane alerts: off"
         val items = mutableListOf("Reload", "Change URL", alertsItem, "Exit")
-        if (BuildConfig.NATIVE_RUNTIME) items += listOf("Termux", "Browser")
-        else if (BuildConfig.LOCAL_RUNTIME) items += getString(R.string.local_runtime_title)
+        if (BuildConfig.LOCAL_RUNTIME && !BuildConfig.NATIVE_RUNTIME) items += getString(R.string.local_runtime_title)
         AlertDialog.Builder(this)
             .setTitle("Chiso")
             .setItems(items.toTypedArray()) { _, which ->
@@ -506,8 +522,7 @@ class MainActivity : android.app.Activity() {
                     1 -> showUrlDialog()
                     2 -> toggleLaneAlerts(alertsOn)
                     3 -> finish()
-                    5 -> if (BuildConfig.NATIVE_RUNTIME) io.ampbox.muxterm.local.NativeBrowserProcess.open(this)
-                    4 -> if (BuildConfig.NATIVE_RUNTIME) startActivity(Intent(this, io.ampbox.muxterm.local.TermuxSetupActivity::class.java)) else startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
+                    4 -> startActivity(Intent(this, LocalRuntimeActivity::class.java).putExtra("status_only", true))
                 }
             }
             .show()
