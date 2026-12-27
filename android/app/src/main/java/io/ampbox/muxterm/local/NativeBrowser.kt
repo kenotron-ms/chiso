@@ -1,8 +1,6 @@
 package io.ampbox.muxterm.local
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -38,7 +36,8 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
     private val tabs = linkedMapOf<String, Tab>()
     private var selected = ""
     var changed: (() -> Unit)? = null
-    private var owner: Activity? = null
+    var onOpen: ((String,String,Boolean)->Unit)? = null
+    var embeddedVisible = false
     private val stopped = AtomicBoolean(false)
     private val serial = Semaphore(1)
     private val workers = Executors.newFixedThreadPool(4)
@@ -58,20 +57,17 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
             }
         }, "chiso-browser-control").start()
     }
-    fun show(context: Context) { context.startActivity(Intent(context, NativeBrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    fun attach(activity: Activity) { checkMain(); owner = activity; tabs.values.forEach { it.context.baseContext = activity }; if (tabs.isEmpty()) newTab("about:blank", false); changed?.invoke() }
-    fun detach(activity: Activity) { checkMain(); if (owner !== activity) return; owner = null; changed = null; tabs.values.forEach { (it.view.parent as? ViewGroup)?.removeView(it.view); it.context.baseContext = app } }
     fun all(): List<Tab> { checkMain(); return tabs.values.toList() }
     fun active(): Tab? { checkMain(); return tabs[selected] }
     fun select(id: String) { checkMain(); require(tabs.containsKey(id)) { "Tab unavailable" }; selected = id; changed?.invoke() }
-    fun closeTab(id: String) { checkMain(); val tab = tabs.remove(id) ?: return; (tab.view.parent as? ViewGroup)?.removeView(tab.view); tab.view.destroy(); if (selected == id) selected = tabs.keys.lastOrNull() ?: ""; if (tabs.isEmpty()) newTab("about:blank", false) else changed?.invoke() }
+    fun closeTab(id: String) { checkMain(); val tab = tabs.remove(id) ?: return; (tab.view.parent as? ViewGroup)?.removeView(tab.view); tab.view.destroy(); if (selected == id) selected = tabs.keys.lastOrNull() ?: ""; changed?.invoke() }
     fun navigate(tab: Tab, url: String) { require(webURL(url)) { "Use an HTTP or HTTPS URL" }; tab.view.loadUrl(url) }
     private fun webURL(url: String): Boolean = url == "about:blank" || runCatching { val uri = Uri.parse(url); uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrEmpty() && uri.userInfo == null }.getOrDefault(false)
     @Suppress("SetJavaScriptEnabled")
     fun openTab(url: String) { newTab(url, false) }
-    private fun newTab(url: String, background: Boolean): Tab {
+    private fun newTab(url: String, background: Boolean, id:String=UUID.randomUUID().toString(), announce:Boolean=true): Tab {
         checkMain(); require(tabs.size < 12) { "Close a browser tab" }; require(webURL(url)) { "Use an HTTP or HTTPS URL" }
-        val context = MutableContextWrapper(owner ?: app)
+        val context = MutableContextWrapper(app)
         val view = WebView(context)
         view.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; setSupportMultipleWindows(false); mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW }
         view.webViewClient = object : WebViewClient() {
@@ -88,12 +84,29 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
         val height=active()?.view?.height?.takeIf { it>0 } ?: metrics.heightPixels
         view.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(height,android.view.View.MeasureSpec.EXACTLY))
         view.layout(0,0,width,height)
-        val tab = Tab(UUID.randomUUID().toString(), context, view); tabs[tab.id] = tab
+        val tab = Tab(id, context, view); tabs[tab.id] = tab
         if (!background || selected.isEmpty()) selected = tab.id
-        view.loadUrl(url); changed?.invoke(); if(!background&&owner==null) NativeBrowserProcess.open(app); return tab
+        view.loadUrl(url); changed?.invoke(); if(announce)onOpen?.invoke(tab.id,url,background); return tab
+    }
+    fun utilityState():JSONObject { checkMain();return JSONObject().put("tabs",JSONArray(tabs.values.map { tabJSON(it).put("url",it.view.url?.takeUnless{url->url=="about:blank"}?:"") })) }
+    fun utilityCommand(command:JSONObject) {
+        checkMain()
+        val id=command.optString("id")
+        when(command.optString("type")) {
+            "open" -> { require(id.length in 1..128);if(!tabs.containsKey(id))newTab(command.optString("url").ifEmpty{"about:blank"},true,id,false);select(id) }
+            "select" -> if(tabs.containsKey(id))select(id)
+            "close" -> closeTab(id)
+            "navigate" -> navigate(tabs[id]?:error("Tab unavailable"),command.getString("url"))
+            "back" -> tabs[id]?.view?.goBack()
+            "forward" -> tabs[id]?.view?.goForward()
+            "reload" -> tabs[id]?.view?.reload()
+            "status" -> Unit
+            else -> error("Unknown browser command")
+        }
+        changed?.invoke()
     }
     private fun checkMain() { check(Looper.myLooper() == Looper.getMainLooper()) }
-    private fun tabJSON(tab: Tab) = JSONObject().put("id", tab.id).put("title", tab.view.title ?: "").put("url", tab.view.url ?: "about:blank").put("selected", selected == tab.id)
+    private fun tabJSON(tab: Tab) = JSONObject().put("id", tab.id).put("title", tab.view.title ?: "").put("url", tab.view.url ?: "about:blank").put("selected", selected == tab.id).put("canGoBack",tab.view.canGoBack()).put("canGoForward",tab.view.canGoForward())
     private fun <T> ui(deadline: Long, cancelled: AtomicBoolean, action: () -> T): T {
         val latch = CountDownLatch(1); var value: T? = null; var failure: Throwable? = null
         main.post { try { check(!cancelled.get() && System.currentTimeMillis() < deadline) { "Browser request expired" }; value = action() } catch (e: Throwable) { failure = e } finally { latch.countDown() } }
@@ -112,13 +125,13 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
         if (action == "new_tab") return ui(deadline, cancelled) { tabJSON(newTab(command.optString("url", "about:blank"), command.optBoolean("background"))) }
         val tab = ui(deadline, cancelled) { val id = command.optString("id"); require(id.isNotEmpty()) { "Choose a tab id" }; tabs[id] ?: error("Tab unavailable") }
         when (action) {
-            "select_tab" -> return ui(deadline, cancelled) { select(tab.id); NativeBrowserProcess.open(app); tabJSON(tab) }
+            "select_tab" -> return ui(deadline, cancelled) { select(tab.id); onOpen?.invoke(tab.id,tab.view.url?:"",false); tabJSON(tab) }
             "navigate" -> return ui(deadline, cancelled) { navigate(tab, command.getString("url")); tabJSON(tab) }
             "back" -> return ui(deadline, cancelled) { tab.view.goBack(); tabJSON(tab) }
             "forward" -> return ui(deadline, cancelled) { tab.view.goForward(); tabJSON(tab) }
             "reload" -> return ui(deadline, cancelled) { tab.view.reload(); tabJSON(tab) }
             "screenshot" -> return ui(deadline, cancelled) {
-                require(tab.id == selected && owner != null && tab.view.isShown && tab.view.width > 0 && tab.view.height > 0) { "Open this browser tab" }
+                require(tab.id == selected && embeddedVisible && tab.view.isShown && tab.view.width > 0 && tab.view.height > 0) { "Open this browser tab" }
                 val bitmap = Bitmap.createBitmap(tab.view.width, tab.view.height, Bitmap.Config.ARGB_8888)
                 val output = ByteArrayOutputStream()
                 try { tab.view.draw(Canvas(bitmap)); bitmap.compress(Bitmap.CompressFormat.JPEG, 65, output) } finally { bitmap.recycle() }

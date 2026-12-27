@@ -18,7 +18,7 @@ export function openChatPopout({sessionId, host}: ChatReferenceTarget): string {
     return '';
   }
   const desktop = window.__muxtermDesktopBrowser;
-  if (desktop) {
+  if (desktop && desktop.platform!=='android') {
     if (!desktop.chatPopout) return 'Update the Mac app to use Pop out, or open this chat in your browser.';
     desktop.send({type:'chat-popout', url:url.href});
     return '';

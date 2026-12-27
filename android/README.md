@@ -146,7 +146,7 @@ this integration. Crush follows its upstream FSL-1.1-MIT license; the exact
 license is included in the APK. Desktop/server builds also include the native
 harness.
 
-**Termux** in the app sidebar connects an optional local shell workspace. Install
+**Termux** in Settings → **Terminal connections** connects an optional local shell workspace. Install
 Termux from its official distribution, finish its bootstrap, allow the requested
 RUN_COMMAND permission, and enable external commands using the setup command
 shown by Chiso. Chiso runs its packaged executable under Termux's UID; no SSH,
@@ -156,8 +156,8 @@ API keys** to mirror saved keys over the paired, certificate-pinned connection;
 Termux subscription sign-in remains separate. **Forget** stops new connections
 without deleting Termux files or terminating its existing work.
 
-**Browser** opens app-owned web tabs on Android 9 or newer, in a separate
-WebView process and data directory. The native `browser_action` tool
+**Browser** is a utility-pane tab on Android 11 or newer, with the same
+address and tab controls as desktop and a separate WebView process and data directory. The native `browser_action` tool
 controls tabs, DOM inspection and element actions, JavaScript evaluation and
 explicit screenshots; screenshots require an open tab. Paired Termux agents reach the same browser through the
 app's authenticated transport. Browser pages have no Chiso native bridge, local
