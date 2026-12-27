@@ -148,8 +148,7 @@ harness.
 
 **Termux** in Settings → **Terminal** connects an optional local shell workspace. Install
 Termux from its official distribution, finish its bootstrap, allow the requested
-RUN_COMMAND permission, and enable external commands using the setup command
-shown by Chiso. Chiso runs its packaged executable under Termux's UID; no SSH,
+RUN_COMMAND permission, and use **Connect** to approve its workspace folder. Chiso runs its packaged executable under Termux's UID; no SSH,
 proot or Linux image is involved. Shells and agent files share that workspace.
 Install tools such as Git through Termux's package manager. Opt in to **Use phone
 API keys** to mirror saved keys over the paired, certificate-pinned connection;
@@ -165,3 +164,33 @@ file access, or app client certificate. Provider sign-in opens the system browse
 An action with an unconfirmed result is never automatically resent; inspect the
 existing tab before another action. Android background and battery limits still
 apply.
+
+
+### Phone Job triggers
+
+In **Jobs**, enable **Notification received** and choose an app, with optional
+notification-title and text filters. Grant notification access from the Job
+editor. Existing notifications are treated as a baseline. Updates to the same
+notification do not repeatedly run a Job; distinct new MessagingStyle messages
+can trigger separate runs even when their app reuses a notification key.
+
+For **Enter or leave a place**, name the place, use the current location or enter
+coordinates, choose a radius (at least 100 metres), and select **Entered**,
+**Left**, or both. Allow precise and background location. Background boundary
+triggers require Google Play services; delivery timing and accuracy remain
+subject to Android's location and battery policies. Establishing the initial
+location does not count as arriving.
+
+Phone events use the existing Job scheduler in the connected Termux workspace.
+Runs inherit the Job conversation's settings and permissions. Pause, resume,
+archive, run history and fresh-run conversations keep their existing behavior.
+Resume and filter changes start from new events. Matching native facts stay in a
+bounded durable outbox during reconnection; retrying an event identity returns
+its existing run instead of dispatching again. Notification content is untrusted
+data and cannot grant permissions or resume human-paused goals. Force-stopping
+the app still obeys Android's stopped-app behavior.
+
+Agents can inspect capabilities with `get_phone_job_access` and configure
+`phone_trigger` through `create_job` or `update_job`. Android permissions require
+human interaction on the phone. Physical-phone qualification is separate from
+emulator verification.

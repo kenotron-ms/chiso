@@ -59,6 +59,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var webView: ChisoWebView
     private lateinit var chromeClient: ChisoChromeClient
     private var browserPane: io.ampbox.muxterm.local.NativeBrowserPane? = null
+    private var phoneJobAccess: io.ampbox.muxterm.local.PhoneJobAccess? = null
     private lateinit var terminalSelection: TerminalSelection
     private var currentUrl: String = ""
 
@@ -169,6 +170,7 @@ class MainActivity : android.app.Activity() {
         super.onResume()
         if (!::webView.isInitialized) return
         browserPane?.resumed(true)
+        phoneJobAccess?.resumed()
         FleetWatchService.appInForeground = true
         if (FleetWatchService.isEnabled(this)) FleetWatchService.start(this)
     }
@@ -256,6 +258,11 @@ class MainActivity : android.app.Activity() {
         }
         webView.webChromeClient = chromeClient
 
+        if(BuildConfig.NATIVE_RUNTIME)phoneJobAccess=io.ampbox.muxterm.local.PhoneJobAccess(this){detail->
+            if(UrlResolver.originOf(webView.url.orEmpty())==origin&&!isFinishing&&!isDestroyed)
+                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('chiso-phone-job-access',{detail:$detail}))",null)
+        }
+
         if(BuildConfig.NATIVE_RUNTIME && Build.VERSION.SDK_INT>=30) {
             browserPane=io.ampbox.muxterm.local.NativeBrowserPane(this,root,webView){url->openWebLink(url)}
             if(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -269,7 +276,13 @@ class MainActivity : android.app.Activity() {
                 if (mainFrame && UrlResolver.originOf(source.toString()) == origin) runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         if(message.data=="termux")startActivity(Intent(this,io.ampbox.muxterm.local.TermuxSetupActivity::class.java))
-                        else runCatching{org.json.JSONObject(message.data?:"{}").let{if(it.optString("type")=="browser")browserPane?.command(it.getJSONObject("message"))}}
+                        else runCatching{org.json.JSONObject(message.data?:"{}").let{
+                            when(it.optString("type")){
+                                "browser"->browserPane?.command(it.getJSONObject("message"))
+                                "job-triggers"->phoneJobAccess?.command(it)
+                                else->Unit
+                            }
+                        }}
                     }
                 }
             }
@@ -346,6 +359,7 @@ class MainActivity : android.app.Activity() {
             // Without this the whole app dies when the renderer is reaped under
             // memory pressure (design doc W1.4). Rebuild instead.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                phoneJobAccess?.close();phoneJobAccess=null
                 Log.e(TAG, "renderer gone (crashed=${detail.didCrash()}), rebuilding")
                 browserPane?.close();browserPane=null
                 root.removeView(view)
@@ -366,6 +380,7 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onDestroy() {
+        phoneJobAccess?.close();phoneJobAccess=null
         browserPane?.close();browserPane=null
         if (::terminalSelection.isInitialized) terminalSelection.dismiss()
         if (::chromeClient.isInitialized) chromeClient.dispose()
@@ -422,8 +437,10 @@ class MainActivity : android.app.Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        phoneJobAccess?.permissionResult(requestCode)
         if (::chromeClient.isInitialized) chromeClient.onRuntimePermissionResult(requestCode, permissions, grantResults)
     }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);phoneJobAccess?.activityResult(requestCode)}
 
     // -----------------------------------------------------------------------
     // Optional page -> native bridge

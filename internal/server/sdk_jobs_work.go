@@ -93,6 +93,9 @@ func (m *sdkJobs) admitWorkEvent(jobID string, event sdkJobWorkEvent) {
 }
 
 func eventRunTime(run *sdkJobRun) time.Time {
+	if run.PhoneEvent != nil {
+		return run.PhoneEvent.At
+	}
 	if run.SignalReaction != nil {
 		return run.SignalReaction.Event.Time
 	}
@@ -118,7 +121,7 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 		}
 		var pending *sdkJobRun
 		for _, run := range m.runs {
-			if run.JobID == jobID && run.Status == "pending" && (run.WorkEvent != nil || run.KnowledgeChange != nil || run.SignalReaction != nil) && (pending == nil || eventRunTime(run).Before(eventRunTime(pending))) {
+			if run.JobID == jobID && run.Status == "pending" && (run.WorkEvent != nil || run.KnowledgeChange != nil || run.SignalReaction != nil || run.PhoneEvent != nil) && (pending == nil || eventRunTime(run).Before(eventRunTime(pending))) {
 				pending = run
 			}
 		}
@@ -148,6 +151,9 @@ func (m *sdkJobs) dispatchPendingEventRuns() {
 			continue
 		}
 		matches := jobWorkTriggerMatches(job.WorkTrigger, pending.WorkEvent)
+		if event := pending.PhoneEvent; event != nil {
+			matches = phoneTriggerMatches(job.PhoneTrigger, event)
+		}
 		if change := pending.KnowledgeChange; change != nil {
 			matches = knowledgeTriggerMatches(job.KnowledgeTrigger, change) && change.ProjectID == workspace
 		}

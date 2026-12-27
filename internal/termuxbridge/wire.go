@@ -45,6 +45,8 @@ type message struct {
 	Bootstrap       *Bootstrap        `json:"bootstrap,omitempty"`
 	Info            *PeerInfo         `json:"info,omitempty"`
 	Providers       map[string]string `json:"providers,omitempty"`
+	PhoneAction     string            `json:"phoneAction,omitempty"`
+	PhoneBody       json.RawMessage   `json:"phoneBody,omitempty"`
 	Error           string            `json:"error,omitempty"`
 }
 

@@ -23,6 +23,7 @@ type Targets struct {
 	SessiondSocket string
 	ChatSocket     string
 	Providers      func(map[string]string) error
+	PhoneJobs      func(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	Close          func()
 	DialSessiond   func(context.Context) (net.Conn, error)
 }
@@ -294,6 +295,25 @@ func (p *peer) handle(ctx context.Context, c net.Conn, control bool) {
 		response := message{Kind: "saved", Info: &p.info}
 		if err = p.targets.Providers(keys.Providers); err != nil {
 			response.Error = "Could not save workspace providers"
+		}
+		_ = writeMessage(c, response)
+		return
+	}
+	if request.Kind == "phone-jobs" {
+		if p.targets.PhoneJobs == nil {
+			return
+		}
+		if writeMessage(c, message{Kind: "ready", Info: &p.info}) != nil {
+			return
+		}
+		call, err := readMessage(r)
+		if err != nil || call.Kind != "phone-jobs" {
+			return
+		}
+		body, err := p.targets.PhoneJobs(ctx, call.PhoneAction, call.PhoneBody)
+		response := message{Kind: "phone-jobs", Info: &p.info, PhoneBody: body}
+		if err != nil {
+			response.Error = err.Error()
 		}
 		_ = writeMessage(c, response)
 		return
