@@ -1,4 +1,4 @@
-import { providerOnlyUI } from './lib/native-phone.js';
+import { providerOnlyUI, phoneWorkspaceConnected, refreshPhoneWorkspace, openPhoneSurface } from './lib/native-phone.js';
 import { inertWhen, hasModalBackground } from './lib/inert-background.js';
 // Install the platform fallback before notification/custom-element modules run.
 import './lib/popover-support.js';
@@ -29,6 +29,7 @@ import { store } from './state.js';
 import { agentLibrary } from './lib/agent-library-store.js';
 import { apiPath } from './lib/base-path.js';
 import './components/chiso-agent-onboarding.js';
+import './components/chiso-phone-workspace.js';
 import { icon } from './lib/icons.js';
 import { ChevronLeft, ChevronRight, Mic, MonitorX, PanelLeft, Plus, Square, X } from 'lucide';
 import { ChisoSocket, buildWsUrl, type ReconnectState } from './ws.js';
@@ -1058,9 +1059,16 @@ export class ChisoApp extends LitElement {
     sdkChats.resume();
   };
 
+  private _phoneWorkspaceTimer?: number;
+  private _onPhoneWorkspaceChanged = ():void => {
+    if (!phoneWorkspaceConnected()) this._showReconnectOverlay = false;
+    this._syncTerminalConnection();
+    this.requestUpdate();
+    if (phoneWorkspaceConnected()) void sdkChats.refresh();
+  };
   private _syncTerminalConnection(): void {
     if (!this._socket) return;
-    const wanted = this._sdkChatId === null && !this._chatPopout && !document.hidden;
+    const wanted = this._sdkChatId === null && !this._chatPopout && !document.hidden && phoneWorkspaceConnected();
     if (wanted === this._terminalConnectionWanted) return;
     this._terminalConnectionWanted = wanted;
     this._appSocket?.appRemotesSubscribe(!wanted);
@@ -1106,6 +1114,11 @@ export class ChisoApp extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    if (providerOnlyUI()) {
+      window.addEventListener('chiso-phone-workspace', this._onPhoneWorkspaceChanged);
+      void refreshPhoneWorkspace();
+      this._phoneWorkspaceTimer = window.setInterval(()=>{ if (!document.hidden) void refreshPhoneWorkspace(); }, 2000);
+    }
     this._unsubscribeAgents=agentLibrary.subscribe(()=>{});
     startAppNotifications();
     if (!document.querySelector('chiso-notification-host')) document.body.append(document.createElement('chiso-notification-host'));
@@ -1592,6 +1605,8 @@ export class ChisoApp extends LitElement {
     this._unsubscribeAgents?.();
     this.removeEventListener('memory-add-folder', this._onMemoryAddFolder);
     this.removeEventListener('kb-lens-chat', this._onKBLensChat as EventListener);
+    window.removeEventListener('chiso-phone-workspace', this._onPhoneWorkspaceChanged);
+    window.clearInterval(this._phoneWorkspaceTimer);
     super.disconnectedCallback();
     window.removeEventListener('chiso-update-started', this._onUpdateStarted);
     document.removeEventListener('visibilitychange', this._onAppResume);
@@ -1973,6 +1988,7 @@ export class ChisoApp extends LitElement {
       // Ordered broadcasts observed during this request outrank its snapshot.
       if(store.config===before)store.setConfig(config);
       if(store.config.ai.onboardingCompleted){this._dismissOnboarding();return;}
+      if(providerOnlyUI()){this._onboarding='setup';return;}
       const history=await globalThis.fetch(apiPath('/api/sdk-chats?archived=false'),{cache:'no-store',signal:controller.signal});
       if(!history.ok)throw new Error('Couldn’t check chats');
       const chats=await history.json() as unknown[];
@@ -2100,7 +2116,7 @@ export class ChisoApp extends LitElement {
               .nextAttemptAt=${this._reconnectNextAttemptAt} .message=${this._reconnectMessage}
               .detail=${this._reconnectDetail} .fatal=${this._daemonUnreachable}
               @retry-now=${this._onRetryNow}></chiso-terminal-connection-status>` : ''}
-          ${this._sdkChatId !== null ? '' : panes.length === 0
+          ${this._sdkChatId !== null ? '' : !phoneWorkspaceConnected() ? html`<chiso-phone-workspace></chiso-phone-workspace>` : panes.length === 0
             ? html`
                 <div class="empty-workspace">
                   <div class="glyph">${icon(MonitorX, { size: 48 })}</div>
@@ -2246,7 +2262,7 @@ export class ChisoApp extends LitElement {
       ${popupPresence(this._showCreateModal ? html`<chiso-workspace-create-dialog open .busy=${this._creatingWorkspace} .connecting=${this._terminalActionWaiting} .error=${this._workspaceCreateError}
         @workspace-create-cancel=${this._cancelCreate}
         @workspace-create-submit=${this._submitCreate}></chiso-workspace-create-dialog>` : '')}
-      ${onboardingScreen ? html`<section class="onboarding-screen" aria-label="AI setup"><chiso-agent-onboarding
+      ${onboardingScreen ? html`<section class="onboarding-screen" aria-label=${providerOnlyUI() ? 'Provider setup' : 'AI setup'}><chiso-agent-onboarding
         .config=${store.config} .loading=${this._onboarding==='loading'} .loadError=${this._onboardingError}
         @onboarding-terminal=${()=>{this._leaveOnboarding();this._onTerminalOpen();}}
         @chat-open=${this._onChatOpen}
@@ -2333,6 +2349,7 @@ export class ChisoApp extends LitElement {
    * row is inserted — the flag is the only local state change.
    */
   private _onOpenCreateModal = (e?: CustomEvent<{ host?: string }>): void => {
+    if (!phoneWorkspaceConnected()) { openPhoneSurface('termux'); return; }
     this._workViewIntent?.abort();this._workNavigation?.abort();
     if (this._showReconnectOverlay) return;
     this._workspaceCreateError = '';
@@ -2945,6 +2962,7 @@ export class ChisoApp extends LitElement {
     this._closeDrawer();
   };
   private _onFileTerminalOpen = (event: CustomEvent<{directory: string}>): void => {
+    if (!phoneWorkspaceConnected()) { openPhoneSurface('termux'); return; }
     const directory = event.detail.directory;
     if (!this._terminalActionReady()) {
       this._withTerminalConnection(() => this._onFileTerminalOpen(event));
@@ -2959,6 +2977,7 @@ export class ChisoApp extends LitElement {
     this._closeDrawer();
   };
   private _onTerminalOpen = (): void => {
+    if (!phoneWorkspaceConnected()) { openPhoneSurface('termux'); return; }
     if (providerOnlyUI()) {
       const termux=store.workspaces.filter(workspace=>workspace.workspaceId.startsWith('termux:phone/'));
       const workspace=termux.find(workspace=>workspace.workspaceId===store.attached)||termux.find(workspace=>workspace.paneCount>0)||termux[0];

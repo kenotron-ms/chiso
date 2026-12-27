@@ -227,6 +227,7 @@ class MainActivity : android.app.Activity() {
             // Defaults are false, false, true respectively; Chiso needs all
             // three changed (design doc W1.3).
             javaScriptEnabled = true
+            if (BuildConfig.NATIVE_RUNTIME) userAgentString += " ChisoNativePhone/1"
             domStorageEnabled = true
             // The assistant's inbound audio element is played programmatically
             // with no user gesture; leaving this true silently kills voice.

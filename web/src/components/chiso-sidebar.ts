@@ -3,7 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { BookOpen, CalendarClock, Globe, ChevronLeft, ChevronRight, Plus, Puzzle, Search, Settings, SquareTerminal } from 'lucide';
 import { subtleScrollbars } from '../lib/subtle-scrollbars.js';
 import { scrollEdgeFadeStyles, syncScrollEdgeFade } from '../lib/scroll-edge-fade.js';
-import { phoneSurfacesAvailable, openPhoneSurface } from '../lib/native-phone.js';
+import { phoneSurfacesAvailable, openPhoneSurface, phoneWorkspaceConnected } from '../lib/native-phone.js';
 import { icon } from '../lib/icons.js';
 import { SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../lib/sidebar-width.js';
 import { fetchUpdateStatus, type UpdateStatus } from '../lib/update.js';
@@ -210,13 +210,16 @@ export class ChisoSidebar extends LitElement {
     this.updateScrollFade();
   }
 
+  private phoneWorkspaceChanged = ():void => this.requestUpdate();
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener('chiso-phone-workspace',this.phoneWorkspaceChanged);
     window.addEventListener('chiso-update-checked', this.onUpdateChecked);
     void this.updateComplete.then(() => { if (this.isConnected) this.observeScrollFade(); });
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener('chiso-phone-workspace',this.phoneWorkspaceChanged);
     window.removeEventListener('chiso-update-checked', this.onUpdateChecked);
     this.scrollFadeObserver.disconnect();
     super.disconnectedCallback();
@@ -287,7 +290,7 @@ export class ChisoSidebar extends LitElement {
       { label: 'Skills', icon: Puzzle, active: this.skillsActive, event: 'skills-open' },
     ];
     const nav = html`<nav class="nav-actions" aria-label="Sidebar actions">
-      ${navActions.map(action => html`
+      ${navActions.filter(action => action.event !== 'terminal-open' || phoneWorkspaceConnected()).map(action => html`
         <chiso-ui-nav-item label=${action.label} ?active=${action.active}
           @click=${() => this.dispatchEvent(new CustomEvent(action.event, { bubbles: true, composed: true }))}>
           <span slot="icon">${icon(action.icon, { size: this.drawer ? 20 : 16 })}</span>

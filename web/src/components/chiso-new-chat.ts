@@ -1,4 +1,4 @@
-import { providerOnlyUI } from '../lib/native-phone.js';
+import { providerOnlyUI, phoneWorkspaceConnected } from '../lib/native-phone.js';
 import { composeDraftMemory as promptMemory, composeDraftFailures as promptStorageFailures, retainedComposeFiles, saveAuthoredDraft } from '../lib/compose-drafts.js';
 import { readComposeAttachments, saveComposeAttachments } from '../lib/compose-attachments.js';
 import { composeReadinessStyles, composePickerStyles } from '../lib/compose-readiness.js';
@@ -21,6 +21,7 @@ import { ArrowLeft, ArrowUp, Check, Clock, ChevronDown, Folder, MessageCircle, N
 import { icon } from '../lib/icons.js';
 import { chatComposerAttachment } from './chat-composer-attachment.js';
 import '../ui/button.js';
+import './chiso-phone-workspace.js';
 import '../ui/attachment.js';
 import '../ui/choice-item.js';
 import '../ui/choice-list.js';
@@ -281,8 +282,15 @@ export class ChisoNewChat extends LitElement {
       if (this.startOptions?.length) void this.loadCatalog(); else void this.loadStartOptions();
     }
   };
+  private phoneWorkspaceChanged = ():void => {
+    this.requestUpdate();
+    if (phoneWorkspaceConnected()) {
+      void sdkChats.folders('', this.remoteHost).then(listing=>{this.listing=listing;if(!this.folder)this.folder=listing.base;void this.loadStartOptions();}).catch(()=>{});
+    }
+  };
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('chiso-phone-workspace',this.phoneWorkspaceChanged);
     window.addEventListener('online',this.retryChoices);
     window.addEventListener('focus',this.retryChoices);
     window.addEventListener('dragover', this.preventFileNavigation);
@@ -320,6 +328,7 @@ export class ChisoNewChat extends LitElement {
     });
   }
   override disconnectedCallback() {
+    window.removeEventListener('chiso-phone-workspace',this.phoneWorkspaceChanged);
 
     window.removeEventListener('online',this.retryChoices);
     window.removeEventListener('focus',this.retryChoices);
@@ -865,8 +874,8 @@ export class ChisoNewChat extends LitElement {
             ${sdkChats.projects.filter(project => (project.remoteHost || '') === this.remoteHost).map(project => html`<button class="project-option" role="menuitemradio" aria-checked=${this.projectId === project.id} ?selected=${this.projectId === project.id} title=${project.path} @click=${() => this.selectExistingProject(project)}>${icon(Folder,{size:16})}<span class="option-copy">${project.name}</span>${this.projectId === project.id ? html`<span class="selected-icon">${icon(Check,{size:15})}</span>` : nothing}</button>`)}
             <div class="project-divider"></div>
             <chiso-ui-menu-item @click=${() => void this.addLocalFolder()}>${icon(Plus,{size:16})}<span class="option-copy">${this.remoteHost ? 'Add folder on this machine…' : 'Add local folder…'}</span></chiso-ui-menu-item>
-            ${sdkChats.remoteHosts.length ? html`<chiso-ui-menu-item @click=${() => { this.nodePickerOpen = true; }}>${icon(Network,{size:16})}<span class="option-copy">Choose machine…</span></chiso-ui-menu-item>` : nothing}
-            ${!sdkChats.remoteHosts.length ? html`<chiso-ui-menu-item @click=${this.openRemoteSettings}>${icon(Network,{size:16})}<span class="option-copy">Set up SSH machine…</span></chiso-ui-menu-item>` : nothing}
+            ${!providerOnlyUI() && sdkChats.remoteHosts.length ? html`<chiso-ui-menu-item @click=${() => { this.nodePickerOpen = true; }}>${icon(Network,{size:16})}<span class="option-copy">Choose machine…</span></chiso-ui-menu-item>` : nothing}
+            ${!providerOnlyUI() && !sdkChats.remoteHosts.length ? html`<chiso-ui-menu-item @click=${this.openRemoteSettings}>${icon(Network,{size:16})}<span class="option-copy">Set up SSH machine…</span></chiso-ui-menu-item>` : nothing}
           `}
         </div>` : nothing}</div>
         <div class="spacer"></div>
@@ -885,6 +894,7 @@ export class ChisoNewChat extends LitElement {
   }
 
   override render() {
+    if (!phoneWorkspaceConnected()) return html`<chiso-phone-workspace></chiso-phone-workspace>`;
     const selectedProject = sdkChats.projects.find(project => project.id === this.projectId && (project.remoteHost || '') === this.remoteHost);
     const projectName = selectedProject?.name || (this.remoteHost ? sdkChats.remoteHosts.find(host => host.id === this.remoteHost)?.name || 'Remote chat' : 'Chat');
     const models = this.catalog?.models || [];
