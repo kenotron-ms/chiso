@@ -12,6 +12,13 @@ The existing Homebrew formula name remains for upgrades. It installs the canonic
 `chiso` command and the legacy `muxterm` alias. Linux and source installs provide
 the same two commands.
 
+Remote browser login uses the password of the macOS account running Chiso,
+verified through OpenDirectory. It also works when Chiso runs as a background
+service, without a Touch ID or desktop prompt. When serving through an HTTPS
+proxy, set `[server].public_origin` to the public URL and
+`[server].behind_reverse_proxy = true`; remote login then stays required even
+when the proxy connects over loopback.
+
 ### Linux
 
 ```bash

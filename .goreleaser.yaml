@@ -30,8 +30,7 @@ builds:
     main: ./cmd/chiso
     binary: chiso
     env:
-      # CGO_ENABLED=0: Darwin build doesn't use C bindings (OpenDirectory PAM
-      # backend arrives in Phase 4). Pure Go build for maximum portability.
+      # OpenDirectory uses purego; Darwin CLI builds do not require CGO.
       - CGO_ENABLED=0
     goos:
       - darwin
@@ -64,8 +63,7 @@ builds:
     main: ./cmd/chiso
     binary: muxterm
     env:
-      # CGO_ENABLED=0: Darwin build doesn't use C bindings (OpenDirectory PAM
-      # backend arrives in Phase 4). Pure Go build for maximum portability.
+      # OpenDirectory uses purego; Darwin CLI builds do not require CGO.
       - CGO_ENABLED=0
     goos:
       - darwin

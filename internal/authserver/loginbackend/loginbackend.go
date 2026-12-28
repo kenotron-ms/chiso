@@ -6,7 +6,7 @@
 package loginbackend
 
 // LoginBackend verifies a password against the current OS user's own
-// credentials (PAM on Linux; OpenDirectory on macOS in Phase 4; LogonUser
+// credentials (PAM on Linux; OpenDirectory on macOS; LogonUser
 // on Windows in Phase 5).
 type LoginBackend interface {
 	// Authenticate returns nil if password is correct for the current OS
