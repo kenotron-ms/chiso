@@ -35,7 +35,7 @@ class NativeRuntimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     @Synchronized override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val restartMode=if(PhoneJobEvents.hasSubscriptions(this))START_STICKY else START_NOT_STICKY
+        val restartMode=START_STICKY
         if (starting || process?.isAlive == true) return restartMode
         PhoneJobEvents.start(this)
         starting = true
@@ -129,10 +129,8 @@ class NativeRuntimeService : Service() {
             runCatching { gateway?.close() }
             gateway = null
             if (!stopped) {
-                if(PhoneJobEvents.hasSubscriptions(this)) {
-                    val delay=recoveryDelay;recoveryDelay=(recoveryDelay*2).coerceAtMost(30000)
-                    recovery.postDelayed({if(!stopped)startService(Intent(this,NativeRuntimeService::class.java))},delay)
-                }else stopSelf()
+                val delay=recoveryDelay;recoveryDelay=(recoveryDelay*2).coerceAtMost(30000)
+                recovery.postDelayed({if(!stopped)startService(Intent(this,NativeRuntimeService::class.java))},delay)
             }
         }
     }

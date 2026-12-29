@@ -24,10 +24,12 @@ type Host struct {
 	sessions map[string]*session
 }
 type session struct {
+	admission                      sync.Mutex
 	mu                             sync.Mutex
 	id, native, cwd, model, effort string
 	runtime                        *crush.Runtime
 	pending                        map[string]bool
+	turnInputs                     map[string][]string
 	submitted                      map[string]bool
 	generation                     string
 	catalog                        bool
@@ -38,7 +40,7 @@ func New(dir string, keys func() map[string]string, emit Emit) *Host {
 	return &Host{dir: dir, emit: emit, keys: keys, sessions: map[string]*session{}}
 }
 func Capabilities() map[string]bool {
-	return map[string]bool{"interrupt": true, "native_history": true, "live_input": true, "native_steering": false, "approvals": false, "transcript_read": false, "attributed_service_input": false}
+	return map[string]bool{"interrupt": true, "native_history": true, "live_input": true, "native_steering": true, "approvals": false, "transcript_read": false, "attributed_service_input": false}
 }
 func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 func (h *Host) event(s *session, kind string, fields map[string]any) {
@@ -105,7 +107,7 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		if !ok {
 			return nil, errors.New("Crush input is required")
 		}
-		return h.send(ctx, s, input)
+		return h.send(ctx, s, input, a["directHuman"] == true, a["idleOnly"] == true)
 	case "select":
 		model, effort := str(a, "model"), str(a, "effort")
 		if err := s.runtime.Select(ctx, s.native, model, effort); err != nil {
@@ -116,9 +118,12 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		s.mu.Unlock()
 		return h.Call(ctx, "options", a)
 	case "interrupt":
+		s.admission.Lock()
+		defer s.admission.Unlock()
 		s.mu.Lock()
 		generation := s.generation
-		busy := len(s.pending) > 0
+		busy := len(s.pending) > 0 || s.runtime.Busy(s.native)
+		preparing := len(s.pending) == 1 && s.pending[generation]
 		s.mu.Unlock()
 		if expected := str(a, "expectedGenerationId"); expected != "" && expected != generation {
 			return json.Marshal(map[string]string{"status": "not-current"})
@@ -126,10 +131,8 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		if !busy {
 			return json.Marshal(map[string]string{"status": "idle"})
 		}
-		if err := s.runtime.Cancel(s.native); err != nil {
-			return nil, err
-		}
-		return json.Marshal(map[string]string{"status": "requested", "generationId": generation})
+		status := s.runtime.CancelCurrent(s.native, str(a, "expectedGenerationId"), preparing)
+		return json.Marshal(map[string]string{"status": status, "generationId": generation})
 	case "close":
 		if expected := str(a, "expectedHarness"); expected != "" && expected != "crush" {
 			return json.RawMessage(`{}`), nil
@@ -147,7 +150,7 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		return json.RawMessage(`{}`), nil
 	case "inspect-turn":
 		s.mu.Lock()
-		busy := len(s.pending) > 0
+		busy := len(s.pending) > 0 || s.runtime.Busy(s.native)
 		s.mu.Unlock()
 		return json.Marshal(map[string]any{"active": busy, "nativeId": s.native})
 	default:
@@ -176,20 +179,38 @@ func (h *Host) start(ctx context.Context, a map[string]any) (json.RawMessage, er
 		}
 	}()
 
-	s := &session{id: id, cwd: cwd, pending: map[string]bool{}, submitted: map[string]bool{}}
+	s := &session{id: id, cwd: cwd, pending: map[string]bool{}, submitted: map[string]bool{}, turnInputs: map[string][]string{}}
 	runtime, err := crush.Open(ctx, cwd, filepath.Join(h.dir, id), func(event crush.Event) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if event.SessionID != "" && event.SessionID != s.native {
 			return
 		}
+		h.mu.Lock()
+		current := h.sessions[s.id] == s
+		h.mu.Unlock()
+		if !current {
+			return
+		}
 		if event.Type == "memory.compacted" {
 			s.memoryRevision = ""
 		}
-		if event.RunID != "" {
+		terminal := event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error"
+		if terminal && event.RunID != "" {
 			delete(s.pending, event.RunID)
 		}
-		fields := map[string]any{"generationId": event.RunID, "inputId": event.RunID, "itemId": event.ItemID, "text": event.Text, "name": event.Name, "toolId": event.ToolID, "raw": event.Raw, "failed": event.Failed}
+		if event.Type == "turn.started" {
+			s.generation = event.RunID
+		}
+		fields := map[string]any{"generationId": event.RunID, "inputId": event.InputID, "itemId": event.ItemID, "text": event.Text, "name": event.Name, "toolId": event.ToolID, "raw": event.Raw, "failed": event.Failed}
+		if terminal {
+			fields["inputIds"] = s.turnInputs[event.RunID]
+			delete(s.turnInputs, event.RunID)
+		}
+		if event.Type == "input.delivered" {
+			fields["delivery"] = "native-history"
+			fields["persisted"] = true
+		}
 		if event.Type == "error" {
 			fields["message"] = "Crush turn failed"
 		}
@@ -248,17 +269,33 @@ func (h *Host) start(ctx context.Context, a map[string]any) (json.RawMessage, er
 	return json.Marshal(map[string]any{"sessionId": id, "nativeId": s.native, "capabilities": Capabilities()})
 }
 
-func (h *Host) send(ctx context.Context, s *session, input map[string]any) (json.RawMessage, error) {
+func (h *Host) send(ctx context.Context, s *session, input map[string]any, directHuman, idleOnly bool) (json.RawMessage, error) {
 	id := str(input, "id")
 	if id == "" {
 		return nil, &Refused{"Input identity is required"}
 	}
 	// Serialize native admission and the receipt publication with event delivery.
 	// SendMessage returns on acceptance; no provider request is replayed here.
+	s.admission.Lock()
+	defer s.admission.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, &Refused{"Message request ended before acceptance"}
+	}
 	if s.submitted[id] {
 		return nil, &Refused{"Input already accepted"}
+	}
+	busy := len(s.pending) > 0 || s.runtime.Busy(s.native)
+	if idleOnly && busy {
+		return json.Marshal(map[string]string{"status": "deferred", "inputId": id})
+	}
+	kind := str(input, "kind")
+	if kind != "user" && kind != "service" && kind != "steer" {
+		return nil, &Refused{"Invalid Crush input kind"}
+	}
+	if kind == "steer" && !directHuman && str(input, "expectedGenerationId") == "" {
+		return nil, &Refused{"Choose the active turn to steer"}
 	}
 	if err := h.prepare(s.id); err != nil {
 		return nil, &Refused{"Check Crush session settings"}
@@ -271,19 +308,51 @@ func (h *Host) send(ctx context.Context, s *session, input map[string]any) (json
 	if string(attachments) == "null" {
 		attachments = nil
 	}
-	if err := s.runtime.Send(s.native, id, content, attachments); err != nil {
-		return nil, &Refused{"Crush could not accept this message"}
+	generation := ""
+	if kind == "steer" || directHuman {
+		expected := str(input, "expectedGenerationId")
+		if directHuman {
+			expected = ""
+		}
+		var err error
+		generation, err = s.runtime.Steer(ctx, s.native, id, expected, content, attachments)
+		if err != nil {
+			return nil, &Refused{err.Error()}
+		}
+		if generation == "" && !directHuman {
+			return nil, &Refused{"No active turn to steer"}
+		}
 	}
-	s.pending[id] = true
+	if generation != "" {
+		kind = "steer"
+	} else {
+		if directHuman {
+			kind = "user"
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, &Refused{"Message request ended before acceptance"}
+		}
+		if err := s.runtime.Send(s.native, id, content, attachments); err != nil {
+			return nil, &Refused{"Crush could not accept this message"}
+		}
+		generation = id
+		if !busy {
+			s.generation = id
+		}
+		s.pending[id] = true
+	}
 	s.submitted[id] = true
-	s.generation = id
-	h.event(s, "input.accepted", map[string]any{"inputId": id, "generationId": id, "text": str(input, "content"), "kind": str(input, "kind"), "source": str(input, "source"), "origin": input["origin"]})
-	h.event(s, "turn.started", map[string]any{"generationId": id})
+	s.turnInputs[generation] = append(s.turnInputs[generation], id)
+	delivery := "accepted"
+	if kind != "steer" && busy {
+		delivery = "queued"
+	}
+	h.event(s, "input.accepted", map[string]any{"inputId": id, "generationId": generation, "text": str(input, "content"), "kind": kind, "source": str(input, "source"), "origin": input["origin"], "delivery": delivery})
 	if memoryReceipt != nil {
 		s.memoryRevision, _ = memoryReceipt["revision"].(string)
 		h.event(s, "memory.context", map[string]any{"inputId": id, "raw": memoryReceipt})
 	}
-	return json.Marshal(map[string]any{"status": "accepted", "inputId": id})
+	return json.Marshal(map[string]any{"status": "accepted", "inputId": id, "generationId": generation, "kind": kind})
 }
 
 func (h *Host) Close() {

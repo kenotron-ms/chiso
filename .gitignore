@@ -62,3 +62,7 @@ DONE.json
 web/node_modules
 web/storybook-static/
 pages-dist/
+native/crush/upstream/*
+!native/crush/upstream/go.mod
+native/crush/.source.lock
+native/crush/.source-stage-*/

@@ -4,6 +4,7 @@ project_name: chiso
 
 before:
   hooks:
+    - python3 native/crush/source.py
     - go mod tidy
     - npm --prefix web ci --prefer-offline
     - npm --prefix web run build

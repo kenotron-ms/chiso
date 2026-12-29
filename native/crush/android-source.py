@@ -6,6 +6,9 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from source import prepare
+
+prepare()
 
 out = pathlib.Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)

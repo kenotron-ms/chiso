@@ -11,6 +11,11 @@ inputs = ["go.mod", "go.sum", "guidance.go", "context/output-quality.md",
           "web/dist", "web/dist-public", "android/runtime"]
 
 def include(info):
+    parts = pathlib.PurePosixPath(info.name).parts
+    if any(part == ".source.lock" or part.startswith(".source-") for part in parts):
+        return None
+    if parts[:3] == ("native", "crush", "upstream") and len(parts) > 3 and parts != ("native", "crush", "upstream", "go.mod"):
+        return None
     if any(part in {"node_modules", "__pycache__", "build", ".gradle"} for part in pathlib.PurePosixPath(info.name).parts):
         return None
     return info

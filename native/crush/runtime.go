@@ -26,20 +26,25 @@ import (
 // Runtime is Crush's transport-independent backend in the caller's process.
 // Unlike ACP prompt completion, Send returns at native request admission.
 type Runtime struct {
-	client string
-	b      *backend.Backend
-	ws     *backend.Workspace
-	cancel context.CancelFunc
-	emit   func(Event)
-	done   chan struct{}
-	mu     sync.Mutex
-	seen   map[string]string
+	client        string
+	b             *backend.Backend
+	ws            *backend.Workspace
+	cancel        context.CancelFunc
+	emit          func(Event)
+	done          chan struct{}
+	mu            sync.Mutex
+	seen          map[string]string
+	closed        bool
+	watching      map[string]func()
+	active        map[string]string
+	lastAssistant map[string]string
+	steering      map[string]*steeringReceipt
 }
 
 type Event struct {
-	SessionID, RunID, Type, ItemID, Text, Name, ToolID string
-	Raw                                                any
-	Failed                                             bool
+	SessionID, RunID, InputID, Type, ItemID, Text, Name, ToolID string
+	Raw                                                         any
+	Failed                                                      bool
 }
 
 type Model struct {
@@ -97,7 +102,7 @@ func Open(ctx context.Context, cwd, data string, emit func(Event)) (*Runtime, er
 		cancel()
 		return nil, err
 	}
-	r := &Runtime{client: client, b: b, ws: ws, cancel: cancel, emit: emit, done: make(chan struct{}), seen: map[string]string{}}
+	r := &Runtime{client: client, b: b, ws: ws, cancel: cancel, emit: emit, done: make(chan struct{}), seen: map[string]string{}, watching: map[string]func(){}, active: map[string]string{}, lastAssistant: map[string]string{}, steering: map[string]*steeringReceipt{}}
 	events, overflow, err := b.SubscribeEventsWithOverflow(lifetime, ws.ID)
 	if err != nil {
 		r.Close()
@@ -226,6 +231,9 @@ func (r *Runtime) ConfigureSession(ctx context.Context, id string, servers json.
 }
 
 func (r *Runtime) Send(id, inputID, text string, attachments json.RawMessage) error {
+	if err := r.watch(id); err != nil {
+		return err
+	}
 	msg := proto.AgentMessage{SessionID: id, RunID: inputID, ClientID: r.client, Prompt: text}
 	if len(attachments) > 0 {
 		var files []struct {
@@ -259,6 +267,14 @@ func (r *Runtime) Title(ctx context.Context, id, name string) (string, error) {
 }
 
 func (r *Runtime) Close() error {
+	r.mu.Lock()
+	r.closed = true
+	unwatch := r.watching
+	r.watching = map[string]func(){}
+	r.mu.Unlock()
+	for _, close := range unwatch {
+		close()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := r.b.ShutdownWorkspaces(ctx)
@@ -267,6 +283,12 @@ func (r *Runtime) Close() error {
 }
 
 func (r *Runtime) observe(payload any) {
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return
+	}
 	switch e := payload.(type) {
 	case pubsub.Event[message.Message]:
 		if e.Type == pubsub.DeletedEvent {
@@ -274,6 +296,13 @@ func (r *Runtime) observe(payload any) {
 		}
 		m := e.Payload
 		if m.Role == message.Assistant {
+			r.mu.Lock()
+			previous := r.lastAssistant[m.SessionID]
+			r.lastAssistant[m.SessionID] = m.ID
+			r.mu.Unlock()
+			if previous != "" && previous != m.ID {
+				r.emit(Event{SessionID: m.SessionID, ItemID: previous, Type: "assistant.interim"})
+			}
 			r.delta(m.SessionID, m.ID, "assistant.delta", m.Content().Text)
 			r.delta(m.SessionID, m.ID+":reasoning", "reasoning.delta", m.ReasoningContent().Thinking)
 			for _, tool := range m.ToolCalls() {
@@ -303,13 +332,28 @@ func (r *Runtime) observe(payload any) {
 		}
 	case pubsub.Event[notify.RunComplete]:
 		n := e.Payload
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return
+		}
+		if steering := r.steering[n.RunID]; steering != nil {
+			generation := steering.generation
+			r.mu.Unlock()
+			r.emit(Event{SessionID: n.SessionID, RunID: generation, InputID: n.RunID, Type: "input.cancelled", Text: n.Error, Failed: n.Error != ""})
+			return
+		}
+		if r.active[n.SessionID] == n.RunID {
+			delete(r.active, n.SessionID)
+		}
+		r.mu.Unlock()
 		kind := "turn.completed"
 		if n.Cancelled {
 			kind = "turn.cancelled"
 		} else if n.Error != "" {
 			kind = "error"
 		}
-		r.emit(Event{SessionID: n.SessionID, RunID: n.RunID, ItemID: n.MessageID, Type: kind, Text: n.Text, Failed: n.Error != ""})
+		r.emit(Event{SessionID: n.SessionID, RunID: n.RunID, InputID: n.RunID, ItemID: n.MessageID, Type: kind, Text: n.Text, Failed: n.Error != ""})
 	case pubsub.Event[notify.Notification]:
 		if e.Payload.Type == notify.TypeSummarizing && e.Payload.Done {
 			r.emit(Event{SessionID: e.Payload.SessionID, Type: "memory.compacted"})
@@ -323,6 +367,10 @@ func (r *Runtime) observe(payload any) {
 
 func (r *Runtime) delta(sessionID, id, kind, text string) {
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
 	previous := r.seen[id]
 	r.seen[id] = text
 	r.mu.Unlock()
