@@ -32,8 +32,13 @@ func (s *Server) handleSDKUtilityMutation(w http.ResponseWriter, r *http.Request
 			http.Error(w, "Choose a destination", http.StatusBadRequest)
 			return
 		}
-		if base, browsing := r.Context().Value(utilityBrowseKey{}).(string); browsing {
-			target, _ = utilityFilesystemRelative(base, target)
+		if scope, browsing := r.Context().Value(utilityBrowseKey{}).(utilityBrowseScope); browsing {
+			var valid bool
+			target, valid = utilityFilesystemRelative(scope, target)
+			if !valid {
+				http.Error(w, "Choose a valid destination", http.StatusBadRequest)
+				return
+			}
 		}
 		if !utilityWritablePath(r, target) || target == source || strings.HasPrefix(target, source+string(filepath.Separator)) {
 			http.Error(w, "Choose a different destination inside the project", http.StatusBadRequest)

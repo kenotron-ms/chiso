@@ -74,8 +74,8 @@ func (s *Server) sdkUtilityRoot(r *http.Request) (*os.Root, string, bool) {
 
 func utilityRelative(r *http.Request) (string, bool) {
 	p := r.URL.Query().Get("path")
-	if base, ok := r.Context().Value(utilityBrowseKey{}).(string); ok {
-		return utilityFilesystemRelative(base, p)
+	if scope, ok := r.Context().Value(utilityBrowseKey{}).(utilityBrowseScope); ok {
+		return utilityFilesystemRelative(scope, p)
 	}
 	if p == "" {
 		return ".", true
@@ -223,7 +223,7 @@ func serveUtilitySearch(w http.ResponseWriter, r *http.Request, root *os.Root) {
 		return
 	}
 	if scope != "." {
-		scopedRoot, err := root.OpenRoot(scope)
+		scopedRoot, err := utilityReadRoot(r, root, scope)
 		if err != nil {
 			http.Error(w, "Search folder unavailable", http.StatusNotFound)
 			return
