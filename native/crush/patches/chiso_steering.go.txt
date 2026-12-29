@@ -1,0 +1,170 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"sync"
+	"sync/atomic"
+
+	"github.com/charmbracelet/crush/internal/message"
+)
+
+// ChisoSteering carries receipt identity separately from the running turn.
+// The native queue, dispatch mutex, cancellation sequence and model loop own
+// delivery. Nothing is submitted to a second agent or replayed by the host.
+type ChisoSteering struct {
+	InputID, GenerationID string
+	Notify                func(string, string, string, string)
+	consumed              atomic.Bool
+}
+
+var ErrChisoSteeringIdle = errors.New("no active turn to steer")
+var ErrChisoSteeringGeneration = errors.New("steering generation is not current")
+var ErrChisoSteeringAttachments = errors.New("attachments require a new turn")
+
+type chisoObserver struct{ notify func(string) }
+
+var chisoObservers = struct {
+	sync.RWMutex
+	agents map[*sessionAgent]map[string]*chisoObserver
+}{agents: make(map[*sessionAgent]map[string]*chisoObserver)}
+
+// ChisoObserve reports actual native turn starts, including queued turns.
+func ChisoObserve(coord Coordinator, sessionID string, notify func(string)) func() {
+	c := coord.(*coordinator)
+	current, _ := c.activeAgent()
+	a := current.(*sessionAgent)
+	observer := &chisoObserver{notify}
+	chisoObservers.Lock()
+	if chisoObservers.agents[a] == nil {
+		chisoObservers.agents[a] = make(map[string]*chisoObserver)
+	}
+	chisoObservers.agents[a][sessionID] = observer
+	chisoObservers.Unlock()
+	return func() {
+		chisoObservers.Lock()
+		defer chisoObservers.Unlock()
+		if chisoObservers.agents[a][sessionID] == observer {
+			delete(chisoObservers.agents[a], sessionID)
+		}
+		if len(chisoObservers.agents[a]) == 0 {
+			delete(chisoObservers.agents, a)
+		}
+	}
+}
+
+func chisoStarted(a *sessionAgent, sessionID, runID string) {
+	if runID == "" {
+		return
+	}
+	chisoObservers.RLock()
+	observer := chisoObservers.agents[a][sessionID]
+	chisoObservers.RUnlock()
+	if observer != nil {
+		observer.notify(runID)
+	}
+}
+
+func chisoPending(call SessionAgentCall) bool {
+	return call.ChisoSteering != nil && !call.ChisoSteering.consumed.Load()
+}
+
+func chisoConsumed(call SessionAgentCall, messageID string) {
+	if meta := call.ChisoSteering; meta != nil && meta.consumed.CompareAndSwap(false, true) {
+		meta.Notify("consumed", meta.InputID, meta.GenerationID, messageID)
+	}
+}
+
+// ChisoSteer linearizes generation selection, acceptance and cancellation with
+// native dispatch. An idle/mismatched/cancelled turn is refused before enqueue.
+func ChisoSteer(ctx context.Context, coord Coordinator, sessionID, inputID, expected, clientID, prompt string,
+	attachments []message.Attachment, notify func(string, string, string, string)) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	c := coord.(*coordinator)
+	current, _ := c.activeAgent()
+	a := current.(*sessionAgent)
+	call := SessionAgentCall{SessionID: sessionID, RunID: inputID, ClientID: clientID, Prompt: prompt, Attachments: attachments}
+	accept := a.BeginAccepted(sessionID)
+	defer accept.Close()
+	mu := a.sessionMu(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	lease, active := a.activeRequests.Get(sessionID)
+	if !active || lease.runID == "" || lease.ctx.Err() != nil || a.canceledBySeq(sessionID, accept.seq) {
+		return "", ErrChisoSteeringIdle
+	}
+	if expected != "" && expected != lease.runID {
+		return "", ErrChisoSteeringGeneration
+	}
+	if len(attachments) != 0 {
+		return "", ErrChisoSteeringAttachments
+	}
+	if err := ValidateCall(call); err != nil {
+		return "", err
+	}
+	call.Accepted = accept
+	call.ChisoSteering = &ChisoSteering{InputID: inputID, GenerationID: lease.runID, Notify: notify}
+	a.enqueueCall(call)
+	// Keep native compaction continuations first, then current-turn human
+	// corrections, then independent queued turns. Preserve order within each.
+	queued, _ := a.messageQueue.Get(sessionID)
+	priority := func(q SessionAgentCall) int {
+		if q.RunID == lease.runID && q.continuation.kind != continuationNone {
+			return 0
+		}
+		if chisoPending(q) {
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(queued, func(i, j int) bool { return priority(queued[i]) < priority(queued[j]) })
+	a.setQueue(sessionID, queued)
+	return lease.runID, nil
+}
+
+// A correction arriving at the final step continues the same native run.
+// It inherits model/options/budgets and keeps the original completion receipt.
+func chisoContinuation(current, next *SessionAgentCall) *SessionAgentCall {
+	if current == nil || next == nil || !chisoPending(*next) || next.ChisoSteering.GenerationID != current.RunID {
+		return next
+	}
+	continued := *current
+	continued.Prompt, continued.Attachments = next.Prompt, next.Attachments
+	continued.ClientID, continued.HostContext = next.ClientID, next.HostContext
+	continued.ChisoSteering, continued.acceptSeq = next.ChisoSteering, next.acceptSeq
+	continued.Accepted = nil
+	continued.Report = nil
+	continued.HiddenUserMessage = false
+	continued.continuation.kind = continuationNone
+	return &continued
+}
+
+// ChisoCancel uses the same generation fence and dispatch gate as steering.
+func ChisoCancel(coord Coordinator, sessionID, expected string, allowPreparing bool) string {
+	c := coord.(*coordinator)
+	current, _ := c.activeAgent()
+	a := current.(*sessionAgent)
+	mu := a.sessionMu(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	lease, active := a.activeRequests.Get(sessionID)
+	if expected != "" {
+		if active && lease.runID != "" && lease.runID != expected {
+			return "not-current"
+		}
+		if (!active || lease.runID == "") && !allowPreparing {
+			return "not-current"
+		}
+	}
+	if !a.HasPendingWork(sessionID) {
+		return "idle"
+	}
+	a.chisoCancelLocked(sessionID)
+	return "requested"
+}

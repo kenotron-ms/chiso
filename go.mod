@@ -187,3 +187,5 @@ require (
 )
 
 replace github.com/charmbracelet/crush/chisoembedded => ./native/crush
+
+replace github.com/charmbracelet/crush => ./native/crush/upstream

@@ -70,7 +70,7 @@ mkdir -p "$$XDG_RUNTIME_DIR" "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME" "$$XDG_CACHE_
 endef
 
 # Build the frontend and copy dist into the Go embed directory, then build Go binary.
-sdk-chat-deps:
+sdk-chat-deps: native-crush-source
 	@test -d sdk-chat/node_modules/@anthropic-ai/claude-agent-sdk \
 		-a -d sdk-chat/node_modules/@agentclientprotocol/sdk \
 		-a -d sdk-chat/node_modules/@earendil-works/pi-coding-agent \
@@ -82,6 +82,10 @@ sdk-chat-deps:
 		&& node -e 'require("./sdk-chat/node_modules/node-addon-require-builtin")' >/dev/null 2>&1 \
 		|| npm ci --include=optional --ignore-scripts --prefix sdk-chat
 	@node -e 'require("./sdk-chat/node_modules/node-addon-require-builtin")'
+
+.PHONY: native-crush-source
+native-crush-source:
+	python3 native/crush/source.py
 
 build: web sdk-chat-deps
 	go build -ldflags "-X main.version=$(DEV_VERSION)" -o bin/chiso ./cmd/chiso
@@ -200,7 +204,7 @@ web:
 # does this; this target exists for the watch-based dev targets, whose
 # `vite build --watch` only ever rebuilds the main bundle. web/embed.go embeds
 # dist-public/, so the Go build fails outright if it was never produced.
-web-public:
+web-public: native-crush-source
 	cd $(WEB_SRC) && npx vite build --config vite.public-doc.config.ts
 
 test:

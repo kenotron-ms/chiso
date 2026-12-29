@@ -3,6 +3,7 @@ FROM golang:1.27.5-bookworm AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY native/crush/go.mod ./native/crush/go.mod
+COPY native/crush/upstream/go.mod ./native/crush/upstream/go.mod
 RUN go mod download
 COPY guidance.go ./
 COPY context/output-quality.md ./context/output-quality.md
@@ -10,6 +11,7 @@ COPY .amplifier/skills/chiso-coordination/SKILL.md ./.amplifier/skills/chiso-coo
 COPY cmd ./cmd
 COPY internal ./internal
 COPY native ./native
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && python3 native/crush/source.py
 COPY sdk-chat ./sdk-chat
 COPY web/embed.go ./web/embed.go
 COPY web/dist ./web/dist

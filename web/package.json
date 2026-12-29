@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "python3 ../native/crush/source.py",
     "build": "tsc --noEmit && vite build && vite build --config vite.public-doc.config.ts",
     "preview": "vite preview",
     "test": "vitest run",

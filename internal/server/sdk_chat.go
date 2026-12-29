@@ -513,6 +513,10 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	}
 	staleActivity := c.Harness == "antigravity" && event.GenerationID != "" && c.NativeActivityGeneration != "" &&
 		event.GenerationID != c.NativeActivityGeneration && event.Type != "input.submitted"
+	if c.Harness == "crush" && event.GenerationID != "" && c.NativeActivityGeneration != "" && event.GenerationID != c.NativeActivityGeneration &&
+		(event.Type == "turn.completed" || event.Type == "turn.cancelled" || event.Type == "error") {
+		staleActivity = true
+	}
 	if !staleActivity && event.Type == "session.recovery-required" {
 		incident := h.recoveryIncidents[event.IncidentKey]
 		if incident == nil {
@@ -589,6 +593,11 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 	if !staleActivity || event.Type == "goal.snapshot" || event.Type == "goal.progress" {
 		switch event.Type {
 		case "turn.started":
+			if c.Harness == "crush" && event.GenerationID != "" && event.GenerationID != c.NativeActivityGeneration {
+				c.LastOutput = ""
+				c.LastTurnOutcome = ""
+				c.LastTurnSeconds = 0
+			}
 			if event.GenerationID != "" {
 				c.NativeActivityGeneration = event.GenerationID
 			}
@@ -610,7 +619,7 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 				c.LastActivity = "Waiting for native confirmation"
 			}
 		case "input.accepted":
-			if c.NativeActivityGeneration == "" || c.Harness != "antigravity" && event.Kind == "user" {
+			if c.NativeActivityGeneration == "" || c.Harness != "antigravity" && event.Kind == "user" && !(c.Harness == "crush" && event.Delivery == "queued") {
 				c.NativeActivityGeneration = event.GenerationID
 				if c.NativeActivityGeneration == "" {
 					c.NativeActivityGeneration = event.InputID
@@ -634,6 +643,13 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 				_ = os.Remove(filepath.Join(h.dir, c.ID+".branch-context"))
 			}
 			c.State = "working"
+			if c.Harness == "crush" && (event.Kind == "steer" || event.Delivery == "queued") {
+				if event.Kind == "user" && event.Origin == nil && event.Source != "recovery" {
+					c.UserTurns++
+				}
+				c.LastActivity = "Working on: " + sdkPreview(event.Text, 160)
+				break
+			}
 			c.TurnStartedAt = event.At
 			c.LastTurnSeconds = 0
 			c.LastTurnOutcome = ""
