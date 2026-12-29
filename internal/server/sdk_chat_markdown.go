@@ -187,7 +187,10 @@ func serveUtilityMarkdown(w http.ResponseWriter, r *http.Request, root *os.Root)
 		return
 	}
 	if creating {
-		err = unix.Linkat(fd, temp, fd, name, 0)
+		err = renameUtilityEntry(fd, temp, fd, name)
+		if errors.Is(err, errors.ErrUnsupported) || errors.Is(err, unix.ENOSYS) {
+			err = unix.Linkat(fd, temp, fd, name, 0)
+		}
 		if errors.Is(err, os.ErrExist) {
 			http.Error(w, "A file with this name already exists", http.StatusConflict)
 			return

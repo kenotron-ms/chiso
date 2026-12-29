@@ -15,7 +15,7 @@ import (
 )
 
 func serveUtilityFolderDownload(w http.ResponseWriter, r *http.Request, root *os.Root, rel string) {
-	folder, err := root.OpenRoot(rel)
+	folder, err := utilityReadRoot(r, root, rel)
 	if err != nil {
 		http.Error(w, "Folder unavailable", http.StatusNotFound)
 		return
