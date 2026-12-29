@@ -10,7 +10,7 @@ import '../ui/dialog.js';
 import '../ui/feedback.js';
 import '../ui/select.js';
 
-export const CONTINUATION_HARNESSES = ['codex', 'opencode', 'claude', 'amplifier-unified'] as const;
+export const CONTINUATION_HARNESSES = ['codex', 'opencode', 'claude', 'amplifier-unified', 'antigravity', 'copilot', 'pi', 'deepseek', 'crush'] as const;
 type Destination = (typeof CONTINUATION_HARNESSES)[number];
 export type ContinuationCatalog = { model: string; effort: string; provider?: string; providers?: string[]; models: { id: string; label: string; efforts: string[]; defaultEffort: string }[] };
 
@@ -27,6 +27,8 @@ export class ChisoChatContinuation extends LitElement {
   @state() private provider = '';
   @state() private model = '';
   @state() private effort = '';
+  @property({attribute:false}) point?: {inputId?:string; eventId?:string; content?:string};
+  private clientRef = crypto.randomUUID();
   private source?: SDKChat;
   private stopAgents?:()=>void;
   private agentKey='';
@@ -45,10 +47,10 @@ export class ChisoChatContinuation extends LitElement {
     try{
       const choices=await agentLibrary.startOptions();
       if(!this.isConnected||version!==this.optionsVersion)return;
-      this.destinations=CONTINUATION_HARNESSES.filter(h=>h!==this.chat.harness&&choices.some(c=>c.harness===h));
+      this.destinations=CONTINUATION_HARNESSES.filter(h=>choices.some(c=>c.harness===h));
       if(this.selectedDestination&&this.destinations.includes(this.selectedDestination))return;
       this.loadVersion++;this.loading=false;
-      this.selectedDestination=this.destinations[0];this.catalog=undefined;
+      this.selectedDestination=this.destinations.find(h => h === this.chat.harness) || this.destinations[0];this.catalog=undefined;
       if(!this.blocked&&!this.switching)void this.load();
     }catch{/* Keep existing choices during a transport outage. */}
   }
@@ -80,10 +82,10 @@ export class ChisoChatContinuation extends LitElement {
     try {
       const choices = await agentLibrary.startOptions();
       if(!this.isConnected||version!==this.loadVersion)return;
-      this.destinations = CONTINUATION_HARNESSES.filter(harness => harness !== this.chat.harness &&
+      this.destinations = CONTINUATION_HARNESSES.filter(harness =>
         choices.some(choice => choice.harness === harness));
-      this.selectedDestination = this.destinations[0];
-      if (!this.selectedDestination) throw new Error('No other compatible harness is available. Check AI Settings and retry.');
+      this.selectedDestination = this.destinations.find(h => h === this.chat.harness) || this.destinations[0];
+      if (!this.selectedDestination) throw new Error('No compatible harness available.');
       const source = await fetch(this.endpoint, {cache:'no-store'});
       if (!source.ok) throw new Error('Could not read the current chat.');
       this.source = await source.json() as SDKChat;
@@ -149,25 +151,16 @@ export class ChisoChatContinuation extends LitElement {
     this.switching = true;
     this.error = '';
     try {
-      const response = await fetch(`${this.endpoint}/continue`, {
+      const response = await fetch(`${this.endpoint}/branch`, {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({harness:this.destination, expectedHarness:source.harness,
-          expectedNativeId:source.nativeId, provider:this.provider, model:this.model, effort:this.effort}),
+        body:JSON.stringify({...this.point, mode:this.point?.content ? 'edit' : 'fork', clientRef:this.clientRef,
+          harness:this.destination, provider:this.provider, model:this.model, effort:this.effort}),
       });
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not switch harness.');
-      this.complete(await response.json() as SDKChat);
+      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not fork chat.');
+      const chat = await response.json() as SDKChat;
+      if (chat.forkStatus === 'not-sent') throw new Error('Fork created. Message not sent.');
+      this.complete(chat);
     } catch (error) {
-      // Reconcile the durable pointer before inviting another attempt.
-      try {
-        const response = await fetch(this.endpoint, {cache:'no-store'});
-        if (response.ok) {
-          const chat = await response.json() as SDKChat;
-          if (chat.harness === this.destination && chat.nativeId !== source.nativeId) {
-            this.complete(chat);
-            return;
-          }
-        }
-      } catch { /* Keep the original error if the check also failed. */ }
       this.error = (error as Error).message;
     } finally { this.switching = false; }
   }
@@ -184,13 +177,12 @@ export class ChisoChatContinuation extends LitElement {
     const model = this.model || this.catalog?.model || '';
     const selected = this.catalog?.models.find(option => option.id === model);
     const enabled = !this.blocked && !this.loading && !this.switching;
-    return html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Continue with another harness" open
+    return html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Fork chat" open
       .dismissable=${!this.switching} @dismiss=${() => this.dismiss()}>
       <div class="content">
-        <h2>Continue with another harness</h2>
+        <h2>Fork chat</h2>
         <div class="handoff"><span>${sdkHarnessLabel(this.chat.harness)}</span><span class="arrow" aria-label="to">→</span><span>${sdkHarnessLabel(this.destination)}</span></div>
-        <p>Your chat and workspace stay in place. ${sdkHarnessLabel(this.destination)} receives recent messages as context for your next turn.</p>
-        ${this.blocked ? html`<chiso-ui-feedback kind="info" appearance="panel">Finish the current turn and resolve any active goal before switching.</chiso-ui-feedback>` : nothing}
+        <p>New chat, same workspace</p>
         ${this.loading ? html`<chiso-ui-feedback kind="loading">Loading destination models…</chiso-ui-feedback>` : nothing}
         ${this.destinations.length ? html`<chiso-ui-select label="Destination" aria-label="Destination" .value=${this.destination}
           .options=${this.destinations.map(harness => ({value:harness,label:sdkHarnessLabel(harness)}))}
@@ -210,7 +202,7 @@ export class ChisoChatContinuation extends LitElement {
         <footer>
           <chiso-ui-button variant="quiet" ?disabled=${this.switching} @click=${() => this.dismiss()}>Cancel</chiso-ui-button>
           ${this.error && !this.catalog && !this.blocked ? html`<chiso-ui-button variant="secondary" @click=${() => void this.load()}>Retry</chiso-ui-button>` : nothing}
-          <chiso-ui-button variant="primary" ?busy=${this.switching} ?disabled=${!enabled || !selected} @click=${() => void this.apply()}>${this.switching ? 'Switching…' : 'Switch harness'}</chiso-ui-button>
+          <chiso-ui-button variant="primary" ?busy=${this.switching} ?disabled=${!enabled || !selected} @click=${() => void this.apply()}>${this.switching ? 'Forking…' : this.point?.inputId ? 'Fork and send' : 'Fork chat'}</chiso-ui-button>
         </footer>
       </div>
     </chiso-ui-dialog>`;

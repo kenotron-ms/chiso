@@ -80,13 +80,13 @@ import goalifySkill from '../../../skills/goalify/SKILL.md?raw';
 
 type DisplayAttachment = { id: string; name: string; kind: string };
 type LaneOrigin = { type: 'operator-lane' | 'chat-message' | 'external-tool'; chatId: string; targetChatId?: string; relation?: 'operator-to-lane' | 'lane-to-lane' | 'lane-to-operator' | 'chat-to-chat'; name: string; harness: string; status: string };
-type SDKEvent = { id?:string; recovery?: string; model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; workScope?:string; workSourceNamespace?:string; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
+type SDKEvent = { id?:string; recovery?: string; model?: string; provider?: string; harness?: SDKChat['harness']; at?: string; complete?: boolean; childSessionId?: string; parentSessionId?: string; agent?: string; type: string; text?: string; workId?: string; workGoalRevision?: number; workScope?:string; workSourceNamespace?:string; name?: string; toolId?: string; itemId?: string; inputId?: string; inputIds?: string[]; generationId?: string; message?: string; cancelReason?: 'user' | 'agent' | 'question_dismissed'|'fork_boundary'; kind?: string; source?: string; origin?: LaneOrigin; raw?: unknown; failed?: boolean; summary?: boolean; attachments?: DisplayAttachment[]; goalState?: string; goalReason?: string; goalSummary?: string };
 type TurnUsage = UsageObservation & { unavailable?: boolean };
 type StopRequest = { id?: string; at: number; unconfirmed?: boolean; detail?: string };
 type AgentLeg = { task: string; reply: string; status: string };
 type AgentStep = { id: string; name: string; status: string; detail?: unknown };
 type AgentView = { id: string; parentId: string; name: string; status: string; progress: string; legs: AgentLeg[]; steps: AgentStep[]; startedAt?: number; finishedAt?: number };
-type Block = { optimistic?: { after?:string; afterInput?:string; generationId?:string }; key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputDelivery?: 'pending' | 'uncertain'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
+type Block = { completionId?: string; optimistic?: { after?:string; afterInput?:string; generationId?:string }; key: number; turn: number; kind: 'watch-alert' | 'user' | 'assistant' | 'commentary' | 'thinking' | 'tool' | 'delegate' | 'progress' | 'error' | 'status' | 'lane-report' | 'chat-message' | 'question' | 'voice-input' | 'voice-output'; text: string; inputKind?:string; inputDelivery?: 'pending' | 'uncertain'; at?: string; firstDeltaAt?: string; channel?: 'voice' | 'task'; name?: string; id?: string; workId?: string; source?: string; done?: boolean; toolBoundary?: boolean; input?: unknown; output?: unknown; failed?: boolean; summary?: boolean; lightweight?: boolean; attachments?: DisplayAttachment[]; harness?: string; laneState?: string; relation?: LaneOrigin['relation'] | 'external-tool' };
 const goalStateLabels: Readonly<Record<string, string>> = {
   resuming:'Resuming goal…',
   active:'Goal active', continuing:'Goal active', paused:'Goal paused',
@@ -634,7 +634,7 @@ export class ChisoSDKChat extends LitElement {
     .message-edit { box-sizing:border-box; width:min(82%,var(--ui-chat-bubble-width)); padding:var(--ui-space-5); border:1px solid var(--ui-border); border-radius:var(--ui-radius-2xl) var(--ui-radius-sm) var(--ui-radius-2xl) var(--ui-radius-2xl); background:var(--ui-surface-raised); }
     .message-edit .textarea-sizing { width:100%; min-height:var(--ui-chat-edit-min-height); max-height:var(--ui-chat-edit-max-height); }
     .message-edit textarea,.message-edit .textarea-mirror { min-height:var(--ui-chat-edit-min-height); max-height:var(--ui-chat-edit-max-height); }
-    .message-edit-controls { display:flex; justify-content:flex-end; gap:var(--ui-space-4); margin-top:var(--ui-space-4); }
+    .message-edit-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--ui-space-4); margin-top:var(--ui-space-4); }
     @media (hover:none) { .message-actions { opacity:1; } }
     @media (pointer:coarse) { .block.user,.block.assistant { margin-bottom:calc(var(--ui-control-lg) + var(--ui-space-8)); } }
     @media (prefers-reduced-motion:reduce) { .message-actions { transition:none; } }
@@ -1095,14 +1095,22 @@ export class ChisoSDKChat extends LitElement {
     return chat && !chat.remoteHost && !chat.archived && CONTINUATION_HARNESSES.some(harness => harness === chat.harness);
   }
 
-  private finishContinuation(event: CustomEvent<SDKChat>) {
-    if (event.detail.id !== this.sessionId) return;
-    this.chat = event.detail;
-    this.closeContinuation();
+  private forkPoint?: { inputId?: string; eventId?: string; content?: string };
+
+  private openFork(chat: SDKChat) {
+    if (chat.forkedFrom !== this.sessionId) return;
+    this.editingKey = 0;
     void sdkChats.refresh();
+    this.dispatchEvent(new CustomEvent('chat-open', { detail:{ sessionId:chat.id, remoteHost:this.chat?.remoteHost }, bubbles:true, composed:true }));
+  }
+
+  private finishContinuation(event: CustomEvent<SDKChat>) {
+    this.closeContinuation();
+    this.openFork(event.detail);
   }
 
   private closeContinuation() {
+    this.forkPoint = undefined;
     this.continuationOpen = false;
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.chat-menu-trigger')?.focus());
   }
@@ -1120,10 +1128,15 @@ export class ChisoSDKChat extends LitElement {
         <chiso-ui-menu-item @click=${() => void this.runChatAction(() => sdkChats.setPinned(chat.id, !chat.pinned))}>${icon(chat.pinned ? PinOff : Pin,{size:14})} ${chat.pinned ? 'Unpin chat' : 'Pin chat'}</chiso-ui-menu-item>
         <chiso-ui-menu-item @click=${() => { this.closeChatMenu(); this.renameChatDraft = chat.title; this.renameChatOpen = true; void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.chat-rename-field')?.focus()); }}>${icon(Pencil,{size:14})} Rename chat</chiso-ui-menu-item>
         <chiso-ui-menu-item @click=${() => { this.movingChat = true; }}>Move to project…</chiso-ui-menu-item>
+        ${chat.forkedFrom ? html`<chiso-ui-menu-item @click=${() => {
+          this.closeChatMenu();
+          this.dispatchEvent(new CustomEvent('chat-open', { detail:{sessionId:chat.forkedFrom, remoteHost:chat.remoteHost}, bubbles:true, composed:true }));
+        }}>Open original</chiso-ui-menu-item>` : nothing}
         ${this.canContinueWithHarness ? html`<chiso-ui-menu-item @click=${() => {
           this.closeChatMenu();
+          this.forkPoint = undefined;
           this.continuationOpen = true;
-        }}>Continue with another harness…</chiso-ui-menu-item>` : nothing}
+        }}>Fork chat…</chiso-ui-menu-item>` : nothing}
         <chiso-ui-menu-item @click=${() => { this.closeChatMenu(); void this.runChatAction(() => sdkChats.setArchived(chat.id, !chat.archived)); }}>${icon(chat.archived ? ArchiveRestore : Archive,{size:14})} ${chat.archived ? 'Restore chat' : 'Archive chat'}</chiso-ui-menu-item>
       `}
     </chiso-ui-menu>`;
@@ -2442,6 +2455,12 @@ export class ChisoSDKChat extends LitElement {
     } else if (event.type === 'turn.continued') {
       for (const b of blocks) if ((b.kind === 'assistant' || b.kind === 'commentary') && (harness !== 'antigravity' || ownedTurn === undefined || b.turn === ownedTurn)) b.done = true;
     } else if (event.type === 'turn.completed') {
+      for (let i = blocks.length - 1; i >= this.turnStart; i--) {
+        if (blocks[i].kind === 'assistant' && blocks[i].text.trim()) {
+          blocks[i].completionId = event.id;
+          break;
+        }
+      }
       this.recoveryRequired=false;
       if(this.chat) this.chat={...this.chat,state:'ready',recoveryChecking:false};
       this.busy = false;
@@ -2461,7 +2480,7 @@ export class ChisoSDKChat extends LitElement {
       const status = event.cancelReason === 'question_dismissed' ? 'Question dismissed'
         : event.cancelReason === 'user' || (!event.cancelReason && this.stopRequests.has(this.currentTurn))
           ? 'Stopped by you' : 'Turn cancelled';
-      this.unsuccessfulTurns.set(this.currentTurn, status);
+      if (event.cancelReason !== 'fork_boundary') this.unsuccessfulTurns.set(this.currentTurn, status);
       this.advanceTurn(blocks);
       if (!this.replaying) void sdkChats.refresh();
     }
@@ -3056,7 +3075,7 @@ export class ChisoSDKChat extends LitElement {
       if (item.kind === 'tool') run.push(item);
       else {
         flush();
-        if (item.kind === 'user' && item.inputKind === 'steer') steps.push(html`<div class="block user" aria-label="Your steering message">${this.userBubble(item)}${this.messageActions(item)}</div>`);
+        if (item.kind === 'user' && item.inputKind === 'steer') steps.push(html`<div class="block user" aria-label="Your steering message">${this.editingKey === item.key ? this.messageEdit(item) : html`${this.userBubble(item)}${this.messageActions(item)}`}</div>`);
         else if (item.kind === 'commentary') steps.push(this.commentaryEntry(item));
         else if (item.kind === 'assistant') steps.push(html`<div class="text work-assistant" aria-label=${this.chat?.harness === 'opencode' ? 'Progress update' : 'Streaming reply'}>${this.markdown(item, item.key)}</div>`);
         else if (item.kind === 'question') steps.push(this.questionCard(item));
@@ -3291,23 +3310,32 @@ export class ChisoSDKChat extends LitElement {
       window.setTimeout(() => { if (this.copiedKey === block.key) this.copiedKey = 0; }, 1800);
     } catch { this.error = 'Could not copy message to clipboard.'; }
   }
-  private async branchMessage(block: Block, mode: 'fork' | 'edit') {
+  private branchRefs = new Map<string,string>();
+  private async branchMessage(block: Block, mode: 'fork' | 'edit' | 'retry', choose = false) {
     if (this.actionPending) return;
     const edited = mode === 'edit' ? this.shadowRoot?.querySelector<HTMLTextAreaElement>('.message-edit textarea')?.value : undefined;
     if (mode === 'edit' && !edited?.trim()) return;
+    const point = {inputId:block.kind === 'user' ? block.id : undefined, eventId:block.completionId, content:edited};
+    if (choose && this.canContinueWithHarness) {
+      this.forkPoint = point;
+      this.continuationOpen = true;
+      return;
+    }
+    const key = JSON.stringify([this.sessionId, mode, point]);
+    const clientRef = this.branchRefs.get(key) || crypto.randomUUID();
+    this.branchRefs.set(key, clientRef);
     this.actionPending = true;
     this.error = '';
     try {
       const response = await fetch(this.chatPath(`/api/sdk-chats/${encodeURIComponent(this.sessionId)}/branch`), {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ mode, turn:block.turn, inputId:block.id, content:edited,
-          attachments:mode === 'edit' ? block.attachments?.map(item => item.id) : undefined }),
+        body:JSON.stringify({ mode, ...point, clientRef }),
       });
       if (!response.ok) throw new Error(await response.text());
       const chat = await response.json() as SDKChat;
-      await sdkChats.refresh();
-      this.editingKey = 0;
-      this.dispatchEvent(new CustomEvent('chat-open', { detail:{ sessionId:chat.id }, bubbles:true, composed:true }));
+      this.branchRefs.delete(key);
+      if (chat.forkStatus === 'not-sent') throw new Error('Fork created. Message not sent.');
+      this.openFork(chat);
     } catch (error) { this.error = String(error); }
     finally { this.actionPending = false; }
   }
@@ -3321,21 +3349,22 @@ export class ChisoSDKChat extends LitElement {
   }
   private messageActions(block: Block) {
     const copied = this.copiedKey === block.key;
-    const completed = this.turnFinished.has(block.turn) && !this.busy && this.chat?.state !== 'uncertain';
-    const canBranch = completed && block.turn < (this.firstRecoveredBoundary ?? Infinity) && !this.sideMode && !this.chat?.goal;
+    const canBranch = !this.sideMode && !this.chat?.archived;
+    const canRedo = canBranch && block.kind === 'user' && block.id && !block.optimistic && !block.inputDelivery && !block.failed;
     const finalAssistant = block.kind === 'assistant' && block.channel !== 'voice' && !this.blocks.some(other => other.kind === 'assistant' && other.turn === block.turn && other.key > block.key && !!other.text.trim());
     return html`<div class="message-actions" role="group" aria-label=${`${block.kind === 'user' ? 'Your' : 'Assistant'} message actions`}>
       <chiso-ui-button variant="quiet" size="small" icon-only accessible-label=${copied ? 'Message copied' : `Copy ${block.kind} message`} tooltip=${copied ? 'Copied' : 'Copy message'} @click=${(event: MouseEvent) => { event.stopPropagation(); void this.copyMessage(block); }}>${icon(copied ? Check : Copy, { size:14 })}<span class="sr-only" aria-live="polite">${copied ? 'Copied' : ''}</span></chiso-ui-button>
       ${!this.sideMode && (block.kind === 'user' || block.kind === 'assistant') ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Ask in side chat" tooltip="Ask in side chat" @click=${(event: MouseEvent) => { event.stopPropagation(); void this.askInSideChat(block); }}>${icon(MessageCircleQuestionMark,{size:14})}</chiso-ui-button>` : nothing}
-      ${block.kind === 'user' && block.inputKind !== 'steer' && block.id && canBranch ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Edit message in a new chat" tooltip="Edit in new chat" ?disabled=${this.actionPending} @click=${(event: MouseEvent) => { event.stopPropagation(); this.editingKey = block.key; this.editDraft = block.text; this.editDraftHasContent = !!block.text.trim(); void this.updateComplete.then(() => { const textarea = this.shadowRoot?.querySelector<HTMLTextAreaElement>('.message-edit textarea'); if (textarea) { syncTextareaSizing(textarea); textarea.focus(); } }); }}>${icon(FilePenLine, { size:14 })}</chiso-ui-button>` : nothing}
-      ${finalAssistant && canBranch ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Fork chat from this assistant message" tooltip="Fork from here" ?disabled=${this.actionPending} @click=${(event: MouseEvent) => { event.stopPropagation(); void this.branchMessage(block, 'fork'); }}>${icon(GitFork, { size:14 })}</chiso-ui-button>` : nothing}
+      ${canRedo ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Retry in new chat" tooltip="Retry in new chat" ?disabled=${this.actionPending} @click=${(event: MouseEvent) => { event.stopPropagation(); void this.branchMessage(block, 'retry'); }}>${icon(RotateCcw, { size:14 })}</chiso-ui-button>` : nothing}
+      ${canRedo ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Edit message in a new chat" tooltip="Edit in new chat" ?disabled=${this.actionPending} @click=${(event: MouseEvent) => { event.stopPropagation(); this.editingKey = block.key; this.editDraft = block.text; this.editDraftHasContent = !!block.text.trim(); void this.updateComplete.then(() => { const textarea = this.shadowRoot?.querySelector<HTMLTextAreaElement>('.message-edit textarea'); if (textarea) { syncTextareaSizing(textarea); textarea.focus(); } }); }}>${icon(FilePenLine, { size:14 })}</chiso-ui-button>` : nothing}
+      ${(canRedo && this.canContinueWithHarness) || (finalAssistant && canBranch && block.completionId) ? html`<chiso-ui-button variant="quiet" size="small" icon-only accessible-label="Fork from here" tooltip="Fork from here" ?disabled=${this.actionPending} @click=${(event: MouseEvent) => { event.stopPropagation(); void this.branchMessage(block, 'fork', true); }}>${icon(GitFork, { size:14 })}</chiso-ui-button>` : nothing}
       ${this.messageTime(block)}
     </div>`;
   }
   private messageEdit(block: Block) {
     return html`<div class="message-edit" @click=${(event: MouseEvent) => event.stopPropagation()}>
       <div class="textarea-sizing ${nativeTextareaSizing ? 'native-textarea-sizing' : 'legacy-textarea-sizing'}"><textarea aria-label="Revise your message" .value=${this.editDraft} @input=${this.onEditInput} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Escape') { this.editingKey = 0; } }}></textarea><div class="textarea-mirror" aria-hidden="true"></div></div>
-      <div class="message-edit-controls"><chiso-ui-button size="small" variant="secondary" @click=${() => { this.editingKey = 0; }}>Cancel</chiso-ui-button><chiso-ui-button size="small" variant="primary" ?busy=${this.actionPending} ?disabled=${!this.editDraftHasContent || this.actionPending} @click=${() => void this.branchMessage(block, 'edit')}>Send edit in new chat</chiso-ui-button></div>
+      <div class="message-edit-controls"><chiso-ui-button size="small" variant="secondary" @click=${() => { this.editingKey = 0; }}>Cancel</chiso-ui-button>${this.canContinueWithHarness ? html`<chiso-ui-button size="small" ?disabled=${!this.editDraftHasContent || this.actionPending} @click=${() => void this.branchMessage(block, 'edit', true)}>Fork…</chiso-ui-button>` : nothing}<chiso-ui-button size="small" variant="primary" ?busy=${this.actionPending} ?disabled=${!this.editDraftHasContent || this.actionPending} @click=${() => void this.branchMessage(block, 'edit')}>Send in new chat</chiso-ui-button></div>
     </div>`;
   }
   private goalifyChoice(block: Block) {
@@ -4120,7 +4149,7 @@ export class ChisoSDKChat extends LitElement {
     const workspace = sdkChats.projects.find(project => project.id === this.chat?.workspaceId && (project.remoteHost || '') === (this.chat?.remoteHost || ''));
     return html`
     ${popupPresence(this.continuationOpen && this.chat ? html`<chiso-chat-continuation .chat=${this.chat}
-      .blocked=${this.busy || this.settingsPending || this.pendingInputs.size > 0 || this.isSubmitting(this.activeSession) || !!this.chat.goal}
+      .point=${this.forkPoint} .blocked=${this.settingsPending}
       @continuation-dismissed=${() => this.closeContinuation()} @harness-continued=${this.finishContinuation}></chiso-chat-continuation>` : nothing)}
     ${popupPresence(this.renameChatOpen ? html`<chiso-ui-dialog size="compact" presentation="adaptive" label="Rename chat" open @dismiss=${() => { this.renameChatOpen = false; }}><div class="chat-action-dialog"><h2>Rename chat</h2><chiso-ui-text-field class="chat-rename-field" label="Chat name" .value=${this.renameChatDraft} @input=${(event: Event) => { this.renameChatDraft = (event.target as ChisoUITextField).value; }} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this.saveChatName(); }}></chiso-ui-text-field><div class="chat-action-dialog-actions"><chiso-ui-button variant="quiet" @click=${() => { this.renameChatOpen = false; }}>Cancel</chiso-ui-button><chiso-ui-button variant="primary" ?disabled=${!this.renameChatDraft.trim()} @click=${() => void this.saveChatName()}>Save</chiso-ui-button></div></div></chiso-ui-dialog>` : nothing)}
     <div class="layout ${this.previewFocused ? 'preview-focused' : ''} ${this.utilityOverlay ? 'utility-overlay' : ''}" @dragenter=${this.onDragEnter} @dragover=${this.onDragOver} @dragleave=${this.onDragLeave} @drop=${this.onDrop}>

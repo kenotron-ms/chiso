@@ -17,7 +17,7 @@ const catalog: ContinuationCatalog = {
   ],
 };
 const meta = {
-  title:'Chat/Continue with another harness',
+  title:'Chat/Fork chat',
   args:{destination:'opencode', catalog, error:'', blocked:false, switching:false},
   render:(args:Args) => html`<chiso-chat-continuation .chat=${chat} .catalog=${args.catalog} .selectedDestination=${args.destination}
     .destinations=${['opencode','claude','amplifier-unified']}
@@ -26,8 +26,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<Args>;
 export const ChooseModel: Story = {};
-export const Switching: Story = {args:{switching:true}};
-export const GoalRestriction: Story = {args:{catalog:undefined, blocked:true}};
+export const Forking: Story = {args:{switching:true}};
+
 export const DestinationFailure: Story = {args:{error:'Could not prepare OpenCode. Try again or choose a different model.'}};
 
 export const AmplifierProvider: Story = {args:{

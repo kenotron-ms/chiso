@@ -96,6 +96,10 @@ type sdkChat struct {
 	HasVoiceHistory     bool       `json:"hasVoiceHistory,omitempty"`
 	VoiceHandoff        bool       `json:"voiceHandoff,omitempty"`
 	BranchContext       string     `json:"-"`
+	ForkStatus          string     `json:"forkStatus,omitempty"`
+	ForkedFrom          string     `json:"forkedFrom,omitempty"`
+	ForkRequestHash     string     `json:"forkRequestHash,omitempty"`
+	ForkInputID         string     `json:"forkInputId,omitempty"`
 	BranchPending       bool       `json:"branchPending,omitempty"`
 	LibrarySources      *[]string  `json:"librarySources,omitempty"`
 
@@ -636,6 +640,9 @@ func (h *sdkChatHost) appendEventDurable(event sdkEvent) error {
 			if c.HandoffPending {
 				c.HandoffPending = false
 				_ = os.Remove(filepath.Join(h.dir, c.ID+".handoff.json"))
+			}
+			if c.ForkInputID != "" && c.ForkInputID == event.InputID {
+				c.ForkStatus = "accepted"
 			}
 			if c.BranchPending && event.Kind == "user" && event.Source != "voice" {
 				c.BranchPending = false
@@ -3872,7 +3879,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 				}
 				branchContext = string(contextData)
 			}
-			content = branchContext + "\n\nContinue this conversation with the user's new message:\n" + content
+			content = branchPrompt(branchContext, content)
 		}
 		if (req.Kind == "user" || req.Kind == "steer") && s.voiceProvider() != "" {
 			content = sdkTaskInputWithVoiceContext(content, h.recentVoiceContext(id))

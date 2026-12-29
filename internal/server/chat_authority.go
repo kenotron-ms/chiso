@@ -173,7 +173,7 @@ func agentChatPathAllowed(method, path string) bool {
 	switch parts[1] {
 	case "history", "control-history":
 		return method == http.MethodGet
-	case "control-send":
+	case "control-send", "branch":
 		return method == http.MethodPost
 	case "continue":
 		return method == http.MethodGet || method == http.MethodPost

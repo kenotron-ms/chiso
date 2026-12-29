@@ -342,6 +342,15 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "active Work owner is protected; read Work status or post a Work comment", http.StatusForbidden)
 		return
 	}
+	if chat.BranchPending && chat.BranchContext == "" {
+		data, readErr := os.ReadFile(filepath.Join(h.dir, chat.ID+".branch-context"))
+		if readErr != nil {
+			h.mu.Unlock()
+			http.Error(w, "fork history unavailable", 500)
+			return
+		}
+		chat.BranchContext = string(data)
+	}
 	// Resume before recording dispatch intent. A failed resume cannot have
 	// submitted this input. Hold no mutex across the sidecar operation.
 	h.mu.Unlock()
@@ -414,6 +423,9 @@ func (s *Server) handleSDKControlSend(w http.ResponseWriter, r *http.Request) {
 		voiceContext = h.recentVoiceContext(id)
 	}
 	content := sdkTaskInputWithVoiceContext(req.Content, voiceContext)
+	if chat.BranchPending {
+		content = branchPrompt(chat.BranchContext, content)
+	}
 	var boundaryTokens []sdkWorkBoundaryToken
 	if kind == "user" {
 		var notice string

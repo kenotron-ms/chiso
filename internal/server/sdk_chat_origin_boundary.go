@@ -16,7 +16,7 @@ func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if s.remoteAgentChatRequest(r) || s.localContinuationMCPRequest(r) {
+		if s.remoteAgentChatRequest(r) || s.localContinuationMCPRequest(r) || (r.Header.Get("X-Chiso-Origin") == "" && r.Header.Get("X-Chiso-Remote-Chat") == "" && strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && strings.HasSuffix(r.URL.Path, "/branch") && s.agentChatRequest(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
