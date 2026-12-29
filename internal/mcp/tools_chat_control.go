@@ -117,6 +117,7 @@ func registerChatControlTools(srv *Server) {
 	registerGoalControlTools(srv)
 	pt := newPublishTools()
 	registerKBLensTools(srv, pt)
+	registerChatBranchTools(srv, pt)
 	srv.Register("list_chats", "List active Chats on this chiso serve process. IDs can be passed unchanged to send_chat_message. Use list_archived_chats for archived Chats. Set machine to a connected remote ID to address its Chats.",
 		map[string]any{"type": "object", "properties": withMachine(map[string]any{})},
 		func(args map[string]any) (string, error) {
@@ -171,7 +172,7 @@ func registerChatControlTools(srv *Server) {
 			}
 			return jsonText(map[string]any{"machine": machine, "page": page, "total": result.Total, "chats": chats}), nil
 		})
-	srv.Register("continue_chat_with_harness", "Transfer a Chat (including active Work/Goal owners at a clean turn boundary) to any supported harness (codex, claude, opencode, amplifier-unified, antigravity, copilot, pi, deepseek) using Chiso's AHP-aligned canonical handoff envelope while preserving its stable ID, workspace, URL, transcript, and Work ownership. Set machine to transfer a Chat on a connected remote host.", map[string]any{
+	srv.Register("continue_chat_with_harness", "Explicit in-place handoff only. Use fork_chat to try a different harness independently. Transfer a Chat (including active Work/Goal owners at a clean turn boundary) to any supported harness (codex, claude, opencode, amplifier-unified, antigravity, copilot, pi, deepseek) using Chiso's AHP-aligned canonical handoff envelope while preserving its stable ID, workspace, URL, transcript, and Work ownership. Set machine to transfer a Chat on a connected remote host.", map[string]any{
 		"type": "object", "required": []string{"session_id", "harness"},
 		"properties": withMachine(map[string]any{
 			"session_id": map[string]any{"type": "string"},
