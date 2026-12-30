@@ -96,25 +96,29 @@ func (s *Server) handleSDKWorkArchiveRestore(w http.ResponseWriter, r *http.Requ
 			copy.Status = "blocked"
 		}
 	}
-	goal, err := h.goals.update(*owner, nil)
-	if err != nil {
-		http.Error(w, "could not verify owner goal before recovery", 503)
-		return
+	// Tracking records do not authorize execution and need no native goal.
+	// Scheduled Work retains the original filing and owner-goal admission.
+	executionAuthorized := copy.Readiness == "ready" && !copy.HeldByHuman
+	if !trackingWork(item) {
+		goal, err := h.goals.update(*owner, nil)
+		if err != nil {
+			http.Error(w, "could not verify owner goal before recovery", 503)
+			return
+		}
+		executionAuthorized = executionAuthorized && copy.GoalReplacement == nil && workGoalDispatchAuthorized(item) &&
+			!goal.HumanPaused && goal.AgentPauseRevision == 0 && goal.State == "active" &&
+			goal.RequestedRevision != 0 && goal.ExecutionAuthorizedRevision == goal.RequestedRevision &&
+			goal.AppliedRevision == goal.RequestedRevision && workGoalMatches(item, owner.ID, goal)
 	}
-	executionAuthorized := copy.Readiness == "ready" && !copy.HeldByHuman &&
-		copy.GoalReplacement == nil && workGoalDispatchAuthorized(item) &&
-		!goal.HumanPaused && goal.AgentPauseRevision == 0 && goal.State == "active" &&
-		goal.RequestedRevision != 0 && goal.ExecutionAuthorizedRevision == goal.RequestedRevision &&
-		goal.AppliedRevision == goal.RequestedRevision && workGoalMatches(item, owner.ID, goal)
 	if copy.Status != "blocked" && !executionAuthorized {
 		copy.Status = "blocked"
-		copy.BlockedReason = "Work recovered; the existing hold or owner goal requires separate authorization before execution can continue."
-		copy.NextAction = "Review the original owner's goal and holds; use the existing authorized goal controls to continue."
+		copy.BlockedReason = "Work recovered; existing authorization required."
+		copy.NextAction = "Resolve existing holds or goal authorization."
 		copy.NeedsHuman = true
 	}
-	if copy.Status == "active" {
-		// Match active-ownership admission without holding h.mu during the
-		// durable peer-control scan. Work mutations remain serialized.
+	if !trackingWork(item) && copy.Status == "active" {
+		// Match scheduled active-ownership admission while releasing h.mu for
+		// the durable peer-control scan. Work mutations remain serialized.
 		h.mu.Unlock()
 		pending, scanErr := h.unresolvedPeerControlLocked(owner.ID)
 		h.mu.Lock()

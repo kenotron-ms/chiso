@@ -123,7 +123,7 @@ See [installation, service mode, and updates](docs/guides/installation-and-updat
 
 **Move between machines.** A home Chiso URL can connect to projects and agent sessions on SSH machines while their files, processes, and sign-ins stay there. [Set up remote projects](docs/guides/remote-projects-and-chats.md).
 
-**Connect your other tools.** `chiso mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md).
+**Connect your other tools.** `chiso mcp` exposes workspace, terminal, file, and other controls to MCP-compatible agents. The macOS app also has a local browser pane that agents can inspect and operate through its native MCP tool. [See agent integration and permission boundaries](docs/guides/agent-integration.md). [Configure common MCP servers across harnesses](docs/guides/common-mcp-servers.md).
 
 ## How it works
 

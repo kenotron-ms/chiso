@@ -10,6 +10,7 @@ import { parse as parseYAML } from 'yaml';
 import { attachChisoMcp } from './unified-mcp.mjs';
 import { isUnifiedLoopbackOrigin } from './unified-loopback.mjs';
 import { chisoEnv, instanceMcpEnv, instanceStateDir } from './instance-xdg.mjs';
+import { userMcpServerMap } from './user-mcp.mjs';
 
 const policy = JSON.parse(readFileSync(new URL('./unified-policy.json', import.meta.url), 'utf8'));
 
@@ -626,7 +627,7 @@ export class UnifiedStream {
     // file paths, never tokens. Unified qualifies its module before mounting it.
     const manifest = JSON.stringify({ bundle: { name: 'chiso-session-tools', version: '1.0.0' },
       includes: [{ bundle: included }], tools: [{ module: 'tool-mcp', source: policy.mcpModuleSource,
-        config: { servers: { chiso: server } } }] }, null, 2) + '\n';
+        config: { servers: { ...userMcpServerMap(this.session.cwd), chiso: server } } }] }, null, 2) + '\n';
     const digest = createHash('sha256').update(manifest).digest('hex');
     const bundle = join(instanceStateDir(), 'sdk-chat', 'unified-bundles', digest, 'bundle.yaml');
     mkdirSync(join(bundle, '..'), { recursive: true, mode: 0o700 });

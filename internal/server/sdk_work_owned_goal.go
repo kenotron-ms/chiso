@@ -15,6 +15,27 @@ import (
 
 const maxWorkOwnedContinuations = 24
 
+// A completed retry can settle legacy transport-only goal uncertainty. It does
+// not settle the old input's effects or authorize replay. A pending/uncertain
+// goal control, revised condition or human pause still requires its own receipt.
+func reconcileCompletedWorkGoal(goal *goalDocument, event sdkEvent) {
+	if goal.Mode != "muxterm-work" || goal.State != "uncertain" || goal.HumanPaused || goal.AgentPauseRevision != 0 ||
+		goal.RequestedRevision == 0 || goal.AppliedRevision != goal.RequestedRevision || goal.ExecutionAuthorizedRevision != goal.RequestedRevision {
+		return
+	}
+	for index := len(goal.Receipts) - 1; index >= 0; index-- {
+		receipt := goal.Receipts[index]
+		if receipt.Action == "evidence" || receipt.Action == "propose" {
+			continue
+		}
+		if !event.At.Before(receipt.At) && receipt.ControlVersion == goal.ControlVersion && receipt.Revision == goal.RequestedRevision && receipt.Status == "acknowledged" &&
+			(receipt.Action == "set" || receipt.Action == "resume" || receipt.Action == "start" || receipt.Action == "approve" && receipt.StartBy == "human") {
+			goal.State = "active"
+		}
+		return
+	}
+}
+
 // A human can pause the first turn before OpenCode has claimed Work. Once the
 // cancelled turn settles, an explicit resume authorizes a fresh, fenced input
 // for that same selected chat and filed condition. This is never an automatic
@@ -510,7 +531,7 @@ func (s *Server) blockWorkOwnedGoalLocked(item *sdkWorkItem, reason string) {
 	copy := *item
 	copy.Status = "blocked"
 	copy.BlockedReason = reason
-	copy.NextAction = "Inspect the Work goal ledger and chat transcript; resume only after confirming the filed condition and input receipts."
+	copy.NextAction = "Review the chat, then say \"Resume the goal for " + item.Reference + "\"."
 	copy.NeedsHuman = true
 	copy.UpdatedAt = time.Now().UTC()
 	copy.Revision++
