@@ -146,7 +146,7 @@ export const DEFAULT_RESOLVED_CONFIG: ResolvedConfig = {
   driver: {
     autostart: false,
     sharedWindowPolicy: 'follow',
-    launch: 'muxterm-agent',
+    launch: 'chiso-agent',
   },
 };
 

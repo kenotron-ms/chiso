@@ -502,7 +502,7 @@ type WorkspaceConfig struct {
 	Rails               []string `toml:"rails"                json:"rails"`
 }
 
-// DriverConfig controls the muxterm-agent driver lifecycle.
+// DriverConfig controls the chiso-agent driver lifecycle.
 // SharedWindowPolicy is RESERVED — parsed and carried through to the client
 // but NOT acted on in Phase 5.
 type DriverConfig struct {
@@ -714,7 +714,7 @@ func Defaults() Config {
 		Driver: DriverConfig{
 			Autostart:          false,
 			SharedWindowPolicy: "follow",
-			Launch:             "muxterm-agent",
+			Launch:             "chiso-agent",
 		},
 		// Direct/local-dev topology by default: no reverse proxy, no
 		// public origin. Stated explicitly rather than left implicit so

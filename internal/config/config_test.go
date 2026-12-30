@@ -86,8 +86,8 @@ func TestDefaults(t *testing.T) {
 	if cfg.Driver.SharedWindowPolicy != "follow" {
 		t.Errorf("Driver.SharedWindowPolicy: got %q, want %q", cfg.Driver.SharedWindowPolicy, "follow")
 	}
-	if cfg.Driver.Launch != "muxterm-agent" {
-		t.Errorf("Driver.Launch: got %q, want %q", cfg.Driver.Launch, "muxterm-agent")
+	if cfg.Driver.Launch != "chiso-agent" {
+		t.Errorf("Driver.Launch: got %q, want %q", cfg.Driver.Launch, "chiso-agent")
 	}
 
 	// Restore
