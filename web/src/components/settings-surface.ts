@@ -663,13 +663,13 @@ export class ChisoSettingsSurface extends LitElement {
     if (detail && typeof detail.eligible === 'boolean') this._automaticUpdate = detail;
   };
   @state() private _serverPortDraft?:string;
-  @state() private _macServer: {enabled:boolean;running:boolean;port:number;pending:boolean} | null = null;
+  @state() private _macServer: {enabled:boolean;running:boolean;port:number;pending:boolean;url?:string} | null = null;
   @state() private _macServerBusy=false;
   @state() private _macServerError='';
   private _macServerRequest='';
   private _macServerTimer?:number;
   private _onMacServer=(event:Event)=>{
-    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;port:number;pending:boolean;error?:string}>).detail;
+    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;port:number;pending:boolean;url?:string;error?:string}>).detail;
     if(!result || !this._macServerRequest || result.id!==this._macServerRequest)return;
     this._macServerRequest='';
     clearTimeout(this._macServerTimer);
@@ -944,6 +944,7 @@ export class ChisoSettingsSurface extends LitElement {
           @change=${(event: CustomEvent<{checked:boolean}>)=>this._requestMacServer(event.detail.checked)}></chiso-ui-switch>
         <p>${this._macServer?.pending ? 'Port changes on Quit' : this._macServer?.enabled ? this._macServer.running ? 'Running · Starts at login' : 'Starts on Quit and at login'
           : this._macServer?.running ? 'Stops on Quit' : 'Starts at login · Stays on after Quit'}</p>
+        ${this._macServer?.url?html`<p>Listening at ${this._macServer.url}</p>`:nothing}
         ${serverPort?html`<div class="server-port">
           <chiso-ui-text-field label="Server port" type="number" .value=${this._serverPortDraft??serverPort}
             ?disabled=${this._macServerBusy}
@@ -962,6 +963,10 @@ export class ChisoSettingsSurface extends LitElement {
         ${automatic ? html`<p>Last checked: ${checkedAt}<br>Last updated: ${updatedAt}</p>` : ''}
         ${this._automaticUpdateError ? html`<chiso-ui-feedback kind="error" density="compact">${this._automaticUpdateError}</chiso-ui-feedback>` : ''}
       </div>
+      ${providerOnlyUI()?html`<chiso-ui-button variant="secondary" @click=${()=>{
+        const bridge=(window as Window&{chisoNative?:{transferData?():boolean}}).chisoNative;
+        bridge?.transferData?.();
+      }}>Transfer data</chiso-ui-button>`:nothing}
       <p>Build <code>${__GIT_SHA__}</code></p>
       <p>Config file: <code>~/.config/muxterm/config.toml</code></p>`;
   }

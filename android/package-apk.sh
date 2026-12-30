@@ -11,13 +11,13 @@ case "$output/" in "$repo/"*) echo 'Keep release artifacts outside the checkout'
 mkdir -p "$output"
 variant=phone
 task=Phone
-package=io.ampbox.muxterm.dev
+package=io.ampbox.chiso.dev
 if [[ "${CHISO_ANDROID_SIGNED:-false}" == true ]]; then
     : "${ANDROID_RELEASE_KEYSTORE_FILE:?Set the permanent release keystore path}"
     : "${ANDROID_RELEASE_KEYSTORE_PASSWORD:?Set the permanent release keystore password}"
     variant=release
     task=Release
-    package=io.ampbox.muxterm
+    package=io.ampbox.chiso
 fi
 rm -f "$repo/android/app/build/outputs/apk/$variant/app-$variant.apk"
 "$repo/android/gradlew" -p "$repo/android" --no-daemon "assemble$task" "lint$task" \
@@ -28,7 +28,7 @@ build_tools="$ANDROID_HOME/build-tools/34.0.0"
 "$build_tools/zipalign" -c -v 4 "$apk" > "$output/android-alignment.txt"
 badge=$("$build_tools/aapt" dump badging "$apk")
 grep -Fq "package: name='$package' versionCode='$CHISO_ANDROID_VERSION_CODE' versionName='$CHISO_ANDROID_VERSION'" <<< "$badge"
-grep -Fq "launchable-activity: name='io.ampbox.muxterm.local.LocalRuntimeActivity'" <<< "$badge"
+grep -Fq "launchable-activity: name='io.ampbox.chiso.local.LocalRuntimeActivity'" <<< "$badge"
 grep -Fq "native-code: 'arm64-v8a'" <<< "$badge"
 manifest=$("$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
 launcher_count=$(grep -c 'android.intent.category.LAUNCHER' <<< "$manifest")
@@ -42,6 +42,11 @@ fi
 python3 "$repo/android/runtime/verify-apk.py" "$apk"
 name="Chiso-$CHISO_ANDROID_VERSION-android.apk"
 cp "$apk" "$output/$name"
+if [[ "$variant" == release ]]; then
+ "$repo/android/gradlew" -p "$repo/android" --no-daemon "assemble$task" -PchisoLegacyTransfer=true \
+    -PchisoVersion="$CHISO_ANDROID_VERSION" -PchisoVersionCode="$CHISO_ANDROID_VERSION_CODE"
+ cp "$apk" "$output/Chiso-transfer-from-legacy-android.apk"
+fi
 cp "$repo/android/app/build/uml/assets/uml/manifest.json" "$output/android-runtime-manifest.json"
 cp "$repo/android/runtime/THIRD-PARTY-NOTICES.md" "$output/android-third-party-notices.md"
 python3 - "$output" "$name" <<'PY'

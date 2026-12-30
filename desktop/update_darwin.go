@@ -28,9 +28,11 @@ func (c *Companion) initMacUpdater() error {
 		ChecksumAsset: "macos-checksums.txt",
 		HTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: macDiscoveryTransport{companion: c}},
 		AssetMatcher: func(_ updater.CheckRequest, assets []github.ReleaseAsset) int {
-			for i, asset := range assets {
-				if (strings.HasPrefix(asset.Name, "Chiso-") || strings.HasPrefix(asset.Name, "Muxterm-")) && strings.HasSuffix(asset.Name, "-macos-arm64.zip") {
-					return i
+			for _, prefix := range []string{"Chiso-", "Muxterm-"} {
+				for i, asset := range assets {
+					if strings.HasPrefix(asset.Name, prefix) && strings.HasSuffix(asset.Name, "-macos-arm64.zip") {
+						return i
+					}
 				}
 			}
 			return -1

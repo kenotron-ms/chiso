@@ -170,7 +170,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			} else {
 				status, err = c.GetLocalStatus(c.token)
 			}
-			result := map[string]any{"id": message.ID, "enabled": status.Installed, "running": status.Background, "port": status.Port, "pending": status.PortPending}
+			result := map[string]any{"id": message.ID, "enabled": status.Installed, "running": status.Background, "port": status.Port, "pending": status.PortPending, "url": status.URL}
 			if err != nil {
 				result["error"] = err.Error()
 			}

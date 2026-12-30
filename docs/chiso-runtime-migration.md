@@ -13,16 +13,16 @@ The PR records the actual DTU/native verification receipts and their scope.
 ## State directory discovery
 
 Chiso discovers existing installations in place. Fresh installations create
-physical `chiso` directories for configuration, data, and cache. The runtime
-directory retains the `muxterm` spelling used by older socket and hook clients.
+physical `chiso` directories for configuration, data, and cache. Fresh runtime directories use `chiso`. Existing runtime directories are
+discovered in place for older socket and hook clients.
 
 | Root | Fresh installation directory |
 | --- | --- |
 | Configuration | `$XDG_CONFIG_HOME/chiso`, otherwise `~/.config/chiso` |
 | Data | `$XDG_DATA_HOME/chiso`, otherwise `~/.local/share/chiso` |
 | Cache | `chiso` in the platform's `os.UserCacheDir()` |
-| Runtime with XDG | `$XDG_RUNTIME_DIR/muxterm` |
-| Runtime without XDG | `$TMPDIR/muxterm-<uid>` |
+| Runtime with XDG | `$XDG_RUNTIME_DIR/chiso` |
+| Runtime without XDG | `$TMPDIR/chiso-<uid>` |
 
 During a maintenance window, stop the server, session daemon, and any older
 writers, then run `chiso migrate-state` with the service account and its XDG

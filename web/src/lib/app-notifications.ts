@@ -43,7 +43,7 @@ export function notificationActionLabel(n:AppNotification):string | undefined {
   return n.actionLabel || (n.workId ? 'View work' : n.repo || n.sourceId ? 'Open Inbox' : 'Open chat');
 }
 export interface NotificationReceipt extends AppNotification { at: string; dismissed?: boolean; presented?: boolean; presenter?: string; read?: boolean }
-const key = browserStorageKey('muxterm:notifications:v2');
+const key = browserStorageKey('chiso:notifications:v2');
 const windowIdKey = key + ':window';
 let windowId = crypto.randomUUID() as string;
 try { windowId=sessionStorage.getItem(windowIdKey) || windowId; sessionStorage.setItem(windowIdKey,windowId); } catch { /* Private browser modes may deny storage. */ }

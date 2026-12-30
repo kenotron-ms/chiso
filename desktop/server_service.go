@@ -19,10 +19,11 @@ import (
 )
 
 // The desktop and the CLI have different owners, state roots and launchd labels.
-const desktopServerLabel = "io.ampbox.muxterm.desktop.server"
+const desktopServerLabel = "io.ampbox.chiso.desktop.server"
+const legacyDesktopServerLabel = "io.ampbox.muxterm.desktop.server"
 
 type desktopServer struct {
-	plist, binary, root, address string
+	plist, binary, root, address, label string
 }
 
 func desktopServerPaths() (desktopServer, error) {
@@ -30,7 +31,7 @@ func desktopServerPaths() (desktopServer, error) {
 	if err != nil {
 		return desktopServer{}, err
 	}
-	_, err := os.UserConfigDir()
+	_, err = os.UserConfigDir()
 	if err != nil {
 		return desktopServer{}, err
 	}
@@ -38,9 +39,18 @@ func desktopServerPaths() (desktopServer, error) {
 	if err != nil {
 		return desktopServer{}, err
 	}
+	label := desktopServerLabel
+	legacy := filepath.Join(home, "Library", "LaunchAgents", legacyDesktopServerLabel+".plist")
+	canonical := filepath.Join(home, "Library", "LaunchAgents", desktopServerLabel+".plist")
+	if _, err := os.Stat(canonical); os.IsNotExist(err) {
+		if _, err := os.Stat(legacy); err == nil {
+			label = legacyDesktopServerLabel
+		}
+	}
 	return desktopServer{
-		plist:  filepath.Join(home, "Library", "LaunchAgents", desktopServerLabel+".plist"),
-		binary: filepath.Join(filepath.Dir(executable), "muxterm-server"),
+		label:  label,
+		plist:  filepath.Join(home, "Library", "LaunchAgents", label+".plist"),
+		binary: filepath.Join(filepath.Dir(executable), "chiso-server"),
 		root:   filepath.Join(desktopRoot(), "local"),
 	}, nil
 }
@@ -81,9 +91,10 @@ func (d *desktopServer) installed() (bool, error) {
 		return false, conflict
 	}
 	args := job.ProgramArguments
-	if job.Label != desktopServerLabel || len(args) != 4 || args[0] != d.binary || args[1] != "app-serve" || args[2] != "--addr" || !loopbackAddress(args[3]) || job.EnvironmentVariables["XDG_DATA_HOME"] != filepath.Join(d.root, "data") {
+	if job.Label != d.label || len(args) != 4 || (args[0] != d.binary && args[0] != filepath.Join(filepath.Dir(d.binary), "muxterm-server")) || args[1] != "app-serve" || args[2] != "--addr" || !loopbackAddress(args[3]) || job.EnvironmentVariables["XDG_DATA_HOME"] != filepath.Join(d.root, "data") {
 		return false, conflict
 	}
+	d.binary = args[0]
 	d.address = args[3]
 	return true, nil
 }
@@ -109,7 +120,7 @@ func (d desktopServer) install(previous string) error {
 	}
 	pair := func(key, value string) { element("key", key); element("string", value) }
 	buf.WriteString(xml.Header + `<plist version="1.0"><dict>`)
-	pair("Label", desktopServerLabel)
+	pair("Label", d.label)
 	buf.WriteString("<key>ProgramArguments</key><array>")
 	for _, arg := range []string{d.binary, "app-serve", "--addr", d.address} {
 		element("string", arg)
@@ -158,7 +169,7 @@ func (d desktopServer) install(previous string) error {
 }
 
 func (d desktopServer) domain() string  { return "gui/" + strconv.Itoa(os.Getuid()) }
-func (d desktopServer) service() string { return d.domain() + "/" + desktopServerLabel }
+func (d desktopServer) service() string { return d.domain() + "/" + d.label }
 
 func sameServicePath(got, want string) bool {
 	if got == want {

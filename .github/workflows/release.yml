@@ -67,7 +67,7 @@ jobs:
           repository: kenotron-ms/homebrew-tap
           token: ${{ steps.tap-token.outputs.token }}
           path: homebrew-tap
-      - name: Render the existing formula from published checksums
+      - name: Render Chiso and legacy upgrade formulas from published checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -76,7 +76,7 @@ jobs:
           python3 scripts/render-homebrew-formula.py --legacy --tag "$GITHUB_REF_NAME" --checksums "$RUNNER_TEMP/chiso-checksums/checksums.txt" --output homebrew-tap/Formula/muxterm.rb
           ruby -c homebrew-tap/Formula/chiso.rb
           ruby -c homebrew-tap/Formula/muxterm.rb
-      - name: Publish Homebrew formula without changing its upgrade identity
+      - name: Publish Chiso formula and legacy upgrade formula
         working-directory: homebrew-tap
         run: |
           if git diff --quiet -- Formula/chiso.rb Formula/muxterm.rb; then exit 0; fi

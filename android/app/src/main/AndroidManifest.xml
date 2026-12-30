@@ -53,7 +53,8 @@
     <uses-feature android:name="android.software.car.templates_host" android:required="false" />
 
     <application
-        android:label="@string/app_name"
+        android:name=".TransferApplication"
+        android:label="${chisoAppLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
@@ -61,6 +62,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Chiso">
 
+        <activity android:name=".AppTransferActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" />
         <uses-library android:name="android.system.virtualmachine" android:required="false" />
         <activity android:name=".local.LocalRuntimeActivity" android:exported="true">
             <intent-filter>
@@ -107,7 +109,7 @@
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".car.MuxtermCarAppService"
+            android:name=".car.ChisoCarAppService"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />

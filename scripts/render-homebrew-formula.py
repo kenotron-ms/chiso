@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Render the existing formula from a release's verified checksum manifest.
+"""Render the Chiso formula from a release's verified checksum manifest.
 
-Publication stays in the tag workflow. The formula name is an upgrade contract;
-its archives install both command names on every supported CLI platform.
+Publication stays in the tag workflow. --legacy renders the old formula for
+already-installed updater callers. New installations use the Chiso formula.
 """
 import argparse
 import pathlib

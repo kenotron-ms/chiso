@@ -103,8 +103,8 @@ type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: 
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __chisoChatPopout?: () => void; __chisoDesktopBrowser?: BrowserBridge; __chisoPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __chisoBrowserUtilityReady?: boolean } }
-const TABS_KEY = 'muxterm.sdk.utility.tabs.';
-const BROWSER_RECENT_KEY = 'muxterm.desktop.browser.recent';
+const TABS_KEY = 'chiso.sdk.utility.tabs.';
+const BROWSER_RECENT_KEY = 'chiso.desktop.browser.recent';
 const TAB_GLYPHS: Record<UtilityTabId, IconNode> = { new:Plus, side:MessageCircleQuestionMark, voice:AudioLines, changes:GitCompare, files:Folder, coordination:CircleDot, pages:NotebookPen, meetings:AudioLines, browser:Globe2, goal:Target, meta:Activity, memory:BookOpen };
 
 function readableSize(bytes: number): string {
@@ -283,10 +283,10 @@ export class ChisoSDKUtility extends LitElement {
   private fileError = '';
   private pendingFile = 0;
   private readonly onSideChatCreated = (tabId: string, chat: SDKChat) => this.sideChatCreated({tabId,chat});
-  private pathKey() { return `muxterm.sdk.utility.path.${this.remoteHost}.${this.projectMode ? this.projectId : this.terminalMode ? 'terminal' : this.sessionId}`; }
-  private fileKey() { return `muxterm.sdk.utility.file.${this.sessionId}`; }
-  private pageKey() { return `muxterm.sdk.utility.page.${this.sessionId}`; }
-  private conflictKey() { return `muxterm.sdk.utility.note-conflict.${this.sessionId}`; }
+  private pathKey() { return `chiso.sdk.utility.path.${this.remoteHost}.${this.projectMode ? this.projectId : this.terminalMode ? 'terminal' : this.sessionId}`; }
+  private fileKey() { return `chiso.sdk.utility.file.${this.sessionId}`; }
+  private pageKey() { return `chiso.sdk.utility.page.${this.sessionId}`; }
+  private conflictKey() { return `chiso.sdk.utility.note-conflict.${this.sessionId}`; }
   private closedSideChatsKey() { return `${TABS_KEY}${this.sessionId}.closed-side-chats`; }
   private closedSideChats(): Set<string> {
     try {
@@ -358,7 +358,7 @@ export class ChisoSDKUtility extends LitElement {
         if (saved.tabs.length !== this.tabs.length) this.saveTabs();
       }
       for (const key of ['files','changes','pages'] as const) {
-        const width = Number(localStorage.getItem(`muxterm.sdk.utility.rail.${key}.${this.sessionId}`));
+        const width = Number(localStorage.getItem(`chiso.sdk.utility.rail.${key}.${this.sessionId}`));
         if (Number.isFinite(width) && width >= 160 && width <= 900) this.railWidths[key] = width;
       }
     } catch { /* storage unavailable */ }
@@ -1292,7 +1292,7 @@ export class ChisoSDKUtility extends LitElement {
     this.resizingRail = null;
     const target = event.currentTarget as HTMLElement;
     if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
-    try { localStorage.setItem(`muxterm.sdk.utility.rail.${key}.${this.sessionId}`, String(this.railWidths[key])); } catch { /* private browsing */ }
+    try { localStorage.setItem(`chiso.sdk.utility.rail.${key}.${this.sessionId}`, String(this.railWidths[key])); } catch { /* private browsing */ }
   }
   private keyRailResize(event: KeyboardEvent, key: keyof typeof this.railWidths) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
@@ -1301,7 +1301,7 @@ export class ChisoSDKUtility extends LitElement {
     this.railWidths[key] = Math.max(160, Math.min(900, this.railWidths[key] - direction));
     (event.currentTarget as HTMLElement).closest<HTMLElement>('.split-panel')?.style.setProperty('--rail-width', `${this.railWidths[key]}px`);
     (event.currentTarget as HTMLElement).setAttribute('aria-valuenow', String(this.railWidths[key]));
-    try { localStorage.setItem(`muxterm.sdk.utility.rail.${key}.${this.sessionId}`, String(this.railWidths[key])); } catch { /* private browsing */ }
+    try { localStorage.setItem(`chiso.sdk.utility.rail.${key}.${this.sessionId}`, String(this.railWidths[key])); } catch { /* private browsing */ }
   }
   private askAboutFile() {
     if (!this.selected) return;

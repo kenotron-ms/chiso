@@ -196,8 +196,20 @@ func (c *Companion) startLocalChiso() (string, error) {
 		return "", c.localFailure(fmt.Errorf("bundled Chiso server is missing: %w", err))
 	}
 	logPath := filepath.Join(root, "server.log")
+	c.mu.Lock()
+	preferredPort := c.settings.backgroundPort()
+	c.mu.Unlock()
 	for attempt := 0; attempt < 3; attempt++ {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		address := "127.0.0.1:0"
+		if attempt == 0 {
+			address = "127.0.0.1:" + strconv.Itoa(preferredPort)
+		}
+		listener, err := net.Listen("tcp", address)
+		if err != nil && attempt == 0 {
+			// An independent CLI service can already own the preferred port.
+			// Keep the foreground app usable and report the actual address.
+			listener, err = net.Listen("tcp", "127.0.0.1:0")
+		}
 		if err != nil {
 			return "", c.localFailure(fmt.Errorf("reserve local port: %w", err))
 		}

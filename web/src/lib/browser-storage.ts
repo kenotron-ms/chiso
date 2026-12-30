@@ -24,4 +24,18 @@ if (account) {
     }
   } catch { /* Drafts still work in memory; nothing is sent by migration. */ }
 }
+// Copy only the current account's persisted keys and former unscoped layout
+// preferences. Older tabs may keep writing the old keys, so retain the originals.
+try {
+  for (const key of Object.keys(localStorage)) {
+    const start=key.startsWith(prefix)?prefix.length:0;
+    const name=key.slice(start);
+    if(!/^muxterm(?:[.:-]|MainSurface)/.test(name))continue;
+    const target=key.slice(0,start)+name.replace(/^muxterm/,'chiso');
+    if(localStorage.getItem(target)===null)localStorage.setItem(target,localStorage.getItem(key)!);
+  }
+  if(history.state?.muxtermMainSurface && !history.state.chisoMainSurface){
+    history.replaceState({...history.state,chisoMainSurface:history.state.muxtermMainSurface},'');
+  }
+}catch{/* The app retains its in-memory state when storage is unavailable. */}
 export function browserStorageKey(key:string):string { return prefix + key; }

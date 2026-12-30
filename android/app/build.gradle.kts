@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val legacyTransfer = project.findProperty("chisoLegacyTransfer") == "true"
 val nativeBuild = project.findProperty("chisoNative") == "true"
 val nativeAbi = (project.findProperty("chisoNativeAbi") as String?) ?: "arm64-v8a"
 
@@ -26,17 +27,19 @@ val umlVersion = Properties().apply {
 }
 
 android {
-    namespace = "io.ampbox.muxterm"
+    namespace = "io.ampbox.chiso"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = if (nativeBuild) "io.ampbox.muxterm.native" else "io.ampbox.muxterm"
+        val identity = if(legacyTransfer) "io.ampbox.muxterm" else "io.ampbox.chiso"
+        applicationId = if (nativeBuild) "$identity.native" else identity
         minSdk = 26
         targetSdk = 34
         versionCode = releaseVersionCode ?: umlVersion.getProperty("version_code", "3").toInt()
         versionName = releaseVersion ?: umlVersion.getProperty("version", "unprepared")
         ndk { abiFilters += if (nativeBuild) nativeAbi else "arm64-v8a" }
 
+        manifestPlaceholders["chisoAppLabel"] = if(legacyTransfer) "Chiso Data Transfer" else "Chiso"
         buildConfigField("String", "CHISO_URL", "\"$chisoUrl\"")
         buildConfigField("boolean", "LOCAL_RUNTIME", "true")
         buildConfigField("boolean", "NATIVE_RUNTIME", nativeBuild.toString())
@@ -112,14 +115,31 @@ android {
     }
 
     sourceSets.getByName("main") {
+        if(legacyTransfer){
+            val original=file("src/main/AndroidManifest.xml").readText()
+            val aliases=listOf("MainActivity","local.LocalRuntimeActivity","local.NativeRuntimeActivity").joinToString("\n"){ cls ->
+                "<activity-alias android:name=\"io.ampbox.muxterm.$cls\" android:targetActivity=\"io.ampbox.chiso.$cls\" android:exported=\"true\" />"
+            }
+            val generated=layout.buildDirectory.file("transfer/AndroidManifest.xml").get().asFile
+            generated.parentFile.mkdirs()
+            val launcher = "<activity-alias android:name=\".LegacyTransferLauncher\" android:targetActivity=\".AppTransferActivity\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent-filter></activity-alias>"
+            generated.writeText(original.replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("</application>",aliases+launcher+"</application>"))
+            manifest.srcFile(generated)
+        }
         val payload = if (nativeBuild) "native" else "uml"
         java.srcDir(if (nativeBuild) "src/native/java" else "src/legacy/java")
         assets.srcDir(layout.buildDirectory.dir("$payload/assets"))
         jniLibs.srcDir(layout.buildDirectory.dir("$payload/jniLibs"))
     }
     if (nativeBuild) {
-        sourceSets.getByName("nativePhone").manifest.srcFile("src/native/AndroidManifest.xml")
-        sourceSets.getByName("release").manifest.srcFile("src/native/AndroidManifest.xml")
+        val nativeManifest=if(legacyTransfer){
+            val target=layout.buildDirectory.file("transfer/NativeManifest.xml").get().asFile
+            target.parentFile.mkdirs()
+            target.writeText(file("src/native/AndroidManifest.xml").readText().replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("<category android:name=\"android.intent.category.LAUNCHER\"/>",""))
+            target
+        }else file("src/native/AndroidManifest.xml")
+        sourceSets.getByName("nativePhone").manifest.srcFile(nativeManifest)
+        sourceSets.getByName("release").manifest.srcFile(nativeManifest)
     }
 
     // UML and the network helpers are executable ELF files. Android permits

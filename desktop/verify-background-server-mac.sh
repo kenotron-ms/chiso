@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${CHISO_RUNNER_KIND:-}" == github-hosted && "$(uname -s)" == Darwin ]]
 root="$(mktemp -d /tmp/chiso-bg.XXXXXX)"
-label="gui/$(id -u)/io.ampbox.muxterm.desktop.server"
+label="gui/$(id -u)/io.ampbox.chiso.desktop.server"
 if launchctl print "$label" >/dev/null 2>&1; then
   echo 'Desktop service label already in use'
   exit 1
@@ -16,7 +16,7 @@ trap cleanup EXIT
 mkdir -p "$root/home" "$root/build"
 cp desktop/*.go desktop/go.mod desktop/go.sum "$root/build/"
 cp -R desktop/assets "$root/build/"
-cp desktop/bin/Chiso.app/Contents/MacOS/muxterm-server "$root/"
+cp desktop/bin/Chiso.app/Contents/MacOS/chiso-server "$root/"
 # Exercise the production companion methods without introducing a test-only
 # command, environment override or authorization bypass into the shipped app.
 cat > "$root/build/verify.go" <<'GO'

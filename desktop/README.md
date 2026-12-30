@@ -14,7 +14,8 @@ their saved port. To change it, enter an available port from 1024 to 65535
 and choose **Save port**. Quit Chiso to apply the change. If the CLI already
 uses 8311, choose another port. The browser address is
 `http://127.0.0.1:<port>/`. The setting survives disabling and re-enabling
-the service. With the service off, the desktop app uses a temporary port.
+the service. The foreground app uses this port when it is available. If another service
+already owns it, the app uses a temporary port and shows the actual address.
 
 Reopening the app connects to that server. **Open in browser** opens the
 same workspace. Turn the switch off to stop the service on the next Quit.

@@ -204,7 +204,7 @@ export class ChisoSDKChat extends LitElement {
     const url = new URL(window.location.href);
     url.searchParams.delete('view');
     url.hash = '';
-    window.history.replaceState({muxtermMainSurface:'new'}, '', url.href);
+    window.history.replaceState({chisoMainSurface:'new'}, '', url.href);
     window.location.reload();
   }
   private openMainApp() {
@@ -1056,7 +1056,7 @@ export class ChisoSDKChat extends LitElement {
       this.fitComposer(this.selectedAgent ? 'agent' : 'message');
     }
   }
-  private drawerKey() { return `muxterm.sdk.utility.width.${this.sessionId}`; }
+  private drawerKey() { return `chiso.sdk.utility.width.${this.sessionId}`; }
   private syncWorkTimer() {
     const visibleWork = this.isConnected && !document.hidden && !!this.shadowRoot?.querySelector('[data-working]');
     if (!visibleWork) {
@@ -3371,7 +3371,7 @@ export class ChisoSDKChat extends LitElement {
     const input = this.blocks.find(item => item.kind === 'user' && item.turn === block.turn && item.source === 'goalify');
     if (!block.done || !block.text.trim() || !input ||
       this.blocks.some(other => other.kind === 'assistant' && other.turn === block.turn && other.key > block.key && !!other.text.trim())) return nothing;
-    const key = `muxterm-goalify-choice:${this.activeSession}:${input.id || input.at || input.key}`;
+    const key = `chiso-goalify-choice:${this.activeSession}:${input.id || input.at || input.key}`;
     const revisionAt = Date.parse(this.goalDocument?.revisions.at(-1)?.at || '');
     const replyAt = Date.parse(block.at || '');
     let dismissed = this.dismissedGoalifyKeys.has(key);

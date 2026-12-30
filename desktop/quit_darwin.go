@@ -77,7 +77,7 @@ func localSessiondAlive() bool {
 }
 
 // Stop only the daemon answering this app's private socket, and only when its
-// executable is the muxterm-server bundled beside this running Mac app.
+// executable is the chiso-server bundled beside this running Mac app.
 func stopOwnedSessiond() {
 	socket := localSessionSocket()
 	if socket == "" {
@@ -109,7 +109,7 @@ func stopOwnedSessiond() {
 	if err != nil {
 		return
 	}
-	want, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(executable), "muxterm-server"))
+	want, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(executable), "chiso-server"))
 	if err != nil {
 		return
 	}

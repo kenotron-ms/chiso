@@ -20,9 +20,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp native/crush/upstream-LICENSE.md "$app/Contents/Resources/Crush-LICENSE.md"
 cp desktop/build/Info.plist "$app/Contents/Info.plist"
 cp desktop/build/Chiso.icns "$app/Contents/Resources/Chiso.icns"
-go build -o "$app/Contents/MacOS/muxterm-server" ./cmd/chiso
+go build -o "$app/Contents/MacOS/chiso-server" ./cmd/chiso
+ln -s chiso-server "$app/Contents/MacOS/muxterm-server"
 (cd desktop && go build -tags production -o "../$app/Contents/MacOS/chiso" .)
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app/Contents/MacOS/muxterm-server"
+codesign --force --sign - "$app/Contents/MacOS/chiso-server"
 codesign --force --sign - "$app"
 echo "Built $app"

@@ -23,7 +23,7 @@ Requires JDK 17, Android SDK 34/build-tools 34.0.0, Python 3.11+, Node 22 and Do
 with Linux ARM64 support. Set `JAVA_HOME` and `ANDROID_HOME` for your machine.
 
 ```sh
-# Development package io.ampbox.muxterm.dev, isolated from the released app.
+# Development package io.ampbox.chiso.dev, isolated from the released app.
 bash android/build-apk.sh phone /absolute/path/to/artifacts/android
 
 # Signed release, using the existing Android release identity (alias chiso-android).
@@ -64,7 +64,7 @@ repository signing key. The normal Android download is now the local Linux app:
 - `android-runtime-manifest.json` with version, commit and payload hashes
 - `android-third-party-notices.md` and runtime source materials
 
-The released application ID remains **io.ampbox.muxterm** and uses the existing
+The canonical application ID is **io.ampbox.chiso**. Transfer builds retain the previous ID and use the existing
 `ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets,
 with key alias `chiso-android`. Version codes preserve the existing release
 mapping (`major × 1000000 + minor × 1000 + patch`). APK and bundled backend versions
@@ -97,8 +97,8 @@ guest builds keep Chiso metadata in the persistent Linux home directory.
 After installing the official APK, grant its declared development permissions:
 
 ```sh
-adb -s DEVICE shell pm grant io.ampbox.muxterm android.permission.MANAGE_VIRTUAL_MACHINE
-adb -s DEVICE shell pm grant io.ampbox.muxterm android.permission.USE_CUSTOM_VIRTUAL_MACHINE
+adb -s DEVICE shell pm grant io.ampbox.chiso android.permission.MANAGE_VIRTUAL_MACHINE
+adb -s DEVICE shell pm grant io.ampbox.chiso android.permission.USE_CUSTOM_VIRTUAL_MACHINE
 ```
 
 Stop and Start Linux to apply them. Without support or grants, the app uses UML
@@ -140,8 +140,8 @@ CHISO_ANDROID_NATIVE_ABI=x86_64 ANDROID_HOME=/path/to/sdk \
   bash android/build-native-apk.sh phone /absolute/artifacts
 ```
 
-The development ID is `io.ampbox.muxterm.native.dev`; signed release builds use
-`io.ampbox.muxterm.native`. Model downloads and on-device inference are outside
+The development ID is `io.ampbox.chiso.native.dev`; signed release builds use
+`io.ampbox.chiso.native`. Model downloads and on-device inference are outside
 this integration. Crush follows its upstream FSL-1.1-MIT license; the exact
 license is included in the APK. Desktop/server builds also include the native
 harness.
@@ -194,3 +194,24 @@ Agents can inspect capabilities with `get_phone_job_access` and configure
 `phone_trigger` through `create_job` or `update_job`. Android permissions require
 human interaction on the phone. Physical-phone qualification is separate from
 emulator verification.
+
+## Move from an older installation
+
+The Chiso packages are `io.ampbox.chiso` (Linux runtime) and
+`io.ampbox.chiso.native` (native runtime). They install alongside the older app.
+
+1. Upgrade the old app with the matching signed **Chiso-transfer-from-legacy**
+   APK from the release. Its launcher opens **Transfer Chiso data**.
+2. Enter a transfer password with at least 12 characters and choose **Save
+   transfer file**. The export stops that app's local runtime and includes
+   local files, chats, knowledge, preferences and saved API keys.
+3. Install the matching new Chiso APK. Choose **Import data**, enter the same
+   password and select the saved file. Import replaces this new app's local
+   data after authentication and archive validation.
+4. Close and reopen Chiso. Verify your data before uninstalling the old app.
+   Browser logins, Android permissions and Termux pairing need to be set up again.
+
+The transfer file is password encrypted. Keep it and its password private.
+Import uses private staging and rollback before Chiso opens its data. The
+native and Linux runtime formats must match. External symbolic links must be
+recreated. Do not delete the old installation before checking the transfer.

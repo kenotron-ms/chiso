@@ -131,7 +131,7 @@ const UTILITY_TITLES = new Map([
   ['memory', 'Memory'],
 ]);
 const LAST_MAIN_SURFACE_KEY = browserStorageKey('last-main-surface');
-const HISTORY_MAIN_SURFACE_KEY = 'muxtermMainSurface';
+const HISTORY_MAIN_SURFACE_KEY = 'chisoMainSurface';
 function chatFromHash(): string | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('chat');
@@ -681,7 +681,7 @@ export class ChisoApp extends LitElement {
 
   private _loadTerminalFilesWidth(): number | undefined {
     try {
-      const width = Number(localStorage.getItem('muxterm.terminal-files-width'));
+      const width = Number(localStorage.getItem('chiso.terminal-files-width'));
       return Number.isFinite(width) && width > 0 ? width : undefined;
     } catch {
       return undefined;
@@ -691,7 +691,7 @@ export class ChisoApp extends LitElement {
   private _persistTerminalFilesWidth() {
     if (this._terminalFilesWidth === undefined) return;
     try {
-      localStorage.setItem('muxterm.terminal-files-width', String(this._terminalFilesWidth));
+      localStorage.setItem('chiso.terminal-files-width', String(this._terminalFilesWidth));
     } catch {
       // The current width still applies when storage is unavailable.
     }
