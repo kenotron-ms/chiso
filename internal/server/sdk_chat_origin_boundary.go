@@ -16,7 +16,7 @@ func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if s.remoteAgentChatRequest(r) || s.localContinuationMCPRequest(r) || (r.Header.Get("X-Chiso-Origin") == "" && r.Header.Get("X-Chiso-Remote-Chat") == "" && strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && strings.HasSuffix(r.URL.Path, "/branch") && s.agentChatRequest(r)) {
+		if s.remoteAgentChatRequest(r) || s.localContinuationMCPRequest(r) || (r.Header.Get("X-Chiso-Origin") == "" && r.Header.Get("X-Chiso-Remote-Chat") == "" && strings.HasPrefix(r.URL.Path, "/api/sdk-chats/") && (strings.HasSuffix(r.URL.Path, "/branch") || strings.HasSuffix(r.URL.Path, "/rename")) && s.agentChatRequest(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -40,6 +40,9 @@ func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 			targetID := strings.SplitN(path, "/", 2)[0]
 			if targetID == "self" {
 				targetID = senderID
+				if strings.HasSuffix(r.URL.Path, "/rename") {
+					r.SetPathValue("id", senderID)
+				}
 			}
 			_, allowed = h.authorizedChatSenderLocked(token, targetID)
 

@@ -80,7 +80,7 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && strings.HasSuffix(rest, "/continue") {
 		headerTimeout = 95 * time.Second
 	}
-	if r.Method == http.MethodPost && (rest == "/api/sdk-chats" || directChatPath || strings.HasSuffix(rest, "/control-send") || strings.HasSuffix(rest, "/branch")) {
+	if r.Method == http.MethodPost && (rest == "/api/sdk-chats" || directChatPath || strings.HasSuffix(rest, "/control-send") || (strings.HasSuffix(rest, "/branch") || strings.HasSuffix(rest, "/rename"))) {
 		headerTimeout = 4 * time.Minute
 	}
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DisableCompression: true,
@@ -118,7 +118,7 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		out.Header.Set("X-Chiso-Remote-Origin-Chat", senderID)
 		out.Header.Set("X-Chiso-Remote-Origin-Scope", scope)
 		out.Header.Del("X-Chiso-Origin")
-		inputRoute := r.Method == http.MethodPost && isChatPath && (directChatPath || strings.HasSuffix(rest, "/control-send") || strings.HasSuffix(rest, "/branch"))
+		inputRoute := r.Method == http.MethodPost && isChatPath && (directChatPath || strings.HasSuffix(rest, "/control-send") || (strings.HasSuffix(rest, "/branch") || strings.HasSuffix(rest, "/rename")))
 		if inputRoute && len(parents) > 0 {
 			// Resolve the actual SSH account's namespace before comparing IDs.
 			// An older peer has no scope endpoint: a possible parent stays
