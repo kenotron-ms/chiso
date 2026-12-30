@@ -9,6 +9,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import WebSocket from 'ws';
 import { chisoEnv, instanceMcpEnv } from './instance-xdg.mjs';
+import { userMcpServers } from './user-mcp.mjs';
 
 function acpRequest(socket, id, method, params) {
   return new Promise((resolve, reject) => {
@@ -73,10 +74,19 @@ export async function attachChisoMcp(connection, session, nativeId) {
     connected ??= client.connect(child);
     return connected;
   }
+  const targets = new Map([['/mcp', { name: 'chiso', client, child, ready }]]);
+  for (const { name, command, args } of userMcpServers()) {
+    const userClient = new Client({ name: 'chiso-unified-user-bridge', version: '1' });
+    const userChild = new StdioClientTransport({ command, args, cwd: session.cwd, stderr: 'ignore' });
+    let pending;
+    targets.set('/mcp/' + name, { name, client: userClient, child: userChild,
+      ready() { return pending ??= userClient.connect(userChild); } });
+  }
 
   const listener = createServer(async (req, res) => {
+    const target = targets.get(req.url);
     const presented = Buffer.from(req.headers.authorization || '');
-    if (req.url !== '/mcp' || req.headers.origin || presented.length !== credential.length ||
+    if (!target || req.headers.origin || presented.length !== credential.length ||
         !timingSafeEqual(credential, presented)) {
       res.writeHead(404).end();
       return;
@@ -86,18 +96,18 @@ export async function attachChisoMcp(connection, session, nativeId) {
       return;
     }
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
-    const server = new Server({ name: 'chiso', version: '1' }, { instructions: session.developerInstructions, capabilities: { tools: {}, prompts: {}, resources: {} } });
+    const server = new Server({ name: target.name, version: '1' }, { ...(target.name === 'chiso' ? { instructions: session.developerInstructions } : {}), capabilities: { tools: {}, prompts: {}, resources: {} } });
     server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: [] }));
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
     server.setRequestHandler(ListToolsRequestSchema, async ({ params }, { signal }) => {
-      await ready();
-      const tools = await client.listTools(params, { signal });
-      discovered = true;
+      await target.ready();
+      const tools = await target.client.listTools(params, { signal });
+      if (target.name === 'chiso') discovered = true;
       return tools;
     });
     server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
-      await ready();
-      return client.callTool(params, undefined, { signal });
+      await target.ready();
+      return target.client.callTool(params, undefined, { signal });
     });
     res.once('close', () => { void server.close(); });
     try {
@@ -118,7 +128,7 @@ export async function attachChisoMcp(connection, session, nativeId) {
     listener.closeAllConnections();
     await Promise.allSettled([
       new Promise(resolve => listener.close(resolve)),
-      child.close(),
+      ...[...targets.values()].map(target => target.child.close()),
     ]);
   }
   try {
@@ -143,10 +153,10 @@ export async function attachChisoMcp(connection, session, nativeId) {
       throw new Error('Unified does not support session-scoped HTTP MCP attachments');
     }
     await acpRequest(socket, 2, 'session/resume', {
-      sessionId: nativeId, cwd: session.cwd, mcpServers: [{
-        type: 'http', name: 'chiso', url: 'http://127.0.0.1:' + listener.address().port + '/mcp',
+      sessionId: nativeId, cwd: session.cwd, mcpServers: [...targets].map(([path, target]) => ({
+        type: 'http', name: target.name, url: 'http://127.0.0.1:' + listener.address().port + path,
         headers: [{ name: 'Authorization', value: credential.toString() }],
-      }],
+      })),
     });
     let retirement;
     let nextRequest = 3;

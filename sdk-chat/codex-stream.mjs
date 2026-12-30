@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { existsSync } from 'node:fs';
+import { userMcpServerMap } from './user-mcp.mjs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { agentCommand } from './agent-command.mjs';
@@ -97,7 +98,7 @@ function runtime() {
 
 function mcpConfig(session) {
   const chiso = chisoEnv('MUXTERM_CHAT_MCP_BIN');
-  if (!chiso) return {};
+  if (!chiso) return { mcp_servers: userMcpServerMap() };
   const dataDir = join(instanceStateDir(), 'sdk-chat');
   const env = { ...instanceMcpEnv() };
   // App-server applies thread/start and thread/resume config to that thread's
@@ -121,7 +122,7 @@ function mcpConfig(session) {
     for (const key of ['PATH', 'HOME']) if (process.env[key]) microsoftEnv[key] = process.env[key];
     servers.microsoft_personal = { command: chiso, args: ['connection-mcp', 'microsoft-personal'], env: microsoftEnv };
   }
-  return { mcp_servers: servers };
+  return { mcp_servers: { ...servers, ...userMcpServerMap() } };
 }
 
 class CodexRuntime {
