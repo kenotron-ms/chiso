@@ -19,17 +19,21 @@ func (h *Host) processMemory(ctx context.Context, a map[string]any) (json.RawMes
 		return nil, err
 	}
 	defer os.RemoveAll(directory)
-	if err = h.prepare(filepath.Base(directory)); err != nil {
+	profile, err := h.accountFor(str(a, "model"))
+	if err != nil {
+		return nil, err
+	}
+	if err = h.prepare(filepath.Base(directory), profile); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
-	engine, err := crush.Open(ctx, directory, filepath.Join(directory, "state"), func(crush.Event) {})
+	engine, err := crush.OpenAccount(ctx, directory, directory, h.accountPath(profile), func(crush.Event) {})
 	if err != nil {
 		return nil, err
 	}
 	defer engine.Close()
-	output, model, err := engine.Memory(ctx, str(a, "model"), str(a, "effort"), str(a, "purpose"), str(a, "content"))
+	output, model, err := engine.Memory(ctx, profile.nativeModel(str(a, "model")), str(a, "effort"), str(a, "purpose"), str(a, "content"))
 	if err != nil {
 		return nil, err
 	}

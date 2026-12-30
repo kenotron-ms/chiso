@@ -13,6 +13,7 @@ import (
 
 	crush "github.com/charmbracelet/crush/chisoembedded"
 	"github.com/kenotron-ms/chiso/internal/ai"
+	"github.com/kenotron-ms/chiso/internal/crushchat"
 	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/secretfile"
 )
@@ -75,15 +76,17 @@ func (s *Server) handleAIProviders(w http.ResponseWriter, r *http.Request) {
 	sharedProviderMu.Lock()
 	defer sharedProviderMu.Unlock()
 	type connection struct {
-		ID               string `json:"id"`
-		Name             string `json:"name"`
-		Configured       bool   `json:"configured"`
-		Source           string `json:"source"`
-		Saved            bool   `json:"saved"`
-		APIKey           bool   `json:"apiKey"`
-		Subscription     bool   `json:"subscription"`
-		SignedIn         bool   `json:"signedIn"`
-		SubscriptionName string `json:"subscriptionName,omitempty"`
+		ID               string             `json:"id"`
+		Name             string             `json:"name"`
+		Configured       bool               `json:"configured"`
+		Source           string             `json:"source"`
+		Saved            bool               `json:"saved"`
+		APIKey           bool               `json:"apiKey"`
+		Subscription     bool               `json:"subscription"`
+		SignedIn         bool               `json:"signedIn"`
+		Profile          *crushchat.Profile `json:"profile,omitempty"`
+		SupportsProfiles bool               `json:"supportsProfiles,omitempty"`
+		SubscriptionName string             `json:"subscriptionName,omitempty"`
 	}
 	providers := []connection{}
 	accounts := map[string]crush.ProviderAccount{}
@@ -112,6 +115,26 @@ func (s *Server) handleAIProviders(w http.ResponseWriter, r *http.Request) {
 		if name := subscriptions[id]; name != "" && !seen[id] {
 			providers = append(providers, connection{ID: id, Name: name, Configured: accounts[id].SignedIn, SignedIn: accounts[id].SignedIn, Subscription: true, SubscriptionName: name})
 		}
+	}
+	for i, p := range providers {
+		endpoint, _, _ := crush.ProfileDefaults(p.ID)
+		providers[i].SupportsProfiles = endpoint != ""
+	}
+	profiles, err := crushchat.ReadProfiles(s.sdkChats.dir)
+	if err != nil {
+		writeAIError(w, 500, "Could not read connections")
+		return
+	}
+	for _, p := range profiles {
+		row := connection{ID: p.ID, Name: p.Name, Profile: &p, Configured: true, Source: "profile"}
+		if p.Protocol == "subscription" {
+			accounts, _ := crush.AccountsAt(p.Account(s.sdkChats.dir))
+			row.SignedIn = accounts[p.Provider].SignedIn
+			row.Configured = row.SignedIn
+			row.Subscription = true
+			row.SubscriptionName = crush.SubscriptionProviders()[p.Provider]
+		}
+		providers = append(providers, row)
 	}
 	writeAIJSON(w, http.StatusOK, providers)
 }
@@ -193,6 +216,9 @@ func (s *Server) handleAIProviderKey(w http.ResponseWriter, r *http.Request) {
 
 func sharedProviderStamp() string {
 	facts := []any{}
+	if info, err := os.Stat(filepath.Join(sdkDataDir(), "provider-profiles.json")); err == nil {
+		facts = append(facts, info.ModTime().UnixNano(), libraryFileID(info))
+	}
 	for _, p := range crush.ProviderCatalog() {
 		info, err := os.Stat(sharedProviderStore(p.ID).Path())
 		if err == nil {

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
-import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
+import { connectionProfiles, chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
 const profiles = {
   opencode: { command: 'opencode', args: ['acp'], env: 'MUXTERM_ACP_OPENCODE_COMMAND', mcp: true },
@@ -34,7 +34,15 @@ function opencodeEnvironment(mcpServers) {
     type: 'local', command: [server.command, ...server.args],
     environment: Object.fromEntries(server.env.map(({ name, value }) => [name, value])),
   }]));
-  return { ...process.env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config,
+  const packages = {responses:'@ai-sdk/openai',completions:'@ai-sdk/openai-compatible',messages:'@ai-sdk/anthropic'};
+  const provider = {...config.provider};
+  for (const p of connectionProfiles()) {
+    const baseURL = p.protocol === 'messages' ? p.baseUrl.replace(/(\/v1)?$/, '/v1') : p.baseUrl;
+    provider[p.id] = {name:p.name,npm:packages[p.protocol],
+      options:{baseURL,apiKey:p.keyPath ? '{file:'+p.keyPath+'}' : 'chiso-local-no-key'},
+      models:Object.fromEntries(p.models.map(id=>[id,{name:id}]))};
+  }
+  return { ...process.env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, provider,
     mcp: { ...config.mcp, servers: { ...config.mcp?.servers, ...servers } },
   }) };
 }
@@ -124,7 +132,7 @@ class ACPRuntime {
     const command = harness === 'opencode' ? openCodeCommand() : launch?.command || chisoEnv(profile.env) || profile.command;
     this.process = spawn(command, launch?.args || profile.args, {
       ...(harness === 'antigravity' ? { cwd: session.cwd } : {}),
-      env: harness === 'opencode' && !session.catalog ? opencodeEnvironment(mcpServers)
+      env: harness === 'opencode' ? opencodeEnvironment(session.catalog ? [] : mcpServers)
         : launch?.env || process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });

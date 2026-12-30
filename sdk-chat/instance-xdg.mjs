@@ -1,4 +1,4 @@
-import { lstatSync, statSync } from 'node:fs';
+import { readFileSync, lstatSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,4 +38,22 @@ export function chisoEnv(name) {
   const canonical = name.replace(/^(MUXTERM|CHISO)_/, 'CHISO_');
   const legacy = canonical.replace(/^CHISO_/, 'MUXTERM_');
   return Object.hasOwn(process.env, canonical) ? process.env[canonical] : process.env[legacy];
+}
+
+// Profiles are host-local. Never export custom credentials as a provider's
+// global API key or forward a subscription to another harness.
+export function connectionProfiles() {
+  const root = join(instanceStateDir(), 'sdk-chat');
+  let profiles;
+  try { profiles = JSON.parse(readFileSync(join(root, 'provider-profiles.json'), 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw new Error('Could not load provider connections');
+  }
+  return profiles.filter(p => /^chiso-[a-f0-9]{32}$/.test(p.id) &&
+    ['responses','completions','messages'].includes(p.protocol)).map(p => {
+    const path = join(root, 'profile-keys', p.id);
+    const keyPath = lstatSync(path, { throwIfNoEntry:false })?.isFile() ? path : '';
+    return { ...p, keyPath };
+  });
 }

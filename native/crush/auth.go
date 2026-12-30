@@ -26,7 +26,6 @@ func SubscriptionProviders() map[string]string {
 	return map[string]string{"openai": "ChatGPT", "copilot": "GitHub Copilot", "grok": "Grok", "hyper": "Charm Hyper"}
 }
 func ProviderAccounts() (map[string]ProviderAccount, error) {
-	result := map[string]ProviderAccount{}
 	root := os.Getenv("CRUSH_GLOBAL_DATA")
 	if root == "" {
 		home, err := os.UserHomeDir()
@@ -35,7 +34,14 @@ func ProviderAccounts() (map[string]ProviderAccount, error) {
 		}
 		root = filepath.Join(home, ".local/share/crush")
 	}
-	data, err := os.ReadFile(filepath.Join(root, "crush.json"))
+	return AccountsAt(filepath.Join(root, "crush.json"))
+}
+func AccountsAt(path string) (map[string]ProviderAccount, error) {
+	if path == "" {
+		return ProviderAccounts()
+	}
+	result := map[string]ProviderAccount{}
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return result, nil
 	}
@@ -55,18 +61,21 @@ func ProviderAccounts() (map[string]ProviderAccount, error) {
 	}
 	return result, nil
 }
-func authStore(ctx context.Context, dir string) (*config.ConfigStore, error) {
+func authStore(ctx context.Context, dir, account string) (*config.ConfigStore, error) {
 	work := filepath.Join(dir, "work")
 	if err := os.MkdirAll(work, 0700); err != nil {
 		return nil, err
 	}
-	return config.Load(ctx, work, dir, false)
+	return config.LoadWithAccount(ctx, work, dir, false, account)
 }
 func ClearSubscription(ctx context.Context, dir, provider string) error {
+	return ClearAccount(ctx, dir, provider, "")
+}
+func ClearAccount(ctx context.Context, dir, provider, account string) error {
 	if _, ok := SubscriptionProviders()[provider]; !ok {
 		return nil
 	}
-	store, err := authStore(ctx, dir)
+	store, err := authStore(ctx, dir, account)
 	if err != nil {
 		return err
 	}
@@ -141,7 +150,7 @@ func BeginLogin(ctx context.Context, provider string) (*Login, error) {
 
 // Complete uses the native provider's exchange, model enrichment and refresh
 // lock. commit linearizes cancellation before credentials are persisted.
-func (l *Login) Complete(ctx context.Context, dir, provider string, commit func(func() error) error) error {
+func (l *Login) Complete(ctx context.Context, dir, provider, account string, commit func(func() error) error) error {
 	defer l.Close()
 	token, err := l.wait(ctx)
 	if err != nil {
@@ -150,9 +159,26 @@ func (l *Login) Complete(ctx context.Context, dir, provider string, commit func(
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	store, err := authStore(ctx, dir)
+	store, err := authStore(ctx, dir, account)
 	if err != nil {
 		return err
 	}
 	return commit(func() error { return store.SetProviderAPIKey(config.ScopeGlobal, provider, token) })
+}
+
+func AccountModels(ctx context.Context, dir, provider, account string) ([]Model, error) {
+	store, err := authStore(ctx, dir, account)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range store.Config().UsableProviders() {
+		if p.ID == provider && p.OAuthToken != nil {
+			var models []Model
+			for _, m := range p.UsableModels() {
+				models = append(models, Model{ID: m.ID, Label: m.Name, Efforts: m.ReasoningEffortLevels()})
+			}
+			return models, nil
+		}
+	}
+	return nil, nil
 }

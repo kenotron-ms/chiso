@@ -350,13 +350,13 @@ func New(cfg Config) *Server {
 	}
 	s.installPhoneJobs(cfg.NativePhoneToken, protect)
 	s.registerConnectionSetupRoutes(protect)
-	if nativeProviderOnly() {
-		s.installNativeProviderAuth(protect)
-	}
+	s.installNativeProviderAuth(protect)
 	s.mux.Handle("PATCH /api/config", protect(http.HandlerFunc(s.handlePatchConfig)))
 
 	// Opt-in AI capability. Deliberately a separate route family from
 	// /api/config: the key goes in via PUT and only a derived Status comes out.
+	s.mux.Handle("POST /api/ai/providers/profiles", protect(http.HandlerFunc(s.handleProviderProfiles)))
+	s.mux.Handle("DELETE /api/ai/providers/profiles/{profile}/connection", protect(http.HandlerFunc(s.handleProviderProfiles)))
 	s.mux.Handle("GET /api/ai/providers", protect(http.HandlerFunc(s.handleAIProviders)))
 	s.mux.Handle("PUT /api/ai/providers/{provider}/key", protect(http.HandlerFunc(s.handleAIProviderKey)))
 	s.mux.Handle("DELETE /api/ai/providers/{provider}/key", protect(http.HandlerFunc(s.handleAIProviderKey)))
@@ -373,6 +373,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/ai/antigravity/install", protect(http.HandlerFunc(s.handleAntigravityInstall)))
 	s.mux.Handle("GET /api/ai/unified/connection", protect(http.HandlerFunc(s.handleUnifiedConnectionGet)))
 	s.mux.Handle("PUT /api/ai/unified/connection", protect(http.HandlerFunc(s.handleUnifiedConnectionPut)))
+	s.mux.Handle("POST /api/ai/unified/providers", protect(http.HandlerFunc(s.handleUnifiedProviders)))
 	s.mux.Handle("POST /api/ai/unified/check", protect(http.HandlerFunc(s.handleUnifiedConnectionCheck)))
 	s.mux.Handle("POST /api/ai/unified/install", protect(http.HandlerFunc(s.handleUnifiedInstall)))
 	s.registerAgentLibrary(protect)

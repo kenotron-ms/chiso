@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	crush "github.com/charmbracelet/crush/chisoembedded"
+	"github.com/kenotron-ms/chiso/internal/crushchat"
 )
 
 type providerAuthStatus struct {
@@ -38,20 +40,20 @@ func (s *Server) installNativeProviderAuth(protect func(http.Handler) http.Handl
 		s.mux.Handle(route, protect(http.HandlerFunc(s.handleNativeProviderAuth)))
 	}
 }
-func (c *providerAuthController) snapshot(id string) (providerAuthStatus, error) {
-	accounts, err := crush.ProviderAccounts()
+func (c *providerAuthController) snapshotProfile(id, provider, account string) (providerAuthStatus, error) {
+	accounts, err := crush.AccountsAt(account)
 	if err != nil {
 		return providerAuthStatus{}, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	status := providerAuthStatus{Provider: id, State: "disconnected", SignedIn: accounts[id].SignedIn}
+	status := providerAuthStatus{Provider: id, State: "disconnected", SignedIn: accounts[provider].SignedIn}
 	if status.SignedIn {
 		status.State = "signed-in"
 	}
 	if op := c.operations[id]; op != nil {
 		status = op.status
-		status.SignedIn = accounts[id].SignedIn
+		status.SignedIn = accounts[provider].SignedIn
 		if status.SignedIn && (status.State == "starting" || status.State == "waiting") {
 			status.State = "signed-in"
 		}
@@ -60,7 +62,19 @@ func (c *providerAuthController) snapshot(id string) (providerAuthStatus, error)
 }
 func (s *Server) handleNativeProviderAuth(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("provider")
-	if _, ok := crush.SubscriptionProviders()[id]; !ok {
+	provider, account := id, ""
+	if strings.HasPrefix(id, "chiso-") {
+		sharedProviderMu.Lock()
+		defer sharedProviderMu.Unlock()
+		profiles, _ := crushchat.ReadProfiles(s.sdkChats.dir)
+		for _, p := range profiles {
+			if p.ID == id && p.Protocol == "subscription" {
+				provider, account = p.Provider, p.Account(s.sdkChats.dir)
+				break
+			}
+		}
+	}
+	if _, ok := crush.SubscriptionProviders()[provider]; !ok || (account == "" && !nativeProviderOnly()) {
 		writeAIError(w, 404, "Subscription sign-in unavailable")
 		return
 	}
@@ -69,7 +83,7 @@ func (s *Server) handleNativeProviderAuth(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method == http.MethodGet {
-		status, err := c.snapshot(id)
+		status, err := c.snapshotProfile(id, provider, account)
 		if err != nil {
 			writeAIError(w, 503, "Sign-in status unavailable")
 			return
@@ -98,25 +112,25 @@ func (s *Server) handleNativeProviderAuth(w http.ResponseWriter, r *http.Request
 		}
 		c.mu.Unlock()
 	} else if r.Pattern == "POST /api/ai/providers/{provider}/auth/disconnect" {
-		c.disconnect(s, id, request.ClientRef)
+		c.disconnect(s, id, provider, account, request.ClientRef)
 	} else {
-		accounts, err := crush.ProviderAccounts()
+		accounts, err := crush.AccountsAt(account)
 		if err != nil {
 			writeAIError(w, 503, "Sign-in status unavailable")
 			return
 		}
-		if !accounts[id].SignedIn {
-			c.begin(s, id, request.ClientRef)
+		if !accounts[provider].SignedIn {
+			c.begin(s, id, provider, account, request.ClientRef)
 		}
 	}
-	status, err := c.snapshot(id)
+	status, err := c.snapshotProfile(id, provider, account)
 	if err != nil {
 		writeAIError(w, 503, "Sign-in status unavailable")
 		return
 	}
 	nativeJSON(w, 200, status)
 }
-func (c *providerAuthController) begin(s *Server, id, ref string) {
+func (c *providerAuthController) begin(s *Server, id, provider, account, ref string) {
 	c.mu.Lock()
 	old := c.operations[id]
 	if old != nil && (old.status.ClientRef == ref || old.status.State == "starting" || old.status.State == "waiting" || old.status.State == "saving" || old.status.State == "disconnecting") {
@@ -130,7 +144,7 @@ func (c *providerAuthController) begin(s *Server, id, ref string) {
 	go func() {
 		defer close(op.done)
 		defer cancel()
-		login, err := crush.BeginLogin(ctx, id)
+		login, err := crush.BeginLogin(ctx, provider)
 		if err == nil {
 			c.mu.Lock()
 			if c.operations[id] != op || op.status.State == "cancelled" {
@@ -144,7 +158,7 @@ func (c *providerAuthController) begin(s *Server, id, ref string) {
 			op.status.Code = login.Prompt.Code
 			op.status.ExpiresAt = login.Prompt.ExpiresAt
 			c.mu.Unlock()
-			err = login.Complete(ctx, filepath.Join(s.sdkChats.dir, "provider-auth"), id, func(save func() error) error {
+			err = login.Complete(ctx, filepath.Join(s.sdkChats.dir, "provider-auth", id), provider, account, func(save func() error) error {
 				c.mu.Lock()
 				if c.operations[id] != op || op.status.State != "waiting" || ctx.Err() != nil {
 					c.mu.Unlock()
@@ -178,7 +192,7 @@ func (c *providerAuthController) begin(s *Server, id, ref string) {
 		}
 	}()
 }
-func (c *providerAuthController) disconnect(s *Server, id, ref string) {
+func (c *providerAuthController) disconnect(s *Server, id, provider, account, ref string) {
 	c.mu.Lock()
 	old := c.operations[id]
 	if old != nil && old.status.ClientRef == ref {
@@ -209,7 +223,7 @@ func (c *providerAuthController) disconnect(s *Server, id, ref string) {
 				return
 			}
 		}
-		err := crush.ClearSubscription(ctx, filepath.Join(s.sdkChats.dir, "provider-auth"), id)
+		err := crush.ClearAccount(ctx, filepath.Join(s.sdkChats.dir, "provider-auth", id), provider, account)
 		c.mu.Lock()
 		if c.operations[id] == op {
 			if err == nil {
@@ -223,7 +237,7 @@ func (c *providerAuthController) disconnect(s *Server, id, ref string) {
 	}()
 }
 func (s *Server) prepareNativeAPIKey(ctx context.Context, id string) error {
-	if s.providerAuth == nil {
+	if !nativeProviderOnly() || s.providerAuth == nil {
 		return nil
 	}
 	c := s.providerAuth
