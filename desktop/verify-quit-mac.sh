@@ -6,10 +6,10 @@ set -euo pipefail
 export HOME="/tmp/mq-${GITHUB_RUN_ID}"
 mkdir -p "$HOME/Library/Application Support/muxterm-desktop/local/runtime"
 settings="$HOME/Library/Application Support/muxterm-desktop/settings.json"
-socket="$HOME/Library/Application Support/muxterm-desktop/local/runtime/muxterm/sessiond.sock"
-server="$(pwd)/desktop/bin/Muxterm.app/Contents/MacOS/muxterm-server"
-bundle="$(pwd)/desktop/bin/Muxterm.app"
-app="$bundle/Contents/MacOS/muxterm"
+socket="$HOME/Library/Application Support/muxterm-desktop/local/runtime/chiso/sessiond.sock"
+server="$(pwd)/desktop/bin/Chiso.app/Contents/MacOS/muxterm-server"
+bundle="$(pwd)/desktop/bin/Chiso.app"
+app="$bundle/Contents/MacOS/chiso"
 
 diagnose_failure() {
   local result=$?
@@ -19,7 +19,7 @@ diagnose_failure() {
       ps -p "$app_pid" -o pid=,state=,command= >&2 || true
     fi
     if [[ -n "${keep:-}" ]]; then
-      cat "$RUNNER_TEMP/muxterm-quit-app-$keep.log" >&2 || true
+      cat "$RUNNER_TEMP/chiso-quit-app-$keep.log" >&2 || true
     fi
   fi
 }
@@ -79,23 +79,23 @@ printf '{"keepSessionsOnQuit":true}\n' > "$settings"
 env XDG_RUNTIME_DIR="$HOME/Library/Application Support/muxterm-desktop/local/runtime" \
   XDG_CONFIG_HOME="$HOME/Library/Application Support/muxterm-desktop/local/config" \
   XDG_DATA_HOME="$HOME/Library/Application Support/muxterm-desktop/local/data" \
-  "$server" sessiond > "$RUNNER_TEMP/muxterm-quit-sessiond.log" 2>&1 &
+  "$server" sessiond > "$RUNNER_TEMP/chiso-quit-sessiond.log" 2>&1 &
 wait_for 'private sessiond socket' socket_alive || {
-  cat "$RUNNER_TEMP/muxterm-quit-sessiond.log" >&2
+  cat "$RUNNER_TEMP/chiso-quit-sessiond.log" >&2
   exit 1
 }
 
 for keep in true false; do
   socket_alive || { echo 'Private session daemon stopped before Quit verification' >&2; exit 1; }
   printf '{"keepSessionsOnQuit":%s}\n' "$keep" > "$settings"
-  rm -f "$HOME/Library/Application Support/muxterm-desktop/local/runtime/muxterm/server.url"
+  rm -f "$HOME/Library/Application Support/muxterm-desktop/local/runtime/chiso/server.url"
   open -n --env "HOME=$HOME" \
-    --stdout "$RUNNER_TEMP/muxterm-quit-app-$keep.log" \
-    --stderr "$RUNNER_TEMP/muxterm-quit-app-$keep.log" -a "$bundle"
+    --stdout "$RUNNER_TEMP/chiso-quit-app-$keep.log" \
+    --stderr "$RUNNER_TEMP/chiso-quit-app-$keep.log" -a "$bundle"
   wait_for 'Mac app process' find_app_pid
-  wait_for 'Mac app window and local server' test -e "$HOME/Library/Application Support/muxterm-desktop/local/runtime/muxterm/server.url"
+  wait_for 'Mac app window and local server' test -e "$HOME/Library/Application Support/muxterm-desktop/local/runtime/chiso/server.url"
   if ! wait_for 'Mac app registration' app_registered; then
-    cat "$RUNNER_TEMP/muxterm-quit-app-$keep.log" >&2
+    cat "$RUNNER_TEMP/chiso-quit-app-$keep.log" >&2
     exit 1
   fi
   if app_exited "$app_pid"; then

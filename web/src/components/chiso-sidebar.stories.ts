@@ -72,8 +72,8 @@ export const VersionUnavailable: Story = { parameters:{apiFixture:apiFixture('un
 export const LongVersionNarrow: Story = { parameters:{apiFixture:apiFixture('v0.60.21-preview.123456789+abcdef')}, render:() => view('newChatActive',false,'neutral','none','160px') };
 export const NativeVersion: Story = {
   beforeEach:() => {
-    window.muxtermDesktopVersion = '0.60.20';
-    return () => { delete window.muxtermDesktopVersion; };
+    window.chisoDesktopVersion = '0.60.20';
+    return () => { delete window.chisoDesktopVersion; };
   },
 };
 export const PhoneDrawerLight: Story = { ...PhoneDrawer, globals:{viewport:{value:'phone390',isRotated:false},appMode:'light'} };

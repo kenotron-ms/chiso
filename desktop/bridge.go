@@ -38,11 +38,11 @@ func (c *Companion) chooseChatFolder(window application.Window, requestID string
 		result.Error = err.Error()
 	}
 	encoded, _ := json.Marshal(result)
-	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('chiso-folder-chosen', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) evalChisoJS(script string) {
-	if window, ok := c.app.Window.GetByName("muxterm"); ok {
+	if window, ok := c.app.Window.GetByName("chiso"); ok {
 		window.ExecJS(script)
 	}
 }
@@ -80,19 +80,19 @@ func (c *Companion) openChatPopout(server *url.URL, rawURL string) {
 	window := c.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: name, Title: "Chiso Chat", URL: address.String(),
 		Width: 920, Height: 760, MinWidth: 360, MinHeight: 420,
-		JS: `window.__muxtermChatPopout = () => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:{"type":"chat-popout-main"}');
-		window.__muxtermOpenChatPopout = url => window.webkit.messageHandlers.external.postMessage('muxterm.desktop:' + JSON.stringify({type:'chat-popout',url}));`,
+		JS: `window.__chisoChatPopout = () => window.webkit.messageHandlers.external.postMessage('chiso.desktop:{"type":"chat-popout-main"}');
+		window.__chisoOpenChatPopout = url => window.webkit.messageHandlers.external.postMessage('chiso.desktop:' + JSON.stringify({type:'chat-popout',url}));`,
 	})
 	window.Focus()
 }
 
 func (c *Companion) browserMessage(window application.Window, raw string, origin *application.OriginInfo) {
 	popout := strings.HasPrefix(window.Name(), chatPopoutWindowPrefix)
-	if !strings.HasPrefix(raw, "muxterm.desktop:") || (window.Name() != "muxterm" && !popout) || origin == nil || !origin.IsMainFrame {
+	if !strings.HasPrefix(raw, "chiso.desktop:") || (window.Name() != "chiso" && !popout) || origin == nil || !origin.IsMainFrame {
 		return
 	}
 	var message browserMessage
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "muxterm.desktop:")), &message); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "chiso.desktop:")), &message); err != nil {
 		return
 	}
 	originURL := origin.Origin
@@ -119,7 +119,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 		if popout {
 			c.bridgeMu.Unlock()
 			if message.Type == "chat-popout-main" {
-				if mainWindow, ok := c.app.Window.GetByName("muxterm"); ok {
+				if mainWindow, ok := c.app.Window.GetByName("chiso"); ok {
 					mainWindow.Show()
 					mainWindow.Focus()
 				} else {
@@ -134,7 +134,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			if allowed {
 				c.runMacUpdate(context.Background(), message.Type)
 			} else {
-				c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:{phase:'error',error:'Mac updates require the local Chiso workspace.'}}))")
+				c.evalChisoJS("window.dispatchEvent(new CustomEvent('chiso-mac-update', {detail:{phase:'error',error:'Mac updates require the local Chiso workspace.'}}))")
 			}
 			return
 		}
@@ -148,7 +148,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 					ID       string `json:"id"`
 					Fallback bool   `json:"fallback"`
 				}{ID: message.ID, Fallback: true})
-				c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-folder-chosen', {detail:" + string(encoded) + "}))")
+				c.evalChisoJS("window.dispatchEvent(new CustomEvent('chiso-folder-chosen', {detail:" + string(encoded) + "}))")
 			}
 			return
 		}
@@ -261,6 +261,6 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			state.Error = actionErr.Error()
 		}
 		encoded, _ := json.Marshal(state)
-		c.evalChisoJS("window.__muxtermDesktopReceive?.(" + string(encoded) + ")")
+		c.evalChisoJS("window.__chisoDesktopReceive?.(" + string(encoded) + ")")
 	}()
 }

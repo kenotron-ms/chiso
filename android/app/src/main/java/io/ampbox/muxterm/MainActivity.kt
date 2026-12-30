@@ -270,7 +270,7 @@ class MainActivity : android.app.Activity() {
                 WebViewCompat.addDocumentStartJavaScript(webView,script,setOf(origin))
             }
         }
-        webView.addJavascriptInterface(NativeBridge(), "muxtermNative")
+        webView.addJavascriptInterface(NativeBridge(), "chisoNative")
         if (BuildConfig.NATIVE_RUNTIME && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(webView, "chisoPhone", setOf(origin)) { _, message, source, mainFrame, _ ->
                 if (mainFrame && UrlResolver.originOf(source.toString()) == origin) runOnUiThread {

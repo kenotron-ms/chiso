@@ -13,10 +13,10 @@ release_checksums="${3:?pass the target checksums file}"
 source_version="$(plutil -extract CFBundleVersion raw -o - "$source_app/Contents/Info.plist")"
 target_version="${CHISO_MAC_TARGET_VERSION:-0.2.0}"
 home="/tmp/ma-${GITHUB_RUN_ID}"
-app="$home/Muxterm.app"
+app="$home/Chiso.app"
 support="$home/Library/Application Support/muxterm-desktop"
-fixture="$RUNNER_TEMP/muxterm-mac-update-fixture"
-log="$RUNNER_TEMP/muxterm-mac-auto-update.log"
+fixture="$RUNNER_TEMP/chiso-mac-update-fixture"
+log="$RUNNER_TEMP/chiso-mac-auto-update.log"
 mkdir -p "$home" "$support/local/runtime" "$fixture/repos/kenotron-ms/chiso/releases"
 ln -s chiso "$fixture/repos/kenotron-ms/muxterm"
 ditto "$source_app" "$app"
@@ -42,7 +42,7 @@ with open(path, 'w') as out:
     json.dump({'tag_name': 'v' + version, 'name': 'isolated signed Mac update', 'assets': assets}, out)
 PY
 python3 -m http.server 8320 --bind 127.0.0.1 --directory "$fixture" \
-  > "$RUNNER_TEMP/muxterm-mac-release-http.log" 2>&1 &
+  > "$RUNNER_TEMP/chiso-mac-release-http.log" 2>&1 &
 http_pid=$!
 trap 'kill "$http_pid" 2>/dev/null || true' EXIT
 
@@ -52,8 +52,8 @@ runtime="$support/local/runtime"
 env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
   XDG_CONFIG_HOME="$support/local/config" XDG_DATA_HOME="$support/local/data" \
   SHELL=/bin/bash "$app/Contents/MacOS/muxterm-server" sessiond \
-  > "$RUNNER_TEMP/muxterm-mac-auto-sessiond.log" 2>&1 &
-socket="$runtime/muxterm/sessiond.sock"
+  > "$RUNNER_TEMP/chiso-mac-auto-sessiond.log" 2>&1 &
+socket="$runtime/chiso/sessiond.sock"
 for _ in {1..50}; do
   [[ -S "$socket" ]] && break
   sleep 0.2
@@ -113,7 +113,7 @@ env HOME="$home" XDG_RUNTIME_DIR="$runtime" "$server" pane send 1 --workspace "$
 sleep 1
 osascript -e 'tell application id "io.ampbox.muxterm.desktop" to quit'
 for _ in {1..50}; do
-  if ! ps -axo command= | grep -F "$app/Contents/MacOS/muxterm" | grep -v grep >/dev/null; then break; fi
+  if ! ps -axo command= | grep -F "$app/Contents/MacOS/chiso" | grep -v grep >/dev/null; then break; fi
   sleep 0.2
 done
 printf '{"enabled":true,"phase":"waiting"}\n' > "$state"
@@ -133,5 +133,5 @@ done
 echo "signed Mac update did not finish; bundle version=$version" >&2
 cat "$state" >&2 || true
 tail -100 "$log" >&2 || true
-tail -100 "$RUNNER_TEMP/muxterm-mac-auto-sessiond.log" >&2 || true
+tail -100 "$RUNNER_TEMP/chiso-mac-auto-sessiond.log" >&2 || true
 exit 1

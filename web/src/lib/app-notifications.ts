@@ -345,7 +345,7 @@ export function startAppNotifications() {
   started = true;
   // A pop-out starts with a copy of its opener's sessionStorage. The browsing
   // context name survives reloads and is fresh for a new unnamed window.
-  const namePrefix='muxterm-notification-window:';
+  const namePrefix='chiso-notification-window:';
   try {
     if(window.name.startsWith(namePrefix)) windowId=window.name.slice(namePrefix.length);
     else if(!window.name) { windowId=crypto.randomUUID(); window.name=namePrefix+windowId; }

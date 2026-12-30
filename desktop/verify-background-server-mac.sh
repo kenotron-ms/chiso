@@ -16,7 +16,7 @@ trap cleanup EXIT
 mkdir -p "$root/home" "$root/build"
 cp desktop/*.go desktop/go.mod desktop/go.sum "$root/build/"
 cp -R desktop/assets "$root/build/"
-cp desktop/bin/Muxterm.app/Contents/MacOS/muxterm-server "$root/"
+cp desktop/bin/Chiso.app/Contents/MacOS/muxterm-server "$root/"
 # Exercise the production companion methods without introducing a test-only
 # command, environment override or authorization bypass into the shipped app.
 cat > "$root/build/verify.go" <<'GO'

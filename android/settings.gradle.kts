@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "muxterm-android"
+rootProject.name = "chiso-android"
 include(":app")

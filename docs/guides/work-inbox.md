@@ -18,7 +18,7 @@ Repeated or simultaneous starts resolve that same Work, including after restart.
 A failed or canceled worker remains linked for recovery in Work; importing again
 does not reset its status or overwrite edits to its title, brief or labels.
 
-An optional acknowledgment label, such as `muxterm:claimed`, signals handoff on
+An optional acknowledgment label, such as `chiso:claimed`, signals handoff on
 GitHub. Local admission succeeds independently of label permission. A failed
 acknowledgment stays visible beside the Work link and can be retried after the
 backoff. Labeling is not an exclusive reservation between Chiso servers.

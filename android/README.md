@@ -26,7 +26,7 @@ with Linux ARM64 support. Set `JAVA_HOME` and `ANDROID_HOME` for your machine.
 # Development package io.ampbox.muxterm.dev, isolated from the released app.
 bash android/build-apk.sh phone /absolute/path/to/artifacts/android
 
-# Signed release, using the existing Android release identity (alias muxterm-android).
+# Signed release, using the existing Android release identity (alias chiso-android).
 export ANDROID_RELEASE_KEYSTORE_FILE=/secure/path/release.p12
 export ANDROID_RELEASE_KEYSTORE_PASSWORD=...
 CHISO_ANDROID_VERSION=0.60.57 bash android/build-apk.sh release /absolute/path/to/artifacts/android
@@ -66,7 +66,7 @@ repository signing key. The normal Android download is now the local Linux app:
 
 The released application ID remains **io.ampbox.muxterm** and uses the existing
 `ANDROID_RELEASE_KEYSTORE_BASE64` / `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets,
-with key alias `muxterm-android`. Version codes preserve the existing release
+with key alias `chiso-android`. Version codes preserve the existing release
 mapping (`major × 1000000 + minor × 1000 + patch`). APK and bundled backend versions
 must agree or packaging fails. Signed builds are verified for the local launcher,
 ARM64 payload, image digests, signature, alignment and disabled debugging.

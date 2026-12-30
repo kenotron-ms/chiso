@@ -78,7 +78,7 @@ func main() {
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name: "companion", Title: "Chiso Settings", URL: "/",
 		Width: 640, Height: 540, MinWidth: 520, MinHeight: 460,
-		JS:               "globalThis.muxtermCompanionToken = '" + companion.token + "'",
+		JS:               "globalThis.chisoCompanionToken = '" + companion.token + "'",
 		Hidden:           localErr == nil,
 		BackgroundColour: application.NewRGB(22, 22, 30),
 		Mac: application.MacWindow{

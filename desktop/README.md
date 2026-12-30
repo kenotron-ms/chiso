@@ -2,7 +2,8 @@
 
 This Wails app bundles the full chiso server and opens it locally in a Mac
 window. It starts its own loopback listener when the app launches, with config,
-terminal sessions, and durable data in `~/Library/Application Support/muxterm-desktop/local`.
+terminal sessions, and durable data in `~/Library/Application Support/chiso-desktop/local`. Existing installs
+continue to use their previous data directory during migration.
 The native title bar shares chiso's colors, including when the theme changes.
 In **Settings → About**, turn on **Run server in background**. The same
 switch is available in **Chiso → Connection and ports…**. The service starts on Quit and at login.
@@ -37,7 +38,7 @@ Amplifier uses an existing Python environment.
 ## CI build
 
 The **Mac App** GitHub Actions workflow builds and ad hoc signs an Apple
-Silicon `.app` on a Mac runner. Download the `muxterm-macos-arm64`
+Silicon `.app` on a Mac runner. Download the `chiso-macos-arm64`
 artifact from a successful run, unzip it, and open the app. The artifact is
 ad hoc signed for development, not notarized for public distribution.
 
@@ -71,7 +72,7 @@ Install Go 1.25 or later, Node 22, npm, and Xcode Command Line Tools. Then:
 ```sh
 cd desktop
 ./build-mac.sh
-open bin/Muxterm.app
+open bin/Chiso.app
 ```
 
 For optional remote chiso or dev server forwarding, set the SSH host to an

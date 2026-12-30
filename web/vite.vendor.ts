@@ -8,7 +8,7 @@ import type { Plugin } from 'vite';
  * them once with esbuild instead of making Rollup reparse their entire source
  * graphs on every application rebuild. All assets still ship in the Go embed. */
 export function monacoVendor(): Plugin {
-  const virtualId = 'virtual:muxterm-monaco';
+  const virtualId = 'virtual:chiso-monaco';
   const resolvedId = `\0${virtualId}`;
   let vendorDir = '';
   let publicDir = '';
@@ -66,7 +66,7 @@ export function monacoVendor(): Plugin {
     },
     resolveId(id) {
       if (id === virtualId) return resolvedId;
-      if (id === 'virtual:muxterm-notes') return { id:`${command === 'serve' ? '/' : '../'}${publicDir}/notes.js`, external:true };
+      if (id === 'virtual:chiso-notes') return { id:`${command === 'serve' ? '/' : '../'}${publicDir}/notes.js`, external:true };
     },
     load(id) { if (id === resolvedId) return `export default ${JSON.stringify(publicDir)};`; },
     configureServer(server) {

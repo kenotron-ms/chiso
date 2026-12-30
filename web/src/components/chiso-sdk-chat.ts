@@ -198,7 +198,7 @@ export class ChisoSDKChat extends LitElement {
       this.dispatchEvent(new CustomEvent('side-chat-close', {detail:{tabId:this.sideTabId}, bubbles:true, composed:true}));
       return;
     }
-    if (this.standalone && window.__muxtermChatPopout) { this.openMainApp(); return; }
+    if (this.standalone && window.__chisoChatPopout) { this.openMainApp(); return; }
     this.flushDraft();
     this.flushAgentDraft();
     const url = new URL(window.location.href);
@@ -211,8 +211,8 @@ export class ChisoSDKChat extends LitElement {
     this.flushDraft();
     this.flushAgentDraft();
     const url = new URL(window.location.href);
-    if (window.__muxtermChatPopout) {
-      window.__muxtermChatPopout();
+    if (window.__chisoChatPopout) {
+      window.__chisoChatPopout();
       return;
     }
     url.searchParams.delete('view');

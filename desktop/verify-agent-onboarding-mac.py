@@ -13,7 +13,7 @@ import tomllib
 if os.environ.get('GITHUB_ACTIONS') != 'true' or platform.system() != 'Darwin':
     raise SystemExit('Requires a disposable GitHub Actions Mac runner')
 
-bundle = Path.cwd() / 'desktop/bin/Muxterm.app'
+bundle = Path.cwd() / 'desktop/bin/Chiso.app'
 fixture_home = Path(tempfile.mkdtemp(prefix='ma-', dir='/tmp'))
 support = fixture_home / 'Library/Application Support/muxterm-desktop'
 captures = Path(os.environ['RUNNER_TEMP']) / 'agent-onboarding-captures'

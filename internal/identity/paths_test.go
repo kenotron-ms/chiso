@@ -77,8 +77,8 @@ func TestRuntimeDirectoryRetainsSocketPath(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", base)
 	legacy := filepath.Join(base, "muxterm")
 	canonical := filepath.Join(base, "chiso")
-	if got := RuntimeDirectory(); got != legacy {
-		t.Fatalf("fresh runtime path = %q, want %q", got, legacy)
+	if got := RuntimeDirectory(); got != canonical {
+		t.Fatalf("fresh runtime path = %q, want %q", got, canonical)
 	}
 	if err := os.Mkdir(canonical, 0700); err != nil {
 		t.Fatal(err)

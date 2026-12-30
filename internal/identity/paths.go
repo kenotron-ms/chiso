@@ -40,7 +40,7 @@ func stateRoots() ([]stateRoot, error) {
 		{xdg("XDG_CONFIG_HOME", filepath.Join(home, ".config")), "chiso", "muxterm", "chiso"},
 		{xdg("XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "chiso", "muxterm", "chiso"},
 		{cache, "chiso", "muxterm", "chiso"},
-		{runtime, canonical, legacy, legacy},
+		{runtime, canonical, legacy, canonical},
 	}, nil
 }
 
@@ -163,14 +163,11 @@ func Directory(base string) string {
 // existing installs with a legacy alias. It also discovers a Chiso-only root.
 func RuntimeDirectory() string {
 	base, canonical, legacy := runtimeRoot()
-	legacyPath := filepath.Join(base, legacy)
-	if _, err := os.Stat(legacyPath); os.IsNotExist(err) {
-		canonicalPath := filepath.Join(base, canonical)
-		if _, err := os.Stat(canonicalPath); err == nil {
-			return canonicalPath
-		}
+	old := filepath.Join(base, legacy)
+	if _, err := os.Stat(old); err == nil {
+		return old
 	}
-	return legacyPath
+	return filepath.Join(base, canonical)
 }
 
 func runtimeRoot() (base, canonical, legacy string) {

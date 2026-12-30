@@ -9,7 +9,7 @@ interface LogicalLine { startRow: number; endRow: number; text: string; cells: C
 interface TextRange { start: number; end: number; text: string }
 
 function androidBridge(): AndroidTerminalBridge | undefined {
-  return (window as Window & { muxtermNative?: AndroidTerminalBridge }).muxtermNative;
+  return (window as Window & { chisoNative?: AndroidTerminalBridge }).chisoNative;
 }
 
 // Keep the existing HTTP(S) link rules, but inspect the complete wrapped line.

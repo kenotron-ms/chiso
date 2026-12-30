@@ -83,15 +83,15 @@ class NativeBrowserPane(
     private fun flushEvents() {
         if(!pageReady||closed)return
         if(resetPending){webView.evaluateJavascript("window.__chisoAndroidBrowserReset?.()",null);resetPending=false}
-        pendingState?.let{webView.evaluateJavascript("window.__muxtermDesktopReceive?.($it)",null)};pendingState=null
-        pendingOpens.values.toList().forEach{webView.evaluateJavascript("window.__muxtermDesktopOpen?.($it)",null)};pendingOpens.clear()
+        pendingState?.let{webView.evaluateJavascript("window.__chisoDesktopReceive?.($it)",null)};pendingState=null
+        pendingOpens.values.toList().forEach{webView.evaluateJavascript("window.__chisoDesktopOpen?.($it)",null)};pendingOpens.clear()
     }
     fun command(message:JSONObject) {
         when(message.optString("type")) {
             "layout" -> {viewport=message;applyViewport()}
             "external" -> external(message.optString("url"))
             else -> {
-                if(service==null){if(message.optString("type")!="status")webView.evaluateJavascript("window.__muxtermDesktopReceive?.({error:'Browser unavailable'})",null);return}
+                if(service==null){if(message.optString("type")!="status")webView.evaluateJavascript("window.__chisoDesktopReceive?.({error:'Browser unavailable'})",null);return}
                 send(NativeBrowserProcess.COMMAND,Bundle().apply{putString("command",message.toString())})
             }
         }

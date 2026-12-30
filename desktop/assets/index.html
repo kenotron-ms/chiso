@@ -96,7 +96,7 @@
     const $ = (id) => document.getElementById(id);
     async function companionToken() {
       for (let attempt = 0; attempt < 100; attempt++) {
-        if (globalThis.muxtermCompanionToken) return globalThis.muxtermCompanionToken;
+        if (globalThis.chisoCompanionToken) return globalThis.chisoCompanionToken;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error('The desktop bridge did not start. Reopen this window.');
@@ -162,9 +162,9 @@
       catch (error) { service.checked = installed; $('service-status').textContent = error?.message || 'Check Login Items'; }
       finally { saving = false; portControls(); }
     });
-    $('open-browser').addEventListener('click', () => act(() => call('OpenMuxtermBrowser'), 'Opened in browser.'));
-    $('open-window').addEventListener('click', () => act(() => call('OpenMuxtermWindow'), 'Opened local Chiso.'));
-    $('open-remote').addEventListener('click', () => act(() => call('OpenRemoteMuxtermWindow'), 'Opened remote Chiso.'));
+    $('open-browser').addEventListener('click', () => act(() => call('OpenChisoBrowser'), 'Opened in browser.'));
+    $('open-window').addEventListener('click', () => act(() => call('OpenChisoWindow'), 'Opened local Chiso.'));
+    $('open-remote').addEventListener('click', () => act(() => call('OpenRemoteChisoWindow'), 'Opened remote Chiso.'));
     $('keep-sessions-on-quit').addEventListener('change', async () => {
       const checkbox = $('keep-sessions-on-quit');
       try { await call('SaveQuitPreference', checkbox.checked); status('Quit preference saved.'); }

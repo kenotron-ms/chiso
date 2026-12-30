@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import type { DefaultReactSuggestionItem } from '@blocknote/react';
 import type { PartialBlock } from '@blocknote/core';
-import { createElement, createRoot, getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, BlockNoteView, filterSuggestionItems, BlockNoteSchema } from 'virtual:muxterm-notes';
+import { createElement, createRoot, getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, BlockNoteView, filterSuggestionItems, BlockNoteSchema } from 'virtual:chiso-notes';
 import blockNoteCSS from '@blocknote/core/style.css?inline';
 import mantineCSS from '@blocknote/mantine/style.css?inline';
 import { apiPath } from '../lib/base-path.js';

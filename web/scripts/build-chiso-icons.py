@@ -115,8 +115,8 @@ def native_foreground():
 
 
 def export_native(icon):
-    save(icon,ROOT/'desktop/build/Muxterm-1024.png')
-    icon.save(ROOT/'desktop/build/Muxterm.icns')
+    save(icon,ROOT/'desktop/build/Chiso-1024.png')
+    icon.save(ROOT/'desktop/build/Chiso.icns')
     res=ROOT/'android/app/src/main/res'
     foreground,mono=native_foreground()
     save(foreground,res/'drawable-nodpi/chiso_launcher_foreground.png')

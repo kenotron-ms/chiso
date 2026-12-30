@@ -687,7 +687,7 @@ export class ChisoSettingsSurface extends LitElement {
     this._requestMacServer(undefined,Number(value));
   }
   private _requestMacServer(enabled?:boolean,port?:number){
-    if(!macAppVersion()||!window.__muxtermDesktopBrowser||this._macServerBusy)return;
+    if(!macAppVersion()||!window.__chisoDesktopBrowser||this._macServerBusy)return;
     const id=crypto.randomUUID();
     this._macServerRequest=id;
     this._macServerBusy=enabled!==undefined||port!==undefined;
@@ -697,7 +697,7 @@ export class ChisoSettingsSurface extends LitElement {
       if(this._macServerBusy)this._macServerError='Reopen Settings to check the server';
       this._macServerBusy=false;
     },10000);
-    window.__muxtermDesktopBrowser.send({type:port!==undefined?'mac-server-port':enabled===undefined?'mac-server-status':'mac-server-set',id,enabled,port});
+    window.__chisoDesktopBrowser.send({type:port!==undefined?'mac-server-port':enabled===undefined?'mac-server-status':'mac-server-set',id,enabled,port});
   }
   private _refreshMacServer=()=>{if(this._section==='about')this._requestMacServer();};
   @state() private _macUpdateStatus: MacUpdateStatus | null = null;
@@ -767,7 +767,7 @@ export class ChisoSettingsSurface extends LitElement {
     window.addEventListener('chiso-mac-server',this._onMacServer);
     window.addEventListener('focus',this._refreshMacServer);
     this._refreshMacServer();
-    window.addEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
+    window.addEventListener('chiso-mac-auto-update', this._onMacAutomaticUpdate);
     this._automaticUpdatePoll = window.setInterval(() => {
       if (this._section === 'about' && !macAppVersion()) void this._loadAutomaticUpdate();
     }, 30_000);
@@ -790,7 +790,7 @@ export class ChisoSettingsSurface extends LitElement {
     clearTimeout(this._macServerTimer);
     this._macServerBusy=false;
     this._macServerRequest='';
-    window.removeEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
+    window.removeEventListener('chiso-mac-auto-update', this._onMacAutomaticUpdate);
     if (this._automaticUpdatePoll !== null) window.clearInterval(this._automaticUpdatePoll);
     this._automaticUpdatePoll = null;
     ++this._automaticUpdateRequest;

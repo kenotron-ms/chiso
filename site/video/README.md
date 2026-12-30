@@ -29,6 +29,6 @@ for id in Chat Epic Work Files Phone Browser Research; do
 done
 ```
 
-The Mac demos pair the isolated Muxterm chat with the native browser pane on Ultraman. The browser acted on a sample form and a fictional store. The device source directory contains only the composed crops used by the published videos.
+The Mac demos pair the isolated Chiso chat with the native browser pane on Ultraman. The browser acted on a sample form and a fictional store. The device source directory contains only the composed crops used by the published videos.
 
 The Work graph is an editorial representation of the actual filed Work items. [The rendering source](epic.jsx) and [the Work links](epic-items.json) preserve the provenance of the graph image used in the feature.

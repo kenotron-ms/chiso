@@ -140,7 +140,7 @@ if phase:
         raise SystemExit('Unknown native observation phase')
     captures /= phase
 captures.mkdir(parents=True,exist_ok=True)
-bundle = root / 'desktop/bin/Muxterm.app'
+bundle = root / 'desktop/bin/Chiso.app'
 helper = home / 'window-probe'
 focus = home / 'focus-probe'
 subprocess.run(['xcrun','swiftc',str(root/'desktop/preview-window-mac.swift'),'-o',str(helper)],check=True)

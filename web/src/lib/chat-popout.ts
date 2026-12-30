@@ -1,6 +1,6 @@
 import type { ChatReferenceTarget } from './chat-reference.js';
 
-declare global { interface Window { __muxtermOpenChatPopout?: (url: string) => void } }
+declare global { interface Window { __chisoOpenChatPopout?: (url: string) => void } }
 
 export const chatPopoutOpening = 'chiso-chat-popout-opening';
 
@@ -13,11 +13,11 @@ export function openChatPopout({sessionId, host}: ChatReferenceTarget): string {
   if (host) target.set('host', host);
   url.hash = target.toString();
 
-  if (window.__muxtermOpenChatPopout) {
-    window.__muxtermOpenChatPopout(url.href);
+  if (window.__chisoOpenChatPopout) {
+    window.__chisoOpenChatPopout(url.href);
     return '';
   }
-  const desktop = window.__muxtermDesktopBrowser;
+  const desktop = window.__chisoDesktopBrowser;
   if (desktop && desktop.platform!=='android') {
     if (!desktop.chatPopout) return 'Update the Mac app to use Pop out, or open this chat in your browser.';
     desktop.send({type:'chat-popout', url:url.href});

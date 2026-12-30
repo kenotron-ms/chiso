@@ -1,4 +1,4 @@
-import { createElement, useState, createReactBlockSpec } from 'virtual:muxterm-notes';
+import { createElement, useState, createReactBlockSpec } from 'virtual:chiso-notes';
 
 type Point = { label: string; value: number; detail?: string };
 

@@ -30,7 +30,7 @@ func desktopServerPaths() (desktopServer, error) {
 	if err != nil {
 		return desktopServer{}, err
 	}
-	config, err := os.UserConfigDir()
+	_, err := os.UserConfigDir()
 	if err != nil {
 		return desktopServer{}, err
 	}
@@ -41,7 +41,7 @@ func desktopServerPaths() (desktopServer, error) {
 	return desktopServer{
 		plist:  filepath.Join(home, "Library", "LaunchAgents", desktopServerLabel+".plist"),
 		binary: filepath.Join(filepath.Dir(executable), "muxterm-server"),
-		root:   filepath.Join(config, "muxterm-desktop", "local"),
+		root:   filepath.Join(desktopRoot(), "local"),
 	}, nil
 }
 

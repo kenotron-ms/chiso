@@ -64,11 +64,11 @@ func browserControlSocketPath() (string, error) {
 	if path := desktopEnv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
 		return path, nil
 	}
-	dir, err := os.UserConfigDir()
+	_, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "muxterm-desktop", "browser-control.sock"), nil
+	return filepath.Join(desktopRoot(), "browser-control.sock"), nil
 }
 
 func (c *Companion) startBrowserControl() error {

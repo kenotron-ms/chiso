@@ -51,11 +51,16 @@ func promptQuitPreference() (keep, chosen bool) {
 }
 
 func localSessionSocket() string {
-	configDir, err := os.UserConfigDir()
+	_, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(configDir, "muxterm-desktop", "local", "runtime", "muxterm", "sessiond.sock")
+	root := filepath.Join(desktopRoot(), "local", "runtime")
+	old := filepath.Join(root, "muxterm", "sessiond.sock")
+	if _, err := os.Stat(filepath.Dir(old)); err == nil {
+		return old
+	}
+	return filepath.Join(root, "chiso", "sessiond.sock")
 }
 
 func localSessiondAlive() bool {

@@ -29,7 +29,7 @@ func (c *Companion) initMacUpdater() error {
 		HTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: macDiscoveryTransport{companion: c}},
 		AssetMatcher: func(_ updater.CheckRequest, assets []github.ReleaseAsset) int {
 			for i, asset := range assets {
-				if strings.HasPrefix(asset.Name, "Muxterm-") && strings.HasSuffix(asset.Name, "-macos-arm64.zip") {
+				if (strings.HasPrefix(asset.Name, "Chiso-") || strings.HasPrefix(asset.Name, "Muxterm-")) && strings.HasSuffix(asset.Name, "-macos-arm64.zip") {
 					return i
 				}
 			}
@@ -99,7 +99,7 @@ func (t macDiscoveryTransport) RoundTrip(req *http.Request) (*http.Response, err
 func (c *Companion) emitMacUpdate(event macUpdateEvent) {
 	c.recordMacAutomaticUpdate(event)
 	encoded, _ := json.Marshal(event)
-	c.evalChisoJS("window.dispatchEvent(new CustomEvent('muxterm-mac-update', {detail:" + string(encoded) + "}))")
+	c.evalChisoJS("window.dispatchEvent(new CustomEvent('chiso-mac-update', {detail:" + string(encoded) + "}))")
 }
 
 func (c *Companion) runMacUpdate(parent context.Context, action string) {
@@ -348,8 +348,8 @@ func (c *Companion) releaseMacHostSafety(token int64) error {
 }
 
 func verifyMacUpdate(path, version, team string) error {
-	if filepath.Base(path) != "Muxterm.app" {
-		return errors.New("release does not contain Muxterm.app")
+	if filepath.Base(path) != "Chiso.app" {
+		return errors.New("release does not contain Chiso.app")
 	}
 	if err := exec.Command("codesign", "--verify", "--deep", "--strict", path).Run(); err != nil {
 		return fmt.Errorf("code signature: %w", err)
