@@ -145,10 +145,12 @@ cancelled Work. It retains the Work identity, dependencies, goal, finished plan
 steps, evidence, history, and existing dispatch. Retrying the same request returns
 the current record without replaying effects.
 
-Recovery restores the previous blocker when available. Human holds and paused,
-changed, or unconfirmed owner goals keep recovered Work blocked. Goal controls
-still require their existing authorization. Recovery itself never resumes a goal,
-starts a turn, or dispatches another worker. Read the recovered Work and owner's
+Recovery restores the previous blocker when available. Tracking Work needs no
+native goal to recover; readiness and Work holds still apply. Scheduled Work
+retains its filed-goal and owner-goal checks: human holds and paused, changed, or
+unconfirmed owner goals keep recovered Work blocked. Goal controls still require
+their existing authorization. Recovery itself never resumes a goal, starts a
+turn, or dispatches another worker. Read the recovered Work and owner's
 Goal tab before continuing.
 
 ## Fields and tools
