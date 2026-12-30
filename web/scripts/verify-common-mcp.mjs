@@ -90,6 +90,7 @@ const definition = { mcpServers: {
   local_echo: { type: 'stdio', command: process.execPath, args: [join(root, 'web/scripts/common-mcp-fixture.mjs'), stdioRecords], env: { COMMON_MCP_FIXTURE_VALUE: 'configured', COMMON_MCP_RECORD_CONTEXT: 'codex', COMMON_MCP_EXPECTED_CWD: project } },
   http_echo: { type: 'http', url: httpMcp.url, headers: { Authorization: 'Bearer owned-common-mcp-token' } },
   broken: { type: 'stdio', command: '/nonexistent/owned-mcp-executable' },
+  broken_response: { type: 'stdio', command: process.execPath, args: [join(root, 'web/scripts/common-mcp-fixture.mjs'), stdioRecords], env: { COMMON_MCP_MALFORMED_LIST: '1' } },
   disabled: { type: 'stdio', command: '/nonexistent/disabled-must-not-start', enabled: false },
   chiso: { type: 'stdio', command: '/nonexistent/reserved-must-not-start' },
   remote: { type: 'stdio', command: '/nonexistent/reserved-must-not-start' },
@@ -99,6 +100,9 @@ const definition = { mcpServers: {
   invalid_env: { type: 'stdio', command: process.execPath, env: { CHISO_CHAT_ORIGIN_FILE: 'must-not-pass' } },
   invalid_url: { type: 'http', url: 'file:///must-not-load' },
 } };
+for (const name of ['disabled', 'chiso', 'remote', 'microsoft_personal', 'muxterm_session', 'GITHUB']) {
+  definition.mcpServers[name] = { ...definition.mcpServers.local_echo, ...(name === 'disabled' ? { enabled: false } : {}) };
+}
 await writeFile(configPath, JSON.stringify(definition), { mode: 0o600 });
 const env = Object.fromEntries(['PATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TERM', 'SHELL'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
 Object.assign(env, { HOME: fixtureHome, CODEX_HOME: codeRoot, CHISO_CODEX_COMMAND: native,
@@ -134,6 +138,13 @@ try {
       return { status: response.status, data };
     }, { path, body });
     await until('native Codex catalog readiness', async () => (await api('/api/sdk-chat-catalog?harness=codex')).status === 200);
+    const installs = await readdir(join(fixture, 'cache/chiso/sdk-chat'), { withFileTypes: true });
+    const embedded = installs.filter(entry => entry.isDirectory() && /^[a-f0-9]{16}$/.test(entry.name));
+    assert.equal(embedded.length, 1);
+    for (const name of ['user-mcp.mjs', 'user-mcp-bridge.mjs', 'unified-stream.mjs', 'unified-mcp.mjs']) {
+      const saved = await readFile(join(fixture, 'cache/chiso/sdk-chat', embedded[0].name, name));
+      assert.ok(saved.equals(await readFile(join(root, 'sdk-chat', name))), 'Embedded module differs from verified source: ' + name);
+    }
     const create = async (prompt, harness = 'codex') => {
       const result = await api('/api/sdk-chats', { creationId: crypto.randomUUID().replaceAll('-', ''), harness, provider: harness === 'claude' ? 'anthropic' : 'openai', model: harness === 'claude' ? '' : 'gpt-6.2-sol', effort: 'low', projectPath: project, memoryExcluded: true, prompt });
       assert.equal(result.status, 201, JSON.stringify(result));
@@ -145,7 +156,7 @@ try {
     assert.ok(modelRequests.some(value => value.inputHasHttpResult), 'Native Codex must receive the HTTP result');
     assert.ok(modelRequests.some(value => value.builtinResult && !value.builtinResult.includes('unsupported call') && JSON.stringify(value.builtinResult).includes('workspace')), 'Built-in Chiso tools must remain usable');
     const exposed = modelRequests[0].tools;
-    for (const absent of ['mcp__disabled', 'mcp__GITHUB', 'mcp__invalid_env', 'mcp__invalid_url', 'mcp__broken']) assert.ok(!exposed.includes(absent), absent + ' must not expose tools');
+    for (const absent of ['mcp__disabled', 'mcp__GITHUB', 'mcp__remote', 'mcp__microsoft_personal', 'mcp__muxterm_session', 'mcp__invalid_env', 'mcp__invalid_url', 'mcp__broken', 'mcp__broken_response']) assert.ok(!exposed.includes(absent), absent + ' must not expose tools');
     assert.ok(httpRecords.some(value => value.event === 'tools/call' && value.headerVerified));
     const records = (await readFile(stdioRecords, 'utf8')).trim().split('\n').map(value => JSON.parse(value));
     assert.ok(records.some(value => value.event === 'tools/call' && value.valid && value.internalEnvCount === 0));
@@ -158,7 +169,11 @@ try {
     const originDir = join(runtime, 'data/chiso/sdk-chat/origin');
     const origins = await readdir(originDir);
     assert.ok(origins.length);
-    const originFile = join(originDir, origins.find(name => name.includes(id)) || origins[0]);
+    const sourceOrigin = join(originDir, origins.find(name => name.includes(id)) || origins[0]);
+    // Retain this owned fixture capability for direct adapter probes. Native
+    // registry refresh can retire the sidecar's original locator mid-case.
+    const originFile = join(fixture, 'probe-origin.token');
+    await writeFile(originFile, await readFile(sourceOrigin), { mode: 0o600 });
     const stateDir = join(runtime, 'data/chiso');
     await writeFile(join(stateDir, 'antigravity-auth-mode'), 'api-key');
     for (const harness of ['pi', 'deepseek', 'copilot', 'opencode', 'antigravity', ...(process.env.CHISO_COMMON_MCP_VERIFY_UNIFIED_PYTHON ? ['unified'] : [])]) {
@@ -167,7 +182,9 @@ try {
       const output = join(artifacts, harness + '.json');
       const child = spawn(process.execPath, [join(root, 'web/scripts/common-mcp-harness-probe.mjs'), harness, project, output], {
         cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env,
-          COMMON_MCP_LIVE_BROWSER: '1', CHISO_COMMON_MCP_VERIFY_UNIFIED_PYTHON: process.env.CHISO_COMMON_MCP_VERIFY_UNIFIED_PYTHON, COMMON_MCP_ORIGIN_FILE: originFile, CHISO_CHAT_MCP_BIN: binary, GEMINI_API_KEY: 'owned-gemini-api-key', CHISO_INSTANCE_XDG_CONFIG_HOME: join(runtime, 'config'),
+          COMMON_MCP_LIVE_BROWSER: '1', CHISO_COMMON_MCP_VERIFY_UNIFIED_PYTHON: process.env.CHISO_COMMON_MCP_VERIFY_UNIFIED_PYTHON,
+          CHISO_COMMON_MCP_VERIFY_UNIFIED_MCP_MODULE: process.env.CHISO_COMMON_MCP_VERIFY_UNIFIED_MCP_MODULE,
+          COMMON_MCP_ORIGIN_FILE: originFile, CHISO_CHAT_MCP_BIN: binary, GEMINI_API_KEY: 'owned-gemini-api-key', CHISO_INSTANCE_XDG_CONFIG_HOME: join(runtime, 'config'),
           CHISO_INSTANCE_XDG_DATA_HOME: join(runtime, 'data'), CHISO_INSTANCE_XDG_RUNTIME_DIR: runtime,
           CHISO_ACP_OPENCODE_COMMAND: process.env.CHISO_COMMON_MCP_VERIFY_OPENCODE || join(process.env.HOME, '.opencode/bin/opencode'),
           CHISO_ACP_ANTIGRAVITY_COMMAND: process.env.CHISO_COMMON_MCP_VERIFY_AGY || join(process.env.HOME, '.local/bin/agy'),

@@ -55,12 +55,12 @@ export function readUserMcp(file = userMcpConfigPath()) {
 
 // A stdio facade is understood by every supported harness. The bridge loads
 // credentials from the private config file, never from process arguments.
-export function userMcpServers() {
+export function userMcpServers(cwd = '') {
   const file = userMcpConfigPath();
   return readUserMcp(file).map(({ name }) => ({ name, command: process.execPath,
-    args: [fileURLToPath(new URL('./user-mcp-bridge.mjs', import.meta.url)), file, name], env: [] }));
+    args: [fileURLToPath(new URL('./user-mcp-bridge.mjs', import.meta.url)), file, name, ...(cwd ? [cwd] : [])], env: [] }));
 }
 
-export function userMcpServerMap() {
-  return Object.fromEntries(userMcpServers().map(({ name, command, args }) => [name, { command, args }]));
+export function userMcpServerMap(cwd = '') {
+  return Object.fromEntries(userMcpServers(cwd).map(({ name, command, args }) => [name, { command, args }]));
 }

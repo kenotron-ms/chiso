@@ -11,6 +11,7 @@ function fixtureServer(kind, record) {
   const server = new Server({ name: 'owned-' + kind, version: '1' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     await record({ kind, context: process.env.COMMON_MCP_RECORD_CONTEXT, event: 'tools/list' });
+    if (process.env.COMMON_MCP_MALFORMED_LIST === '1') return { tools: 'invalid-list' };
     return { tools: [{ name: 'verify_marker', description: 'Return the owned verification marker',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] };
   });

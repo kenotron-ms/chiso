@@ -47,9 +47,10 @@ is recreated also reads the current configuration. Catalog and memory-only
 sessions do not start user servers.
 
 The common configuration is injected into Antigravity, Codex, Claude Code,
-OpenCode, Copilot, DeepSeek and Pi. Amplifier Unified receives separate
-session-scoped HTTP attachments through Chiso's existing same-host loopback
-bridge; the connected Unified service must support those attachments.
+OpenCode, Copilot, DeepSeek and Pi. Amplifier Unified receives the common servers
+in Chiso's per-chat bundle overlay when same-host session tools are enabled.
+The supported ACP attachment path also exposes them through Chiso's existing
+loopback HTTP bridge. The connected Unified service must support session tools.
 
 Every common entry uses a Chiso-owned stdio facade, including HTTP entries.
 The facade removes all `CHISO_*` and `MUXTERM_*` environment variables before

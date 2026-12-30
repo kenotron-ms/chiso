@@ -6,10 +6,12 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema, ListPromptsRequestSchema, ResultSchema } from '@modelcontextprotocol/sdk/types.js';
+  ListResourceTemplatesRequestSchema, ListPromptsRequestSchema, ListToolsResultSchema,
+  ListResourcesResultSchema, ListResourceTemplatesResultSchema, ListPromptsResultSchema,
+  ResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { internalMcpEnv, readUserMcp } from './user-mcp.mjs';
 
-const [file, name] = process.argv.slice(2);
+const [file, name, cwd] = process.argv.slice(2);
 const config = readUserMcp(file).find(server => server.name === name);
 for (const key of Object.keys(process.env)) if (internalMcpEnv(key)) delete process.env[key];
 const client = new Client({ name: 'chiso-user-mcp', version: '1' });
@@ -25,7 +27,7 @@ async function ready() {
   if (failed || !config) throw new Error('Common MCP server unavailable');
   connection ??= (async () => {
     transport = config.type === 'stdio'
-      ? new StdioClientTransport({ command: config.command, args: config.args || [],
+      ? new StdioClientTransport({ command: config.command, args: config.args || [], cwd: cwd || undefined,
         env: { ...process.env, ...config.env }, stderr: 'ignore' })
       : new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.headers },
         fetch: (url, options) => fetch(url, { ...options, signal: AbortSignal.any(
@@ -36,14 +38,16 @@ async function ready() {
   })().catch(error => { unavailable(); throw error; });
   await connection;
 }
-for (const [schema, key] of [[ListToolsRequestSchema, 'tools'], [ListResourcesRequestSchema, 'resources'],
-  [ListResourceTemplatesRequestSchema, 'resourceTemplates'], [ListPromptsRequestSchema, 'prompts']]) {
+for (const [schema, resultSchema, key] of [[ListToolsRequestSchema, ListToolsResultSchema, 'tools'],
+  [ListResourcesRequestSchema, ListResourcesResultSchema, 'resources'],
+  [ListResourceTemplatesRequestSchema, ListResourceTemplatesResultSchema, 'resourceTemplates'],
+  [ListPromptsRequestSchema, ListPromptsResultSchema, 'prompts']]) {
   server.setRequestHandler(schema, async (request, { signal }) => {
     try {
       await ready();
       const capability = key === 'resourceTemplates' ? 'resources' : key;
       if (!client.getServerCapabilities()?.[capability]) return { [key]: [] };
-      return await client.request(request, ResultSchema, { signal, timeout: 8000 });
+      return await client.request(request, resultSchema, { signal, timeout: 8000 });
     } catch { unavailable(); return { [key]: [] }; }
   });
 }
