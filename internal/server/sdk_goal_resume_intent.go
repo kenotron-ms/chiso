@@ -271,6 +271,11 @@ func (h *sdkChatHost) checkGoalResumeDispatchLocked(chat sdkChat, receiptID stri
 		return err
 	}
 	for _, receipt := range document.Receipts {
+		if receipt.ID == receiptID && receipt.Action == "resume" {
+			if err := h.checkGoalResumeInputLocked(chat.ID); err != nil {
+				return err
+			}
+		}
 		if receipt.ID == receiptID &&
 			(receipt.Status != "dispatching" || document.ControlVersion != controlVersion || (document.RequestedRevision != revision && receipt.Action != "pause" && receipt.Action != "clear" && receipt.Action != "resume") || receipt.Action == "resume" && document.HumanPaused) {
 			return errors.New("Goal control changed before dispatch; no native command sent")
@@ -310,8 +315,9 @@ func (h *sdkChatHost) checkGoalResumeDispatchLocked(chat sdkChat, receiptID stri
 		}
 		if intent.WorkID != "" {
 			item := h.workItems[intent.WorkID]
-			if item == nil || item.Status != "active" || item.HeldByHuman || item.OwnerSessionID != intent.OwnerSessionID ||
-				item.GoalRevision != intent.WorkGoalRevision || !workGoalMatches(item, chat.ID, document) {
+			if item == nil || item.Status != "active" || item.HeldByHuman || item.NeedsHuman || item.BlockedReason != "" || item.Readiness != "ready" ||
+				item.OwnerSessionID != intent.OwnerSessionID || item.GoalRevision != intent.WorkGoalRevision || item.GoalReplacement != nil ||
+				len(h.workWaitingOnLocked(item)) != 0 || !workGoalMatches(item, chat.ID, document) {
 				return errors.New("Work ownership, filed condition or hold changed before human resume dispatch; no native command sent")
 			}
 		}

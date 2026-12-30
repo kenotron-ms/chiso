@@ -117,6 +117,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	human := humanBrowserRequest(r)
+	browserResume := human && req.Action == "resume" && req.SourceChatID == "" && req.InputID == ""
 	var intent *goalResumeIntent
 	if req.SourceChatID != "" || req.InputID != "" {
 		h.mu.Lock()
@@ -227,6 +228,9 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 	document, err := h.goals.updateGoal(chat, func(document *goalDocument) error {
 		for _, receipt := range document.Receipts {
 			if receipt.ID == req.ClientRef || (intent != nil && receipt.HumanIntent != nil && receipt.HumanIntent.SourceChatID == intent.SourceChatID && receipt.HumanIntent.InputID == intent.InputID) {
+				if browserResume && receipt.HumanIntent != nil && receipt.HumanIntent.Source == "browser" {
+					intent = receipt.HumanIntent
+				}
 				sameIntent := intent == nil && receipt.HumanIntent == nil || intent != nil && receipt.HumanIntent != nil && intent.SourceChatID == receipt.HumanIntent.SourceChatID && intent.InputID == receipt.HumanIntent.InputID
 				if !sameIntent || receipt.Actor != actor || receipt.Action != req.Action || (req.Action != "approve" && receipt.Objective != objective) || receipt.ProposalID != req.ProposalID || receipt.StartBy != req.StartBy || !slices.Equal(receipt.Evidence, req.Evidence) {
 					return &goalRequestError{http.StatusBadRequest, "clientRef already used for another request"}
@@ -249,6 +253,18 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		if document.ControlVersion != *req.ExpectedVersion {
 			return errGoalConflict
+		}
+		if req.Action == "resume" {
+			if err := h.checkGoalResumeInputLocked(id); err != nil {
+				return err
+			}
+			if browserResume {
+				var err error
+				intent, err = h.browserWorkResumeIntentLocked(chat, *document, workID, req.ClientRef, actor)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		if chat.Harness == "antigravity" && req.Action == "approve" && req.StartBy != "human" {
 			return &goalRequestError{http.StatusUnprocessableEntity, "Antigravity cannot approve a goal without starting it. Choose Start now to approve and start the native goal."}
@@ -438,7 +454,7 @@ func (s *Server) handleSDKGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		go h.dispatchGoal(chat, req.ClientRef, nativeAction, condition, paused, document.RequestedRevision, document.ControlVersion, "")
 	}
-	if intent != nil {
+	if intent != nil && !browserResume {
 		status := "pending"
 		for _, receipt := range document.Receipts {
 			if receipt.HumanIntent != nil && receipt.HumanIntent.SourceChatID == intent.SourceChatID && receipt.HumanIntent.InputID == intent.InputID {
