@@ -331,6 +331,10 @@ func (c *Companion) OpenBrowserTab(token, rawURL string) (string, error) {
 }
 
 func (c *Companion) openBrowserTab(token, rawURL string, background bool) (string, error) {
+	return c.openBrowserChatTab(token, rawURL, background, "")
+}
+
+func (c *Companion) openBrowserChatTab(token, rawURL string, background bool, sessionID string) (string, error) {
 	if err := c.authorize(token); err != nil {
 		return "", err
 	}
@@ -345,16 +349,24 @@ func (c *Companion) openBrowserTab(token, rawURL string, background bool) (strin
 	seq := c.browserSeq
 	c.mu.Unlock()
 	id := fmt.Sprintf("browser-%d", seq)
-	if err := c.browserOpen(id, u.String(), !background); err != nil {
+	if sessionID != "" {
+		id = sessionID + ":" + id
+	}
+	if err := c.browserOpen(id, u.String(), !background && sessionID == ""); err != nil {
 		return "", err
 	}
+	c.announceBrowserTab(id, rawURL, background, sessionID)
+	return id, nil
+}
+
+func (c *Companion) announceBrowserTab(id, rawURL string, background bool, sessionID string) {
 	payload, _ := json.Marshal(struct {
 		ID         string `json:"id"`
 		URL        string `json:"url"`
+		SessionID  string `json:"sessionId,omitempty"`
 		Background bool   `json:"background,omitempty"`
-	}{id, rawURL, background})
+	}{id, rawURL, sessionID, background})
 	c.evalChisoJS("(() => { const detail = " + string(payload) + "; if (window.__chisoDesktopOpen) window.__chisoDesktopOpen(detail); else (window.__chisoPendingBrowserOpens ||= []).push(detail); })()")
-	return id, nil
 }
 
 func (c *Companion) prepareBrowserURL(rawURL string) (*url.URL, error) {

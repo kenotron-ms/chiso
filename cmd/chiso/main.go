@@ -68,6 +68,30 @@ func main() {
 			os.Exit(1)
 		}
 	case "app-serve":
+		// Older background-service plists lack explicit Crush paths. Resolve
+		// them before any native backend starts, retaining existing app state.
+		if runtime.GOOS == "darwin" {
+			home, _ := os.UserHomeDir()
+			for _, entry := range []struct{ key, xdg, fallback string }{
+				{"CRUSH_GLOBAL_CONFIG", "XDG_CONFIG_HOME", filepath.Join(home, ".config", "crush")},
+				{"CRUSH_GLOBAL_DATA", "XDG_DATA_HOME", filepath.Join(home, ".local", "share", "crush")},
+			} {
+				if os.Getenv(entry.key) != "" {
+					continue
+				}
+				existing := false
+				for _, name := range []string{"crush.json", "crushrc"} {
+					if base := os.Getenv(entry.xdg); base != "" {
+						if _, err := os.Stat(filepath.Join(base, "crush", name)); err == nil {
+							existing = true
+						}
+					}
+				}
+				if !existing {
+					_ = os.Setenv(entry.key, entry.fallback)
+				}
+			}
+		}
 		if err := runLocal(cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)

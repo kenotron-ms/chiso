@@ -57,8 +57,8 @@ class NativeBrowserService:Service() {
     override fun onCreate() {
         super.onCreate();NativeBrowserProcess.initialize();browser=NativeBrowser.obtain(this)
         browser.changed={render();sendState()}
-        browser.onOpen={id,url,background->
-            val detail=JSONObject().put("id",id).put("url",url.takeUnless{it=="about:blank"}?:"").put("background",background)
+        browser.onOpen={id,url,background,sessionId->
+            val detail=JSONObject().put("id",id).put("url",url.takeUnless{it=="about:blank"}?:"").put("background",background).put("sessionId",sessionId)
             pendingOpens[id]=detail;sendEvent("open",detail)
         }
     }

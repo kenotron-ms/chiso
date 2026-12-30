@@ -46,6 +46,9 @@ sign-in in Unified. Chiso's default for new chats is a separate selection.
 ## Native configuration
 
 Crush also reads its own trusted configuration, including custom endpoints.
+The Mac app preserves native Crush config and data paths before isolating its
+own storage; explicit `CRUSH_GLOBAL_CONFIG` and `CRUSH_GLOBAL_DATA` paths win.
+Status identifies the bundled backend revision independently of a CLI install.
 Chiso's selected model is provider-qualified. The configured API credentials
 are projected into private Crush-owned state and refreshed before a new input;
 changing keys does not replay an input or reset native history.

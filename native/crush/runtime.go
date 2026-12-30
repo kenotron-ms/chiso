@@ -145,6 +145,10 @@ func (r *Runtime) Catalog() Catalog {
 			result.Models = append(result.Models, Model{ID: p.ID + "/" + m.ID, Label: p.Name + " · " + m.Name, Efforts: m.ReasoningEffortLevels()})
 		}
 	}
+	if result.DefaultModel == "" && len(result.Models) > 0 {
+		result.Model = result.Models[0].ID
+		result.DefaultModel = result.Model
+	}
 	return result
 }
 

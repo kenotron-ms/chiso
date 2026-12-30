@@ -70,7 +70,7 @@ func agentChatPathAllowed(method, path string) bool {
 	if path == "/api/sdk-memory/lenses/propose" || path == "/api/sdk-memory/lenses/preview" || path == "/api/sdk-memory/lenses/save" {
 		return method == http.MethodPost
 	}
-	if path == "/api/sdk-chat-scope" {
+	if path == "/api/sdk-chat-scope" || path == "/api/browser-context" {
 		return method == http.MethodGet
 	}
 	if path == "/api/work-bubbles" {

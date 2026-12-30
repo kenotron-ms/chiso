@@ -64,7 +64,7 @@ type agentRegistryCheck struct {
 func (c *codingAgentVersionCache) snapshot() []codingAgentVersion {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return append([]codingAgentVersion(nil), c.agents...)
+	return append([]codingAgentVersion{}, c.agents...)
 }
 
 // Retained for older callers; version discovery is selected-only.
@@ -75,6 +75,12 @@ func (c *codingAgentVersionCache) refresh(ctx context.Context) {}
 
 func (c *codingAgentVersionCache) inspectCodingAgent(ctx context.Context, harness, executable, npmPackage string) codingAgentVersion {
 	status := codingAgentVersion{Harness: harness, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
+	if harness == "crush" {
+		status.Installed = true
+		status.Version = "embedded-04b3db339972"
+		status.InstallMethod = "bundled"
+		return status
+	}
 	if d, ok := libraryDefinition(harness); ok {
 		executable = libraryCommand(d)
 	}

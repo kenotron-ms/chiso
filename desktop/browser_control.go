@@ -27,6 +27,7 @@ const (
 var errBrowserEvalTimeout = errors.New("JavaScript evaluation timed out")
 
 type browserControlCommand struct {
+	SessionID  string  `json:"sessionId,omitempty"`
 	Background bool    `json:"background,omitempty"`
 	Action     string  `json:"action"`
 	ID         string  `json:"id,omitempty"`
@@ -141,9 +142,10 @@ func browserControlJSON(writer http.ResponseWriter, value any) {
 	_ = json.NewEncoder(writer).Encode(value)
 }
 
-func (c *Companion) handleBrowserControlTabs(writer http.ResponseWriter, _ *http.Request) {
+func (c *Companion) handleBrowserControlTabs(writer http.ResponseWriter, request *http.Request) {
 	c.bridgeMu.Lock()
 	active, tabs := c.browserState()
+	active, tabs = scopedBrowserTabs(active, tabs, request.URL.Query().Get("sessionId"))
 	visible := c.browserViewVisible(active)
 	c.bridgeMu.Unlock()
 	sort.Slice(tabs, func(i, j int) bool { return tabs[i].ID < tabs[j].ID })
@@ -170,7 +172,7 @@ func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, reque
 		return
 	}
 	if command.Action == "new_tab" {
-		id, err := c.openBrowserTab(c.token, command.URL, command.Background)
+		id, err := c.openBrowserChatTab(c.token, command.URL, command.Background, command.SessionID)
 		if err != nil {
 			http.Error(writer, err.Error(), http.StatusBadRequest)
 			return
@@ -204,6 +206,7 @@ func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, reque
 
 func (c *Companion) runBrowserControl(command browserControlCommand) (any, error) {
 	active, tabs := c.browserState()
+	active, tabs = scopedBrowserTabs(active, tabs, command.SessionID)
 	if command.Action == "tabs" {
 		return map[string]any{"active": active, "visible": c.browserViewVisible(active), "tabs": tabs}, nil
 	}
@@ -250,6 +253,10 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 	}
 	switch command.Action {
 	case "select_tab":
+		if command.SessionID != "" {
+			c.announceBrowserTab(id, "", false, command.SessionID)
+			return map[string]string{"selected": id}, nil
+		}
 		return map[string]string{"selected": id}, c.browserSelect(id)
 	case "navigate":
 		if err := c.browserAction(id, "navigate", command.URL); err != nil {
@@ -628,4 +635,21 @@ try {
     return '{"ok":false,"error":{"code":"js_exception","name":"Error","message":"JavaScript exception occurred"}}';
   }
 }`
+}
+
+// A chat may address only its own tabs; an unscoped human client retains the app view.
+func scopedBrowserTabs(active string, tabs []browserTabState, sessionID string) (string, []browserTabState) {
+	if sessionID == "" {
+		return active, tabs
+	}
+	scoped := make([]browserTabState, 0)
+	for _, tab := range tabs {
+		if strings.HasPrefix(tab.ID, sessionID+":") {
+			scoped = append(scoped, tab)
+		}
+	}
+	if !strings.HasPrefix(active, sessionID+":") {
+		active = ""
+	}
+	return active, scoped
 }
