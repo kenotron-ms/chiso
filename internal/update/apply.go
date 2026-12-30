@@ -57,6 +57,9 @@ func ApplyWithPreInstall(ctx context.Context, rel *Release, preInstall func() er
 		return errors.New("no release to apply")
 	}
 
+	if method, _ := Platform(); method != MethodBinary {
+		return errors.New("direct binary replacement unavailable")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("locate running binary: %w", err)
@@ -278,6 +281,11 @@ func unsafeTarPath(name string) bool {
 // alone: restarting one that cannot restore destroys every pane with nothing
 // to bring back, which is far worse than a version-skewed daemon.
 func Restart(restore RestoreCapability) error {
+	return RestartWithExecutable(restore, "")
+}
+
+// RestartWithExecutable uses the newly linked executable for both processes.
+func RestartWithExecutable(restore RestoreCapability, exe string) error {
 	if os.Getenv("INVOCATION_ID") != "" {
 		// Running under systemd (INVOCATION_ID is set for every unit it
 		// starts -- the same detection sessiond uses). `systemctl --user
@@ -308,9 +316,12 @@ func Restart(restore RestoreCapability) error {
 
 	// Not under systemd: re-exec the new binary in place, preserving argv and
 	// the environment. A successful Exec never returns.
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("locate running binary: %w", err)
+	if exe == "" {
+		var err error
+		exe, err = os.Executable()
+		if err != nil {
+			return fmt.Errorf("locate running binary: %w", err)
+		}
 	}
 
 	// The daemon is restarted BEFORE the exec because syscall.Exec replaces
@@ -318,7 +329,7 @@ func Restart(restore RestoreCapability) error {
 	// is logged and deliberately does not abort the re-exec -- stranding the
 	// user on the old web binary is worse than leaving the old daemon up.
 	if restore.OK {
-		if err := restartSessiond(); err != nil {
+		if err := restartSessiond(exe); err != nil {
 			log.Printf("update: restart sessiond: %v", err)
 		}
 	} else {
@@ -338,7 +349,7 @@ func Restart(restore RestoreCapability) error {
 // serialized before the daemon exits) while staying well inside the browser's
 // three-minute update poll, so a stuck daemon still leaves time for the web process to
 // come back up on the new binary.
-func restartSessiond() error {
+func restartSessiond(exe string) error {
 	sock, err := sessiond.SocketPath()
 	if err != nil {
 		return fmt.Errorf("resolve sessiond socket path: %w", err)
@@ -347,5 +358,5 @@ func restartSessiond() error {
 	if err != nil {
 		return fmt.Errorf("resolve sessiond log path: %w", err)
 	}
-	return sessiond.RestartDaemon(sock, logPath, 20*time.Second)
+	return sessiond.RestartDaemonWithExecutable(sock, logPath, 20*time.Second, exe)
 }

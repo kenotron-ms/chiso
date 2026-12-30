@@ -94,6 +94,8 @@ func (s *Server) automaticUpdateEligibility() (bool, string) {
 		return false, "Development builds cannot install automatic releases."
 	case identity.Getenv("MUXTERM_DISABLE_UPDATE_CHECK") == "1":
 		return false, "Update checks are disabled on this host."
+	case method == update.MethodHomebrew:
+		return false, "Use Update for Homebrew installations."
 	case method != update.MethodBinary:
 		return false, reason
 	case s.autoUpdate.path == "":
@@ -254,7 +256,7 @@ func (s *Server) automaticUpdateAttempt(ctx context.Context) {
 		s.recordAutomaticUpdate("current", "Chiso is up to date.", status.LatestVersion, true, false)
 		return
 	}
-	if !status.CanUpdate || release == nil {
+	if !status.CanUpdate || status.Method != update.MethodBinary || release == nil {
 		s.recordAutomaticUpdate("deferred", "This release cannot update this host: "+strings.TrimSpace(status.Reason), status.LatestVersion, true, false)
 		return
 	}

@@ -177,7 +177,7 @@ func EnsureDaemon(socketPath, logPath string) error {
 	if IsAlive(socketPath) {
 		return nil
 	}
-	return ensureDaemonLocked(socketPath, logPath)
+	return ensureDaemonLocked(socketPath, logPath, "")
 }
 
 // ensureDaemonLocked claims the socket name, spawns a fresh detached daemon,
@@ -192,11 +192,18 @@ func EnsureDaemon(socketPath, logPath string) error {
 // otherwise have its socket unlinked out from under it. The spawn lock does not
 // close that window on its own -- it only serialises callers that TAKE the
 // lock, and a bare `chiso sessiond` does not.
-func ensureDaemonLocked(socketPath, logPath string) error {
+func ensureDaemonLocked(socketPath, logPath, exe string) error {
 	if err := ClaimSocket(socketPath); err != nil {
 		return err
 	}
-	if _, err := Spawn(logPath); err != nil {
+	if exe == "" {
+		var err error
+		exe, err = os.Executable()
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := SpawnCommand(exe, []string{"sessiond"}, logPath); err != nil {
 		return fmt.Errorf("spawn sessiond: %w", err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
