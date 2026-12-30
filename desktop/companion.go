@@ -24,6 +24,7 @@ import (
 )
 
 type Settings struct {
+	ServerPort         int    `json:"serverPort,omitempty"`
 	ServerURL          string `json:"serverURL"`
 	SSHHost            string `json:"sshHost"`
 	KeepSessionsOnQuit *bool  `json:"keepSessionsOnQuit,omitempty"`
@@ -143,6 +144,7 @@ func (c *Companion) SaveSettings(token string, s Settings) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	s.ServerPort = c.settings.ServerPort
 	s.KeepSessionsOnQuit = c.settings.KeepSessionsOnQuit
 	if s.SSHHost != c.settings.SSHHost && len(c.forwards) > 0 {
 		return errors.New("stop current port forwards before changing the SSH host")
@@ -526,7 +528,10 @@ func (c *Companion) close() {
 	c.localStartMu.Lock()
 	defer c.localStartMu.Unlock()
 	c.mu.Lock()
-	wasService := c.local != nil && c.local.service
+	serviceURL := ""
+	if c.local != nil && c.local.service {
+		serviceURL = c.local.url
+	}
 	c.mu.Unlock()
 	c.stopLocalChiso()
 	if d, err := desktopServerPaths(); err == nil {
@@ -536,14 +541,15 @@ func (c *Companion) close() {
 			return
 		}
 		// During an app swap the replacement app boots the signed new server.
-		if wasService && (!installed || c.replacingApp.Load()) {
+		sameService := installed && serviceURL == "http://"+d.address+"/"
+		if serviceURL != "" && (!sameService || c.replacingApp.Load()) {
 			if err := d.stop(); err != nil {
 				log.Printf("Stop login item: %v", err)
 				return
 			}
 		}
 		if installed {
-			if !wasService && !c.replacingApp.Load() {
+			if !sameService && !c.replacingApp.Load() {
 				if err := d.start(); err != nil {
 					log.Printf("Start login item: %v", err)
 				}

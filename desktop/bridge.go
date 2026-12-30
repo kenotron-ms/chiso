@@ -18,6 +18,7 @@ type browserMessage struct {
 	ID         string             `json:"id"`
 	URL        string             `json:"url"`
 	Visible    bool               `json:"visible"`
+	Port       int                `json:"port,omitempty"`
 	Enabled    *bool              `json:"enabled,omitempty"`
 	Rect       browserRect        `json:"rect"`
 	Exclusions []browserExclusion `json:"exclusions"`
@@ -151,7 +152,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			}
 			return
 		}
-		if message.Type == "mac-server-status" || message.Type == "mac-server-set" {
+		if message.Type == "mac-server-status" || message.Type == "mac-server-set" || message.Type == "mac-server-port" {
 			allowed := serverURL == localURL && localURL != ""
 			c.bridgeMu.Unlock()
 			if !allowed || message.ID == "" || len(message.ID) > 100 {
@@ -159,7 +160,9 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			}
 			var status LocalStatus
 			var err error
-			if message.Type == "mac-server-set" {
+			if message.Type == "mac-server-port" {
+				status, err = c.SetServerPort(c.token, message.Port)
+			} else if message.Type == "mac-server-set" {
 				if message.Enabled == nil {
 					return
 				}
@@ -167,7 +170,7 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			} else {
 				status, err = c.GetLocalStatus(c.token)
 			}
-			result := map[string]any{"id": message.ID, "enabled": status.Installed, "running": status.Background}
+			result := map[string]any{"id": message.ID, "enabled": status.Installed, "running": status.Background, "port": status.Port, "pending": status.PortPending}
 			if err != nil {
 				result["error"] = err.Error()
 			}
