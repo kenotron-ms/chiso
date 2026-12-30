@@ -44,8 +44,11 @@ func (h *sdkChatHost) browserWorkResumeIntentLocked(chat sdkChat, document goalD
 	}
 	if item == nil {
 		// Preserve the separate resume path for an unclaimed first kickoff.
-		if workID != "" && h.workGoalControlMatchesLocked(workID, chat.ID, document) {
-			return nil, nil
+		for _, candidate := range h.workItems {
+			if candidate.OwnerSessionID == "" && (workID == "" || candidate.ID == workID) &&
+				h.workGoalControlMatchesLocked(candidate.ID, chat.ID, document) {
+				return nil, nil
+			}
 		}
 		for _, revision := range document.Revisions {
 			if revision.Revision == document.RequestedRevision && (strings.HasPrefix(revision.Provenance, "filed-work:") || strings.HasPrefix(revision.Provenance, "human-work-")) {
