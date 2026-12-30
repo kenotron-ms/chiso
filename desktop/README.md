@@ -4,11 +4,11 @@ This Wails app bundles the full chiso server and opens it locally in a Mac
 window. It starts its own loopback listener when the app launches, with config,
 terminal sessions, and durable data in `~/Library/Application Support/muxterm-desktop/local`.
 The native title bar shares chiso's colors, including when the theme changes.
-Under **Chiso → Connection and ports…**, choose **Install** beside
-**Background server**. On Quit, Chiso hands the same local address and data
+In **Settings → About**, turn on **Run server in background**. The same
+switch is available in **Chiso → Connection and ports…**. On Quit, Chiso hands the same local address and data
 folder to a per-user macOS LaunchAgent. It starts again when you log in.
 Reopening the app connects to that server. **Open in browser** opens the
-same workspace. Choose **Remove** to stop the service on the next Quit.
+same workspace. Turn the switch off to stop the service on the next Quit.
 The app must stay in its installed location. macOS can manage the login item
 under **System Settings → General → Login Items**.
 

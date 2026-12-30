@@ -32,8 +32,12 @@
     #status.error { color: #ff9da1; }
     .hint { font-size: 13px; margin: 12px 0 0; }
     .service { display:flex; gap:16px; justify-content:space-between; align-items:center; border-top:1px solid #292e42; margin-top:18px; padding-top:16px; }
-    .service .hint { margin-top:4px; }
-    .service button { flex:none; }
+    .service { font-size:15px; color:inherit; cursor:pointer; margin-bottom:0; }
+    .service input { appearance:none; flex:none; width:38px; height:22px; border:0; border-radius:12px; padding:3px; margin:0; background:#495265; cursor:pointer; }
+    .service input::before { content:""; display:block; width:16px; height:16px; border-radius:50%; background:white; }
+    .service input:checked { background:#3975cc; }
+    .service input:checked::before { transform:translateX(16px); }
+    #service-status { margin-top:4px; }
     button:disabled { opacity:.55; cursor:default; }
     .checkbox-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
     .checkbox-row input { width: auto; margin: 3px 0 0; }
@@ -53,13 +57,11 @@
         <button id="open-window">Open local Chiso</button>
         <button id="open-browser" class="secondary">Open in browser</button>
       </div>
-      <div class="service">
-        <div>
-          <strong>Background server</strong>
-          <p class="hint" id="service-status" role="status">Run at login and after Quit</p>
-        </div>
-        <button id="login-service" class="secondary" disabled>Install</button>
-      </div>
+      <label class="service" for="login-service">
+        <strong>Run server in background</strong>
+        <input id="login-service" type="checkbox" role="switch" disabled>
+      </label>
+      <p class="hint" id="service-status" role="status">Starts at login · Stays on after Quit</p>
     </section>
 
     <section id="quit-settings">
@@ -114,15 +116,18 @@
       $('quit-settings').hidden = installed;
       $('service-status').textContent = installed
         ? local.background ? 'Running · Starts at login' : 'Starts on Quit and at login'
-        : local.background ? 'Stops on Quit' : 'Run at login and after Quit';
-      service.textContent = installed ? 'Remove' : 'Install';
-      service.setAttribute('aria-label', service.textContent + ' background server');
+        : local.background ? 'Stops on Quit' : 'Starts at login · Stays on after Quit';
+      service.checked = installed;
       service.disabled = !installed && !local.url;
     };
-    service.addEventListener('click', async () => {
+    window.addEventListener('focus', async () => {
+      if (service.disabled) return;
+      try { showLocal(await call('GetLocalStatus')); } catch { /* Keep the previous value. */ }
+    });
+    service.addEventListener('change', async () => {
       service.disabled = true;
-      try { showLocal(await call('SetBackgroundServer', !installed)); }
-      catch (error) { $('service-status').textContent = error?.message || 'Check Login Items'; service.disabled = false; }
+      try { showLocal(await call('SetBackgroundServer', service.checked)); }
+      catch (error) { service.checked = installed; $('service-status').textContent = error?.message || 'Check Login Items'; service.disabled = false; }
     });
     $('open-browser').addEventListener('click', () => act(() => call('OpenMuxtermBrowser'), 'Opened in browser.'));
     $('open-window').addEventListener('click', () => act(() => call('OpenMuxtermWindow'), 'Opened local Chiso.'));

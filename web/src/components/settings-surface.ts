@@ -659,6 +659,34 @@ export class ChisoSettingsSurface extends LitElement {
     const detail = (event as CustomEvent<AutomaticUpdateStatus>).detail;
     if (detail && typeof detail.eligible === 'boolean') this._automaticUpdate = detail;
   };
+  @state() private _macServer: {enabled:boolean;running:boolean} | null = null;
+  @state() private _macServerBusy=false;
+  @state() private _macServerError='';
+  private _macServerRequest='';
+  private _macServerTimer?:number;
+  private _onMacServer=(event:Event)=>{
+    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;error?:string}>).detail;
+    if(!result || !this._macServerRequest || result.id!==this._macServerRequest)return;
+    this._macServerRequest='';
+    clearTimeout(this._macServerTimer);
+    this._macServerBusy=false;
+    this._macServerError=result.error||'';
+    if(!result.error)this._macServer=result;
+  };
+  private _requestMacServer(enabled?:boolean){
+    if(!macAppVersion()||!window.__muxtermDesktopBrowser||this._macServerBusy)return;
+    const id=crypto.randomUUID();
+    this._macServerRequest=id;
+    this._macServerBusy=enabled!==undefined;
+    clearTimeout(this._macServerTimer);
+    this._macServerTimer=window.setTimeout(()=>{
+      this._macServerRequest='';
+      if(this._macServerBusy)this._macServerError='Reopen Settings to check the server';
+      this._macServerBusy=false;
+    },10000);
+    window.__muxtermDesktopBrowser.send({type:enabled===undefined?'mac-server-status':'mac-server-set',id,enabled});
+  }
+  private _refreshMacServer=()=>{if(this._section==='about')this._requestMacServer();};
   @state() private _macUpdateStatus: MacUpdateStatus | null = null;
   @state() private _checkingVersion = false;
   @state() private _installingUpdate = false;
@@ -723,6 +751,9 @@ export class ChisoSettingsSurface extends LitElement {
   override connectedCallback(): void {
     super.connectedCallback();
     this._phoneQuery.addEventListener('change', this._onPhoneChange);
+    window.addEventListener('chiso-mac-server',this._onMacServer);
+    window.addEventListener('focus',this._refreshMacServer);
+    this._refreshMacServer();
     window.addEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
     this._automaticUpdatePoll = window.setInterval(() => {
       if (this._section === 'about' && !macAppVersion()) void this._loadAutomaticUpdate();
@@ -741,6 +772,11 @@ export class ChisoSettingsSurface extends LitElement {
     window.removeEventListener('chiso-phone-workspace',this._phoneConnectionChanged);
     super.disconnectedCallback();
     this._phoneQuery.removeEventListener('change', this._onPhoneChange);
+    window.removeEventListener('chiso-mac-server',this._onMacServer);
+    window.removeEventListener('focus',this._refreshMacServer);
+    clearTimeout(this._macServerTimer);
+    this._macServerBusy=false;
+    this._macServerRequest='';
     window.removeEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
     if (this._automaticUpdatePoll !== null) window.clearInterval(this._automaticUpdatePoll);
     this._automaticUpdatePoll = null;
@@ -772,7 +808,7 @@ export class ChisoSettingsSurface extends LitElement {
     this._section = section;
     if (this._visited.has(section)) return;
     this._visited.add(section);
-    if (section === 'about') { void this._checkVersion(); void this._loadAutomaticUpdate(); }
+    if (section === 'about') { this._requestMacServer(); void this._checkVersion(); void this._loadAutomaticUpdate(); }
     if (section === 'voice') void this._loadVoice();
     if (section === 'meetings') void this._loadTURN();
     if (section === 'terminal') void this._loadRemotes();
@@ -887,6 +923,14 @@ export class ChisoSettingsSurface extends LitElement {
           <chiso-ui-button variant="primary" ?busy=${this._installingUpdate} ?disabled=${!status?.canUpdate || this._checkingVersion} @click=${() => void this._installUpdate()}>Update</chiso-ui-button>`}
       </div>
       <chiso-ui-feedback class="settings-feedback" kind=${macVersion ? this._updateError || macStatus?.phase === 'error' ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : macStatus?.phase === 'available' ? 'info' : 'success' : this._updateError || status?.error ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : status?.updateAvailable ? 'info' : 'success'} density="compact">${message}</chiso-ui-feedback>
+      ${macVersion && (this._macServer || this._macServerError) ? html`<div class="automatic-update-setting">
+        <chiso-ui-switch layout="row" label="Run server in background" .checked=${!!this._macServer?.enabled}
+          ?disabled=${this._macServerBusy || !this._macServer}
+          @change=${(event: CustomEvent<{checked:boolean}>)=>this._requestMacServer(event.detail.checked)}></chiso-ui-switch>
+        <p>${this._macServer?.enabled ? this._macServer.running ? 'Running · Starts at login' : 'Starts on Quit and at login'
+          : this._macServer?.running ? 'Stops on Quit' : 'Starts at login · Stays on after Quit'}</p>
+        ${this._macServerError?html`<chiso-ui-feedback kind="error" density="compact">${this._macServerError}</chiso-ui-feedback>`:nothing}
+      </div>`:nothing}
       <div class="automatic-update-setting">
         <chiso-ui-switch layout="row" label="Automatic updates" .checked=${automatic?.enabled ?? false}
           ?disabled=${(!automatic?.eligible && !automatic?.enabled) || this._automaticUpdateBusy}
