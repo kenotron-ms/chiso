@@ -167,11 +167,12 @@ Installed CLI versions are still inspected locally. File changes take effect on
 the next server start.
 
 Version checks run for the selected agent; opening the agent catalog does not
-start a background registry scan. npm metadata failures log one generic message
-per package failure streak, wait one hour, then double the delay on subsequent
-failures up to 24 hours. Refreshing the agent's status respects this delay. A
-successful check resets the delay. npm output and registry credentials are not
-logged.
+start a background registry scan. For Claude Code, Copilot, OpenCode, Pi and
+DeepSeek, failed npm checks log one generic message per package failure streak,
+wait one hour, then double the delay on subsequent failures up to 24 hours.
+Refreshing their status respects this delay; a successful check resets it.
+Codex validates the update target for its installation on explicit refresh.
+npm output and registry credentials are not logged.
 
 Chiso does not query PyPI or uv indexes for agent versions. Python package
 installation continues through its package manager and its own index settings.
