@@ -155,6 +155,9 @@ func (r *Runtime) Catalog() Catalog {
 func (r *Runtime) Session(ctx context.Context, id, title string) (string, error) {
 	if id != "" {
 		if _, err := r.b.GetSession(ctx, r.ws.ID, id); err != nil {
+			if errors.Is(err, nativesession.ErrNotFound) {
+				return "", errors.New("Crush session unavailable; fork to continue")
+			}
 			return "", err
 		}
 	} else {
