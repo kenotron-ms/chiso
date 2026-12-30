@@ -152,7 +152,7 @@ for migration_path, migration_patterns in {
     'sdk-chat/unified-stream.mjs': [r"[\"'](?P<legacy>muxterm)[\"']",r'(?:command -v|exec) (?P<legacy>muxterm)\b',r'legacy (?P<legacy>muxterm) (?:command|connector)',r'servers[.](?P<legacy>muxterm)',r'named (?P<legacy>muxterm)'],
     'tools/observe-chiso-android-webview.py': [r'(?P<legacy>(?:muxterm|mux)-(?:app|sdk-chat))'],
     'tools/verify-chiso-runtime-migration.py': [r'(?P<legacy>(?:muxterm|mux)-(?:app|sdk-chat))'],
-    'web/src/lib/browser-storage.ts': [r'\^(?P<legacy>muxterm)'],
+    'web/src/lib/browser-storage.ts': [r'\^(?P<legacy>muxterm)',r'chiso\|(?P<legacy>muxterm)\):notifications:v2'],
     'sdk-chat/user-mcp.mjs': [r'\(CHISO\|(?P<legacy>MUXTERM)\)_'],
     'web/scripts/common-mcp-fixture.mjs': [r'\(CHISO\|(?P<legacy>MUXTERM)\)_'],
     'web/scripts/verify-common-mcp.mjs': [r'mcp__(?P<legacy>muxterm)_session'],

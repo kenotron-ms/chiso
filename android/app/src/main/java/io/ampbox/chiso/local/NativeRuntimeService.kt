@@ -37,6 +37,7 @@ class NativeRuntimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     @Synchronized override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if(io.ampbox.chiso.BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported){stopSelf();return START_NOT_STICKY}
         transferReady=false
         val restartMode=START_STICKY
         if (starting || process?.isAlive == true) return restartMode

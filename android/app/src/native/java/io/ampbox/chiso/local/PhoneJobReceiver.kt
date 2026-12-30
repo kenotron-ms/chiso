@@ -10,7 +10,7 @@ import com.google.android.gms.location.GeofencingEvent
 
 class PhoneJobReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context,intent: Intent) {
-        if(!BuildConfig.NATIVE_RUNTIME)return
+        if(!BuildConfig.NATIVE_RUNTIME||BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported)return
         PhoneJobEvents.start(context)
         if(intent.action==PhoneJobEvents.BOUNDARY) {
             val subscription=intent.data?.schemeSpecificPart?:return

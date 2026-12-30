@@ -60,6 +60,9 @@ class LocalRuntimeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(io.ampbox.chiso.BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported){
+            startActivity(Intent(this,io.ampbox.chiso.AppTransferActivity::class.java));finish();return
+        }
         completed = getPreferences(MODE_PRIVATE).getBoolean("installed", false) ||
             File(filesDir, "uml/backend.txt").isFile
         autoOpen = savedInstanceState?.getBoolean("autoOpen") ?: (completed && !intent.getBooleanExtra("status_only", false))

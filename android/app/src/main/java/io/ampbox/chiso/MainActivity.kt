@@ -70,6 +70,10 @@ class MainActivity : android.app.Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(io.ampbox.chiso.BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported){
+            startActivity(Intent(this,io.ampbox.chiso.AppTransferActivity::class.java));finish();return
+        }
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         if (openRuntimeWhenNeeded()) return
 
         // Allow `adb shell am start -n io.ampbox.chiso/.MainActivity -e url https://host`

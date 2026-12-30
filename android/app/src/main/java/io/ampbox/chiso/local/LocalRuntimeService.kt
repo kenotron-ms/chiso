@@ -81,6 +81,7 @@ class LocalRuntimeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if(io.ampbox.chiso.BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported){stopSelf();return START_NOT_STICKY}
         if (!BuildConfig.LOCAL_RUNTIME) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == STOP) {
             stopping = true

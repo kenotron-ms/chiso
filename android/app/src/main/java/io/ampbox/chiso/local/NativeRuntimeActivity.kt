@@ -27,6 +27,9 @@ class NativeRuntimeActivity : Activity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(io.ampbox.chiso.BuildConfig.LEGACY_TRANSFER||io.ampbox.chiso.TransferApplication.imported){
+            startActivity(Intent(this,io.ampbox.chiso.AppTransferActivity::class.java));finish();return
+        }
         status = TextView(this).apply { text = "Working…"; gravity = Gravity.CENTER; textSize = 18f }
         val button=android.widget.Button(this).apply {text="Transfer data";setOnClickListener{
           handler.removeCallbacks(observe)

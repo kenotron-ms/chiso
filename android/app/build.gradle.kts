@@ -43,6 +43,7 @@ android {
         buildConfigField("String", "CHISO_URL", "\"$chisoUrl\"")
         buildConfigField("boolean", "LOCAL_RUNTIME", "true")
         buildConfigField("boolean", "NATIVE_RUNTIME", nativeBuild.toString())
+        buildConfigField("boolean","LEGACY_TRANSFER",legacyTransfer.toString())
     }
 
     buildFeatures {
@@ -123,7 +124,7 @@ android {
             val generated=layout.buildDirectory.file("transfer/AndroidManifest.xml").get().asFile
             generated.parentFile.mkdirs()
             val launcher = "<activity-alias android:name=\".LegacyTransferLauncher\" android:targetActivity=\".AppTransferActivity\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.MAIN\"/><category android:name=\"android.intent.category.LAUNCHER\"/></intent-filter></activity-alias>"
-            generated.writeText(original.replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("</application>",aliases+launcher+"</application>"))
+            generated.writeText(original.replace("<service","<service android:enabled=\"false\"").replace("<receiver","<receiver android:enabled=\"false\"").replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("</application>",aliases+launcher+"</application>"))
             manifest.srcFile(generated)
         }
         val payload = if (nativeBuild) "native" else "uml"
@@ -135,7 +136,7 @@ android {
         val nativeManifest=if(legacyTransfer){
             val target=layout.buildDirectory.file("transfer/NativeManifest.xml").get().asFile
             target.parentFile.mkdirs()
-            target.writeText(file("src/native/AndroidManifest.xml").readText().replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("<category android:name=\"android.intent.category.LAUNCHER\"/>",""))
+            target.writeText(file("src/native/AndroidManifest.xml").readText().replace("<service","<service android:enabled=\"false\"").replace("<receiver","<receiver android:enabled=\"false\"").replace("<category android:name=\"android.intent.category.LAUNCHER\" />","").replace("<category android:name=\"android.intent.category.LAUNCHER\"/>",""))
             target
         }else file("src/native/AndroidManifest.xml")
         sourceSets.getByName("nativePhone").manifest.srcFile(nativeManifest)

@@ -204,7 +204,8 @@ The Chiso packages are `io.ampbox.chiso` (Linux runtime) and
    APK from the release. Its launcher opens **Transfer Chiso data**.
 2. Enter a transfer password with at least 12 characters and choose **Save
    transfer file**. The export stops that app's local runtime and includes
-   local files, chats, knowledge, preferences and saved API keys.
+   local files, chats, knowledge, drafts, preferences and saved API keys.
+   The transfer app disables the old runtime and background jobs.
 3. Install the matching new Chiso APK. Choose **Import data**, enter the same
    password and select the saved file. Import replaces this new app's local
    data after authentication and archive validation.
