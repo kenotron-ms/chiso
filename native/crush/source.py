@@ -52,10 +52,43 @@ def prepare():
                 if path.is_dir():
                     path.chmod(0o755)
             apply_steering(prepared)
+            apply_accounts(prepared)
             (prepared / ".chiso-source").write_text(fingerprint)
             shutil.rmtree(source, onerror=writable_remove)
             shutil.move(str(prepared), source)
     return source
+
+
+def apply_accounts(source):
+    # Keep native model entitlement, sign-in and refresh logic. Scope the
+    # machine-owned file to the account, including reloads and child workspaces.
+    load = "internal/config/load.go"
+    replace(source, load, "configPaths := lookupConfigs(workingDir)", """
+    return loadWithAccount(ctx, workingDir, dataDir, debug, GlobalConfigData())
+}
+
+func (s *ConfigStore) ChisoAccount() string { return s.globalDataPath }
+
+func LoadWithAccount(ctx context.Context, workingDir, dataDir string, debug bool, account string) (*ConfigStore, error) {
+    if account == "" || account == GlobalConfigData() { return Load(ctx,workingDir,dataDir,debug) }
+    return loadWithAccount(ctx,workingDir,dataDir,debug,account)
+}
+
+func accountConfigs(dir, account string) []string {
+    paths := lookupConfigs(dir)
+    for i, path := range paths {
+        if path == GlobalConfigData() {paths[i]=account}
+    }
+    return paths
+}
+
+func loadWithAccount(ctx context.Context, workingDir, dataDir string, debug bool, account string) (*ConfigStore, error) {
+    configPaths := accountConfigs(workingDir, account)""")
+    replace(source, load, "globalDataPath: GlobalConfigData(),", "globalDataPath: account,")
+    replace(source, "internal/config/store.go", "configPaths := lookupConfigs(s.workingDir)",
+            "configPaths := accountConfigs(s.workingDir,s.globalDataPath)")
+    replace(source, "internal/backend/backend.go", "config.Init(context.Background(), args.Path, args.DataDir, args.Debug)",
+            "config.LoadWithAccount(context.Background(), args.Path, args.DataDir, args.Debug, b.cfg.ChisoAccount())")
 
 
 def apply_steering(source):

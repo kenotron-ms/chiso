@@ -27,6 +27,7 @@ type session struct {
 	admission                      sync.Mutex
 	mu                             sync.Mutex
 	id, native, cwd, model, effort string
+	account                        Profile
 	runtime                        *crush.Runtime
 	pending                        map[string]bool
 	turnInputs                     map[string][]string
@@ -87,7 +88,7 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		return json.Marshal(map[string]string{"name": title, "source": "manual"})
 	case "options", "settings":
 		s.mu.Lock()
-		if err := h.prepare(s.id); err != nil {
+		if err := h.prepare(s.id, s.account); err != nil {
 			s.mu.Unlock()
 			return nil, errors.New("Check provider settings")
 		}
@@ -96,6 +97,16 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 			return nil, errors.New("Check provider settings")
 		}
 		catalog := s.runtime.Catalog()
+		if s.catalog {
+			h.addAccounts(ctx, &catalog)
+		} else if s.account.ID != "" {
+			for i, m := range catalog.Models {
+				if _, suffix, ok := strings.Cut(m.ID, "/"); ok && strings.HasPrefix(m.ID, s.account.Provider+"/") {
+					catalog.Models[i].ID = s.account.ID + "/" + suffix
+					catalog.Models[i].Label = s.account.Name + " · " + suffix
+				}
+			}
+		}
 		if s.model != "" {
 			catalog.Model = s.model
 			catalog.Effort = s.effort
@@ -110,7 +121,14 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 		return h.send(ctx, s, input, a["directHuman"] == true, a["idleOnly"] == true)
 	case "select":
 		model, effort := str(a, "model"), str(a, "effort")
-		if err := s.runtime.Select(ctx, s.native, model, effort); err != nil {
+		next, err := h.accountFor(model)
+		if err != nil {
+			return nil, err
+		}
+		if next.ID != s.account.ID {
+			return nil, errors.New("Fork to switch subscriptions")
+		}
+		if err := s.runtime.Select(ctx, s.native, s.account.nativeModel(model), effort); err != nil {
 			return nil, err
 		}
 		s.mu.Lock()
@@ -169,7 +187,15 @@ func (h *Host) start(ctx context.Context, a map[string]any) (json.RawMessage, er
 	if previous != nil {
 		return json.Marshal(map[string]any{"sessionId": id, "capabilities": Capabilities()})
 	}
-	if err := h.prepare(id); err != nil {
+	requested := str(a, "model")
+	if a["catalog"] == true {
+		requested = ""
+	}
+	profile, err := h.accountFor(requested)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.prepare(id, profile); err != nil {
 		return nil, err
 	}
 	cleanupCatalog := a["catalog"] == true
@@ -180,7 +206,8 @@ func (h *Host) start(ctx context.Context, a map[string]any) (json.RawMessage, er
 	}()
 
 	s := &session{id: id, cwd: cwd, pending: map[string]bool{}, submitted: map[string]bool{}, turnInputs: map[string][]string{}}
-	runtime, err := crush.Open(ctx, cwd, filepath.Join(h.dir, id), func(event crush.Event) {
+	s.account = profile
+	runtime, err := crush.OpenAccount(ctx, cwd, filepath.Join(h.dir, id), h.accountPath(profile), func(event crush.Event) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if event.SessionID != "" && event.SessionID != s.native {
@@ -248,7 +275,7 @@ func (h *Host) start(ctx context.Context, a map[string]any) (json.RawMessage, er
 		}
 		model, effort := str(a, "model"), str(a, "effort")
 		if model != "" {
-			if err = runtime.Select(ctx, s.native, model, effort); err != nil {
+			if err = runtime.Select(ctx, s.native, profile.nativeModel(model), effort); err != nil {
 				return nil, err
 			}
 			s.model, s.effort = model, effort
@@ -297,7 +324,10 @@ func (h *Host) send(ctx context.Context, s *session, input map[string]any, direc
 	if kind == "steer" && !directHuman && str(input, "expectedGenerationId") == "" {
 		return nil, &Refused{"Choose the active turn to steer"}
 	}
-	if err := h.prepare(s.id); err != nil {
+	if current, err := h.accountFor(s.model); err != nil || current.ID != s.account.ID {
+		return nil, &Refused{"Check the selected provider connection"}
+	}
+	if err := h.prepare(s.id, s.account); err != nil {
 		return nil, &Refused{"Check Crush session settings"}
 	}
 	if err := s.runtime.Reload(ctx); err != nil {
@@ -368,7 +398,7 @@ func (h *Host) Running() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.s
 
 // prepare projects the shared key store into Crush-owned workspace config.
 // Other native settings and session history remain owned by Crush.
-func (h *Host) prepare(id string) error {
+func (h *Host) prepare(id string, profile Profile) error {
 	dir := filepath.Join(h.dir, id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -383,7 +413,7 @@ func (h *Host) prepare(id string) error {
 		return err
 	}
 	providers := map[string]any{}
-	accounts, err := crush.ProviderAccounts()
+	accounts, err := crush.AccountsAt(h.accountPath(profile))
 	if err != nil {
 		return err
 	}
@@ -397,6 +427,9 @@ func (h *Host) prepare(id string) error {
 			literal := strings.NewReplacer("\\", "\\\\", "$", "\\$", "`", "\\`").Replace(key)
 			providers[id] = map[string]string{"api_key": literal}
 		}
+	}
+	if err := h.addProfiles(providers); err != nil {
+		return err
 	}
 	cfg["providers"] = providers
 	data, err := json.Marshal(cfg)

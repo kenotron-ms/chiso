@@ -1,3 +1,4 @@
+import './chiso-unified-providers.js';
 import policySource from '../../../sdk-chat/unified-policy.json?raw';
 import { isUnifiedLoopbackOrigin } from '../../../sdk-chat/unified-loopback.mjs';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
@@ -633,6 +634,7 @@ export class ChisoAgentLibrary extends LitElement {
         ${this.renderRecovery(a)}
         ${a.id==='amplifier-unified'&&!this.showConnection?html`<chiso-ui-button size="small" variant="quiet" ?disabled=${this.onboardingSaving} @click=${()=>void this.openConnection(a)}>Connection settings</chiso-ui-button>`:nothing}
         ${this.renderConnection(a)}
+        ${a.id==="amplifier-unified"&&!this.showConnection&&installed?html`<chiso-unified-providers></chiso-unified-providers>`:nothing}
         ${terminal && operation.workspace ? keyed(operation.id, html`<chiso-agent-terminal .agent=${a.id} .operation=${operation.id}></chiso-agent-terminal>`) : nothing}
         ${!terminal&&this.outputOperation&&a.operation?.id===this.outputOperation?html`<div class="output-heading">Setup output<chiso-ui-button size="small" variant="quiet" @click=${()=>{this.outputOperation='';}}>Hide output</chiso-ui-button></div>${a.operation.outputAvailable?keyed('output-'+this.outputOperation,html`<chiso-agent-terminal .agent=${a.id} .operation=${this.outputOperation} read-only></chiso-agent-terminal>`):html`<p class="preference-status">Setup output unavailable</p>`}`:nothing}
         ${installed&&a.enabled&&!terminal&&(a.ready||this.models?.models.length||!a.recovery)?this.renderPreferences(a):nothing}

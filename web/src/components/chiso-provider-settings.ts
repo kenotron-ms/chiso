@@ -14,7 +14,17 @@ import '../ui/select.js';
 import '../ui/text-field.js';
 import '../ui/button.js';
 
-interface Provider { id:string; name:string; configured:boolean; source:string; saved:boolean;apiKey?:boolean;subscription?:boolean;signedIn?:boolean;subscriptionName?:string }
+interface Profile { id:string; name:string; provider:string; baseUrl?:string; protocol:string; models?:string[] }
+const protocols = [
+  {value:'responses',label:'OpenAI Responses'},
+  {value:'completions',label:'OpenAI Chat Completions'},
+  {value:'messages',label:'Anthropic Messages'},
+];
+const subscriptions = [
+  {value:'openai',label:'ChatGPT'}, {value:'copilot',label:'GitHub Copilot'},
+  {value:'grok',label:'Grok'}, {value:'hyper',label:'Charm Hyper'},
+];
+interface Provider { profile?:Profile; supportsProfiles?:boolean; id:string; name:string; configured:boolean; source:string; saved:boolean;apiKey?:boolean;subscription?:boolean;signedIn?:boolean;subscriptionName?:string }
 interface ProviderModel { id:string; label:string; efforts?:string[] }
 
 @customElement('chiso-provider-settings')
@@ -24,6 +34,13 @@ export class ChisoProviderSettings extends LitElement {
   @property({type:Boolean}) providerOnly=providerOnlyUI();
   @state() private providers:Provider[]=[];
   @state() private selected='';
+  @state() private adding=false;
+  @state() private connectionType='custom';
+  @state() private connectionName='';
+  @state() private connectionProvider='openai';
+  @state() private protocol='completions';
+  @state() private baseUrl='';
+  @state() private modelIDs='';
   @state() private key='';
   @state() private busy=false;
   @state() private error='';
@@ -45,7 +62,7 @@ export class ChisoProviderSettings extends LitElement {
     h3 { margin:0 0 var(--ui-space-5); font-size:var(--ui-text-md); }
     .fields { display:grid; grid-template-columns: minmax(150px,1fr) minmax(180px,2fr); gap:var(--ui-space-5); align-items:end; }
     .actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ui-space-4); margin-top:var(--ui-space-5); }
-    .status { color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    .status { overflow-wrap:anywhere; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
     .error { color:var(--ui-danger-text); font-size:var(--ui-text-sm); }
     .models { margin-top:var(--ui-space-8); max-width:var(--ui-agent-library-width); }
     @media(max-width:500px) { .fields { grid-template-columns:1fr; } }
@@ -58,7 +75,7 @@ export class ChisoProviderSettings extends LitElement {
     if(this.providerOnly){try{const r=await fetch(apiPath('/api/remotes'));if(r.ok){const data=await r.json() as {connected:{id:string}[]};this.termuxAvailable=data.connected.some(h=>h.id==='termux:phone');if(!this.onboarding&&this.termuxAvailable&&typeof store.attached==='string'&&store.attached.startsWith('termux:phone/'))this.remoteHost='termux:phone';}}catch{/* Phone setup remains available. */}}
     await this.load();
   }
-  private async workspace(host:string):Promise<void>{this.loadRequest++;this.modelRequest++;this.remoteHost=host;this.key='';this.selected='';this.models=[];this.error='';this.remoteConfig=undefined;this.authPending=false;await this.load();}
+  private async workspace(host:string):Promise<void>{this.loadRequest++;this.modelRequest++;this.remoteHost=host;this.resetConnection();this.selected='';this.models=[];this.error='';this.remoteConfig=undefined;this.authPending=false;await this.load();}
   private async load():Promise<void>{
     const request=++this.loadRequest;
     const host=this.remoteHost;
@@ -130,22 +147,83 @@ export class ChisoProviderSettings extends LitElement {
     finally {this.busy=false;}
   }
 
+  private resetConnection(){
+    this.adding=false;this.key='';this.connectionName='';this.baseUrl='';this.modelIDs='';
+    this.error='';this.saved=false;
+  }
+
+  private async changeConnection(remove=false){
+    if(this.busy||this.authPending)return;
+    this.busy=true;this.error='';
+    const custom=this.connectionType==='custom', subscription=this.connectionType==='subscription';
+    const profile={
+      name:this.connectionName,provider:custom?'custom':this.connectionProvider,
+      protocol:custom?this.protocol:this.connectionType,
+      baseUrl:custom?this.baseUrl:'',models:subscription?[]:this.modelIDs.split(/[,\s]+/).filter(Boolean),
+      apiKey:subscription?'':this.key,
+    };
+    try{
+      const url='/api/ai/providers/profiles'+(remove?'/'+encodeURIComponent(this.selected)+'/connection':'');
+      const response=await fetch(this.path(url),{method:remove?'DELETE':'POST',
+        headers:{'Content-Type':'application/json','X-Chiso-Connection-Request':'1'},
+        body:remove?undefined:JSON.stringify(profile)});
+      const result=await response.json() as {id:string;error?:string};
+      if(!response.ok){this.error=result.error||'Could not save connection';return;}
+      this.selected=remove?'':result.id;
+      this.resetConnection();
+      await this.load();
+      window.dispatchEvent(new Event('chiso-providers-changed'));
+    }catch{this.error='Could not save connection';}
+    finally{this.busy=false;}
+  }
+
+  private connectionForm(){
+    const custom=this.connectionType==='custom', subscription=this.connectionType==='subscription';
+    const choices=subscription?subscriptions:this.providers.filter(p=>p.supportsProfiles).map(p=>({value:p.id,label:p.name}));
+    return html`<div class="fields">
+      <chiso-ui-text-field label="Connection name" .value=${this.connectionName} ?disabled=${this.busy}
+        @input=${(e:Event)=>this.connectionName=(e.currentTarget as ChisoUITextField).value}></chiso-ui-text-field>
+      <chiso-ui-select label="Connection type" .value=${this.connectionType} ?disabled=${this.busy}
+        .options=${[{value:'custom',label:'Custom endpoint'},{value:'key',label:'API key'},{value:'subscription',label:'Subscription'}]}
+        @change=${(e:Event)=>{this.connectionType=(e.currentTarget as ChisoUISelect).value;this.connectionProvider='openai';this.key='';this.modelIDs='';this.error='';}}></chiso-ui-select>
+      ${custom?html`
+        <chiso-ui-select label="API format" .value=${this.protocol} .options=${protocols} ?disabled=${this.busy}
+          @change=${(e:Event)=>this.protocol=(e.currentTarget as ChisoUISelect).value}></chiso-ui-select>
+        <chiso-ui-text-field label="Base URL" placeholder="http://localhost:1234/v1" .value=${this.baseUrl} ?disabled=${this.busy}
+          @input=${(e:Event)=>this.baseUrl=(e.currentTarget as ChisoUITextField).value}></chiso-ui-text-field>`:html`
+        <chiso-ui-select label="Provider" .value=${this.connectionProvider} .options=${choices} ?disabled=${this.busy}
+          @change=${(e:Event)=>{this.connectionProvider=(e.currentTarget as ChisoUISelect).value;this.key='';this.modelIDs='';}}></chiso-ui-select>`}
+      ${!subscription?html`
+        <chiso-ui-text-field label="Model IDs" placeholder=${custom?'model-a, model-b':'Provider defaults'} .value=${this.modelIDs} ?disabled=${this.busy}
+          @input=${(e:Event)=>this.modelIDs=(e.currentTarget as ChisoUITextField).value}></chiso-ui-text-field>
+        <chiso-ui-text-field label=${custom?'API key (optional)':'API key'} type="password" autocomplete="off" .value=${this.key} ?disabled=${this.busy}
+          @input=${(e:Event)=>this.key=(e.currentTarget as ChisoUITextField).value}></chiso-ui-text-field>`:nothing}
+    </div><div class="actions">
+      <chiso-ui-button variant="secondary" ?disabled=${this.busy} @click=${()=>this.resetConnection()}>Cancel</chiso-ui-button>
+      <chiso-ui-button variant="primary" ?disabled=${this.busy||!this.connectionName.trim()||(custom&&(!this.baseUrl.trim()||!this.modelIDs.trim()))||(this.connectionType==='key'&&!this.key.trim())}
+        @click=${()=>void this.changeConnection()}>Save connection</chiso-ui-button>
+    </div>`;
+  }
+
   override render(){
     const provider=this.providers.find(p=>p.id===this.selected);
     return html`<h3>Providers</h3>${this.providerOnly&&!this.onboarding&&this.termuxAvailable?html`<chiso-ui-select label="Workspace" .value=${this.remoteHost} ?disabled=${this.busy||this.modelSaving||this.authPending} .options=${[{value:'',label:'This phone'},{value:'termux:phone',label:'Termux'}]} @change=${(event:Event)=>void this.workspace((event.currentTarget as ChisoUISelect).value)}></chiso-ui-select>`:nothing}
-      <div class="fields">
+      ${this.adding?this.connectionForm():html`<div class="fields">
         <chiso-ui-select label="Provider" .value=${this.selected} .options=${this.providers.map(p=>({value:p.id,label:p.name}))} ?disabled=${this.busy}
           @change=${(event:Event)=>{this.selected=(event.currentTarget as ChisoUISelect).value;this.key='';this.saved=false;this.error='';this.authPending=false;}}></chiso-ui-select>
         ${provider?.apiKey!==false&&!provider?.signedIn?html`<chiso-ui-text-field label="API key" type="password" autocomplete="off" .value=${this.key} ?disabled=${this.busy}
           @input=${(event:Event)=>{this.key=(event.currentTarget as ChisoUITextField).value;this.saved=false;}}></chiso-ui-text-field>`:nothing}
+        ${provider?.profile?html`<span class="status">${provider.profile.baseUrl ? [protocols.find(p=>p.value===provider.profile?.protocol)?.label,provider.profile.baseUrl].join(' · ') : provider.subscriptionName}</span>`:nothing}
       </div>
-      ${this.providerOnly&&provider?.subscription?html`<chiso-provider-signin .provider=${provider.id} .name=${provider.subscriptionName||provider.name} .remoteHost=${this.remoteHost} @provider-auth-changed=${()=>void this.load()} @provider-auth-pending=${(event:CustomEvent<boolean>)=>{this.authPending=event.detail;}}></chiso-provider-signin>`:nothing}
+      ${(this.providerOnly||provider?.profile)&&provider?.subscription?html`<chiso-provider-signin .provider=${provider.id} .name=${provider.subscriptionName||provider.name} .remoteHost=${this.remoteHost} @provider-auth-changed=${()=>{void this.load();window.dispatchEvent(new Event('chiso-providers-changed'));}} @provider-auth-pending=${(event:CustomEvent<boolean>)=>{this.authPending=event.detail;}}></chiso-provider-signin>`:nothing}
       <div class="actions">
         ${provider?.apiKey!==false&&!provider?.signedIn?html`<chiso-ui-button ?disabled=${this.busy||this.authPending||!this.key.trim()} @click=${()=>void this.save()}>${this.busy?'Saving…':'Save key'}</chiso-ui-button>`:nothing}
         ${provider?.saved?html`<chiso-ui-button variant="quiet" ?disabled=${this.busy||this.authPending} @click=${()=>void this.save(true)}>Clear saved key</chiso-ui-button>`:nothing}
-        <span class="status" role="status">${provider?.signedIn?'Signed in':this.saved?'Saved':provider?.configured?(provider.source==='env'?'From environment':'Key saved'):'Not configured'}</span>
-      </div>
-      ${this.providerOnly?html`<div class="models"><chiso-ui-select label="Model" .value=${(this.remoteConfig||this.config).ai.harnessDefaults.crush?.model||''}
+        <chiso-ui-button variant="secondary" ?disabled=${this.busy||this.authPending} @click=${()=>{this.resetConnection();this.connectionType='custom';this.protocol='completions';this.adding=true;}}>Add connection</chiso-ui-button>
+        ${provider?.profile&&!provider.signedIn?html`<chiso-ui-button variant="quiet" ?disabled=${this.busy||this.authPending} @click=${()=>void this.changeConnection(true)}>Remove connection</chiso-ui-button>`:nothing}
+        <span class="status" role="status">${provider?.signedIn?'Signed in':this.saved?'Saved':provider?.configured&&provider.profile?'Saved':provider?.configured?(provider.source==='env'?'From environment':'Key saved'):'Not configured'}</span>
+      </div>`}
+      ${this.providerOnly&&!this.adding?html`<div class="models"><chiso-ui-select label="Model" .value=${(this.remoteConfig||this.config).ai.harnessDefaults.crush?.model||''}
         .options=${[{value:'',label:this.recommended?`Recommended (${this.recommended})`:'Recommended'},...this.models.map(model=>({value:model.id,label:model.label}))]}
         ?disabled=${this.modelsLoading||this.modelSaving||!this.models.length}
         @change=${(event:Event)=>void this.saveModel((event.currentTarget as ChisoUISelect).value)}></chiso-ui-select>

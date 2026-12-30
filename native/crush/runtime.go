@@ -84,7 +84,10 @@ func ProviderCatalog() []Provider {
 }
 
 func Open(ctx context.Context, cwd, data string, emit func(Event)) (*Runtime, error) {
-	cfg, err := config.Load(ctx, cwd, data, false)
+	return OpenAccount(ctx, cwd, data, "", emit)
+}
+func OpenAccount(ctx context.Context, cwd, data, account string, emit func(Event)) (*Runtime, error) {
+	cfg, err := config.LoadWithAccount(ctx, cwd, data, false, account)
 	if err != nil {
 		return nil, err
 	}
@@ -405,4 +408,32 @@ func (r *Runtime) Delete(ctx context.Context, id string) error {
 		return errors.New("Native deletion is unverified")
 	}
 	return nil
+}
+
+func ProfileDefaults(provider string) (string, string, []string) {
+	for _, p := range embedded.GetAll() {
+		if string(p.ID) != provider {
+			continue
+		}
+		protocol := string(config.NormalizeProviderType(p.Type))
+		endpoint := p.APIEndpoint
+		switch provider {
+		case "openai":
+			endpoint = "https://api.openai.com/v1"
+		case "gemini":
+			endpoint = "https://generativelanguage.googleapis.com/v1beta/openai"
+			protocol = "completions"
+		case "anthropic":
+			endpoint = "https://api.anthropic.com"
+		}
+		if !strings.HasPrefix(endpoint, "https://") || strings.ContainsAny(endpoint, "$ {}") || (protocol != "completions" && protocol != "responses" && protocol != "messages") {
+			break
+		}
+		var ids []string
+		for _, m := range p.Models {
+			ids = append(ids, m.ID)
+		}
+		return endpoint, protocol, ids
+	}
+	return "", "", nil
 }

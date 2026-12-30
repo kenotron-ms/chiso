@@ -4,8 +4,8 @@ import { fixtureJSON, type ApiFixture } from '../stories/api-fixture.js';
 import './chiso-provider-settings.js';
 
 const providers = [
-  { id:'openai', name:'OpenAI', configured:true, source:'settings', saved:true,apiKey:true,subscription:true,subscriptionName:'ChatGPT',signedIn:false },
-  { id:'anthropic', name:'Anthropic', configured:false, source:'none', saved:false },
+  { id:'openai', name:'OpenAI', supportsProfiles:true, configured:true, source:'settings', saved:true,apiKey:true,subscription:true,subscriptionName:'ChatGPT',signedIn:false },
+  { id:'anthropic', name:'Anthropic', supportsProfiles:true, configured:false, source:'none', saved:false },
   { id:'gemini', name:'Google Gemini', configured:false, source:'none', saved:false },
 ];
 const fixture:ApiFixture=({url,method})=>{
@@ -27,3 +27,5 @@ export const Configured:Story={};
 export const Phone:Story={render:()=>html`<chiso-provider-settings providerOnly></chiso-provider-settings>`,globals:{viewport:{value:'phone390',isRotated:false}}};
 export const Empty:Story={parameters:{apiFixture:()=>fixtureJSON(providers.map(p=>({...p,configured:false,source:'none',saved:false})))}};
 export const LoadFailure:Story={parameters:{apiFixture:()=>fixtureJSON({},503)}};
+export const LocalEndpoint:Story={render:()=>html`<chiso-provider-settings .adding=${true}
+  .connectionName=${'Local studio'} .baseUrl=${'http://localhost:1234/v1'} .modelIDs=${'studio, studio-mini'}></chiso-provider-settings>`};

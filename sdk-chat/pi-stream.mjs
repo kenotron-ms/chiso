@@ -1,10 +1,10 @@
 import { createAgentSession, createMcpExtension, createCodemodeExtension,
   createToolSearchExtension, DefaultResourceLoader, getAgentDir, SessionManager,
   SettingsManager } from '@earendil-works/pi-coding-agent';
-import { mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { nativeConnectors, inputText, nativeImageBlocks, acceptInput, simpleTitle } from './native-common.mjs';
-import { instanceStateDir } from './instance-xdg.mjs';
+import { connectionProfiles, instanceStateDir } from './instance-xdg.mjs';
 
 export class PiStream {
   constructor(session, emit) {
@@ -39,6 +39,17 @@ export class PiStream {
       }] } : {}),
       sessionManager: manager, settingsManager });
     this.native = result.session;
+    const formats = {responses:'openai-responses', completions:'openai-completions', messages:'anthropic-messages'};
+    for (const profile of connectionProfiles()) {
+      const apiKey = profile.keyPath ? readFileSync(profile.keyPath, 'utf8').trim() : 'chiso-local-no-key';
+      // Pi resolves !command and environment references in configured values.
+      if (apiKey.startsWith('!') || Object.hasOwn(process.env, apiKey)) continue;
+      this.native.modelRuntime.registerProvider(profile.id, {
+        name:profile.name, baseUrl:profile.baseUrl, api:formats[profile.protocol], apiKey,
+        models:profile.models.map(id=>({id,name:profile.name+' · '+id, input:['text'], reasoning:false,
+          cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:32768,maxTokens:4096})),
+      });
+    }
     if (s.model) {
       const [provider, ...parts] = s.model.split('/');
       const model = this.native.modelRuntime.getModel(provider, parts.join('/'));
@@ -57,7 +68,7 @@ export class PiStream {
   options() {
     const model = this.native.model;
     const selected = model ? `${model.provider}/${model.id}` : '';
-    const models = this.native.modelRuntime.getAvailableSnapshot().slice(0, 200).map(item => ({
+    const models = this.native.modelRuntime.getAvailableSnapshot().filter((item,index)=>index<200 || item.provider.startsWith('chiso-')).map(item => ({
       id: `${item.provider}/${item.id}`, label: item.name || item.id,
       efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' }));
     if (selected && !models.some(item => item.id === selected)) models.unshift({ id: selected,
