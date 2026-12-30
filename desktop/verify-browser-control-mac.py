@@ -608,6 +608,11 @@ def verify_chat_owned_tabs():
     if has_control("Close utility pane"):
         native("press", "Close utility pane")
     wait_for("peer chat restores hidden browser", lambda: not action(path, {"action":"tabs"})["visible"])
+    assert json.loads(native("state"))["draft"] == "abc"
+    # Human chat switching may move focus and the caret. Restore the fixture
+    # for the following case; agent-only operations above must preserve both.
+    native("composer")
+    native("caret", "2")
     selected = action(path, {"action":"tabs"})["active"]
     check_foreground()
     print("Native chat-owned background tab preserves peer selection, composer and native focus; owner restores its own tab", flush=True)
