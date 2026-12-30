@@ -26,7 +26,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libpam0g-dev
       - uses: actions/download-artifact@v4
         with:
-          name: muxterm-linux-arm64
+          name: chiso-linux-arm64
           path: dist-arm64
       - uses: goreleaser/goreleaser-action@v6
         with:

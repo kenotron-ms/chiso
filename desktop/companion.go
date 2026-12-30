@@ -107,11 +107,11 @@ func newCompanion() *Companion {
 }
 
 func settingsPath() string {
-	dir, err := os.UserConfigDir()
+	_, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "muxterm-desktop", "settings.json")
+	return filepath.Join(desktopRoot(), "settings.json")
 }
 
 func (c *Companion) GetSettings(token string) (Settings, error) {
@@ -214,7 +214,7 @@ func (c *Companion) shouldQuit() bool {
 	return true
 }
 
-func (c *Companion) OpenMuxtermWindow(token string) error {
+func (c *Companion) OpenChisoWindow(token string) error {
 	if err := c.authorize(token); err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func (c *Companion) openChisoWindow() error {
 	return c.openChisoURL(localURL)
 }
 
-func (c *Companion) OpenRemoteMuxtermWindow(token string) error {
+func (c *Companion) OpenRemoteChisoWindow(token string) error {
 	if err := c.authorize(token); err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func (c *Companion) openChisoURL(rawURL string) error {
 	c.mu.Unlock()
 	c.browserCloseAll()
 	c.bridgeMu.Unlock()
-	if window, ok := c.app.Window.GetByName("muxterm"); ok {
+	if window, ok := c.app.Window.GetByName("chiso"); ok {
 		window.SetURL(rawURL)
 		window.Show()
 		window.Focus()
@@ -290,15 +290,15 @@ func (c *Companion) openChisoURL(rawURL string) error {
 		browserJS = string(browserBridge)
 	}
 	c.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name: "muxterm", Title: "Chiso", URL: rawURL,
+		Name: "chiso", Title: "Chiso", URL: rawURL,
 		Width: 1400, Height: 900, MinWidth: 700, MinHeight: 500,
 		// Wails beta.28's Mac CSS injector interpolates raw CSS into a JS
 		// single-quoted string, so newlines make it fail. Quote it as JS instead.
 		JS: "(() => {" +
-			"let style = document.getElementById('muxterm-native-shell-style');" +
-			"if (!style) { style = document.createElement('style'); style.id = 'muxterm-native-shell-style'; document.head.appendChild(style); }" +
+			"let style = document.getElementById('chiso-native-shell-style');" +
+			"if (!style) { style = document.createElement('style'); style.id = 'chiso-native-shell-style'; document.head.appendChild(style); }" +
 			"style.textContent = " + strconv.Quote(string(shellStyle)) + ";" +
-			"window.muxtermDesktopVersion = " + strconv.Quote(desktopBundleVersion()) + ";" +
+			"window.chisoDesktopVersion = " + strconv.Quote(desktopBundleVersion()) + ";" +
 			"})();" + browserJS,
 		BackgroundColour: application.NewRGB(232, 232, 237),
 		Mac: application.MacWindow{
@@ -315,7 +315,7 @@ func (c *Companion) showSettings() {
 	}
 }
 
-func (c *Companion) OpenMuxtermBrowser(token string) error {
+func (c *Companion) OpenChisoBrowser(token string) error {
 	if err := c.authorize(token); err != nil {
 		return err
 	}
@@ -353,7 +353,7 @@ func (c *Companion) openBrowserTab(token, rawURL string, background bool) (strin
 		URL        string `json:"url"`
 		Background bool   `json:"background,omitempty"`
 	}{id, rawURL, background})
-	c.evalChisoJS("(() => { const detail = " + string(payload) + "; if (window.__muxtermDesktopOpen) window.__muxtermDesktopOpen(detail); else (window.__muxtermPendingBrowserOpens ||= []).push(detail); })()")
+	c.evalChisoJS("(() => { const detail = " + string(payload) + "; if (window.__chisoDesktopOpen) window.__chisoDesktopOpen(detail); else (window.__chisoPendingBrowserOpens ||= []).push(detail); })()")
 	return id, nil
 }
 

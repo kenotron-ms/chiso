@@ -663,13 +663,13 @@ export class ChisoSettingsSurface extends LitElement {
     if (detail && typeof detail.eligible === 'boolean') this._automaticUpdate = detail;
   };
   @state() private _serverPortDraft?:string;
-  @state() private _macServer: {enabled:boolean;running:boolean;port:number;pending:boolean} | null = null;
+  @state() private _macServer: {enabled:boolean;running:boolean;port:number;pending:boolean;url?:string} | null = null;
   @state() private _macServerBusy=false;
   @state() private _macServerError='';
   private _macServerRequest='';
   private _macServerTimer?:number;
   private _onMacServer=(event:Event)=>{
-    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;port:number;pending:boolean;error?:string}>).detail;
+    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;port:number;pending:boolean;url?:string;error?:string}>).detail;
     if(!result || !this._macServerRequest || result.id!==this._macServerRequest)return;
     this._macServerRequest='';
     clearTimeout(this._macServerTimer);
@@ -687,7 +687,7 @@ export class ChisoSettingsSurface extends LitElement {
     this._requestMacServer(undefined,Number(value));
   }
   private _requestMacServer(enabled?:boolean,port?:number){
-    if(!macAppVersion()||!window.__muxtermDesktopBrowser||this._macServerBusy)return;
+    if(!macAppVersion()||!window.__chisoDesktopBrowser||this._macServerBusy)return;
     const id=crypto.randomUUID();
     this._macServerRequest=id;
     this._macServerBusy=enabled!==undefined||port!==undefined;
@@ -697,7 +697,7 @@ export class ChisoSettingsSurface extends LitElement {
       if(this._macServerBusy)this._macServerError='Reopen Settings to check the server';
       this._macServerBusy=false;
     },10000);
-    window.__muxtermDesktopBrowser.send({type:port!==undefined?'mac-server-port':enabled===undefined?'mac-server-status':'mac-server-set',id,enabled,port});
+    window.__chisoDesktopBrowser.send({type:port!==undefined?'mac-server-port':enabled===undefined?'mac-server-status':'mac-server-set',id,enabled,port});
   }
   private _refreshMacServer=()=>{if(this._section==='about')this._requestMacServer();};
   @state() private _macUpdateStatus: MacUpdateStatus | null = null;
@@ -767,7 +767,7 @@ export class ChisoSettingsSurface extends LitElement {
     window.addEventListener('chiso-mac-server',this._onMacServer);
     window.addEventListener('focus',this._refreshMacServer);
     this._refreshMacServer();
-    window.addEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
+    window.addEventListener('chiso-mac-auto-update', this._onMacAutomaticUpdate);
     this._automaticUpdatePoll = window.setInterval(() => {
       if (this._section === 'about' && !macAppVersion()) void this._loadAutomaticUpdate();
     }, 30_000);
@@ -790,7 +790,7 @@ export class ChisoSettingsSurface extends LitElement {
     clearTimeout(this._macServerTimer);
     this._macServerBusy=false;
     this._macServerRequest='';
-    window.removeEventListener('muxterm-mac-auto-update', this._onMacAutomaticUpdate);
+    window.removeEventListener('chiso-mac-auto-update', this._onMacAutomaticUpdate);
     if (this._automaticUpdatePoll !== null) window.clearInterval(this._automaticUpdatePoll);
     this._automaticUpdatePoll = null;
     ++this._automaticUpdateRequest;
@@ -944,6 +944,7 @@ export class ChisoSettingsSurface extends LitElement {
           @change=${(event: CustomEvent<{checked:boolean}>)=>this._requestMacServer(event.detail.checked)}></chiso-ui-switch>
         <p>${this._macServer?.pending ? 'Port changes on Quit' : this._macServer?.enabled ? this._macServer.running ? 'Running · Starts at login' : 'Starts on Quit and at login'
           : this._macServer?.running ? 'Stops on Quit' : 'Starts at login · Stays on after Quit'}</p>
+        ${this._macServer?.url?html`<p>Listening at ${this._macServer.url}</p>`:nothing}
         ${serverPort?html`<div class="server-port">
           <chiso-ui-text-field label="Server port" type="number" .value=${this._serverPortDraft??serverPort}
             ?disabled=${this._macServerBusy}
@@ -962,6 +963,10 @@ export class ChisoSettingsSurface extends LitElement {
         ${automatic ? html`<p>Last checked: ${checkedAt}<br>Last updated: ${updatedAt}</p>` : ''}
         ${this._automaticUpdateError ? html`<chiso-ui-feedback kind="error" density="compact">${this._automaticUpdateError}</chiso-ui-feedback>` : ''}
       </div>
+      ${providerOnlyUI()?html`<chiso-ui-button variant="secondary" @click=${()=>{
+        const bridge=(window as Window&{chisoNative?:{transferData?():boolean}}).chisoNative;
+        bridge?.transferData?.();
+      }}>Transfer data</chiso-ui-button>`:nothing}
       <p>Build <code>${__GIT_SHA__}</code></p>
       <p>Config file: <code>~/.config/muxterm/config.toml</code></p>`;
   }

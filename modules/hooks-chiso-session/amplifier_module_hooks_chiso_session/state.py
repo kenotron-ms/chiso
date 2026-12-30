@@ -144,8 +144,12 @@ def spool_dir() -> Path:
         return Path(override)
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
-        return Path(runtime) / "muxterm" / "session-state"
-    return Path(tempfile.gettempdir()) / f"muxterm-{os.getuid()}" / "session-state"
+        base = Path(runtime)
+        legacy = base / "muxterm"
+        return (legacy if legacy.exists() else base / "chiso") / "session-state"
+    base = Path(tempfile.gettempdir())
+    legacy = base / f"muxterm-{os.getuid()}"
+    return (legacy if legacy.exists() else base / f"chiso-{os.getuid()}") / "session-state"
 
 
 def _pid_session_id(pid: int) -> int:

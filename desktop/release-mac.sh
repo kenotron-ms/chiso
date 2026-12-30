@@ -14,8 +14,8 @@ fi
 
 version="${1:?Pass the release version without its leading v}"
 root="$(cd "${2:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)"
-app="$root/desktop/bin/Muxterm.app"
-dmg="$root/desktop/bin/Muxterm-${version}-macos-arm64.dmg"
+app="$root/desktop/bin/Chiso.app"
+dmg="$root/desktop/bin/Chiso-${version}-macos-arm64.dmg"
 work="$(mktemp -d)"
 keychain="$work/release.keychain-db"
 previous_default="$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/"$//')"
@@ -50,7 +50,7 @@ bash "$root/desktop/build-mac.sh"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 codesign --force --options runtime --timestamp \
-  --sign "$identity" "$app/Contents/MacOS/muxterm-server"
+  --sign "$identity" "$app/Contents/MacOS/chiso-server"
 codesign --force --deep --options runtime --timestamp \
   --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
@@ -87,17 +87,22 @@ spctl --assess --type execute --verbose=2 "$app"
 
 # The Wails in-app updater consumes a single signed .app inside a zip.
 # Keep the DMG for manual installs and publish both artifacts from one build.
-zip="$root/desktop/bin/Muxterm-${version}-macos-arm64.zip"
+zip="$root/desktop/bin/Chiso-${version}-macos-arm64.zip"
 ditto -c -k --norsrc --keepParent "$app" "$zip"
-if [[ "$(unzip -Z -1 "$zip" | cut -d/ -f1 | sort -u)" != 'Muxterm.app' ]]; then
-  echo 'Updater ZIP must contain only Muxterm.app at its top level.' >&2
+if [[ "$(unzip -Z -1 "$zip" | cut -d/ -f1 | sort -u)" != 'Chiso.app' ]]; then
+  echo 'Updater ZIP must contain only Chiso.app at its top level.' >&2
   exit 1
 fi
 mkdir -p "$work/zip-check"
 ditto -x -k "$zip" "$work/zip-check"
-codesign --verify --deep --strict "$work/zip-check/Muxterm.app"
-spctl --assess --type execute "$work/zip-check/Muxterm.app"
+codesign --verify --deep --strict "$work/zip-check/Chiso.app"
+spctl --assess --type execute "$work/zip-check/Chiso.app"
 rm -rf "$work/zip-check"
+
+# Compatibility ZIP for already installed native updaters.
+mkdir -p "$work/compat"
+ditto "$app" "$work/compat/Muxterm.app"
+ditto -c -k --norsrc --keepParent "$work/compat/Muxterm.app" "$root/desktop/bin/Muxterm-${version}-macos-arm64.zip"
 
 # CI has finished compiling the app; release packaging needs the disk space.
 if [[ "${CHISO_RELEASE_CLEAN_BUILD_DEPS-${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}}" == 1 ]]; then
@@ -106,14 +111,14 @@ if [[ "${CHISO_RELEASE_CLEAN_BUILD_DEPS-${MUXTERM_RELEASE_CLEAN_BUILD_DEPS:-0}}"
 fi
 
 mkdir -p "$work/dmg"
-ditto "$app" "$work/dmg/Muxterm.app"
+ditto "$app" "$work/dmg/Chiso.app"
 ln -s /Applications "$work/dmg/Applications"
 hdiutil create -volname Chiso -srcfolder "$work/dmg" \
   -ov -format UDZO "$dmg"
 codesign --timestamp --sign "$identity" "$dmg"
 codesign --verify --verbose=2 "$dmg"
 
-for mac_artifact in "$zip" "$dmg"; do
+for mac_artifact in "$zip" "$dmg" "$root/desktop/bin/Muxterm-${version}-macos-arm64.zip"; do
   shasum -a 256 "$mac_artifact" | awk -v name="$(basename "$mac_artifact")" '{ print $1 "  " name }'
 done > "$root/desktop/bin/macos-checksums.txt"
 echo "Created $dmg"

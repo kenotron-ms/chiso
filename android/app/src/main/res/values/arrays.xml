@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Release-build host allowlist for MuxtermCarAppService.createHostValidator().
+      Release-build host allowlist for ChisoCarAppService.createHostValidator().
       Only consulted when BuildConfig.DEBUG is false; debug builds use
       HostValidator.ALLOW_ALL_HOSTS_VALIDATOR instead (see the comment in
-      MuxtermCarAppService for why that is debug-only).
+      ChisoCarAppService for why that is debug-only).
 
       Each entry is "packageName,SHA256_signature_digest" for a host allowed to
       bind this service, per HostValidator.Builder#addAllowedHosts. This ships

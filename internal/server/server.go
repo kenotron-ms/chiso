@@ -690,7 +690,7 @@ func New(cfg Config) *Server {
 				document, err := fs.ReadFile(cfg.StaticFS, "index.html")
 				if err == nil {
 					if scope, err := s.sdkChats.accountScope(); err == nil {
-						document = bytes.Replace(document, []byte("</head>"), []byte(`<meta name="chiso-account-scope" content="`+scope+`"></head>`), 1)
+						document = bytes.Replace(document, []byte("</head>"), []byte(`<meta name="chiso-account-scope" content="`+scope+`">`+s.sdkChats.browserImportMeta()+`</head>`), 1)
 					}
 					w.Header().Set("Cache-Control", "no-store")
 					w.Header().Set("Content-Type", "text/html; charset=utf-8")

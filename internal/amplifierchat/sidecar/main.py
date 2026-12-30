@@ -70,8 +70,15 @@ logger = logging.getLogger("amplifier-chat")
 
 
 def _chiso_chat_request(path, method="GET", payload=None, origin_token=""):
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/muxterm-{os.getuid()}"
-    handoff = (Path(runtime) / "muxterm" / "server.url").read_text(encoding="utf-8").strip()
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        base = Path(runtime)
+        old = base / "muxterm"
+        directory = old if old.exists() else base / "chiso"
+    else:
+        old = Path(f"/tmp/muxterm-{os.getuid()}")
+        directory = old if old.exists() else Path(f"/tmp/chiso-{os.getuid()}")
+    handoff = (directory / "server.url").read_text(encoding="utf-8").strip()
     try:
         info = json.loads(handoff)
         base, token = info["url"], info.get("token", "")

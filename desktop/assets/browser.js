@@ -1,21 +1,21 @@
 (() => {
-  if (window.__muxtermDesktopBrowser) return;
-  window.__muxtermDesktopBrowser = {
+  if (window.__chisoDesktopBrowser) return;
+  window.__chisoDesktopBrowser = {
     chooseChatFolder: true,
     chatPopout: true,
     send(message) {
-      window.webkit.messageHandlers.external.postMessage('muxterm.desktop:' + JSON.stringify(message));
+      window.webkit.messageHandlers.external.postMessage('chiso.desktop:' + JSON.stringify(message));
     },
   };
-  window.__muxtermDesktopReceive = (state) => {
-    window.dispatchEvent(new CustomEvent('muxterm-browser-state', { detail: state }));
+  window.__chisoDesktopReceive = (state) => {
+    window.dispatchEvent(new CustomEvent('chiso-browser-state', { detail: state }));
   };
   // The native socket can open a tab while the utility view is still mounting.
   // Keep the request until its listener attaches, then hand it to that view.
-  window.__muxtermPendingBrowserOpens ||= [];
-  window.__muxtermDesktopOpen = (detail) => {
-    window.__muxtermPendingBrowserOpens.push(detail);
-    window.dispatchEvent(new CustomEvent('muxterm-browser-open', { detail }));
+  window.__chisoPendingBrowserOpens ||= [];
+  window.__chisoDesktopOpen = (detail) => {
+    window.__chisoPendingBrowserOpens.push(detail);
+    window.dispatchEvent(new CustomEvent('chiso-browser-open', { detail }));
   };
   const externalURL = (raw) => {
     if ((typeof raw !== 'string' && !(raw instanceof URL)) || !String(raw).trim()) return null;
@@ -29,7 +29,7 @@
   const openExternal = (raw) => {
     const url = externalURL(raw);
     if (!url) return false;
-    window.__muxtermDesktopBrowser.send({ type: 'external', url: url.href });
+    window.__chisoDesktopBrowser.send({ type: 'external', url: url.href });
     return true;
   };
   // WebKit does not create a browser window for new-tab links. Handle links
@@ -72,7 +72,7 @@
     if (!dragStart || !(event.buttons & 1)) return;
     if (Math.hypot(event.screenX - dragStart.x, event.screenY - dragStart.y) < 3) return;
     dragStart = null;
-    // Wails handles this raw message before the muxterm.desktop: bridge.
+    // Wails handles this raw message before the chiso.desktop: bridge.
     window.webkit.messageHandlers.external.postMessage('wails:drag');
   }, true);
   document.addEventListener('mouseup', () => { dragStart = null; }, true);
@@ -80,5 +80,5 @@
   // runtime. Tell Wails the page is ready so native ExecJS status events are
   // delivered instead of remaining queued forever.
   window.webkit.messageHandlers.external.postMessage('wails:runtime:ready');
-  window.dispatchEvent(new Event('muxterm-browser-ready'));
+  window.dispatchEvent(new Event('chiso-browser-ready'));
 })();

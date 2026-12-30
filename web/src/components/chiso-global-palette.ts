@@ -21,7 +21,7 @@ export type PaletteTarget =
 type Row = { key:string; title:string; context:string; kind:string; target:PaletteTarget; score:number; glyph:typeof Search };
 type FileResult = { path:string; name:string };
 type WorkResult = { id:string; title:string; projectIds:string[]; status:string };
-const RECENT_KEY = 'muxterm.palette.recent';
+const RECENT_KEY = 'chiso.palette.recent';
 const ACTIONS: Row[] = [
   {key:'action:new-chat',title:'New chat',context:'Start a conversation',kind:'Action',target:{kind:'action',action:'new-chat'},score:0,glyph:Plus},
   {key:'action:new-workspace',title:'New terminal workspace',context:'Create a workspace',kind:'Action',target:{kind:'action',action:'new-workspace'},score:0,glyph:Plus},

@@ -881,7 +881,7 @@ export class ChisoChatCoordination extends LitElement {
   private kickoffProgress(item: WorkItem) {
     return item.dispatch?.state === 'starting' && item.status === 'open' ? 'Chiso is checking that the selected chat received the kickoff.' : '';
   }
-  private detailKey(item: WorkItem) { return `muxterm:work-detail-tab:${this.remoteHost || 'local'}:${this.workProjectId || item.projectIds?.[0] || 'all'}:${item.id}`; }
+  private detailKey(item: WorkItem) { return `chiso:work-detail-tab:${this.remoteHost || 'local'}:${this.workProjectId || item.projectIds?.[0] || 'all'}:${item.id}`; }
   private restoreTab(item: WorkItem) {
     const key = this.detailKey(item);
     if (key === this.selectedTabKey) return;
@@ -1566,7 +1566,7 @@ export class ChisoChatCoordination extends LitElement {
         <chiso-ui-text-field class="inbox-labels" label="Labels (comma separated)" .value=${draft.labels || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
         <chiso-ui-text-field class="inbox-account" label="GitHub account (optional)" placeholder="Active Connections account" .value=${draft.account || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
         <chiso-ui-text-field class="inbox-assignee" label="Assignee (optional)" placeholder="Username, * for assigned, none for unassigned" .value=${draft.assignee || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
-        <chiso-ui-text-field class="inbox-claim" label="Acknowledgment label (optional)" placeholder="muxterm:claimed" .value=${draft.claimLabel || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
+        <chiso-ui-text-field class="inbox-claim" label="Acknowledgment label (optional)" placeholder="chiso:claimed" .value=${draft.claimLabel || ''} ?disabled=${this.githubSyncing}></chiso-ui-text-field>
         <p>Start work links one local Work. An optional GitHub label signals handoff to teammates; it does not reserve exclusive ownership.</p>
         <div class="inbox-actions"><chiso-ui-button type="submit" variant="primary" ?disabled=${this.githubSyncing} @click=${(event:Event) => {event.preventDefault();void this.saveInbox();}}>Save source</chiso-ui-button><chiso-ui-button variant="quiet" ?disabled=${this.githubSyncing} @click=${this.cancelInboxEdit}>Cancel</chiso-ui-button></div>
       </form>` : nothing}

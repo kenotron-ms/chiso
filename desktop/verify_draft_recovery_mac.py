@@ -126,7 +126,7 @@ def verify_native_draft_recovery(native, native_ready, select_chat, wait_for, bu
     show_chat()
     wait_for('saved remote draft', has_draft)
     subprocess.run(['screencapture', '-x', str(captures / 'native-draft-warm.png')], check=True)
-    app = str(bundle / 'Contents/MacOS/muxterm')
+    app = str(bundle / 'Contents/MacOS/chiso')
     processes = [line.split(None, 2)[0] for line in subprocess.check_output(
         ['ps', '-axo', 'pid=,command='], text=True).splitlines()
         if len(line.split(None, 2)) >= 2 and line.split(None, 2)[1] == app]

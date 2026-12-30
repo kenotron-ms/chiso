@@ -12,24 +12,25 @@ import (
 	"time"
 )
 
-// The published formula still owns both chiso and the legacy muxterm command.
+// Upgrade the formula owning this running keg, including legacy installations.
 // Only trust the brew belonging to the running keg, never a PATH match.
-const brewFormula = "kenotron-ms/tap/muxterm"
+const brewFormula = "kenotron-ms/tap/chiso"
 
 type brewInstall struct {
-	prefix string
-	cellar string
+	prefix  string
+	cellar  string
+	formula string
 }
 
 func (b brewInstall) binary() string {
-	return filepath.Join(b.prefix, "opt", "muxterm", "bin", "chiso")
+	return filepath.Join(b.prefix, "opt", b.formula, "bin", "chiso")
 }
 
 func (b brewInstall) brew() string { return filepath.Join(b.prefix, "bin", "brew") }
 
 func (b brewInstall) owns(path string) bool {
 	keg := filepath.Dir(filepath.Dir(path))
-	if filepath.Dir(keg) != filepath.Join(b.cellar, "muxterm") || filepath.Base(filepath.Dir(path)) != "bin" {
+	if filepath.Dir(keg) != filepath.Join(b.cellar, b.formula) || filepath.Base(filepath.Dir(path)) != "bin" {
 		return false
 	}
 	var receipt struct{ Source struct{ Tap string } }
@@ -50,7 +51,10 @@ func runningBrew() (*brewInstall, error) {
 	if filepath.Base(cellar) != "Cellar" {
 		return nil, nil
 	}
-	b := &brewInstall{prefix: filepath.Dir(cellar), cellar: cellar}
+	b := &brewInstall{prefix: filepath.Dir(cellar), cellar: cellar, formula: filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(exe))))}
+	if b.formula != "chiso" && b.formula != "muxterm" {
+		return nil, errors.New("Unknown Homebrew installation")
+	}
 	if !b.owns(exe) {
 		return nil, errors.New("Cannot verify the Homebrew installation.")
 	}
@@ -82,7 +86,7 @@ func UpgradeHomebrew(ctx context.Context, tag string) (string, string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, b.brew(), "upgrade", brewFormula)
+	cmd := exec.CommandContext(ctx, b.brew(), "upgrade", "kenotron-ms/tap/"+b.formula)
 	cmd.Env = append(os.Environ(), "HOMEBREW_AUTO_UPDATE_SECS=0", "HOMEBREW_NO_INSTALL_CLEANUP=1")
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Run(); err != nil {

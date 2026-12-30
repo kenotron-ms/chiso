@@ -3,7 +3,7 @@
     Debug-only overlay: the Android Automotive OS launcher entry.
 
     The shipped target is Android AUTO (the phone projects to the car screen),
-    which needs no activity at all: the host binds MuxtermCarAppService
+    which needs no activity at all: the host binds ChisoCarAppService
     directly. CarAppActivity below is the Automotive OS entry point, and it
     exists here for one reason: Android Auto cannot be emulated (the Desktop
     Head Unit tethers to a real phone), while Automotive OS can. Both run the

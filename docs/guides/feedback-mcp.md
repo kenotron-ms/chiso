@@ -1,9 +1,9 @@
 # File Chiso feedback through MCP
 
 When a user asks an agent to file feedback, call `file_feedback` through the
-shared Chiso MCP connection. `chiso_feedback` and `muxterm_feedback` are aliases
+shared Chiso MCP connection. `chiso_feedback` is an alias
 with the same schema, implementation and receipt identity. Saved clients whose
-MCP connection is named `muxterm` can keep that connection name and executable
+MCP connection uses a previous name can keep that connection name and executable
 compatibility alias; connection names only affect the client-side tool prefix.
 No second confirmation is required for an explicitly requested issue filing.
 

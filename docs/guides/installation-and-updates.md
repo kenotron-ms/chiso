@@ -4,12 +4,12 @@
 
 ### macOS — Homebrew
 ```bash
-brew install kenotron-ms/tap/muxterm
+brew install kenotron-ms/tap/chiso
 chiso
 ```
 
 The existing Homebrew formula name remains for upgrades. It installs the canonical
-`chiso` command and the legacy `muxterm` alias. Linux and source installs provide
+`chiso` command and an upgrade alias for older installations. Linux and source installs provide
 the same two commands.
 
 Remote browser login uses the password of the macOS account running Chiso,

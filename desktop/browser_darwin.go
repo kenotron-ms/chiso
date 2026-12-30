@@ -12,7 +12,7 @@ package main
 #include <stdint.h>
 #include <math.h>
 
-extern void muxtermBrowserResult(uint64_t requestID, const char* value, const char* error);
+extern void chisoBrowserResult(uint64_t requestID, const char* value, const char* error);
 
 static WKContentWorld* browserAutomationWorld(void) {
     // WebKit can recreate a named world after its last reference is released.
@@ -30,7 +30,7 @@ static void browserEvaluate(void* pointer, const char* script, uint64_t requestI
     NSString* expression = [NSString stringWithUTF8String:script];
     [browser evaluateJavaScript:expression inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:^(id value, NSError* error) {
         NSString* result = [value isKindOfClass:[NSString class]] ? value : @"";
-        muxtermBrowserResult(requestID, result.UTF8String, error ? error.localizedDescription.UTF8String : NULL);
+        chisoBrowserResult(requestID, result.UTF8String, error ? error.localizedDescription.UTF8String : NULL);
     }];
 }
 
@@ -47,7 +47,7 @@ static void browserCallAsyncPage(void* pointer, const char* script, uint64_t req
     WKWebView* browser = (WKWebView*)pointer;
     NSString* body = [NSString stringWithUTF8String:script];
     if (body == nil) {
-        muxtermBrowserResult(requestID, NULL, "webview_error:invalid UTF-8 script");
+        chisoBrowserResult(requestID, NULL, "webview_error:invalid UTF-8 script");
         return;
     }
     [browser callAsyncJavaScript:body
@@ -66,11 +66,11 @@ static void browserCallAsyncPage(void* pointer, const char* script, uint64_t req
                 }
             }
             NSString* payload = [NSString stringWithFormat:@"%@:%@", code, detail];
-            muxtermBrowserResult(requestID, NULL, payload.UTF8String);
+            chisoBrowserResult(requestID, NULL, payload.UTF8String);
             return;
         }
         NSString* result = [value isKindOfClass:[NSString class]] ? value : @"";
-        muxtermBrowserResult(requestID, result.UTF8String, NULL);
+        chisoBrowserResult(requestID, result.UTF8String, NULL);
     }];
 }
 
@@ -78,19 +78,19 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
     WKWebView* browser = (WKWebView*)pointer;
     [browser takeSnapshotWithConfiguration:nil completionHandler:^(NSImage* image, NSError* error) {
         if (error || image == nil) {
-            muxtermBrowserResult(requestID, NULL, error ? error.localizedDescription.UTF8String : "Snapshot unavailable");
+            chisoBrowserResult(requestID, NULL, error ? error.localizedDescription.UTF8String : "Snapshot unavailable");
             return;
         }
         CGImageRef pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];
         if (pixels == NULL) {
-            muxtermBrowserResult(requestID, NULL, "Snapshot unavailable");
+            chisoBrowserResult(requestID, NULL, "Snapshot unavailable");
             return;
         }
         NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithCGImage:pixels];
         NSData* jpeg = [bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.6}];
         [bitmap release];
         NSString* encoded = [jpeg base64EncodedStringWithOptions:0];
-        muxtermBrowserResult(requestID, encoded.UTF8String, NULL);
+        chisoBrowserResult(requestID, encoded.UTF8String, NULL);
     }];
 }
 
@@ -228,7 +228,7 @@ static void browserRemove(void* pointer) {
 static void browserShow(void* pointer, bool show) {
     WKWebView* browser = (WKWebView*)pointer;
     if (!show && !browser.hidden) {
-        [browser evaluateJavaScript:@"window[Symbol.for('muxterm.browserAutomation')]?.clearCue?.()"
+        [browser evaluateJavaScript:@"window[Symbol.for('chiso.browserAutomation')]?.clearCue?.()"
                          inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
     }
     browser.hidden = !show;
@@ -350,7 +350,7 @@ type browserTab struct {
 type browserRect struct{ X, Y, Width, Height float64 }
 
 func (c *Companion) browserOpen(id, address string, selectTab bool) error {
-	window, ok := c.app.Window.GetByName("muxterm")
+	window, ok := c.app.Window.GetByName("chiso")
 	if !ok {
 		return errors.New("Chiso window is not open")
 	}
@@ -390,7 +390,7 @@ func (c *Companion) browserOpen(id, address string, selectTab bool) error {
 
 // Callers hold bridgeMu so views remain valid while Cocoa operations run through InvokeSync.
 func (c *Companion) browserLayout() {
-	window, ok := c.app.Window.GetByName("muxterm")
+	window, ok := c.app.Window.GetByName("chiso")
 	if !ok {
 		return
 	}

@@ -3,12 +3,12 @@
 /** Git SHA injected at build time by vite.config.ts `define`. */
 declare const __GIT_SHA__: string;
 
-declare module 'virtual:muxterm-monaco' {
+declare module 'virtual:chiso-monaco' {
   const directory: string;
   export default directory;
 }
 
-declare module 'virtual:muxterm-notes' {
+declare module 'virtual:chiso-notes' {
   export { createElement, useState } from 'react';
   export { createRoot } from 'react-dom/client';
   export { getDefaultReactSlashMenuItems, SuggestionMenuController, useCreateBlockNote, createReactBlockSpec } from '@blocknote/react';

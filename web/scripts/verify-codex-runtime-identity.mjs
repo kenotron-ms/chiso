@@ -244,7 +244,7 @@ try {
   evidence.cases.push({case:'discovery retries automatically and through existing Agent menu without sending or adding chat status text'});
   await page.goto(base + '/#chat=new');
   await page.getByRole('textbox', {name:'First message',exact:true}).waitFor();
-  await page.evaluate(path => { window.__muxtermDesktopBrowser={chooseChatFolder:true,send:message => window.dispatchEvent(new CustomEvent('muxterm-folder-chosen',{detail:{id:message.id,path}}))}; },cwd);
+  await page.evaluate(path => { window.__chisoDesktopBrowser={chooseChatFolder:true,send:message => window.dispatchEvent(new CustomEvent('muxterm-folder-chosen',{detail:{id:message.id,path}}))}; },cwd);
   const folderFailure = route => route.request().method()==='POST' ? route.fulfill({status:503,body:'Owned folder failure'}) : route.continue();
   await page.route(base+'/api/sdk-projects',folderFailure);
   await page.getByRole('button',{name:'Session location',exact:true}).click();
@@ -254,7 +254,7 @@ try {
   await page.screenshot({path:join(artifacts,'folder-recovery-menu.png'),animations:'disabled'});
   evidence.cases.push({case:'folder failure remains scoped to the existing location menu'});
   await page.unroute(base+'/api/sdk-projects',folderFailure);
-  await page.evaluate(() => { delete window.__muxtermDesktopBrowser; });
+  await page.evaluate(() => { delete window.__chisoDesktopBrowser; });
   const primary = await create('PRIMARY_HOLD_264: remain active until the owned provider is released.');
   evidence.primary = primary;
   await until('real native inference request', () => provider.observations.some(row => row.hold));

@@ -48,7 +48,7 @@ jobs:
       - name: Verify signed upgrade compatibility
         run: |
           baseline=$(find baseline -name '*.apk' -print -quit)
-          candidate=$(find candidate -name '*.apk' -print -quit)
+          candidate=$(find candidate -name 'Chiso-transfer-from-legacy-android.apk' -print -quit)
           tools="$ANDROID_HOME/build-tools/34.0.0"
           "$tools/apksigner" verify --print-certs "$baseline" > baseline-cert.txt
           "$tools/apksigner" verify --print-certs "$candidate" > candidate-cert.txt

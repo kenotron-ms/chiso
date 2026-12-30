@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,4 +19,18 @@ func desktopEnv(name string) string {
 		return value
 	}
 	return os.Getenv(legacy)
+}
+
+// desktopRoot is the sole legacy desktop-store discovery boundary.
+func desktopRoot() string {
+	base, _ := os.UserConfigDir()
+	canonical := filepath.Join(base, "chiso-desktop")
+	if info, err := os.Stat(canonical); err == nil && info.IsDir() {
+		return canonical
+	}
+	old := filepath.Join(base, "muxterm-desktop")
+	if info, err := os.Stat(old); err == nil && info.IsDir() {
+		return old
+	}
+	return canonical
 }

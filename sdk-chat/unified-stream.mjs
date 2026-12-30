@@ -212,7 +212,7 @@ export class UnifiedStream {
         row.approvals?.some(approval => approval.status === 'pending')) ||
         Object.values(state.smartTools?.operations || {}).some(operation => operation.serverId === 'muxterm' &&
           ['queued', 'running'].includes(operation.status))) {
-      throw new Error('Chiso session tools setup is waiting for existing Unified work to finish before removing the legacy muxterm connector. No worker was stopped.');
+      throw new Error('Chiso session tools setup is waiting for existing Unified work to finish before removing the previous Chiso connector. No worker was stopped.');
     }
     for (const row of legacy) {
       // Only the known installed CLI registration is managed here. In
@@ -224,7 +224,7 @@ export class UnifiedStream {
       // A lost response must be reconciled before another mutation is tried.
       const current = await this.request('GET', '/api/state', undefined, 'legacy connector migration');
       if ((current.state || current).smartTools?.servers?.some(server => server.id === row.id)) {
-        throw failure || new Error('Unified did not confirm removal of its legacy muxterm connector. Review Smart Tools in Unified before retrying.');
+        throw failure || new Error('Unified did not confirm removal of its previous Chiso connector. Review Smart Tools in Unified before retrying.');
       }
     }
   }

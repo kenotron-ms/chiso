@@ -15,7 +15,7 @@
 // survives the resize, which is the whole point of remembering it.
 // ---------------------------------------------------------------------------
 
-export const DASHBOARD_SPLIT_KEY = 'muxterm.dashboard.split';
+export const DASHBOARD_SPLIT_KEY = 'chiso.dashboard.split';
 
 /**
  * Resting position: the conversation gets a bit under half.

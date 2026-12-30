@@ -132,7 +132,7 @@ def action(path, command, error=None):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                "params": {"name": "browser_action", "arguments": command}}
     result = subprocess.run(
-        [bundle / "Contents/MacOS/muxterm-server", "mcp"],
+        [bundle / "Contents/MacOS/chiso-server", "mcp"],
         input=json.dumps(request) + "\n",
         capture_output=True, text=True, check=True, timeout=25,
         env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,
@@ -162,7 +162,7 @@ def wait_for(description, check, timeout=30):
     raise AssertionError(f"Timed out waiting for {description}")
 
 
-bundle = Path.cwd() / "desktop/bin/Muxterm.app"
+bundle = Path.cwd() / "desktop/bin/Chiso.app"
 if not bundle.is_dir():
     raise SystemExit("Build the Mac app before running native browser verification")
 
@@ -232,15 +232,15 @@ for index, (chat_id, title) in enumerate([
     "text":"Native recovery note comes from the live server. See Work #1 and Work #2.",
 }) + "\n")
 socket_path = app_support / "browser-control.sock"
-server_url = app_support / "local/runtime/muxterm/server.url"
+server_url = app_support / "local/runtime/chiso/server.url"
 settings = app_support / "settings.json"
 settings.parent.mkdir(parents=True, exist_ok=True)
 from verify_draft_recovery_mac import recovery_proxy, verify_native_draft_recovery
 proxy = recovery_proxy(server_url)
 settings.write_text(json.dumps({"keepSessionsOnQuit":False,
                                "serverURL":f"http://127.0.0.1:{proxy.server_port}/"})+'\n')
-log = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-control.log"
-captures = Path(os.environ["RUNNER_TEMP"]) / "muxterm-browser-captures"
+log = Path(os.environ["RUNNER_TEMP"]) / "chiso-browser-control.log"
+captures = Path(os.environ["RUNNER_TEMP"]) / "chiso-browser-captures"
 captures.mkdir(exist_ok=True)
 expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
 helper = home / "verify-browser-focus"

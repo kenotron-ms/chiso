@@ -1,10 +1,12 @@
-import { readFile } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { instanceRuntimeDir } from './instance-xdg.mjs';
 
 async function chatRequest(path, method = 'GET', body, originFile) {
   const runtime = instanceRuntimeDir();
-  const handoff = (await readFile(join(runtime, 'muxterm', 'server.url'), 'utf8')).trim();
+  const legacy = join(runtime,'muxterm');
+  const base = await stat(legacy).then(()=>legacy,error=>{if(error.code!=='ENOENT')throw error;return join(runtime,'chiso')});
+  const handoff = (await readFile(join(base, 'server.url'), 'utf8')).trim();
   let address = handoff;
   let token = '';
   try {

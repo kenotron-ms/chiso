@@ -128,9 +128,9 @@ jobs:
               # Stop before service setup; all download, checksum, extraction,
               # and binary installation logic above it is unchanged.
               awk '\''/^# Service setup \/ restart$/{exit} {print}'\'' /fixture/install.sh > /tmp/install-archive-only.sh
-              PATH=/fixture/bin:$PATH HOME=/tmp/muxterm-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path
-              test "$(/tmp/muxterm-home/.local/bin/muxterm version)" = "chiso $MUXTERM_EXPECTED_VERSION (MCP: stdio)"
-              if MUXTERM_TEST_BAD_CHECKSUM=1 PATH=/fixture/bin:$PATH HOME=/tmp/muxterm-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path; then
+              PATH=/fixture/bin:$PATH HOME=/tmp/chiso-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path
+              test "$(/tmp/chiso-home/.local/bin/muxterm version)" = "chiso $MUXTERM_EXPECTED_VERSION (MCP: stdio)"
+              if MUXTERM_TEST_BAD_CHECKSUM=1 PATH=/fixture/bin:$PATH HOME=/tmp/chiso-home bash /tmp/install-archive-only.sh --version v0.0.0 --no-modify-path; then
                 echo "installer accepted a bad checksum" >&2
                 exit 1
               fi
@@ -193,7 +193,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muxterm-linux-arm64
+          name: chiso-linux-arm64
           path: |
             chiso_linux_arm64.tar.gz
             muxterm_linux_arm64.tar.gz

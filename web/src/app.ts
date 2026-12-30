@@ -131,7 +131,7 @@ const UTILITY_TITLES = new Map([
   ['memory', 'Memory'],
 ]);
 const LAST_MAIN_SURFACE_KEY = browserStorageKey('last-main-surface');
-const HISTORY_MAIN_SURFACE_KEY = 'muxtermMainSurface';
+const HISTORY_MAIN_SURFACE_KEY = 'chisoMainSurface';
 function chatFromHash(): string | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const id = params.get('chat');
@@ -681,7 +681,7 @@ export class ChisoApp extends LitElement {
 
   private _loadTerminalFilesWidth(): number | undefined {
     try {
-      const width = Number(localStorage.getItem('muxterm.terminal-files-width'));
+      const width = Number(localStorage.getItem('chiso.terminal-files-width'));
       return Number.isFinite(width) && width > 0 ? width : undefined;
     } catch {
       return undefined;
@@ -691,7 +691,7 @@ export class ChisoApp extends LitElement {
   private _persistTerminalFilesWidth() {
     if (this._terminalFilesWidth === undefined) return;
     try {
-      localStorage.setItem('muxterm.terminal-files-width', String(this._terminalFilesWidth));
+      localStorage.setItem('chiso.terminal-files-width', String(this._terminalFilesWidth));
     } catch {
       // The current width still applies when storage is unavailable.
     }
@@ -1100,8 +1100,8 @@ export class ChisoApp extends LitElement {
   };
 
   private _onNativeBrowserOpen = (): void => {
-    if (!window.__muxtermDesktopBrowser || window.__muxtermBrowserUtilityReady) return;
-    if (!window.__muxtermPendingBrowserOpens?.some(tab => !tab.background)) return;
+    if (!window.__chisoDesktopBrowser || window.__chisoBrowserUtilityReady) return;
+    if (!window.__chisoPendingBrowserOpens?.some(tab => !tab.background)) return;
     if (!this._sdkChatId || UTILITY_TITLES.has(this._sdkChatId)) {
       const last = this._lastSelectedSDKChat;
       const chat = sdkChats.chats.find(item => last !== null && item.id === last.sessionId && (item.remoteHost || '') === last.host && !item.archived)
@@ -1133,11 +1133,11 @@ export class ChisoApp extends LitElement {
     window.addEventListener('online', this._onAppResume);
     window.addEventListener('pageshow', this._onAppResume);
     window.addEventListener('chiso-update-failed', this._onUpdateFailed);
-    window.addEventListener('muxterm-browser-open', this._onNativeBrowserOpen);
-    if (window.__muxtermPendingBrowserOpens?.length) this._onNativeBrowserOpen();
+    window.addEventListener('chiso-browser-open', this._onNativeBrowserOpen);
+    if (window.__chisoPendingBrowserOpens?.length) this._onNativeBrowserOpen();
     this._unsubscribeChats = sdkChats.subscribe(() => {
       this._reconcileBootChat();
-      if (window.__muxtermPendingBrowserOpens?.length) this._onNativeBrowserOpen();
+      if (window.__chisoPendingBrowserOpens?.length) this._onNativeBrowserOpen();
       this.requestUpdate();
     });
     this._unsubscribeVoiceCall = sdkVoiceCall.subscribe(() => { this._activeVoiceCall = sdkVoiceCall.active; });
@@ -1614,7 +1614,7 @@ export class ChisoApp extends LitElement {
     window.removeEventListener('online', this._onAppResume);
     window.removeEventListener('pageshow', this._onAppResume);
     window.removeEventListener('chiso-update-failed', this._onUpdateFailed);
-    window.removeEventListener('muxterm-browser-open', this._onNativeBrowserOpen);
+    window.removeEventListener('chiso-browser-open', this._onNativeBrowserOpen);
     this._unsubscribeChats?.();
     this._unsubscribeChats = null;
     this._unsubscribeVoiceCall?.();

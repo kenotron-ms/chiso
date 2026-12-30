@@ -1,5 +1,5 @@
 import type * as Monaco from 'monaco-editor';
-import monacoDirectory from 'virtual:muxterm-monaco';
+import monacoDirectory from 'virtual:chiso-monaco';
 import { applyMuxMonacoTheme, chisoMonacoThemeKey } from './chiso-monaco-theme.js';
 import { browserStorageKey, hasBrowserStorageScope } from '../lib/browser-storage.js';
 

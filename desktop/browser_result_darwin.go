@@ -39,8 +39,8 @@ func browserResultCancel(id uint64) {
 	browserResults.Unlock()
 }
 
-//export muxtermBrowserResult
-func muxtermBrowserResult(requestID C.uint64_t, value *C.char, failure *C.char) {
+//export chisoBrowserResult
+func chisoBrowserResult(requestID C.uint64_t, value *C.char, failure *C.char) {
 	id := uint64(requestID)
 	browserResults.Lock()
 	response := browserResults.waiters[id]

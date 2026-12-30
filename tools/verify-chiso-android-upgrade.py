@@ -196,7 +196,7 @@ try:
     if old_signer != new_signer:
         raise RuntimeError('FAIL-Android-signing-identity: published and candidate certificates differ')
     badge = run(str(build / 'aapt'), 'dump', 'badging', str(candidate))
-    if "package: name='io.ampbox.muxterm'" not in badge or "application-label:'Chiso'" not in badge:
+    if "package: name='io.ampbox.muxterm'" not in badge or not any(label in badge for label in ["application-label:'Chiso'", "application-label:'Chiso Data Transfer'"]):
         raise RuntimeError('FAIL-Android-package-identity: unexpected package or label')
     device('install', str(source))
     # Model an already configured legacy installation before its first launch

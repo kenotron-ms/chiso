@@ -61,6 +61,11 @@ PYCLEAN
 "$repo/android/gradlew" -p "$repo/android" --no-daemon "$task" \
     -PchisoNative=true -PchisoNativeAbi="$abi" -PchisoVersion="$version" -PchisoVersionCode="$code"
 cp "$repo/android/app/build/outputs/apk/$apk" "$output/Chiso-native-android-$abi.apk"
+if [[ "$variant" == release ]]; then
+ "$repo/android/gradlew" -p "$repo/android" --no-daemon "$task" -PchisoLegacyTransfer=true \
+    -PchisoNative=true -PchisoNativeAbi="$abi" -PchisoVersion="$version" -PchisoVersionCode="$code"
+ cp "$repo/android/app/build/outputs/apk/$apk" "$output/Chiso-transfer-from-legacy-native.apk"
+fi
 python3 - "$output/Chiso-native-android-$abi.apk" <<'PY'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
@@ -73,4 +78,4 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     assert hashlib.sha256(binary).hexdigest()==manifest['payload_sha256']
     print('Verified native payload; no Linux images')
 PY
-(cd "$output" && sha256sum "Chiso-native-android-$abi.apk") > "$output/native-android-checksums.txt"
+(cd "$output" && sha256sum ./*.apk) > "$output/native-android-checksums.txt"

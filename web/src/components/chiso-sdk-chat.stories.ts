@@ -513,11 +513,11 @@ function embeddedSourceCitationStory(id: string, label?: string): Story {
     args:{sessionId:id},
     parameters:{apiFixture:chatFixture(`${id}-side`,'ready','none','source-citations')},
     render:() => {
-      localStorage.setItem(`muxterm.sdk.utility.tabs.${id}`, JSON.stringify({
+      localStorage.setItem(`chiso.sdk.utility.tabs.${id}`, JSON.stringify({
         tabs:[{id:'source-side',kind:'side',sideChatId:`${id}-side`,title:'Source discussion'}],
         activeTabId:'source-side',
       }));
-      localStorage.setItem(`muxterm.sdk.utility.tabs.${id}.side-chat-migrated`, '1');
+      localStorage.setItem(`chiso.sdk.utility.tabs.${id}.side-chat-migrated`, '1');
       return html`<div style="height:100vh"><chiso-sdk-utility .sessionId=${id} projectPath="/home/demo/chiso"></chiso-sdk-utility></div>`;
     },
     play:async ({canvasElement}) => {

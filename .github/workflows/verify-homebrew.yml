@@ -74,6 +74,10 @@ jobs:
           test "$(chiso version)" = "chiso $release_version (MCP: stdio)"
           test "$(muxterm version)" = "chiso $release_version (MCP: stdio)"
           brew test kenotron-ms/tap/muxterm
+          brew uninstall muxterm
+          brew install kenotron-ms/tap/chiso
+          test "$(chiso version)" = "chiso $release_version (MCP: stdio)"
+          brew test kenotron-ms/tap/chiso
       - name: Observe the Homebrew app with a real browser and sessiond
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'

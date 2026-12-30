@@ -8,7 +8,7 @@ import type { Plugin } from 'vite';
  * them once with esbuild instead of making Rollup reparse their entire source
  * graphs on every application rebuild. All assets still ship in the Go embed. */
 export function monacoVendor(): Plugin {
-  const virtualId = 'virtual:muxterm-monaco';
+  const virtualId = 'virtual:chiso-monaco';
   const resolvedId = `\0${virtualId}`;
   let vendorDir = '';
   let publicDir = '';
@@ -16,7 +16,7 @@ export function monacoVendor(): Plugin {
   let command: 'build' | 'serve' = 'build';
 
   return {
-    name: 'muxterm-editor-vendors',
+    name: 'chiso-editor-vendors',
     configResolved(config) { root = config.root; command = config.command; },
     async buildStart() {
       const monacoRoot = resolve(root, 'node_modules/monaco-editor');
@@ -26,7 +26,7 @@ export function monacoVendor(): Plugin {
         .update(readFileSync(resolve(root, 'vendor/notes.ts')))
         .update(esbuildVersion).digest('hex').slice(0, 16);
       publicDir = `vendor/editors-${fingerprint}`;
-      const cacheRoot = resolve(root, 'node_modules/.cache/muxterm-monaco');
+      const cacheRoot = resolve(root, 'node_modules/.cache/chiso-monaco');
       vendorDir = resolve(cacheRoot, fingerprint);
       if (existsSync(resolve(vendorDir, 'monaco.js')) && existsSync(resolve(vendorDir, 'notes.js'))) return;
 
@@ -66,7 +66,7 @@ export function monacoVendor(): Plugin {
     },
     resolveId(id) {
       if (id === virtualId) return resolvedId;
-      if (id === 'virtual:muxterm-notes') return { id:`${command === 'serve' ? '/' : '../'}${publicDir}/notes.js`, external:true };
+      if (id === 'virtual:chiso-notes') return { id:`${command === 'serve' ? '/' : '../'}${publicDir}/notes.js`, external:true };
     },
     load(id) { if (id === resolvedId) return `export default ${JSON.stringify(publicDir)};`; },
     configureServer(server) {

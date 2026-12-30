@@ -25,7 +25,7 @@ export class ChisoProviderSignin extends LitElement {
    if(pending)this.timer=setTimeout(()=>void this.refresh(),1000);
   }catch{if(generation===this.generation){this.error='Could not check sign-in';this.timer=setTimeout(()=>void this.refresh(),3000);}}
  }
- private open(){const url=this.status?.url;if(!url)return;const bridge=(window as Window&{muxtermNative?:{openLink?(url:string):boolean}}).muxtermNative;if(!bridge?.openLink?.(url))window.open(url,'_blank','noopener');}
+ private open(){const url=this.status?.url;if(!url)return;const bridge=(window as Window&{chisoNative?:{openLink?(url:string):boolean}}).chisoNative;if(!bridge?.openLink?.(url))window.open(url,'_blank','noopener');}
  private async mutate(action:'start'|'cancel'|'disconnect'){
   if(this.busy)return;this.busy=true;this.error='';const ref=action==='cancel'?this.status?.clientRef:crypto.randomUUID();if(!ref){this.busy=false;return;}
   this.autoOpen=action==='start';const generation=this.generation;

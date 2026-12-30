@@ -7,7 +7,7 @@ let cachedProviderOnly=false;
 export function providerOnlyUI(): boolean {
   try {
     if (/\bChisoNativePhone\/1\b/.test(navigator.userAgent)) return true;
-    const bridge = (window as Window & { muxtermNative?: NativePhoneBridge }).muxtermNative;
+    const bridge = (window as Window & { chisoNative?: NativePhoneBridge }).chisoNative;
     if (!bridge) return false;
     if (bridge!==cachedBridge) { cachedProviderOnly=JSON.parse(bridge.capabilities?.() || '{}').providerOnly === true; cachedBridge=bridge; }
     return cachedProviderOnly;

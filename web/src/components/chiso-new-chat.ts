@@ -443,7 +443,7 @@ export class ChisoNewChat extends LitElement {
   }
   private async addLocalFolder() {
     this.pickerOpen = false;
-    const desktop = (window as Window & { __muxtermDesktopBrowser?: { chooseChatFolder?: boolean; send: (message: unknown) => void } }).__muxtermDesktopBrowser;
+    const desktop = (window as Window & { __chisoDesktopBrowser?: { chooseChatFolder?: boolean; send: (message: unknown) => void } }).__chisoDesktopBrowser;
     if (desktop?.chooseChatFolder && !this.remoteHost) {
       if (this.pendingFolderChoose) return;
       const id = crypto.randomUUID();
@@ -451,16 +451,16 @@ export class ChisoNewChat extends LitElement {
         const receive = (event: Event) => {
           const detail = (event as CustomEvent<{id:string;path?:string;error?:string;fallback?:boolean}>).detail;
           if (detail.id !== id) return;
-          window.removeEventListener('muxterm-folder-chosen', receive);
+          window.removeEventListener('chiso-folder-chosen', receive);
           this.pendingFolderChoose = undefined;
           resolve(detail);
         };
         this.pendingFolderChoose = () => {
-          window.removeEventListener('muxterm-folder-chosen', receive);
+          window.removeEventListener('chiso-folder-chosen', receive);
           this.pendingFolderChoose = undefined;
           resolve({});
         };
-        window.addEventListener('muxterm-folder-chosen', receive);
+        window.addEventListener('chiso-folder-chosen', receive);
         desktop.send({type:'choose-chat-folder', id});
       });
       if (result.path) { await this.selectFolder(result.path); return; }

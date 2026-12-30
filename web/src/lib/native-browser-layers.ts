@@ -6,7 +6,7 @@ const surfaces=new Map<HTMLElement,()=>NativeRegion[]>();
 const blockers=new Set<HTMLElement>();
 let frame=0,until=0;
 export function notifyNativeLayers(duration=0) {
-  if(!window.__muxtermDesktopBrowser)return;
+  if(!window.__chisoDesktopBrowser)return;
   until=Math.max(until,performance.now()+duration);
   if(frame)return;
   const tick=()=>{frame=0;window.dispatchEvent(new Event(nativeLayerChange));if(performance.now()<until)frame=requestAnimationFrame(tick);};

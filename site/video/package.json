@@ -1,5 +1,5 @@
 {
-  "name": "muxterm-workshop-film",
+  "name": "chiso-workshop-film",
   "private": true,
   "dependencies": {
     "@remotion/cli": "^4.0.547",
