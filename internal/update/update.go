@@ -379,8 +379,8 @@ func CheckForServerWithLookup(ctx context.Context, current string, noAuth bool, 
 	}
 	st.LatestVersion = strings.TrimPrefix(rel.Tag, "v")
 	st.UpdateAvailable = Newer(current, rel.Tag)
-	st.CanUpdate = st.UpdateAvailable && method == MethodBinary
-	if st.UpdateAvailable && method != MethodBinary {
+	st.CanUpdate = st.UpdateAvailable && (method == MethodBinary || method == MethodHomebrew)
+	if st.UpdateAvailable && !st.CanUpdate {
 		st.Reason = reason
 	}
 	return st, rel

@@ -129,7 +129,16 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := update.Apply(r.Context(), rel); err != nil {
+	version := strings.TrimPrefix(rel.Tag, "v")
+	var executable string
+	var err error
+	if st.Method == update.MethodHomebrew {
+		// Finish the requested upgrade even if the browser disconnects.
+		executable, version, err = update.UpgradeHomebrew(context.WithoutCancel(r.Context()), rel.Tag)
+	} else {
+		err = update.Apply(r.Context(), rel)
+	}
+	if err != nil {
 		// The wrapped message (asset name, checksum digests, paths) is safe to
 		// return here: this surface is owner-only and auth-protected, and the
 		// detail is what makes a failed update diagnosable.
@@ -152,7 +161,7 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 
 	writeUpdateJSON(w, http.StatusOK, map[string]any{
 		"status":          "ok",
-		"version":         strings.TrimPrefix(rel.Tag, "v"),
+		"version":         version,
 		"sessiondRestart": restore.OK,
 		"sessiondReason":  restore.Reason,
 	})
@@ -166,8 +175,9 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
 		// A turn may have started during the response grace period.
 		s.sdkChats.markUpdateRecovery()
-		if err := update.Restart(restore); err != nil {
+		if err := update.RestartWithExecutable(restore, executable); err != nil {
 			s.sdkChats.clearUpdateRecovery()
+			s.updating.Store(false)
 			log.Printf("update_handler: restart after update: %v", err)
 		}
 	}()

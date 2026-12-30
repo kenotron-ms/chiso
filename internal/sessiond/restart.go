@@ -39,6 +39,11 @@ func DaemonPID(socketPath string) (int, error) {
 // restarting one that cannot restore destroys every pane with nothing to
 // bring back.
 func RestartDaemon(socketPath, logPath string, timeout time.Duration) error {
+	return RestartDaemonWithExecutable(socketPath, logPath, timeout, "")
+}
+
+// RestartDaemonWithExecutable starts the replacement from the upgraded installation.
+func RestartDaemonWithExecutable(socketPath, logPath string, timeout time.Duration, exe string) error {
 	// The lock is taken FIRST and held to the end. Go unlinks the Unix socket
 	// as soon as the outgoing daemon closes its listener, so IsAlive reads
 	// "dead" while it is still writing its shutdown snapshot; without the lock
@@ -70,7 +75,7 @@ func RestartDaemon(socketPath, logPath string, timeout time.Duration) error {
 
 	// Still holding the lock, so go straight to the locked spawn body:
 	// EnsureDaemon would try to take the same lock and deadlock on it.
-	if err := ensureDaemonLocked(socketPath, logPath); err != nil {
+	if err := ensureDaemonLocked(socketPath, logPath, exe); err != nil {
 		return fmt.Errorf("respawn sessiond: %w", err)
 	}
 	return nil

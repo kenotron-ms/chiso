@@ -102,7 +102,7 @@ type Method string
 
 const (
 	MethodBinary      Method = "binary"      // in-place replace is supported
-	MethodHomebrew    Method = "homebrew"    // macOS: defer to brew
+	MethodHomebrew    Method = "homebrew"    // managed by Homebrew
 	MethodUnsupported Method = "unsupported" // no release asset for this platform
 )
 
@@ -113,16 +113,23 @@ const (
 // This inspects runtime.GOOS/runtime.GOARCH rather than using build tags so
 // the whole package compiles unchanged on every target.
 func Platform() (Method, string) {
-	return platform(runtime.GOOS, runtime.GOARCH)
+	if brew, err := runningBrew(); err != nil {
+		return MethodUnsupported, err.Error()
+	} else if brew != nil {
+		return MethodHomebrew, ""
+	}
+	method, reason := platform(runtime.GOOS, runtime.GOARCH)
+	if method == MethodHomebrew {
+		return MethodUnsupported, reason
+	}
+	return method, reason
 }
 
 func platform(goos, goarch string) (Method, string) {
 	switch {
 	case goos == "darwin":
-		// install.sh redirects macOS users to Homebrew, so the binary a mac
-		// user is running is brew-managed; replacing it behind brew's back
-		// would leave the formula and the installed binary out of sync.
-		return MethodHomebrew, "Installed via Homebrew — run `brew upgrade chiso` to update."
+		// The macOS CLI requires a verified Homebrew install for in-app updates.
+		return MethodHomebrew, "Update using the original installer."
 	case goos == "linux" && (goarch == "amd64" || goarch == "arm64"):
 		return MethodBinary, ""
 	default:

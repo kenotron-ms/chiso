@@ -27,6 +27,7 @@ import (
 	"github.com/kenotron-ms/chiso/internal/service"
 	"github.com/kenotron-ms/chiso/internal/sessiond"
 	"github.com/kenotron-ms/chiso/internal/transport"
+	"github.com/kenotron-ms/chiso/internal/update"
 	webstatic "github.com/kenotron-ms/chiso/web"
 )
 
@@ -844,8 +845,9 @@ func runInstall(cfg Config) error {
 	effectiveAddr, addrSrc := resolveAddr("", srvCfg.Addr)
 
 	svcCfg := service.ServiceConfig{
-		Addr:  effectiveAddr,
-		Force: cfg.Force,
+		BinaryPath: update.HomebrewExecutable(),
+		Addr:       effectiveAddr,
+		Force:      cfg.Force,
 	}
 	if err := service.Install(svcCfg); err != nil {
 		return err
