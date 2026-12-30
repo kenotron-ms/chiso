@@ -88,7 +88,13 @@ func (d *desktopServer) installed() (bool, error) {
 	return true, nil
 }
 
-func (d desktopServer) install() error {
+func (d desktopServer) port() int {
+	_, port, _ := net.SplitHostPort(d.address)
+	n, _ := strconv.Atoi(port)
+	return n
+}
+
+func (d desktopServer) install(previous string) error {
 	if runtime.GOOS != "darwin" || !loopbackAddress(d.address) {
 		return errors.New("Open local Chiso first")
 	}
@@ -141,7 +147,14 @@ func (d desktopServer) install() error {
 	if _, err := serviceCommand("/usr/bin/plutil", "-lint", f.Name()); err != nil {
 		return errors.New("Invalid login item")
 	}
-	return os.Link(f.Name(), d.plist)
+	if previous == "" {
+		return os.Link(f.Name(), d.plist)
+	}
+	current := d
+	if ok, err := current.installed(); err != nil || !ok || current.address != previous {
+		return errors.New("Login item changed. Reopen Settings")
+	}
+	return os.Rename(f.Name(), d.plist)
 }
 
 func (d desktopServer) domain() string  { return "gui/" + strconv.Itoa(os.Getuid()) }
@@ -175,7 +188,42 @@ func (d desktopServer) job() (string, error) {
 	return fields["pid"], nil
 }
 
-func (d desktopServer) start() error {
+// launchd can still own the previous port after an app crash between
+// saving the new plist and Quit. Reconnect only to its verified listener.
+func (d *desktopServer) listener(pid string) bool {
+	n, err := strconv.Atoi(pid)
+	if err != nil || n <= 1 {
+		return false
+	}
+	out, err := serviceCommand("/usr/sbin/lsof", "-nP", "-a", "-p", pid, "-i4TCP", "-sTCP:LISTEN", "-Fn")
+	if err != nil {
+		return false
+	}
+	var address string
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "n") {
+			continue
+		}
+		candidate := strings.TrimPrefix(line, "n")
+		if !loopbackAddress(candidate) {
+			continue
+		}
+		if candidate == d.address {
+			return true
+		}
+		if address != "" && address != candidate {
+			return false
+		}
+		address = candidate
+	}
+	if address == "" {
+		return false
+	}
+	d.address = address
+	return true
+}
+
+func (d *desktopServer) start() error {
 	pid, err := d.job()
 	if err != nil {
 		return err
@@ -195,15 +243,13 @@ func (d desktopServer) start() error {
 		if err != nil {
 			return err
 		}
-		if n, e := strconv.Atoi(pid); e == nil && n > 1 {
-			_, port, _ := net.SplitHostPort(d.address)
-			owner, e := serviceCommand("/usr/sbin/lsof", "-nP", "-t", "-a", "-p", pid, "-iTCP@127.0.0.1:"+port, "-sTCP:LISTEN")
-			if e == nil && strings.TrimSpace(owner) == pid {
-				if r, e := client.Get("http://" + d.address + "/api/health"); e == nil {
-					r.Body.Close()
-					if r.StatusCode == 200 {
-						return nil
-					}
+		candidate := *d
+		if candidate.listener(pid) {
+			if r, e := client.Get("http://" + candidate.address + "/api/health"); e == nil {
+				r.Body.Close()
+				if r.StatusCode == 200 {
+					d.address = candidate.address
+					return nil
 				}
 			}
 		}
@@ -216,6 +262,15 @@ func (d desktopServer) stop() error {
 	if _, err := d.job(); err != nil {
 		return err
 	}
-	_, err := serviceCommand("/bin/launchctl", "bootout", d.service())
-	return err
+	if _, err := serviceCommand("/bin/launchctl", "bootout", d.service()); err != nil {
+		return err
+	}
+	// bootout may return before the old label disappears.
+	for range 50 {
+		if _, err := serviceCommand("/bin/launchctl", "print", d.service()); err != nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return errors.New("Still stopping the background server")
 }

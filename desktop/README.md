@@ -5,8 +5,16 @@ window. It starts its own loopback listener when the app launches, with config,
 terminal sessions, and durable data in `~/Library/Application Support/muxterm-desktop/local`.
 The native title bar shares chiso's colors, including when the theme changes.
 In **Settings → About**, turn on **Run server in background**. The same
-switch is available in **Chiso → Connection and ports…**. On Quit, Chiso hands the same local address and data
-folder to a per-user macOS LaunchAgent. It starts again when you log in.
+switch is available in **Chiso → Connection and ports…**. The service starts on Quit and at login.
+It uses the desktop data folder and listens only on this Mac.
+
+**Server port** defaults to **8311** for new services. Existing services keep
+their saved port. To change it, enter an available port from 1024 to 65535
+and choose **Save port**. Quit Chiso to apply the change. If the CLI already
+uses 8311, choose another port. The browser address is
+`http://127.0.0.1:<port>/`. The setting survives disabling and re-enabling
+the service. With the service off, the desktop app uses a temporary port.
+
 Reopening the app connects to that server. **Open in browser** opens the
 same workspace. Turn the switch off to stop the service on the next Quit.
 The app must stay in its installed location. macOS can manage the login item

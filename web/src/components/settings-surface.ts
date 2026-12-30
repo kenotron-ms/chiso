@@ -20,6 +20,7 @@ import '../ui/status-badge.js';
 import type { ChisoUISelect } from '../ui/select.js';
 import '../ui/switch.js';
 import '../ui/text-field.js';
+import type { ChisoUITextField } from '../ui/text-field.js';
 import '../ui/theme-choice.js';
 import { FONT_FAMILIES } from '../lib/fonts.js';
 import { type ResolvedConfig } from '../lib/config.js';
@@ -602,6 +603,8 @@ export class ChisoSettingsSurface extends LitElement {
 
     .application-version { margin:var(--ui-space-7) 0 var(--ui-space-6); font-size:var(--ui-text-3xl); font-weight:600; color:var(--ui-text); }
     .application-actions { display:flex; flex-wrap:wrap; gap:var(--ui-space-5); margin:var(--ui-space-6) 0; }
+    .server-port { display:flex; align-items:end; gap:var(--ui-space-4); margin-top:var(--ui-space-5); }
+    .server-port chiso-ui-text-field { max-width:var(--ui-picker-trigger-compact-width); }
     .automatic-update-setting { margin:var(--ui-space-7) 0; padding:var(--ui-space-6) 0; border-top:1px solid var(--ui-border); border-bottom:1px solid var(--ui-border); }
     .automatic-update-setting p { margin:var(--ui-space-3) 0 0; color:var(--ui-text-muted); line-height:1.5; }
     .automatic-update-setting chiso-ui-feedback { display:block; margin-top:var(--ui-space-4); }
@@ -659,32 +662,42 @@ export class ChisoSettingsSurface extends LitElement {
     const detail = (event as CustomEvent<AutomaticUpdateStatus>).detail;
     if (detail && typeof detail.eligible === 'boolean') this._automaticUpdate = detail;
   };
-  @state() private _macServer: {enabled:boolean;running:boolean} | null = null;
+  @state() private _serverPortDraft?:string;
+  @state() private _macServer: {enabled:boolean;running:boolean;port:number;pending:boolean} | null = null;
   @state() private _macServerBusy=false;
   @state() private _macServerError='';
   private _macServerRequest='';
   private _macServerTimer?:number;
   private _onMacServer=(event:Event)=>{
-    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;error?:string}>).detail;
+    const result=(event as CustomEvent<{id:string;enabled:boolean;running:boolean;port:number;pending:boolean;error?:string}>).detail;
     if(!result || !this._macServerRequest || result.id!==this._macServerRequest)return;
     this._macServerRequest='';
     clearTimeout(this._macServerTimer);
+    if(this._macServerBusy&&!result.error)this._serverPortDraft=undefined;
     this._macServerBusy=false;
     this._macServerError=result.error||'';
     if(!result.error)this._macServer=result;
   };
-  private _requestMacServer(enabled?:boolean){
+  private _saveServerPort(){
+    const value=this._serverPortDraft||'';
+    if(!/^\d+$/.test(value)||Number(value)<1024||Number(value)>65535){
+      this._macServerError='Use a port from 1024 to 65535';
+      return;
+    }
+    this._requestMacServer(undefined,Number(value));
+  }
+  private _requestMacServer(enabled?:boolean,port?:number){
     if(!macAppVersion()||!window.__muxtermDesktopBrowser||this._macServerBusy)return;
     const id=crypto.randomUUID();
     this._macServerRequest=id;
-    this._macServerBusy=enabled!==undefined;
+    this._macServerBusy=enabled!==undefined||port!==undefined;
     clearTimeout(this._macServerTimer);
     this._macServerTimer=window.setTimeout(()=>{
       this._macServerRequest='';
       if(this._macServerBusy)this._macServerError='Reopen Settings to check the server';
       this._macServerBusy=false;
     },10000);
-    window.__muxtermDesktopBrowser.send({type:enabled===undefined?'mac-server-status':'mac-server-set',id,enabled});
+    window.__muxtermDesktopBrowser.send({type:port!==undefined?'mac-server-port':enabled===undefined?'mac-server-status':'mac-server-set',id,enabled,port});
   }
   private _refreshMacServer=()=>{if(this._section==='about')this._requestMacServer();};
   @state() private _macUpdateStatus: MacUpdateStatus | null = null;
@@ -894,6 +907,8 @@ export class ChisoSettingsSurface extends LitElement {
   private _renderAbout() {
     const status = this._updateStatus;
     const macVersion = macAppVersion();
+    const serverPort=String(this._macServer?.port||'');
+    const portChanged=this._serverPortDraft!==undefined&&this._serverPortDraft!==serverPort;
     const macStatus = this._macUpdateStatus;
     const automatic = this._automaticUpdate;
     const checkedAt = automatic?.lastCheck ? new Date(automatic.lastCheck).toLocaleString() : 'Never';
@@ -925,10 +940,17 @@ export class ChisoSettingsSurface extends LitElement {
       <chiso-ui-feedback class="settings-feedback" kind=${macVersion ? this._updateError || macStatus?.phase === 'error' ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : macStatus?.phase === 'available' ? 'info' : 'success' : this._updateError || status?.error ? 'error' : this._checkingVersion || this._installingUpdate ? 'loading' : status?.updateAvailable ? 'info' : 'success'} density="compact">${message}</chiso-ui-feedback>
       ${macVersion && (this._macServer || this._macServerError) ? html`<div class="automatic-update-setting">
         <chiso-ui-switch layout="row" label="Run server in background" .checked=${!!this._macServer?.enabled}
-          ?disabled=${this._macServerBusy || !this._macServer}
+          ?disabled=${this._macServerBusy || !this._macServer || portChanged}
           @change=${(event: CustomEvent<{checked:boolean}>)=>this._requestMacServer(event.detail.checked)}></chiso-ui-switch>
-        <p>${this._macServer?.enabled ? this._macServer.running ? 'Running · Starts at login' : 'Starts on Quit and at login'
+        <p>${this._macServer?.pending ? 'Port changes on Quit' : this._macServer?.enabled ? this._macServer.running ? 'Running · Starts at login' : 'Starts on Quit and at login'
           : this._macServer?.running ? 'Stops on Quit' : 'Starts at login · Stays on after Quit'}</p>
+        ${serverPort?html`<div class="server-port">
+          <chiso-ui-text-field label="Server port" type="number" .value=${this._serverPortDraft??serverPort}
+            ?disabled=${this._macServerBusy}
+            @input=${(e:Event)=>{const value=(e.currentTarget as ChisoUITextField).value;this._serverPortDraft=value===serverPort?undefined:value;this._macServerError='';}}
+            @keydown=${(e:KeyboardEvent)=>{if(e.key==='Enter'&&portChanged)this._saveServerPort();if(e.key==='Escape')this._serverPortDraft=undefined;}}></chiso-ui-text-field>
+          <chiso-ui-button variant="secondary" ?disabled=${!portChanged||this._macServerBusy} @click=${()=>this._saveServerPort()}>Save port</chiso-ui-button>
+        </div>`:nothing}
         ${this._macServerError?html`<chiso-ui-feedback kind="error" density="compact">${this._macServerError}</chiso-ui-feedback>`:nothing}
       </div>`:nothing}
       <div class="automatic-update-setting">

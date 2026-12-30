@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,10 +24,12 @@ type runningLocal struct {
 }
 
 type LocalStatus struct {
-	Installed  bool   `json:"installed"`
-	Background bool   `json:"background"`
-	URL        string `json:"url"`
-	Error      string `json:"error"`
+	Port        int    `json:"port"`
+	PortPending bool   `json:"portPending"`
+	Installed   bool   `json:"installed"`
+	Background  bool   `json:"background"`
+	URL         string `json:"url"`
+	Error       string `json:"error"`
 }
 
 func (c *Companion) GetLocalStatus(token string) (LocalStatus, error) {
@@ -43,17 +46,53 @@ func (c *Companion) GetLocalStatus(token string) (LocalStatus, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	status := LocalStatus{Installed: installed, Error: c.localError}
+	status := LocalStatus{Installed: installed, Error: c.localError, Port: c.settings.backgroundPort()}
+	if installed {
+		status.Port = d.port()
+	}
 	if c.local != nil {
 		status.URL = c.local.url
 		status.Background = c.local.service
+		status.PortPending = installed && status.Background && status.URL != "http://"+d.address+"/"
 	}
 	return status, nil
 }
 
-// Change ownership at Quit so enabling the login item never cuts off an
-// active request or rewrites an open window's origin.
+// Match the CLI default (internal/config.DefaultAddr). Foreground-only
+// windows still use an isolated temporary listener alongside any CLI service.
+func (s Settings) backgroundPort() int {
+	if s.ServerPort == 0 {
+		return 8311
+	}
+	return s.ServerPort
+}
+
+func (c *Companion) rememberPort(port int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.settings.ServerPort == port {
+		return nil
+	}
+	next := c.settings
+	next.ServerPort = port
+	if err := writeSettings(next); err != nil {
+		return err
+	}
+	c.settings = next
+	return nil
+}
+
 func (c *Companion) SetBackgroundServer(token string, enabled bool) (LocalStatus, error) {
+	return c.configureServer(token, &enabled, nil)
+}
+
+func (c *Companion) SetServerPort(token string, port int) (LocalStatus, error) {
+	return c.configureServer(token, nil, &port)
+}
+
+// The installed plist is authoritative, including older randomly chosen
+// ports. Change its next launch without interrupting the current listener.
+func (c *Companion) configureServer(token string, enabled *bool, port *int) (LocalStatus, error) {
 	if err := c.authorize(token); err != nil {
 		return LocalStatus{}, err
 	}
@@ -67,27 +106,48 @@ func (c *Companion) SetBackgroundServer(token string, enabled bool) (LocalStatus
 	if err != nil {
 		return LocalStatus{}, err
 	}
-	if installed != enabled {
-		if enabled {
-			c.mu.Lock()
-			running := c.local
-			c.mu.Unlock()
-			if running == nil {
-				return LocalStatus{}, fmt.Errorf("Open local Chiso first")
-			}
-			u, err := url.Parse(running.url)
-			if err != nil {
-				return LocalStatus{}, err
-			}
-			d.address = u.Host
-			if err := d.install(); err != nil {
-				return LocalStatus{}, err
-			}
-		} else {
-			if err := os.Remove(d.plist); err != nil {
-				return LocalStatus{}, err
-			}
+	if enabled != nil && *enabled == installed {
+		return c.GetLocalStatus(token)
+	}
+	if enabled != nil && !*enabled {
+		if err := c.rememberPort(d.port()); err != nil {
+			return LocalStatus{}, err
 		}
+		if err := os.Remove(d.plist); err != nil {
+			return LocalStatus{}, err
+		}
+		return c.GetLocalStatus(token)
+	}
+	c.mu.Lock()
+	running := c.local
+	next := c.settings.backgroundPort()
+	c.mu.Unlock()
+	if port != nil {
+		next = *port
+	}
+	addr := "127.0.0.1:" + strconv.Itoa(next)
+	if !loopbackAddress(addr) {
+		return LocalStatus{}, fmt.Errorf("Use a port from 1024 to 65535")
+	}
+	if installed && addr == d.address {
+		return c.GetLocalStatus(token)
+	}
+	if running == nil || running.url != "http://"+addr+"/" {
+		probe, err := net.Listen("tcp4", addr)
+		if err != nil {
+			return LocalStatus{}, fmt.Errorf("Port %d unavailable", next)
+		}
+		_ = probe.Close()
+	}
+	if !installed && enabled == nil {
+		err = c.rememberPort(next)
+	} else {
+		previous := d.address
+		d.address = addr
+		err = d.install(previous)
+	}
+	if err != nil {
+		return LocalStatus{}, err
 	}
 	return c.GetLocalStatus(token)
 }

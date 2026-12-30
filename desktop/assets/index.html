@@ -37,6 +37,8 @@
     .service input::before { content:""; display:block; width:16px; height:16px; border-radius:50%; background:white; }
     .service input:checked { background:#3975cc; }
     .service input:checked::before { transform:translateX(16px); }
+    #server-port { flex:none; width:100px; }
+    .row label { margin:0; }
     #service-status { margin-top:4px; }
     button:disabled { opacity:.55; cursor:default; }
     .checkbox-row { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
@@ -61,6 +63,11 @@
         <strong>Run server in background</strong>
         <input id="login-service" type="checkbox" role="switch" disabled>
       </label>
+      <form class="row" id="port-form">
+        <label for="server-port">Server port</label>
+        <input id="server-port" type="number" min="1024" max="65535" required disabled>
+        <button id="save-port" class="secondary" disabled>Save port</button>
+      </form>
       <p class="hint" id="service-status" role="status">Starts at login · Stays on after Quit</p>
     </section>
 
@@ -110,24 +117,50 @@
     ));
     let installed = false;
     const service = $('login-service');
+    const port = $('server-port');
+    let savedPort = '';
+    let saving = false;
+    let unavailable = true;
+    const portControls = () => {
+      const changed = port.value !== savedPort;
+      service.disabled = saving || unavailable || changed;
+      port.disabled = saving;
+      $('save-port').disabled = saving || !changed;
+    };
     const showLocal = local => {
+      const dirty = port.value !== savedPort;
+      savedPort = String(local.port);
+      if (!dirty || saving) port.value = savedPort;
       installed = local.installed;
       $('local-status').textContent = local.url ? `Running at ${local.url}` : local.error || 'Local server unavailable';
       $('quit-settings').hidden = installed;
-      $('service-status').textContent = installed
+      $('service-status').textContent = local.portPending ? 'Port changes on Quit' : installed
         ? local.background ? 'Running · Starts at login' : 'Starts on Quit and at login'
         : local.background ? 'Stops on Quit' : 'Starts at login · Stays on after Quit';
       service.checked = installed;
-      service.disabled = !installed && !local.url;
+      unavailable = !installed && !local.url;
+      portControls();
     };
     window.addEventListener('focus', async () => {
       if (service.disabled) return;
       try { showLocal(await call('GetLocalStatus')); } catch { /* Keep the previous value. */ }
     });
+    port.addEventListener('input', portControls);
+    $('port-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving || savedPort === port.value) return;
+      saving = true;
+      portControls();
+      try { showLocal(await call('SetServerPort', port.valueAsNumber)); }
+      catch (error) { $('service-status').textContent = error?.message || 'Check the server port'; }
+      finally { saving = false; portControls(); }
+    });
     service.addEventListener('change', async () => {
-      service.disabled = true;
+      saving = true;
+      portControls();
       try { showLocal(await call('SetBackgroundServer', service.checked)); }
-      catch (error) { service.checked = installed; $('service-status').textContent = error?.message || 'Check Login Items'; service.disabled = false; }
+      catch (error) { service.checked = installed; $('service-status').textContent = error?.message || 'Check Login Items'; }
+      finally { saving = false; portControls(); }
     });
     $('open-browser').addEventListener('click', () => act(() => call('OpenMuxtermBrowser'), 'Opened in browser.'));
     $('open-window').addEventListener('click', () => act(() => call('OpenMuxtermWindow'), 'Opened local Chiso.'));
