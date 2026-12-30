@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { join, delimiter, isAbsolute } from 'node:path';
 import * as acp from '@agentclientprotocol/sdk';
+import { userMcpServers } from './user-mcp.mjs';
 import { acknowledgeInboxReminder, readInboxReminder } from './inbox-reminder.mjs';
 import { connectionProfiles, chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
 
@@ -208,7 +209,7 @@ export async function stopACPRuntimes() {
 }
 
 export function connectorServers(mcpBin, originFile, harness = '') {
-  if (!mcpBin) return [];
+  if (!mcpBin) return userMcpServers();
   const stateDir = instanceStateDir();
   const connectionDir = join(stateDir, 'sdk-chat', 'connections');
   const envEntries = keys => keys.filter(name => process.env[name])
@@ -228,7 +229,7 @@ export function connectorServers(mcpBin, originFile, harness = '') {
   if (existsSync(join(connectionDir, 'microsoft-graph', 'personal', 'enabled')))
     servers.push({ name: 'microsoft_personal', command: mcpBin, args: ['connection-mcp', 'microsoft-personal'],
       env: [...localEnv, ...envEntries(['PATH', 'HOME'])] });
-  return servers;
+  return [...servers, ...userMcpServers()];
 }
 
 export function antigravityCommand() {

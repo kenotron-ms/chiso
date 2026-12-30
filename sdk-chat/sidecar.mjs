@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { CodexStream, observeCodexRuntime, codexMemoryDefaults, codexAuthenticated, stopCodexRuntime, purgeCodexThread, inspectCodexTurn, inspectCodexGoal } from './codex-stream.mjs';
 import { chisoEnv, instanceStateDir, instanceMcpEnv } from './instance-xdg.mjs';
+import { userMcpServerMap } from './user-mcp.mjs';
 import { bindClaudeGoal, readClaudeGoal } from './claude-goal.mjs';
 import { saveGoalReceipt, readGoalReceipt } from './goal-receipt.mjs';
 import { CopilotStream, observeCopilotRuntime, copilotAuthenticated, stopCopilotClient, purgeCopilotSession, inspectCopilotGoal } from './copilot-stream.mjs';
@@ -228,7 +229,7 @@ async function runClaude(s) {
     pathToClaudeCodeExecutable: agentCommand('claude', 'MUXTERM_CLAUDE_COMMAND'),
     model: s.model || undefined,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Before your first tool call for a user request, give the user one brief, concrete progress update describing your next action. During longer work, give further updates at meaningful milestones. Keep private reasoning private.' + (s.developerInstructions ? `\n\n${s.developerInstructions}` : '') + reference },
-    mcpServers: { chiso: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], env: { ...chisoMcpEnv, CHISO_CHAT_ORIGIN_FILE: s.originFile, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
+    mcpServers: { ...userMcpServerMap(), chiso: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['mcp'], env: { ...chisoMcpEnv, CHISO_CHAT_ORIGIN_FILE: s.originFile, MUXTERM_CHAT_ORIGIN_FILE: s.originFile } },
       ...(existsSync(githubMarker) ? { github: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'github'], env: githubMcpEnv } } : {}),
       ...(existsSync(join(microsoftRoot, 'personal', 'enabled')) ? { microsoft_personal: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'microsoft-personal'], env: microsoftMcpEnv } } : {}),
       ...(existsSync(remoteConnectionFile) ? { remote: { command: chisoEnv('MUXTERM_CHAT_MCP_BIN'), args: ['connection-mcp', 'remote'], env: chisoMcpEnv } } : {}) },
