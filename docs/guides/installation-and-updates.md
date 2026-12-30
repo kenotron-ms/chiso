@@ -146,10 +146,11 @@ Before running tests or browser verification on a machine with chiso installed, 
 
 ## Agent package update checks
 
-Agent version checks use `npm view <package> version --json`, inheriting the
-server process's working directory and environment. npm resolves
-`npm_config_registry`, project, user and global `.npmrc` settings, scoped
-registries, authentication, certificates and proxies. To override the registry,
+npm package version checks use `npm --global view <package> version --json`,
+inheriting the server process's environment. Like `npm install -g`, these
+checks use npm's user and global configuration, including scoped registries,
+authentication, certificates and proxies. Project `.npmrc` files do not apply
+to global installs or their update checks. To override the registry,
 configure npm for the account running the server (or set `npm_config_registry`
 in that process's environment). No separate public-registry fallback is used.
 
@@ -161,13 +162,16 @@ starting the server:
 disabled = true
 ```
 
-This also applies to **Refresh agent scan**. Installed CLI versions are still
-inspected locally. File changes take effect on the next server start.
+This also applies when refreshing an agent's status in **Settings → AI**.
+Installed CLI versions are still inspected locally. File changes take effect on
+the next server start.
 
-Successful checks run every 15 minutes. A failed package check logs one generic
-message per failure streak, waits one hour, then doubles the delay on subsequent
-failures up to 24 hours. Refreshing the scan respects this delay. A successful
-check resets the delay. npm output and registry credentials are not logged.
+Version checks run for the selected agent; opening the agent catalog does not
+start a background registry scan. npm metadata failures log one generic message
+per package failure streak, wait one hour, then double the delay on subsequent
+failures up to 24 hours. Refreshing the agent's status respects this delay. A
+successful check resets the delay. npm output and registry credentials are not
+logged.
 
 Chiso does not query PyPI or uv indexes for agent versions. Python package
 installation continues through its package manager and its own index settings.
