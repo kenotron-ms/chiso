@@ -12,7 +12,7 @@ import '../ui/select.js';
 
 export const CONTINUATION_HARNESSES = ['codex', 'opencode', 'claude', 'amplifier-unified', 'antigravity', 'copilot', 'pi', 'deepseek', 'crush'] as const;
 type Destination = (typeof CONTINUATION_HARNESSES)[number];
-export type ContinuationCatalog = { model: string; effort: string; provider?: string; providers?: string[]; models: { id: string; label: string; efforts: string[]; defaultEffort: string }[] };
+export type ContinuationCatalog = { model: string; effort?: string; provider?: string; providers?: string[]; models: { id: string; label: string; efforts?: string[]; defaultEffort?: string }[] };
 
 @customElement('chiso-chat-continuation')
 export class ChisoChatContinuation extends LitElement {
@@ -100,6 +100,10 @@ export class ChisoChatContinuation extends LitElement {
     const source = this.source;
     const destination=this.destination;
     if (!source) return;
+    const sameHarness = destination === source.harness;
+    if (sameHarness && !provider) provider = source.provider || '';
+    const sameProvider = sameHarness && (!source.provider || provider === source.provider);
+    if (sameProvider && !model) model = source.model || '';
     const read = async (provider: string) => {
       const params = new URLSearchParams({harness:destination, projectPath:source.projectPath, model, provider});
       const response = await fetch(apiPath(`/api/sdk-chat-catalog?${params}`), {cache:'no-store'});
@@ -113,8 +117,12 @@ export class ChisoChatContinuation extends LitElement {
     if (!catalog.models.length) throw new Error('The destination returned no available models.');
     this.provider = catalog.provider || provider;
     this.catalog = catalog;
-    this.model = catalog.models.some(option => option.id === catalog.model) ? catalog.model : catalog.models[0].id;
-    this.effort = '';
+    const selected = catalog.models.find(option => option.id === model)
+      ?? catalog.models.find(option => option.id === catalog.model)
+      ?? catalog.models[0];
+    this.model = selected.id;
+    this.effort = sameProvider && selected.id === source.model && source.effort && selected.efforts?.includes(source.effort)
+      ? source.effort : '';
   }
 
   private async chooseDestination(destination: Destination) {
@@ -151,10 +159,13 @@ export class ChisoChatContinuation extends LitElement {
     this.switching = true;
     this.error = '';
     try {
+      // An unchanged fork inherits its settings without a second catalog lookup.
+      const inherit = this.destination === source.harness && this.provider === source.provider &&
+        this.model === source.model && this.effort === (source.effort || '');
       const response = await fetch(`${this.endpoint}/branch`, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({...this.point, mode:this.point?.content ? 'edit' : 'fork', clientRef:this.clientRef,
-          harness:this.destination, provider:this.provider, model:this.model, effort:this.effort}),
+          harness:this.destination, ...(inherit ? {} : {provider:this.provider, model:this.model, effort:this.effort})}),
       });
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not fork chat.');
       const chat = await response.json() as SDKChat;
@@ -194,7 +205,7 @@ export class ChisoChatContinuation extends LitElement {
               @change=${(event: Event) => void this.changeCatalog('', (event.target as ChisoUISelect).value)}></chiso-ui-select>` : nothing}
           <chiso-ui-select label="Model" aria-label="Model" .value=${model} .options=${this.catalog.models.map(option => ({value:option.id,label:option.label}))}
             ?disabled=${!enabled} @change=${(event: Event) => void this.chooseModel((event.target as ChisoUISelect).value)}></chiso-ui-select>
-          ${selected?.efforts.length ? html`<chiso-ui-select label="Effort" aria-label="Effort" .value=${this.effort}
+          ${selected?.efforts?.length ? html`<chiso-ui-select label="Effort" aria-label="Effort" .value=${this.effort}
             .options=${[{value:'',label:'Model default'}, ...selected.efforts.filter(value => value !== 'default').map(value => ({value,label:value}))]} ?disabled=${!enabled}
             @change=${(event: Event) => { this.effort = (event.target as ChisoUISelect).value; }}></chiso-ui-select>` : nothing}
         ` : nothing}
