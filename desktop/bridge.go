@@ -151,6 +151,30 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			}
 			return
 		}
+		if message.Type == "mac-server-status" || message.Type == "mac-server-set" {
+			allowed := serverURL == localURL && localURL != ""
+			c.bridgeMu.Unlock()
+			if !allowed || message.ID == "" || len(message.ID) > 100 {
+				return
+			}
+			var status LocalStatus
+			var err error
+			if message.Type == "mac-server-set" {
+				if message.Enabled == nil {
+					return
+				}
+				status, err = c.SetBackgroundServer(c.token, *message.Enabled)
+			} else {
+				status, err = c.GetLocalStatus(c.token)
+			}
+			result := map[string]any{"id": message.ID, "enabled": status.Installed, "running": status.Background}
+			if err != nil {
+				result["error"] = err.Error()
+			}
+			data, _ := json.Marshal(result)
+			c.evalChisoJS("window.dispatchEvent(new CustomEvent('chiso-mac-server', {detail:" + string(data) + "}))")
+			return
+		}
 		if message.Type == "mac-auto-status" || message.Type == "mac-auto-set" {
 			allowed := serverURL == localURL && localURL != ""
 			c.bridgeMu.Unlock()

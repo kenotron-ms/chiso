@@ -97,6 +97,11 @@ jobs:
           echo "archive=desktop/bin/Muxterm-macos-${ARCHIVE_ARCH}.zip" >> "$GITHUB_OUTPUT"
           echo "arch=${ARCHIVE_ARCH}" >> "$GITHUB_OUTPUT"
 
+      - name: Verify desktop server login item
+        env:
+          CHISO_RUNNER_KIND: ${{ runner.environment }}
+        run: bash desktop/verify-background-server-mac.sh
+
       - name: Verify Mac Quit and background session choice
         run: bash desktop/verify-quit-mac.sh
 
