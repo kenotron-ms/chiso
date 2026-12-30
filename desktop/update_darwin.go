@@ -207,7 +207,9 @@ func (c *Companion) runMacUpdate(parent context.Context, action string) {
 		}
 		base.Phase = "restarting"
 		c.emitMacUpdate(base)
+		c.replacingApp.Store(true)
 		if err := c.app.Updater.Restart(ctx); err != nil {
+			c.replacingApp.Store(false)
 			base.Phase, base.Error = "error", fmt.Sprintf("Could not restart into Mac update: %v", err)
 			if releaseErr := c.releaseMacHostSafety(token); releaseErr != nil {
 				base.Error += "; could not release the temporary terminal gate: " + releaseErr.Error()
@@ -218,7 +220,9 @@ func (c *Companion) runMacUpdate(parent context.Context, action string) {
 	}
 	base.Phase = "restarting"
 	c.emitMacUpdate(base)
+	c.replacingApp.Store(true)
 	if err := c.app.Updater.Restart(ctx); err != nil {
+		c.replacingApp.Store(false)
 		base.Phase, base.Error = "error", fmt.Sprintf("Could not restart into Mac update: %v", err)
 		c.emitMacUpdate(base)
 	}

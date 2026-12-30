@@ -4,12 +4,18 @@ This Wails app bundles the full chiso server and opens it locally in a Mac
 window. It starts its own loopback listener when the app launches, with config,
 terminal sessions, and durable data in `~/Library/Application Support/muxterm-desktop/local`.
 The native title bar shares chiso's colors, including when the theme changes.
-**Chiso → Connection and ports… → When quitting** controls whether terminal
-sessions continue after the app closes. On the first Quit with sessions running,
-the app asks and saves the choice. The bundled web server and SSH forwards stop
-on every Quit; the app-owned terminal daemon stops unless Keep Running is chosen.
-Remote chiso URLs and SSH port forwarding remain available in **Connection
-and ports…**; they are optional. The app does not install a system service.
+Under **Chiso → Connection and ports…**, choose **Install** beside
+**Background server**. On Quit, Chiso hands the same local address and data
+folder to a per-user macOS LaunchAgent. It starts again when you log in.
+Reopening the app connects to that server. **Open in browser** opens the
+same workspace. Choose **Remove** to stop the service on the next Quit.
+The app must stay in its installed location. macOS can manage the login item
+under **System Settings → General → Login Items**.
+
+The service uses the included server. Homebrew and the separate CLI
+installation are unchanged. With the service off, **When quitting** controls
+whether terminal sessions continue after the server stops. SSH forwards
+always close with the app.
 
 The download contains no Node.js, npm, Python interpreter, or coding agent SDK
 packages. Terminal workspaces and the browser work without them. Codex, Claude,

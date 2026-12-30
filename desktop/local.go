@@ -15,27 +15,81 @@ import (
 )
 
 type runningLocal struct {
-	cmd  *exec.Cmd
-	url  string
-	done chan struct{}
-	err  error
+	service bool
+	cmd     *exec.Cmd
+	url     string
+	done    chan struct{}
+	err     error
 }
 
 type LocalStatus struct {
-	URL   string `json:"url"`
-	Error string `json:"error"`
+	Installed  bool   `json:"installed"`
+	Background bool   `json:"background"`
+	URL        string `json:"url"`
+	Error      string `json:"error"`
 }
 
 func (c *Companion) GetLocalStatus(token string) (LocalStatus, error) {
 	if err := c.authorize(token); err != nil {
 		return LocalStatus{}, err
 	}
+	d, err := desktopServerPaths()
+	if err != nil {
+		return LocalStatus{}, err
+	}
+	installed, err := d.installed()
+	if err != nil {
+		return LocalStatus{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	status := LocalStatus{Installed: installed, Error: c.localError}
 	if c.local != nil {
-		return LocalStatus{URL: c.local.url}, nil
+		status.URL = c.local.url
+		status.Background = c.local.service
 	}
-	return LocalStatus{Error: c.localError}, nil
+	return status, nil
+}
+
+// Change ownership at Quit so enabling the login item never cuts off an
+// active request or rewrites an open window's origin.
+func (c *Companion) SetBackgroundServer(token string, enabled bool) (LocalStatus, error) {
+	if err := c.authorize(token); err != nil {
+		return LocalStatus{}, err
+	}
+	c.localStartMu.Lock()
+	defer c.localStartMu.Unlock()
+	d, err := desktopServerPaths()
+	if err != nil {
+		return LocalStatus{}, err
+	}
+	installed, err := d.installed()
+	if err != nil {
+		return LocalStatus{}, err
+	}
+	if installed != enabled {
+		if enabled {
+			c.mu.Lock()
+			running := c.local
+			c.mu.Unlock()
+			if running == nil {
+				return LocalStatus{}, fmt.Errorf("Open local Chiso first")
+			}
+			u, err := url.Parse(running.url)
+			if err != nil {
+				return LocalStatus{}, err
+			}
+			d.address = u.Host
+			if err := d.install(); err != nil {
+				return LocalStatus{}, err
+			}
+		} else {
+			if err := os.Remove(d.plist); err != nil {
+				return LocalStatus{}, err
+			}
+		}
+	}
+	return c.GetLocalStatus(token)
 }
 
 // startLocalChiso launches only the server bundled inside this app. All of
@@ -52,21 +106,32 @@ func (c *Companion) startLocalChiso() (string, error) {
 	}
 	c.mu.Unlock()
 
-	configDir, err := os.UserConfigDir()
+	d, err := desktopServerPaths()
 	if err != nil {
 		return "", c.localFailure(err)
 	}
-	root := filepath.Join(configDir, "muxterm-desktop", "local")
+	root := d.root
 	for _, dir := range []string{root, filepath.Join(root, "config"), filepath.Join(root, "data"), filepath.Join(root, "runtime")} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return "", c.localFailure(fmt.Errorf("create local Chiso directory: %w", err))
 		}
 	}
-	executable, err := os.Executable()
+	installed, err := d.installed()
 	if err != nil {
 		return "", c.localFailure(err)
 	}
-	serverPath := filepath.Join(filepath.Dir(executable), "muxterm-server")
+	if installed {
+		if err := d.start(); err != nil {
+			return "", c.localFailure(err)
+		}
+		localURL := "http://" + d.address + "/"
+		c.mu.Lock()
+		c.local = &runningLocal{url: localURL, service: true}
+		c.localError = ""
+		c.mu.Unlock()
+		return localURL, nil
+	}
+	serverPath := d.binary
 	if _, err := os.Stat(serverPath); err != nil {
 		return "", c.localFailure(fmt.Errorf("bundled Chiso server is missing: %w", err))
 	}
@@ -86,7 +151,7 @@ func (c *Companion) startLocalChiso() (string, error) {
 		}
 		cmd := exec.Command(serverPath, "app-serve", "--addr", addr)
 		configureLocalServerProcess(cmd)
-		cmd.Env = localServerEnv(root, filepath.Dir(executable))
+		cmd.Env = localServerEnv(root, filepath.Dir(serverPath))
 		cmd.Stdout = logFile
 		cmd.Stderr = logFile
 		if err := cmd.Start(); err != nil {
@@ -222,7 +287,7 @@ func (c *Companion) stopLocalChiso() {
 	running := c.local
 	c.local = nil
 	c.mu.Unlock()
-	if running == nil {
+	if running == nil || running.service {
 		return
 	}
 	terminateLocalServerProcess(running.cmd)

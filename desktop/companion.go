@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -64,6 +65,7 @@ type Companion struct {
 	autoMu            sync.Mutex
 	autoRecord        macAutomaticRecord
 	macUpdaterReady   atomic.Bool
+	replacingApp      atomic.Bool
 	autoStop          chan struct{}
 	autoWake          chan struct{}
 	app               *application.App
@@ -186,6 +188,11 @@ func (c *Companion) SaveQuitPreference(token string, keep bool) error {
 }
 
 func (c *Companion) shouldQuit() bool {
+	if d, err := desktopServerPaths(); err == nil {
+		if installed, _ := d.installed(); installed {
+			return true
+		}
+	}
 	c.mu.Lock()
 	preference := c.settings.KeepSessionsOnQuit
 	c.mu.Unlock()
@@ -516,7 +523,34 @@ func (c *Companion) close() {
 	for _, running := range forwards {
 		_ = running.cmd.Process.Kill()
 	}
+	c.localStartMu.Lock()
+	defer c.localStartMu.Unlock()
+	c.mu.Lock()
+	wasService := c.local != nil && c.local.service
+	c.mu.Unlock()
 	c.stopLocalChiso()
+	if d, err := desktopServerPaths(); err == nil {
+		installed, err := d.installed()
+		if err != nil {
+			log.Printf("Check login item: %v", err)
+			return
+		}
+		// During an app swap the replacement app boots the signed new server.
+		if wasService && (!installed || c.replacingApp.Load()) {
+			if err := d.stop(); err != nil {
+				log.Printf("Stop login item: %v", err)
+				return
+			}
+		}
+		if installed {
+			if !wasService && !c.replacingApp.Load() {
+				if err := d.start(); err != nil {
+					log.Printf("Start login item: %v", err)
+				}
+			}
+			return
+		}
+	}
 	if stopSessions {
 		stopOwnedSessiond()
 	}
