@@ -622,6 +622,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("GET /api/sdk-chats/{id}/history", protect(http.HandlerFunc(s.handleSDKChatHistory)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/continue", protect(http.HandlerFunc(s.handleSDKChatContinuation)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/continue", protect(http.HandlerFunc(s.handleSDKChatContinuation)))
+	s.mux.Handle("POST /api/sdk-chats/{id}/rename", protect(http.HandlerFunc(s.handleSDKChatRename)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/branch", protect(http.HandlerFunc(s.handleSDKChatBranch)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/agents", protect(http.HandlerFunc(s.handleSDKChatAgents)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/utility/files", protect(http.HandlerFunc(s.handleSDKUtilityFiles)))

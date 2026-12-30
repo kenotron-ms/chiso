@@ -3649,35 +3649,7 @@ func (s *Server) handleSDKChat(w http.ResponseWriter, r *http.Request) {
 			writeSDKJSON(w, 200, updated)
 			return
 		}
-		if strings.TrimSpace(req.Title) == "" || len([]rune(req.Title)) > 80 {
-			http.Error(w, "title must be 1-80 characters", 400)
-			return
-		}
-		name := strings.TrimSpace(req.Title)
-		nameLock := h.nameLock(id)
-		nameLock.Lock()
-		defer nameLock.Unlock()
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-		defer cancel()
-		if err := h.resume(ctx, c); err != nil {
-			http.Error(w, err.Error(), 502)
-			return
-		}
-		if _, err := h.call(ctx, "title", map[string]any{"sessionId": id, "mode": "manual", "name": name}); err != nil {
-			http.Error(w, err.Error(), 502)
-			return
-		}
-		h.mu.Lock()
-		c.Title, c.TitleSource = name, "manual"
-		err := h.saveLocked(c)
-		updated := *c
-		h.mu.Unlock()
-		if err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		h.appendEvent(sdkEvent{SessionID: id, Type: "session.renamed", Name: name})
-		writeSDKJSON(w, 200, updated)
+		s.renameSDKChat(w, r, id, c, req.Title)
 	case "POST":
 		w.Header().Set("X-Chiso-Input-Outcome", "not-sent")
 		// This endpoint is the browser's direct-input path. Chat MCP callers
@@ -4268,3 +4240,67 @@ func (s *Server) handleSDKChatEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func jsonString(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+func (s *Server) renameSDKChat(w http.ResponseWriter, r *http.Request, id string, c *sdkChat, title string) {
+	h := s.sdkChats
+	if strings.TrimSpace(title) == "" || len([]rune(title)) > 80 {
+		http.Error(w, "title must be 1-80 characters", 400)
+		return
+	}
+	name := strings.TrimSpace(title)
+	nameLock := h.nameLock(id)
+	nameLock.Lock()
+	defer nameLock.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	if err := h.resume(ctx, c); err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	if _, err := h.call(ctx, "title", map[string]any{"sessionId": id, "mode": "manual", "name": name}); err != nil {
+		http.Error(w, err.Error(), 502)
+		return
+	}
+	h.mu.Lock()
+	c.Title, c.TitleSource = name, "manual"
+	err := h.saveLocked(c)
+	updated := *c
+	h.mu.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	h.appendEvent(sdkEvent{SessionID: id, Type: "session.renamed", Name: name})
+	writeSDKJSON(w, 200, updated)
+}
+
+// The narrow MCP route admits title changes only, through the same native
+// rename path used by the browser. It never forwards arbitrary PATCH fields.
+func (s *Server) handleSDKChatRename(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title string `json:"title"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(w, "Expected a title", 400)
+		return
+	}
+	h := s.sdkChats
+	id := r.PathValue("id")
+	h.mu.Lock()
+	if id == "self" {
+		id = h.originTokenChats[r.Header.Get("X-Chiso-Origin")]
+	}
+	c := h.chats[id]
+	h.mu.Unlock()
+	if c == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if c.Purging != "" {
+		http.Error(w, "Chat is being purged", 410)
+		return
+	}
+	s.renameSDKChat(w, r, id, c, body.Title)
+}
