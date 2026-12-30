@@ -228,7 +228,7 @@ static void browserRemove(void* pointer) {
 static void browserShow(void* pointer, bool show) {
     WKWebView* browser = (WKWebView*)pointer;
     if (!show && !browser.hidden) {
-        [browser evaluateJavaScript:@"window[Symbol.for('muxterm.browserAutomation')]?.clearCue?.()"
+        [browser evaluateJavaScript:@"window[Symbol.for('chiso.browserAutomation')]?.clearCue?.()"
                          inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
     }
     browser.hidden = !show;

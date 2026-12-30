@@ -132,7 +132,7 @@ def action(path, command, error=None):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                "params": {"name": "browser_action", "arguments": command}}
     result = subprocess.run(
-        [bundle / "Contents/MacOS/muxterm-server", "mcp"],
+        [bundle / "Contents/MacOS/chiso-server", "mcp"],
         input=json.dumps(request) + "\n",
         capture_output=True, text=True, check=True, timeout=25,
         env={**os.environ, "HOME": str(home), "MUXTERM_BROWSER_CONTROL_SOCKET": path,

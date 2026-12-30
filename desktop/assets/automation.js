@@ -1,5 +1,5 @@
 (command, showCue) => {
-  const stateKey = Symbol.for('muxterm.browserAutomation');
+  const stateKey = Symbol.for('chiso.browserAutomation');
   if (!window[stateKey]) {
     window[stateKey] = {};
     const releaseTarget = event => {

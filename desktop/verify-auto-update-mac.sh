@@ -51,7 +51,7 @@ trap 'kill "$http_pid" 2>/dev/null || true' EXIT
 runtime="$support/local/runtime"
 env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
   XDG_CONFIG_HOME="$support/local/config" XDG_DATA_HOME="$support/local/data" \
-  SHELL=/bin/bash "$app/Contents/MacOS/muxterm-server" sessiond \
+  SHELL=/bin/bash "$app/Contents/MacOS/chiso-server" sessiond \
   > "$RUNNER_TEMP/chiso-mac-auto-sessiond.log" 2>&1 &
 socket="$runtime/chiso/sessiond.sock"
 for _ in {1..50}; do
@@ -59,7 +59,7 @@ for _ in {1..50}; do
   sleep 0.2
 done
 [[ -S "$socket" ]]
-server="$app/Contents/MacOS/muxterm-server"
+server="$app/Contents/MacOS/chiso-server"
 workspace="$(env HOME="$home" XDG_RUNTIME_DIR="$runtime" "$server" workspace create mac-auto-dtu --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["workspaceId"])')"
 env HOME="$home" XDG_RUNTIME_DIR="$runtime" "$server" pane create --workspace "$workspace"
 env HOME="$home" XDG_RUNTIME_DIR="$runtime" "$server" pane send 1 --workspace "$workspace" --text 'sleep 120' --keys Enter

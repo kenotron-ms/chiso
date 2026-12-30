@@ -7,7 +7,7 @@ export HOME="/tmp/mq-${GITHUB_RUN_ID}"
 mkdir -p "$HOME/Library/Application Support/muxterm-desktop/local/runtime"
 settings="$HOME/Library/Application Support/muxterm-desktop/settings.json"
 socket="$HOME/Library/Application Support/muxterm-desktop/local/runtime/chiso/sessiond.sock"
-server="$(pwd)/desktop/bin/Chiso.app/Contents/MacOS/muxterm-server"
+server="$(pwd)/desktop/bin/Chiso.app/Contents/MacOS/chiso-server"
 bundle="$(pwd)/desktop/bin/Chiso.app"
 app="$bundle/Contents/MacOS/chiso"
 
