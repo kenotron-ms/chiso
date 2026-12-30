@@ -431,7 +431,10 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 			}
 		} else if event.Type == "session.uncertain" {
 			terminalNative := document.NativeGoal != nil && (document.NativeGoal.State == "complete" || document.NativeGoal.State == "cancelled")
-			if chat.Harness == "antigravity" && terminalNative && (document.State == "complete" || document.State == "paused" || document.State == "cleared") {
+			if document.Mode == "muxterm-work" || chat.Harness == "antigravity" && terminalNative && (document.State == "complete" || document.State == "paused" || document.State == "cleared") {
+				// Chiso-owned goal authority comes from its control receipts,
+				// independently of input delivery. Control failures already mark
+				// the goal uncertain before emitting this event.
 				// Input/transport uncertainty does not undo an observed native
 				// terminal state or the controller hold over that state.
 				document.ExecutionState = event.Type
@@ -442,6 +445,9 @@ func (h *sdkChatHost) observeGoalLocked(chat *sdkChat, event sdkEvent) bool {
 			document.Gap = event.Message
 		} else {
 			document.ExecutionState = event.Type
+			if event.Type == "turn.completed" {
+				reconcileCompletedWorkGoal(document, event)
+			}
 		}
 		return nil
 	})
