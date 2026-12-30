@@ -148,7 +148,7 @@ class AppTransferActivity : Activity() {
                     busy = false
                     actions.isEnabled = true
                     if (success) {
-                        status.text = if (request == 71) "Imported · "+(if(skippedLinks>0) "Recreate $skippedLinks external links · " else "")+"Reopen Chiso" else "Saved · Keep the file and password private"
+                        status.text = if (request == 71) "Imported · "+(if(skippedLinks>0) "$skippedLinks external "+(if(skippedLinks==1) "link" else "links")+" to recreate · " else "")+"Reopen Chiso" else "Saved · Keep the file and password private"
                         if (request == 71) { actions.removeAllViews(); actions.addView(Button(this).apply { text = "Close Chiso"; setOnClickListener { finishAffinity(); android.os.Process.killProcess(android.os.Process.myPid()) } }) }
                     }
                 }

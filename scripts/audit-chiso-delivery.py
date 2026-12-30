@@ -140,6 +140,25 @@ SCOPED_RULES = {
 }
 
 
+# Runtime and distribution migration uses exact old values. Keep each rule
+# scoped to its reader, writer or upgrade fixture rather than exempting files.
+SCOPED_RULES.update({
+    'internal/identity/paths_test.go': [r'["\x27](?P<legacy>muxterm)["\x27]'],
+    'internal/mcp/tools_feedback.go': [r'(?P<legacy>muxterm)_feedback'],
+    'internal/server/sdk_work_github.go': [r'(?P<legacy>muxterm)%3Awork'],
+    'internal/sessiond/agent_catalog.go': [r'Base\(executable\) == "(?P<legacy>muxterm)"'],
+    'internal/update/homebrew.go': [r'b.formula != "(?P<legacy>muxterm)"'],
+    'sdk-chat/README.md': [r'legacy `(?P<legacy>muxterm)`', r'installed `(?P<legacy>muxterm) mcp`'],
+    'sdk-chat/unified-stream.mjs': [r"[\"'](?P<legacy>muxterm)[\"']",r'(?:command -v|exec) (?P<legacy>muxterm)\b',r'legacy (?P<legacy>muxterm) (?:command|connector)',r'servers[.](?P<legacy>muxterm)',r'named (?P<legacy>muxterm)'],
+    'tools/observe-chiso-android-webview.py': [r'(?P<legacy>muxterm)-(?:app|sdk-chat)'],
+    'tools/verify-chiso-runtime-migration.py': [r'(?P<legacy>muxterm)-(?:app|sdk-chat)'],
+    'web/src/lib/browser-storage.ts': [r'\^(?P<legacy>muxterm)'],
+})
+SCOPED_RULES['.github/workflows/verify-homebrew.yml'] += [
+    r'(?P<legacy>muxterm) version',r'brew uninstall (?P<legacy>muxterm)',
+]
+
+
 def reason(path, text, column=1, token='', named=False, lineno=None):
     if path in SPECIFICATION_FILES:
         return EXACT[path]

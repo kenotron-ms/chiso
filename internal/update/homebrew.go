@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The published formula still owns both chiso and the legacy muxterm command.
+// Upgrade the formula owning this running keg, including legacy installations.
 // Only trust the brew belonging to the running keg, never a PATH match.
 const brewFormula = "kenotron-ms/tap/chiso"
 
