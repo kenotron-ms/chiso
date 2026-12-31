@@ -102,7 +102,7 @@ type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'chang
 type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
 type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
-declare global { interface Window { __chisoChatPopout?: () => void; __chisoDesktopBrowser?: BrowserBridge; __chisoPendingBrowserOpens?: {id:string;url:string;background?:boolean}[]; __chisoBrowserUtilityReady?: boolean } }
+declare global { interface Window { __chisoChatPopout?: () => void; __chisoDesktopBrowser?: BrowserBridge; __chisoPendingBrowserOpens?: {id:string;url:string;sessionId?:string;background?:boolean}[]; __chisoBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'chiso.sdk.utility.tabs.';
 const BROWSER_RECENT_KEY = 'chiso.desktop.browser.recent';
 const TAB_GLYPHS: Record<UtilityTabId, IconNode> = { new:Plus, side:MessageCircleQuestionMark, voice:AudioLines, changes:GitCompare, files:Folder, coordination:CircleDot, pages:NotebookPen, meetings:AudioLines, browser:Globe2, goal:Target, meta:Activity, memory:BookOpen };
@@ -756,7 +756,7 @@ export class ChisoSDKUtility extends LitElement {
     window.addEventListener('chiso-browser-state', this.receiveBrowserState);
     window.addEventListener('chiso-browser-open', this.receiveBrowserOpen as EventListener);
     window.__chisoBrowserUtilityReady = true;
-    for (const detail of window.__chisoPendingBrowserOpens?.splice(0) || []) this.receiveBrowserOpen(new CustomEvent('chiso-browser-open', {detail}));
+    for (const detail of window.__chisoPendingBrowserOpens || []) this.receiveBrowserOpen(new CustomEvent('chiso-browser-open', {detail}));
     this.browserPollTimer = window.setInterval(() => {
       if (this.activeTab === 'browser') this.layoutBrowser();
       else if (this.tabs.some(tab => tab.kind === 'browser')) this.browserSend({type:'status'});
@@ -796,7 +796,7 @@ export class ChisoSDKUtility extends LitElement {
       // A remounted pane can reuse a live native view. After native restart,
       // use a fresh ID so stale references cannot address a recreated view.
       const previous = tab.id;
-      tab.id = crypto.randomUUID();
+      tab.id = (previous.startsWith(this.sessionId + ":") ? this.sessionId + ":" : "") + crypto.randomUUID();
       if (this.activeTabId === previous) this.activeTabId = tab.id;
       changed = true;
     }
@@ -817,8 +817,8 @@ export class ChisoSDKUtility extends LitElement {
     if (changed) { this.saveTabs(); this.paintAll(); }
     if (restoreActive && this.activeTab === 'browser') this.activateBrowser(this.currentTab);
   };
-  private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string;background?:boolean}>) => {
-    if (this.terminalMode) return;
+  private receiveBrowserOpen = (event: CustomEvent<{id:string;url:string;sessionId?:string;background?:boolean}>) => {
+    if (this.terminalMode || (event.detail.sessionId && event.detail.sessionId !== this.sessionId)) return;
     window.__chisoPendingBrowserOpens = window.__chisoPendingBrowserOpens?.filter(item => item.id !== event.detail.id);
     const existing=this.tabs.find(tab=>tab.id===event.detail.id);
     if(existing){if(!event.detail.background)this.selectTab(existing.id);if(window.__chisoDesktopBrowser?.platform==='android')this.browserSend({type:'ack-open',id:existing.id});return;}

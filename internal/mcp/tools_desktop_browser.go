@@ -32,6 +32,20 @@ func desktopBrowserRequest(args map[string]any) (string, error) {
 	if err := refuseRemote(args, "native browser tabs belong to this Chiso app"); err != nil {
 		return "", err
 	}
+	sessionID := ""
+	if identity.Getenv("MUXTERM_CHAT_ORIGIN_TOKEN") != "" || identity.Getenv("MUXTERM_CHAT_ORIGIN_FILE") != "" {
+		data, err := newPublishTools().doRequest(http.MethodGet, "/api/browser-context", nil)
+		if err != nil {
+			return "", err
+		}
+		var origin struct {
+			SessionID string `json:"sessionId"`
+		}
+		if json.Unmarshal(data, &origin) != nil || len(origin.SessionID) != 32 {
+			return "", fmt.Errorf("Chat identity unavailable")
+		}
+		sessionID = origin.SessionID
+	}
 	path, err := desktopBrowserSocketPath()
 	if err != nil {
 		return "", err
@@ -43,10 +57,10 @@ func desktopBrowserRequest(args map[string]any) (string, error) {
 	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}
 	method, endpoint := http.MethodPost, "http://unix/action"
 	var body io.Reader
-	if args["action"] == "tabs" {
+	if args["action"] == "tabs" && sessionID == "" {
 		method, endpoint = http.MethodGet, "http://unix/tabs"
 	} else {
-		command := make(map[string]any)
+		command := map[string]any{"sessionId": sessionID}
 		for _, key := range []string{"action", "id", "url", "background", "selector", "ref", "text", "key", "script", "x", "y", "deltaX", "deltaY"} {
 			if value, exists := args[key]; exists {
 				command[key] = value

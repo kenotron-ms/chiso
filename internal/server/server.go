@@ -456,6 +456,17 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("GET /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("POST /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
+	s.mux.Handle("GET /api/browser-context", protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := s.sdkChats
+		h.mu.Lock()
+		id := h.originTokenChats[r.Header.Get("X-Chiso-Origin")]
+		h.mu.Unlock()
+		if id == "" {
+			http.Error(w, "Chat identity unavailable", http.StatusForbidden)
+			return
+		}
+		writeSDKJSON(w, http.StatusOK, map[string]string{"sessionId": id})
+	})))
 	s.mux.Handle("GET /api/sdk-chats", protect(http.HandlerFunc(s.handleSDKChats)))
 	s.mux.Handle("GET /api/skills", protect(http.HandlerFunc(s.handleSkillsList)))
 	s.mux.Handle("GET /api/connections", protect(http.HandlerFunc(s.handleConnections)))

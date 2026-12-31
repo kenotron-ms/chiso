@@ -130,7 +130,7 @@ func (d desktopServer) install(previous string) error {
 	for _, entry := range localServerEnv(d.root, filepath.Dir(d.binary)) {
 		k, v, _ := strings.Cut(entry, "=")
 		switch k {
-		case "HOME", "PATH", "GH_CONFIG_DIR", "NPM_CONFIG_PREFIX", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME":
+		case "CRUSH_GLOBAL_CONFIG", "CRUSH_GLOBAL_DATA", "HOME", "PATH", "GH_CONFIG_DIR", "NPM_CONFIG_PREFIX", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME":
 			pair(k, v)
 		}
 	}

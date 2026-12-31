@@ -145,12 +145,19 @@ func (r *Runtime) Catalog() Catalog {
 			result.Models = append(result.Models, Model{ID: p.ID + "/" + m.ID, Label: p.Name + " · " + m.Name, Efforts: m.ReasoningEffortLevels()})
 		}
 	}
+	if result.DefaultModel == "" && len(result.Models) > 0 {
+		result.Model = result.Models[0].ID
+		result.DefaultModel = result.Model
+	}
 	return result
 }
 
 func (r *Runtime) Session(ctx context.Context, id, title string) (string, error) {
 	if id != "" {
 		if _, err := r.b.GetSession(ctx, r.ws.ID, id); err != nil {
+			if errors.Is(err, nativesession.ErrNotFound) {
+				return "", errors.New("Crush session unavailable; fork to continue")
+			}
 			return "", err
 		}
 	} else {

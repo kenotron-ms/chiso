@@ -112,6 +112,13 @@ func (h *Host) Call(ctx context.Context, op string, a map[string]any) (json.RawM
 			catalog.Effort = s.effort
 		}
 		s.mu.Unlock()
+		if len(catalog.Models) == 0 {
+			return nil, errors.New("No configured Crush models")
+		}
+		if catalog.DefaultModel == "" {
+			catalog.DefaultModel = catalog.Models[0].ID
+			catalog.Model = catalog.DefaultModel
+		}
 		return json.Marshal(catalog)
 	case "send":
 		input, ok := a["input"].(map[string]any)

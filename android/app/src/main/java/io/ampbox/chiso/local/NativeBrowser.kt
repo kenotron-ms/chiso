@@ -36,7 +36,7 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
     private val tabs = linkedMapOf<String, Tab>()
     private var selected = ""
     var changed: (() -> Unit)? = null
-    var onOpen: ((String,String,Boolean)->Unit)? = null
+    var onOpen: ((String,String,Boolean,String)->Unit)? = null
     var embeddedVisible = false
     private val stopped = AtomicBoolean(false)
     private val serial = Semaphore(1)
@@ -65,7 +65,7 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
     private fun webURL(url: String): Boolean = url == "about:blank" || runCatching { val uri = Uri.parse(url); uri.scheme?.lowercase() in listOf("http", "https") && !uri.host.isNullOrEmpty() && uri.userInfo == null }.getOrDefault(false)
     @Suppress("SetJavaScriptEnabled")
     fun openTab(url: String) { newTab(url, false) }
-    private fun newTab(url: String, background: Boolean, id:String=UUID.randomUUID().toString(), announce:Boolean=true): Tab {
+    private fun newTab(url: String, background: Boolean, id:String=UUID.randomUUID().toString(), announce:Boolean=true, sessionId:String=""): Tab {
         checkMain(); require(tabs.size < 12) { "Close a browser tab" }; require(webURL(url)) { "Use an HTTP or HTTPS URL" }
         val context = MutableContextWrapper(app)
         val view = WebView(context)
@@ -85,8 +85,8 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
         view.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(height,android.view.View.MeasureSpec.EXACTLY))
         view.layout(0,0,width,height)
         val tab = Tab(id, context, view); tabs[tab.id] = tab
-        if (!background || selected.isEmpty()) selected = tab.id
-        view.loadUrl(url); changed?.invoke(); if(announce)onOpen?.invoke(tab.id,url,background); return tab
+        if (!background) selected = tab.id
+        view.loadUrl(url); changed?.invoke(); if(announce)onOpen?.invoke(tab.id,url,background,sessionId); return tab
     }
     fun utilityState():JSONObject { checkMain();return JSONObject().put("tabs",JSONArray(tabs.values.map { tabJSON(it).put("url",it.view.url?.takeUnless{url->url=="about:blank"}?:"") })) }
     fun utilityCommand(command:JSONObject) {
@@ -121,11 +121,12 @@ class NativeBrowser private constructor(private val app: Context) : Closeable {
     }
     private fun execute(command: JSONObject, deadline: Long, cancelled: AtomicBoolean): Any {
         val action = command.optString("action")
-        if (action == "tabs") return ui(deadline, cancelled) { JSONObject().put("tabs", JSONArray(tabs.values.map { tabJSON(it) })) }
-        if (action == "new_tab") return ui(deadline, cancelled) { tabJSON(newTab(command.optString("url", "about:blank"), command.optBoolean("background"))) }
-        val tab = ui(deadline, cancelled) { val id = command.optString("id"); require(id.isNotEmpty()) { "Choose a tab id" }; tabs[id] ?: error("Tab unavailable") }
+        val sessionId = command.optString("sessionId")
+        if (action == "tabs") return ui(deadline, cancelled) { JSONObject().put("tabs", JSONArray(tabs.values.filter { sessionId.isEmpty() || it.id.startsWith("$sessionId:") }.map { tabJSON(it) })) }
+        if (action == "new_tab") return ui(deadline, cancelled) { tabJSON(newTab(command.optString("url", "about:blank"), command.optBoolean("background") || sessionId.isNotEmpty(), id=(if(sessionId.isEmpty()) "" else "$sessionId:")+UUID.randomUUID().toString(), announce=false, sessionId=sessionId).also { onOpen?.invoke(it.id,command.optString("url"),command.optBoolean("background"),sessionId) }) }
+        val tab = ui(deadline, cancelled) { val id = command.optString("id"); require(id.isNotEmpty()) { "Choose a tab id" }; require(sessionId.isEmpty() || id.startsWith("$sessionId:")) { "Tab unavailable" }; tabs[id] ?: error("Tab unavailable") }
         when (action) {
-            "select_tab" -> return ui(deadline, cancelled) { select(tab.id); onOpen?.invoke(tab.id,tab.view.url?:"",false); tabJSON(tab) }
+            "select_tab" -> return ui(deadline, cancelled) { if(sessionId.isEmpty())select(tab.id); onOpen?.invoke(tab.id,tab.view.url?:"",false,sessionId); tabJSON(tab) }
             "navigate" -> return ui(deadline, cancelled) { navigate(tab, command.getString("url")); tabJSON(tab) }
             "back" -> return ui(deadline, cancelled) { tab.view.goBack(); tabJSON(tab) }
             "forward" -> return ui(deadline, cancelled) { tab.view.goForward(); tabJSON(tab) }

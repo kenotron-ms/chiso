@@ -317,13 +317,41 @@ func localServerEnv(root, macOSDir string) []string {
 			ghConfig = filepath.Join(base, "gh")
 		}
 	}
+	// Preserve native Crush configuration before isolating Chiso's own storage.
+	crushConfig := os.Getenv("CRUSH_GLOBAL_CONFIG")
+	if crushConfig == "" {
+		base := os.Getenv("XDG_CONFIG_HOME")
+		if base == "" {
+			base = filepath.Join(home, ".config")
+		}
+		crushConfig = filepath.Join(base, "crush")
+		legacy := filepath.Join(root, "config", "crush")
+		for _, name := range []string{"crush.json", "crushrc"} {
+			if _, err := os.Stat(filepath.Join(legacy, name)); err == nil {
+				crushConfig = legacy
+				break
+			}
+		}
+	}
+	crushData := os.Getenv("CRUSH_GLOBAL_DATA")
+	if crushData == "" {
+		base := os.Getenv("XDG_DATA_HOME")
+		if base == "" {
+			base = filepath.Join(home, ".local", "share")
+		}
+		crushData = filepath.Join(base, "crush")
+		legacy := filepath.Join(root, "data", "crush")
+		if _, err := os.Stat(filepath.Join(legacy, "crush.json")); err == nil {
+			crushData = legacy
+		}
+	}
 	// Finder provides a sparse PATH. Include the standard per-user and Homebrew
 	// locations so agents already installed on this Mac are discovered.
 	search := []string{macOSDir, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".local", "share", "mise", "shims"), filepath.Join(home, ".asdf", "shims"), filepath.Join(home, ".volta", "bin"), filepath.Join(home, ".opencode", "bin"), filepath.Join(home, "Library", "pnpm"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", path}
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "GH_CONFIG_DIR", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHISO_DEV_INSTANCE", "CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID":
+		case "CRUSH_GLOBAL_CONFIG", "CRUSH_GLOBAL_DATA", "GH_CONFIG_DIR", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "CHISO_DEV_INSTANCE", "CHISO_SESSION_STATE_DIR", "CHISO_HOOK_REPORT_ROOT", "MUXTERM_DEV_INSTANCE", "MUXTERM_SESSION_STATE_DIR", "MUXTERM_HOOK_REPORT_ROOT", "CHISO_SERVICE_SCOPE", "MUXTERM_SERVICE_SCOPE", "INVOCATION_ID":
 			continue
 		}
 		env = append(env, entry)
@@ -346,6 +374,8 @@ func localServerEnv(root, macOSDir string) []string {
 	return append(env,
 		"PATH="+strings.Join(search, string(os.PathListSeparator)),
 		"GH_CONFIG_DIR="+ghConfig,
+		"CRUSH_GLOBAL_CONFIG="+crushConfig,
+		"CRUSH_GLOBAL_DATA="+crushData,
 		"NPM_CONFIG_PREFIX="+filepath.Join(home, ".local"),
 		"XDG_CONFIG_HOME="+filepath.Join(root, "config"),
 		"XDG_DATA_HOME="+filepath.Join(root, "data"),

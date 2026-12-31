@@ -1100,8 +1100,21 @@ export class ChisoApp extends LitElement {
   };
 
   private _onNativeBrowserOpen = (): void => {
-    if (!window.__chisoDesktopBrowser || window.__chisoBrowserUtilityReady) return;
-    if (!window.__chisoPendingBrowserOpens?.some(tab => !tab.background)) return;
+    if (!window.__chisoDesktopBrowser) return;
+    const pending = window.__chisoPendingBrowserOpens || [];
+    for (const tab of pending) {
+      if (!tab.sessionId || tab.sessionId === this._sdkChatId) continue;
+      try {
+        const key = 'chiso.sdk.utility.tabs.' + tab.sessionId;
+        const saved = JSON.parse(localStorage.getItem(key) || '{"tabs":[],"activeTabId":""}');
+        if (!saved.tabs.some((item: {id:string}) => item.id === tab.id)) saved.tabs.push({id:tab.id,kind:'browser',url:tab.url});
+        if (!tab.background) saved.activeTabId = tab.id;
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch { /* The pending event still belongs to its originating chat. */ }
+    }
+    if (window.__chisoBrowserUtilityReady) return;
+    // A tool's originating chat is fixed even while another chat is visible.
+    if (!pending.some(tab => !tab.background && (!tab.sessionId || tab.sessionId === this._sdkChatId))) return;
     if (!this._sdkChatId || UTILITY_TITLES.has(this._sdkChatId)) {
       const last = this._lastSelectedSDKChat;
       const chat = sdkChats.chats.find(item => last !== null && item.id === last.sessionId && (item.remoteHost || '') === last.host && !item.archived)

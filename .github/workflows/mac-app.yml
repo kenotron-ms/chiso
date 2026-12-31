@@ -35,6 +35,10 @@ on:
         description: Run only the native app, browser and recovery verification
         type: boolean
         default: false
+      browser_ownership_only:
+        description: Run the focused native chat-owned browser check (use with native_only)
+        type: boolean
+        default: false
       verification_runner:
         description: Runner for native_only verification (Intel bypasses ARM capacity constraints)
         type: choice
@@ -115,13 +119,15 @@ jobs:
           path: ${{ runner.temp }}/agent-onboarding-captures
 
       - name: Verify native browser control
+        env:
+          CHISO_VERIFY_BROWSER_OWNERSHIP_ONLY: ${{ inputs.browser_ownership_only && '1' || '0' }}
         if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: |
           defaults write com.apple.universalaccess reduceMotion -bool false
           MUXTERM_VERIFY_REDUCED_MOTION=0 python3 desktop/verify-browser-control-mac.py
 
       - name: Verify native browser with macOS Reduce Motion
-        if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.native-build.outcome == 'success' && !inputs.browser_ownership_only }}
         run: |
           trap 'defaults delete com.apple.universalaccess reduceMotion || true' EXIT
           defaults write com.apple.universalaccess reduceMotion -bool true

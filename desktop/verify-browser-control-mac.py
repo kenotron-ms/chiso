@@ -3,6 +3,8 @@
 
 import base64
 import http.server
+import http.client
+import socket
 import json
 import os
 import shutil
@@ -530,6 +532,93 @@ def verify_notification_cards():
     print("Native notification body/right-X/history physical input passed; Work authority preserved", flush=True)
 
 
+last_composer = None
+
+def composer(draft, caret):
+    global last_composer
+    expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
+    observed = json.loads(native("state"))
+    if observed != last_composer:
+        print("Mac composer state:", observed, flush=True)
+        last_composer = observed
+    return observed == expected
+
+def prepare_composer():
+    native("composer")
+    wait_for("focused empty chat composer", lambda: composer("", 0))
+    initial_draft = "abc"
+    for index, character in enumerate(initial_draft, start=1):
+        native("type", character)
+        wait_for(f"chat draft after key {index}", lambda: composer(initial_draft[:index], index))
+    native("caret", "2")
+    wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
+
+
+def check_foreground():
+    state = action(str(socket_path), {"action": "tabs"})
+    assert (state["active"], state["visible"]) == (selected, False), state
+    native("has-control", "Open utility pane")
+    assert composer("abc", 2)
+
+
+def verify_chat_owned_tabs():
+    global selected
+    path = str(socket_path)
+    # Exercise automatic chat ownership through the real native socket, with
+    # foreground chat B retaining its native composer and chat A opening a tab.
+    def scoped_action(owner, **command):
+        connection = http.client.HTTPConnection("localhost", timeout=20)
+        connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.sock.connect(path)
+        try:
+            connection.request("POST", "/action", json.dumps({"sessionId": owner, **command}),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            body = response.read()
+            return response.status, json.loads(body) if response.status == 200 else body.decode()
+        finally:
+            connection.close()
+
+    status, owned = scoped_action("a" * 32, action="new_tab", url=url + "?background=1")
+    assert status == 200, owned
+    owned_id = owned["id"]
+    assert owned_id.startswith("a" * 32 + ":"), owned
+    check_foreground()
+    wait_for("owned background native page", lambda: (
+        result if (result := scoped_action("a" * 32, action="inspect", id=owned_id))[0] == 200
+        and result[1].get("title") == "Background fixture" else None))
+    status, owned_tabs = scoped_action("a" * 32, action="tabs")
+    assert status == 200 and [tab["id"] for tab in owned_tabs["tabs"]] == [owned_id], owned_tabs
+    status, peer_tabs = scoped_action("b" * 32, action="tabs")
+    assert status == 200 and peer_tabs["tabs"] == [], peer_tabs
+    status, refusal = scoped_action("b" * 32, action="navigate", id=owned_id, url=url)
+    assert status == 400 and "not found" in refusal, refusal
+    status, _ = scoped_action("a" * 32, action="select_tab", id=owned_id)
+    assert status == 200
+    check_foreground()
+    subprocess.run(["screencapture", "-x", str(captures / "chat-owned-foreground.png")], check=True)
+    select_chat("Browser control check")
+    if has_control("Open utility pane"):
+        native("press", "Open utility pane")
+    wait_for("owner chat selects its native tab", lambda: (
+        state if (state := action(path, {"action":"tabs"}))["active"] == owned_id
+        and state["visible"] else None))
+    subprocess.run(["screencapture", "-x", str(captures / "chat-owned-selected.png")], check=True)
+    select_chat("Foreground draft check")
+    if has_control("Close utility pane"):
+        native("press", "Close utility pane")
+    wait_for("peer chat restores hidden browser", lambda: not action(path, {"action":"tabs"})["visible"])
+    assert json.loads(native("state"))["draft"] == "abc"
+    # Human chat switching may move focus and the caret. Restore the fixture
+    # for the following case; agent-only operations above must preserve both.
+    native("composer")
+    native("caret", "2")
+    selected = action(path, {"action":"tabs"})["active"]
+    check_foreground()
+    print("Native chat-owned background tab preserves peer selection, composer and native focus; owner restores its own tab", flush=True)
+
+
+
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     subprocess.run(
@@ -555,6 +644,14 @@ try:
     wait_for("native Chiso window", lambda: native_ready("window-ready"))
     select_chat("Browser control check")
     wait_for("painted chat controls", lambda: has_control("Chat options"))
+
+    if os.environ.get("CHISO_VERIFY_BROWSER_OWNERSHIP_ONLY") == "1":
+        url = f"http://127.0.0.1:{fixture.server_port}/"
+        select_chat("Foreground draft check")
+        prepare_composer()
+        selected = action(str(socket_path), {"action":"tabs"})["active"]
+        verify_chat_owned_tabs()
+        raise SystemExit(0)
 
     if not expect_reduced:
         native("open-settings")
@@ -684,27 +781,6 @@ try:
     print("Unselected WKWebView inspection:", background, flush=True)
     capture("07-unselected-tab")
     action(str(socket_path), {"action": "select_tab", "id": tab_id})
-    last_composer = None
-
-    def composer(draft, caret):
-        global last_composer
-        expected = {"focused": True, "draft": draft, "caret": caret, "selection": 0}
-        observed = json.loads(native("state"))
-        if observed != last_composer:
-            print("Mac composer state:", observed, flush=True)
-            last_composer = observed
-        return observed == expected
-
-    def prepare_composer():
-        native("composer")
-        wait_for("focused empty chat composer", lambda: composer("", 0))
-        initial_draft = "abc"
-        for index, character in enumerate(initial_draft, start=1):
-            native("type", character)
-            wait_for(f"chat draft after key {index}", lambda: composer(initial_draft[:index], index))
-        native("caret", "2")
-        wait_for("a focused chat draft with the caret inside it", lambda: composer("abc", 2))
-
     wait_for("visible composer next to browser", lambda: native_ready("composer-visible"))
     prepare_composer()
 
@@ -763,13 +839,9 @@ try:
     prepare_composer()
     selected = action(str(socket_path), {"action": "tabs"})["active"]
 
-    def check_foreground():
-        state = action(str(socket_path), {"action": "tabs"})
-        assert (state["active"], state["visible"]) == (selected, False), state
-        native("has-control", "Open utility pane")
-        assert composer("abc", 2)
-
     path = str(socket_path)
+    verify_chat_owned_tabs()
+
     target = action(path, {"action": "new_tab", "url": url, "background": True})["id"]
     check_foreground()
     assert "manual!" in inspected()["text"], "Switching chats discarded the original tab"
