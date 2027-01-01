@@ -20,11 +20,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CHISO_NEKO_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/room
-      CHISO_NATIVE_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/room
-      CHISO_BROWSER_DIR: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/pool
-      CHISO_BROWSER_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/browser
+      PROTOTYPE: ${{ matrix.prototype }}
     steps:
+      - name: Set external artifact directories
+        run: |
+          printf 'CHISO_NEKO_ARTIFACTS=%s/%s/room\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
+          printf 'CHISO_NATIVE_ARTIFACTS=%s/%s/room\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_DIR=%s/%s/pool\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_ARTIFACTS=%s/%s/browser\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
