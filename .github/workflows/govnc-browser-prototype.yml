@@ -1,0 +1,60 @@
+name: GoVNC browser spike
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'spike/govnc-browser/**'
+      - '.github/workflows/govnc-browser-prototype.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spike/govnc-browser/go.mod
+          cache-dependency-path: spike/govnc-browser/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set task-owned directories
+        run: |
+          printf 'CHISO_GOVNC_ARTIFACTS=%s/govnc/room\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_DIR=%s/govnc/pool\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_ARTIFACTS=%s/govnc/browser\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Check standalone module
+        working-directory: spike/govnc-browser
+        run: |
+          go vet ./...
+          node --check client.js
+          node --check input.js
+          node --check cursor.js
+          node --check verify.mjs
+          bash -n run.sh
+      - name: Install version-matched verification browser
+        run: |
+          npm ci --prefix web
+          cd web
+          npx playwright install --with-deps chromium
+      - name: Start isolated GoVNC browser
+        run: spike/govnc-browser/run.sh
+      - name: Verify native inputs, viewport and visible response
+        env:
+          PROTOTYPE_PASSWORD_FILE: ${{ env.CHISO_GOVNC_ARTIFACTS }}/password
+        run: |
+          node web/scripts/browser/control.mjs start
+          node spike/govnc-browser/verify.mjs
+      - name: Stop task-owned services
+        if: always()
+        run: |
+          if docker inspect chiso-govnc-prototype >/dev/null 2>&1; then spike/govnc-browser/run.sh stop; fi
+          if test -f "$CHISO_BROWSER_DIR/service.json"; then node web/scripts/browser/control.mjs drain; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: govnc-browser-evidence
+          path: ${{ env.CHISO_BROWSER_ARTIFACTS }}
+          if-no-files-found: ignore

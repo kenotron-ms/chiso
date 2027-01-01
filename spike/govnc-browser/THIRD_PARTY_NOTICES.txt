@@ -1,0 +1,18 @@
+GoVNC
+Copyright 2026 Anchor Browser
+This product includes software developed at Anchor Browser.
+
+GoVNC (Anchor Browser), 7e0e1c7c0ff8e5b9594a65774719502cd7ceb70a, Apache-2.0.
+https://github.com/anchorbrowser/govnc
+
+noVNC 1.7.0, MPL-2.0. The unmodified core is bundled separately at launch.
+https://github.com/novnc/noVNC/tree/v1.7.0
+
+The input adapter and cursor observer are reused from the Chiso direct browser
+spike. Guacamole Keyboard is the Apache-2.0 implementation used by Neko 3.2.0;
+its original copyright/license header is retained in guacamole-keyboard.js.
+
+Mac editing command names are adapted from Playwright 1.64.1
+macEditingCommands.ts, copyright Google Inc. and Microsoft Corporation,
+Apache-2.0; the original copyright/license header is retained.
+https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/server/macEditingCommands.ts
