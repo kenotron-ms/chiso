@@ -13,6 +13,7 @@ import "C"
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"image/jpeg"
@@ -40,6 +41,9 @@ var wkRequests = struct {
 }{entries: map[uint64]chan wkResult{}}
 var wkSequence atomic.Uint64
 var wkFixtureWorker atomic.Pointer[worker]
+
+//go:embed native-scroll-probe.js
+var wkScrollProbe string
 
 //export wkReply
 func wkReply(id C.uint64_t, data unsafe.Pointer, size C.int, message *C.char) {
@@ -138,6 +142,17 @@ func (b *wkBrowser) close() {
 }
 func (b *wkBrowser) routes(mux *http.ServeMux, g *worker) {
 	wkFixtureWorker.Store(g)
+	mux.HandleFunc("GET /fixture-scroll", func(w http.ResponseWriter, r *http.Request) {
+		if !g.authorized(w, r) {
+			return
+		}
+		result, e := b.command("Runtime.evaluate", map[string]any{"expression": wkScrollProbe, "world": "scroll"})
+		if e != nil {
+			http.Error(w, "Scroll state unavailable", 503)
+			return
+		}
+		jsonReply(w, result)
+	})
 	// Fixture-only host controls, absent from normal managed-Chromium builds.
 	mux.HandleFunc("/fixture-host", func(w http.ResponseWriter, r *http.Request) {
 		if !g.authorized(w, r) {

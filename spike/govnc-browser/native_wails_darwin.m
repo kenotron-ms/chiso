@@ -122,7 +122,24 @@ static void mouseInput(NSDictionary* p) {
         CGEventRef cg=CGEventCreateScrollWheelEvent(NULL,kCGScrollEventUnitPixel,2,-[p[@"deltaY"] intValue],-[p[@"deltaX"] intValue]);
         CGEventSetDoubleValueField(cg,kCGScrollWheelEventPointDeltaAxis1,-[p[@"deltaY"] doubleValue]);
         CGEventSetDoubleValueField(cg,kCGScrollWheelEventPointDeltaAxis2,-[p[@"deltaX"] doubleValue]);
+        // CGEvent wheel factories otherwise use the Mac's hardware pointer and
+        // omit the window. WebKit then hit-tests nested scrollers at the wrong
+        // position. Attach this view's pointer/window without posting OS input.
+        NSWindow* window=source.window;
+        NSPoint screen=[window convertPointToScreen:location];
+        CGFloat screenHeight=NSHeight(NSScreen.screens.firstObject.frame);
+        CGPoint point=CGPointMake(screen.x-NSMinX(window.frame),screenHeight-screen.y+NSMinY(window.frame));
+        CGEventSetLocation(cg,point);
+        CGEventSetFlags(cg,(CGEventFlags)modifiers(p));
+        CGEventSetTimestamp(cg,(CGEventTimestamp)(NSProcessInfo.processInfo.systemUptime*NSEC_PER_SEC));
+        CGEventSetIntegerValueField(cg,kCGMouseEventWindowUnderMousePointer,window.windowNumber);
+        CGEventSetIntegerValueField(cg,kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,window.windowNumber);
         NSEvent* event=[NSEvent eventWithCGEvent:cg];
+        // AppKit does not infer NSEvent.window from either public CGEvent field.
+        // This guarded experimental host uses the same association as Chromium's
+        // cocoa_test_event_utils (BSD-3-Clause; see THIRD_PARTY_NOTICES.txt).
+        @try { [event setValue:window forKey:@"_window"]; }
+        @catch(NSException* exception) { CFRelease(cg); @throw exception; }
         [target scrollWheel:event]; CFRelease(cg); return;
     }
     BOOL right=[button isEqualToString:@"right"];
@@ -165,7 +182,10 @@ void wkCommand(uint64_t request, const char* rawMethod, const char* rawParams) {
     NSData* bytes=[[NSString stringWithUTF8String:rawParams] dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary* p=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] ?: @{};
     if ([method isEqualToString:@"Runtime.evaluate"]) {
-        WKContentWorld* world=[p[@"world"] isEqualToString:@"cursor"] ? [WKContentWorld worldWithName:@"Chiso Native Cursor Probe"] : WKContentWorld.pageWorld;
+        static WKContentWorld *scrollWorld;
+        static dispatch_once_t scrollOnce;
+        dispatch_once(&scrollOnce,^{scrollWorld=[[WKContentWorld worldWithName:@"Chiso Native Scroll Probe"] retain];});
+        WKContentWorld* world=[p[@"world"] isEqualToString:@"scroll"] ? scrollWorld : [p[@"world"] isEqualToString:@"cursor"] ? [WKContentWorld worldWithName:@"Chiso Native Cursor Probe"] : WKContentWorld.pageWorld;
         [source evaluateJavaScript:p[@"expression"] inFrame:nil inContentWorld:world completionHandler:^(id value,NSError* error) { reply(request,@{@"result":@{@"value":value ?: NSNull.null}},error); }]; return;
     }
     if ([method isEqualToString:@"Prototype.hostButton"]) {

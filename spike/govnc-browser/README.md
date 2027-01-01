@@ -138,6 +138,23 @@ It also retakes control at the previous dimensions after native layout restorati
 to catch stale cached metrics. `verify-native-mac.mjs` accepts `nativeWails: true`
 in its private configuration to run a native Mac viewer against this source.
 
+Native wheel events must carry the remote pointer's window coordinates, window
+association, explicit modifiers and timestamp. A delta-only CGEvent defaults to
+the Mac's hardware cursor and a nil window: top-level page scrolling may work,
+while Chiso's nested panes receive the wheel at the wrong position. The adapter
+uses Chromium's established coordinate conversion and a private AppKit window
+association, caught as an unconfirmed input if unavailable. This adds an AppKit
+compatibility dependency to the experimental native harness.
+
+`verify-native-scroll.mjs` checks independent vertical/horizontal panes, a shadow
+root and a same-origin iframe at 1×/2×, including the parked background source.
+Only the pane under the pointer moves; the page and peer panes stay fixed. Its
+authenticated `/fixture-scroll` observer returns bounded geometry and wheel
+receipts without page text or input values. A separate live check against
+`https://ken.ampbox.io` reproduced a wheel aimed at (191,378) arriving at (658,719)
+with no pane movement; the corrected event arrived at (191,378) and moved the
+target pane by the actual emitted 180 px delta.
+
 A short native Mac loopback check at 2560×1440 received about 60 JPEG updates/s,
 with 89, 91 and 92 ms visible responses in enhanced input mode. The Linux shared
 viewer over the SSH forward received about 35 updates/s with 187, 178 and 127 ms

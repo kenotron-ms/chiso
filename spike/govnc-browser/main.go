@@ -271,7 +271,7 @@ func runPrototype() {
 		}
 		jsonReply(w, map[string]any{"history": json.RawMessage(v), "frames": g.frames.Load(), "bytes": g.frameBytes.Load(), "width": g.frameW.Load(), "height": g.frameH.Load(), "viewing": g.viewing.Load()})
 	})
-	files := map[string]string{"/": "index.html", "/client.js": "client.js", "/style.css": "style.css", "/rfb.js": "rfb.js", "/input.js": "input.js", "/cursor.js": "cursor.js", "/guacamole-keyboard.js": "guacamole-keyboard.js", "/source": "source.html", "/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt", "/novnc-LICENSE.txt": "novnc-LICENSE.txt"}
+	files := map[string]string{"/": "index.html", "/client.js": "client.js", "/style.css": "style.css", "/rfb.js": "rfb.js", "/input.js": "input.js", "/cursor.js": "cursor.js", "/guacamole-keyboard.js": "guacamole-keyboard.js", "/source": "source.html", "/scroll-fixture": "scroll-fixture.html", "/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt", "/novnc-LICENSE.txt": "novnc-LICENSE.txt"}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := files[r.URL.Path]
 		if !ok || r.Method != "GET" {

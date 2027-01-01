@@ -35,6 +35,8 @@ jobs:
           node --check verify.mjs
           node --check verify-wails.mjs
           node --check verify-native-mac.mjs
+          node --check verify-native-scroll.mjs
+          node --check native-scroll-probe.js
           bash -n run.sh prepare-viewer.sh run-wails-mac.sh
       - name: Install version-matched verification browser
         run: |
