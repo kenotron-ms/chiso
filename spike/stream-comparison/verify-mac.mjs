@@ -46,13 +46,13 @@ try{
    }
    await p.bringToFront();await p.waitForTimeout(2500);
    const nativeVideo=item.kind!=='kasm'&&await p.evaluate(()=>[...document.querySelectorAll('video')].some(v=>v.videoWidth>0&&v.getClientRects().length));
-   if(nativeVideo)await p.evaluate(()=>{window.spikePresented=0;const v=[...document.querySelectorAll('video')].find(v=>v.videoWidth>0&&v.getClientRects().length);function frame(){spikePresented++;v.requestVideoFrameCallback(frame)}v.requestVideoFrameCallback(frame)});
+   if(nativeVideo)await p.evaluate(()=>new Promise(resolve=>{window.spikePresented=0;let first=true;const v=[...document.querySelectorAll('video')].find(v=>v.videoWidth>0&&v.getClientRects().length);function frame(_now,metadata){spikePresented=metadata.presentedFrames;if(first){first=false;resolve()}v.requestVideoFrameCallback(frame)}v.requestVideoFrameCallback(frame)}));
    else if(item.kind==='kasm')await p.evaluate(()=>{window.spikePresented=0;const d=spikeRFB._display,flip=d.flip;d.flip=function(...a){spikePresented++;return flip.apply(this,a)}});
    const sample=()=>p.evaluate(async kind=>{
     if(kind==='kasm')return{at:performance.now(),presented:window.spikePresented,reportedFPS:spikeRFB._display._fps,requestedFPS:spikeRFB.frameRate,width:spikeRFB._display._fbWidth,height:spikeRFB._display._fbHeight};
     const v=[...document.querySelectorAll('video')].find(v=>v.videoWidth>0&&v.getClientRects().length);if(!v){const c=[...document.querySelectorAll('canvas')].find(c=>c.getClientRects().length&&c.width>=1280);return{at:performance.now(),decoded:window.spikeDecoded,width:c?.width,height:c?.height}};
     const q=v.getVideoPlaybackQuality(),stats=spikePeers.length?[...(await spikePeers[0].getStats()).values()]:[],r=stats.find(x=>x.type==='inbound-rtp'&&x.kind==='video'),t=stats.find(x=>x.type==='transport'&&x.selectedCandidatePairId),pair=stats.find(x=>x.id===t?.selectedCandidatePairId);
-    return{at:performance.now(),presented:window.spikePresented,decoded:q.totalVideoFrames,dropped:q.droppedVideoFrames,width:v.videoWidth,height:v.videoHeight,rtpFPS:r?.framesPerSecond,rtcRTT:pair?.currentRoundTripTime};
+    return{at:performance.now(),presented:window.spikePresented,decoded:r?.framesDecoded||window.spikeDecoded||q.totalVideoFrames,dropped:q.droppedVideoFrames,width:v.videoWidth,height:v.videoHeight,rtpFPS:r?.framesPerSecond,rtcRTT:pair?.currentRoundTripTime};
    },item.kind);
    const a=await sample();await p.waitForTimeout(8000);const b=await sample();
    const result={name:item.name,browser:browser.version(),width:b.width,height:b.height,requestedFPS:b.requestedFPS,presentedFPS:(b.presented-a.presented)/((b.at-a.at)/1000),decodedFPS:(b.decoded-a.decoded)/((b.at-a.at)/1000),dropped:b.dropped-a.dropped,rtpFPS:b.rtpFPS,rtcRTT:b.rtcRTT};

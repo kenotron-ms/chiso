@@ -103,6 +103,10 @@ ownership, crash recovery or production Internet traversal. Source browsers in
 the pinned packages also differ: direct/Kasm use Chromium 155; Wolf uses Fedora's
 Chromium 159. The direct matched-version experiment did not reach 60 fps either.
 
+Video composition uses the `presentedFrames` metadata counter, rather than
+counting callback invocations: callbacks can miss intervening compositor
+submissions. See [the API metadata definition](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback#presentedframes).
+
 Wolf and VNC sleep/wake policies are not implemented here. Their native state
 must not be discarded merely because a viewer disappears. The existing Neko
 sleep spike remains the separate process-suspension reference.

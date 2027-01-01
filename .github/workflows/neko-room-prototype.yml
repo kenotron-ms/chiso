@@ -33,6 +33,7 @@ jobs:
           go vet ./...
           bash -n run.sh kasm-entry.sh wolf-browser.sh
           node --check verify-mac.mjs
+          node --check ../chrome-live-webrtc/verify-fps.mjs
           python3 -c "import ast,pathlib; ast.parse(pathlib.Path('bootstrap-wolf.py').read_text())"
   browser:
     strategy:
