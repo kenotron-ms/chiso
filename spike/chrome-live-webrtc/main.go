@@ -270,6 +270,14 @@ func main() {
 			http.Error(w, "Browser unavailable", 503)
 			return
 		}
+		var snapshot struct {
+			Result           struct{ Value *string }
+			ExceptionDetails json.RawMessage
+		}
+		if json.Unmarshal(x, &snapshot) != nil || snapshot.Result.Value == nil || len(snapshot.ExceptionDetails) > 0 {
+			http.Error(w, "Page loading", 503)
+			return
+		}
 		jsonReply(w, json.RawMessage(x))
 	})
 	mux.HandleFunc("GET /control", g.room.serveControl)
