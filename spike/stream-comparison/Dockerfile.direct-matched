@@ -1,0 +1,9 @@
+# Optional comparison on the same Chromium package as Wolf; build Wolf first.
+FROM chiso-wolf-spike:local
+USER root
+COPY --from=payload gateway /usr/local/bin/chiso-live-webrtc
+COPY --from=payload public/ /prototype/public/
+RUN mkdir -p /home/neko /etc/chromium/policies/managed && ln -s /usr/bin/chromium-browser /usr/bin/chromium && chmod 0755 /usr/local/bin/chiso-live-webrtc && find /prototype/public -type f -exec chmod 0644 {} + && printf '%s\n' '{"WebRtcUdpPortRange":"56100-56110","AutoplayAllowed":true,"BrowserSignin":0,"SyncDisabled":true,"PasswordManagerEnabled":false}' > /etc/chromium/policies/managed/chiso-prototype.json
+ENTRYPOINT ["/usr/local/bin/chiso-live-webrtc"]
+CMD []
+HEALTHCHECK --interval=5s --timeout=3s CMD curl -fsS http://127.0.0.1:18880/health || exit 1

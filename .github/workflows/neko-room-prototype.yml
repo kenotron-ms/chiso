@@ -7,12 +7,33 @@ on:
       - 'spike/neko-room-sleep/**'
       - 'spike/chrome-native-video/**'
       - 'spike/chrome-live-webrtc/**'
+      - 'spike/stream-comparison/**'
       - '.github/workflows/neko-room-prototype.yml'
 
 permissions:
   contents: read
 
 jobs:
+  comparison-static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spike/stream-comparison/go.mod
+          cache-dependency-path: spike/stream-comparison/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check comparison launchers and private-CDP helpers
+        working-directory: spike/stream-comparison
+        run: |
+          go build ./...
+          go vet ./...
+          bash -n run.sh kasm-entry.sh wolf-browser.sh
+          node --check verify-mac.mjs
+          python3 -c "import ast,pathlib; ast.parse(pathlib.Path('bootstrap-wolf.py').read_text())"
   browser:
     strategy:
       fail-fast: false

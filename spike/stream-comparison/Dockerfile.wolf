@@ -1,0 +1,9 @@
+FROM ghcr.io/games-on-whales/wolf@sha256:1e90e85a0527ea399e239efc9a1331d7fd702045c8540ec8cf0c816fdf090aa8
+USER root
+RUN dnf install -y chromium python3 && dnf clean all
+COPY --from=payload package/ /opt/moonlight/
+RUN chmod 0755 /opt/moonlight/web-server
+COPY --from=fixture source.html /prototype/source.html
+COPY wolf-browser.sh /prototype/browser.sh
+COPY --from=payload inspect /prototype/inspect
+RUN chmod 0755 /prototype/browser.sh /prototype/inspect

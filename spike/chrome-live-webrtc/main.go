@@ -116,6 +116,7 @@ type worker struct {
 	inputs          atomic.Uint64
 	sessions        atomic.Uint64
 	room            *browserRoom
+	frameRate       int
 }
 
 func jsonReply(w http.ResponseWriter, v any) {
@@ -227,7 +228,14 @@ func main() {
 	if ip := net.ParseIP(os.Getenv("PROTOTYPE_MEDIA_IP")); ip == nil || ip.To4() == nil {
 		log.Fatal("Set a concrete PROTOTYPE_MEDIA_IP")
 	}
-	g := &worker{password: os.Getenv("PROTOTYPE_PASSWORD"), token: rand.Text()}
+	g := &worker{password: os.Getenv("PROTOTYPE_PASSWORD"), token: rand.Text(), frameRate: 30}
+	if raw := os.Getenv("PROTOTYPE_FPS"); raw != "" {
+		n, e := strconv.Atoi(raw)
+		if e != nil || (n != 30 && n != 60) {
+			log.Fatal("PROTOTYPE_FPS must be 30 or 60")
+		}
+		g.frameRate = n
+	}
 	if len(g.password) < 24 {
 		log.Fatal("Set PROTOTYPE_PASSWORD")
 	}
@@ -255,6 +263,24 @@ func main() {
 		}
 	})
 	mux.HandleFunc("GET /media", g.room.serveMedia)
+	mux.HandleFunc("GET /capture-stats", func(w http.ResponseWriter, r *http.Request) {
+		if !g.authorized(w, r) {
+			return
+		}
+		g.room.mu.Lock()
+		producer := g.room.producer
+		g.room.mu.Unlock()
+		if producer == nil {
+			http.Error(w, "No capture", 503)
+			return
+		}
+		v, err := evaluate(producer, "window.captureStats()")
+		if err != nil {
+			http.Error(w, "Capture unavailable", 503)
+			return
+		}
+		jsonReply(w, json.RawMessage(v))
+	})
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) {
 		if !g.authorized(w, r) {
 			return
@@ -265,7 +291,7 @@ func main() {
 		if !g.authorized(w, r) {
 			return
 		}
-		x, e := g.command("Runtime.evaluate", map[string]any{"expression": "JSON.stringify({id:pageIdentity,ticks,draft:document.getElementById('draft').value,y:scrollY,selectionStart:document.getElementById('draft').selectionStart,selectionEnd:document.getElementById('draft').selectionEnd,selectedText:getSelection().toString(),rect:document.getElementById('draft').getBoundingClientRect().toJSON(),linkRect:document.getElementById('jump')?.getBoundingClientRect().toJSON(),focused:document.activeElement.id,focusLosses:window.focusLosses,dpr:devicePixelRatio,width:innerWidth,height:innerHeight})", "returnByValue": true})
+		x, e := g.command("Runtime.evaluate", map[string]any{"expression": "JSON.stringify({id:pageIdentity,ticks,rafFrames:window.rafFrames,draft:document.getElementById('draft').value,y:scrollY,selectionStart:document.getElementById('draft').selectionStart,selectionEnd:document.getElementById('draft').selectionEnd,selectedText:getSelection().toString(),rect:document.getElementById('draft').getBoundingClientRect().toJSON(),linkRect:document.getElementById('jump')?.getBoundingClientRect().toJSON(),focused:document.activeElement.id,focusLosses:window.focusLosses,dpr:devicePixelRatio,width:innerWidth,height:innerHeight})", "returnByValue": true})
 		if e != nil {
 			http.Error(w, "Browser unavailable", 503)
 			return

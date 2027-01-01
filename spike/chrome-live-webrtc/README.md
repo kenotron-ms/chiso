@@ -119,6 +119,14 @@ images, cross-origin iframe cursor accuracy and native browser menus are not qua
 
 ## Verify
 
+Set `CHISO_LIVE_FPS=60` at launch to request 60 fps instead of the default 30.
+The capture and sender receive the requested rate, and the sender's bitrate
+budget scales with rate and source pixels. `verify-fps.mjs` measures what is
+actually decoded and presented at 1× and 2×; the requested rate is not a measured
+result. The authenticated `/capture-stats` endpoint exposes native media-source
+and encoder counters for diagnosing those differences. See the standalone
+[`stream-comparison`](../stream-comparison/README.md) experiments for Wolf and VNC.
+
 Use the repository's shared real-browser adapter and a fresh container:
 
 ```sh

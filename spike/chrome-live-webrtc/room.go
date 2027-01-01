@@ -135,7 +135,7 @@ func (r *browserRoom) producerReady() error {
 	return errors.New("Producer unavailable")
 }
 func (r *browserRoom) configuration(id string) string {
-	b, _ := json.Marshal(map[string]any{"id": id, "width": r.size.Width, "height": r.size.Height, "scale": r.size.Scale})
+	b, _ := json.Marshal(map[string]any{"id": id, "width": r.size.Width, "height": r.size.Height, "scale": r.size.Scale, "frameRate": r.g.frameRate})
 	return string(b)
 }
 func (r *browserRoom) resize(size displaySize) error {
