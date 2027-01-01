@@ -16,3 +16,8 @@ Mac editing command names are adapted from Playwright 1.64.1
 macEditingCommands.ts, copyright Google Inc. and Microsoft Corporation,
 Apache-2.0; the original copyright/license header is retained.
 https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/server/macEditingCommands.ts
+
+The optional native Wails harness depends on Wails v3.0.0-beta.28 (MIT).
+https://github.com/wailsapp/wails
+The WebKit diagnostic selectors are guarded, opt-in runtime calls; no WebKit
+implementation is vendored. AppKit and WebKit are supplied by macOS.

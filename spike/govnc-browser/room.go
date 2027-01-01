@@ -96,6 +96,14 @@ func (r *browserRoom) state() any {
 	return map[string]any{"type": "state", "owner": r.owner, "viewport": r.size, "viewers": len(r.members)}
 }
 func (r *browserRoom) broadcast() {
+	if r.g.native != nil {
+		// The native host restores its own layout while no remote owns input.
+		// The next owner must reapply metrics even if it requests the old size.
+		if r.owner == "" {
+			r.metricsApplied = false
+		}
+		r.g.native.command("Prototype.control", map[string]any{"remote": r.owner != ""})
+	}
 	state := r.state()
 	for _, m := range r.members {
 		m.send(state)

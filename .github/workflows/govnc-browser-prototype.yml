@@ -33,7 +33,9 @@ jobs:
           node --check input.js
           node --check cursor.js
           node --check verify.mjs
-          bash -n run.sh
+          node --check verify-wails.mjs
+          node --check verify-native-mac.mjs
+          bash -n run.sh prepare-viewer.sh run-wails-mac.sh
       - name: Install version-matched verification browser
         run: |
           npm ci --prefix web

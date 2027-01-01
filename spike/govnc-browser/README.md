@@ -72,11 +72,83 @@ PROTOTYPE_PORT=18901 PROTOTYPE_CDP_PORT=9338 \
 It launches the installed Google Chrome with a separate temporary profile in
 headless mode. It does not capture the personal browser window or require a
 desktop-screen capture backend. Browser capture/input is CDP-specific in this
-spike. A real native-window backend remains separate work.
+spike. The native WKWebView harness below is a separate source mode.
 
 The same Go source cross-compiles for Windows, but Windows runtime/capture has
 not been qualified; its Chrome executable must be configured explicitly through
 `PROTOTYPE_CHROMIUM`. GoVNC portability does not establish capture/input parity.
+
+## Native Wails/WKWebView source
+
+The optional Mac harness streams a real child `WKWebView` inside a separate
+Wails app, matching Chiso's native tab arrangement. It starts no Chromium and
+does not attach to the installed Chiso app. Both source and peer views use a
+nonpersistent website data store. This qualifies the native source mechanism;
+the installed application's tab registry, remote routing and MCP integration
+are not changed by the spike.
+
+On a Mac with the repository's web dependencies, Go and Xcode command-line
+tools installed:
+
+```sh
+PROTOTYPE_WK_EXPERIMENTAL=1 spike/govnc-browser/run-wails-mac.sh
+# Native app + loopback viewer at http://127.0.0.1:18902/
+# Use the generated password file. Ctrl+C closes only this private app.
+```
+
+`CHISO_GOVNC_ARTIFACTS` selects a fresh absolute artifact directory and
+`CHISO_GOVNC_PORT` changes the HTTP port. The build uses `wails.go.mod` and the
+`wails_spike` tag, leaving the ordinary Chromium module/build independent of
+Wails. The native host exits after two hours. The launcher runs in the foreground
+and does not install an app, register a service or start a Chiso server.
+
+The host's **Source tab** and **Peer tab** buttons select native views. Remote
+viewers always target the source. While the peer is selected and someone views
+the source, that same source view moves into an offscreen parking window; its
+document is not recreated. Hiding the view itself pauses WebKit animation, so
+an actively streamed source remains unhidden. No viewers stops snapshots and
+restores ordinary local view placement. This is capture sleep, not process sleep.
+
+The experimental flag enables guarded private WebKit selectors for window
+occlusion detection and device scale. In the bounded ultraman probe, public
+`inactiveSchedulingPolicy = none` alone did not keep animation running; disabling
+occlusion detection did, provided the view remained in an ordered-in window and
+unhidden. The flag defaults off, and this dependency is not a production API
+commitment. OS upgrades, minimized/locked sessions, display sleep and App Store
+distribution remain unqualified.
+
+Remote input is delivered to this view's AppKit responder chain with `NSEvent`
+and native editing commands, without posting global system input. The native
+app's **Take control** releases the remote lease. A local event monitor gates
+native source input while a remote viewer controls it; it does not intercept
+other apps. The prototype's authenticated `/fixture-host` route exercises the
+real Wails shell buttons during verification and is absent from normal builds.
+
+```sh
+PROTOTYPE_URL=http://127.0.0.1:18339/ \
+PROTOTYPE_PASSWORD_FILE=/absolute/path/password \
+  node spike/govnc-browser/verify-wails.mjs
+```
+
+Use an SSH forward from 18339 to the isolated Mac's loopback 18902 for this
+Linux shared-browser check. It verifies native typing, Select All, Shift/drag
+selection, pixel scrolling, keyword cursors, animation while the peer is selected,
+controller resize, local takeover, same-document reattachment and capture sleep.
+It also retakes control at the previous dimensions after native layout restoration
+to catch stale cached metrics. `verify-native-mac.mjs` accepts `nativeWails: true`
+in its private configuration to run a native Mac viewer against this source.
+
+A short native Mac loopback check at 2560×1440 received about 60 JPEG updates/s,
+with 89, 91 and 92 ms visible responses in enhanced input mode. The Linux shared
+viewer over the SSH forward received about 35 updates/s with 187, 178 and 127 ms
+visible responses. These differ in client hardware and connection; received JPEG
+updates are not physical display presentations or sustained-load qualification.
+The enhanced Mac path selected with Cmd+A and preserved a 45 px wheel delta;
+standard VNC input did neither in this fixture.
+
+This fixture retains the source view and profile only for the lifetime of its
+private app. General multi-tab capture, native dialogs, clipboard/IME/touch,
+production crash recovery and headless agent leases remain follow-up work.
 
 ## Verification and measured limits
 
@@ -116,7 +188,7 @@ improve the Linux result and was not retained.
 
 Clipboard interoperability, IME/touch, browser-native context menus and dialogs,
 file transfer, custom cursor images, browser zoom, sustained scrolling/video,
-native window capture and production recovery remain unqualified. The host stops
+general native-window capture and production recovery remain unqualified. The host stops
 CDP capture when no RFB viewers remain; it does not freeze or destroy Chromium.
 Agent leases and deeper sleep are not implemented. The prototype browser runs
 with `--no-sandbox` inside its dedicated fixture environment.

@@ -1,4 +1,4 @@
-// Standalone managed-browser spike. No Chiso server or human browser profile is used.
+// Standalone browser-streaming spike. No installed Chiso server or human profile is used.
 package main
 
 import (
@@ -29,6 +29,7 @@ import (
 )
 
 type worker struct {
+	native                               nativeBrowser
 	password, token                      string
 	controlMu                            sync.Mutex
 	control                              *rpc
@@ -39,6 +40,17 @@ type worker struct {
 	inputs, sessions, frames, frameBytes atomic.Uint64
 	frameW, frameH                       atomic.Int64
 }
+
+// Native is an opt-in standalone Wails harness. The method names intentionally
+// retain the spike's existing command vocabulary; this is not a public CDP API.
+type nativeBrowser interface {
+	command(string, any) (json.RawMessage, error)
+	capture(context.Context, *worker)
+	close()
+	routes(*http.ServeMux, *worker)
+}
+
+var newNativeBrowser func(string) nativeBrowser
 
 var sourceOrigin, debugAddress, publicDir string
 
@@ -78,6 +90,9 @@ func (g *worker) authorized(w http.ResponseWriter, r *http.Request) bool {
 }
 func (g *worker) command(method string, p any) (json.RawMessage, error) {
 	nativeKeyCommands(method, p)
+	if g.native != nil {
+		return g.native.command(method, p)
+	}
 	g.controlMu.Lock()
 	defer g.controlMu.Unlock()
 	if g.control == nil {
@@ -95,6 +110,10 @@ func (g *worker) command(method string, p any) (json.RawMessage, error) {
 	return r, e
 }
 func (g *worker) capture(ctx context.Context) {
+	if g.native != nil {
+		g.native.capture(ctx, g)
+		return
+	}
 	var c *rpc
 	for ctx.Err() == nil {
 		p, e := connectTarget("source")
@@ -156,10 +175,18 @@ func (g *worker) capture(ctx context.Context) {
 	}
 }
 func main() {
+	prototypeEntry()
+}
+
+func runPrototype() {
 	port := env("PROTOTYPE_PORT", "18900")
 	debugPort := env("PROTOTYPE_CDP_PORT", "9222")
 	// Reject collisions before launching a browser or attaching CDP.
-	for _, p := range []string{port, debugPort} {
+	ports := []string{port}
+	if newNativeBrowser == nil {
+		ports = append(ports, debugPort)
+	}
+	for _, p := range ports {
 		probe, e := net.Listen("tcp", "127.0.0.1:"+p)
 		if e != nil {
 			log.Fatal("Prototype port unavailable: ", p)
@@ -174,6 +201,9 @@ func main() {
 		log.Fatal("Set a room password")
 	}
 	g.room = newBrowserRoom(g)
+	if newNativeBrowser != nil {
+		g.native = newNativeBrowser(sourceOrigin + "/source")
+	}
 	var e error
 	g.server, e = govnc.NewServer(govnc.Options{Name: "Chiso browser", Width: 1280, Height: 720, MaxSessions: 4, OnSession: g.sessionHooks})
 	if e != nil {
@@ -209,6 +239,11 @@ func main() {
 	mux.HandleFunc("GET /control", g.room.serveControl)
 	mux.HandleFunc("GET /rfb", g.serveVNC)
 	cursor := &cursorReader{}
+	if g.native != nil {
+		cursor.native = func(expression string) (json.RawMessage, error) {
+			return g.command("Runtime.evaluate", map[string]any{"expression": expression, "world": "cursor"})
+		}
+	}
 	mux.HandleFunc("GET /cursor", func(w http.ResponseWriter, r *http.Request) {
 		if g.authorized(w, r) {
 			cursor.serve(w, r)
@@ -218,7 +253,7 @@ func main() {
 		if !g.authorized(w, r) {
 			return
 		}
-		v, e := g.command("Runtime.evaluate", map[string]any{"expression": `JSON.stringify({id:window.pageIdentity,ticks:window.ticks,draft:document.getElementById('draft')?.value,y:scrollY,selectionStart:document.getElementById('draft')?.selectionStart,selectionEnd:document.getElementById('draft')?.selectionEnd,rect:document.getElementById('draft')?.getBoundingClientRect().toJSON(),linkRect:document.getElementById('jump')?.getBoundingClientRect().toJSON(),selectedText:getSelection().toString(),dpr:devicePixelRatio,width:innerWidth,height:innerHeight})`, "returnByValue": true})
+		v, e := g.command("Runtime.evaluate", map[string]any{"expression": `JSON.stringify({id:window.pageIdentity,ticks:window.ticks,rafFrames:window.rafFrames,hidden:document.hidden,draft:document.getElementById('draft')?.value,y:scrollY,selectionStart:document.getElementById('draft')?.selectionStart,selectionEnd:document.getElementById('draft')?.selectionEnd,rect:document.getElementById('draft')?.getBoundingClientRect().toJSON(),linkRect:document.getElementById('jump')?.getBoundingClientRect().toJSON(),selectedText:getSelection().toString(),dpr:devicePixelRatio,width:innerWidth,height:innerHeight})`, "returnByValue": true})
 		if e != nil {
 			http.Error(w, "Page unavailable", 503)
 			return
@@ -248,6 +283,9 @@ func main() {
 	})
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if g.native != nil {
+		g.native.routes(mux, g)
+	}
 	server := &http.Server{Addr: "127.0.0.1:" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	if os.Getenv("PROTOTYPE_CONTAINER") == "1" {
 		server.Addr = ":" + port
@@ -258,6 +296,14 @@ func main() {
 			cancel()
 		}
 	}()
+	if g.native != nil {
+		go g.capture(ctx)
+		go func() { time.Sleep(2 * time.Hour); cancel() }()
+		<-ctx.Done()
+		server.Close()
+		g.native.close()
+		return
+	}
 	profile, e := os.MkdirTemp("", "chiso-govnc-")
 	if e != nil {
 		log.Fatal(e)
