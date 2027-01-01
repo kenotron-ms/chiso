@@ -11,7 +11,7 @@ page title. No fake media device is used. The private controller survives source
 page reloads and is never the captured tab. CDP forwards input to the source tab;
 logical viewport coordinates are independent of adaptive video resolution.
 
-## Observed result
+## Initial VP8 result
 
 On Ultraman (fresh Mac Chrome 159), the live preview delivered **1280×720 at
 28 fps using VP8**, with three click-to-visible measurements of **93, 145 and

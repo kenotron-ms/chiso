@@ -5,7 +5,8 @@ Three isolated, disposable browser prototypes explore different questions. None 
 | Prototype | What it demonstrates | Local result |
 | --- | --- | --- |
 | [Neko room sleep](neko-room-sleep/) | Minimal WebRTC viewer; stop capture and suspend idle Chromium without losing live state | ~25 fps; 236–282 ms visible response on Mac; ~1.1 s wake; preserved live state |
-| [Direct headless WebRTC](chrome-live-webrtc/) | Live tab capture into a WebRTC video track; separate controller tab; no desktop services | 1280×720 at 28 fps; 89–145 ms click-to-visible on the same Mac |
+| [Direct headless WebRTC, initial 1×](chrome-live-webrtc/) | Live tab capture into a WebRTC video track; separate controller tab; no desktop services | 1280×720 at 28 fps; 89–145 ms click-to-visible on the same Mac |
+| [Direct headless, Retina/control update](chrome-live-webrtc/) | Controller-owned viewport/DPR, normalized input and cursors | 2560×1600 at 28 fps; 201–245 ms on Mac, with a four-CPU quota |
 | [Chrome native video](chrome-native-video/) | Headless native AV1 capture and browser video decoding, without desktop services | ~29 decoded fps; ~2.2 s click-to-visible delay from batched recording output |
 
 The Neko client bundle is ~38.5 KiB, with no upstream React UI. The direct viewer reuses the Apache Guacamole keyboard normalizer bundled with Neko. Native video uses WebSocket/MSE for this
