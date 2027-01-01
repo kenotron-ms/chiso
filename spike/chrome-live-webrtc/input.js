@@ -28,11 +28,11 @@ const punctuation={
  '[':['BracketLeft',219], '{':['BracketLeft',219], '\\':['Backslash',220], '|':['Backslash',220],
  ']':['BracketRight',221], '}':['BracketRight',221], "'":['Quote',222], '"':['Quote',222],
 };
-function keyInfo(sym){
+function keyInfo(sym,native){
  if(named.has(sym)){const [key,code,vk,mask=0,location]=named.get(sym);return{key,code,windowsVirtualKeyCode:vk,mask,location:location??(code.endsWith('Right')?2:code.endsWith('Left')?1:0)};}
  if(sym>=0xffb0&&sym<=0xffb9){const n=sym-0xffb0;return{key:String(n),code:'Numpad'+n,windowsVirtualKeyCode:96+n,location:3,printable:true};}
  if(sym>=0xffbe&&sym<=0xffd5){const n=sym-0xffbe+1;return{key:'F'+n,code:'F'+n,windowsVirtualKeyCode:111+n};}
- if(sym>=0xfe00&&sym<=0xffff)return null;
+ if(sym>=0xfe00&&sym<=0xffff)return native&&!['Dead','Process','Unidentified'].includes(native.key)?{...native}:null;
  const cp=(sym&0xff000000)===0x01000000?sym&0xffffff:sym;
  if(cp<32||cp>0x10ffff)return null;
  const key=String.fromCodePoint(cp);let code='',vk=0;
@@ -52,6 +52,7 @@ export function attachInput({video,send,getViewport,canControl=()=>true}){
  input.autocapitalize='off';input.autocomplete='off';
  input.style.cssText='position:absolute;inset:0;width:100%;height:100%;resize:none;border:0;outline:0;padding:0;color:transparent;caret-color:transparent;background:transparent;font-size:16px;touch-action:none;cursor:default;';
  video.parentElement.append(input);
+ let nativeKey=null;input.addEventListener('keydown',e=>{nativeKey={key:e.key,code:e.code,windowsVirtualKeyCode:e.keyCode,location:e.location,printable:e.key.length===1};},{capture:true});
  const keyboard=new GuacamoleKeyboard(input),held=new Map(),ignored=new Set();
  const isMac=/Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
  const macMap={0xffe7:0xffe3,0xffeb:0xffe9,0xffec:0xffeb,0xffe9:0xff7e,0xffea:0xfe03};
@@ -64,7 +65,7 @@ export function attachInput({video,send,getViewport,canControl=()=>true}){
  function keyParams(info,type,repeat=false){const p={type,key:info.key,code:info.code,windowsVirtualKeyCode:info.windowsVirtualKeyCode,location:info.location||0,modifiers:mods(),autoRepeat:repeat};if(type==='keyDown'&&info.printable&&!(mods()&7))p.text=info.key;else if(type==='keyDown'&&info.key==='Enter'&&!(mods()&7))p.text='\r';return p;}
  keyboard.onkeydown=original=>{
   if(!canControl())return true;
-  const sym=isMac?(macMap[original]||original):original,info=keyInfo(sym);if(!info)return false;
+  const sym=isMac?(macMap[original]||original):original,info=held.get(original)||keyInfo(sym,nativeKey);if(!info)return false;
   if(info.key.toLowerCase()==='v'&&(mods()&2)){ignored.add(original);return true;}
   flushMove();const repeat=held.has(original);held.set(original,info);emit('key',keyParams(info,'keyDown',repeat));return false;
  };
