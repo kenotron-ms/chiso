@@ -22,6 +22,12 @@ The two desktop images reuse upstream clients so their existing keyboard,
 pointer, cursor, clipboard and rendering behavior can be evaluated. Their full
 interfaces are comparison tools, not a proposal for Chiso's browser pane.
 
+The VNC browser is an undecorated maximized app window. It fills the display
+without starting Chrome's F11 fullscreen mode, whose exit button can reveal a
+desktop title bar. Leaving fullscreen later returns to the same borderless
+maximized surface. `verify-window.mjs` checks actual X11 frame bounds, fullscreen
+entry/exit, viewer resize, and retained document/draft in a separate room.
+
 ## Start
 
 Run from this directory on an amd64 Docker server:

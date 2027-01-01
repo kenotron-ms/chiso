@@ -33,8 +33,60 @@ jobs:
           go vet ./...
           bash -n run.sh kasm-entry.sh wolf-browser.sh
           node --check verify-mac.mjs
+          node --check verify-window.mjs
           node --check ../chrome-live-webrtc/verify-fps.mjs
-          python3 -c "import ast,pathlib; ast.parse(pathlib.Path('bootstrap-wolf.py').read_text())"
+          python3 -c "import ast,pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in ['bootstrap-wolf.py','openbox-browser.py']]"
+  comparison-window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SPIKE_NAME: chiso-kasm-window-verification
+      SPIKE_DPR: '2'
+      SPIKE_WIDTH: '2560'
+      SPIKE_HEIGHT: '1440'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spike/stream-comparison/go.mod
+          cache-dependency-path: spike/stream-comparison/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set task-owned directories
+        run: |
+          printf 'SPIKE_ARTIFACTS=%s/kasm-window/room\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_DIR=%s/kasm-window/pool\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'CHISO_BROWSER_ARTIFACTS=%s/kasm-window/browser\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Install version-matched verification browser
+        run: |
+          npm ci --prefix web
+          cd web
+          npx playwright install --with-deps chromium
+      - name: Start disposable VNC room and verified loopback bridge
+        run: |
+          spike/stream-comparison/run.sh kasm
+          cd spike/stream-comparison
+          go build -o "$RUNNER_TEMP/kasm-proxy" ./cmd/proxy
+          "$RUNNER_TEMP/kasm-proxy" -ca "$SPIKE_ARTIFACTS/runtime/cert.pem" > "$RUNNER_TEMP/kasm-proxy.log" 2>&1 &
+      - name: Verify fullscreen exit and resize preserve the source
+        env:
+          PROTOTYPE_PASSWORD_FILE: ${{ env.SPIKE_ARTIFACTS }}/runtime/password
+          PROTOTYPE_URL: http://127.0.0.1:18324/
+        run: |
+          node web/scripts/browser/control.mjs start
+          node spike/stream-comparison/verify-window.mjs
+      - name: Stop task-owned room and browser
+        if: always()
+        run: |
+          if docker inspect "$SPIKE_NAME" >/dev/null 2>&1; then spike/stream-comparison/run.sh kasm stop; fi
+          if test -f "$CHISO_BROWSER_DIR/service.json"; then node web/scripts/browser/control.mjs drain; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kasm-window-browser-evidence
+          path: ${{ env.CHISO_BROWSER_ARTIFACTS }}
+          if-no-files-found: ignore
   browser:
     strategy:
       fail-fast: false

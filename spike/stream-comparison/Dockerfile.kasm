@@ -4,6 +4,7 @@ COPY --from=payload kasm.deb /tmp/kasm.deb
 RUN apt-get update && apt-get install -y --no-install-recommends /tmp/kasm.deb libavformat-dev libavcodec-dev libavutil-dev libswscale-dev && rm -rf /var/lib/apt/lists/* /tmp/kasm.deb /etc/chromium/policies/managed/policies.json
 COPY --from=fixture source.html /prototype/source.html
 COPY kasm-entry.sh /prototype/entry.sh
+COPY openbox-browser.py /prototype/openbox-browser.py
 COPY --from=payload inspect /prototype/inspect
 RUN chmod 0755 /prototype/entry.sh /prototype/inspect
 USER neko
