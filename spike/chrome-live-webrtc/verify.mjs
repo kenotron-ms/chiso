@@ -11,8 +11,9 @@ await withSharedContext({owner:'live-webrtc',contextOptions:{viewport:{width:128
  const get=async path=>{const r=await p.request.get(new URL(path,base).href);assert.ok(r.ok(),await r.text());return r.json();};
  const inspect=async()=>JSON.parse((await get('inspect')).result.value);
  const ready=()=>p.waitForFunction(()=>window.liveSpike?.stats().frames>3&&window.liveSpike.stats().connection==='connected',null,{timeout:20000});
- const login=async()=>{await p.goto(base);await p.getByLabel('Room password').fill(password);await p.getByRole('button',{name:'Open browser',exact:true}).click();await ready();};
- const click=async(x,y)=>{const b=await p.locator('video').boundingBox();const s=Math.min(b.width/1280,b.height/720);await p.mouse.click(b.x+(b.width-1280*s)/2+x*s,b.y+(b.height-720*s)/2+y*s);};
+ const pageControl=async()=>{await p.getByRole('button',{name:'Take control',exact:true}).click();await p.waitForFunction(()=>{const s=window.liveSpike.stats();return s.owner===s.clientID;});};
+ const login=async()=>{await p.goto(base);await p.getByLabel('Room password').fill(password);await p.getByRole('button',{name:'Open browser',exact:true}).click();await ready();await pageControl();};
+ const click=async(x,y)=>{const b=await p.locator('video').boundingBox(),v=await p.evaluate(()=>window.liveSpike.stats().viewport),s=Math.min(b.width/v.width,b.height/v.height);await p.mouse.click(b.x+(b.width-v.width*s)/2+x*s,b.y+(b.height-v.height*s)/2+y*s);};
  const pixels=()=>p.evaluate(()=>{const v=document.querySelector('video'),c=document.createElement('canvas'),logical=window.liveSpike.stats().viewport;c.width=1;c.height=1;const x=c.getContext('2d');x.drawImage(v,1160/logical.width*v.videoWidth,45/logical.height*v.videoHeight,1,1,0,0,1,1);return [...x.getImageData(0,0,1,1).data];});
  try{
   assert.equal((await p.request.get(new URL('state',base).href)).status(),401);
@@ -31,7 +32,7 @@ await withSharedContext({owner:'live-webrtc',contextOptions:{viewport:{width:128
   // event below exercises the same disconnect handler without pausing the server.
   await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
   await wait(async()=>!(await get('state')).viewing);await sleep(2200);const stopped=await get('state');await sleep(2200);assert.equal((await get('state')).sessions,stopped.sessions);
-  const resumedAt=Date.now();await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});await p.bringToFront();await ready();const oldPixel=await pixels();await click(1160,60);await wait(async()=>{const c=await pixels();return Math.abs(c[0]-oldPixel[0])>80&&Math.abs(c[1]-oldPixel[1])>80;});const resumeToVisibleInputMs=Date.now()-resumedAt;
+  const resumedAt=Date.now();await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});await p.bringToFront();await ready();await pageControl();const oldPixel=await pixels();await click(1160,60);await wait(async()=>{const c=await pixels();return Math.abs(c[0]-oldPixel[0])>80&&Math.abs(c[1]-oldPixel[1])>80;});const resumeToVisibleInputMs=Date.now()-resumedAt;
   const resumed=await inspect();assert.equal(resumed.id,identity);assert.equal(resumed.draft,'Live WebRTC keeps my draft.');
   await p.setViewportSize({width:390,height:844});await p.screenshot({path:artifactDir+'/native-mobile.png'});
   assert.deepEqual(errors,[]);

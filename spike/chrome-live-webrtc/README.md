@@ -25,6 +25,25 @@ recording API experiment measured ~2.2 seconds due to MP4 fragment batching.
 Neko's sleep/agent-lease behavior is more complete; this experiment currently
 stops capture only. Full desktop modifier shortcuts and IME are unqualified.
 
+## Input and cursor checks
+
+`verify-input.mjs` verifies real remote Cmd+A, Shift+arrows, Shift+click, drag,
+double-click, release outside the picture, pixel/line wheel units and a 300-event
+wheel burst. A native Mac wheel check confirmed that Retina pixel deltas must
+not be multiplied blindly by DPR; the shared-browser driver needs calibration
+when it emulates a different native device scale.
+
+`verify-control.mjs` verifies two differently sized/DPI clients: passive join and
+resize leave the source unchanged; passive input and controller impersonation
+are rejected; explicit transfer applies the new controller's viewport/DPR;
+leaving does not recreate the page or resize it to another viewer.
+
+`verify-cursor.mjs` checks text, link, resize and default cursor shapes, a
+spectator pointer, preserved document identity and unchanged focus. Hardware
+cursors are applied through the browser's CSS cursor property; screenshots show
+the DOM spectator marker, while shape checks verify the native cursor request.
+Custom-image cursor URLs and cross-origin frame cursor fidelity remain open.
+
 ## Run
 
 Requires Docker/BuildKit, Go matching `go.mod`, Python 3 and curl:
@@ -48,9 +67,44 @@ routing. Public internet operation still needs proper ICE/TURN; this experiment
 is not that deployment. `PROTOTYPE_PUBLIC_ORIGIN` supports an explicitly trusted
 proxy that rewrites the Host header.
 
+## Control, Retina and input
+
+Viewers fit the existing shared frame. **Take control** transfers keyboard/mouse
+ownership and applies that client's CSS viewport and `devicePixelRatio`; passive
+client resizing never changes the source. The prototype caps CSS dimensions at
+1920×1080 and scale at 2×. Controller resize/DPR changes are reported while it
+owns control. Source input coordinates stay in CSS pixels. Each login receives
+its own opaque client binding, and server-side checks enforce control ownership.
+
+The keyboard normalizer is vendored unchanged from Neko 3.2.0's Apache Guacamole
+module. The CDP adapter adds Mac Cmd mapping, modifier cleanup, selection/drag,
+release outside the picture, double-click, wheel line/page normalization and
+coalescing without dropping scroll distance. Plain-text paste is implemented;
+complete clipboard/cut/copy synchronization and IME/touch parity are unqualified.
+See `THIRD_PARTY_NOTICES.txt`.
+
+Retina uses a native 2× browser display, a reported logical viewport and capture
+constraints sized for that viewport. The sender prefers H.264: in the local
+Retina pass, VP8 took roughly 235 ms to encode a frame; H.264 sustained ~29.5 fps
+at 2560×1600. The Retina preview uses a four-CPU quota and 4 GiB shared-memory
+limit (allocated on demand), rather than the initial two-CPU experiment.
+The native Mac pass confirmed Cmd+A, 2560×1600 / 28 fps and 201–245 ms visible
+response. These figures describe this richer, higher-resolution preview and
+must not be treated as an identical-cost comparison with the earlier VP8 run.
+
+CSS cursor feedback is queried without focusing or resizing the page. The
+observer uses an isolated JavaScript world, filters cursor values and never
+fetches arbitrary CSS cursor URLs on the client. Spectators see a pointer marker
+in source coordinates. For an already running preview, an optional
+`PROTOTYPE_CURSOR_PROXY_UPSTREAM=http://127.0.0.1:18880` mode serves the new
+viewer/cursor layer while delegating authentication and existing WebSocket
+traffic to that loopback preview. It attaches to its private CDP endpoint in the
+same network namespace; it does not launch or restart Chromium. A normal fresh
+prototype needs no proxy mode.
+
 ## Scope
 
-One viewer, one fixture tab and one private producer tab. Browser input, video,
+Up to four viewers share one fixture tab and one private producer tab. Browser input, video,
 visible latency and capture disconnect/reconnect are checked in real Chromium.
 Capture stops when the viewer hides/disconnects; Chromium itself remains alive.
 This prototype does not implement the Neko experiment's process suspension.
@@ -59,8 +113,9 @@ The pinned Docker base reuses the same Chromium binary, with a separate minimal
 policy file. Unused desktop packages remain in the image, but are not started.
 Chrome's sandbox is disabled in this disposable fixture container. This is not
 a production isolation design, arbitrary-browsing integration or authorization
-model for untrusted tenants. Audio, physical-phone touch/IME, Safari, public TURN,
-multiple viewers and browser crash recovery are not qualified.
+model for untrusted tenants. Audio, physical-phone touch/IME, Safari, public TURN and browser crash recovery
+are not qualified. Standard CSS cursor shapes are supported; custom cursor
+images, cross-origin iframe cursor accuracy and native browser menus are not qualified.
 
 ## Verify
 
@@ -72,6 +127,8 @@ export CHISO_BROWSER_ARTIFACTS="$HOME/artifacts/chrome-live-webrtc/browser"
 node web/scripts/browser/control.mjs start
 PROTOTYPE_PASSWORD_FILE=/absolute/path/from/launcher/password \
   node spike/chrome-live-webrtc/verify.mjs
+# Fresh room per additional pass:
+# verify-input.mjs, verify-control.mjs, verify-cursor.mjs
 node web/scripts/browser/control.mjs drain
 ```
 

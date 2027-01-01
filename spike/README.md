@@ -1,7 +1,6 @@
 # Browser streaming experiments
 
-Three isolated, disposable browser prototypes explore different questions. Neither
-changes Chiso's production browser, session ownership or installed services.
+Three isolated, disposable browser prototypes explore different questions. None changes Chiso's production browser, session ownership or installed services.
 
 | Prototype | What it demonstrates | Local result |
 | --- | --- | --- |
@@ -9,7 +8,7 @@ changes Chiso's production browser, session ownership or installed services.
 | [Direct headless WebRTC](chrome-live-webrtc/) | Live tab capture into a WebRTC video track; separate controller tab; no desktop services | 1280×720 at 28 fps; 89–145 ms click-to-visible on the same Mac |
 | [Chrome native video](chrome-native-video/) | Headless native AV1 capture and browser video decoding, without desktop services | ~29 decoded fps; ~2.2 s click-to-visible delay from batched recording output |
 
-The Neko client bundle is ~38.5 KiB, with no upstream React UI. The two Chrome viewers have no JavaScript dependencies. Native video uses WebSocket/MSE for this
+The Neko client bundle is ~38.5 KiB, with no upstream React UI. The direct viewer reuses the Apache Guacamole keyboard normalizer bundled with Neko. Native video uses WebSocket/MSE for this
 experiment; it does not claim WebRTC transport.
 
 On the Neko synthetic workload, five-sample mean container CPU was 72.97% while
@@ -24,6 +23,7 @@ control arbitration and production ICE/TURN are future integration work.
 
 The live Mac previews use the existing Tailscale network for media and HTTPS
 for signaling. Public ICE/TURN and physical-phone qualification remain open.
-The direct-capture prototype does not yet implement process suspension or
-Neko's richer input/control ownership. Short latency samples do not establish
+The direct-capture prototype now has explicit control ownership, controller-driven viewport/DPR,
+normalized input and standard CSS cursor feedback. Process suspension and
+full clipboard/touch/IME parity remain open. Short latency samples do not establish
 a production transport selection.

@@ -44,6 +44,7 @@ jobs:
           go vet ./...
           node --check client.js
           node --check verify.mjs
+          if test -f input.js; then node --check input.js; node --check cursor.js; node --check producer.js; fi
           bash -n run.sh
       - name: Install version-matched verification browser
         run: |
@@ -58,6 +59,13 @@ jobs:
         run: |
           node web/scripts/browser/control.mjs start
           node spike/${{ matrix.prototype }}/verify.mjs
+          if test '${{ matrix.prototype }}' = chrome-live-webrtc; then
+            for check in verify-input verify-control verify-cursor; do
+              spike/chrome-live-webrtc/run.sh stop
+              spike/chrome-live-webrtc/run.sh
+              node "spike/chrome-live-webrtc/$check.mjs"
+            done
+          fi
       - name: Stop task-owned services
         if: always()
         run: |
