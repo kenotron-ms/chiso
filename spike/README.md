@@ -1,15 +1,15 @@
 # Browser streaming experiments
 
-Two isolated, disposable browser prototypes explore different questions. Neither
+Three isolated, disposable browser prototypes explore different questions. Neither
 changes Chiso's production browser, session ownership or installed services.
 
 | Prototype | What it demonstrates | Local result |
 | --- | --- | --- |
-| [Neko room sleep](neko-room-sleep/) | Minimal WebRTC viewer; stop capture and suspend idle Chromium without losing live state | ~25 decoded fps; 1.14 s wake; sleep preserved identity, form, scroll and JS state |
+| [Neko room sleep](neko-room-sleep/) | Minimal WebRTC viewer; stop capture and suspend idle Chromium without losing live state | ~25 fps; 236–282 ms visible response on Mac; ~1.1 s wake; preserved live state |
+| [Direct headless WebRTC](chrome-live-webrtc/) | Live tab capture into a WebRTC video track; separate controller tab; no desktop services | 1280×720 at 28 fps; 89–145 ms click-to-visible on the same Mac |
 | [Chrome native video](chrome-native-video/) | Headless native AV1 capture and browser video decoding, without desktop services | ~29 decoded fps; ~2.2 s click-to-visible delay from batched recording output |
 
-The Neko client bundle is ~38.5 KiB, with no upstream React UI. The native video
-viewer has no JavaScript dependencies. Native video uses WebSocket/MSE for this
+The Neko client bundle is ~38.5 KiB, with no upstream React UI. The two Chrome viewers have no JavaScript dependencies. Native video uses WebSocket/MSE for this
 experiment; it does not claim WebRTC transport.
 
 On the Neko synthetic workload, five-sample mean container CPU was 72.97% while
@@ -21,3 +21,9 @@ measure different things and must not be compared as equivalent latency metrics.
 Sleep is conditional on **all viewers and active agent leases**, rather than the
 currently selected chat alone. Per-chat/tab provisioning, persistent profiles,
 control arbitration and production ICE/TURN are future integration work.
+
+The live Mac previews use the existing Tailscale network for media and HTTPS
+for signaling. Public ICE/TURN and physical-phone qualification remain open.
+The direct-capture prototype does not yet implement process suspension or
+Neko's richer input/control ownership. Short latency samples do not establish
+a production transport selection.

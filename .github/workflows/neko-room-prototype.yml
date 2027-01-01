@@ -6,6 +6,7 @@ on:
     paths:
       - 'spike/neko-room-sleep/**'
       - 'spike/chrome-native-video/**'
+      - 'spike/chrome-live-webrtc/**'
       - '.github/workflows/neko-room-prototype.yml'
 
 permissions:
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prototype: [neko-room-sleep, chrome-native-video]
+        prototype: [neko-room-sleep, chrome-native-video, chrome-live-webrtc]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -26,6 +27,7 @@ jobs:
         run: |
           printf 'CHISO_NEKO_ARTIFACTS=%s/%s/room\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
           printf 'CHISO_NATIVE_ARTIFACTS=%s/%s/room\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
+          printf 'CHISO_LIVE_ARTIFACTS=%s/%s/room\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
           printf 'CHISO_BROWSER_DIR=%s/%s/pool\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
           printf 'CHISO_BROWSER_ARTIFACTS=%s/%s/browser\n' "$RUNNER_TEMP" "$PROTOTYPE" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
@@ -62,6 +64,7 @@ jobs:
           case '${{ matrix.prototype }}' in
             neko-room-sleep) name=chiso-neko-sleep-prototype;;
             chrome-native-video) name=chiso-native-video-prototype;;
+            chrome-live-webrtc) name=chiso-live-webrtc-prototype;;
           esac
           if docker inspect "$name" >/dev/null 2>&1; then
             spike/${{ matrix.prototype }}/run.sh stop
