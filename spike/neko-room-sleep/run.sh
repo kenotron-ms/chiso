@@ -12,6 +12,12 @@ if docker inspect "$name" >/dev/null 2>&1; then
   exit 1
 fi
 work=${CHISO_NEKO_ARTIFACTS:-"$HOME/artifacts/neko-sleep-prototype/run-$(date -u +%Y%m%d-%H%M%S)"}
+media_ip=${CHISO_NEKO_MEDIA_IP:-127.0.0.1}
+python3 - "$media_ip" <<'PYIP'
+import ipaddress,sys
+p=ipaddress.ip_address(sys.argv[1])
+assert p.version==4 and not p.is_unspecified and not p.is_multicast, "Use a concrete local IPv4 address"
+PYIP
 mkdir -p "$work/public"
 chmod 700 "$work"
 npm ci --ignore-scripts --no-audit --no-fund
@@ -23,7 +29,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOMEMLIMIT=768MiB GOMAXPROCS=2 go build 
 chmod 0755 "$work/gateway"
 docker build --build-context "payload=$work" -t chiso-neko-sleep-prototype:local .
 umask 077
-python3 - "$work" <<'PY'
+python3 - "$work" "$media_ip" <<'PY'
 import secrets,sys,pathlib
 p=pathlib.Path(sys.argv[1]);password=secrets.token_urlsafe(32)
 (p/'password').write_text(password)
@@ -33,14 +39,14 @@ p=pathlib.Path(sys.argv[1]);password=secrets.token_urlsafe(32)
  'NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD='+secrets.token_urlsafe(32),
  'NEKO_DESKTOP_SCREEN=1280x720@30',
  'NEKO_WEBRTC_UDPMUX=56000',
- 'NEKO_WEBRTC_NAT1TO1=127.0.0.1',
+ 'NEKO_WEBRTC_NAT1TO1='+sys.argv[2],
  'NEKO_WEBRTC_ICELITE=true',
  'NEKO_SERVER_PROXY=true',
 ])+'\n')
 PY
 docker run -d --name "$name" --label com.chiso.prototype=neko-sleep \
   --memory=2g --cpus=2 --shm-size=2g \
-  -p 127.0.0.1:18314:18880 -p 127.0.0.1:56000:56000/udp \
+  -p 127.0.0.1:18314:18880 -p "$media_ip:56000:56000/udp" \
   --env-file "$work/room.env" chiso-neko-sleep-prototype:local
 ready=false
 for attempt in {1..30}; do

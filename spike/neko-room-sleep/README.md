@@ -82,6 +82,20 @@ simultaneous agent and human input. Production integration needs authoritative
 agent-work hooks and protections for other ongoing page activity such as
 downloads, calls and navigations.
 
+## Private-network preview
+
+The default media bind/advertisement is loopback. To try the room from another
+machine on the same private network, set `CHISO_NEKO_MEDIA_IP` to this host's
+concrete reachable IPv4 address before launching. For example, use its Tailscale
+address, and open the HTTPS viewer from a device on the same tailnet. This only
+changes the room's UDP port mapping and ICE advertisement; HTTP/CDP stay on
+loopback. No host firewall or production service changes are made.
+
+An HTTPS reverse proxy can expose the viewer/signaling; media still travels to
+the explicitly configured address. A private-network preview is not a public
+ICE/TURN deployment. A `#key=` room-password fragment supports a temporary demo
+link and is removed from browser history after sign-in.
+
 ## Verify
 
 The verification uses real Chromium clients, WebRTC media, input forwarding and
@@ -108,8 +122,8 @@ These local measurements are not an internet/mobile latency benchmark.
 ## Integration limits
 
 - One room and one remote page; no Chiso chat/tab provisioning yet.
-- Loopback-only networking. Remote clients require real ICE/TURN configuration,
-  authenticated signaling and HTTPS integration before deployment.
+- Loopback is the default; a private-network preview is opt-in. Public clients
+  still require real ICE/TURN configuration and authenticated HTTPS signaling.
 - Narrow desktop viewport is checked; physical-phone keyboard/touch, audio,
   real-account sign-in and browser crash recovery are unqualified.
 - Sleep retains the browser in memory. A container restart or explicit stop

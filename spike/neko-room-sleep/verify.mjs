@@ -76,6 +76,14 @@ await withSharedContext({owner:'neko-sleep',contextOptions:{viewport:{width:1280
     await wait('keyboard input through Neko overlay',async()=> (await snapshot()).draft==='Keep this draft while the browser sleeps.');
     await a.mouse.wheel(0,500);
     await wait('remote page scrolled',async()=> (await snapshot()).y>100);
+    const inputToVisibleMs=[];
+    const pixels=()=>a.evaluate(()=>{const v=document.querySelector('video'),c=document.createElement('canvas');c.width=1;c.height=1;const x=c.getContext('2d');x.drawImage(v,1160,45,1,1,0,0,1,1);return [...x.getImageData(0,0,1,1).data];});
+    for(let i=0;i<3;i++){
+      const old=await pixels(),at=Date.now();
+      await a.mouse.click(video.x+1160/1280*video.width,video.y+60/720*video.height);
+      await wait('visible WebRTC input response',async()=>{const p=await pixels();return Math.abs(p[0]-old[0])>80&&Math.abs(p[1]-old[1])>80;},10000);
+      inputToVisibleMs.push(Date.now()-at);
+    }
     const before=await snapshot();
     const firstFrames=await a.evaluate(()=>window.nekoPrototype.stats());
     const fpsStart=Date.now();
@@ -127,11 +135,14 @@ await withSharedContext({owner:'neko-sleep',contextOptions:{viewport:{width:1280
     assert.ok(after.ticks-beforeSleep.ticks<=awakeTicksBudget,'The page timer must pause during sleep');
     await a.getByRole('button',{name:'Take control',exact:true}).click();
     await a.getByRole('button',{name:'Release control',exact:true}).waitFor();
-    const resumedPoint=await evaluate('(()=>{const r=document.getElementById("draft").getBoundingClientRect();return {x:r.x+40,y:r.y+35}})()');
+    // The page intentionally retained focus during sleep. Blur it before the
+    // click so this assertion observes delivery rather than stale focus.
+    const resumedPoint=await evaluate('(()=>{const d=document.getElementById("draft");d.blur();const r=d.getBoundingClientRect();return {x:r.x+40,y:r.y+35}})()');
     const resumedVideo=await a.locator('video').boundingBox();
     await a.mouse.click(resumedVideo.x+resumedPoint.x/1280*resumedVideo.width,resumedVideo.y+resumedPoint.y/720*resumedVideo.height);
     await wait('resumed field focused',async()=>await evaluate('document.activeElement.id')==='draft');
     await a.keyboard.press('End');
+    await wait('remote caret at end',async()=>await evaluate('document.getElementById("draft").selectionStart')===before.draft.length);
     // Forward the physical modifier chord, as a human keyboard does.
     await a.keyboard.press('Shift+Digit1');
     await wait('keyboard works after wake',async()=> (await snapshot()).draft===before.draft+'!');
@@ -153,8 +164,8 @@ await withSharedContext({owner:'neko-sleep',contextOptions:{viewport:{width:1280
     await ready(a);
     await a.screenshot({path:artifactDir+'/mobile.png'});
     assert.ok(await a.locator('video').isVisible());
-    await writeFile(artifactDir+'/results.json',JSON.stringify({results,awakeCost,agentCost,asleepCost,decodedFPS,client:await a.evaluate(()=>window.nekoPrototype.stats())},null,2)+'\n');
-    console.log(JSON.stringify({results,awakeCost,agentCost,asleepCost,decodedFPS,artifactDir},null,2));
+    await writeFile(artifactDir+'/results.json',JSON.stringify({results,awakeCost,agentCost,asleepCost,decodedFPS,inputToVisibleMs,client:await a.evaluate(()=>window.nekoPrototype.stats())},null,2)+'\n');
+    console.log(JSON.stringify({results,awakeCost,agentCost,asleepCost,decodedFPS,inputToVisibleMs,artifactDir},null,2));
   } catch(error) {
     await a.screenshot({path:artifactDir+'/failure.png'}).catch(()=>{});
     try { await writeFile(artifactDir+'/failure-state.json',JSON.stringify({remote:await snapshot(),localFocus:await a.evaluate(()=>({id:document.activeElement.id,tag:document.activeElement.tagName}))},null,2)); } catch {}

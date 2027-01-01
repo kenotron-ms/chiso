@@ -100,3 +100,10 @@ window.nekoPrototype = {
     return {videoWidth:video?.videoWidth,videoHeight:video?.videoHeight,frames:video?.getVideoPlaybackQuality?.().totalVideoFrames};
   },
 };
+
+const supplied = new URLSearchParams(location.hash.slice(1)).get('key');
+if (supplied) {
+  history.replaceState(null,'',location.pathname+location.search);
+  $('password').value=supplied;
+  $('login').requestSubmit();
+}
