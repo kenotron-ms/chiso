@@ -132,7 +132,8 @@ await withSharedContext({owner:'neko-sleep',contextOptions:{viewport:{width:1280
     await a.mouse.click(resumedVideo.x+resumedPoint.x/1280*resumedVideo.width,resumedVideo.y+resumedPoint.y/720*resumedVideo.height);
     await wait('resumed field focused',async()=>await evaluate('document.activeElement.id')==='draft');
     await a.keyboard.press('End');
-    await a.keyboard.type('!');
+    // Forward the physical modifier chord, as a human keyboard does.
+    await a.keyboard.press('Shift+Digit1');
     await wait('keyboard works after wake',async()=> (await snapshot()).draft===before.draft+'!');
     await a.keyboard.press('Backspace');
     await wait('draft restored after input check',async()=> (await snapshot()).draft===before.draft);
@@ -156,6 +157,7 @@ await withSharedContext({owner:'neko-sleep',contextOptions:{viewport:{width:1280
     console.log(JSON.stringify({results,awakeCost,agentCost,asleepCost,decodedFPS,artifactDir},null,2));
   } catch(error) {
     await a.screenshot({path:artifactDir+'/failure.png'}).catch(()=>{});
+    try { await writeFile(artifactDir+'/failure-state.json',JSON.stringify({remote:await snapshot(),localFocus:await a.evaluate(()=>({id:document.activeElement.id,tag:document.activeElement.tagName}))},null,2)); } catch {}
     console.error('Verification artifact directory:',artifactDir);
     throw error;
   }
