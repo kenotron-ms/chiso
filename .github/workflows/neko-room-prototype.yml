@@ -1,0 +1,74 @@
+name: Browser streaming prototypes
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'spike/neko-room-sleep/**'
+      - 'spike/chrome-native-video/**'
+      - '.github/workflows/neko-room-prototype.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        prototype: [neko-room-sleep, chrome-native-video]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CHISO_NEKO_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/room
+      CHISO_NATIVE_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/room
+      CHISO_BROWSER_DIR: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/pool
+      CHISO_BROWSER_ARTIFACTS: ${{ github.workspace }}/../_temp/${{ matrix.prototype }}/browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spike/${{ matrix.prototype }}/go.mod
+          cache-dependency-path: spike/${{ matrix.prototype }}/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check prototype
+        working-directory: spike/${{ matrix.prototype }}
+        run: |
+          go vet ./...
+          node --check client.js
+          node --check verify.mjs
+          bash -n run.sh
+      - name: Install version-matched verification browser
+        run: |
+          npm ci --prefix web
+          cd web
+          npx playwright install --with-deps chromium
+      - name: Start isolated browser
+        run: spike/${{ matrix.prototype }}/run.sh
+      - name: Verify real browser
+        env:
+          PROTOTYPE_PASSWORD_FILE: ${{ env.CHISO_NATIVE_ARTIFACTS }}/password
+        run: |
+          node web/scripts/browser/control.mjs start
+          node spike/${{ matrix.prototype }}/verify.mjs
+      - name: Stop task-owned services
+        if: always()
+        run: |
+          case '${{ matrix.prototype }}' in
+            neko-room-sleep) name=chiso-neko-sleep-prototype;;
+            chrome-native-video) name=chiso-native-video-prototype;;
+          esac
+          if docker inspect "$name" >/dev/null 2>&1; then
+            spike/${{ matrix.prototype }}/run.sh stop
+          fi
+          if test -f "$CHISO_BROWSER_DIR/service.json"; then
+            node web/scripts/browser/control.mjs drain
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.prototype }}-browser-evidence
+          path: ${{ env.CHISO_BROWSER_ARTIFACTS }}
+          if-no-files-found: ignore

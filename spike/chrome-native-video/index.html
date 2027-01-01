@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chiso native video spike</title><link rel="stylesheet" href="style.css"><body>
+<header><nav>Browser</nav><span id="status" role="status">Sign in</span></header>
+<form id="login"><label for="password">Room password</label><input id="password" type="password" required><button>Open browser</button></form>
+<main id="browser" hidden><div id="address"><button id="reset" title="Reset demo" aria-label="Reset demo">↻</button><input id="url" aria-label="Page" value="Native Chrome video · Field notes" readonly><span id="delay"></span></div><div id="stream"><video id="video" muted autoplay playsinline tabindex="0" aria-label="Remote browser"></video></div></main>
+<script src="client.js" type="module"></script></body></html>

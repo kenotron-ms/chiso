@@ -1,0 +1,7 @@
+{
+  "name": "chiso-neko-sleep-prototype",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@m1k1o/neko": "3.2.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

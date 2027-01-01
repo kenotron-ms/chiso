@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chiso browser prototype</title><link rel="stylesheet" href="/style.css">
+<body>
+<header><nav aria-label="Tools"><button id="browser-tab" role="tab" aria-selected="true">Browser</button><button id="notes-tab" role="tab" aria-selected="false">Notes</button></nav><span id="status" role="status">Sign in</span></header>
+<form id="login"><label for="password">Room password</label><input id="password" type="password" autocomplete="current-password" required><button>Open browser</button></form>
+<main id="browser" hidden>
+ <form id="address"><button type="button" id="back" aria-label="Back" title="Back">←</button><button type="button" id="forward" aria-label="Forward" title="Forward">→</button><button type="button" id="reload" aria-label="Reload" title="Reload">↻</button><input id="url" aria-label="Page URL" type="url" value="http://127.0.0.1:18880/fixture" required><button type="button" id="control">Take control</button><button type="button" id="keyboard" aria-label="Keyboard" title="Keyboard">⌨</button></form>
+ <div id="stream" aria-label="Remote browser"></div><button id="reconnect" hidden>Reconnect</button>
+</main>
+<section id="notes" hidden><label for="note">Notes</label><textarea id="note" placeholder="Write a note…"></textarea></section>
+<script type="module" src="/client.js"></script>
+</body></html>
