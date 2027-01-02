@@ -1,0 +1,43 @@
+name: Browser replay WKWebView probe
+
+on:
+  push:
+    branches: [experiment/browser-factory-replay]
+    paths:
+      - .github/workflows/browser-replay-mac.yml
+      - desktop/verify-browser-control-mac.py
+      - desktop/verify_capture_mac.py
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the candidate
+        run: desktop/build-mac.sh
+      - name: Observe the unselected WKWebView
+        env:
+          CHISO_VERIFY_CAPTURE_ONLY: '1'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pixels"
+          "$RUNNER_TEMP/pixels/bin/pip" install Pillow
+          "$RUNNER_TEMP/pixels/bin/python" desktop/verify-browser-control-mac.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wkwebview-${{ github.sha }}
+          path: ${{ runner.temp }}/chiso-browser-captures/
+          retention-days: 7

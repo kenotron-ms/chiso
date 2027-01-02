@@ -67,6 +67,11 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self._send_html(401, b"<!doctype html><title>Sign in failed</title><p id='auth-error'>Invalid credentials</p>")
 
     def do_GET(self):
+        if self.path == "/capture-target":
+            from verify_capture_mac import source_document
+            self.server.document_requests = getattr(self.server, "document_requests", 0) + 1
+            self._send_html(200, source_document(), {"Cache-Control": "no-store"})
+            return
         if self.path == "/login":
             page = b'''<!doctype html><title>Fixture sign in</title>
 <main><h1>Sign in</h1><form method="post" action="/login">
@@ -561,24 +566,25 @@ def check_foreground():
     assert composer("abc", 2)
 
 
+def scoped_action(owner, **command):
+    connection = http.client.HTTPConnection("localhost", timeout=20)
+    connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    connection.sock.connect(str(socket_path))
+    try:
+        connection.request("POST", "/action", json.dumps({"sessionId": owner, **command}),
+                           {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        body = response.read()
+        return response.status, json.loads(body) if response.status == 200 else body.decode()
+    finally:
+        connection.close()
+
+
 def verify_chat_owned_tabs():
     global selected
     path = str(socket_path)
     # Exercise automatic chat ownership through the real native socket, with
     # foreground chat B retaining its native composer and chat A opening a tab.
-    def scoped_action(owner, **command):
-        connection = http.client.HTTPConnection("localhost", timeout=20)
-        connection.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        connection.sock.connect(path)
-        try:
-            connection.request("POST", "/action", json.dumps({"sessionId": owner, **command}),
-                               {"Content-Type": "application/json"})
-            response = connection.getresponse()
-            body = response.read()
-            return response.status, json.loads(body) if response.status == 200 else body.decode()
-        finally:
-            connection.close()
-
     status, owned = scoped_action("a" * 32, action="new_tab", url=url + "?background=1")
     assert status == 200, owned
     owned_id = owned["id"]
@@ -644,6 +650,12 @@ try:
     wait_for("native Chiso window", lambda: native_ready("window-ready"))
     select_chat("Browser control check")
     wait_for("painted chat controls", lambda: has_control("Chat options"))
+
+    if os.environ.get("CHISO_VERIFY_CAPTURE_ONLY") == "1":
+        from verify_capture_mac import observe
+        select_chat("Foreground draft check")
+        observe(scoped_action, fixture, captures, wait_for)
+        raise SystemExit(0)
 
     if os.environ.get("CHISO_VERIFY_BROWSER_OWNERSHIP_ONLY") == "1":
         url = f"http://127.0.0.1:{fixture.server_port}/"
