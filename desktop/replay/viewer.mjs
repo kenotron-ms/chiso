@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { documentHTML, measurePaints } from './motion.mjs';
-import { movingPage } from './sustained-page.mjs';
+import { motionRecording, movingPage } from './sustained-page.mjs';
 import { observeSustained } from './sustained-viewer.mjs';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
@@ -23,7 +23,7 @@ const files = await readdir(runtime, {recursive:true});
 const server = JSON.parse(await readFile(path.join(runtime,files.find(p => p.endsWith('/server.url')))));
 assert.ok([base,'http://localhost:8341'].includes(server.url));
 const sustained = Boolean(process.env.REPLAY_MOTION_CASE);
-let journal, arm;
+const recording=motionRecording();
 let loads = 0;
 report.inputEvents=[];
 async function waitEvent(after, predicate) {
@@ -36,15 +36,7 @@ async function waitEvent(after, predicate) {
 }
 const nextSeq=()=>1+Math.max(-1,...report.inputEvents.map(e=>e.seq));
 const source = createServer((req,res) => {
-  if (sustained && req.url === '/start-motion') { arm=res; return; }
-  if (sustained && req.url === '/journal' && req.method === 'POST') {
-    let body='';
-    req.setEncoding('utf8').on('data', chunk=>body+=chunk).on('end', ()=>{
-      journal=JSON.parse(body);
-      res.writeHead(204).end();
-    });
-    return;
-  }
+  if (sustained && recording.handle(req,res)) return;
   if (req.url === '/event' && req.method==='POST') {
     let body='';
     req.setEncoding('utf8').on('data',chunk=>body+=chunk).on('end',()=>{
@@ -203,7 +195,7 @@ async function observeViewers() {
       await mcp('type',{id:report.target,selector:'#draft',text:'Mac motion draft'});
       await prepareForeground();
       return observeSustained({desktop,report,openPane,native,nativeProbe,foregroundState,
-        state,requests,run,out,getJournal:()=>journal,startMotion:()=>arm.end('start')});
+        state,requests,run,out,getJournal:recording.journal,startMotion:recording.start});
     }
     await prepareForeground();
     await openPane(desktop,1360,860);

@@ -59,3 +59,27 @@ export function decodeBand(canvas) {
   for(let i=1;i<=16;i++)if(sample(i)>127)id+=2**(i-1);
   return id;
 }
+
+// One rendezvous per source document. The server arms the source only after
+// the real viewer has installed its draw observer.
+export function motionRecording() {
+  let waiting, journal;
+  return {
+    handle(req,res) {
+      if (req.url==='/start-motion') { waiting=res; return true; }
+      if (req.url!=='/journal' || req.method!=='POST') return false;
+      let body='';
+      req.setEncoding('utf8').on('data',chunk=>{body+=chunk}).on('end',()=>{
+        journal=JSON.parse(body);
+        res.writeHead(204).end();
+      });
+      return true;
+    },
+    start() {
+      if (!waiting) throw Error('Motion source is unavailable');
+      waiting.end('start');
+      waiting=null;
+    },
+    journal:()=>journal
+  };
+}

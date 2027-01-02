@@ -14,7 +14,13 @@ Each run used a fresh chat, managed Chrome 152 tab, sessiond workspace and lease
 
 The implementation keeps the live document on its source host. Local and SSH viewers share the owning chat and tab ID with MCP. The earlier functional verification covered passive fit, viewer takeover, editing, resized corner input, cleanup and retained drafts. Two defects remain on this candidate. MCP can close a Chromium tab under human control, and a page-handled 46 CSS-pixel wheel gesture moved only 12 CSS pixels at DPR 2.
 
-On the same candidate, Intel Mac CI retained the WKWebView through reattachment with one document load. With the local pane closed it recorded 150 source callbacks and 19 distinct viewer values, including the initial image, in 5.011 seconds. The three sustained native runs are outstanding. The reconstruction had prior evaluator exposure to the final design. [Native verification artifact](https://github.com/kenotron-ms/chiso/actions/runs/53326449438/artifacts/18477412569)
+On the same candidate, Intel Mac CI retained the WKWebView through reattachment with one document load. With the local pane closed it recorded 150 source callbacks and 19 distinct viewer values, including the initial image, in 5.011 seconds. The reconstruction had prior evaluator exposure to the final design. [Native verification artifact](https://github.com/kenotron-ms/chiso/actions/runs/53326449438/artifacts/18477412569)
+
+## Intel Mac sustained motion
+
+The isolated Intel job at `2e7ebefb` built the same product with a sustained-motion fixture. A visible standalone WKWebView at 1280 × 800 CSS, DPR 1, generated 888 source IDs in 30 seconds. The one-second counts ranged from 25 to 31. The median interval was 33 ms, p95 was 37 ms and the longest was 166 ms. A compositor screenshot decoded ID 48 between source readings 22 and 74. Core Graphics and System Information both reported 1920 × 1080 at 30 Hz. The leased headless viewer had no physical presentation feedback. This configuration failed 60 fps qualification.
+
+Two closed-pane attempts reached the 1280 × 800 canvas in the actual utility and preserved foreground typing, then a shadowed journal variable stopped the fixture before measurement. The other attempt found port 8341 unavailable at startup. No sustained native stream intervals or reconnect results were collected. The corrected recorder subsequently completed a Linux loopback run with 1,668 of 1,800 generated IDs drawn. The port wait and the three native stream measurements still need an Intel rerun. A 60 Hz output with observable presentation is needed for the acceptance measurement. [Intel Mac artifact](https://github.com/kenotron-ms/chiso/actions/runs/53329221787/artifacts/18478198457)
 
 ## Initial capture comparison
 

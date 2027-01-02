@@ -1,4 +1,5 @@
 """Exercise the native socket through a fresh dev-local and shared browser on Mac CI."""
+import errno
 import http.client
 import json
 import os
@@ -23,8 +24,20 @@ def observe(socket_path, captures, focus_helper, start_native):
         run += f"-r{case}"
     runtime = Path("/tmp") / ("chiso-" + run)
     assert not runtime.exists()
-    with socket.socket() as port_check:
-        port_check.bind(("127.0.0.1", 8341))
+    # A previous fresh fixture may have just closed its loopback connections.
+    # Check exclusivity and allow the owned listener time to relinquish the port.
+    deadline = time.monotonic() + 60
+    while True:
+        with socket.socket() as port_check:
+            port_check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                port_check.bind(("127.0.0.1", 8341))
+                port_check.listen(1)
+                break
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE or time.monotonic() >= deadline:
+                    raise
+        time.sleep(0.5)
 
     # Count requests at the native IPC boundary. Forward the complete original
     # scoped command, including its session ID, without supplying any tab data.
