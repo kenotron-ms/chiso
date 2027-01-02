@@ -1,0 +1,87 @@
+"""Exercise the native socket through a fresh dev-local and shared browser on Mac CI."""
+import http.client
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import socketserver
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler
+
+
+def observe(socket_path, captures):
+    assert os.uname().sysname == "Darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
+    run = f"mv-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    runtime = Path("/tmp") / ("chiso-" + run)
+    assert not runtime.exists()
+    with socket.socket() as port_check:
+        port_check.bind(("127.0.0.1", 8341))
+
+    # Count requests at the native IPC boundary. Forward the complete original
+    # scoped command, including its session ID, without supplying any tab data.
+    ticks = captures / "snapshot-requests.txt"
+    ticks.touch()
+    class Relay(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if json.loads(body).get("action") == "screenshot":
+                with ticks.open("a") as f:
+                    f.write(f"{time.monotonic()}\n")
+            upstream = http.client.HTTPConnection("localhost", timeout=20)
+            upstream.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                upstream.sock.connect(str(socket_path))
+                upstream.request("POST", "/action", body, {"Content-Type": "application/json"})
+                response = upstream.getresponse()
+                data = response.read()
+                self.send_response(response.status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            finally:
+                upstream.close()
+
+        def log_message(self, *_args):
+            pass
+
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    relay_path = socket_path.parent / "observe.sock"
+    with Server(str(relay_path), Relay) as relay:
+        os.chmod(relay_path, 0o600)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        env = {**os.environ, "TMPDIR": "/tmp", "REPLAY_NAME": run, "REPLAY_OUTPUT": str(captures),
+               "CHISO_BROWSER_CONTROL_SOCKET": str(relay_path),
+               "GOCACHE": subprocess.check_output(["go","env","GOCACHE"],text=True).strip(),
+               "CHISO_SDK_CHAT_SIDECAR": str(Path("desktop/replay/inference.mjs").resolve()),
+               "ANTHROPIC_API_KEY": "fixture-only", "CHISO_DISABLE_UPDATE_CHECK": "1",
+               "CHISO_CHROMIUM_EXECUTABLE": "/missing-chromium-for-capability-probe",
+               "CHISO_BROWSER_DIR": str(runtime.parent / (run + "-pool")),
+               "CHISO_BROWSER_ARTIFACTS": str(runtime.parent / (run + "-leases")),
+               "REPLAY_BUILD_STAMP": Path("web/dist/build.stamp").read_text().strip()}
+        service = ["node", "web/scripts/browser/control.mjs"]
+        subprocess.run([*service, "start"], check=True, env=env)
+        with (captures / "dev-local.log").open("w") as log:
+            dev = subprocess.Popen(["make", "dev-local", "DEV_LOCAL_NAME="+run,
+                                    "DEV_LOCAL_ADDR=127.0.0.1:8341", "AIR=desktop/replay/start-air.sh"],
+                                   env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                for _ in range(420):
+                    if list(runtime.glob("*/server.url")):
+                        break
+                    if dev.poll() is not None:
+                        raise RuntimeError("dev-local exited")
+                    time.sleep(1)
+                else:
+                    raise RuntimeError("dev-local readiness timeout")
+                subprocess.run(["node", "desktop/replay/viewer.mjs"], check=True, env=env, timeout=180)
+            finally:
+                subprocess.run([*service, "drain"], env=env, check=True)
+                if dev.poll() is None:
+                    os.killpg(dev.pid, signal.SIGINT)
+                    dev.wait(timeout=35)
+                relay.shutdown()

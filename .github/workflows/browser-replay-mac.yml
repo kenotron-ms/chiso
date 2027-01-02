@@ -7,6 +7,7 @@ on:
       - .github/workflows/browser-replay-mac.yml
       - desktop/verify-browser-control-mac.py
       - desktop/verify_capture_mac.py
+      - desktop/replay/**
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ permissions:
 jobs:
   capture:
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,13 +29,17 @@ jobs:
           node-version: '22'
       - name: Build the candidate
         run: desktop/build-mac.sh
-      - name: Observe the unselected WKWebView
-        env:
-          CHISO_VERIFY_CAPTURE_ONLY: '1'
+      - name: Prepare isolated dev-local and browser
         run: |
-          python3 -m venv "$RUNNER_TEMP/pixels"
-          "$RUNNER_TEMP/pixels/bin/pip" install Pillow
-          "$RUNNER_TEMP/pixels/bin/python" desktop/verify-browser-control-mac.py
+          go install github.com/air-verse/air@v1.65.3
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          # Hosted Intel images include Chrome. Use a fresh adapter profile.
+          test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      - name: Observe shared WKWebView viewers
+        env:
+          CHISO_VERIFY_SHARED_VIEW: '1'
+          CHROME_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: python3 desktop/verify-browser-control-mac.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

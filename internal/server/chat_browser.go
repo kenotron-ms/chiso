@@ -50,7 +50,7 @@ type chatBrowser struct {
 	root   context.Context
 	stop   context.CancelFunc
 	idle   *time.Timer
-	casts  map[target.ID]*tabCast
+	casts  map[browserViewKey]*tabCast
 }
 
 func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) {
@@ -256,6 +256,15 @@ func (s *Server) handleChatBrowser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	value, status := b.run(r.Context(), chat, cmd)
+	if listing, ok := value.(browserListing); ok && r.Method == http.MethodGet {
+		if path := macBrowserSocket(); path != "" {
+			tabs, err := listMacTabs(r.Context(), path, chat)
+			if err == nil {
+				listing.Tabs = append(listing.Tabs, tabs...)
+				value = listing
+			}
+		}
+	}
 	if message, ok := value.(string); ok {
 		http.Error(w, message, status)
 		return

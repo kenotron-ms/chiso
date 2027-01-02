@@ -651,6 +651,12 @@ try:
     select_chat("Browser control check")
     wait_for("painted chat controls", lambda: has_control("Chat options"))
 
+    if os.environ.get("CHISO_VERIFY_SHARED_VIEW") == "1":
+        from replay.viewer import observe
+        select_chat("Foreground draft check")
+        observe(socket_path, captures)
+        raise SystemExit(0)
+
     if os.environ.get("CHISO_VERIFY_CAPTURE_ONLY") == "1":
         from verify_capture_mac import observe
         select_chat("Foreground draft check")

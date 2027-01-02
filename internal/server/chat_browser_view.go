@@ -37,11 +37,11 @@ type tabCast struct {
 	changed  chan struct{}
 }
 
-func (cast *tabCast) publish(frame page.EventScreencastFrame) {
+func (cast *tabCast) publish(data []byte, geometry *page.ScreencastFrameMetadata) {
 	cast.mu.Lock()
 	defer cast.mu.Unlock()
-	cast.geometry = frame.Metadata
-	cast.latest = frame.Data
+	cast.geometry = geometry
+	cast.latest = data
 	cast.seq++
 	close(cast.changed)
 	cast.changed = make(chan struct{})
@@ -91,7 +91,7 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 			if err != nil {
 				break
 			}
-			cast.publish(frame)
+			cast.publish(frame.Data, frame.Metadata)
 			if _, err := cdp.Call(ctx, t, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: frame.SessionID}); err != nil {
 				break
 			}
@@ -112,19 +112,46 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 
 var errTabUnavailable = errors.New("tab unavailable")
 
-func (b *chatBrowser) subscribe(id target.ID) (*tabCast, error) {
+type browserViewKey struct {
+	host string
+	id   target.ID
+}
+
+func (b *chatBrowser) subscribe(chat string, key browserViewKey) (*tabCast, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.root == nil || b.life.Err() != nil {
+	if b.life.Err() != nil {
 		return nil, errTabUnavailable
 	}
-	if cast := b.casts[id]; cast != nil {
+	if cast := b.casts[key]; cast != nil {
 		select {
 		case <-cast.done:
 		default:
 			cast.viewers++
 			return cast, nil
 		}
+	}
+	var cast *tabCast
+	var err error
+	if key.host == macHostID {
+		cast, err = startMacCast(b.life, chat, key.id)
+	} else {
+		cast, err = b.startChromiumCast(key.id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b.casts == nil {
+		b.casts = make(map[browserViewKey]*tabCast)
+	}
+	b.casts[key] = cast
+	cast.viewers = 1
+	return cast, nil
+}
+
+func (b *chatBrowser) startChromiumCast(id target.ID) (*tabCast, error) {
+	if b.root == nil {
+		return nil, errTabUnavailable
 	}
 	ctx, cancel := context.WithTimeout(b.root, 4*time.Second)
 	defer cancel()
@@ -136,40 +163,32 @@ func (b *chatBrowser) subscribe(id target.ID) (*tabCast, error) {
 		if tab.TargetID != id {
 			continue
 		}
-		cast, err := startTabCast(b.root, id)
-		if err != nil {
-			return nil, err
-		}
-		if b.casts == nil {
-			b.casts = make(map[target.ID]*tabCast)
-		}
-		b.casts[id] = cast
-		cast.viewers = 1
-		return cast, nil
+		return startTabCast(b.root, id)
 	}
 	return nil, errTabUnavailable
 }
 
-func (b *chatBrowser) unsubscribe(id target.ID, cast *tabCast) {
+func (b *chatBrowser) unsubscribe(key browserViewKey, cast *tabCast) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cast.viewers--
 	if cast.viewers == 0 {
 		cast.stop()
 		<-cast.done
-		if b.casts[id] == cast {
-			delete(b.casts, id)
+		if b.casts[key] == cast {
+			delete(b.casts, key)
 		}
 	}
 }
 
 func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
-	b, _, status := s.browserForRequest(r)
+	b, chat, status := s.browserForRequest(r)
 	if status != 0 {
 		http.Error(w, "Chat unavailable", status)
 		return
 	}
-	if r.PathValue("host") != chromiumHostID {
+	host := r.PathValue("host")
+	if host != chromiumHostID && host != macHostID {
 		http.NotFound(w, r)
 		return
 	}
@@ -178,8 +197,8 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	id := target.ID(r.PathValue("tab"))
-	cast, err := b.subscribe(id)
+	key := browserViewKey{host: host, id: target.ID(r.PathValue("tab"))}
+	cast, err := b.subscribe(chat, key)
 	if err != nil {
 		if errors.Is(err, errTabUnavailable) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "Tab unavailable")
@@ -188,11 +207,11 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	defer b.unsubscribe(id, cast)
+	defer b.unsubscribe(key, cast)
 	ctx, cancel := context.WithCancel(r.Context())
 	// Only sockets that negotiate control receive an identity for this capture.
 	var viewer uint64
-	if conn.Subprotocol() == browserControlProtocol {
+	if host == chromiumHostID && conn.Subprotocol() == browserControlProtocol {
 		viewer = cast.control.newViewer()
 	}
 	// Includes JSON escaping for one bounded chunk of pasted text.

@@ -156,7 +156,7 @@ export class ChisoBrowserView extends LitElement {
     this.status = 'Connecting…';
     const url = new URL(`${this.endpoint}/${encodeURIComponent(tab.hostId)}/tabs/${encodeURIComponent(tab.id)}/view`, location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = this.socket = new WebSocket(url, 'chiso-browser-control.v1');
+    const socket = this.socket = new WebSocket(url, tab.hostId === 'local-mac' ? [] : ['chiso-browser-control.v1']);
     socket.onopen = () => socket.send('next');
     socket.onmessage = async ({data}) => {
       try {
@@ -389,6 +389,8 @@ export class ChisoBrowserView extends LitElement {
   }
 
   override render() {
+    const selected = this.tabs.find(tab => tab.id === this.selected);
+    const mac = selected?.hostId === 'local-mac';
     return html`<header>
       ${this.enteringAddress ? html`<form @submit=${this.createTab}
         @keydown=${(event:KeyboardEvent) => {
@@ -406,11 +408,11 @@ export class ChisoBrowserView extends LitElement {
           const tab = this.tabs.find(item => item.id === (event.target as ChisoUISelect).value);
           if (tab) this.connect(tab);
         }}></chiso-ui-select>
-      ${this.tabs.some(tab => tab.id === this.selected) ? html`
-        <span class="identity"><span>Local Chromium</span>
-          <span class="owner" aria-live="polite">${this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
+      ${selected ? html`
+        <span class="identity"><span>${mac ? 'Mac browser' : 'Local Chromium'}</span>
+          <span class="owner" aria-live="polite">${mac ? 'View only' : this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
         </span>
-        <chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>` : nothing}
+        ${mac ? nothing : html`<chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>`}` : nothing}
       ${this.creationHost ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New tab" tooltip="New tab"
         @click=${() => this.editAddress(true)}>${icon(Plus, {size:16})}</chiso-ui-button>` : nothing}
       <chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Refresh tabs" @click=${this.refresh}>${icon(RefreshCw, {size:16})}</chiso-ui-button>`}
