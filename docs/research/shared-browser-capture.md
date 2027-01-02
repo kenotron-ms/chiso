@@ -44,6 +44,10 @@ Fixture `97aa1acb` compared single-window ScreenCaptureKit with the ordinary JPE
 
 The foreground composer kept focus through capture and detach. All 967 complete capture samples were clear of the foreground marker on the sampled grid. Both capture paths stopped, and reattachment returned the same tab, load marker and draft after one document request. The native app and observer exited cleanly and the original display configuration returned. A capture-only run with JPEG polling paused would isolate its contribution to the source stalls before adding an encoder.
 
+**Pausing JPEG polling restored near-60 Hz source motion in one comparison. Single-window capture still delivered 29–32 distinct IDs per second.** At `978c02ea` the retained WKWebView generated 1,799 IDs in 30 seconds at the same 1280 × 800 and DPR 1. ScreenCaptureKit matched 905, missed 894 and repeated zero. Its p95 change interval fell from 60.14 to 35.23 ms and its longest hold from 1,003.71 to 67.38 ms. These are separate hosted runs, one per condition. Viewer presentation remains unmeasured. [Paused-run artifact](https://github.com/kenotron-ms/chiso/actions/runs/53345303344/artifacts/18485556885)
+
+The producer and native relay agreed on 14 completed requests throughout warmup, measurement and drain. Release and Take control worked during the pause. Request 15 painted a current frame on the same tab. Local focus, sampled marker isolation, last-viewer capture shutdown, retained draft after one document load, process exit and display restoration all passed.
+
 ## Intel Mac sustained motion
 
 Intel run 53332031586 exercised the repaired fixture at `895deb0e` on macOS 26.7.3. The visible standalone WKWebView generated 898 IDs in 30 seconds on the runner’s 1920 × 1080, 30 Hz virtual display. A window screenshot decoded ID 39 between source reads 28 and 42. Each closed-pane run used a fresh chat and streamed its retained WKWebView over loopback to the Browser utility. The source, decoded image and canvas measured 1280 × 800 at DPR 1. [Native measurement artifact](https://github.com/kenotron-ms/chiso/actions/runs/53332031586/artifacts/18480067120)
