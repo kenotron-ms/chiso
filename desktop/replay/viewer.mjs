@@ -283,11 +283,11 @@ try {
       const cancelDown=await pressMark();
       await phone.locator('chiso-browser-view').evaluate(view=>view.renderRoot.querySelector('canvas').releasePointerCapture(view.activePointer));
       await phone.mouse.move(phoneButton.x+1,phoneButton.y);
-      report.captureLostUp=await waitEvent(cancelDown.seq+1,e=>e.type==='mouseup');
+      report.captureLostUp=await waitEvent(cancelDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
       await phone.mouse.up();
       const releaseDown=await pressMark();
       await bar(phone).getByRole('button',{name:'Release',exact:true}).press('Enter');
-      report.releasedUp=await waitEvent(releaseDown.seq+1,e=>e.type==='mouseup');
+      report.releasedUp=await waitEvent(releaseDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
       await phone.mouse.up();
       report.released=[await toolbar(desktop,'No controller','Take control'),await toolbar(phone,'No controller','Take control')];
       report.sourceEvents=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
@@ -345,7 +345,7 @@ try {
       await toolbar(phone,'Viewer 2','Release');
       const disconnectDown=await pressMark();
       await phone.close();
-      report.disconnectUp=await waitEvent(disconnectDown.seq+1,e=>e.type==='mouseup');
+      report.disconnectUp=await waitEvent(disconnectDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
     });
   });
   await delay(500);
@@ -391,6 +391,8 @@ try {
   assert.ok(changes.some(draw=>draw.ms<elapsedMs/2) && changes.some(draw=>draw.ms>=elapsedMs/2),
     'expected a painted counter change in each half of the observation');
   assert.ok(report.successorMove?.trusted && report.successorMove.buttons===0,'missing unpressed successor move');
+  for(const up of [report.captureLostUp,report.releasedUp,report.disconnectUp])
+    assert.ok(up?.trusted && up.buttons===0 && up.target!=='mark','missing cancellation release');
   report.passed=true;
 } catch(error) {
   report.error=String(error);

@@ -318,7 +318,11 @@ export class ChisoBrowserView extends LitElement {
         break;
       case 'pointermove':
         if (this.clickOnly || (!inside && !active)) return;
-        if (active && !(event.buttons & 1)) { this.cancelPointer(); return; }
+        // Capture can be revoked before the browser delivers got/lostpointercapture.
+        if (active && (!(event.buttons & 1) || !(event.currentTarget as HTMLCanvasElement).hasPointerCapture(event.pointerId))) {
+          this.cancelPointer();
+          return;
+        }
         // Keep selecting to the nearest edge while dragging through a letterbox.
         this.sendInput('move', {x:Math.max(0,Math.min(1-Number.EPSILON,x)), y:Math.max(0,Math.min(1-Number.EPSILON,y))});
         break;
