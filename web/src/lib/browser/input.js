@@ -51,7 +51,7 @@ export function attachInput({video,send,getViewport,canControl=()=>true,hostOS='
  const input=document.createElement('textarea');
  input.setAttribute('aria-label','Remote browser input');input.spellcheck=false;
  input.autocapitalize='off';input.autocomplete='off';
- input.style.cssText='position:absolute;inset:0;width:100%;height:100%;resize:none;border:0;outline:0;padding:0;color:transparent;caret-color:transparent;background:transparent;font-size:16px;touch-action:none;cursor:default;';
+ input.style.cssText='position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;max-width:none;max-height:none;box-sizing:border-box;field-sizing:fixed;overflow:hidden;resize:none;border:0;outline:0;padding:0;color:transparent;caret-color:transparent;background:transparent;font-size:16px;touch-action:none;cursor:default;';
  video.parentElement.append(input);
  let nativeKey=null;input.addEventListener('keydown',e=>{nativeKey={key:e.key,code:e.code,windowsVirtualKeyCode:e.keyCode,location:e.location,printable:e.key.length===1};},{capture:true});
  const keyboard=new GuacamoleKeyboard(input),held=new Map(),ignored=new Set();
