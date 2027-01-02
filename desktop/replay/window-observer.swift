@@ -37,18 +37,23 @@ if CommandLine.arguments.count == 4 && CommandLine.arguments[2] == "--quit" {
 precondition(Thread.isMainThread)
 try save("observer-launch.json", ["pid": ProcessInfo.processInfo.processIdentifier, "mainThread": true])
 let app = NSApplication.shared
-guard app.setActivationPolicy(.prohibited) else {
-    try save("window-error.json", ["error": "Cannot set nonactivating policy"])
+let initialPolicy = app.activationPolicy()
+try save("appkit-init.json", ["policy": initialPolicy.rawValue, "active": app.isActive])
+try save("permission.json", ["preflightAccess": CGPreflightScreenCaptureAccess()])
+if initialPolicy != .prohibited {
+    let switched = app.setActivationPolicy(.prohibited)
+    try save("policy-switch.json", ["switched": switched, "policy": app.activationPolicy().rawValue])
+}
+guard app.activationPolicy() == .prohibited else {
+    try save("window-error.json", ["error": "Observer can activate", "policy": app.activationPolicy().rawValue])
     exit(1)
 }
-app.finishLaunching()
-try save("appkit.json", ["policy": app.activationPolicy().rawValue, "active": app.isActive,
-                         "screens": NSScreen.screens.count])
-try save("permission.json", ["preflightAccess": CGPreflightScreenCaptureAccess()])
 
-let observer = DisplayObserver()
 Task { @MainActor in
     do {
+        try save("appkit.json", ["policy": app.activationPolicy().rawValue, "active": app.isActive,
+                                 "screens": NSScreen.screens.count])
+        let observer = DisplayObserver()
         let data = try Data(contentsOf: output.appendingPathComponent("window.json"))
         let window = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         try await observer.startWindow(id: (window["window"] as! NSNumber).uint32Value,

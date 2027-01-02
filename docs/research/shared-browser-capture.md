@@ -32,6 +32,12 @@ The first Intel trial stopped while checking the foreground field. Corrected fix
 
 **Zero 30-second windows completed.** The standalone ScreenCaptureKit helper exited at the Core Graphics assertion `CGS_REQUIRE_INIT (did_initialize)` before reporting a filter or starting motion recording. Window-capture throughput, marker isolation, viewer presentation and same-draft reconnection remain unmeasured in this trial. The JPEG capture stopped, the browser pool drained, and the runner restored its display configuration. The fixture confirmed exit of the window-owning app after forced termination. The next probe should initialize AppKit in a nonactivating observer and confirm that it can read one known window before building the full candidate.
 
+### Standalone observer preflight
+
+At `ab289e07` the 1280 × 800 direct WKWebView at DPR 1 kept its textarea focused, with zero native key-window losses or DOM blurs. Its counter advanced from 30 to 43. The separate observer reached AppKit on the main thread, then exited when the activation-policy setter returned false. Source and observer exited normally with statuses 0 and 1 respectively. Observer permission, window enumeration and pixel samples were unreached. The runner reported screen-recording access for the source process only. [Exact-SHA artifact](https://github.com/kenotron-ms/chiso/actions/runs/53340146172/artifacts/18482367623)
+
+The local fixture now records the effective activation policy, skips a redundant switch and checks the resulting policy. Apple documents prohibited activation as the default for unbundled executables without an Info.plist. The failed run did not record its effective policy. The correction awaits a native preflight before reusing the observer on the retained tab. [Apple activation policy](https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/prohibited)
+
 ## Intel Mac sustained motion
 
 Intel run 53332031586 exercised the repaired fixture at `895deb0e` on macOS 26.7.3. The visible standalone WKWebView generated 898 IDs in 30 seconds on the runner’s 1920 × 1080, 30 Hz virtual display. A window screenshot decoded ID 39 between source reads 28 and 42. Each closed-pane run used a fresh chat and streamed its retained WKWebView over loopback to the Browser utility. The source, decoded image and canvas measured 1280 × 800 at DPR 1. [Native measurement artifact](https://github.com/kenotron-ms/chiso/actions/runs/53332031586/artifacts/18480067120)
