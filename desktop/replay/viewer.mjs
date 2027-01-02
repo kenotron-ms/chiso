@@ -261,13 +261,14 @@ try {
       report.phoneControl=[await toolbar(desktop,'Viewer 2','Take control'),await toolbar(phone,'Viewer 2','Release')];
       report.takeoverUp=await waitEvent(report.interruptedDrag.seq+1,e=>e.type==='mouseup');
       await desktop.mouse.up();
+      await delay(200);
       seq=nextSeq();
       await lateClick(desktop,first);
       await delay(200);
       assert.equal(nextSeq(),seq);
       let phoneButton=await viewerPoint(phone,fraction);
       await phone.mouse.move(phoneButton.x-5,phoneButton.y);
-      report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark');
+      report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark').catch(()=>null);
       seq=nextSeq();
       await phone.touchscreen.tap(phoneButton.x,phoneButton.y);
       report.successorClick=await waitEvent(seq,e=>e.type==='click' && e.target==='mark');
@@ -292,7 +293,7 @@ try {
       report.sourceEvents=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
       const clicks=report.sourceEvents.filter(e=>e.type==='click' && e.target==='mark');
       assert.equal(clicks.length,1);
-      assert.ok(report.successorMove.trusted && report.successorMove.buttons===0);
+
       assert.ok(report.successorClick.trusted && Math.abs(report.successorClick.x-target.x)<3 && Math.abs(report.successorClick.y-target.y)<3);
       assert.equal(report.selection.selection,'Select these exact words');
       assert.ok(report.selection.trusted && report.takeoverUp.trusted);
@@ -389,6 +390,7 @@ try {
   assert.equal(source.visibility,'visible');
   assert.ok(changes.some(draw=>draw.ms<elapsedMs/2) && changes.some(draw=>draw.ms>=elapsedMs/2),
     'expected a painted counter change in each half of the observation');
+  assert.ok(report.successorMove?.trusted && report.successorMove.buttons===0,'missing unpressed successor move');
   report.passed=true;
 } catch(error) {
   report.error=String(error);

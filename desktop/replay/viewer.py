@@ -32,6 +32,11 @@ def observe(socket_path, captures, focus_helper, start_native):
             if body and json.loads(body).get("action") == "screenshot":
                 with ticks.open("a") as f:
                     f.write(f"{time.monotonic()}\n")
+            if self.path == "/viewer":
+                cmd = json.loads(body)
+                # Preserve event ordering evidence without recording capture leases.
+                with (captures / "viewer-input.jsonl").open("a") as f:
+                    print(json.dumps({k: cmd.get(k) for k in ("action","viewer","generation","x","y")}), file=f)
             upstream = http.client.HTTPConnection("localhost", timeout=20)
             upstream.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:

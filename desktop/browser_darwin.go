@@ -141,9 +141,14 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
         eventNumber:++viewerEventNumber clickCount:(type == NSEventTypeMouseMoved ? 0 : 1) pressure:(pressed ? 1 : 0)];
     switch (type) {
         case NSEventTypeLeftMouseDown: [super mouseDown:event]; break;
-        case NSEventTypeLeftMouseDragged: [super mouseDragged:event]; break;
+        case NSEventTypeMouseMoved:
+        case NSEventTypeLeftMouseDragged:
+            // WKWebView receives ordinary hover via a tracking-area owner, which
+            // only watches the topmost local view. Its motion responder forwards
+            // the original event type, including an unpressed move, to this page.
+            [super mouseDragged:event];
+            break;
         case NSEventTypeLeftMouseUp: [super mouseUp:event]; break;
-        case NSEventTypeMouseMoved: [super mouseMoved:event]; break;
         default: break;
     }
 }
