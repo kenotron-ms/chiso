@@ -146,7 +146,7 @@ async function prepareForeground() {
   }
   // Locate the fixture's yellow input in the actual Mac window and click it.
   const screenshot=path.join(out,'native-before.png');
-  await native('screencapture',['-x',screenshot]);
+  await native('screencapture',['-x','-m',screenshot]);
   await native(process.env.REPLAY_FOCUS_HELPER,['browser',screenshot]);
   await native(process.env.REPLAY_FOCUS_HELPER,['type','a']);
   for(let i=0;i<40;i++) {

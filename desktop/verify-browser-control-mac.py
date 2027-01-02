@@ -630,8 +630,10 @@ def verify_chat_owned_tabs():
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     def start_app():
+        replay_env = [part for key in ("REPLAY_DISPLAY", "REPLAY_WINDOW_OUTPUT") if key in os.environ
+                      for part in ("--env", key + "=" + os.environ[key])]
         subprocess.run(
-            ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
+            ["open", "-n", *replay_env, "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
             check=True,
         )
         wait_for("local Chiso server", server_url.exists)
@@ -1115,11 +1117,15 @@ except Exception:
         print(log.read_text(errors="replace")[-4000:])
     raise
 finally:
-    subprocess.run(
-        ["osascript", "-e", 'with timeout of 15 seconds', "-e",
-         'tell application id "io.ampbox.muxterm.desktop" to quit', "-e", "end timeout"],
-        check=False,
-    )
+    if os.environ.get("REPLAY_WINDOW_OUTPUT"):
+        subprocess.run([os.environ["REPLAY_WINDOW_OBSERVER"], os.environ["REPLAY_WINDOW_OUTPUT"],
+                        "--quit", str(bundle)], check=True)
+    else:
+        subprocess.run(
+            ["osascript", "-e", 'with timeout of 15 seconds', "-e",
+             'tell application id "io.ampbox.muxterm.desktop" to quit', "-e", "end timeout"],
+            check=False,
+        )
     fixture.shutdown()
     fixture.server_close()
     proxy.shutdown()

@@ -21,6 +21,8 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message, '[display-observer]') }}
     runs-on: macos-26-intel
     timeout-minutes: 35
+    env:
+      WINDOW_CAPTURE: ${{ contains(github.event.head_commit.message, '[window-capture]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +35,12 @@ jobs:
         with:
           node-version: '22'
       - name: Build the candidate
-        run: desktop/build-mac.sh
+        run: |
+          if [[ "$WINDOW_CAPTURE" == true ]]; then
+            python3 desktop/replay/window-overlay.py
+            export GOFLAGS="-overlay=$RUNNER_TEMP/window-overlay.json"
+          fi
+          desktop/build-mac.sh
       - name: Prepare isolated dev-local and browser
         run: |
           go install github.com/air-verse/air@v1.65.3
@@ -41,6 +48,7 @@ jobs:
           # Hosted Intel images include Chrome. Use a fresh adapter profile.
           test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
       - name: Measure visible WKWebView motion
+        if: env.WINDOW_CAPTURE != 'true'
         id: direct
         run: |
           output="$RUNNER_TEMP/chiso-browser-captures/direct"
@@ -64,6 +72,34 @@ jobs:
             REPLAY_MOTION_CASE="$motion_case" python3 desktop/verify-browser-control-mac.py || failed=1
           done
           exit "$failed"
+      - name: Capture retained window on the virtual output
+        if: env.WINDOW_CAPTURE == 'true'
+        env:
+          CHISO_VERIFY_SHARED_VIEW: '1'
+          REPLAY_MOTION_CASE: '1'
+          REPLAY_VIRTUAL_ONLY: '1'
+          CHROME_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+        run: |
+          output="$RUNNER_TEMP/chiso-browser-captures"
+          mkdir -p "$output"
+          echo "$GITHUB_SHA" > "$output/sha"
+          sw_vers > "$output/os.txt"
+          sysctl machdep.cpu.brand_string hw.model > "$output/hardware.txt"
+          xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -framework CoreVideo desktop/replay/display-probe.m -o "$RUNNER_TEMP/display-probe"
+          cp desktop/replay/window-observer.swift "$RUNNER_TEMP/main.swift"
+          export REPLAY_WINDOW_OBSERVER="$RUNNER_TEMP/window-observer"
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos15.0 -D WINDOW_CAPTURE "$RUNNER_TEMP/main.swift" desktop/replay/display-observer.swift -o "$REPLAY_WINDOW_OBSERVER"
+          "$RUNNER_TEMP/display-probe" "$output" "$PWD/desktop/replay/window-case.sh"
+      - name: Verify original output is restored
+        if: always() && env.WINDOW_CAPTURE == 'true'
+        run: |
+          output="$RUNNER_TEMP/chiso-browser-captures"
+          for attempt in {1..8}; do
+            "$RUNNER_TEMP/display-probe" "$output" --inventory
+            if python3 -c 'import json,sys; d=sys.argv[1]; sys.exit(json.load(open(d+"/before.json")) != json.load(open(d+"/after.json")))' "$output"; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

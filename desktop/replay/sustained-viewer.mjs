@@ -1,6 +1,7 @@
 // Exercise the retained app-owned WKWebView through the ordinary chat utility.
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withSharedContext } from '../../web/scripts/browser/client.mjs';
@@ -73,6 +74,28 @@ export async function observeSustained({desktop, report, openPane, native, nativ
     };
     window.finishDraws=()=>{delete ctx.drawImage;return rows};
   });
+  const windowOutput=process.env.REPLAY_WINDOW_OUTPUT;
+  let observerExit;
+  if (windowOutput) {
+    const window=JSON.parse(await readFile(path.join(windowOutput,'window.json'),'utf8'));
+    assert.equal(window.display,window.wanted);
+    assert.equal(window.key,false);
+    assert.equal(window.scale,1);
+    report.captureWindow=window;
+    await native('screencapture',['-x','-o','-l',String(window.local),path.join(out,'local-marker.png')]);
+    const observer=spawn(process.env.REPLAY_WINDOW_OBSERVER,[windowOutput],{stdio:'inherit'});
+    let finished=false;
+    observerExit=new Promise(resolve=>{
+      observer.once('exit',(code,signal)=>{finished=true;resolve({code,signal})});
+      observer.once('error',error=>{finished=true;resolve({error:String(error)})});
+    });
+    await until(async()=>{
+      if(finished) throw Error('Window observer exited before capture');
+      return readFile(path.join(windowOutput,'observer-ready.json'),'utf8').catch(()=>false);
+    },'single-window capture');
+    await helper('type','d');
+    report.composerDuringCapture=JSON.parse((await helper('state')).stdout);
+  }
   startMotion();
   report.source=await until(getJournal,'warmed 30-second source journal',55000);
   await delay(750);
@@ -80,6 +103,7 @@ export async function observeSustained({desktop, report, openPane, native, nativ
   report.presented=null;
   report.closedAfter=await nativeProbe({action:'tabs'});
   assert.equal(report.closedAfter.visible,false);
+  if(windowOutput) report.composerAfterMotion=JSON.parse((await helper('state')).stdout);
   await desktop.close();
   const log=()=>readFile(path.join(out,'dev-local.log'),'utf8');
   const stops=async()=>(await log()).split('chat browser capture stopped: '+report.target).length-1;
@@ -88,6 +112,11 @@ export async function observeSustained({desktop, report, openPane, native, nativ
   report.idleStart=await requests();
   await delay(1800);
   report.idleEnd=await requests();
+  if(windowOutput) {
+    report.observerExit=await observerExit;
+    assert.deepEqual(report.observerExit,{code:0,signal:null});
+    report.composerAfterDetach=JSON.parse((await helper('state')).stdout);
+  }
   assert.equal(report.idleStart,report.idleEnd);
   await withSharedContext({owner:run+'-reconnect'},async({context})=>{
     const replacement=await context.newPage();

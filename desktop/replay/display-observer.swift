@@ -39,6 +39,62 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
         try await s.startCapture()
     }
 
+    #if WINDOW_CAPTURE
+    @MainActor
+    func startWindow(id: CGWindowID, pid: pid_t) async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: {
+            $0.windowID == id && $0.owningApplication?.processID == pid
+        }) else { throw NSError(domain: "Missing retained source window", code: 1) }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        band = CGRect(origin: .zero, size: window.frame.size)
+        size = band.size
+        try save("filter.json", ["id": id, "pid": pid, "frame": NSStringFromRect(window.frame),
+                                 "width": band.width, "height": band.height,
+                                 "pointPixelScale": filter.pointPixelScale, "title": window.title ?? ""])
+        guard size == CGSize(width: 1280, height: 800) else {
+            throw NSError(domain: "Unexpected capture window dimensions", code: 1)
+        }
+        let config = SCStreamConfiguration()
+        config.width = 1280
+        config.height = 800
+        config.ignoreShadowsSingleWindow = true
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.queueDepth = 5
+        config.minimumFrameInterval = .zero
+        config.showsCursor = false
+        let s = SCStream(filter: filter, configuration: config, delegate: self)
+        stream = s
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try await s.startCapture()
+    }
+
+    private func markerHits(_ pixels: CVPixelBuffer) -> Int {
+        guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
+              CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return -1 }
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels) else { return -1 }
+        var hits = 0
+        for y in stride(from: 4, to: CVPixelBufferGetHeight(pixels), by: 16) {
+            let line = base.advanced(by: y * CVPixelBufferGetBytesPerRow(pixels)).assumingMemoryBound(to: UInt8.self)
+            for x in stride(from: 4, to: CVPixelBufferGetWidth(pixels), by: 16) {
+                let p = line.advanced(by: 4 * x)
+                if p[0] > 220 && p[2] > 220 && p[1] < 40 { hits += 1 }
+            }
+        }
+        return hits
+    }
+
+    func stopWindow() async throws {
+        try await stream?.stopCapture()
+        let atStop = queue.sync { rows.count }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let journal = queue.sync { rows }
+        try save("compositor.json", ["rows": journal, "atStop": atStop, "afterStop": journal.count,
+                                     "epochOffset": epochOffset, "tickMillis": tickMillis])
+    }
+    #endif
+
     private func decode(_ pixels: CVPixelBuffer) -> Int? {
         guard CVPixelBufferGetWidth(pixels) == Int(size.width), CVPixelBufferGetHeight(pixels) == Int(size.height),
               CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
@@ -72,6 +128,9 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         if buffer.isValid, status == SCFrameStatus.complete.rawValue, let pixels = buffer.imageBuffer {
             row["id"] = decode(pixels)
+            #if WINDOW_CAPTURE
+            row["markerHits"] = markerHits(pixels)
+            #endif
         }
         rows.append(row)
     }
