@@ -39,6 +39,10 @@ export class ChisoBrowserView extends LitElement {
   static override styles = css`
     :host { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; }
     header { display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-2); border-bottom:1px solid var(--ui-border); }
+    @media(any-pointer:coarse) {
+      /* Keep the toolbar's touch hit areas clear of the first source row. */
+      header { padding-bottom:var(--ui-space-6); }
+    }
     chiso-ui-select { flex:1; min-width:0; }
     form { display:flex; align-items:center; gap:var(--ui-space-2); width:100%; }
     input, button[type=submit] { box-sizing:border-box; height:var(--ui-control-sm); border:1px solid var(--ui-border);
@@ -328,6 +332,10 @@ export class ChisoBrowserView extends LitElement {
         break;
       case 'pointerup':
         if (!active) return;
+        if (!(event.currentTarget as HTMLCanvasElement).hasPointerCapture(event.pointerId)) {
+          this.cancelPointer();
+          return;
+        }
         this.clearPointer();
         if (inside) this.sendInput(this.clickOnly ? 'click' : 'up', {x,y});
         else this.sendInput('cancel');

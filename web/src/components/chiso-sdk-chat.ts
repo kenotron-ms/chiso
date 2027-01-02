@@ -749,8 +749,11 @@ export class ChisoSDKChat extends LitElement {
     @media(min-width:768px) {
       .layout:not(.preview-focused):not(.utility-overlay) .drawer chiso-browser-view {
         box-sizing:border-box;
-        padding-left:calc((var(--ui-divider-thickness) + var(--ui-chat-resize-handle-width)) / 2);
+        padding-left:calc((var(--ui-divider-thickness) + var(--ui-chat-resize-handle-width)) / 2 + var(--browser-touch-gap, 0px));
       }
+    }
+    @media(any-pointer:coarse) {
+      .drawer { --browser-touch-gap:var(--ui-space-5); }
     }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }

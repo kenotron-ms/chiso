@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"time"
@@ -125,9 +126,24 @@ func (cast *tabCast) cancelPointerLocked() error {
 	if _, err := cdp.Call(ctx, cast.target, input.CancelDragging, cdp.Empty{}); err != nil {
 		return err
 	}
-	// Release outside the document without completing a tap on the last target.
+	// CDP has no mouseCancel. Blink clears its pending mouse click when
+	// switching to touch emulation. Restore the managed tab's regular
+	// pointer capabilities even if the first acknowledgement times out.
+	_, resetErr := cdp.Call(ctx, cast.target, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: true})
+	restore, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	_, restoreErr := cdp.Call(restore, cast.target, emulation.SetTouchEmulationEnabled, emulation.SetTouchEmulationEnabledParams{Enabled: false})
+	if err := errors.Join(resetErr, restoreErr); err != nil {
+		return err
+	}
+	// A no-button move also releases capture held by a child frame. Send
+	// the up outside the viewport, past Chromium's edge hit-test area.
+	const outside = -32768
+	if err := cast.dispatch(input.DispatchMouseEventParams{Type: input.DispatchMouseEventTypeMouseMoved, X: outside, Y: outside}); err != nil {
+		return err
+	}
 	err := cast.dispatch(input.DispatchMouseEventParams{
-		Type: input.DispatchMouseEventTypeMouseReleased, Button: input.MouseButtonLeft, X: -1, Y: -1,
+		Type: input.DispatchMouseEventTypeMouseReleased, Button: input.MouseButtonLeft, X: outside, Y: outside,
 	})
 	if err == nil {
 		cast.control.held = false
