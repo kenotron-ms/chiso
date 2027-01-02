@@ -4,6 +4,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY native/crush/go.mod ./native/crush/go.mod
 COPY native/crush/upstream/go.mod ./native/crush/upstream/go.mod
+COPY internal/browserautomation/go.mod ./internal/browserautomation/go.mod
 RUN go mod download
 COPY guidance.go ./
 COPY context/output-quality.md ./context/output-quality.md

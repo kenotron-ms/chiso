@@ -3,17 +3,22 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+
+	"github.com/kenotron-ms/chiso/internal/browserautomation"
 )
 
 const chromiumHostID = "local-chromium"
@@ -24,6 +29,10 @@ type browserCommand struct {
 	ID         string `json:"id"`
 	URL        string `json:"url"`
 	Background bool   `json:"background"`
+	Selector   string `json:"selector,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Script     string `json:"script,omitempty"`
 }
 
 type browserTab struct {
@@ -44,13 +53,14 @@ type browserListing struct {
 // Each chat gets a private Chromium process, profile and debugging pipe.
 // The HTTP client never owns the process or supplies a debugging endpoint.
 type chatBrowser struct {
-	mu     sync.Mutex
-	life   context.Context
-	retire context.CancelFunc
-	root   context.Context
-	stop   context.CancelFunc
-	idle   *time.Timer
-	casts  map[browserViewKey]*tabCast
+	mu      sync.Mutex
+	life    context.Context
+	retire  context.CancelFunc
+	root    context.Context
+	stop    context.CancelFunc
+	idle    *time.Timer
+	actions map[target.ID]*pageActions
+	casts   map[browserViewKey]*tabCast
 }
 
 func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) {
@@ -111,6 +121,7 @@ func (b *chatBrowser) reset() {
 		b.idle.Stop()
 		b.idle = nil
 	}
+	b.actions = nil
 	if b.stop != nil {
 		b.stop()
 		b.stop = nil
@@ -153,10 +164,19 @@ func (b *chatBrowser) pages(ctx context.Context) ([]*target.Info, error) {
 			pages = append(pages, info)
 		}
 	}
+	for id := range b.actions {
+		if !slices.ContainsFunc(pages, func(info *target.Info) bool { return info.TargetID == id }) {
+			delete(b.actions, id)
+		}
+	}
 	return pages, nil
 }
 
 func (b *chatBrowser) run(ctx context.Context, chat string, cmd browserCommand) (any, int) {
+	switch cmd.Action {
+	case "inspect", "type", "evaluate":
+		return b.pageAction(ctx, cmd)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if ctx.Err() != nil || b.life.Err() != nil {
@@ -228,15 +248,31 @@ func (s *Server) handleChatBrowser(w http.ResponseWriter, r *http.Request) {
 	cmd := browserCommand{Action: "tabs"}
 	if r.Method == http.MethodPost {
 		cmd = browserCommand{}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&cmd); err != nil || cmd.HostID != chromiumHostID {
+		if err := decoder.Decode(&cmd); err != nil || decoder.Decode(&struct{}{}) != io.EOF || cmd.HostID != chromiumHostID {
 			http.Error(w, "Invalid browser command", 400)
 			return
 		}
 		switch cmd.Action {
 		case "hosts", "tabs":
-		case "tab_info", "close_tab":
+		case "tab_info", "close_tab", "inspect", "type", "evaluate":
+			if len(cmd.Selector) > 1000 || len(cmd.Text) > 16000 || len(cmd.Script) > browserautomation.MaxScriptBytes {
+				http.Error(w, "Browser command too large", 400)
+				return
+			}
+			if cmd.Ref != "" && cmd.Selector != "" {
+				http.Error(w, "Choose either ref or selector", 400)
+				return
+			}
+			if cmd.Action == "evaluate" && (cmd.Ref != "" || cmd.Selector != "" || strings.TrimSpace(cmd.Script) == "" || strings.ContainsRune(cmd.Script, '\x00')) {
+				http.Error(w, "Provide a script and tab ID", 400)
+				return
+			}
+			if cmd.Action == "type" && cmd.Text == "" {
+				http.Error(w, "Text is required", 400)
+				return
+			}
 			if cmd.ID == "" {
 				http.Error(w, "Choose a tab", 400)
 				return

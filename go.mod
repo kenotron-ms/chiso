@@ -192,3 +192,7 @@ require (
 replace github.com/charmbracelet/crush/chisoembedded => ./native/crush
 
 replace github.com/charmbracelet/crush => ./native/crush/upstream
+
+require github.com/kenotron-ms/chiso/internal/browserautomation v0.0.0
+
+replace github.com/kenotron-ms/chiso/internal/browserautomation => ./internal/browserautomation

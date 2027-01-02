@@ -38,6 +38,7 @@ const browserViewRoute = "GET /api/sdk-chats/{id}/browser/{host}/tabs/{tab}/view
 // All subscribers reference one latest JPEG. Each viewer has at most one
 // unpainted frame on the wire and skips superseded frames on its next request.
 type tabCast struct {
+	actions *pageActions // Chromium only
 	control tabControl
 	target  *chromedp.Target
 	stop    context.CancelFunc
@@ -244,22 +245,15 @@ func (b *chatBrowser) subscribe(chat string, key browserViewKey) (*tabCast, erro
 }
 
 func (b *chatBrowser) startChromiumCast(id target.ID) (*tabCast, error) {
-	if b.root == nil {
-		return nil, errTabUnavailable
-	}
-	ctx, cancel := context.WithTimeout(b.root, 4*time.Second)
-	defer cancel()
-	pages, err := b.pages(ctx)
+	actions, err := b.actionsForTab(id)
 	if err != nil {
 		return nil, err
 	}
-	for _, tab := range pages {
-		if tab.TargetID != id {
-			continue
-		}
-		return startTabCast(b.root, id)
+	cast, err := startTabCast(b.root, id)
+	if err == nil {
+		cast.actions = actions
 	}
-	return nil, errTabUnavailable
+	return cast, err
 }
 
 func (b *chatBrowser) unsubscribe(key browserViewKey, cast *tabCast) {

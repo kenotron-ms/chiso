@@ -56,6 +56,8 @@ func (c *tabControl) setLocked(owner uint64) {
 }
 
 func (cast *tabCast) take(viewer uint64) error {
+	cast.actions.mu.Lock()
+	defer cast.actions.mu.Unlock()
 	c := &cast.control
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -10,21 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
-)
 
-const (
-	maxBrowserEvalScriptBytes    = 16384
-	maxBrowserEvalResultBytes    = 65536
-	maxBrowserEvalDepth          = 32
-	maxBrowserEvalErrorBytes     = 2048
-	maxBrowserEvalErrorNameBytes = 128
+	"github.com/kenotron-ms/chiso/internal/browserautomation"
 )
-
-var errBrowserEvalTimeout = errors.New("JavaScript evaluation timed out")
 
 type browserControlCommand struct {
 	SessionID  string  `json:"sessionId,omitempty"`
@@ -43,23 +33,7 @@ type browserControlCommand struct {
 	DeltaY     float64 `json:"deltaY,omitempty"`
 }
 
-type browserEvalError struct {
-	Code    string `json:"code"`
-	Name    string `json:"name,omitempty"`
-	Message string `json:"message"`
-}
-
-type browserEvalOutcome struct {
-	OK        bool              `json:"ok"`
-	Value     json.RawMessage   `json:"value,omitempty"`
-	Undefined bool              `json:"undefined,omitempty"`
-	Error     *browserEvalError `json:"error,omitempty"`
-}
-
-type browserRefSnapshot struct {
-	URL       string
-	Selectors map[string]string
-}
+type browserRefSnapshot = browserautomation.Snapshot
 
 func browserControlSocketPath() (string, error) {
 	if path := desktopEnv("MUXTERM_BROWSER_CONTROL_SOCKET"); path != "" {
@@ -167,7 +141,7 @@ func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, reque
 		http.Error(writer, "Invalid browser command", http.StatusBadRequest)
 		return
 	}
-	if len(command.URL) > 4000 || len(command.Selector) > 1000 || len(command.Text) > 16000 || len(command.Script) > maxBrowserEvalScriptBytes {
+	if len(command.URL) > 4000 || len(command.Selector) > 1000 || len(command.Text) > 16000 || len(command.Script) > browserautomation.MaxScriptBytes {
 		http.Error(writer, "Browser command too large", http.StatusBadRequest)
 		return
 	}
@@ -234,7 +208,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		if strings.ContainsRune(command.Script, '\x00') {
 			return nil, errors.New("script must not contain null bytes")
 		}
-		return c.runBrowserEvaluate(id, command.Script), nil
+		return browserautomation.Evaluate(command.Script, func(body string) (string, error) { return c.browserEvaluatePage(id, body) }), nil
 	}
 	if command.Ref != "" {
 		if command.Selector != "" {
@@ -286,355 +260,25 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		if command.Action == "key" && !strings.Contains("|Enter|Tab|Escape|Backspace|ArrowLeft|ArrowUp|ArrowRight|ArrowDown|Home|End|Delete|", "|"+command.Key+"|") {
 			return nil, errors.New("unsupported key")
 		}
-		code, err := assets.ReadFile("assets/automation.js")
+		expr, err := browserautomation.Expression(command, c.browserViewVisible(id))
 		if err != nil {
 			return nil, err
 		}
-		arguments, err := json.Marshal(command)
+		response, err := c.browserEvaluate(id, expr)
 		if err != nil {
 			return nil, err
 		}
-		response, err := c.browserEvaluate(id, "("+string(code)+")("+string(arguments)+","+strconv.FormatBool(c.browserViewVisible(id))+")")
-		if err != nil {
-			return nil, err
-		}
-		var outcome struct {
-			Result json.RawMessage `json:"result"`
-			Error  string          `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(response), &outcome); err != nil {
-			return nil, errors.New("browser returned an invalid result")
-		}
-		if outcome.Error != "" {
-			return nil, errors.New(outcome.Error)
-		}
-		if command.Action == "inspect" {
-			var page struct {
-				URL   string `json:"url"`
-				Title string `json:"title"`
-				Text  string `json:"text"`
-				Nodes []struct {
-					Selector string            `json:"selector"`
-					Role     string            `json:"role"`
-					Name     string            `json:"name"`
-					States   map[string]string `json:"states"`
-					Depth    int               `json:"depth"`
-				} `json:"nodes"`
-			}
-			if err := json.Unmarshal(outcome.Result, &page); err != nil {
-				return nil, errors.New("invalid browser inspection")
-			}
-			selectors := make(map[string]string)
-			tree := make([]string, 0, len(page.Nodes))
-			elements := make([]string, 0)
-			for _, node := range page.Nodes {
-				line := node.Role
-				if node.Name != "" {
-					line += " " + strconv.Quote(node.Name)
-				}
-				keys := make([]string, 0, len(node.States))
-				for key := range node.States {
-					keys = append(keys, key)
-				}
-				sort.Strings(keys)
-				for _, key := range keys {
-					line += " " + key + "=" + strconv.Quote(node.States[key])
-				}
-				if node.Selector != "" {
-					ref := "e" + strconv.Itoa(len(selectors)+1)
-					selectors[ref] = node.Selector
-					line = ref + " " + line
-					elements = append(elements, line)
-				}
-				tree = append(tree, strings.Repeat("  ", node.Depth)+line)
-			}
+		result, snapshot, err := browserautomation.Parse(command.Action, response)
+		if err == nil && command.Action == "inspect" {
 			if c.browserRefs == nil {
 				c.browserRefs = make(map[string]browserRefSnapshot)
 			}
-			c.browserRefs[id] = browserRefSnapshot{URL: page.URL, Selectors: selectors}
-			return map[string]any{"url": page.URL, "title": page.Title, "text": page.Text, "tree": strings.Join(tree, "\n"), "semantics": "DOM/ARIA", "elements": elements}, nil
+			c.browserRefs[id] = snapshot
 		}
-		return outcome.Result, nil
+		return result, err
 	default:
 		return nil, errors.New("unsupported browser action")
 	}
-}
-
-func (c *Companion) runBrowserEvaluate(id, script string) browserEvalOutcome {
-	expr := strings.TrimSuffix(strings.TrimSpace(script), ";")
-	raw, err := c.browserEvaluatePage(id, buildBrowserEvaluateBody(expr, true))
-	if err != nil && isBrowserEvalSyntaxError(err) {
-		raw, err = c.browserEvaluatePage(id, buildBrowserEvaluateBody(script, false))
-	}
-	if err != nil {
-		return browserEvalFailure(err)
-	}
-	return parseBrowserEvalOutcome(raw)
-}
-
-func isBrowserEvalSyntaxError(err error) bool {
-	return err != nil && strings.HasPrefix(err.Error(), "js_exception:")
-}
-
-func browserEvalFailure(err error) browserEvalOutcome {
-	if errors.Is(err, errBrowserEvalTimeout) {
-		return browserEvalOutcome{
-			OK:    false,
-			Error: &browserEvalError{Code: "timeout", Message: "JavaScript evaluation timed out"},
-		}
-	}
-	msg := err.Error()
-	if detail, ok := strings.CutPrefix(msg, "js_exception:"); ok {
-		detail = strings.TrimSpace(detail)
-		detail = strings.TrimPrefix(detail, "SyntaxError:")
-		detail = strings.TrimSpace(detail)
-		if detail == "" {
-			detail = "Invalid JavaScript syntax"
-		}
-		return browserEvalOutcome{
-			OK: false,
-			Error: &browserEvalError{
-				Code:    "syntax_error",
-				Name:    "SyntaxError",
-				Message: clampUTF8(detail, maxBrowserEvalErrorBytes),
-			},
-		}
-	}
-	if detail, ok := strings.CutPrefix(msg, "non_json_result:"); ok {
-		detail = strings.TrimSpace(detail)
-		if detail == "" {
-			detail = "JavaScript result is not JSON-compatible"
-		}
-		return browserEvalOutcome{
-			OK:    false,
-			Error: &browserEvalError{Code: "non_json_result", Message: clampUTF8(detail, maxBrowserEvalErrorBytes)},
-		}
-	}
-	if detail, ok := strings.CutPrefix(msg, "webview_error:"); ok {
-		detail = strings.TrimSpace(detail)
-		if detail == "" {
-			detail = "JavaScript evaluation failed"
-		}
-		return browserEvalOutcome{
-			OK:    false,
-			Error: &browserEvalError{Code: "webview_error", Message: clampUTF8(detail, maxBrowserEvalErrorBytes)},
-		}
-	}
-	return browserEvalOutcome{
-		OK:    false,
-		Error: &browserEvalError{Code: "webview_error", Message: clampUTF8(strings.TrimSpace(msg), maxBrowserEvalErrorBytes)},
-	}
-}
-
-func parseBrowserEvalOutcome(raw string) browserEvalOutcome {
-	if len(raw) > maxBrowserEvalResultBytes+4096 {
-		return browserEvalOutcome{
-			OK: false,
-			Error: &browserEvalError{
-				Code:    "result_too_large",
-				Message: fmt.Sprintf("JavaScript result exceeded %d byte limit", maxBrowserEvalResultBytes),
-			},
-		}
-	}
-	var outcome browserEvalOutcome
-	if err := json.Unmarshal([]byte(raw), &outcome); err != nil {
-		return browserEvalOutcome{
-			OK:    false,
-			Error: &browserEvalError{Code: "webview_error", Message: "browser returned an invalid evaluation result"},
-		}
-	}
-	if outcome.OK {
-		if len(outcome.Value) == 0 || !json.Valid(outcome.Value) {
-			return browserEvalOutcome{
-				OK:    false,
-				Error: &browserEvalError{Code: "webview_error", Message: "browser returned an invalid evaluation value"},
-			}
-		}
-		if len(outcome.Value) > maxBrowserEvalResultBytes {
-			return browserEvalOutcome{
-				OK: false,
-				Error: &browserEvalError{
-					Code:    "result_too_large",
-					Message: fmt.Sprintf("JavaScript result exceeded %d byte limit", maxBrowserEvalResultBytes),
-				},
-			}
-		}
-		outcome.Error = nil
-		return outcome
-	}
-	if outcome.Error == nil {
-		return browserEvalOutcome{
-			OK:    false,
-			Error: &browserEvalError{Code: "webview_error", Message: "JavaScript evaluation failed"},
-		}
-	}
-	if outcome.Error.Code == "" {
-		outcome.Error.Code = "js_exception"
-	}
-	outcome.Error.Name = clampUTF8(outcome.Error.Name, maxBrowserEvalErrorNameBytes)
-	outcome.Error.Message = clampUTF8(outcome.Error.Message, maxBrowserEvalErrorBytes)
-	outcome.Value = nil
-	outcome.Undefined = false
-	return outcome
-}
-
-func clampUTF8(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
-}
-
-func buildBrowserEvaluateBody(script string, asExpression bool) string {
-	var runner string
-	if asExpression {
-		runner = "await (async () => (\n" + script + "\n))()"
-	} else {
-		runner = "await (async () => {\n" + script + "\n})()"
-	}
-	return `const __chisoLimit = ` + strconv.Itoa(maxBrowserEvalResultBytes) + `;
-const __chisoMaxDepth = ` + strconv.Itoa(maxBrowserEvalDepth) + `;
-const __chisoCode = Symbol();
-const __chisoTrim = (text, max) => {
-  const s = String(text ?? '');
-  return s.length > max ? s.slice(0, max) : s;
-};
-const __chisoFail = (code, message, name) => {
-  const err = { code, message: __chisoTrim(message, ` + strconv.Itoa(maxBrowserEvalErrorBytes) + `) };
-  if (name) err.name = __chisoTrim(name, ` + strconv.Itoa(maxBrowserEvalErrorNameBytes) + `);
-  return JSON.stringify({ ok: false, error: err });
-};
-const __chisoUTF8Len = typeof TextEncoder === 'function'
-  ? (enc => s => enc.encode(s).length)(new TextEncoder())
-  : s => s.length * 3;
-const __chisoEncode = root => {
-  let bytes = 0;
-  const seen = new Set();
-  const addBytes = n => {
-    bytes += n;
-    if (bytes > __chisoLimit) {
-      const e = new Error('JavaScript result exceeded ' + __chisoLimit + ' byte limit');
-      e[__chisoCode] = 'result_too_large';
-      throw e;
-    }
-  };
-  const nonJSON = message => {
-    const e = new Error(message);
-    e[__chisoCode] = 'non_json_result';
-    throw e;
-  };
-  const encode = (value, depth) => {
-    if (depth > __chisoMaxDepth) {
-      nonJSON('JavaScript result exceeded maximum nesting depth of ' + __chisoMaxDepth);
-    }
-    if (value === null) {
-      addBytes(4);
-      return 'null';
-    }
-    const kind = typeof value;
-    if (kind === 'boolean') {
-      addBytes(value ? 4 : 5);
-      return value ? 'true' : 'false';
-    }
-    if (kind === 'number') {
-      if (!Number.isFinite(value)) {
-        nonJSON('JavaScript result contains a non-finite number');
-      }
-      const s = String(value);
-      addBytes(s.length);
-      return s;
-    }
-    if (kind === 'string') {
-      if (value.length > __chisoLimit) {
-        addBytes(__chisoLimit + 1);
-      }
-      const s = JSON.stringify(value);
-      addBytes(__chisoUTF8Len(s));
-      return s;
-    }
-    if (kind === 'bigint' || kind === 'function' || kind === 'symbol' || kind === 'undefined') {
-      nonJSON('JavaScript result contains non-JSON type: ' + kind);
-    }
-    if (typeof Window !== 'undefined' && value instanceof Window) {
-      nonJSON('DOM Window is not JSON-compatible');
-    }
-    if (typeof Node !== 'undefined' && value instanceof Node) {
-      nonJSON('DOM Node is not JSON-compatible');
-    }
-    if (seen.has(value)) {
-      nonJSON('JavaScript result contains a circular reference');
-    }
-    if (typeof value.toJSON === 'function') {
-      seen.add(value);
-      try {
-        return encode(value.toJSON(), depth + 1);
-      } finally {
-        seen.delete(value);
-      }
-    }
-    seen.add(value);
-    try {
-      if (Array.isArray(value)) {
-        addBytes(2);
-        const parts = [];
-        for (let i = 0; i < value.length; i++) {
-          if (i > 0) addBytes(1);
-          const item = value[i];
-          if (item === undefined) {
-            addBytes(4);
-            parts.push('null');
-          } else {
-            parts.push(encode(item, depth + 1));
-          }
-        }
-        return '[' + parts.join(',') + ']';
-      }
-      if (value instanceof Map || value instanceof Set || value instanceof RegExp || value instanceof Error || value instanceof Promise || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
-        nonJSON('JavaScript result contains non-JSON object: ' + Object.prototype.toString.call(value));
-      }
-      addBytes(2);
-      const keys = Object.keys(value);
-      if (keys.length > __chisoLimit) {
-        addBytes(__chisoLimit + 1);
-      }
-      const parts = [];
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
-        const prop = value[key];
-        if (prop === undefined) continue;
-        if (parts.length > 0) addBytes(1);
-        const encodedKey = JSON.stringify(key);
-        addBytes(__chisoUTF8Len(encodedKey) + 1);
-        parts.push(encodedKey + ':' + encode(prop, depth + 1));
-      }
-      return '{' + parts.join(',') + '}';
-    } finally {
-      seen.delete(value);
-    }
-  };
-  return encode(root, 0);
-};
-try {
-  const __chisoValue = ` + runner + `;
-  if (__chisoValue === undefined) {
-    return '{"ok":true,"value":null,"undefined":true}';
-  }
-  return '{"ok":true,"value":' + __chisoEncode(__chisoValue) + '}';
-} catch (__chisoErr) {
-  try {
-    if (__chisoErr && typeof __chisoErr === 'object' && typeof __chisoErr[__chisoCode] === 'string') {
-      return __chisoFail(__chisoErr[__chisoCode], __chisoErr.message);
-    }
-    const name = __chisoErr && typeof __chisoErr === 'object' && typeof __chisoErr.name === 'string' && __chisoErr.name ? __chisoErr.name : 'Error';
-    const message = __chisoErr && typeof __chisoErr === 'object' && 'message' in __chisoErr ? __chisoErr.message : __chisoErr;
-    return __chisoFail('js_exception', message, name);
-  } catch {
-    return '{"ok":false,"error":{"code":"js_exception","name":"Error","message":"JavaScript exception occurred"}}';
-  }
-}`
 }
 
 // A chat may address only its own tabs; an unscoped human client retains the app view.

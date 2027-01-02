@@ -14,6 +14,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$root/home" "$root/build"
+mkdir -p "$root/internal"
+cp -R internal/browserautomation "$root/internal/"
 cp desktop/*.go desktop/go.mod desktop/go.sum "$root/build/"
 cp -R desktop/assets "$root/build/"
 cp desktop/bin/Chiso.app/Contents/MacOS/chiso-server "$root/"

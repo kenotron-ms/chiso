@@ -277,6 +277,8 @@ import (
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/kenotron-ms/chiso/internal/browserautomation"
 )
 
 func (c *Companion) browserEvaluate(id, script string) (string, error) {
@@ -319,7 +321,7 @@ func (c *Companion) browserEvaluatePage(id, script string) (string, error) {
 		return result.value, result.err
 	case <-time.After(15 * time.Second):
 		browserResultCancel(requestID)
-		return "", errBrowserEvalTimeout
+		return "", browserautomation.ErrTimeout
 	}
 }
 

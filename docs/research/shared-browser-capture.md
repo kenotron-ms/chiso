@@ -127,3 +127,15 @@ The source kept its MCP ID, draft, 390 × 763 CSS layout and scroll position thr
 A second fresh fixture with the source in the foreground painted its first matching pixel in 47.5 ms and passed the same takeover, resize, corner, scroll, budget and reconnect checks.
 
 Go build, Go vet and frontend check:fast passed on the candidate. Android automation assets stayed in place.
+
+## MCP page actions on a toolbar-created Chromium tab
+
+Chromium and the desktop companion share the DOM/ARIA inspection tree, element-ref formatting, typing behavior and bounded evaluation result format. Chromium runs inspection and typing in an isolated JavaScript world. Explicit evaluation runs in the page world. The server orders each admitted action against viewer takeover on that tab. While a viewer holds control, inspection remains available and type and evaluate return HTTP 409.
+
+On two fresh Linux dev-local fixtures, the toolbar and stdio MCP identified the same tab. Inspection returned `e1 textbox "Review draft"`. Typing through that ref changed the empty textarea to `Shared draft · 058dbb` and painted green in the passive viewer. After takeover, both attempted MCP mutations received 409. After release, MCP appended ` ✓` and a second viewer showed the complete draft on blue. Each fixture recorded two input events, one document request and the same load marker across viewer replacement. Another chat received 404 for all three actions.
+
+On the second fixture the viewer sent a takeover while an admitted async evaluation awaited a fixture response. The UI still lacked the Release action 180 ms later. After the response, the evaluation returned the load marker and the toolbar acknowledged takeover. A subsequent same-document URL change expired the old ref. Evaluation accepted a 65,536-byte JSON value, rejected a larger string and a DOM node with structured errors, and ran a body that threw a SyntaxError exactly once.
+
+Both passes used the no-auth dev-local configuration and an inert inference adapter. The independent CLI viewer logged the fixture's existing settings render error. Go build, Go vet and frontend check:fast passed. This Linux slice leaves native viewer control, sustained WKWebView frame cadence and remote hosts open.
+
+The local ARM64 Android development APK contained the same 13,921-byte script at `assets/native/browser-automation.js` as the baseline. The Android Linux image build context included the shared module and its embedded script. APK inspection covered packaging. Android device input and a new Mac run were outside this check.
