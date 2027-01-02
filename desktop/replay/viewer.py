@@ -100,11 +100,8 @@ def observe(socket_path, captures, focus_helper, start_native):
                             break
                     except OSError:
                         time.sleep(.2)
-                body = {"harness":"claude","projectPath":os.getcwd(),"prompt":"Shared view fixture",
-                        "memoryExcluded":True,"useHarnessDefault":True}
-                req = urllib.request.Request(url,data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
-                with urllib.request.urlopen(req, timeout=30) as res:
-                    owner = json.load(res)["id"]
+                subprocess.run(["node","desktop/replay/owner.mjs"],check=True,env=env,timeout=60)
+                owner = (captures / "owner.txt").read_text().strip()
                 assert re.fullmatch("[a-f0-9]{32}",owner)
                 start_native(owner)
                 env["REPLAY_OWNER_CHAT"] = owner
